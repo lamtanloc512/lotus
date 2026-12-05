@@ -18,6 +18,8 @@ stream-json and control protocol from a script chosen by the request's words, in
   steer stop  Bash `sleep 1`, a steer, then answers cancel_async_message (`cancelled`) until an interrupt
   background  Bash `sleep 60` (toolu_9) until background_tasks names it: then its result says where it runs, and
            a reply; background_tasks naming another call answers backgrounded false
+  report later  a reply and a result; a second later a background command's end and a turn of its own that
+           answers it, as Claude Code starts one to take in a sub-agent's report
 
 With `--log FILE`, every line it reads is also appended to FILE.input.
 
@@ -247,6 +249,16 @@ def turn(text):
     elif "die" in text:
         sys.stderr.write("something broke\n")
         sys.exit(3)
+    elif "report later" in text:
+        assistant([{"type": "text", "text": "Started it"}])
+        result()
+        import time
+        time.sleep(1)
+        out({"type": "system", "subtype": "task_notification", "task_id": "b7", "status": "completed",
+             "summary": "Background command finished"})
+        init()
+        assistant([{"type": "text", "text": "The report came in"}], 2)
+        result()
     elif "background" in text:
         assistant([{"type": "tool_use", "id": "toolu_9", "name": "Bash", "input": {"command": "sleep 60"}}])
         while True:

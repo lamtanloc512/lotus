@@ -19,7 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -85,7 +85,7 @@ public final class ClaudeCode implements AutoCloseable {
     private static final class Proc {
         final Process process;
         final OutputStream out;
-        final LinkedBlockingQueue<Optional<String>> lines = new LinkedBlockingQueue<>(); // empty: it ended
+        final LinkedBlockingDeque<Optional<String>> lines = new LinkedBlockingDeque<>(); // empty: it ended
         final StringBuilder err = new StringBuilder();
         final Path root;
         final String model;
@@ -353,12 +353,7 @@ public final class ClaudeCode implements AutoCloseable {
             p = proc(dir, session, mode, model, effort);
             p.allowed = allowed;
             synchronized (p) {
-                p.before = FolderSnapshot.take(dir);
-                p.emitted.clear();
-                p.edited.clear();
-                p.asking.clear();
-                p.denied.clear();
-                p.steers.clear();
+                begin(p, dir);
                 p.send(Control.user(request));
                 p.working = true;
             }
@@ -628,6 +623,68 @@ public final class ClaudeCode implements AutoCloseable {
         } catch (InterruptedException e) {
             p.process.destroy();
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /** {@code p} at the start of a turn in {@code dir}: what the last one saw, edited and asked is forgotten. */
+    private static void begin(Proc p, Path dir) {
+        p.before = FolderSnapshot.take(dir);
+        p.emitted.clear();
+        p.edited.clear();
+        p.asking.clear();
+        p.denied.clear();
+        p.steers.clear();
+    }
+
+    /**
+     * Waits while {@code session}'s process runs no turn, passing on the news between turns (a background task's end),
+     * until Claude Code starts a turn by itself (to take in a sub-agent's report or a background command's end); then
+     * calls {@code woke} and reads that turn through {@code emit} as {@link #run} reads one. Blocks meanwhile.
+     *
+     * @return whether such a turn ran; {@code false} when a request of the user's started a turn first, or the
+     * session has no process (any more)
+     */
+    public boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) throws InterruptedException {
+        var p = procs.get(session);
+        if (p == null) {
+            return false;
+        }
+        while (true) {
+            Optional<String> line;
+            boolean turn;
+            synchronized (p) { // a run starts under this lock, so no line is taken from under it
+                if (p.working || procs.get(session) != p) {
+                    return false;
+                }
+                var head = p.lines.peek();
+                if (head == null || head.isEmpty()) { // nothing yet, or the process's end, which a run reports
+                    line = Optional.empty();
+                    turn = false;
+                } else {
+                    line = p.lines.poll();
+                    turn = ClaudeEvents.turn(line.get());
+                    if (turn) {
+                        begin(p, p.root);
+                        p.working = true;
+                        p.lines.offerFirst(line);
+                    }
+                }
+            }
+            if (turn) {
+                woke.run();
+                pump(session, p, emit);
+                return true;
+            }
+            if (line.isEmpty()) {
+                if (!p.process.isAlive() && p.lines.peek() != null && p.lines.peek().isEmpty()) {
+                    return false;
+                }
+                Thread.sleep(100);
+                continue;
+            }
+            for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+                handle(session, p, e, emit);
+            }
         }
     }
 

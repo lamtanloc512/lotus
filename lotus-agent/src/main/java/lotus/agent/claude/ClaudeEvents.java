@@ -183,6 +183,16 @@ public final class ClaudeEvents {
             Map.entry("WebSearch", "web_search"), Map.entry("Task", "task"), Map.entry("Agent", "task"),
             Map.entry("TodoWrite", "todo_write"));
 
+    /**
+     * Whether {@code line} is part of a turn (the model's message, a tool's result, the turn's end) rather than news
+     * between turns (a background task's end, a status): such a line with no turn running is a turn Claude Code
+     * started by itself, to take in a sub-agent's report or a background command's end.
+     */
+    public static boolean turn(String line) {
+        return Control.tree(line).map(e -> java.util.Set.of("assistant", "user", "result", "stream_event")
+                .contains(e.path("type").asText())).orElse(false);
+    }
+
     /** The events {@code line} carries for a session working in {@code root}; none for a line that is none of them. */
     public static List<Event> parse(String line, Path root) {
         var tree = Control.tree(line);

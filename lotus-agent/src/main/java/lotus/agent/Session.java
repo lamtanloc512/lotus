@@ -357,8 +357,8 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage);
     }
 
-    /** This session working: busy, with no reply to answer. */
-    private Session working() {
+    /** This session working, as on a turn its agent started by itself: busy, with no reply to answer. */
+    public Session working() {
         return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage);
     }
 

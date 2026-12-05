@@ -109,6 +109,46 @@ class ClaudeCodeTest {
         assertThat(claude.steer("s1", "steer-9", "too late")).isFalse();
     }
 
+    /**
+     * A turn Claude Code starts by itself between the user's requests (a sub-agent's report coming in) is followed
+     * as it comes: what it says between turns is passed on, then it wakes the session and is read to its end, so the
+     * user's next request gets its own answer.
+     */
+    @Example
+    void aTurnClaudeCodeStartsByItselfIsFollowed() throws Exception {
+        assertThat(run("report later", Session.Mode.AUTO, c -> true)).last()
+                .isEqualTo(new AgentEvent.Finished("", false));
+        var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+        var woke = new java.util.concurrent.atomic.AtomicInteger();
+        assertThat(claude.follow("s1", woke::incrementAndGet, events::add)).isTrue();
+        assertThat(woke).hasValue(1);
+        assertThat(events).containsSubsequence(new AgentEvent.ToolCall("task-end-b7", "TaskOutput",
+                        "{\"task_id\":\"b7\"}", ""), new AgentEvent.Text("u2:0", "The report came in"),
+                new AgentEvent.Finished("", false));
+        assertThat(run("hello", Session.Mode.AUTO, c -> true)).contains(new AgentEvent.Text("u1:0", "Hi there"))
+                .last().isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    /** A request of the user's while nothing came takes the session's lines; waiting for a turn gives way to it. */
+    @Example
+    void followingGivesWayToTheUsersRequest() throws Exception {
+        run("hello", Session.Mode.AUTO, c -> true);
+        var followed = new java.util.concurrent.atomic.AtomicReference<Boolean>();
+        var t = Thread.ofVirtual().start(() -> {
+            try {
+                followed.set(claude.follow("s1", () -> { }, e -> { }));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Thread.sleep(300);
+        assertThat(run("hello", Session.Mode.AUTO, c -> true)).contains(new AgentEvent.Text("u1:0", "Hi there"))
+                .last().isEqualTo(new AgentEvent.Finished("", false));
+        t.join(5_000);
+        assertThat(followed.get()).isFalse();
+        assertThat(claude.follow("nobody", () -> { }, e -> { })).isFalse();
+    }
+
     /** Run in background asks Claude Code to move the named command; it answers, and the call ends at once. */
     @Example
     void aRunningCommandMovesToTheBackground() throws Exception {

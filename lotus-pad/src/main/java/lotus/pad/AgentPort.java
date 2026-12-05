@@ -37,6 +37,18 @@ public interface AgentPort {
     void stop(String session);
 
     /**
+     * Waits while session {@code session} runs no turn for one its backend starts by itself (Claude Code taking in a
+     * sub-agent's report or a background command's end), passing on what it says between turns; when one starts,
+     * calls {@code woke} and reports the turn through {@code emit} until it ends. Blocks meanwhile; by default no
+     * backend starts turns by itself.
+     *
+     * @return whether such a turn ran; {@code false} when the user's request started one first or nothing can
+     */
+    default boolean follow(String session, Runnable woke, Consumer<AgentEvent> emit) throws InterruptedException {
+        return false;
+    }
+
+    /**
      * Sends {@code text} into session {@code session}'s running turn as steer {@code id}: the model reads it at its
      * next step, and the run being reported says so with {@link AgentEvent.Steered} before it ends. {@code false} when
      * the backend will not take it into this turn (none is running, the turn cannot be steered, the backend cannot
