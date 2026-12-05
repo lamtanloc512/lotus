@@ -1944,6 +1944,9 @@ final class HarnessView {
         if (d instanceof Harness.RenameView r) {
             return renameDialog(r, k);
         }
+        if (d instanceof Customize.Form f) {
+            return Customize.dialog(m, f, k);
+        }
         var ui = k.ui();
         var t = k.theme();
         String path;
@@ -1958,6 +1961,7 @@ final class HarnessView {
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
+            case Customize.Form _ -> throw new IllegalStateException("drawn by Customize");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);

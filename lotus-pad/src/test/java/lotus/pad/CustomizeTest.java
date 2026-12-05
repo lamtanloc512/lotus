@@ -78,6 +78,11 @@ class CustomizeTest {
         }
 
         @Override
+        public Optional<Path> settingsFolder() {
+            return Optional.of(settings);
+        }
+
+        @Override
         public void reload() {
             reloads.incrementAndGet();
         }
@@ -146,5 +151,79 @@ class CustomizeTest {
         assertThat(Customize.note(AgentSettings.Provider.CODEX)).get().asString().contains("~/.codex");
         assertThat(Customize.note(AgentSettings.Provider.ANTHROPIC)).isEmpty();
         assertThat(AgentSetup.EMPTY.count()).isEmpty();
+    }
+
+    private static Customize.Form form(Headless<Pad.Model, Pad.Msg> app) {
+        return (Customize.Form) app.state().harness().dialog().orElseThrow();
+    }
+
+    @Test
+    void thePlusMenuOffersWhatMayBeAdded() {
+        var app = start();
+        app.send(new Menus.ShowMenu(new Menus.AddToAgent(), new lotus.api.Anchor(1200, 100, 1500, 1000, 20, 20))).settle();
+        assertThat(app.dump()).contains("MCP Server…").contains("Skill…").contains("Command…").contains("Subagent…")
+                .contains("Plugins and Marketplaces…");
+        app.press("Subagent…").settle();
+        assertThat(form(app).adding()).isEqualTo(Customize.Adding.AGENT);
+        assertThat(app.dump()).contains("New Subagent");
+    }
+
+    @Test
+    void anMcpServerGoesIntoMcpJsonBesideWhatIsThere() throws IOException {
+        Files.writeString(settings.resolve("mcp.json"), """
+                {"theme": "x", "mcpServers": {"docs": {"type": "http", "url": "https://x.dev/mcp", "disabled": false}}}""");
+        var app = start();
+        app.send(new Customize.Add(Customize.Adding.MCP)).send(new Customize.Name("docs"))
+                .send(new Customize.Detail("npx -y server")).send(new Customize.Submit()).settle();
+        assertThat(form(app).error()).contains("already");
+        app.send(new Customize.Name("bad name")).send(new Customize.Submit()).settle();
+        assertThat(app.dump()).contains("A name is letters");
+        app.send(new Customize.Name("github")).send(new Customize.Detail("TOKEN=abc npx -y @mcp/github")).settle();
+        app.send(new Customize.Submit()).settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(reloads.get()).isEqualTo(1);
+        var file = lotus.agent.Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
+        assertThat(file.text("theme")).contains("x");
+        var servers = (lotus.agent.Json.Obj) file.get("mcpServers").orElseThrow();
+        assertThat(servers.fields().keySet()).containsExactly("docs", "github");
+        assertThat(((lotus.agent.Json.Obj) servers.fields().get("docs")).text("disabled")).contains("false");
+        assertThat(app.dump()).contains("text \"github\"");
+    }
+
+    @Test
+    void aNewSkillIsWrittenForTheProjectAndOpens() throws IOException {
+        var app = start();
+        app.send(new Customize.Add(Customize.Adding.SKILL)).send(new Customize.Name("deploy"))
+                .send(new Customize.Detail("Ship the app")).send(new Customize.Whose(true)).send(new Customize.Submit())
+                .settle();
+        var file = root.resolve(".claude/skills/deploy/SKILL.md");
+        assertThat(Files.readString(file)).contains("description: Ship the app");
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().harness().layout().chat().setup(root).skills()).extracting(AgentSetup.Part::name)
+                .contains("deploy");
+        app.send(new Customize.Add(Customize.Adding.SKILL)).send(new Customize.Name("deploy"))
+                .send(new Customize.Whose(true)).send(new Customize.Submit()).settle();
+        assertThat(form(app).error()).contains("is there already");
+    }
+
+    @Test
+    void aMarketplaceListsItsPluginsToInstall() throws IOException {
+        var market = dir.resolve("market");
+        write(market.resolve(lotus.agent.Plugins.MARKETPLACE), """
+                {"name": "tools", "owner": {"name": "T"}, "plugins": [
+                  {"name": "lint", "source": "./lint", "description": "Lints the code"},
+                  {"name": "pkg", "source": {"source": "npm", "package": "x"}}]}""");
+        write(market.resolve("lint/skills/lint/SKILL.md"), "Lint it.\n");
+        var app = start();
+        app.send(new Customize.Add(Customize.Adding.PLUGIN)).send(new Customize.Detail(market.toString()))
+                .send(new Customize.Submit()).settle();
+        assertThat(form(app).market()).isEqualTo("tools");
+        assertThat(app.dump()).contains("text \"lint\"").contains("Lints the code").contains("Not supported")
+                .contains("Install");
+        app.press("Install").settle();
+        assertThat(store.index().plugin("lint@tools")).isPresent();
+        assertThat(app.dump()).contains("Installed").contains("lint:lint");
+        app.send(new Customize.Detail("nothing here")).send(new Customize.Submit()).settle();
+        assertThat(form(app).error()).contains("owner/repo");
     }
 }

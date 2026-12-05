@@ -125,6 +125,21 @@ class PluginStoreTest {
     }
 
     @Test
+    void addTakesAMarketplaceOrAPluginFolderOrSaysWhy() throws IOException {
+        market();
+        assertThat(store.add("~/markets/acme")).isInstanceOf(PluginStore.Added.Market.class);
+        write(dir.resolve("home/tools/skills/x/SKILL.md"), "X\n");
+        var plugin = (PluginStore.Added.Plugin) store.add("~/tools");
+        assertThat(plugin.installed().entry().id()).isEqualTo("tools");
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> store.add("not a place"))
+                .getMessage()).contains("owner/repo");
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> store.add("~/nowhere"))
+                .getMessage()).contains("is not a folder");
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> store.add("acme/missing"))
+                .getMessage()).contains("not found");
+    }
+
+    @Test
     void aMarketplaceInGitIsFetchedAndSoAreItsPluginsInGit() throws IOException {
         var m = market();
         repos.put("https://github.com/acme/market.git", m);

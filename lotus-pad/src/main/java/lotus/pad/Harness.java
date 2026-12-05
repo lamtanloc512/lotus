@@ -36,7 +36,7 @@ final class Harness {
 
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
-            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask {
+            RenameView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form {
     }
 
     /** The session being renamed and its unsubmitted title. */

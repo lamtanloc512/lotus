@@ -276,6 +276,38 @@ public final class PluginStore {
         }
     }
 
+    /** What {@link #add} added: a marketplace, or a plugin installed from a folder. */
+    public sealed interface Added {
+        /** A marketplace, with its list. */
+        record Market(Shelf shelf) implements Added {
+        }
+
+        /** A plugin installed from a folder that holds no marketplace. */
+        record Plugin(Installed installed) implements Added {
+        }
+    }
+
+    /**
+     * Adds what the user wrote: {@code owner/repo} or a git address is a marketplace; a folder is a marketplace when it
+     * holds {@value Plugins#MARKETPLACE}, else a plugin installed from it.
+     *
+     * @throws IOException when {@code text} names none of these, or what it names cannot be added (the message says why)
+     */
+    public Added add(String text) throws IOException {
+        var where = Plugins.Where.parse(text).orElseThrow(() -> new IOException(
+                "Give owner/repo, a git address, or a folder (/…, ~/…)"));
+        if (where instanceof Plugins.Local(var path)) {
+            var folder = local(path);
+            if (!Files.isDirectory(folder)) {
+                throw new IOException(folder + " is not a folder");
+            }
+            if (!Files.isRegularFile(folder.resolve(Plugins.MARKETPLACE))) {
+                return new Added.Plugin(installFolder(folder));
+            }
+        }
+        return new Added.Market(addMarket(where));
+    }
+
     /** Fetches the marketplace {@code name} again, for its newest list. */
     public Shelf refreshMarket(String name) throws IOException {
         var m = index().market(name).orElseThrow(() -> new IOException("no marketplace " + name));

@@ -133,6 +133,11 @@ public interface AgentPort {
         return AgentSetup.EMPTY;
     }
 
+    /** The user's settings folder ({@code ~/.lotuspad}), where new MCP servers, skills and commands go; if any. */
+    default java.util.Optional<Path> settingsFolder() {
+        return java.util.Optional.empty();
+    }
+
     /** Where the user's plugins and marketplaces are kept, if anywhere. */
     default java.util.Optional<lotus.agent.PluginStore> plugins() {
         return java.util.Optional.empty();

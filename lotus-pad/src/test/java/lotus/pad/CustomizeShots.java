@@ -45,6 +45,14 @@ final class CustomizeShots {
         write(root.resolve(".claude/skills/paradigm-choice/SKILL.md"), "---\ndescription: OOP or FP\n---\nx\n");
         write(root.resolve(".claude/commands/ship.md"), "Ship it\n");
         write(root.resolve(".claude/agents/reviewer.md"), "---\ndescription: Reviews\n---\nx\n");
+        var market = dir.resolve("acme-market");
+        write(market.resolve(lotus.agent.Plugins.MARKETPLACE), """
+                {"name": "acme-tools", "owner": {"name": "Acme"}, "plugins": [
+                  {"name": "lint", "source": "./lint", "description": "Lints a change with the project's own rules"},
+                  {"name": "release", "source": "./release", "description": "Writes release notes and tags the version"},
+                  {"name": "figma", "source": {"source": "npm", "package": "@acme/figma"}, "description": "Reads designs"}]}""");
+        plugin(market.resolve("lint"), "lint", "2.0.0", "Lints a change", List.of("lint"), List.of(), Map.of());
+        plugin(market.resolve("release"), "release", "1.1.0", "Release notes", List.of(), List.of("release"), Map.of());
         var connections = new AgentSetup.Connections(true, Map.of("docs", List.of("search", "fetch", "list"),
                 "plugin:code-review:github", List.of("get_pr", "list_commits", "create_review", "comment")), Map.of());
         for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
@@ -60,6 +68,11 @@ final class CustomizeShots {
                     public Optional<PluginStore> plugins() {
                         return Optional.of(store);
                     }
+
+                    @Override
+                    public Optional<Path> settingsFolder() {
+                        return Optional.of(settings);
+                    }
                 };
                 var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
                 var app = Headless.start(Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -69,6 +82,18 @@ final class CustomizeShots {
                     app.send(new Harness.Fold(section)).settle();
                 }
                 write(out, "customize" + suffix, app, text, theme);
+                app.send(new Customize.Add(Customize.Adding.MCP)).send(new Customize.Name("github"))
+                        .send(new Customize.Detail("npx -y @modelcontextprotocol/server-github")).settle();
+                write(out, "customize-mcp" + suffix, app, text, theme);
+                app.send(new Harness.CloseDialog()).send(new Customize.Add(Customize.Adding.SKILL))
+                        .send(new Customize.Name("deploy")).send(new Customize.Detail("Ship the app to staging"))
+                        .send(new Customize.Whose(true)).settle();
+                write(out, "customize-skill" + suffix, app, text, theme);
+                app.send(new Harness.CloseDialog()).send(new Customize.Add(Customize.Adding.PLUGIN))
+                        .send(new Customize.Detail(market.toString())).send(new Customize.Submit()).settle();
+                app.send(new Customize.Install("acme-tools", "lint")).settle();
+                write(out, "customize-plugins" + suffix, app, text, theme);
+                app.send(new Harness.CloseDialog()).settle();
             }
         }
     }

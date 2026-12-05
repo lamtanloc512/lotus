@@ -231,6 +231,11 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public java.util.Optional<Path> settingsFolder() {
+        return java.util.Optional.of(settingsFolder);
+    }
+
+    @Override
     public java.util.Optional<lotus.agent.PluginStore> plugins() {
         return java.util.Optional.of(lotus.agent.PluginStore.of(settingsFolder));
     }
