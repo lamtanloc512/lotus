@@ -1006,7 +1006,7 @@ final class Menus {
     /**
      * How full the context window is: the share as a bar, the count against the window and where the window
      * comes from, what was served from the cache and written, a line of advice, and the two ways out (sum the
-     * conversation up, or start afresh), as quiet buttons. The panel's height is the sum of its rows, so it opens
+     * conversation up, or start afresh), as quiet buttons one under another. The panel's height is the sum of its rows, so it opens
      * where it fits.
      */
     private static lotus.api.Node<Pad.Msg> usage(Pad.Model m, Anchor at, Kit<Pad.Msg> k) {
@@ -1037,10 +1037,10 @@ final class Menus {
                 .height(6).radius(3).background(t.muted()).clip().key("bar"));
         height += 6;
 
-        rows.add(ui.row(k.text(usedLine(use), Type.XS).color(t.foreground()).noWrap(),
-                ui.spacer(), k.text(sourceLabel(use, h.layout().chat().backend()), Type.XS).color(t.mutedForeground())
-                        .maxLines(1)).gap(t.space(2)).align(Align.CENTER).height(line).key("used"));
-        height += line;
+        rows.add(ui.column(k.text(usedLine(use), Type.XS).color(t.foreground()).maxLines(1),
+                k.text(sourceLabel(use, h.layout().chat().backend()), Type.XS).color(t.mutedForeground()).maxLines(1))
+                .height(2 * line).key("used"));
+        height += 2 * line;
 
         rows.add(k.separator().key("rule"));
         height += 1;
@@ -1064,8 +1064,9 @@ final class Menus {
         }
         actions.add(HarnessView.quiet(k, Icons.LIST, "What it carries", new Harness.ShowContext()).key("carries"));
         actions.add(HarnessView.quiet(k, Icons.PLUS, "New session", new Harness.NewSession()).key("new"));
-        rows.add(ui.row(actions).gap(t.space(1)).align(Align.CENTER).key("actions"));
-        height += k.metrics(Kit.Size.XS).height();
+        // one action a line: a row of them overflows the card when the interface font is wide
+        rows.add(ui.column(actions).key("actions"));
+        height += actions.size() * k.metrics(Kit.Size.XS).height();
 
         height += (rows.size() - 1) * gap + 2 * pad;
         var panel = ui.column(rows).gap(gap).width(width).height(height).padding(Insets.all(pad)).radius(t.radiusLg())

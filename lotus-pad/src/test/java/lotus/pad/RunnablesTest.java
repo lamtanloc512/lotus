@@ -85,6 +85,22 @@ class RunnablesTest {
     }
 
     @Example
+    void whileItsRunRunsTheButtonStopsItAndComesBackWhenItEnds() {
+        var app = pad();
+        var cell = editor(app).gutterView().buttons().get(1).cell();
+        app.click(cell.x() + cell.width() / 2, cell.y() + cell.height() / 2).settle();
+        int task = app.state().terminals().active();
+        app.click(cell.x() + cell.width() / 2, cell.y() + cell.height() / 2).settle();
+        assertThat(port.launches).hasSize(1);
+        assertThat(port.stopped).containsExactly(Terminals.Tab.pid(task));
+        port.emit(Terminals.Tab.pid(task), new lotus.process.ProcessEvent.Ended(Terminals.Tab.pid(task),
+                new lotus.process.Exit.Killed(15)));
+        app.settle();
+        app.click(cell.x() + cell.width() / 2, cell.y() + cell.height() / 2).settle();
+        assertThat(port.launches).hasSize(2);
+    }
+
+    @Example
     void theSettingTakesTheButtonsAway() {
         var app = pad();
         app.send(new Settings.Set(Runnables.SETTING, "false")).settle();

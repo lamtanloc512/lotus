@@ -379,7 +379,7 @@ final class Runnables {
      */
     static Optional<Plan> plan(String language, Path file, Runnable r, Project p) {
         boolean test = r.kind() != Kind.MAIN;
-        var title = (test ? "Test " : "Run ") + (r.kind() == Kind.MAIN ? file.getFileName().toString() : r.name());
+        var title = title(file, r);
         return switch (language) {
             case "Java", "Kotlin" -> jvmLine(language, file, r, p).map(l -> new Plan(title, p.top(), l, test));
             case "Python" -> {
@@ -423,6 +423,11 @@ final class Runnables {
             }
             default -> Optional.empty();
         };
+    }
+
+    /** The name a run of {@code r} in {@code file} goes by: its terminal tab's title. */
+    static String title(Path file, Runnable r) {
+        return r.kind() == Kind.MAIN ? "Run " + file.getFileName() : "Test " + r.name();
     }
 
     private static Optional<String> jvmLine(String language, Path file, Runnable r, Project p) {
@@ -510,7 +515,7 @@ final class Runnables {
     static final String SETTING = "gutter.runnables";
 
     /** Document {@code d}'s run buttons, in {@code color}: none for a file not on disk or with the setting off. */
-    static List<GutterButton<Pad.Msg>> buttons(Pad.Model m, Pad.Doc d, lotus.api.Color color) {
+    static List<GutterButton<Pad.Msg>> buttons(Pad.Model m, Pad.Doc d, lotus.kit.Theme theme) {
         if (d.path().isEmpty() || !m.prefs().options().bool(SETTING)) {
             return List.of();
         }
@@ -523,7 +528,13 @@ final class Runnables {
         int last = -1;
         for (var r : found) {
             if (r.line() != last) { // a suite and its first test never share a line, but a line holds one button
-                out.add(new GutterButton<>(r.line(), lotus.kit.Icons.PLAY, Optional.of(color), new Run(file, r)));
+                var title = title(file, r);
+                var running = m.terminals().tabs().stream().filter(t -> !t.shell() && t.running()
+                        && t.title().equals(title)).findFirst();
+                out.add(running.map(t -> new GutterButton<Pad.Msg>(r.line(), lotus.kit.Icons.SQUARE,
+                                Optional.of(theme.destructive()), new Terminals.Stop(t.id())))
+                        .orElseGet(() -> new GutterButton<>(r.line(), lotus.kit.Icons.PLAY, Optional.of(theme.success()),
+                                new Run(file, r))));
                 last = r.line();
             }
         }

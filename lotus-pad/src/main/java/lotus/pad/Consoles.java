@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,14 +61,31 @@ final class Consoles {
      */
     void run(ProcessId id, Launch launch, int scrollback, Consumer<? super ProcessEvent> events,
              Consumer<TermFeed.Frame> frames) throws Exception {
+        run(id, launch, scrollback, "", events, frames);
+    }
+
+    /**
+     * Runs {@code launch} as {@link #run(ProcessId, Launch, int, Consumer, Consumer)} does, with {@code header} on
+     * the screen before the program's output; a run with a header also ends its screen with how the program ended.
+     */
+    void run(ProcessId id, Launch launch, int scrollback, String header, Consumer<? super ProcessEvent> events,
+             Consumer<TermFeed.Frame> frames) throws Exception {
         var size = launch.io() instanceof lotus.process.Io.Terminal t ? t.size() : new WindowSize(80, 24);
         var feed = TermFeed.of(Terminal.of(Screen.blank(size.columns(), size.rows(), scrollback)), interval, frames);
         feeds.put(id, feed);
+        if (!header.isEmpty()) {
+            var bytes = header.getBytes(StandardCharsets.UTF_8);
+            feed.accept(bytes, 0, bytes.length);
+        }
         try {
             port.run(id, launch, e -> {
                 switch (e) {
                     case ProcessEvent.Output(var pid, var bytes) -> feed.accept(bytes, 0, bytes.length);
-                    case ProcessEvent.Ended _ -> {
+                    case ProcessEvent.Ended(var pid, var exit) -> {
+                        if (!header.isEmpty()) {
+                            var bytes = Terminals.footer(exit).getBytes(StandardCharsets.UTF_8);
+                            feed.accept(bytes, 0, bytes.length);
+                        }
                         feed.close();
                         feeds.remove(id, feed);
                         events.accept(e);

@@ -361,6 +361,37 @@ class TerminalsTest {
         assertThat(port.stopped).hasSize(1); // the task had ended: nothing to stop
     }
 
+    /**
+     * A command's screen starts with its folder and command line and ends with its exit code; while it runs its tab
+     * spins, its bar says Running with Stop, and a program's own title does not rename it. Stop keeps the tab.
+     */
+    @Example
+    void aCommandShowsWhereAndWhatItRunsThatItRunsAndStops() {
+        var app = pad();
+        app.send(new Terminals.Run("Test adds", root, Tasks.command("mvn test", java.util.Map.of(), Platform.MAC)))
+                .settle();
+        int task = app.state().terminals().active();
+        out(app, task, "\u001b]0;mvn\u0007building\r\n");
+        assertThat(shown(app).term().screen().text()).contains(root.getFileName().toString()).contains("$ mvn test")
+                .contains("building");
+        assertThat(shown(app).title()).isEqualTo("Test adds");
+        assertThat(app.dump()).contains("Running").contains("Stop");
+        app.send(new Terminals.Stop(task)).settle();
+        assertThat(port.stopped).containsExactly(Terminals.Tab.pid(task));
+        end(app, task, new Exit.Exited(0));
+        assertThat(app.state().terminals().tab(task)).isPresent();
+        assertThat(shown(app).term().screen().text()).contains("Process finished with exit code 0");
+        assertThat(app.dump()).doesNotContain("Running");
+    }
+
+    @Example
+    void theHeaderLeavesTheShellWrapperOutAndShortensHome() {
+        var home = Path.of(System.getProperty("user.home"));
+        assertThat(Terminals.header(home.resolve("app"), List.of("/bin/zsh", "-lc", "go run .")))
+                .isEqualTo("\u001b[2m~" + java.io.File.separator + "app\u001b[0m\r\n\u001b[1m$ go run .\u001b[0m\r\n");
+        assertThat(Terminals.header(Path.of("/srv"), List.of("make", "all"))).contains("/srv").contains("$ make all");
+    }
+
     @Example
     void theEdgeDragsItsHeight() {
         var app = pad();

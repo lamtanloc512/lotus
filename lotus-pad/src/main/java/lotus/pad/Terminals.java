@@ -234,7 +234,11 @@ final class Terminals {
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
             Typed, Pasted, Sized, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
-            ToPanel, NewInEditor {
+            ToPanel, NewInEditor, Stop {
+    }
+
+    /** Stop tab {@code id}'s program and keep the tab, with how it ended. */
+    record Stop(int id) implements Msg {
     }
 
     /** Show terminal {@code id} as a tab of the editor area ({@link Pad.Term}) instead of in the panel. */
@@ -671,6 +675,17 @@ final class Terminals {
                 }, r -> new Wrote(id, r)) : Cmd.<Pad.Msg>none();
                 yield Next.of(m.terminals(without(s, id)), stop);
             }
+            case Stop(var id) -> {
+                var tab = s.tab(id);
+                if (tab.isEmpty() || !tab.get().running()) {
+                    yield Next.of(m);
+                }
+                var port = env.terminals();
+                yield Next.of(m, Cmd.perform(() -> {
+                    port.stop(Tab.pid(id));
+                    return true;
+                }, r -> new Wrote(id, r)));
+            }
             case Event(var id, var event) -> {
                 var tab = s.tab(id);
                 if (tab.isEmpty()) {
@@ -791,7 +806,8 @@ final class Terminals {
         var launch = Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
                 .withEnvironment(environment(System.getenv(), variables(options.text(TerminalSettings.ENV))));
         int scrollback = m.prefs().terminal().scrollback();
-        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, scrollback,
+        var header = shell ? "" : header(folder, command);
+        Cmd<Pad.Msg> run = Cmd.stream(emit -> consoles.run(Tab.pid(id), launch, scrollback, header,
                 e -> emit.accept(new Event(id, e)), f -> emit.accept(new Shown(id, f))), r -> new Gone(id, r));
         if (shell && options.text(TerminalSettings.DETECT_VENV).equals("on")
                 && Platform.current() != Platform.WINDOWS) {
@@ -824,7 +840,7 @@ final class Terminals {
         var s = m.terminals();
         boolean seen = s.open() && s.active() == tab.id();
         var next = tab.term(term).unseen(tab.unseen() || !seen);
-        if (!term.screen().title().isBlank()) {
+        if (tab.shell() && !term.screen().title().isBlank()) { // a command's tab keeps the name it was run by
             next = next.title(term.screen().title());
         }
         if (tab.scroll() > 0) {
@@ -1019,6 +1035,7 @@ final class Terminals {
             boolean shown = doc.isEmpty() && tab.id() == showing.get().id();
             Node<Pad.Msg> lead = !tab.running()
                     ? k.tabDot(((Ended) tab.status()).exit().success() ? t.success() : t.destructive())
+                    : !tab.shell() ? k.tabSpinner()
                     : tab.unseen() && !shown ? k.tabDot(t.info()) : k.tabIcon(Icons.TERMINAL, shown);
             var title = tab.title().length() > 24 ? tab.title().substring(0, 23) + "…" : tab.title();
             pills.add(k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Close(tab.id()), Kit.Size.XS),
@@ -1043,12 +1060,7 @@ final class Terminals {
             body = ui.column(PadView.docked(m, doc.get(), k)).grow(1);
         } else {
             var tab = showing.get();
-            note = switch (tab.status()) {
-                case Running _ -> tab.scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
-                        new Scroll(tab.id(), -tab.scroll())) : ui.row();
-                case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
-                        : t.destructive());
-            };
+            note = note(k, tab);
             crumbs = m.prefs().options().bool(TerminalSettings.BREADCRUMBS)
                     ? k.text(tab.title(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1) : ui.row();
             body = grid(m, k, tab, colours);
@@ -1077,14 +1089,35 @@ final class Terminals {
                     .grow(1);
         }
         var grid = grid(m, k, tab.get(), lotus.kit.TermColors.of(t));
-        Node<Pad.Msg> note = switch (tab.get().status()) {
-            case Running _ -> tab.get().scroll() > 0 ? HarnessView.quiet(k, Icons.ARROW_DOWN,
-                    tab.get().scroll() + " lines back", new Scroll(tab.get().id(), -tab.get().scroll())) : ui.row();
+        var note = note(k, tab.get());
+        return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid).grow(1)
+                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
+    }
+
+    /**
+     * What a tab's bar says of it: how far back it is scrolled; for a command, that it runs, with Stop, or how it
+     * ended.
+     */
+    private static Node<Pad.Msg> note(Kit<Pad.Msg> k, Tab tab) {
+        var ui = k.ui();
+        var t = k.theme();
+        return switch (tab.status()) {
+            case Running _ -> {
+                var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+                if (tab.scroll() > 0) {
+                    parts.add(HarnessView.quiet(k, Icons.ARROW_DOWN, tab.scroll() + " lines back",
+                            new Scroll(tab.id(), -tab.scroll())).key("back"));
+                }
+                if (!tab.shell()) {
+                    parts.add(ui.row(k.spinner(12, t.info()), k.text("Running", Type.XS).color(t.mutedForeground())
+                            .noWrap()).gap(t.space(1)).align(Align.CENTER).key("running"));
+                    parts.add(HarnessView.quiet(k, Icons.SQUARE, "Stop", new Stop(tab.id())).key("stop"));
+                }
+                yield ui.row(parts).gap(t.space(2)).align(Align.CENTER);
+            }
             case Ended(var exit) -> k.text(ended(exit), Type.XS).color(exit.success() ? t.mutedForeground()
                     : t.destructive());
         };
-        return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid).grow(1)
-                .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
     }
 
     /** Terminal {@code tab}'s screen as a grid that takes its keys, text, mouse and size, in {@code colours}. */
@@ -1130,6 +1163,30 @@ final class Terminals {
         return Style.empty().fontFamily(family.isBlank() ? t.fonts().mono() : family)
                 .fontSize(size > 0 ? size : m.prefs().codeSize()).fontWeight(weight)
                 .lineHeight(o.choice(TerminalSettings.LINE_HEIGHT, TerminalSettings.LineHeight.class).factor);
+    }
+
+    /**
+     * The lines a command's screen starts with: the folder it runs in, home as {@code ~}, dimmed, then the command
+     * line after a {@code $}, bold. A shell's {@code -lc} or {@code cmd /c} wrapper is left out.
+     */
+    static String header(Path folder, List<String> command) {
+        var line = command.size() == 3 && (command.get(1).equals("-lc") || command.get(1).equalsIgnoreCase("/c"))
+                ? command.get(2) : String.join(" ", command);
+        var home = System.getProperty("user.home", "");
+        var where = folder.toString();
+        if (!home.isEmpty() && (where.equals(home) || where.startsWith(home + java.io.File.separator))) {
+            where = "~" + where.substring(home.length());
+        }
+        return "\u001b[2m" + where + "\u001b[0m\r\n\u001b[1m$ " + line + "\u001b[0m\r\n";
+    }
+
+    /** The line a command's screen ends with: how it ended, dimmed, after a blank line. */
+    static String footer(Exit exit) {
+        var said = switch (exit) {
+            case Exit.Exited(var code) -> "Process finished with exit code " + code;
+            default -> ended(exit);
+        };
+        return "\r\n\u001b[2m" + said + "\u001b[0m\r\n";
     }
 
     /** How a program ended, for the tab's bar. */
