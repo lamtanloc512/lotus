@@ -28,7 +28,12 @@ public final class Highlights {
      */
     static final long CHARS = 16_000_000;
 
-    private record Memo(Highlighter highlighter, CharSequence text, int[] states, int known) {
+    /**
+     * What an editor's highlighting knew: the start state of lines {@code 0..known}, and the tokens of the lines
+     * shown last ({@code shown[i]} is line {@code shownFirst + i}). Neither array is written once the memo is kept.
+     */
+    private record Memo(Highlighter highlighter, CharSequence text, int[] states, int known, int shownFirst,
+                        Highlighter.Line[] shown) {
     }
 
     private static final LinkedHashMap<Object, Memo> MEMO = new LinkedHashMap<>(16, 0.75f, true);
@@ -62,37 +67,60 @@ public final class Highlights {
         if (h == Highlighter.NONE || first > last) {
             return List.of();
         }
+        Memo memo;
+        synchronized (MEMO) {
+            memo = MEMO.get(editor);
+        }
         int[] states;
         int known;
-        synchronized (MEMO) {
-            var memo = MEMO.get(editor);
-            if (memo != null && memo.highlighter() == h) {
-                // lines before the first changed one keep their start states
-                int same = mismatch(memo.text(), text.text());
-                int valid = same < 0 ? memo.known() : Math.min(memo.known(), text.lineOf(same));
-                states = Arrays.copyOf(memo.states(), Math.max(memo.states().length, last + 1));
-                known = valid;
-            } else {
-                states = new int[last + 1];
-                states[0] = Highlighter.START;
-                known = 0;
+        int valid;
+        if (memo != null && memo.highlighter() == h) {
+            // lines before the first changed one keep their start states and their tokens
+            int same = mismatch(memo.text(), text.text());
+            valid = same < 0 ? Integer.MAX_VALUE : text.lineOf(same);
+            known = Math.min(memo.known(), valid);
+            states = memo.states();
+        } else {
+            memo = null;
+            valid = 0;
+            states = new int[last + 1];
+            states[0] = Highlighter.START;
+            known = 0;
+        }
+        boolean wrote = memo == null;
+        if (known < last) {
+            if (!wrote || states.length < last + 1) {
+                states = Arrays.copyOf(states, Math.max(states.length, last + 1));
+            }
+            wrote = true;
+            for (int i = known; i < last; i++) {
+                states[i + 1] = line(h, text, i, states[i]).end();
+            }
+            known = last;
+        }
+        var shown = new Highlighter.Line[last - first + 1];
+        boolean same = memo != null && memo.shownFirst() == first && memo.shown().length == shown.length;
+        for (int i = first; i <= last; i++) {
+            var kept = memo == null || i >= valid ? null : from(memo, i);
+            if (kept == null) {
+                same = false;
+                kept = line(h, text, i, states[i]);
+            }
+            shown[i - first] = kept;
+        }
+        var out = List.of(shown);
+        if (!(same && !wrote && memo.text() == text.text() && memo.known() == known)) {
+            synchronized (MEMO) {
+                keep(editor, new Memo(h, text.text(), states, known, first, shown));
             }
         }
-        if (states.length < last + 1) {
-            states = Arrays.copyOf(states, last + 1);
-        }
-        for (int i = known; i < last; i++) {
-            states[i + 1] = line(h, text, i, states[i]).end();
-        }
-        known = Math.max(known, last);
-        var out = new ArrayList<Highlighter.Line>(last - first + 1);
-        for (int i = first; i <= last; i++) {
-            out.add(line(h, text, i, states[i]));
-        }
-        synchronized (MEMO) {
-            keep(editor, new Memo(h, text.text(), states, known));
-        }
         return out;
+    }
+
+    /** The tokens {@code memo} kept for line {@code i}, or {@code null} when it did not show that line. */
+    private static Highlighter.Line from(Memo memo, int i) {
+        int at = i - memo.shownFirst();
+        return at >= 0 && at < memo.shown().length ? memo.shown()[at] : null;
     }
 
     /**
@@ -112,8 +140,8 @@ public final class Highlights {
 
     /** Where {@code a} and {@code b} first differ, or -1 if they are the same text. */
     static int mismatch(CharSequence a, CharSequence b) {
-        if (a instanceof String x && b instanceof String y) {
-            return Arrays.mismatch(x.toCharArray(), y.toCharArray());
+        if (a == b) {
+            return -1;
         }
         if (a instanceof lotus.api.Rope x && b instanceof lotus.api.Rope y) {
             // two versions of a rope pass over what they share: the cost is the walk down to the edit

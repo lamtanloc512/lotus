@@ -664,14 +664,9 @@ public final class Painter {
         canvas.translate(r.x() + (r.width() - side) / 2, r.y() + (r.height() - side) / 2);
         canvas.scale(scale, scale);
         canvas.translate(-icon.crop(), -icon.crop());
-        try (var stroke = new Paint().setAntiAlias(true).setMode(icon.filled()
-                        ? io.github.humbleui.skija.PaintMode.FILL : io.github.humbleui.skija.PaintMode.STROKE)
-                .setStrokeWidth(icon.strokeWidth()).setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
-                .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
-                .setColor(argb)) {
-            for (var path : paths) {
-                canvas.drawPath(path, stroke);
-            }
+        var stroke = Pens.mine().icon(icon.filled(), icon.strokeWidth(), argb);
+        for (var path : paths) {
+            canvas.drawPath(path, stroke);
         }
         canvas.restoreToCount(save);
     }
@@ -1008,17 +1003,8 @@ public final class Painter {
             var shape = RRect.makeXYWH(r.x() + s.x() - spread, r.y() + s.y() - spread,
                     Math.max(0, r.width() + 2 * spread), Math.max(0, r.height() + 2 * spread),
                     Math.max(0, radius + spread));
-            try (var shadow = new Paint().setAntiAlias(true).setColor(s.color().argb())) {
-                if (s.blur() > 0) {
-                    // CSS blur radius is twice the Gaussian sigma
-                    try (var blur = MaskFilter.makeBlur(FilterBlurMode.NORMAL, s.blur() / 2)) {
-                        shadow.setMaskFilter(blur);
-                        canvas.drawRRect(shape, shadow);
-                    }
-                } else {
-                    canvas.drawRRect(shape, shadow);
-                }
-            }
+            // CSS blur radius is twice the Gaussian sigma
+            canvas.drawRRect(shape, Pens.mine().shadow(s.color().argb(), s.blur() / 2));
         });
         style.background().ifPresent(color -> {
             fill.setColor(color.argb());
@@ -1039,11 +1025,9 @@ public final class Painter {
         float radius = (float) style.radius().orElse(0);
         style.border().filter(b -> b.width() > 0).ifPresent(b -> {
             float w = b.width();
-            try (var line = new Paint().setAntiAlias(true).setMode(PaintMode.STROKE).setStrokeWidth(w)
-                    .setColor(b.color().argb())) {
-                canvas.drawRRect(RRect.makeXYWH(r.x() + w / 2, r.y() + w / 2,
-                        Math.max(0, r.width() - w), Math.max(0, r.height() - w), Math.max(0, radius - w / 2)), line);
-            }
+            canvas.drawRRect(RRect.makeXYWH(r.x() + w / 2, r.y() + w / 2,
+                    Math.max(0, r.width() - w), Math.max(0, r.height() - w), Math.max(0, radius - w / 2)),
+                    Pens.mine().stroke(w, b.color().argb()));
         });
     }
 }

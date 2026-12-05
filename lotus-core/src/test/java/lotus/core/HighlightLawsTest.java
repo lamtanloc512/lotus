@@ -76,6 +76,28 @@ class HighlightLawsTest {
         }
     }
 
+    /** Scrolling over a text that did not change agrees with the top, and a window shown again lexes nothing. */
+    @Property
+    void windowsOverOneTextAgreeAndARepeatLexesNothing(@ForAll("texts") String text,
+                                                       @ForAll @net.jqwik.api.constraints.Size(max = 6) List<Integer> windows) {
+        var id = new Object();
+        var calls = new int[1];
+        Highlighter counted = (line, state) -> {
+            calls[0]++;
+            return C.line(line, state);
+        };
+        var lines = Lines.of(text);
+        var full = Highlights.full(C, lines);
+        for (var w : windows) {
+            int first = Math.floorMod(w, lines.count());
+            int last = Math.min(lines.count() - 1, first + 5);
+            assertThat(Highlights.rows(id, counted, lines, first, last)).isEqualTo(full.subList(first, last + 1));
+            calls[0] = 0;
+            assertThat(Highlights.rows(id, counted, lines, first, last)).isEqualTo(full.subList(first, last + 1));
+            assertThat(calls[0]).as("lines lexed for the same window again").isZero();
+        }
+    }
+
     @Property
     void tokensLieInsideTheirLineSortedAndApart(@ForAll("texts") String text) {
         var lines = Lines.of(text);

@@ -133,7 +133,11 @@ final class Runnables {
         }
     }
 
-    private static final Memo<Key, List<Runnable>> MEMO = new Memo<>(8, 8_000_000, k -> k.text().length());
+    /**
+     * Big enough to keep a 2 MB file's answer (a memo keeps nothing heavier than a tenth of its weight), so scrolling
+     * it reads it once; the texts are the documents', so only versions left behind by edits are held for it.
+     */
+    private static final Memo<Key, List<Runnable>> MEMO = new Memo<>(8, 64_000_000, k -> k.text().length());
 
     /** {@link #find}, kept for the text's identity, so a view drawn every frame reads a text once. */
     static List<Runnable> cached(String language, CharSequence text) {
@@ -173,15 +177,15 @@ final class Runnables {
                 types.removeLast();
             }
             Matcher m;
-            if ((m = JAVA_PACKAGE.matcher(line)).find() && depth == 0) {
+            if (line.contains("package") && (m = JAVA_PACKAGE.matcher(line)).find() && depth == 0) {
                 pkg = m.group(1);
-            } else if ((m = JAVA_TYPE.matcher(line)).find()) {
+            } else if (declaresType(line) && (m = JAVA_TYPE.matcher(line)).find()) {
                 var name = m.group(1);
                 types.add(new String[] {name, String.valueOf(depth + 1), String.valueOf(i)});
                 if (depth == 0) {
                     top = name;
                 }
-            } else if ((kotlin ? KOTLIN_TEST : JAVA_TEST).matcher(line).find()) {
+            } else if (line.indexOf('@') >= 0 && (kotlin ? KOTLIN_TEST : JAVA_TEST).matcher(line).find()) {
                 testNext = true;
             } else if (testNext && !line.isBlank() && !line.strip().startsWith("@")) {
                 var method = (kotlin ? KOTLIN_FUN : JAVA_METHOD).matcher(line);
@@ -193,7 +197,7 @@ final class Runnables {
                     }
                 }
                 testNext = false;
-            } else if ((kotlin ? KOTLIN_MAIN : JAVA_MAIN).matcher(line).find()) {
+            } else if (line.contains("main") && (kotlin ? KOTLIN_MAIN : JAVA_MAIN).matcher(line).find()) {
                 var owner = kotlin && types.isEmpty() ? "" : top;
                 out.add(new Runnable(i, Kind.MAIN, "main", owner, pkg));
             }
@@ -284,6 +288,9 @@ final class Runnables {
     }
 
     private static Code code(String line, boolean inComment) {
+        if (!inComment && line.indexOf('/') < 0 && line.indexOf('"') < 0 && line.indexOf('\'') < 0) {
+            return new Code(line, false);
+        }
         var out = new StringBuilder(line.length());
         boolean comment = inComment;
         char quote = 0;
@@ -320,6 +327,12 @@ final class Runnables {
             }
         }
         return new Code(out.toString(), comment);
+    }
+
+    /** Whether {@code line} holds a word {@link #JAVA_TYPE} needs, so most lines are passed over without a match. */
+    private static boolean declaresType(String line) {
+        return line.contains("class") || line.contains("record") || line.contains("enum") || line.contains("interface")
+                || line.contains("object");
     }
 
     private static int braces(String code) {

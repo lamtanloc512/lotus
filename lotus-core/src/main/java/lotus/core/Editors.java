@@ -778,14 +778,24 @@ final class Editors {
         var guides = new ArrayList<Rect>();
         if (ed.indent().guides().isPresent()) {
             int step = ed.indent().columns();
+            var at = new float[8];
+            int known = 0;
             for (int i = first; i <= last; i++) {
                 var r = map.row(i);
                 if (!r.first(lines)) {
                     continue; // a wrapped line's later rows carry no guides
                 }
                 float y = b.y() + top(map, i, m) - area.scrollY();
-                for (int c = 0; c < guideDepth(lines, r.line()); c += step) {
-                    guides.add(new Rect(left + text.caretX(" ".repeat(c), m.spec(), c), y, 1, m.lineHeight()));
+                int depth = guideDepth(lines, r.line());
+                for (int c = 0, level = 0; c < depth; c += step, level++) {
+                    if (level >= known) {
+                        if (level >= at.length) {
+                            at = java.util.Arrays.copyOf(at, Math.max(at.length * 2, level + 1));
+                        }
+                        at[level] = text.caretX(" ".repeat(c), m.spec(), c);
+                        known = level + 1;
+                    }
+                    guides.add(new Rect(left + at[level], y, 1, m.lineHeight()));
                 }
             }
         }
