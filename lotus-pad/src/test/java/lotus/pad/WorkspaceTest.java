@@ -451,6 +451,43 @@ class WorkspaceTest {
         }
     }
 
+    /** Tabs a window carried into another folder stay open, but that folder neither keeps them nor brings them back. */
+    @Example
+    void aFolderKeepsAndBringsBackOnlyItsOwnFiles() throws IOException {
+        var home = root;
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        var otherFile = Files.writeString(other.resolve("o.txt"), "other\n");
+        var stray = Files.writeString(Files.createTempDirectory("workspace-stray").resolve("stray.txt"), "stray\n");
+        try {
+            var app = launch();
+            app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+            app.send(new Pad.Open(home.resolve("a.txt"))).settle();
+            app.send(new Projects.Open(other)).settle();
+            app.send(new Pad.Open(otherFile)).settle();
+            assertThat(names(app)).as("the window keeps what it had open").contains("a.txt", "o.txt");
+            assertThat(Workspace.of(app.state(), SessionStore.NONE).files()).extracting(Workspace.FileTab::path)
+                    .containsExactly(otherFile);
+
+            // a window written before, holding a file of no folder of its own, brings back only what is inside
+            var written = new Workspace(false, true, Workspace.Page.FILES, false, List.of(), -1, List.of(
+                    new Workspace.FileTab(stray, false, false, 0, 0, lotus.api.Viewport.START),
+                    new Workspace.FileTab(home.resolve("b.txt"), false, false, 0, 0, lotus.api.Viewport.START)), 1,
+                    Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
+            store.kept.put(home, Workspace.encode(written));
+            app.send(new Projects.Open(home)).settle();
+            assertThat(names(app)).contains("b.txt").doesNotContain("stray.txt");
+            List<Path> keptForOther = Workspace.decode(store.kept.get(other))
+                    .fold(w -> w.files().stream().map(Workspace.FileTab::path).toList(), e -> List.of());
+            assertThat(keptForOther).containsExactly(otherFile);
+        } finally {
+            for (var dir : List.of(other.getParent(), stray.getParent())) {
+                try (var walk = Files.walk(dir)) {
+                    walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                }
+            }
+        }
+    }
+
     @Example
     void choosingSessionTabsFollowsTheirProjectsInTheCurrentWindow() throws IOException {
         var home = root;

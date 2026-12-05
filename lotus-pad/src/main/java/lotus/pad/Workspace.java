@@ -197,9 +197,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var files = new ArrayList<FileTab>();
         var places = new HashMap<Integer, Integer>();
         int active = -1;
+        var root = m.root().toAbsolutePath().normalize();
         for (var t : m.docs()) {
             var path = t.path();
-            if (path.isEmpty() || path.get().toString().indexOf('\n') >= 0 || path.get().toString().indexOf('\r') >= 0) {
+            if (path.isEmpty() || path.get().toString().indexOf('\n') >= 0 || path.get().toString().indexOf('\r') >= 0
+                    || !belongs(root, path.get())) {
                 continue;
             }
             if (t.id() == m.tab().map(Pad.Tab::id).orElse(-1)) {
@@ -228,6 +230,16 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 files, active, m.panes().split() ? panes(m.panes().root(), places, m.panes().focused()) : Optional.empty(),
                 terminals.open(), shells, shellShown, new GitLook(m.projects().panel().listing(),
                 m.projects().panel().grouping()), docked, places.getOrDefault(dock.shown(), -1));
+    }
+
+    /**
+     * Whether the tab of {@code file} belongs to the workspace of the folder {@code root}: a file inside it, or a
+     * library copy ({@link Library#holds}). A window that followed a session into another folder keeps the tabs it had,
+     * but they are not written into this folder's workspace, nor brought back with it.
+     */
+    static boolean belongs(Path root, Path file) {
+        var at = root.toAbsolutePath().normalize();
+        return file.toAbsolutePath().normalize().startsWith(at) || Library.holds(file);
     }
 
     /** {@code p} for the tabs {@code places} names; leaves with none of them go, a split with one side left is that side. */
@@ -562,7 +574,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var files = new ArrayList<Opened>();
         for (var f : w.files()) {
             try {
-                if (Files.isRegularFile(f.path())) {
+                if (belongs(root, f.path()) && Files.isRegularFile(f.path())) {
                     files.add(new Opened(f, Disk.read(f.path())));
                 }
             } catch (IOException | RuntimeException e) {
