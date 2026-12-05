@@ -196,6 +196,7 @@ final class PadCommands {
                 Command.when("view.zoom-reset", "Reset Zoom", "View", m -> Optional.of(Pictures.shown(m)
                         .<Msg>map(key -> new Pictures.Scale(key, Pictures.FIT)).orElse(new Settings.Zoom(0)))),
                 Command.send("view.wrap", "Toggle Word Wrap", "View", new Settings.ToggleWrap()),
+                Command.send("view.theme-selector", "Select Color Theme…", "View", new ThemePicker.Show()),
                 Command.send("view.syntax-from-theme", "Use Tab's Theme for Syntax Colours", "View", new Pad.UseSyntax()),
                 Command.when("tab.close-others", "Close Other Tabs", "Tab", m -> Optional.of(
                         m.active() >= 0 ? new Menus.CloseOthers(m.active()) : new Pad.PanelClose())),

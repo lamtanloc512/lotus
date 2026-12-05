@@ -111,7 +111,7 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `agent.toggle` | Toggle Agent and Editor | `agent::ToggleFocus` | ⇧⌘/ | Ctrl+Shift+/ | Ctrl+Shift+/ | - | Zed's `agent::ToggleFocus` (⌘?): shows the agent, or the editor when the agent is already shown. |
 | `agent.show` | Show Agent | none | ⇧⌘A | Ctrl+Shift+A | Ctrl+Shift+A | ⇧⌘A | Ours (Zed has no key); nothing of Zed's uses it. |
 | `view.command-palette` | Command Palette… | `command_palette::Toggle` | ⇧⌘P | Ctrl+Shift+P, F1 | Ctrl+Shift+P, F1 | ⇧⌘P | F1 as well on Linux and Windows. |
-| `view.syntax-from-theme` | Use Tab's Theme for Syntax Colours | `theme_selector::Toggle` | ⌘K ⌘T | Ctrl+K Ctrl+T | Ctrl+K Ctrl+T | ⇧⌘T | Zed's theme selector key; the old ⇧⌘T is now Reopen Closed Tab in Zed. |
+| `view.theme-selector` | Select Color Theme… | `theme_selector::Toggle` | ⌘K ⌘T | Ctrl+K Ctrl+T | Ctrl+K Ctrl+T | ⇧⌘T (Use Tab's Theme) | Zed's theme selector key, now the picker with a live preview; Use Tab's Theme for Syntax Colours keeps no key and runs from the palette. |
 | `view.wrap` | Toggle Word Wrap | `editor::ToggleSoftWrap` | ⌘K Z | Ctrl+K Ctrl+Z, Ctrl+K Z | Ctrl+K Ctrl+Z, Ctrl+K Z | - | Ctrl+K Ctrl+Z as well on Linux and Windows. |
 | `view.close-panel` | Close Panel | `menu::Cancel` | ⎋ | Esc | Esc | ⎋ | Escape closes the open panel or menu. |
 | `app.settings` | Settings… | `zed::OpenSettings` | ⌘, | Ctrl+, | Ctrl+, | ⌘, | Zed's ⌘, (Ctrl+,). |

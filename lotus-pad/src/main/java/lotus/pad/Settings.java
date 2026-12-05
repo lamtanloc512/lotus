@@ -1155,7 +1155,7 @@ final class Settings {
     }
 
     /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */
-    private static Next<Pad.Model, Pad.Msg> keep(Pad.Model m, Prefs prefs, Pad.Env env, boolean agentChanged) {
+    static Next<Pad.Model, Pad.Msg> keep(Pad.Model m, Prefs prefs, Pad.Env env, boolean agentChanged) {
         var port = env.agent();
         return Next.of(m.prefs(prefs), Cmd.perform(() -> {
             env.savePrefs().accept(prefs);

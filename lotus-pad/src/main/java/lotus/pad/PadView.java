@@ -105,6 +105,7 @@ final class PadView {
         dragGhost(m, k).ifPresent(l -> layers.add(l.key("drag")));
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
         Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
+        ThemePicker.layer(m, k, system).ifPresent(l -> layers.add(l.key("themes")));
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);

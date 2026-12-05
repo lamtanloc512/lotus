@@ -653,8 +653,9 @@ final class SettingsView {
         out.add(block(k, "Theme", "Window and editor colours.", themes(m, o.shelf(), k, system)));
         out.add(block(k, "Extensions", "Themes from VS Code packages (.vsix), Lotuspad packages (.lotusext) or a folder,"
                 + " kept in ~/.lotuspad/extensions.", extensions(o.shelf(), o.browse(), k)));
-        out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and press "
-                + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), lotus.api.Platform.current()).orElse("Use Tab's Theme") + " to use it.",
+        out.add(row(k, "Syntax colours", "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and run"
+                + " Use Tab's Theme for Syntax Colours" + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(),
+                lotus.api.Platform.current()).map(key -> " (" + key + ")").orElse("") + ".",
                 k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
         return out;
     }
@@ -935,7 +936,7 @@ final class SettingsView {
     }
 
     /** One theme: its preview (page, text, primary), name, a line about it, and a check when it is the one in use. */
-    private static Node.Box<Pad.Msg> themeRow(Kit<Pad.Msg> k, Look look, String name, String about, boolean chosen,
+    static Node.Box<Pad.Msg> themeRow(Kit<Pad.Msg> k, Look look, String name, String about, boolean chosen,
                                               Pad.Msg onPress) {
         var ui = k.ui();
         var t = k.theme();

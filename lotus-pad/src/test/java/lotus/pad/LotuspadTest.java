@@ -297,7 +297,7 @@ class LotuspadTest {
                   ],
                 }
                 """);
-        var app = pad().press("night.json").settle().key("mod-k").key("mod-t").frame();
+        var app = pad().press("night.json").settle().send(new Pad.UseSyntax()).frame();
         assertThat(app.dump()).contains("Syntax colours: Night");
         var syntax = app.state().syntax().orElseThrow();
         assertThat(syntax.style("source.java", "keyword.control.java").color())
@@ -305,7 +305,7 @@ class LotuspadTest {
         app.press("src").settle().press("Main.java").settle();
         var editor = app.overlay().editors().keySet().iterator().next().content();
         assertThat(((lotus.api.Node.Editor<?>) editor).style().background()).contains(lotus.api.Color.hex(0x101020));
-        app.press("notes.txt").settle().key("mod-k").key("mod-t").frame(); // not a theme: back to the theme's own
+        app.press("notes.txt").settle().send(new Pad.UseSyntax()).frame(); // not a theme: back to the theme's own
         assertThat(app.state().syntax()).isEmpty();
         assertThat(app.dump()).contains("the theme's own");
     }

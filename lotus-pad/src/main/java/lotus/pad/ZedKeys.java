@@ -103,7 +103,7 @@ final class ZedKeys {
         app(out, "agent.toggle", "agent::ToggleFocus", "mod-shift-slash");
         app(out, "agent.show", "", "mod-shift-a");
         app(out, "view.command-palette", "command_palette::Toggle", "mod-shift-p", "mod-shift-p|f1");
-        app(out, "view.syntax-from-theme", "theme_selector::Toggle", "mod-k mod-t");
+        app(out, "view.theme-selector", "theme_selector::Toggle", "mod-k mod-t");
         app(out, "view.wrap", "editor::ToggleSoftWrap", "mod-k z", "mod-k mod-z|mod-k z");
         app(out, "view.close-panel", "menu::Cancel", "escape");
         app(out, "app.settings", "zed::OpenSettings", "mod-comma");
