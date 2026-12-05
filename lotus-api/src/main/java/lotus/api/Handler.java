@@ -258,4 +258,23 @@ public sealed interface Handler<M> {
             return Objects.requireNonNull(toMessage.apply(over), "onHoverChange returned null");
         }
     }
+
+    /**
+     * Sends {@code toMessage} of a zoom gesture over this box ({@link Pinch}): a trackpad pinch, or the wheel with
+     * the command key held. The deepest box under the pointer that takes it gets it; with the command key a box
+     * that does not lets the wheel scroll.
+     *
+     * @param toMessage the message for a gesture's step
+     * @param <M>       the message type
+     */
+    record OnZoom<M>(java.util.function.Function<Pinch, ? extends M> toMessage) implements Handler<M> {
+        public OnZoom {
+            Objects.requireNonNull(toMessage, "toMessage");
+        }
+
+        /** The message for {@code pinch}. */
+        public M message(Pinch pinch) {
+            return Objects.requireNonNull(toMessage.apply(pinch), "onZoom returned null");
+        }
+    }
 }

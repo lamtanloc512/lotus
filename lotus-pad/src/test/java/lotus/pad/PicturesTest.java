@@ -83,6 +83,24 @@ class PicturesTest {
     }
 
     @Example
+    void aPinchAndTheCommandWheelZoomSmoothlyAndZoomingOutPastFittedFitsAgain() {
+        var app = pad();
+        app.pinch(600, 450, 1.5f).settle();
+        float pinched = scale(app);
+        assertThat(pinched).as("larger than fitted, and not a step").isGreaterThan(0.5f).isLessThan(1f);
+        app.pinch(600, 450, 2).settle();
+        assertThat(scale(app)).isCloseTo(pinched * 2, org.assertj.core.data.Offset.offset(1e-4f));
+        float before = scale(app);
+        app.key("cmd-minus").settle(); // the buttons and keys still step from there
+        assertThat(scale(app)).isEqualTo(Pictures.next(before, -1)).isLessThan(before);
+        before = scale(app);
+        app.holdCommand().scroll(600, 450, -50).settle();
+        assertThat(scale(app)).as("the wheel turned up with ⌘ zooms in").isGreaterThan(before);
+        app.scroll(600, 450, 500).settle();
+        assertThat(scale(app)).as("far enough out, it fits again").isEqualTo(Pictures.FIT);
+    }
+
+    @Example
     void withATextTabTheZoomKeysStillSizeTheCode() {
         var app = pad();
         app.send(new Pad.Open(root.resolve("notes.txt"))).settle();

@@ -78,6 +78,16 @@ public final class Attachments {
         return Path.of(System.getProperty("user.home"), ".lotuspad", "pasted");
     }
 
+    /** Where pictures a tool's result carried are kept, one file per call: see {@link #shown(String)}. */
+    public static Path shown() {
+        return Path.of(System.getProperty("user.home"), ".lotuspad", "shown");
+    }
+
+    /** The file that keeps the picture call {@code call}'s result carried, its name the call's id made safe. */
+    public static Path shown(String call) {
+        return shown().resolve(call.replaceAll("[^A-Za-z0-9_-]", "_"));
+    }
+
     /** The file a picture's mention names, when it may go to the model: see {@link #picture(Path, Path, String)}. */
     public static Optional<Path> picture(Path root, String mention) {
         return picture(root, pasted(), mention);

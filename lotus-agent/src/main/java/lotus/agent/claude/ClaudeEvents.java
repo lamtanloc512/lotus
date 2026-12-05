@@ -37,7 +37,7 @@ public final class ClaudeEvents {
     static final String SYNTHETIC = "<synthetic>";
 
     /** What a line says. */
-    public sealed interface Event permits Started, Listed, Agent, Edited, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
+    public sealed interface Event permits Started, Listed, Agent, Edited, Shown, Asked, Cancelled, Request, Answered, Queued, Done, Failed {
     }
 
     /**
@@ -82,6 +82,17 @@ public final class ClaudeEvents {
             Objects.requireNonNull(call, "call");
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(before, "before");
+        }
+    }
+
+    /**
+     * A tool's result carried a picture (a read of an image, a screenshot): its bytes as the model saw them, kept so
+     * its card shows it after the file is gone.
+     */
+    public record Shown(String call, byte[] picture) implements Event {
+        public Shown {
+            Objects.requireNonNull(call, "call");
+            Objects.requireNonNull(picture, "picture");
         }
     }
 
@@ -290,13 +301,15 @@ public final class ClaudeEvents {
             if (text.length() > MAX_OUTPUT) {
                 text = text.substring(0, MAX_OUTPUT) + "\n…";
             }
-            out.add(new Agent(new AgentEvent.ToolResult(block.path("tool_use_id").asText(""), text,
+            var call = block.path("tool_use_id").asText("");
+            picture(block.path("content")).ifPresent(bytes -> out.add(new Shown(call, bytes)));
+            out.add(new Agent(new AgentEvent.ToolResult(call, text,
                     block.path("is_error").asBoolean(false) ? AgentEvent.Outcome.FAILED : AgentEvent.Outcome.DONE)));
         }
         var done = e.path("tool_use_result");
         var file = done.path("filePath").asText("");
-        if (out.size() == 1 && !file.isEmpty()) {
-            var call = ((AgentEvent.ToolResult) ((Agent) out.getFirst()).event()).call();
+        if (out.size() == 1 && out.getFirst() instanceof Agent(AgentEvent.ToolResult result) && !file.isEmpty()) {
+            var call = result.call();
             var original = done.path("originalFile");
             var path = inside(root, file);
             if (path.isPresent() && original.isTextual()) {
@@ -306,6 +319,28 @@ public final class ClaudeEvents {
             }
         }
         return out;
+    }
+
+    /** The largest picture a result's block is decoded from. */
+    static final int MAX_PICTURE = 32 << 20;
+
+    /** The first base64 picture among a tool result's blocks, when one is there and not too large. */
+    static java.util.Optional<byte[]> picture(JsonNode content) {
+        for (var b : content) {
+            var source = b.path("source");
+            if (b.path("type").asText().equals("image") && source.path("type").asText().equals("base64")) {
+                var data = source.path("data").asText("");
+                if (data.isEmpty() || data.length() / 4 * 3 > MAX_PICTURE) {
+                    return java.util.Optional.empty();
+                }
+                try {
+                    return java.util.Optional.of(java.util.Base64.getMimeDecoder().decode(data));
+                } catch (IllegalArgumentException e) {
+                    return java.util.Optional.empty();
+                }
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** A tool result's content: a string, or blocks whose text is joined. */

@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
+import lotus.agent.Attachments;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
 import lotus.core.Report;
@@ -792,6 +793,7 @@ public final class ClaudeCode implements AutoCloseable {
                         p.edited.putIfAbsent(path, before);
                     }
                 }
+                case ClaudeEvents.Shown(var call, var picture) -> keep(Attachments.shown(call), picture);
                 case ClaudeEvents.Asked(var ask, var call) -> {
                     var refusal = refused(ask.tool());
                     if (refusal.isPresent()) {
@@ -901,6 +903,18 @@ public final class ClaudeCode implements AutoCloseable {
                 p.emitted.put(f.path(), f.after());
             }
             emit.accept(f);
+        }
+    }
+
+    /** Writes {@code bytes} to {@code file} once; a picture that cannot be kept is only not shown again. */
+    private static void keep(Path file, byte[] bytes) {
+        try {
+            if (!Files.exists(file)) {
+                Files.createDirectories(file.getParent());
+                Files.write(file, bytes);
+            }
+        } catch (IOException e) {
+            Report.line("keep a tool's picture: " + e);
         }
     }
 

@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.StringJoiner;
+import lotus.agent.Attachments;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Json;
@@ -1365,16 +1366,14 @@ final class HarnessView {
                 }
             }
             case "read_file" -> {
-                var image = tool.state() == Session.ToolState.FAILED ? Optional.<lotus.api.Image>empty()
-                        : mentioned(root, tool.path()).flatMap(HarnessView::picture);
+                var image = tool.state() == Session.ToolState.DONE
+                        ? kept(tool).or(() -> mentioned(root, tool.path()).flatMap(HarnessView::picture))
+                        : Optional.<lotus.api.Image>empty();
                 var excerpt = EXCERPTS.get(output, Excerpt::parse);
                 if (image.isPresent()) {
-                    var shown = image.get();
-                    float scale = Math.min(1, Math.min(READ_WIDE / shown.width(), READ_HIGH / shown.height()));
-                    parts.add(ui.row(ui.row(ui.picture(shown).size(shown.width() * scale, shown.height() * scale))
-                                    .radius(t.radiusMd()).border(1, t.border()).clip()
-                                    .onPress(new Harness.OpenFile(tool.path())))
-                            .padding(Insets.symmetric(t.space(2), t.space(3))).key("picture"));
+                    var there = mentioned(root, tool.path()).filter(f -> held(f) != Held.NONE).isPresent();
+                    parts.add(thumbnail(image.get(), new Harness.OpenFile(there ? tool.path()
+                            : Attachments.shown(tool.call()).toString()), k));
                     shownLines = 0;
                 } else if (excerpt.isPresent()) {
                     var read = excerpt.get();
@@ -1402,6 +1401,10 @@ final class HarnessView {
                 }
             }
             default -> {
+                var image = tool.state() == Session.ToolState.DONE ? kept(tool) : Optional.<lotus.api.Image>empty();
+                if (image.isPresent()) {
+                    parts.add(thumbnail(image.get(), new Harness.OpenFile(Attachments.shown(tool.call()).toString()), k));
+                }
                 if (!output.isEmpty()) {
                     parts.add(copyable(clip(output, whole, false), output, false, k).key("output"));
                 }
@@ -1663,6 +1666,21 @@ final class HarnessView {
                 return Held.FILE;
             }
         });
+    }
+
+    /** The picture {@code tool}'s result carried, as the backend kept it ({@link Attachments#shown(String)}). */
+    private static Optional<lotus.api.Image> kept(Session.Tool tool) {
+        return picture(Attachments.shown(tool.call()));
+    }
+
+    /** A card's picture, scaled down to {@link #READ_WIDE} by {@link #READ_HIGH}; a press does {@code open}. */
+    private static Node.Keyed<Pad.Msg> thumbnail(lotus.api.Image shown, Pad.Msg open, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        float scale = Math.min(1, Math.min(READ_WIDE / shown.width(), READ_HIGH / shown.height()));
+        return ui.row(ui.row(ui.picture(shown).size(shown.width() * scale, shown.height() * scale))
+                        .radius(t.radiusMd()).border(1, t.border()).clip().onPress(open))
+                .padding(Insets.symmetric(t.space(2), t.space(3))).key("picture");
     }
 
     /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */

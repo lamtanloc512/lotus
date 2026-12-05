@@ -204,6 +204,23 @@ public final class Pointer {
         return Optional.empty();
     }
 
+    /** The message of the deepest box under {@code at} that takes a zoom gesture growing by {@code factor}. */
+    static <M> Optional<M> zoomAt(Measured<M> measured, Point at, float factor) {
+        var path = HitTest.path(measured, at);
+        for (int i = path.size() - 1; i >= 0; i--) {
+            if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+                for (var h : b.handlers()) {
+                    if (h instanceof lotus.api.Handler.OnZoom<M> zoom) {
+                        var r = path.get(i).bounds();
+                        return Optional.of(zoom.message(new lotus.api.Pinch(factor, at.x() - r.x(), at.y() - r.y(),
+                                r.width(), r.height())));
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     /** The drag handler of {@code box}, if it has one. */
     private static <M> Optional<lotus.api.Handler.OnDrag<M>> dragOf(LayoutBox<M> box) {
         if (box.content() instanceof lotus.api.Node.Box<M> b) {

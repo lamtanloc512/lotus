@@ -504,7 +504,7 @@ public final class Interaction {
     }
 
     /** Raw input, in logical pixels. */
-    public sealed interface Event permits PointerInput, Wheel, KeyDown, TextInput, Compose, Paste, Refresh, Tick, Held {
+    public sealed interface Event permits PointerInput, Wheel, Pinch, KeyDown, TextInput, Compose, Paste, Refresh, Tick, Held {
     }
 
     /** Time passed: the clock is now {@code now} seconds (any origin, never going back). */
@@ -517,6 +517,21 @@ public final class Interaction {
      */
     public record Wheel(Point at, float dx, float dy) implements Event {
     }
+
+    /**
+     * A trackpad pinch over {@code at}: what is there should grow by {@code factor} (more than 1 larger). The
+     * deepest box under it with {@link lotus.api.Handler.OnZoom} hears it; nothing else does.
+     */
+    public record Pinch(Point at, float factor) implements Event {
+        public Pinch {
+            if (!(factor > 0) || !Float.isFinite(factor)) {
+                throw new IllegalArgumentException("factor must be positive: " + factor);
+            }
+        }
+    }
+
+    /** How much a box that zooms grows per logical pixel the wheel turns up with the command key held. */
+    static final float WHEEL_ZOOM = 0.006f;
 
     /**
      * The modifier keys held now, whenever the host learns it: with each mouse event (they carry the keys) and with
@@ -694,6 +709,10 @@ public final class Interaction {
                 }
                 var scrolled = wheel(state, at, dx, dy, laidOut, measured, text);
                 yield dx == 0 && dy == 0 ? scrolled : endHoverOnScroll(scrolled, at, measured, out);
+            }
+            case Pinch(var at, var factor) -> {
+                Pointer.zoomAt(measured, at, factor).ifPresent(message -> out.add(new Send<>(message)));
+                yield state;
             }
             case KeyDown(var k) -> key(state, k, laidOut, measured, platform, text, out);
             case TextInput(var t, var start, var end) when focusedGrid(state, measured).isPresent() -> {
@@ -2480,8 +2499,11 @@ public final class Interaction {
         if (dy == 0 || !s.reach().command(platform)) {
             return Optional.empty();
         }
-        return FocusTree.at(measured, at).flatMap(FocusTree.Target::editor).flatMap(ed -> ed.assist().onZoom())
-                .map(f -> Objects.requireNonNull(f.apply(dy < 0 ? 1 : -1), "onZoom returned null"));
+        var editor = FocusTree.at(measured, at).flatMap(FocusTree.Target::editor).flatMap(ed -> ed.assist().onZoom());
+        if (editor.isPresent()) {
+            return editor.map(f -> Objects.requireNonNull(f.apply(dy < 0 ? 1 : -1), "onZoom returned null"));
+        }
+        return Pointer.zoomAt(measured, at, (float) Math.exp(-dy * WHEEL_ZOOM));
     }
 
     private static <M> State<M> wheel(State<M> s, Point at, float dx, float dy, Measured<M> laidOut,

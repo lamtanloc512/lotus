@@ -65,6 +65,7 @@ public final class TreeDump {
                         case Handler.OnPressHeld<?> held -> out.append(" onPressHeld=").append(held.modifiers());
                         case Handler.OnPressAt<?> _ -> out.append(" onPressAt");
                         case Handler.OnHoverChange<?> _ -> out.append(" onHoverChange");
+                        case Handler.OnZoom<?> _ -> out.append(" onZoom");
                         case Handler.PressKeys<?>(var keystroke) -> out.append(" pressKeys=").append(keystroke);
                     }
                 }

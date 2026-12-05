@@ -282,6 +282,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return handler(new Handler.OnHoverChange<>(toMessage));
         }
 
+        /** Sends {@code toMessage} of each step of a zoom gesture over this box; see {@link Handler.OnZoom}. */
+        public Box<M> onZoom(java.util.function.Function<Pinch, ? extends M> toMessage) {
+            return handler(new Handler.OnZoom<>(toMessage));
+        }
+
         /** Pressing this box presses {@code keystroke} for the focused node; see {@link Handler.PressKeys}. */
         public Box<M> pressKeys(String keystroke) {
             return handler(new Handler.PressKeys<>(keystroke));

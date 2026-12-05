@@ -16,7 +16,8 @@ import lotus.kit.Type;
  * A picture that zooms: fitted to its room (never past its own size), or drawn at a scale of its own size in a box
  * that scrolls both ways, with a bar above it to step the scale, fit it or show it at its own size; a double press
  * goes between fitted and its own size. The scale is kept by the picture's path ({@link Workspace.Live#zooms}), so
- * the editor's picture tab and the agent's file viewer show the same picture alike.
+ * the editor's picture tab and the agent's file viewer show the same picture alike. A trackpad pinch, or the wheel
+ * with the command key held, zooms it smoothly ({@link Magnify}); zoomed out past fitted, it fits again.
  *
  * <p>The scales are {@link #STEPS}; from fitted a step goes to the picture's own size. Pure. Laws
  * ({@code PicturesLawsTest}): a step in is larger and a step out smaller, but at the ends; a step lands on a scale of
@@ -35,7 +36,7 @@ final class Pictures {
         2.5f, 3f, 4f, 5f, 8f};
 
     /** Messages of zoomed pictures. */
-    sealed interface Msg extends Pad.Msg permits Zoom, Scale {
+    sealed interface Msg extends Pad.Msg permits Zoom, Scale, Magnify {
     }
 
     /** Step picture {@code key}'s scale up ({@code 1}) or down ({@code -1}). */
@@ -44,6 +45,14 @@ final class Pictures {
 
     /** Set picture {@code key}'s scale: {@link #FIT}, or a scale of its own size. */
     record Scale(String key, float scale) implements Msg {
+    }
+
+    /**
+     * A zoom gesture over picture {@code key} (a pinch, or the wheel with the command key): its scale, fitted
+     * meaning {@code fitted}, grows by {@code factor}. Going below {@code fitted}, the scale that fits its room,
+     * fits it again.
+     */
+    record Magnify(String key, float factor, float fitted) implements Msg {
     }
 
     /** Picture {@code key}'s scale in {@code m}. */
@@ -72,6 +81,20 @@ final class Pictures {
         return STEPS[0];
     }
 
+    /**
+     * The scale a gesture growing by {@code factor} from {@code from} goes to: {@link #FIT} at or below
+     * {@code fitted}, else at most the last of {@link #STEPS}.
+     */
+    static float magnified(float from, float factor, float fitted) {
+        float to = Math.min(from * factor, STEPS[STEPS.length - 1]);
+        return to <= fitted ? FIT : to;
+    }
+
+    /** The scale that fits a {@code width} by {@code height} picture in a {@code room} it may not grow past. */
+    static float fitted(float width, float height, float roomWidth, float roomHeight) {
+        return Math.max(STEPS[0], Math.min(1, Math.min(roomWidth / width, roomHeight / height)));
+    }
+
     /** The key of the picture the editor shows, if its active tab is one: what the zoom commands act on. */
     static Optional<String> shown(Pad.Model m) {
         return m.harness().view() == Harness.View.EDITOR && m.tab().orElse(null) instanceof Pad.Picture p
@@ -82,10 +105,15 @@ final class Pictures {
         var key = switch (msg) {
             case Zoom z -> z.key();
             case Scale s -> s.key();
+            case Magnify g -> g.key();
         };
         float to = switch (msg) {
             case Zoom(var k, var step) -> next(scale(m, k), step);
             case Scale(var k, var s) -> s;
+            case Magnify(var k, var factor, var fitted) -> {
+                float from = scale(m, k);
+                yield magnified(from == FIT ? fitted : from, factor, fitted);
+            }
         };
         var zooms = new HashMap<>(m.live().zooms());
         if (to == FIT) {
@@ -118,16 +146,19 @@ final class Pictures {
                         fit, own)
                 .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)));
         Msg toggle = new Scale(key, scale == 1 ? FIT : 1);
+        float pad = t.space(6);
         Node.Box<Pad.Msg> body;
         if (scale == FIT) {
             body = ui.column(ui.picture(image).fit(Node.Picture.Fit.SCALE_DOWN).grow(1).background(ground))
-                    .padding(t.space(6)).grow(1);
+                    .padding(pad).grow(1);
         } else {
             var picture = ui.row(ui.picture(image).size(image.width() * scale, image.height() * scale)
                     .background(ground));
             body = ui.column(ui.spacer(), ui.row(ui.spacer(), picture, ui.spacer()), ui.spacer())
-                    .padding(t.space(6)).grow(1).scrollY().scrollX();
+                    .padding(pad).grow(1).scrollY().scrollX();
         }
+        body = body.onZoom(p -> new Magnify(key, p.factor(),
+                fitted(image.width(), image.height(), p.width() - 2 * pad, p.height() - 2 * pad)));
         return ui.column(bar, k.separator(), body.onDoublePress(toggle).key("zoom-" + key + (scale == FIT ? "-fit" : "-scaled")))
                 .grow(1);
     }

@@ -67,4 +67,36 @@ class PicturesLawsTest {
         assertThat(Pictures.label(Pictures.FIT)).isEqualTo("Fit");
         assertThat(Pictures.label(step)).isEqualTo(Math.round(step * 100) + "%");
     }
+
+    @Property
+    void aGestureGrowsByItsFactorBetweenFittedAndTheLargest(@ForAll @net.jqwik.api.constraints.FloatRange(min = 0.1f, max = 8f) float from,
+                                                            @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.5f, max = 2f) float factor,
+                                                            @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.1f, max = 1f) float fitted) {
+        float to = Pictures.magnified(from, factor, fitted);
+        if (from * factor <= fitted) {
+            assertThat(to).isEqualTo(Pictures.FIT);
+        } else {
+            assertThat(to).isEqualTo(Math.min(from * factor, MAX)).isGreaterThan(fitted);
+        }
+    }
+
+    @Property
+    void aGestureAndItsInverseComeBack(@ForAll @net.jqwik.api.constraints.FloatRange(min = 1f, max = 4f) float from,
+                                       @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.8f, max = 1.25f) float factor) {
+        float there = Pictures.magnified(from, factor, 0.5f);
+        assertThat(Pictures.magnified(there, 1 / factor, 0.5f)).isCloseTo(from, org.assertj.core.data.Offset.offset(1e-4f));
+    }
+
+    @Property
+    void aFittedScaleNeverPassesItsOwnSize(@ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 5000) float w,
+                                           @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 5000) float h,
+                                           @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 3000) float rw,
+                                           @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 3000) float rh) {
+        float f = Pictures.fitted(w, h, rw, rh);
+        assertThat(f).isBetween(MIN, 1f);
+        if (f > MIN) {
+            assertThat(w * f).isLessThanOrEqualTo(rw + 0.01f);
+            assertThat(h * f).isLessThanOrEqualTo(rh + 0.01f);
+        }
+    }
 }

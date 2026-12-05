@@ -222,6 +222,35 @@ class ClaudeEventsLawsTest {
         assertThat(parse(result)).containsExactly(new ClaudeEvents.Done(42, 1_000_000));
     }
 
+    @Property
+    void aPictureInAResultIsKeptBeforeTheResult(@ForAll @StringLength(min = 1, max = 300) String bytes,
+                                                @ForAll @AlphaChars @StringLength(max = 40) String text) {
+        var picture = bytes.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var line = new ObjectMapper().createObjectNode().put("type", "user");
+        var block = line.putObject("message").putArray("content").addObject()
+                .put("type", "tool_result").put("tool_use_id", "toolu_9");
+        var content = block.putArray("content");
+        content.addObject().put("type", "image").putObject("source").put("type", "base64")
+                .put("media_type", "image/png").put("data", java.util.Base64.getEncoder().encodeToString(picture));
+        content.addObject().put("type", "text").put("text", text);
+        var events = parse(line.toString());
+        assertThat(events).hasSize(2);
+        assertThat(events.getFirst()).isInstanceOfSatisfying(ClaudeEvents.Shown.class, shown -> {
+            assertThat(shown.call()).isEqualTo("toolu_9");
+            assertThat(shown.picture()).isEqualTo(picture);
+        });
+        assertThat(events.get(1)).isEqualTo(new ClaudeEvents.Agent(
+                new AgentEvent.ToolResult("toolu_9", text, AgentEvent.Outcome.DONE)));
+    }
+
+    @Example
+    void aResultWithoutAPictureKeepsNone() {
+        assertThat(parse("""
+                {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_8",
+                "content":[{"type":"image","source":{"type":"url","url":"https://x"}},{"type":"text","text":"ok"}]}]}}""".replace("\n", "")))
+                .containsExactly(new ClaudeEvents.Agent(new AgentEvent.ToolResult("toolu_8", "ok", AgentEvent.Outcome.DONE)));
+    }
+
     @Example
     void aResultEndsTheTurnWithTheTokensWritten() {
         assertThat(parse(DONE)).containsExactly(new ClaudeEvents.Done(42, 0));

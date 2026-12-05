@@ -207,7 +207,16 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 var content = window.getContentRect();
                 resize(content.getWidth(), content.getHeight());
             }
-            case EventMouseMove m -> pointer(new Pointer.Move(logical(m.getX(), m.getY())));
+            case EventMouseMove m -> {
+                pointerAt = logical(m.getX(), m.getY());
+                pointer(new Pointer.Move(pointerAt));
+            }
+            case io.github.humbleui.jwm.EventTouchStart t ->
+                    pinches.start(t._id, t._fracX, t._fracY, t._deviceWidth, t._deviceHeight);
+            case io.github.humbleui.jwm.EventTouchMove t -> pinches.move(t._id, t._fracX, t._fracY)
+                    .ifPresent(f -> feed(new Interaction.Pinch(pointerAt, f)));
+            case io.github.humbleui.jwm.EventTouchEnd t -> pinches.end(t._id);
+            case io.github.humbleui.jwm.EventTouchCancel t -> pinches.end(t._id);
             case EventMouseButton b when b.getButton() == MouseButton.SECONDARY -> {
                 if (b.isPressed()) {
                     pointer(new Pointer.SecondaryDown(logical(b.getX(), b.getY())));
@@ -345,6 +354,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     /** A Control-click is held: its release is not a click. */
     private boolean controlClick;
+
+    /** Where the pointer last moved: a pinch zooms what is there. */
+    private Point pointerAt = Point.of(0, 0);
+
+    private final Pinches pinches = new Pinches();
 
     private void pointer(Pointer.Event event) {
         feed(new Interaction.PointerInput(event));

@@ -485,6 +485,12 @@ public final class Headless<S, M> {
         return this;
     }
 
+    /** Pinches the trackpad over ({@code x}, {@code y}): what is there should grow by {@code factor}. */
+    public Headless<S, M> pinch(float x, float y, float factor) {
+        feed(new Interaction.Pinch(Point.of(x, y), factor));
+        return this;
+    }
+
     /** Scrolls sideways by {@code dx} logical pixels over ({@code x}, {@code y}); positive scrolls toward the right. */
     public Headless<S, M> scrollSideways(float x, float y, float dx) {
         feed(new Interaction.Wheel(Point.of(x, y), dx, 0));
