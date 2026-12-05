@@ -826,7 +826,7 @@ final class HarnessView {
 
     /**
      * The commands the session left running, newest first: a dot in the colour of how each is doing, its name and its
-     * command; a press opens the call that started it in the command dialog.
+     * command; a press opens the call that started it in the command dialog, and a running one has Stop.
      */
     private static Node<Pad.Msg> backgroundRows(String session, List<BackgroundTasks.Task> tasks, Kit<Pad.Msg> k) {
         var ui = k.ui();
@@ -842,7 +842,10 @@ final class HarnessView {
                                             .maxLines(1),
                                     k.text(b.command(), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground())
                                             .maxLines(1)).width(0).grow(1),
-                            k.text(b.state().label, Type.XS).color(t.mutedForeground()).noWrap()))
+                            b.state() == BackgroundTasks.State.RUNNING
+                                    ? quiet(k, Icons.SQUARE, "Stop", new Harness.StopBackground(session, b.name()))
+                                            .tooltip("Stop " + b.name()).key("stop")
+                                    : k.text(b.state().label, Type.XS).color(t.mutedForeground()).noWrap()))
                     .height(t.space(10)).onPress(new Harness.OpenCommand(session, b.call()))
                     .tooltip("Show how it started; its state is what the transcript last said");
         })).gap(t.space(0.25f));

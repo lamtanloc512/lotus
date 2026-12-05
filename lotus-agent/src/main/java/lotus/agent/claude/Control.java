@@ -136,6 +136,11 @@ public final class Control {
         return tree(body).map(o -> o.path("backgrounded").asBoolean(true)).orElse(false);
     }
 
+    /** Asks Claude Code to stop its background task {@code task}, a command it runs with {@code run_in_background}. */
+    public static String stopTask(String request, String task) {
+        return request(request, JSON.createObjectNode().put("subtype", "stop_task").put("task_id", task));
+    }
+
     /** Asks Claude Code to work in {@code mode} from now on. */
     public static String setMode(String request, Session.Mode mode) {
         return request(request, JSON.createObjectNode().put("subtype", "set_permission_mode")

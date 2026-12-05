@@ -595,6 +595,18 @@ final class Harness {
     record Background() implements Msg {
     }
 
+    /** Stop the command session {@code session}'s agent left running in the background as {@code name}. */
+    record StopBackground(String session, String name) implements Msg {
+    }
+
+    /**
+     * The stop of background command {@code name} returned what it says of how the command ended, or why it could
+     * not; a stop that worked goes in the transcript as a {@code stop_background} call, so the Background section and
+     * the agent see it.
+     */
+    record BackgroundStopped(String session, String name, Result<String> said) implements Msg {
+    }
+
     /** Session {@code session}'s command went to the background ({@code moved}), or the backend could not move it. */
     record Backgrounded(String session, boolean moved) implements Msg {
     }
@@ -1188,6 +1200,25 @@ final class Harness {
                     text.fold(t -> t, e -> "Could not read " + path + ": " + e))))));
             case OpenDiff(var path) -> Next.of(m.harness(h.dialog(Optional.of(new DiffView(path)))));
             case OpenAgent(var session, var agent) -> Next.of(m.harness(h.dialog(Optional.of(new AgentView(session, agent)))));
+            case StopBackground(var id, var name) -> {
+                var root = h.layout().root(id, m.root());
+                yield Next.of(m, Cmd.perform(() -> port.stopBackground(root, id, name).orElseThrow(() ->
+                                new java.io.IOException("This agent cannot stop it now: it ended with its process, or"
+                                        + " the agent runs its commands itself (Codex).")),
+                        r -> new BackgroundStopped(id, name, r)));
+            }
+            case BackgroundStopped(var id, var name, var said) -> said.fold(text -> {
+                var s = h.byId(id);
+                if (s.isEmpty()) {
+                    return Next.<Pad.Model, Pad.Msg>of(m);
+                }
+                var call = "user-stop-" + s.get().items().size();
+                var input = new lotus.agent.Json.Obj(Map.of("name", new lotus.agent.Json.Str(name))).render();
+                var report = text.startsWith("No background command") ? name + " has ended already" : text;
+                var next = Session.apply(Session.apply(s.get(), new AgentEvent.ToolCall(call, "stop_background", input,
+                        "")), new AgentEvent.ToolResult(call, report, AgentEvent.Outcome.DONE));
+                return keep(Next.of(m.harness(h.put(next))), id, env);
+            }, error -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Could not stop " + name, error));
             case OpenCommand(var session, var call) -> Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
             case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
             case AcceptHunk(var id, var path, var hunk) -> {

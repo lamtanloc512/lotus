@@ -808,6 +808,14 @@ public final class Agents implements AutoCloseable {
         return tools.detach(memory(sessionId));
     }
 
+    /**
+     * Stops the background command named {@code name}, as {@code stop_background} does, and says how it ended; the
+     * user's stop, outside any turn.
+     */
+    public String stopBackground(String name) throws InterruptedException {
+        return background.stop(name);
+    }
+
     /** Session {@code key}'s run is over: steers it was given and never read are dropped. */
     private void over(String key) {
         var inbox = inboxes.remove(key);

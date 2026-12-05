@@ -90,6 +90,8 @@ class ControlLawsTest {
     void backgroundNamesTheCallAndItsAnswerSaysWhetherItMoved() throws Exception {
         assertThat(JSON.readTree(Control.background("b1", "toolu_9"))).isEqualTo(JSON.readTree("""
                 {"type":"control_request","request_id":"b1","request":{"subtype":"background_tasks","tool_use_id":"toolu_9"}}"""));
+        assertThat(JSON.readTree(Control.stopTask("s1", "bash_3"))).isEqualTo(JSON.readTree("""
+                {"type":"control_request","request_id":"s1","request":{"subtype":"stop_task","task_id":"bash_3"}}"""));
         assertThat(Control.backgrounded("{\"backgrounded\":true}")).isTrue();
         assertThat(Control.backgrounded("{}")).isTrue();
         assertThat(Control.backgrounded("{\"backgrounded\":false}")).isFalse();

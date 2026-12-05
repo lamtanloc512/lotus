@@ -534,6 +534,33 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /**
+     * Stops the background task {@code task} of {@code session}'s Claude Code (a command run with
+     * {@code run_in_background}), whether a turn runs or not. Waits up to ten seconds for Claude Code to answer;
+     * {@code false} when no process serves the session, Claude Code knows no such task, or no answer came.
+     */
+    public boolean stopTask(String session, String task) {
+        var p = procs.get(session);
+        if (p == null || p.stopped || task.isEmpty()) {
+            return false;
+        }
+        var id = "stop-task-" + requests.incrementAndGet();
+        var reply = new java.util.concurrent.CompletableFuture<String>();
+        p.replies.put(id, reply);
+        try {
+            p.send(Control.stopTask(id, task));
+            reply.get(10, TimeUnit.SECONDS);
+            return true;
+        } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            p.replies.remove(id);
+        }
+    }
+
+    /**
      * Stops {@code session}'s turn: the turn being read ends at once, Claude Code is asked to drop the steers it has not
      * taken in and to interrupt, and its process is ended (killed after three seconds if it does not go); the next
      * request resumes the conversation.
@@ -828,8 +855,10 @@ public final class ClaudeCode implements AutoCloseable {
                         p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
                 case ClaudeEvents.Answered(var request, var ok, var body) -> {
                     var reply = p.replies.remove(request); // else the mode was set, an interrupt taken, a steer dropped
-                    if (reply != null) {
-                        reply.complete(ok ? body : "");
+                    if (reply != null && ok) {
+                        reply.complete(body);
+                    } else if (reply != null) {
+                        reply.completeExceptionally(new IOException(body.isBlank() ? "Claude Code refused it" : body));
                     }
                 }
                 case ClaudeEvents.Queued(var command, var state) -> {

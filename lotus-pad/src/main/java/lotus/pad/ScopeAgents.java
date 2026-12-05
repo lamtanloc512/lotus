@@ -425,6 +425,32 @@ final class ScopeAgents implements AgentPort {
     }
 
     @Override
+    public java.util.Optional<String> stopBackground(Path root, String session, String name) {
+        var provider = settings().provider();
+        if (provider == AgentSettings.Provider.CLAUDE_CODE) {
+            var c = claude;
+            return c.isPresent() && c.get().stopTask(session, name) ? java.util.Optional.of(name + " is stopped")
+                    : java.util.Optional.empty();
+        }
+        if (provider == AgentSettings.Provider.CODEX || onServer.contains(session)) {
+            return java.util.Optional.empty();
+        }
+        Agents agent;
+        synchronized (this) {
+            agent = agents.get(root.toAbsolutePath().normalize());
+        }
+        if (agent == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(agent.stopBackground(name));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return java.util.Optional.empty();
+        }
+    }
+
+    @Override
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         server.ifPresent(s -> s.stop(session));

@@ -37,6 +37,11 @@ class AgentPanelTest {
         }
 
         @Override
+        public Optional<String> stopBackground(Path folder, String session, String name) {
+            return name.equals("dev-server") ? Optional.of(name + " is stopped (signal 9).") : Optional.empty();
+        }
+
+        @Override
         public void stop(String session) {
         }
 
@@ -220,5 +225,27 @@ class AgentPanelTest {
                 .contains("text \"dev-server\"").contains("text \"npm run dev\"");
         app.press("dev-server").settle();
         assertThat(app.state().harness().dialog()).get().isEqualTo(new Harness.CommandView("s1", "b1"));
+    }
+
+    @Example
+    void stopEndsACommandLeftRunningAndTheTranscriptSaysSo() throws IOException {
+        var app = session(Theme.light(), 0, 1, Size.of(1500, 900));
+        for (var name : List.of("dev-server", "watcher")) {
+            app.send(new Harness.Event("s1", new AgentEvent.ToolCall(name, "start_background",
+                    "{\"command\":\"npm run " + name + "\",\"name\":\"" + name + "\"}", "")));
+            app.send(new Harness.Event("s1", new AgentEvent.ToolResult(name, name + " is running (pid 9).",
+                    AgentEvent.Outcome.DONE)));
+        }
+        app.send(new Harness.ShowRight()).settle();
+        assertThat(app.dump()).contains("text \"2 running\"");
+        app.press("Stop").settle(); // the newest row's: its own press, not the row's
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(app.state().toasts().shown()).extracting(Toasts.Toast::title).contains("Could not stop watcher");
+        app.send(new Harness.StopBackground("s1", "dev-server")).settle();
+        assertThat(BackgroundTasks.of(app.state().harness().session().items()))
+                .extracting(BackgroundTasks.Task::name, BackgroundTasks.Task::state)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("watcher", BackgroundTasks.State.RUNNING),
+                        org.assertj.core.groups.Tuple.tuple("dev-server", BackgroundTasks.State.STOPPED));
+        assertThat(app.dump()).contains("text \"1 running\"").contains("text \"Stopped\"");
     }
 }
