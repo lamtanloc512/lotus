@@ -49,6 +49,12 @@ Monochrome by intent: colour comes from the screenshots and the diff, not the ch
 Real Lotuspad screenshots only, taken on macOS, with personal details (host names, spending) painted out. Icons are
 inline Lucide paths, as in the app.
 
+The hero's one ornament is a lotus in 3D drawn in monospaced characters (`lotus.js`, a canvas beside the heading):
+three rings of petals and a seed pod, lit and depth-tested per character cell, turning slowly over rippling water.
+Petals use `--lotus`, the pod `--fg`, the water `--fg-muted`. It gathers from scattered code glyphs on load and
+scrambles under the pointer; it stands still under reduced motion and stops while off screen or in a hidden tab.
+On a phone it sits under the call to action.
+
 ## Analytics
 
 Umami, self-hosted in the same Railway project (`umami` service, Postgres beside it), at

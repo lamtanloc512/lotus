@@ -166,6 +166,9 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .cta-note { margin-top: 14px; font-size: 14px; color: var(--fg-muted); }
 .shot-hero { margin-top: 56px; }
 .shot-hero img { width: 100%; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 40px; align-items: center; }
+.lotus-art { justify-self: end; width: 100%; max-width: 540px; }
+.lotus-art canvas { display: block; touch-action: pan-y; }
 
 /* Models */
 .models { padding: 56px 0 0; }
@@ -427,6 +430,8 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 /* Tablet */
 @media (max-width: 1040px) {
   h1 { font-size: 54px; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .lotus-art { justify-self: center; max-width: 480px; }
   .feature, .feature-flip { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .feature-flip .feature-text { order: 0; }
   .lotus-grid { grid-template-columns: minmax(0, 1fr); padding: 36px; }
@@ -442,6 +447,7 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
   h1 { font-size: 40px; }
   h1 br { display: none; }
   .lede { font-size: 17px; }
+  .lotus-art { max-width: 380px; }
   .cta .btn { flex: 1 1 100%; }
   .shot-hero { margin-top: 36px; width: 100%; overflow: hidden; }
   .shot-hero img { width: 160%; max-width: none; margin-left: 0; }

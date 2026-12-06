@@ -50,9 +50,10 @@
 <main id="main">
 
 <section class="hero" id="top">
-  <div class="wrap">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
     <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Public beta · Open source · macOS, Linux and Windows</p>
-    <h1>The agent is the<br>main view.</h1>
+    <h1>The agent is the <br>main view.</h1>
     <p class="lede">Lotuspad is a code editor built around a coding agent. You ask; it plans, edits and runs commands in your
       folder, and every change comes back as a diff you accept hunk by hunk. Native, pure Java, drawn on the GPU.
       No Electron, no web view.</p>
@@ -64,6 +65,8 @@
       <a class="btn btn-outline btn-lg" href="https://github.com/lamtanloc512/lotus-ui" data-umami-event="view-source">View source</a>
     </div>
     <p class="cta-note js-dl-note">Free and Apache-2.0. Each build carries its own Java runtime.</p>
+    </div>
+    <div class="lotus-art" aria-hidden="true"><canvas></canvas></div>
   </div>
   <div class="wrap-wide shot-hero">
     <img src="img/agent.webp" srcset="img/agent-1200.webp 1200w, img/agent.webp 2000w" sizes="(min-width: 1320px) 1280px, 100vw"
@@ -411,5 +414,6 @@
 </footer>
 
 <script src="app.js" defer></script>
+<script src="lotus.js" defer></script>
 </body>
 </html>
