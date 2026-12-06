@@ -695,7 +695,8 @@ final class Editors {
             float y = b.y() + top(map, i, m) - area.scrollY();
             if (seg.inCells()) { // only the part on screen, from its column
                 float cell = cell(m, text);
-                int c0 = Math.max(0, (int) Math.floor(area.scrollX() / cell) - LONG_ROW_MARGIN);
+                int c0 = Math.min(seg.shown().length(),
+                        Math.max(0, (int) Math.floor(area.scrollX() / cell) - LONG_ROW_MARGIN));
                 int c1 = Math.min(seg.shown().length(), (int) Math.ceil((area.scrollX() + b.width()) / cell)
                         + LONG_ROW_MARGIN);
                 if (c0 > 0 && c0 < seg.shown().length() && Character.isLowSurrogate(seg.shown().charAt(c0))) {

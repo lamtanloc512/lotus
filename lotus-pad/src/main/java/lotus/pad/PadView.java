@@ -262,11 +262,14 @@ final class PadView {
         var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
                 label, "", key.lit(), press).height(look.tall());
         row = named(row, Style.empty().fontSize(look.textSize()));
-        if (r.folder() && look.boldFolders() || r.project()) {
+        if (r.folder() && look.boldFolders() && !r.project()) {
             row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
         }
+        if (r.project() && !key.lit()) {
+            row = named(row, Style.empty().color(t.info()));
+        }
         var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(r.depth() + 1);
-        var item = tinted(row, key.tint(), t).access(r.folder() ? said.expanded(open) : said)
+        var item = (r.project() ? row : tinted(row, key.tint(), t)).access(r.folder() ? said.expanded(open) : said)
                 .onPressHeld("mod", new Menus.PickMore(r.path()))
                 .onPressHeld("shift", new Menus.PickRange(r.path()))
                 .onContextMenu(a -> new Menus.ShowMenu(target, a));

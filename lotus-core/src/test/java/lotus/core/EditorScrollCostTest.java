@@ -34,6 +34,21 @@ class EditorScrollCostTest {
         assertThat(Editors.longestScans - before).isZero();
     }
 
+    /** Scrolled past the end of a long row, the row draws as empty, not as a substring out of its bounds. */
+    @Example
+    void aLongRowScrolledPastItsEndDraws() {
+        var text = "y".repeat(Editors.LONG_ROW + 100) + "\n" + "x".repeat(Editors.LONG_ROW * 5);
+        Program<String, String> program = Program.of(text, lotus.api.Cmd.none(),
+                (s, ui) -> Ui.<String>of().column(Ui.<String>of().editor(s, t -> t).autofocus(true).grow(1)).grow(1),
+                (s, m) -> Next.of(m));
+        var app = Headless.start(program, Size.of(600, 300), Trees.TEXT, Platform.MAC).settle();
+        app.key("mod-down").key("end").settle();
+        var area = app.interaction().areas().values().iterator().next();
+        assertThat(area.scrollX()).as("scrolled past the first row's end").isGreaterThan(Editors.LONG_ROW * 2f);
+        var rows = app.overlay().editors().values().iterator().next().rows();
+        assertThat(rows).extracting(Interaction.Row::text).contains("");
+    }
+
     @Property
     void theLongestLineIsTheWidestLineExpanded(@ForAll @CharRange(from = 'a', to = 'c') @CharRange(from = '\t', to = '\n')
                                                String text, @ForAll boolean rope) {
