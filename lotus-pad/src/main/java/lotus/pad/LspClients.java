@@ -2009,6 +2009,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         }
         if (spec.id().equals("java")) { // jdtls keeps its index in a data folder, one per project
             var data = home.resolve(".lotuspad").resolve("jdtls").resolve(Integer.toHexString(root.toString().hashCode()));
+            var half = Files.isDirectory(data) ? JdtlsData.halfImported(root) : List.<Path>of();
+            if (!half.isEmpty()) {
+                lotus.core.Report.line("LSP: " + name + " left " + half.size() + " module(s) of " + root
+                        + " half configured (" + half.getFirst().getFileName() + "…); importing the project anew");
+                ManagedServers.delete(data);
+            }
             Files.createDirectories(data);
             args.add("-data");
             args.add(data.toString());
