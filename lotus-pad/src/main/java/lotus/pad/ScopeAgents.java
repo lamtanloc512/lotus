@@ -338,7 +338,9 @@ final class ScopeAgents implements AgentPort {
                 });
                 var made = maker.make(dir, now, opts, tokens, settingsFolder);
                 made.checks(checks(dir));
-                made.crew(desk);
+                if (serving) {
+                    made.crew(desk);
+                }
                 var hooks = hooks();
                 made.hooks(hooks.afterEdit());
                 var mcp = mcpServers();
@@ -914,6 +916,9 @@ final class ScopeAgents implements AgentPort {
 
     /** Where session {@code session} reaches the crew over MCP, the server started if it was not. */
     private java.util.Optional<String> crewAt(String session) {
+        if (!serving) {
+            return java.util.Optional.empty();
+        }
         synchronized (crewLock) {
             try {
                 if (crewServer == null) {
@@ -926,9 +931,22 @@ final class ScopeAgents implements AgentPort {
         }
     }
 
+    /** Whether the window takes the crew's calls: only the app's own window does ({@link #serveCrew}). */
+    private volatile boolean serving;
+
+    /**
+     * Has the window take the agents' crew calls ({@link #crew}): the app's window, whose loop runs commands on threads
+     * of their own. A port made elsewhere (a test's headless window, which runs a command to its end before the next)
+     * gives no desk, so no command waits for calls for ever.
+     */
+    ScopeAgents serveCrew() {
+        serving = true;
+        return this;
+    }
+
     @Override
     public CrewDesk crew() {
-        return desk;
+        return serving ? desk : CrewDesk.NONE;
     }
 
     @Override
