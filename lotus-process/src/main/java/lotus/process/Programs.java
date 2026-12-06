@@ -94,10 +94,10 @@ public final class Programs {
         }
         var out = new ArrayList<String>();
         for (var e : exts) {
-            out.add(name + e);
             var l = e.toLowerCase(Locale.ROOT);
+            out.add(name + l);
             if (!l.equals(e)) {
-                out.add(name + l);
+                out.add(name + e);
             }
         }
         return out;
