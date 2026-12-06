@@ -190,7 +190,7 @@ public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foregro
     /**
      * The Auvyx syntax colours from {@code t}'s tokens: keywords in {@code info}, strings in {@code success},
      * numbers and annotations in {@code warning}, comments muted and italic, types and headings in the text
-     * colour.
+     * colour, a diff's added lines in {@code success} and removed ones in {@code destructive}.
      */
     public static SyntaxTheme of(Theme t) {
         var rules = List.of(
@@ -203,7 +203,9 @@ public record SyntaxTheme(String name, List<Rule> rules, Optional<Color> foregro
                 Rule.of("entity.name.type, entity.name.class, support.class, support.type.property-name",
                         t.foreground()).weight(FontWeight.MEDIUM),
                 Rule.of("markup.heading, entity.name.section", t.foreground()).weight(FontWeight.BOLD),
-                Rule.of("entity.name.tag, markup.underline.link, punctuation.definition.list", t.info()));
+                Rule.of("entity.name.tag, markup.underline.link, punctuation.definition.list", t.info()),
+                Rule.of("markup.inserted", t.success()),
+                Rule.of("markup.deleted", t.destructive()));
         return new SyntaxTheme("Auvyx", rules, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
     }
 

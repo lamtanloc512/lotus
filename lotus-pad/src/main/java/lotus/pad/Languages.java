@@ -29,7 +29,8 @@ final class Languages {
         CONSTANT("constant.language"), COMMENT("comment.line"), BLOCK_COMMENT("comment.block"),
         TYPE("entity.name.type"), ANNOTATION("storage.type.annotation"), HEADING("markup.heading"),
         TAG("entity.name.tag"), ATTRIBUTE("entity.other.attribute-name"), KEY("support.type.property-name"),
-        LINK("markup.underline.link"), RAW("markup.inline.raw"), LIST("punctuation.definition.list");
+        LINK("markup.underline.link"), RAW("markup.inline.raw"), LIST("punctuation.definition.list"),
+        INSERTED("markup.inserted"), DELETED("markup.deleted");
 
         final String scope;
 
@@ -145,15 +146,16 @@ final class Languages {
                 case "XML" -> "text.xml";
                 case "HTML" -> "text.html.basic";
                 case "Plain Text" -> "text.plain";
-                default -> "source." + name.toLowerCase(Locale.ROOT).replace("javascript", "js")
-                        .replace("typescript", "ts");
+                default -> LanguageCatalog.scope(name).orElse("source." + name.toLowerCase(Locale.ROOT)
+                        .replace("javascript", "js").replace("typescript", "ts").replace(" ", ""));
             };
         }
 
         /**
          * The pairs it closes as typed: round, square and curly brackets, and the quotes it writes strings with
-         * (a Rust apostrophe is a lifetime as often as a character, so Rust has only double quotes). Languages
-         * Lotuspad knows nothing about close nothing.
+         * (a Rust apostrophe is a lifetime as often as a character, so Rust has only double quotes); a catalog
+         * language closes its family's quotes ({@link LanguageCatalog.Lex}). Languages Lotuspad knows nothing about
+         * close nothing.
          */
         Syntax syntax() {
             return syntax(true);
@@ -172,14 +174,16 @@ final class Languages {
                 case "CSS", "HTML", "XML" -> Syntax.of(BRACKETS, "\"'");
                 case "JSON" -> Syntax.of("[]{}", "\"");
                 case "Markdown" -> Syntax.of("()[]", "`");
-                default -> Syntax.NONE;
+                default -> lexer.equals("c") ? Syntax.of(BRACKETS, "\"'")
+                        : family().map(f -> Syntax.of(BRACKETS, f.quotes())).orElse(Syntax.NONE);
             };
             return pairs.comment(comment());
         }
 
         /**
          * How it comments lines out: {@code //} for the C family and its kin, {@code #} for Python, shell and the
-         * configuration formats, a block pair for CSS, Markdown, XML and HTML, none for JSON and plain text.
+         * configuration formats, a block pair for CSS, Markdown, XML and HTML, none for JSON and plain text; a
+         * catalog language as its family writes a line comment, else a block one.
          */
         Syntax.Comment comment() {
             return switch (name) {
@@ -188,8 +192,14 @@ final class Languages {
                 case "Python", "Shell", "YAML", "TOML", "Config" -> new Syntax.Comment.Line("#");
                 case "CSS" -> new Syntax.Comment.Block("/*", "*/");
                 case "HTML", "XML", "Markdown" -> new Syntax.Comment.Block("<!--", "-->");
-                default -> Syntax.Comment.NONE;
+                default -> lexer.equals("c") ? new Syntax.Comment.Line("//") : lexer.equals("hash")
+                        ? new Syntax.Comment.Line("#") : family().map(Languages::comment).orElse(Syntax.Comment.NONE);
             };
+        }
+
+        /** How its family writes comments and strings, when the generic lexer reads it. */
+        java.util.Optional<LanguageCatalog.Lex> family() {
+            return java.util.Optional.ofNullable(LanguageCatalog.FAMILIES.get(lexer));
         }
 
         /** What opens a block at the end of a line: a colon too in Python and YAML. */
@@ -199,6 +209,11 @@ final class Languages {
     }
 
     private static final String BRACKETS = "()[]{}";
+
+    private static Syntax.Comment comment(LanguageCatalog.Lex lex) {
+        return !lex.lines().isEmpty() ? new Syntax.Comment.Line(lex.lines().getFirst())
+                : lex.open().isEmpty() ? Syntax.Comment.NONE : new Syntax.Comment.Block(lex.open(), lex.close());
+    }
 
     private static final Map<String, Syntax> SYNTAXES = new ConcurrentHashMap<>();
 
@@ -219,33 +234,55 @@ final class Languages {
             case "jsonc", "json5" -> "json";
             default -> w;
         };
-        return of("code." + ext);
+        return LanguageCatalog.fence(w).map(Languages::of).orElseGet(() -> of("code." + ext));
     }
 
+    /**
+     * The language of a file name, or of a path's last name: by the whole name first ({@code Dockerfile},
+     * {@code .gitignore}, {@code CMakeLists.txt}), then by the extension; one Lotuspad does not know is named by its
+     * extension and coloured by nothing.
+     */
     static Language of(String fileName) {
-        var name = fileName.toLowerCase(Locale.ROOT);
+        var base = fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1);
+        var name = base.toLowerCase(Locale.ROOT);
+        var known = LanguageCatalog.of(name);
         int dot = name.lastIndexOf('.');
         var ext = dot < 0 ? "" : name.substring(dot + 1);
+        if (known.isPresent()) {
+            return known.get();
+        }
         return switch (ext) {
-            case "java" -> new Language("Java", "c", "java");
+            case "java", "jsh" -> new Language("Java", "c", "java");
             case "kt", "kts" -> new Language("Kotlin", "c", "kotlin");
-            case "scala", "sc", "sbt" -> new Language("Scala", "c", "scala");
-            case "js", "mjs", "cjs", "jsx" -> new Language("JavaScript", "c", "js");
-            case "ts", "tsx" -> new Language("TypeScript", "c", "js");
+            case "scala", "sc", "sbt", "mill" -> new Language("Scala", "c", "scala");
+            case "js", "mjs", "cjs", "jsx", "es6" -> new Language("JavaScript", "c", "js");
+            case "ts", "tsx", "mts", "cts" -> new Language("TypeScript", "c", "js");
             case "c", "h" -> new Language("C", "c", "c");
-            case "cpp", "cc", "hpp", "cxx" -> new Language("C++", "c", "c");
+            case "cpp", "cc", "hpp", "cxx", "hh", "hxx", "h++", "c++", "ipp", "tpp", "inl", "ino" ->
+                    new Language("C++", "c", "c");
             case "rs" -> new Language("Rust", "c", "rust");
             case "go" -> new Language("Go", "c", "go");
             case "swift" -> new Language("Swift", "c", "swift");
-            case "css", "scss" -> new Language("CSS", "c", "css");
-            case "py" -> new Language("Python", "hash", "python");
-            case "sh", "bash", "zsh" -> new Language("Shell", "hash", "shell");
-            case "yml", "yaml" -> new Language("YAML", "hash", "");
-            case "toml", "properties", "ini", "conf" -> new Language(ext.equals("toml") ? "TOML" : "Config", "hash", "");
-            case "json" -> new Language("JSON", "json", "");
-            case "md", "markdown" -> new Language("Markdown", "md", "");
-            case "xml", "html", "htm", "svg", "xhtml" -> new Language(ext.equals("xml") ? "XML" : "HTML", "xml", "");
-            case "txt", "" -> new Language("Plain Text", "none", "");
+            case "css", "scss", "sass", "less", "styl", "pcss", "postcss" -> new Language("CSS", "c", "css");
+            case "py", "pyi", "pyw", "pyx", "pxd", "bzl", "star", "wsgi", "ipy", "gyp" ->
+                    new Language("Python", "hash", "python");
+            case "sh", "bash", "zsh", "fish", "ksh", "csh", "tcsh", "command", "bats" ->
+                    new Language("Shell", "hash", "shell");
+            case "yml", "yaml", "cff" -> new Language("YAML", "hash", "");
+            case "toml", "properties", "ini", "conf", "cfg", "cnf", "env", "desktop", "service", "timer", "socket",
+                 "mount", "inf", "editorconfig", "gitconfig", "npmrc" ->
+                    new Language(ext.equals("toml") ? "TOML" : "Config", "hash", "");
+            case "json", "jsonc", "json5", "jsonl", "ndjson", "geojson", "webmanifest", "har", "ipynb",
+                 "code-workspace", "babelrc", "eslintrc", "prettierrc" -> new Language("JSON", "json", "");
+            case "md", "markdown", "mdx", "mkd", "mdown", "markdn", "mdwn", "rmd", "qmd" ->
+                    new Language("Markdown", "md", "");
+            case "xml", "xsd", "xsl", "xslt", "plist", "csproj", "fsproj", "vbproj", "props", "targets", "resx",
+                 "xaml", "fxml", "wsdl", "iml", "storyboard", "xib", "rss", "atom", "kml", "gpx", "nuspec", "pom" ->
+                    new Language("XML", "xml", "");
+            case "html", "htm", "svg", "xhtml", "vue", "svelte", "astro", "jsp", "asp", "aspx", "cshtml", "razor",
+                 "erb", "hbs", "handlebars", "mustache", "njk", "twig", "liquid", "ejs", "jinja", "j2", "tmpl",
+                 "gohtml" -> new Language("HTML", "xml", "");
+            case "txt", "text", "" -> new Language("Plain Text", "none", "");
             default -> new Language(ext.toUpperCase(Locale.ROOT), "none", "");
         };
     }
@@ -263,14 +300,17 @@ final class Languages {
     }
 
     private static Highlighter lexer(Language language, Palette p) {
-        var keywords = language.keywords().equals("scala") ? SCALA : KEYWORDS.getOrDefault(language.keywords(), Set.of());
+        var keywords = language.keywords().equals("scala") ? SCALA : KEYWORDS.getOrDefault(language.keywords(),
+                LanguageCatalog.KEYWORDS.getOrDefault(language.keywords(), Set.of()));
         return switch (language.lexer()) {
-            case "c" -> clike(keywords, p, Set.of("java", "scala", "kotlin").contains(language.keywords()));
+            case "c" -> clike(keywords, p, Set.of("java", "scala", "kotlin", "groovy", "dart", "cs")
+                    .contains(language.keywords()));
             case "hash" -> hash(keywords, p);
             case "json" -> json(p);
             case "md" -> markdown(p);
             case "xml" -> xml(p);
-            default -> Highlighter.NONE;
+            case "diff" -> diff(p);
+            default -> language.family().map(f -> family(f, keywords, p)).orElse(Highlighter.NONE);
         };
     }
 
@@ -594,6 +634,109 @@ final class Languages {
                 }
             }
             return new Highlighter.Line(out, 0);
+        };
+    }
+
+    static final int FAMILY_BLOCK = 5;
+
+    /**
+     * A catalog language as its family writes it ({@link LanguageCatalog.Lex}): line comments, a block comment across
+     * lines, strings on one line, numbers, keywords (ignoring case when the family does), constants, Capitalised
+     * types where case counts, and TeX's {@code \commands}.
+     */
+    static Highlighter family(LanguageCatalog.Lex lex, Set<String> keywords, Palette p) {
+        var lowered = lex.noCase() ? keywords.stream().map(w -> w.toLowerCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()) : keywords;
+        return (line, state) -> {
+            var out = new ArrayList<Highlighter.Token>();
+            int n = line.length();
+            int i = 0;
+            if (state == FAMILY_BLOCK) {
+                int end = line.indexOf(lex.close());
+                if (end < 0) {
+                    out.add(new Highlighter.Token(0, n, p.get(Kind.BLOCK_COMMENT)));
+                    return new Highlighter.Line(out, FAMILY_BLOCK);
+                }
+                i = end + lex.close().length();
+                out.add(new Highlighter.Token(0, i, p.get(Kind.BLOCK_COMMENT)));
+            }
+            int lead = n - line.stripLeading().length();
+            while (i < n) {
+                char c = line.charAt(i);
+                if (!lex.open().isEmpty() && line.startsWith(lex.open(), i)) {
+                    int end = line.indexOf(lex.close(), i + lex.open().length());
+                    if (end < 0) {
+                        out.add(new Highlighter.Token(i, n, p.get(Kind.BLOCK_COMMENT)));
+                        return new Highlighter.Line(out, FAMILY_BLOCK);
+                    }
+                    out.add(new Highlighter.Token(i, end + lex.close().length(), p.get(Kind.BLOCK_COMMENT)));
+                    i = end + lex.close().length();
+                } else if (lineComment(lex, line, i, lead)) {
+                    out.add(new Highlighter.Token(i, n, p.comment()));
+                    break;
+                } else if (lex.quotes().indexOf(c) >= 0) {
+                    int end = quoted(line, i, c);
+                    out.add(new Highlighter.Token(i, end, p.string()));
+                    i = end;
+                } else if (Character.isDigit(c) && (i == 0 || !Character.isLetterOrDigit(line.charAt(i - 1)))) {
+                    int end = number(line, i);
+                    out.add(new Highlighter.Token(i, end, p.number()));
+                    i = end;
+                } else if (lex.commands() && c == '\\' && i + 1 < n && Character.isLetter(line.charAt(i + 1))) {
+                    int end = i + 1;
+                    while (end < n && Character.isLetter(line.charAt(end))) {
+                        end++;
+                    }
+                    out.add(new Highlighter.Token(i, end, p.keyword()));
+                    i = end;
+                } else if (Character.isLetter(c) || c == '_' || c == '@' && i + 1 < n
+                        && Character.isLetter(line.charAt(i + 1))) {
+                    int end = word(line, i + 1);
+                    var w = line.substring(i, end);
+                    if (CONSTANTS.contains(w) || lex.noCase() && Set.of("true", "false", "null")
+                            .contains(w.toLowerCase(Locale.ROOT))) {
+                        out.add(new Highlighter.Token(i, end, p.get(Kind.CONSTANT)));
+                    } else if (lowered.contains(lex.noCase() ? w.toLowerCase(Locale.ROOT) : w)) {
+                        out.add(new Highlighter.Token(i, end, p.keyword()));
+                    } else if (!lex.noCase() && Character.isUpperCase(c) && w.length() > 1
+                            && !w.equals(w.toUpperCase(Locale.ROOT))) {
+                        out.add(new Highlighter.Token(i, end, p.type()));
+                    }
+                    i = end;
+                } else {
+                    i++;
+                }
+            }
+            return new Highlighter.Line(out, 0);
+        };
+    }
+
+    /** Whether a line comment of {@code lex} starts at {@code i}; one spelled as a word only at the line's start. */
+    private static boolean lineComment(LanguageCatalog.Lex lex, String line, int i, int lead) {
+        for (var token : lex.lines()) {
+            if (Character.isLetter(token.charAt(0))) {
+                int end = i + token.length();
+                if (i == lead && line.regionMatches(true, i, token, 0, token.length())
+                        && (end == line.length() || line.charAt(end) == ' ')) {
+                    return true;
+                }
+            } else if (line.startsWith(token, i)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A diff or patch: added lines, removed lines, hunk heads and file heads. */
+    static Highlighter diff(Palette p) {
+        return (line, state) -> {
+            int n = line.length();
+            var kind = line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@") ? Kind.HEADING
+                    : line.startsWith("+") || line.startsWith(">") ? Kind.INSERTED
+                    : line.startsWith("-") || line.startsWith("<") ? Kind.DELETED
+                    : line.startsWith("diff ") || line.startsWith("index ") ? Kind.COMMENT : null;
+            return new Highlighter.Line(kind == null || n == 0 ? List.of()
+                    : List.of(new Highlighter.Token(0, n, p.get(kind))), 0);
         };
     }
 

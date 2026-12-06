@@ -412,10 +412,10 @@ final class PadView {
             return Icons.FILE_IMAGE;
         }
         return switch (Languages.of(name).lexer()) {
-            case "c", "hash" -> Icons.FILE_CODE;
             case "json" -> Icons.FILE_BRACES;
             case "md", "xml" -> Icons.FILE_TEXT;
-            default -> lower.endsWith(".txt") || lower.endsWith(".log") ? Icons.FILE_TEXT : Icons.FILE;
+            case "none" -> lower.endsWith(".txt") || lower.endsWith(".log") ? Icons.FILE_TEXT : Icons.FILE;
+            default -> Icons.FILE_CODE;
         };
     }
 
