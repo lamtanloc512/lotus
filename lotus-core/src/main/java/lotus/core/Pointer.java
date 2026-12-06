@@ -30,7 +30,7 @@ public final class Pointer {
      *
      * @param <M> the message type
      */
-    public sealed interface State<M> permits Idle, Pressing, Dragging, Panning {
+    public sealed interface State<M> permits Idle, Pressing, Dragging, Panning, Thumbing {
     }
 
     /**
@@ -94,6 +94,19 @@ public final class Pointer {
         public Panning {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(last, "last");
+        }
+    }
+
+    /**
+     * Holding the thumb of {@code box}'s scrollbar, sideways ({@code across}) or not, since the button went down on it;
+     * {@code grip} is how far along the thumb the pointer took it, so the thumb keeps that point under the pointer. It
+     * sends nothing, and goes on when the pointer leaves the window.
+     *
+     * @param <M> the message type
+     */
+    public record Thumbing<M>(NodeId box, boolean across, float grip) implements State<M> {
+        public Thumbing {
+            Objects.requireNonNull(box, "box");
         }
     }
 
@@ -415,6 +428,7 @@ public final class Pointer {
                     middleAt(measured, at).<List<Effect<M>>>map(msg -> List.of(new Send<>(msg))).orElse(List.of()));
             case Leave _ when state instanceof Dragging<M> d -> new Step<>(d, List.of()); // the drag goes on outside
             case Leave _ when state instanceof Panning<M> p -> new Step<>(p, List.of()); // so does a pan
+            case Leave _ when state instanceof Thumbing<M> t -> new Step<>(t, List.of());
             case Leave _ -> new Step<>(new Idle<>(), List.of());
         };
     }

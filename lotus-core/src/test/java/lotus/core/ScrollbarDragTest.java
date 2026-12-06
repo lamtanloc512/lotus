@@ -1,0 +1,138 @@
+package lotus.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Style;
+import lotus.api.Update;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.FloatRange;
+
+/**
+ * A scrollbar's thumb is held and dragged: the box follows the pointer in proportion, clamped to its ends, and the drag
+ * goes on beyond the window until the button comes up; a press on the track brings the thumb's middle under it.
+ */
+class ScrollbarDragTest {
+
+    private static final float MAX = 100 * 30 - 200;
+    private static final float TRACK = 200 - 4;
+    private static final float LENGTH = TRACK * 200 / (200 + MAX);
+    private static final float RANGE = TRACK - LENGTH;
+    private static final float BAR_X = 300 - Interaction.SCROLLBAR - 2 + Interaction.SCROLLBAR / 2;
+
+    /** A column of 100 pressable rows of 30 high in a window 300 by 200; a press on a row counts in the state. */
+    private static Headless<Integer, Update<Integer>> list(Platform platform) {
+        var program = Program.<Integer>simple(0, (count, ui) -> {
+            var rows = new ArrayList<Node.Keyed<Update<Integer>>>();
+            for (int i = 0; i < 100; i++) {
+                rows.add(ui.row().style(Style.empty().height(30)).onPress(n -> n + 1).key("row-" + i));
+            }
+            return ui.column(ui.column(rows).scrollY().grow(1));
+        });
+        return Headless.start(program, Size.of(300, 200), TextMeasurer.monospace(), platform);
+    }
+
+    private static float offset(Headless<Integer, Update<Integer>> app) {
+        return -app.measured().root().children().getFirst().children().getFirst().bounds().y();
+    }
+
+    private static float thumbTop(Headless<Integer, Update<Integer>> app) {
+        return 2 + RANGE * offset(app) / MAX;
+    }
+
+    @Property(tries = 60)
+    void draggingTheThumbMovesTheBoxInProportionClampedToItsEnds(@ForAll @FloatRange(min = 0, max = 1) float start,
+                                                                 @ForAll @FloatRange(min = -400, max = 400) float by) {
+        var app = list(Platform.LINUX);
+        app.down(BAR_X, 3).hover(BAR_X, 3 + RANGE * start).up(BAR_X, 3 + RANGE * start);
+        float from = offset(app);
+        float grab = thumbTop(app) + LENGTH / 2;
+        app.down(BAR_X, grab).hover(BAR_X, grab + by);
+        assertThat(offset(app)).isCloseTo(Math.clamp(from + by * MAX / RANGE, 0, MAX), within(0.5f));
+        app.up(BAR_X, grab + by).settle();
+        assertThat(app.state()).as("a press on the scrollbar presses nothing under it").isZero();
+    }
+
+    @Example
+    void theDragGoesOnPastTheWindowUntilTheButtonComesUp() {
+        var app = list(Platform.LINUX);
+        app.down(BAR_X, 5).hover(BAR_X, 900);
+        assertThat(offset(app)).isEqualTo(MAX);
+        app.hover(BAR_X, -300);
+        assertThat(offset(app)).isZero();
+        app.up(BAR_X, -300).hover(BAR_X, 150);
+        assertThat(offset(app)).as("once released the thumb no longer follows").isZero();
+    }
+
+    @Example
+    void aPressOnTheTrackBringsTheThumbsMiddleUnderThePointer() {
+        var app = list(Platform.LINUX);
+        app.down(BAR_X, 120);
+        assertThat(thumbTop(app) + LENGTH / 2).isCloseTo(120, within(0.5f));
+        app.hover(BAR_X, 130);
+        assertThat(thumbTop(app) + LENGTH / 2).isCloseTo(130, within(0.5f));
+    }
+
+    @Example
+    void aPressBesideTheScrollbarStillPressesTheRow() {
+        var app = list(Platform.LINUX);
+        app.click(150, 50).settle();
+        assertThat(app.state()).isOne();
+        assertThat(offset(app)).isZero();
+    }
+
+    @Example
+    void onMacTheHiddenBarShowsUnderThePointerAndCanThenBeGrabbed() {
+        var app = list(Platform.MAC);
+        app.advance(Duration.ofSeconds(2)).idle();
+        assertThat(app.overlay().scrollbars()).as("hidden once the box rests").allMatch(b -> b.alpha() == 0);
+        app.hover(BAR_X, 100);
+        assertThat(app.overlay().scrollbars()).anyMatch(b -> b.alpha() == 1);
+        app.down(BAR_X, 100).hover(BAR_X, 150).up(BAR_X, 150).settle();
+        assertThat(offset(app)).isGreaterThan(0);
+        assertThat(app.state()).isZero();
+    }
+
+    @Example
+    void onMacAHiddenBarTakesNoPressThatStartedOnTheRow() {
+        var app = list(Platform.MAC);
+        app.advance(Duration.ofSeconds(2)).idle();
+        app.feedDrag(150, 100, BAR_X, 100).settle();
+        assertThat(app.state()).as("the button went down on the row, so the row is pressed").isOne();
+        assertThat(offset(app)).isZero();
+    }
+
+    @Example
+    void aSidewaysThumbDragsTheRow() {
+        var program = Program.<Integer>simple(0, (count, ui) -> {
+            var boxes = new ArrayList<Node.Keyed<Update<Integer>>>();
+            for (int i = 0; i < 100; i++) {
+                boxes.add(ui.row().style(Style.empty().width(40).height(30)).key("box-" + i));
+            }
+            return ui.column(ui.row(boxes).scrollX().style(Style.empty().width(300)));
+        });
+        var app = Headless.start(program, Size.of(300, 200), TextMeasurer.monospace(), Platform.LINUX);
+        float y = 30 - Interaction.SCROLLBAR / 2 - 2;
+        app.down(4, y).hover(54, y).up(54, y);
+        float maxX = 100 * 40 - 300;
+        float range = 296 - 296 * 300 / (300 + maxX);
+        float left = -app.measured().root().children().getFirst().children().getFirst().bounds().x();
+        assertThat(left).isCloseTo(50 * maxX / range, within(0.5f));
+    }
+
+    @Example
+    void aHeldThumbStaysHeldWhenThePointerLeavesTheWindow() {
+        Pointer.State<Update<Integer>> held = new Pointer.Thumbing<>(NodeId.ROOT, false, 3);
+        var step = Pointer.step(held, new Pointer.Leave(), list(Platform.LINUX).measured());
+        assertThat(step.state()).isEqualTo(held);
+        assertThat(step.effects()).isEqualTo(List.of());
+    }
+}
