@@ -363,6 +363,38 @@ public final class PluginStore {
         }
     }
 
+    /**
+     * Installs, as {@code name@market} at {@code version}, the plugin another agent keeps in {@code folder}: its
+     * manifest is {@value Plugins#MANIFEST}, else Codex's {@code .codex-plugin/plugin.json} in the same shape, else
+     * the name alone; on as {@code enabled} says. One of the same id is replaced.
+     *
+     * @throws IOException when it cannot be read or copied (the message says why)
+     */
+    public Installed adopt(Path folder, String name, String market, String version, boolean enabled) throws IOException {
+        synchronized (LOCK) {
+            if (!Files.isDirectory(folder)) {
+                throw new IOException(folder + " is not a folder");
+            }
+            var staging = staging();
+            try {
+                var staged = staging.resolve("plugin");
+                copy(folder.toRealPath(), staged);
+                var codex = staged.resolve(".codex-plugin").resolve("plugin.json");
+                var own = staged.resolve(Plugins.MANIFEST);
+                if (!Files.isRegularFile(own, LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(codex, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectories(own.getParent());
+                    Files.copy(codex, own);
+                }
+                var manifest = manifest(staged, Plugins.Manifest.bare(name));
+                return place(staging, staged, new PluginIndex.Plugin(name, market,
+                        version.isEmpty() ? manifest.version() : version, enabled), manifest);
+            } finally {
+                delete(staging);
+            }
+        }
+    }
+
     /** Removes the plugin {@code id}, its folder and what it kept; nothing when it is not installed. */
     public void uninstall(String id) throws IOException {
         synchronized (LOCK) {
