@@ -110,6 +110,7 @@ public final class CodexServer implements AutoCloseable {
         final java.util.Set<String> busy = ConcurrentHashMap.newKeySet(); // threads with a turn in progress
         volatile boolean limitsRead; // the account's limits were asked for
         final java.util.Set<String> loaded = ConcurrentHashMap.newKeySet(); // threads this process knows
+        final Map<String, Boolean> trust = new ConcurrentHashMap<>(); // whether each loaded thread loads its project's own files
         final StringBuilder err = new StringBuilder(); // the end of its standard error
         volatile boolean alive = true;
         volatile Thread errReader; // what keeps err, ended when the process's standard error closes
@@ -658,13 +659,21 @@ public final class CodexServer implements AutoCloseable {
         if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
             params.put("model", model);
         }
-        crewAt.apply(session).ifPresent(url -> params.putObject("config")
+        var config = params.putObject("config");
+        crewAt.apply(session).ifPresent(url -> config
                 .put("mcp_servers." + lotus.agent.CrewServer.NAME + ".url", url)
                 .put("mcp_servers." + lotus.agent.CrewServer.NAME + ".default_tools_approval_mode", "approve"));
+        var project = codex.trusts(dir).orElse(false);
+        var projects = config.putObject("projects"); // decided here, so Codex never records a trust of its own
+        Codex.levels(dir, project).forEach((folder, level) -> projects.putObject(folder).put("trust_level", level));
+        if (thread != null && p.loaded.contains(thread) && !Boolean.valueOf(project).equals(p.trust.get(thread))) {
+            unload(p, turn, thread); // opened under another decision: loaded again under this one
+        }
         if (thread != null && !p.loaded.contains(thread)) {
             try {
                 p.call("thread/resume", params.deepCopy().put("threadId", thread), answerLimit, () -> turn.stopped);
                 p.loaded.add(thread);
+                p.trust.put(thread, project);
             } catch (Stopped e) {
                 throw e;
             } catch (IOException e) {
@@ -683,6 +692,7 @@ public final class CodexServer implements AutoCloseable {
             }
             threads.put(session, thread);
             p.loaded.add(thread);
+            p.trust.put(thread, project);
             if (lost != null) {
                 emit.accept(new AgentEvent.Note("Codex could not pick the earlier conversation up again (" + lost
                         + "), so this request starts a new thread" + (replayed ? ", told what was said so far."
@@ -690,6 +700,25 @@ public final class CodexServer implements AutoCloseable {
             }
         }
         return thread;
+    }
+
+    /**
+     * Lets {@code p} let go of {@code thread}, so the next resume loads it again with the settings it is given; a
+     * Codex that cannot is left as it is, and the thread keeps its settings until the process is started again.
+     */
+    private void unload(Proc p, Turn turn, String thread) throws IOException {
+        try {
+            p.call("thread/unsubscribe", JSON.createObjectNode().put("threadId", thread), answerLimit,
+                    () -> turn.stopped);
+            p.loaded.remove(thread);
+            p.trust.remove(thread);
+        } catch (Stopped e) {
+            throw e;
+        } catch (IOException e) {
+            if (!p.alive) {
+                throw e;
+            }
+        }
     }
 
     /**

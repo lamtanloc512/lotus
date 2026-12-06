@@ -2179,19 +2179,23 @@ final class Harness {
                             port.run(root, id, memory, out, mode, e -> emit.accept(new Ran(run, new Event(id, e))));
                         },
                         r -> new Ran(run, new Ended(id, r))), Cmd.after(SECOND, new Second(id, 1)),
-                        claudeTrust(by, root))), id, env);
+                        projectTrust(by, root))), id, env);
     }
 
     /**
-     * For a run on Claude Code in {@code root}: the project's own Claude Code files that would run something and are
-     * not trusted, asked about ({@link ClaudeTrust}); until they are, Claude Code loads only the user's settings.
+     * For a run on Claude Code or Codex in {@code root}: the project's own files of that backend that would run
+     * something and are not trusted, asked about ({@link ClaudeTrust}, {@link CodexTrust}); until they are, the backend
+     * loads only the user's settings.
      */
-    private static Cmd<Pad.Msg> claudeTrust(String by, Path root) {
-        if (!by.equals(lotus.agent.claude.ClaudeCode.NAME)) {
-            return Cmd.none();
+    private static Cmd<Pad.Msg> projectTrust(String by, Path root) {
+        var home = Path.of(System.getProperty("user.home"));
+        if (by.equals(lotus.agent.claude.ClaudeCode.NAME)) {
+            return Cmd.perform(() -> ClaudeTrust.asked(root, home), Trusting.Found::new);
         }
-        return Cmd.perform(() -> ClaudeTrust.asked(root, Path.of(System.getProperty("user.home"))),
-                Trusting.Found::new);
+        if (by.equals(lotus.agent.codex.Codex.NAME)) {
+            return Cmd.perform(() -> CodexTrust.asked(root, home), Trusting.Found::new);
+        }
+        return Cmd.none();
     }
 
     /**

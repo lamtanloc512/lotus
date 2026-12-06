@@ -46,6 +46,15 @@ def log(line):
             f.write(line + "\n")
 
 
+def trusted(method, params):
+    """Logs the trust level the thread's settings give its folder, to the file `trust` in the state folder."""
+    if STATE:
+        projects = params.get("config", {}).get("projects", {})
+        level = projects.get(params.get("cwd", ""), {}).get("trust_level", "none")
+        with open(os.path.join(STATE, "trust"), "a") as f:
+            f.write("%s %s\n" % (method, level))
+
+
 def known(thread):
     path = os.path.join(STATE or "", "threads")
     return bool(STATE) and os.path.exists(path) and thread in open(path).read().split()
@@ -144,16 +153,20 @@ while True:
     log(str(method))
     if method == "initialize":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"userAgent": "fake"}})
-    elif method == "thread/start":
+    elif method == "thread/start" or method == "thread/resume":
+        trusted(method, msg["params"])
+        if method == "thread/resume":
+            if known(msg["params"]["threadId"]):
+                send({"jsonrpc": "2.0", "id": msg["id"], "result": {"thread": {"id": msg["params"]["threadId"]}}})
+            else:
+                send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "no rollout found"}})
+            continue
         if STATE:
             with open(os.path.join(STATE, "threads"), "a") as f:
                 f.write(THREAD + "\n")
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"thread": {"id": THREAD}}})
-    elif method == "thread/resume":
-        if known(msg["params"]["threadId"]):
-            send({"jsonrpc": "2.0", "id": msg["id"], "result": {"thread": {"id": msg["params"]["threadId"]}}})
-        else:
-            send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32600, "message": "no rollout found"}})
+    elif method == "thread/unsubscribe":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"status": "unsubscribed"}})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
     elif method == "turn/steer":

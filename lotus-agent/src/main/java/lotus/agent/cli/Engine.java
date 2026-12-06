@@ -39,6 +39,7 @@ public interface Engine extends AutoCloseable {
         if (settings.provider() == AgentSettings.Provider.CODEX) {
             var codex = lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path))
                     .orElseThrow(() -> new IllegalStateException("Install Codex first: " + lotus.agent.codex.Codex.INSTALL));
+            codex.trustByCodex(); // a terminal's own run: the project's files load as codex exec would load them
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {

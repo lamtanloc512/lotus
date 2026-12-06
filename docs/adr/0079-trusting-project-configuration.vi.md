@@ -21,7 +21,8 @@ Những gì khác mà file của dự án có thể khiến Lotuspad chạy, và
 - Hook (`~/.lotuspad/hooks.json`) và MCP server (`~/.lotuspad/mcp.json`, plugin đã cài) chỉ được đọc từ thư mục của
   người dùng. Skill, command và agent của dự án (`.lotuspad/…`, `.claude/…`) là văn bản đưa cho agent, không bao giờ được chạy.
 - Claude Code và Codex đọc file dự án của riêng chúng (hook trong `.claude/settings.json`, `.mcp.json`,
-  `.codex/config.toml`) theo luật của chúng khi người dùng bắt đầu session với chúng; Lotuspad không nới rộng những gì chúng chạy.
+  `.codex/config.toml`) khi người dùng bắt đầu session với chúng. Chạy theo cách Lotuspad chạy, cả hai sẽ nạp file của dự
+  án mà người dùng không quyết định (xem hai đoạn bên dưới), nên cả hai đều theo cùng bản ghi.
 - Một language server, khi đã chạy, có thể chạy bản build của dự án (jdtls import bản build Gradle, Metals chạy sbt): đó là
   điều mà mở dự án trong bất kỳ editor nào cũng làm, không phải một setting của Lotuspad.
 
@@ -72,3 +73,21 @@ settings của người dùng, và khi đã tin thì tiến trình kế tiếp c
 đổi sẽ khởi động lại, tiếp tục cuộc hội thoại của nó). Dòng lệnh (`lotus-agent`) nạp chúng như `claude -p` sẽ nạp, vì thư
 mục là thư mục người dùng chạy nó. Luật trong `ProjectSettingsTest` và `ClaudeTrustLawsTest`; `ClaudeCodeTest` kiểm tra
 cờ và việc khởi động lại.
+
+**Thư mục dự án của Codex (2026-12-06).** Codex nạp `.codex/config.toml` (MCP server, hook, `notify`, sandbox và
+approval), `.codex/hooks.json` và `.codex/rules/*.rules` (các lệnh được phép chạy không cần hỏi) của một dự án chỉ khi
+bản ghi của chính nó (`[projects."<path>"] trust_level` trong `~/.codex/config.toml`) đánh dấu thư mục là trusted.
+`codex exec` để một thư mục chưa có quyết định ở trạng thái untrusted, nhưng app server của nó, thứ Lotuspad chạy để hỏi
+approval, ghi một thư mục chưa có quyết định là trusted vào file đó ngay lần đầu nó mở thread ở đó với một sandbox được
+ghi vào thư mục, nên từ đó mọi thư mục một session từng chạy đều nạp file riêng của nó, trong Lotuspad lẫn trong Codex
+người dùng tự chạy. Codex lấy quyết định từ settings của session trước bản ghi của nó và tra một thư mục theo tên của
+chính thư mục đó trước, nên Lotuspad trao cho nó một quyết định ở mỗi lượt chạy: `-c projects={…}` cho `codex exec`, khóa
+`projects` trong `config` của `thread/start` và `thread/resume` cho app server, cho thư mục (như được đưa và khi đã giải
+các link) là `trusted` hay `untrusted` theo bản ghi, và mọi thư mục phía trên là `untrusted` (`ProjectConfig.levels`,
+`ProjectConfig.toml`). Codex không bao giờ ghi một thư mục đã có quyết định, và không có gì được ghi vào settings Codex
+của người dùng. `ProjectConfig` (thuần, trong `lotus.agent.codex`) liệt kê những gì các file sẽ nạp: mọi setting của
+`config.toml` dưới bảng của nó, từng command của hook, từng rule; `CodexTrust` hỏi về chúng bằng cùng dialog khi một lượt
+chạy trên Codex bắt đầu. Một thread đã nạp mà quyết định của nó thay đổi sẽ được thả ra (`thread/unsubscribe`) và tiếp tục
+lại với quyết định mới. Dòng lệnh (`lotus-agent`) không trao quyết định nào (`Codex.trustByCodex`), vì nó chạy `codex exec`
+ở nơi người dùng chạy, theo bản ghi của chính Codex. Luật trong `ProjectConfigTest` và `CodexTrustLawsTest`; `CodexTest`
+và `CodexServerFaultsTest` kiểm tra những gì mỗi lượt chạy được trao.

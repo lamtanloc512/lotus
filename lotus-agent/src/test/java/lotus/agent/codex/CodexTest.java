@@ -69,6 +69,27 @@ class CodexTest {
                 "sandbox_workspace_write.network_access=true").endsWith("thread-1", "-");
     }
 
+    /**
+     * Each run hands Codex the folder's trust, untrusted until Lotuspad trusts it; a Codex left to its own record is
+     * handed none.
+     */
+    @Example
+    void aRunHandsCodexTheFoldersTrust() {
+        var c = new Codex(codex);
+        assertThat(c.trusts(root)).contains(false);
+        var levels = Codex.levels(root, false);
+        assertThat(levels).containsEntry(root.toString(), ProjectConfig.UNTRUSTED);
+        assertThat(c.command("s1", Session.Mode.ASK, "", "low", List.of(), levels))
+                .containsSubsequence("-c", "projects=" + ProjectConfig.toml(levels));
+        assertThat(c.command("s1", Session.Mode.ASK, "", "low")).noneMatch(a -> a.startsWith("projects="));
+        c.trustProjects(d -> d.equals(root));
+        assertThat(c.trusts(root)).contains(true);
+        assertThat(Codex.levels(root, true)).containsEntry(root.toString(), ProjectConfig.TRUSTED)
+                .containsEntry(root.getParent().toString(), ProjectConfig.UNTRUSTED);
+        c.trustByCodex();
+        assertThat(c.trusts(root)).isEmpty();
+    }
+
     /** A run shows Codex's messages, commands and file changes, with the diff of each file. */
     @Example
     void aRunShowsMessagesCommandsAndDiffs() throws IOException {

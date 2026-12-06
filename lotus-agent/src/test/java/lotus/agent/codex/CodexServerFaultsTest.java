@@ -25,6 +25,7 @@ class CodexServerFaultsTest {
     Path dir;
     Path root;
     CodexServer server;
+    Codex cli;
 
     @BeforeEach
     void fakeServer() throws IOException {
@@ -37,7 +38,8 @@ class CodexServerFaultsTest {
         var codex = dir.resolve("codex");
         Files.writeString(codex, "#!/bin/sh\nFAKE_CODEX_STATE=\"" + dir + "\" exec python3 -u \"" + script + "\"\n");
         Files.setPosixFilePermissions(codex, PosixFilePermissions.fromString("rwx------"));
-        server = new CodexServer(new Codex(codex), Duration.ofSeconds(30),
+        cli = new Codex(codex);
+        server = new CodexServer(cli, Duration.ofSeconds(30),
                 new Patience(Duration.ofMillis(50), Duration.ofMillis(200), Duration.ofMillis(1500)),
                 Duration.ofSeconds(2), Duration.ofMillis(400));
     }
@@ -64,6 +66,23 @@ class CodexServerFaultsTest {
 
     private static String error(List<AgentEvent> events) {
         return ((AgentEvent.Finished) events.getLast()).error();
+    }
+
+    /**
+     * A thread is handed Lotuspad's decision on its folder, untrusted until the folder is trusted, so Codex never
+     * records one of its own; once it changes, the thread lets go and is loaded again with the new one.
+     */
+    @Test
+    void aThreadIsHandedTheFoldersTrustAndLoadedAgainWhenItChanges() throws IOException {
+        var trusted = new java.util.concurrent.atomic.AtomicBoolean();
+        cli.trustProjects(d -> trusted.get());
+        assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        trusted.set(true);
+        assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        assertThat(Files.readAllLines(dir.resolve("trust")))
+                .containsExactly("thread/start untrusted", "thread/resume trusted");
+        assertThat(calls()).containsSubsequence("thread/unsubscribe", "thread/resume");
     }
 
     @Test

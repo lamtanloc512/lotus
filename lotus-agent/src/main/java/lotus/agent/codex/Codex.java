@@ -243,8 +243,60 @@ public final class Codex {
         crewAt = java.util.Objects.requireNonNull(at, "at");
     }
 
+    /**
+     * Whether Lotuspad trusts a folder's own Codex files ({@link ProjectConfig}): none by default; {@code null} when
+     * Codex's own record decides.
+     */
+    private volatile java.util.function.Predicate<Path> trusted = dir -> false;
+
+    /**
+     * Lets Codex load the own files ({@link ProjectConfig#FOLDER}) of the folders {@code trusts} accepts, from the next
+     * run on; every other folder, and every folder above the one a run is in, is handed to Codex as untrusted.
+     */
+    public void trustProjects(java.util.function.Predicate<Path> trusts) {
+        trusted = java.util.Objects.requireNonNull(trusts, "trusts");
+    }
+
+    /**
+     * Leaves the decision to Codex's own trust record, as {@code codex exec} run in a terminal would: no decision is
+     * handed over, so a folder the record does not name loads none of its own files. For a run by the user's own
+     * command, never for an app server, which records a folder with no decision as trusted.
+     */
+    public void trustByCodex() {
+        trusted = null;
+    }
+
+    /** Whether a run in {@code dir} may load its own Codex files; empty when Codex decides ({@link #trustByCodex}). */
+    Optional<Boolean> trusts(Path dir) {
+        var t = trusted;
+        return t == null ? Optional.empty() : Optional.of(t.test(dir));
+    }
+
+    /**
+     * The trust decisions for a run in {@code dir} ({@link ProjectConfig#levels}), its links resolved where they can
+     * be. Reads the disk.
+     */
+    static Map<String, String> levels(Path dir, boolean trusted) {
+        Path real;
+        try {
+            real = dir.toRealPath();
+        } catch (IOException | RuntimeException missing) {
+            real = dir;
+        }
+        return ProjectConfig.levels(dir, real, trusted, java.io.File.separatorChar == '\\');
+    }
+
     /** {@link #command(String, Session.Mode, String, String)} attaching {@code images} (files) to the request. */
     List<String> command(String session, Session.Mode mode, String model, String effort, List<Path> images) {
+        return command(session, mode, model, effort, images, Map.of());
+    }
+
+    /**
+     * {@link #command(String, Session.Mode, String, String, List)} handing Codex {@code levels}, its trust decisions by
+     * folder ({@link ProjectConfig#levels}), when there are any.
+     */
+    List<String> command(String session, Session.Mode mode, String model, String effort, List<Path> images,
+                         Map<String, String> levels) {
         var c = new ArrayList<String>();
         c.add(codex.toString());
         c.add("exec");
@@ -256,6 +308,9 @@ public final class Codex {
                 "sandbox_mode=\"" + sandbox(mode) + "\""));
         if (mode == Session.Mode.AUTO) {
             c.addAll(List.of("-c", "sandbox_workspace_write.network_access=true"));
+        }
+        if (!levels.isEmpty()) {
+            c.addAll(List.of("-c", "projects=" + ProjectConfig.toml(levels)));
         }
         if (!model.isBlank() && !model.equals(DEFAULT)) {
             c.addAll(List.of("-m", model));
@@ -319,7 +374,7 @@ public final class Codex {
         try {
             var images = lotus.agent.Attachments.images(request).stream()
                     .flatMap(path -> lotus.agent.Attachments.picture(dir, path).stream()).toList(); // pictures go as images
-            var pb = process(command(session, mode, model, effort, images)).directory(dir.toFile());
+            var pb = process(command(session, mode, model, effort, images, trusts(dir).map(t -> levels(dir, t)).orElse(Map.of()))).directory(dir.toFile());
             pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             p = pb.start();
         } catch (IOException e) {
