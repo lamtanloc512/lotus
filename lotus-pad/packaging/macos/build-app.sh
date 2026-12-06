@@ -3,7 +3,8 @@
 #   mvn -q install -DskipTests && lotus-pad/packaging/macos/build-app.sh arm64 target/dist
 # Runs on macOS or Linux (curl, tar, zip). On a Mac of the same CPU it also launches the app once to make its AOT cache
 # (../train-aot.sh), which halves the time to the first window; elsewhere, or with NO_AOT=1, the app has none.
-# The app is not signed: on first launch run
+# With SIGN=1 (or SIGN="identity") the app is signed by sign-app.sh after its AOT cache is made, and zipped with ditto,
+# which keeps the signatures of its scripts. Unsigned, on first launch run
 #   xattr -dr com.apple.quarantine Lotuspad.app
 set -euo pipefail
 ARCH=${1:?arm64 or x64}
@@ -130,5 +131,11 @@ cp "$HERE/README-mac.txt" "$WORK/ĐỌC-TRƯỚC.txt"
 mkdir -p "$OUT"
 ZIP="$(cd "$OUT" && pwd)/Lotuspad-$VERSION-macos-$ARCH.zip"
 rm -f -- "$ZIP"
-(cd "$WORK" && zip -qry "$ZIP" Lotuspad.app "ĐỌC-TRƯỚC.txt")
+if [ -n "${SIGN-}" ]; then
+  WHO=(); [ "$SIGN" = 1 ] || WHO=("$SIGN")
+  "$HERE/sign-app.sh" "$WORK/Lotuspad.app" "${WHO[@]+"${WHO[@]}"}"
+  (cd "$WORK" && mkdir pack && mv Lotuspad.app "ĐỌC-TRƯỚC.txt" pack/ && ditto -c -k --sequesterRsrc pack "$ZIP")
+else
+  (cd "$WORK" && zip -qry "$ZIP" Lotuspad.app "ĐỌC-TRƯỚC.txt")
+fi
 echo "$ZIP"
