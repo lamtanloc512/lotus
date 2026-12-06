@@ -33,12 +33,16 @@ public enum Target {
         return title;
     }
 
-    /** The target {@code provider} runs on. */
-    public static Target of(AgentSettings.Provider provider) {
+    /**
+     * The target {@code provider} runs on; none for OpenCode, which reads its own setup (ADR 0083: Lotuspad hands it
+     * nothing yet).
+     */
+    public static Optional<Target> of(AgentSettings.Provider provider) {
         return switch (provider) {
-            case ANTHROPIC, OPENAI -> LOTUS;
-            case CLAUDE_CODE -> CLAUDE_CODE;
-            case CODEX -> CODEX;
+            case ANTHROPIC, OPENAI -> Optional.of(LOTUS);
+            case CLAUDE_CODE -> Optional.of(CLAUDE_CODE);
+            case CODEX -> Optional.of(CODEX);
+            case OPENCODE -> Optional.empty();
         };
     }
 

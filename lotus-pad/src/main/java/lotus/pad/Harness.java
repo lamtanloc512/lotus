@@ -976,6 +976,21 @@ final class Harness {
     record CodexReady(Result<String> model) implements Msg {
     }
 
+    /**
+     * Run the agent on OpenCode, signing in to an OpenCode Console account in the browser through OpenCode's own
+     * server (ADR 0083).
+     */
+    record SignInOpenCode() implements Msg {
+    }
+
+    /** OpenCode gave a sign-in page to open and what to enter there, or why it could not. */
+    record OpenCodeAttempt(Result<lotus.agent.opencode.SignIn.Attempt> attempt) implements Msg {
+    }
+
+    /** The OpenCode sign-in ended, or why it could not be followed. */
+    record OpenCodeReady(Result<lotus.agent.opencode.SignIn.Status> status) implements Msg {
+    }
+
     /** Sign out of the Console account. */
     record SignOut() implements Msg {
     }
@@ -1382,6 +1397,7 @@ final class Harness {
                         switch (provider) {
                             case CODEX -> "Codex runs its commands itself and cannot move one.";
                             case CLAUDE_CODE -> "It ended already, or Claude Code would not move it.";
+                            case OPENCODE -> "OpenCode runs its commands itself and cannot move one.";
                             case ANTHROPIC, OPENAI -> "It ended already.";
                         });
             }
@@ -1750,6 +1766,34 @@ final class Harness {
                         "If your browser opens, sign in with your ChatGPT account there.");
                 yield Next.of(waiting.state(), waiting.cmd().combine(Cmd.perform(port::signInCodex, CodexReady::new)));
             }
+            case SignInOpenCode() -> {
+                if (!port.canUseOpenCode()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Install OpenCode",
+                            "Lotuspad runs OpenCode's own server, which signs in with your OpenCode account. Install"
+                                    + " it with: " + lotus.agent.opencode.OpenCode.INSTALL + ", then try again.",
+                            Optional.of(new Toasts.Action("Copy command",
+                                    new Menus.Copy(lotus.agent.opencode.OpenCode.INSTALL))));
+                }
+                yield Next.of(m, Cmd.perform(port::startOpenCodeSignIn, OpenCodeAttempt::new));
+            }
+            case OpenCodeAttempt(var attempt) -> attempt.fold(a -> {
+                var shown = Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Signing in to OpenCode",
+                        "Finish in your browser" + (a.instructions().isBlank() ? "." : ": " + a.instructions()),
+                        Optional.of(new Toasts.Action("Open page", new Code.OpenLink(a.url()))));
+                var opened = Code.update(shown.state(), new Code.OpenLink(a.url()), env);
+                return Next.of(opened.state(), shown.cmd().combine(opened.cmd()).combine(Cmd.perform(
+                        () -> port.finishOpenCodeSignIn(a), OpenCodeReady::new)));
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
+            case OpenCodeReady(var status) -> status.fold(s -> switch (s) {
+                case COMPLETE -> listAfterSignIn(Toasts.show(Settings.provider(m.harness(h.setUp("").layout(
+                                h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(port.settings()))))),
+                                lotus.agent.scope.AgentSettings.Provider.OPENCODE), lotus.kit.Kit.Tone.SUCCESS,
+                        "OpenCode is ready", "The agent runs on OpenCode with your OpenCode account."), port);
+                case EXPIRED -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "The OpenCode sign-in expired",
+                        "Sign in again to get a new page.");
+                case FAILED, PENDING -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in to OpenCode",
+                        "OpenCode said the sign-in failed.");
+            }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
             case CodexReady(var model) -> model.fold(name -> Toasts.show(Settings.provider(m.harness(h.setUp(name)),
                                     lotus.agent.scope.AgentSettings.Provider.CODEX), lotus.kit.Kit.Tone.SUCCESS,
                             "Codex is ready", "The agent runs on Codex with your ChatGPT account."),
@@ -2847,6 +2891,7 @@ final class Harness {
         return switch (provider) {
             case CODEX -> lotus.agent.codex.Codex.NAME;
             case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.NAME;
+            case OPENCODE -> lotus.agent.opencode.OpenCode.NAME;
             case ANTHROPIC, OPENAI -> lotus.agent.scope.Agents.NAME;
         };
     }
@@ -2858,6 +2903,9 @@ final class Harness {
         }
         if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE) {
             return "Claude Code";
+        }
+        if (s.provider() == lotus.agent.scope.AgentSettings.Provider.OPENCODE) {
+            return "OpenCode";
         }
         return lotus.agent.scope.Services.of(s).map(lotus.agent.scope.Services.Service::name).orElse(s.host());
     }

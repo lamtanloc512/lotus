@@ -40,7 +40,7 @@ final class Models {
         return switch (s.provider()) {
             case ANTHROPIC -> s.console() ? new Signed(s, tokens)
                     : claude(s, b -> b.apiKey(s.apiKey()), headers(s, cacheKey));
-            case CODEX, CLAUDE_CODE -> throw new IllegalArgumentException(s.provider()
+            case CODEX, CLAUDE_CODE, OPENCODE -> throw new IllegalArgumentException(s.provider()
                     + " runs the agent itself; see lotus.agent.codex.Codex and lotus.agent.claude.ClaudeCode");
             case OPENAI -> openai(s, cacheKey, caching, headers(s, cacheKey));
         };

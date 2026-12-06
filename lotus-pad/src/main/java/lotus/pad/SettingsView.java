@@ -336,10 +336,22 @@ final class SettingsView {
         boolean claudeCode = d.provider() == AgentSettings.Provider.CLAUDE_CODE;
         boolean anthropic = d.provider() == AgentSettings.Provider.ANTHROPIC
                 && d.host().equals(AgentSettings.host(AgentSettings.Provider.ANTHROPIC, ""));
-        boolean other = !codex && !claudeCode && !anthropic;
+        boolean other = !codex && !claudeCode && !anthropic && d.provider() != AgentSettings.Provider.OPENCODE;
         var out = new ArrayList<Node<Pad.Msg>>();
         if (claudeCode) {
             return claudeCode(o, k, out);
+        }
+        if (d.provider() == AgentSettings.Provider.OPENCODE) {
+            boolean in = o.account().startsWith("Signed in");
+            var status = o.account().isEmpty() ? "Asking OpenCode…" : o.account();
+            out.add(row(k, "Account", status + ". OpenCode's own server runs the agent with its own tools and signs in"
+                            + " by itself, with your OpenCode Console account: the page opens in your browser, and"
+                            + " Lotuspad never sees the account's keys. OpenCode reads its own MCP servers and skills.",
+                    k.button(in ? "Sign in again" : "Sign in to OpenCode", new Harness.SignInOpenCode(),
+                            Kit.Variant.SECONDARY, Kit.Size.SM)));
+            out.add(block(k, "Model", "Empty for OpenCode's own default, or provider/model as OpenCode names it,"
+                    + " such as opencode/gpt-5.", models(o, k)));
+            return out;
         }
         if (codex) {
             boolean in = o.account().startsWith("Signed in");
@@ -408,6 +420,10 @@ final class SettingsView {
         out.add(new Choice("Codex", "Your ChatGPT plan, through OpenAI's own command line", Icons.TERMINAL,
                 "Command line", d.provider() == AgentSettings.Provider.CODEX, saved.provider() == AgentSettings.Provider.CODEX,
                 new Settings.SetProvider(AgentSettings.Provider.CODEX)));
+        out.add(new Choice("OpenCode", "Your OpenCode account, through OpenCode's own server", Icons.TERMINAL,
+                "Server", d.provider() == AgentSettings.Provider.OPENCODE,
+                saved.provider() == AgentSettings.Provider.OPENCODE,
+                new Settings.SetProvider(AgentSettings.Provider.OPENCODE)));
         var anthropicHost = AgentSettings.host(AgentSettings.Provider.ANTHROPIC, "");
         boolean console = saved.auth() == AgentSettings.Auth.CONSOLE;
         out.add(new Choice("Anthropic", "Claude through Anthropic's API: a key, or a Console account", Icons.LOCK,
@@ -543,7 +559,8 @@ final class SettingsView {
         var d = o.draft();
         var list = o.models();
         var field = ui.row(k.input(d.model(), d.provider() == AgentSettings.Provider.CODEX ? "Codex's default"
-                : d.provider() == AgentSettings.Provider.CLAUDE_CODE ? "Claude Code's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
+                : d.provider() == AgentSettings.Provider.CLAUDE_CODE ? "Claude Code's default"
+                : d.provider() == AgentSettings.Provider.OPENCODE ? "OpenCode's default" : "model name", Settings.ModelName::new, Kit.Size.DEFAULT).grow(1),
                 k.button(list.loading() ? "Loading…" : list.entries().isEmpty() ? "Load models" : "Reload",
                         new Settings.LoadModels(), Kit.Variant.SECONDARY, Kit.Size.DEFAULT)).gap(t.space(2))
                 .align(Align.CENTER);

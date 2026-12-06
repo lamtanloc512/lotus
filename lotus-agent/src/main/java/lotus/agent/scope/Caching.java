@@ -49,6 +49,7 @@ public record Caching(Kind kind, String why) {
                     + " newest message are marked for Anthropic's prompt cache.");
             case CODEX -> new Caching(Kind.AUTOMATIC, "Codex keeps its thread on OpenAI's side, which caches it.");
             case CLAUDE_CODE -> new Caching(Kind.AUTOMATIC, "Claude Code marks its own requests for the prompt cache.");
+            case OPENCODE -> new Caching(Kind.AUTOMATIC, "OpenCode marks its own requests for the prompt cache.");
             case OPENAI -> compatible(AgentSettings.host(s.provider(), s.baseUrl()), s.model());
         };
     }

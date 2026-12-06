@@ -540,7 +540,8 @@ final class Customize {
         var ui = k.ui();
         var t = k.theme();
         var chat = m.harness().layout().chat();
-        var setup = chat.setup(root(m)).gets(lotus.agent.setup.Target.of(chat.running().provider()));
+        var all = chat.setup(root(m));
+        var setup = lotus.agent.setup.Target.of(chat.running().provider()).map(all::gets).orElse(all);
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         note(chat.running().provider()).ifPresent(n -> parts.add(ui.row(k.icon(Icons.INFO, 13).color(t.mutedForeground()),
                         k.text(n, Type.XS).color(t.mutedForeground()).grow(1))
@@ -589,6 +590,8 @@ final class Customize {
                     + " Your claude.ai connectors are not loaded. Switch items per provider in Settings › Skills & MCP.");
             case CODEX -> java.util.Optional.of("Codex gets what is listed here but commands, which it has none of, and"
                     + " its own bundled plugins. Switch items per provider in Settings › Skills & MCP.");
+            case OPENCODE -> java.util.Optional.of("OpenCode reads its own MCP servers, skills and plugins from its own"
+                    + " settings; Lotuspad does not hand it these yet, so what is listed is for the other agents.");
             case ANTHROPIC, OPENAI -> java.util.Optional.empty();
         };
     }

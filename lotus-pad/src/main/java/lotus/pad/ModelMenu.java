@@ -986,6 +986,7 @@ final class ModelMenu {
         return switch (model.backend().provider()) {
             case CODEX -> "Codex command line";
             case CLAUDE_CODE -> "Claude Code command line";
+            case OPENCODE -> "OpenCode's server";
             case ANTHROPIC -> "Anthropic messages API";
             case OPENAI -> model.backend().name() + (model.entry().api() == Catalog.Api.MESSAGES ? ", messages API"
                     : ", chat completions");

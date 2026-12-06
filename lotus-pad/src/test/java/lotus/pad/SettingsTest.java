@@ -409,6 +409,123 @@ class SettingsTest {
     }
 
     /**
+     * OpenCode (ADR 0083): its row says what OpenCode holds, Sign in starts OpenCode's own sign-in, opens its page and
+     * waits for it; once signed in the agent runs on OpenCode, whose models are listed as provider/model.
+     */
+    @Example
+    void openCodeSignsInThroughItsOwnServer() {
+        var attempt = new lotus.agent.opencode.SignIn.Attempt("att_1", "https://opencode.ai/console/device?user_code=AB",
+                "Enter code: AB-CD");
+        var waited = new ArrayList<lotus.agent.opencode.SignIn.Attempt>();
+        var port = new Recording() {
+            @Override
+            public boolean canUseOpenCode() {
+                return true;
+            }
+
+            @Override
+            public String openCodeStatus() {
+                return waited.isEmpty() ? "Not signed in" : "Signed in (Personal)";
+            }
+
+            @Override
+            public lotus.agent.opencode.SignIn.Attempt startOpenCodeSignIn() {
+                return attempt;
+            }
+
+            @Override
+            public lotus.agent.opencode.SignIn.Status finishOpenCodeSignIn(lotus.agent.opencode.SignIn.Attempt a) {
+                waited.add(a);
+                settings = new AgentSettings(AgentSettings.Provider.OPENCODE, "", "", "");
+                return lotus.agent.opencode.SignIn.Status.COMPLETE;
+            }
+
+            @Override
+            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) throws java.io.IOException {
+                if (s.provider() != AgentSettings.Provider.OPENCODE) {
+                    throw new java.io.IOException("offline");
+                }
+                return List.of(new lotus.agent.scope.Catalog.Entry("opencode/gpt-5", "GPT-5", 400_000,
+                        lotus.agent.scope.Catalog.Api.CHAT, ""));
+            }
+        };
+        var browsed = new ArrayList<String>();
+        var e = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
+        var shell = new Pad.Shell() {
+            @Override
+            public void reveal(Path file) {
+            }
+
+            @Override
+            public void trash(Path file) {
+            }
+
+            @Override
+            public void copy(String text) {
+            }
+
+            @Override
+            public void browse(String uri) {
+                browsed.add(uri);
+            }
+        };
+        var env = new Pad.Env(e.quit(), e.chooseFolder(), e.remember(), e.agent(), e.savePrefs(), e.watcher(), shell,
+                e.chooseFiles(), e.languages(), e.sessions(), e.git(), e.terminals(), e.backups(), e.consoles(),
+                e.workspaces(), e.extensions(), e.gallery());
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+        app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle().press("OpenCode").settle();
+        assertThat(app.dump()).contains("Not signed in").contains("text \"Sign in to OpenCode\"");
+        app.press("Sign in to OpenCode").settle();
+        assertThat(browsed).containsExactly(attempt.url());
+        assertThat(waited).containsExactly(attempt);
+        assertThat(app.dump()).contains("OpenCode is ready");
+        assertThat(app.state().harness().layout().chat().backend()).isEqualTo("OpenCode");
+        app.send(new Settings.LoadModels()).settle();
+        app.press("opencode/gpt-5").settle().send(new Settings.SaveModel()).settle();
+        assertThat(port.settings.provider()).isEqualTo(AgentSettings.Provider.OPENCODE);
+        assertThat(port.settings.model()).isEqualTo("opencode/gpt-5");
+    }
+
+    /** With {@code LOTUS_SHOTS} set to a folder, draws the AI page with OpenCode chosen there. */
+    @Example
+    void drawsOpenCodesRowWhenAskedTo() throws java.io.IOException {
+        var dir = System.getenv("LOTUS_SHOTS");
+        if (dir == null || dir.isBlank()) {
+            return;
+        }
+        var port = new Recording() {
+            @Override
+            public boolean canUseOpenCode() {
+                return true;
+            }
+
+            @Override
+            public String openCodeStatus() {
+                return "Signed in (Personal)";
+            }
+
+            @Override
+            public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
+                return List.of(new lotus.agent.scope.Catalog.Entry("opencode/gpt-5", "GPT-5", 400_000,
+                        lotus.agent.scope.Catalog.Api.CHAT, ""), new lotus.agent.scope.Catalog.Entry(
+                        "opencode-go/kimi-k2", "Kimi K2", 256_000, lotus.agent.scope.Catalog.Api.CHAT, ""));
+            }
+        };
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, port);
+        var theme = Theme.light();
+        try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+            var app = Headless.start(Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
+                    Size.of(1280, 800), text, Platform.MAC, true).settle();
+            app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle().press("OpenCode")
+                    .settle();
+            var options = new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+            java.nio.file.Files.write(java.nio.file.Files.createDirectories(Path.of(dir)).resolve("ai-opencode.png"),
+                    lotus.render.Snapshot.png(app.overlay(), text, options));
+        }
+    }
+
+    /**
      * Law: the model page lists every provider once, OpenCode Go among them; the one being set up is the draft's,
      * In use is the saved one's, and a kept key reads Key saved.
      */

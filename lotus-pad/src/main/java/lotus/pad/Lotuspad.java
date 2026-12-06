@@ -228,6 +228,8 @@ public final class Lotuspad {
         var agents = new ScopeAgents(GitAiSettings.agent(prefs), ConsoleLogin.find(path).map(ConsoleLogin::new),
                 () -> lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path)),
                 () -> lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path)))
+                .openCode(() -> lotus.agent.opencode.OpenCode.find(path)
+                        .map(o -> new lotus.agent.opencode.OpenCode(o, path)))
                 .serveCrew();
         agents.languages(languages); // the agent hears the servers' problems after its edits
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx

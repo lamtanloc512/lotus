@@ -75,6 +75,34 @@ public interface Engine extends AutoCloseable {
                 }
             };
         }
+        if (settings.provider() == AgentSettings.Provider.OPENCODE) {
+            var opencode = lotus.agent.opencode.OpenCode.find(path)
+                    .map(o -> new lotus.agent.opencode.OpenCode(o, path))
+                    .orElseThrow(() -> new IllegalStateException("Install OpenCode first: "
+                            + lotus.agent.opencode.OpenCode.INSTALL));
+            return new Engine() {
+                @Override
+                public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+                    opencode.run(dir, session, request, mode, settings.model(), emit);
+                }
+
+                @Override
+                public void answer(String session, Map<String, Boolean> allowed, Session.Mode mode,
+                                   Consumer<AgentEvent> emit) {
+                    opencode.answer(session, allowed, emit);
+                }
+
+                @Override
+                public void stop(String session) {
+                    opencode.stop(session);
+                }
+
+                @Override
+                public void close() {
+                    opencode.close();
+                }
+            };
+        }
         if (settings.provider() == AgentSettings.Provider.CLAUDE_CODE) {
             var claude = lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path))
                     .orElseThrow(() -> new IllegalStateException("Install Claude Code first: "

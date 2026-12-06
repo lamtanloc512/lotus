@@ -10,6 +10,8 @@ import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.codex.Codex;
+import lotus.agent.opencode.OpenCode;
+import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.ConsoleLogin;
 import java.util.function.Supplier;
 
@@ -72,6 +74,11 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     private final Object finding = new Object();
     /** What the agent may use, kept by Lotuspad for every provider (ADR 0082). */
     private final lotus.agent.setup.SetupStore setup;
+    /** Finds OpenCode; nothing by default ({@link #openCode(Supplier)}). */
+    private volatile Supplier<java.util.Optional<OpenCode>> findOpenCode = java.util.Optional::empty;
+    /** OpenCode, once found (ADR 0083). */
+    private java.util.Optional<OpenCode> openCode = java.util.Optional.empty(); // guarded by finding
+
     /** Codex with each {@code CODEX_HOME} Lotuspad wrote, and its app server, by that folder. */
     private final Map<Path, Codex> homes = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<Path, lotus.agent.codex.CodexServer> servers = new java.util.concurrent.ConcurrentHashMap<>();
@@ -449,6 +456,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         codex.ifPresent(Codex::close);
         servers.values().forEach(lotus.agent.codex.CodexServer::close);
         homes.values().forEach(Codex::close);
+        synchronized (finding) {
+            openCode.ifPresent(OpenCode::close); // stops OpenCode's server
+        }
         synchronized (crewLock) {
             if (crewServer != null) {
                 crewServer.close();
@@ -479,6 +489,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         return switch (settings.provider()) {
             case CLAUDE_CODE -> ClaudeCode.NAME;
             case CODEX -> Codex.NAME;
+            case OPENCODE -> OpenCode.NAME;
             case ANTHROPIC, OPENAI -> Agents.NAME;
         };
     }
@@ -488,6 +499,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         return switch (s.provider()) {
             case CLAUDE_CODE -> ClaudeCode.NAME;
             case CODEX -> Codex.NAME;
+            case OPENCODE -> OpenCode.NAME;
             case ANTHROPIC, OPENAI -> Agents.NAME;
         };
     }
@@ -623,6 +635,15 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             c.get().run(root, session, out, mode, now.model(), now.effort().claude, this::allowed, emit);
             return;
         }
+        if (now.provider() == AgentSettings.Provider.OPENCODE) {
+            var o = openCode();
+            if (o.isEmpty()) {
+                emit.accept(new AgentEvent.Finished("Install OpenCode first: " + OpenCode.INSTALL, false));
+                return;
+            }
+            o.get().run(root, session, out.text(), mode, now.model(), emit);
+            return;
+        }
         if (now.provider() == AgentSettings.Provider.CODEX) {
             java.util.Optional<Map.Entry<Path, Codex>> found;
             try {
@@ -676,6 +697,10 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         var now = settingsOf(session);
         if (now.provider() == AgentSettings.Provider.CLAUDE_CODE && claude().isPresent()) {
             claude().get().answer(session, allowed, emit);
+            return;
+        }
+        if (now.provider() == AgentSettings.Provider.OPENCODE && openCode().isPresent()) {
+            openCode().get().answer(session, allowed, emit);
             return;
         }
         var app = serverOf.get(session);
@@ -761,6 +786,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
 
     @Override
     public synchronized void stop(String session) {
+        openCode.ifPresent(o -> o.stop(session));
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         server.ifPresent(s -> s.stop(session));
         homes.values().forEach(c -> c.stop(session));
@@ -779,6 +805,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         return switch (now.provider()) {
             case CLAUDE_CODE -> claude().map(c -> c.context(root)).orElse(lotus.agent.Context.EMPTY);
             case CODEX -> Codex.context(root);
+            case OPENCODE -> lotus.agent.Context.EMPTY;
             case ANTHROPIC, OPENAI -> {
                 try {
                     yield on(root, now).carried(lotus.agent.scope.Caching.of(now).why());
@@ -813,6 +840,24 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             c.forget(id);
             if (text.isEmpty()) {
                 throw new IOException(error.isEmpty() ? "Claude Code wrote no summary" : error.toString());
+            }
+            return text.toString().strip();
+        }
+        if (now.provider() == AgentSettings.Provider.OPENCODE) {
+            var o = openCodeOrFail();
+            var id = "summary-" + java.util.UUID.randomUUID();
+            var text = new StringBuilder();
+            var error = new StringBuilder();
+            o.run(root, id, prompt, lotus.agent.Session.Mode.PLAN, now.model(), e -> {
+                if (e instanceof AgentEvent.Text(var b, var delta)) {
+                    text.append(delta);
+                } else if (e instanceof AgentEvent.Finished(var why, var stopped) && !why.isEmpty()) {
+                    error.append(why);
+                }
+            });
+            o.forget(id);
+            if (text.isEmpty()) {
+                throw new IOException(error.isEmpty() ? "OpenCode wrote no summary" : error.toString());
             }
             return text.toString().strip();
         }
@@ -857,6 +902,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         servers.values().forEach(s -> s.forget(session));
         serverOf.remove(session);
         claude.ifPresent(c -> c.forget(session));
+        openCode.ifPresent(o -> o.forget(session));
         agents.values().forEach(a -> a.forget(session));
     }
 
@@ -868,6 +914,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             homes.values().forEach(c -> c.forget(session));
             servers.values().forEach(s -> s.forget(session));
             claude.ifPresent(c -> c.forget(session));
+            openCode.ifPresent(o -> o.forget(session));
             agents.values().forEach(a -> a.forgotten(session, memory));
         }
         lotus.agent.scope.Memories.of(settingsFolder).forget(memory); // also when no agent of this launch ran it
@@ -890,6 +937,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             return switch (now.provider()) {
                 case CODEX -> Codex.DEFAULT;
                 case CLAUDE_CODE -> ClaudeCode.DEFAULT;
+                case OPENCODE -> "OpenCode's default";
                 case ANTHROPIC, OPENAI -> "";
             };
         }
@@ -956,6 +1004,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
                 c.logout();
                 yield c.account();
             }
+            case OPENCODE -> throw new IOException("Sign out in OpenCode: opencode auth logout");
             case ANTHROPIC, OPENAI -> throw new IOException("Nothing to sign out of");
         };
     }
@@ -973,6 +1022,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         }
         if (s.provider() == AgentSettings.Provider.CODEX) {
             return codex().orElseThrow(() -> new IOException("Install Codex first: " + Codex.INSTALL)).models();
+        }
+        if (s.provider() == AgentSettings.Provider.OPENCODE) {
+            return openCodeOrFail().models();
         }
         return lotus.agent.scope.Catalog.fetch(s, () -> login.orElseThrow(() -> new IllegalStateException(
                 "Install the Anthropic command line: " + ConsoleLogin.INSTALL)).get());
@@ -1043,6 +1095,71 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
 
     /** Whether the window takes the crew's calls: only the app's own window does ({@link #serveCrew}). */
     private volatile boolean serving;
+
+    /** Runs on the OpenCode {@code find} finds, looked for again until it is found (ADR 0083). */
+    ScopeAgents openCode(Supplier<java.util.Optional<OpenCode>> find) {
+        findOpenCode = java.util.Objects.requireNonNull(find, "find");
+        return this;
+    }
+
+    private java.util.Optional<OpenCode> openCode() {
+        synchronized (finding) {
+            if (openCode.isEmpty()) {
+                openCode = findOpenCode.get();
+            }
+            return openCode;
+        }
+    }
+
+    private OpenCode openCodeOrFail() throws IOException {
+        return openCode().orElseThrow(() -> new IOException("Install OpenCode first: " + OpenCode.INSTALL));
+    }
+
+    @Override
+    public boolean canUseOpenCode() {
+        return openCode().isPresent();
+    }
+
+    @Override
+    public SignIn.Attempt startOpenCodeSignIn() throws IOException {
+        return openCodeOrFail().signIn();
+    }
+
+    @Override
+    public SignIn.Status finishOpenCodeSignIn(SignIn.Attempt attempt) throws IOException {
+        var o = openCodeOrFail();
+        var until = System.nanoTime() + java.time.Duration.ofMinutes(10).toNanos();
+        var status = SignIn.Status.PENDING;
+        try {
+            while (!status.ended() && System.nanoTime() < until) {
+                Thread.sleep(2000);
+                status = o.status(attempt);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            o.cancel(attempt);
+            throw new IOException("The sign-in was stopped", e);
+        }
+        if (!status.ended()) {
+            o.cancel(attempt);
+            status = SignIn.Status.EXPIRED;
+        }
+        if (status == SignIn.Status.COMPLETE) {
+            synchronized (this) {
+                settings = new AgentSettings(AgentSettings.Provider.OPENCODE, settings.apiKey(), "", "",
+                        settings.effort(), AgentSettings.Auth.KEY, settings.keys());
+                settings.save();
+                reset();
+            }
+        }
+        return status;
+    }
+
+    @Override
+    public String openCodeStatus() throws IOException {
+        var o = openCode();
+        return o.isEmpty() ? "Not installed: " + OpenCode.INSTALL : o.get().account();
+    }
 
     /**
      * Has the window take the agents' crew calls ({@link #crew}): the app's window, whose loop runs commands on threads

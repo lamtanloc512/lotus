@@ -584,6 +584,7 @@ final class Crews {
             case OPENAI -> "OpenAI API";
             case CODEX -> "Codex";
             case CLAUDE_CODE -> "Claude Code";
+            case OPENCODE -> "OpenCode";
         };
     }
 

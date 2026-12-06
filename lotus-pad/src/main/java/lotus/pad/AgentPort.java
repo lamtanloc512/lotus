@@ -276,6 +276,33 @@ public interface AgentPort {
         throw new IOException("This agent cannot sum up a conversation");
     }
 
+    /** Whether OpenCode is installed, so the agent can run on it (ADR 0083). */
+    default boolean canUseOpenCode() {
+        return false;
+    }
+
+    /**
+     * Starts signing in to an OpenCode Console account through OpenCode's own server: the page to open and what to
+     * enter there. Lotuspad never sees the account's credentials. Starts the server; call it in a command.
+     */
+    default lotus.agent.opencode.SignIn.Attempt startOpenCodeSignIn() throws IOException {
+        throw new IOException("Install OpenCode first: " + lotus.agent.opencode.OpenCode.INSTALL);
+    }
+
+    /**
+     * Waits for {@code attempt} to end, asking OpenCode every two seconds; once signed in, runs the agent on OpenCode
+     * from now on. Blocks for up to the attempt's ten minutes; call it in a command.
+     */
+    default lotus.agent.opencode.SignIn.Status finishOpenCodeSignIn(lotus.agent.opencode.SignIn.Attempt attempt)
+            throws IOException {
+        throw new IOException("Install OpenCode first: " + lotus.agent.opencode.OpenCode.INSTALL);
+    }
+
+    /** Whether OpenCode holds an account, in a few words; asks OpenCode's server, so call it in a command. */
+    default String openCodeStatus() throws IOException {
+        return "Not installed: " + lotus.agent.opencode.OpenCode.INSTALL;
+    }
+
     /** Whether Codex is signed in, in a few words; asks Codex, so call it in a command. */
     default String codexStatus() throws IOException {
         return "Codex is not installed";

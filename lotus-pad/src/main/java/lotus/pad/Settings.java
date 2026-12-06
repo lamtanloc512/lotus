@@ -667,6 +667,7 @@ final class Settings {
             case ANTHROPIC -> java.util.List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
             case OPENAI -> java.util.List.of("gpt-5", "gpt-5-mini");
             case CODEX -> java.util.List.of(); // Codex's own default unless one is typed
+            case OPENCODE -> java.util.List.of(); // OpenCode's own default unless one is typed
             case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.ALIASES;
         };
     }
@@ -1038,6 +1039,7 @@ final class Settings {
         return switch (provider) {
             case CODEX -> Cmd.perform(port::codexStatus, r -> new AccountStatus(provider, r));
             case CLAUDE_CODE -> Cmd.perform(port::claudeCodeStatus, r -> new AccountStatus(provider, r));
+            case OPENCODE -> Cmd.perform(port::openCodeStatus, r -> new AccountStatus(provider, r));
             case ANTHROPIC, OPENAI -> Cmd.none();
         };
     }
@@ -1049,6 +1051,7 @@ final class Settings {
             case OPENAI -> "the service";
             case CODEX -> "Codex";
             case CLAUDE_CODE -> "Claude Code";
+            case OPENCODE -> "OpenCode";
         };
     }
 

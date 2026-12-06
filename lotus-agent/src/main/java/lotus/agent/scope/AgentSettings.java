@@ -100,6 +100,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             case ANTHROPIC -> 1_000_000;
             case CODEX -> 272_000;
             case CLAUDE_CODE -> 1_000_000;
+            case OPENCODE -> 200_000;
             case OPENAI -> 128_000;
         };
     }
@@ -140,11 +141,16 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
          * subscription or an API key): it runs the agent with its own tools, so the model is one Claude Code offers
          * and the key is not used.
          */
-        CLAUDE_CODE;
+        CLAUDE_CODE,
+        /**
+         * OpenCode's own server ({@code opencode serve}), signed in by itself (an OpenCode Console account, ADR 0083):
+         * it runs the agent with its own tools, on a model named {@code provider/model} or its own default.
+         */
+        OPENCODE;
 
         /** Whether a command line runs the agent and signs in by itself, so no key or address is needed. */
         public boolean runsItself() {
-            return this == CODEX || this == CLAUDE_CODE;
+            return this == CODEX || this == CLAUDE_CODE || this == OPENCODE;
         }
     }
 
@@ -170,6 +176,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
             case OPENAI -> "api.openai.com";
             case CODEX -> "chatgpt.com";
             case CLAUDE_CODE -> "claude.ai";
+            case OPENCODE -> "opencode.local"; // OpenCode's own server; not the Zen service's host
         };
     }
 
@@ -306,7 +313,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         var key = p.getProperty("apiKey", envKey);
         var model = p.getProperty("model", switch (provider) {
             case OPENAI -> DEFAULT_OPENAI;
-            case CODEX, CLAUDE_CODE -> "";
+            case CODEX, CLAUDE_CODE, OPENCODE -> "";
             case ANTHROPIC -> DEFAULT_CLAUDE;
         });
         var effort = Effort.MEDIUM;
