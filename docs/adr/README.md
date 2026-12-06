@@ -28,7 +28,7 @@ row to this index, all in the same commit. `CLAUDE.md` only points here.
 | [0016](0016-scrolling.md) | Scrolling | 2026-12-02 | offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`), an editor without a minimap has them too; a box that pans goes past its ends by half its size (`Scrolling.slack`) |
 | [0017](0017-keyboard.md) | Keyboard | 2026-12-02 | bindings as data on boxes, focus in the runtime, controlled text inputs |
 | [0018](0018-git.md) | Git | 2026-12-02 | the git command line with porcelain v2 behind `GitPort`; gutter bars, tints, the Git page (list or tree, groups, history, sync), blame, review |
-| [0019](0019-processes.md) | Processes | 2026-12-02 | ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`. The task picker can start a task in a background terminal tab |
+| [0019](0019-processes.md) | Processes | 2026-12-02 | ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`. The task picker can start a task in a background terminal tab. Find in a terminal (`TermFind`, ⌘F): scrollback and screen, smart case, hits marked by `TermCells.marked` |
 | [0020](0020-commands.md) | Commands | 2026-12-02 | `Command` data, a `Keymap` the user's `~/.lotuspad/keymap` overlays, one `CommandRegistry`, the palette |
 | [0021](0021-looks.md) | Looks | 2026-12-03 | VS Code's Light and Dark Modern by default; `VsTheme` maps any VS Code theme onto the tokens; views name no colour |
 | [0022](0022-pointer-shapes.md) | Pointer shapes | 2026-12-03 | `lotus.api.Cursor` through `Style.cursor`; `Cursors.at`; `SetCursor` only when it changes |

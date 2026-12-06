@@ -21,6 +21,7 @@ import lotus.api.Result;
 import lotus.api.Style;
 import lotus.core.vt.Mode;
 import lotus.core.vt.TermCells;
+import lotus.core.vt.TermFind;
 import lotus.core.vt.TermKeys;
 import lotus.core.vt.Terminal;
 import lotus.kit.Icons;
@@ -76,6 +77,27 @@ final class Terminals {
     record Ended(Exit exit) implements Status {
     }
 
+    /** The most hits a find bar counts; past it, it says how many it counted and that there are more. */
+    static final int COUNTED = 2_000;
+
+    /**
+     * A terminal's find bar.
+     *
+     * @param query what it looks for: with case only when it holds a capital letter
+     * @param at    the hit it shows, in rows of the whole text
+     * @param tally where that hit stands among all of them, as of the last search
+     */
+    record Find(String query, Optional<TermFind.Hit> at, TermFind.Tally tally) {
+        Find {
+            Objects.requireNonNull(query, "query");
+            Objects.requireNonNull(at, "at");
+            Objects.requireNonNull(tally, "tally");
+        }
+
+        /** An empty bar. */
+        static final Find EMPTY = new Find("", Optional.empty(), TermFind.Tally.NONE);
+    }
+
     /**
      * One terminal.
      *
@@ -94,11 +116,13 @@ final class Terminals {
      * @param preedit   what an input method is composing, shown at the cursor until it commits
      * @param unseen    whether the program printed or rang the bell since the tab was last shown
      * @param focused   whether its grid has the keyboard (else its cursor is an outline)
+     * @param find      its find bar, while it is open
      */
     record Tab(int id, String title, Path folder, boolean shell, Terminal term, int scroll, float wheel,
                Optional<TermCells.Selection> selection, Status status, String outbox, boolean writing,
-               WindowSize asked, String preedit, boolean unseen, boolean focused) {
+               WindowSize asked, String preedit, boolean unseen, boolean focused, Optional<Find> find) {
         Tab {
+            Objects.requireNonNull(find, "find");
             Objects.requireNonNull(asked, "asked");
             Objects.requireNonNull(preedit, "preedit");
             Objects.requireNonNull(title, "title");
@@ -119,53 +143,58 @@ final class Terminals {
 
         Tab term(Terminal t) {
             return new Tab(id, title, folder, shell, t, scroll, wheel, selection, status, outbox, writing, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab title(String t) {
             return new Tab(id, t, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab scrolled(int s, float w) {
             int at = Math.max(0, Math.min(s, TermCells.maxScroll(term.screen())));
             return new Tab(id, title, folder, shell, term, at, w, selection, status, outbox, writing, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab selection(Optional<TermCells.Selection> s) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, s, status, outbox, writing, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab status(Status s) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, s, outbox, writing, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab outbox(String o, boolean w) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, o, w, asked, preedit,
-                    unseen, focused);
+                    unseen, focused, find);
         }
 
         Tab asked(WindowSize size) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, size,
-                    preedit, unseen, focused);
+                    preedit, unseen, focused, find);
         }
 
         Tab preedit(String text) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
-                    text, unseen, focused);
+                    text, unseen, focused, find);
         }
 
         Tab unseen(boolean u) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
-                    preedit, u, focused);
+                    preedit, u, focused, find);
         }
 
         Tab focused(boolean f) {
             return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
-                    preedit, unseen, f);
+                    preedit, unseen, f, find);
+        }
+
+        Tab find(Optional<Find> f) {
+            return new Tab(id, title, folder, shell, term, scroll, wheel, selection, status, outbox, writing, asked,
+                    preedit, unseen, focused, f);
         }
 
         boolean running() {
@@ -239,7 +268,7 @@ final class Terminals {
 
     sealed interface Msg extends Pad.Msg permits Toggle, NewShell, Run, Pick, Close, Event, Shown, Gone, Input,
             Typed, Pasted, Sized, SizeRested, Mouse, Scroll, Copy, Copied, Wrote, Resize, Clear, Focused, Composed, ToEditor,
-            ToPanel, NewInEditor, Stop, DragTerminal {
+            ToPanel, NewInEditor, Stop, DragTerminal, FindOpen, FindText, FindStep, FindClose {
     }
 
     /**
@@ -249,6 +278,22 @@ final class Terminals {
      * by {@link Panes#terminalDoc}).
      */
     record DragTerminal(int id, lotus.api.Drag drag) implements Msg {
+    }
+
+    /** Open tab {@code id}'s find bar, holding the selected text when one row of it is selected. */
+    record FindOpen(int id) implements Msg {
+    }
+
+    /** Look for {@code text} in tab {@code id}: the newest hit shows. */
+    record FindText(int id, String text) implements Msg {
+    }
+
+    /** Show the next hit in tab {@code id}, or the one before when {@code backward}, going round past either end. */
+    record FindStep(int id, boolean backward) implements Msg {
+    }
+
+    /** Close tab {@code id}'s find bar; the terminal takes the keys again. */
+    record FindClose(int id) implements Msg {
     }
 
     /** Stop tab {@code id}'s program and keep the tab, with how it ended. */
@@ -814,6 +859,19 @@ final class Terminals {
             case Mouse(var id, var mouse) -> s.tab(id).map(t -> mouse(m, env, t, mouse)).orElseGet(() -> Next.of(m));
             case Scroll(var id, var rows) -> s.tab(id).map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(
                     s.with(t.scrolled(t.scroll() + rows, 0))))).orElseGet(() -> Next.of(m));
+            case FindOpen(var id) -> s.tab(id).filter(t -> t.find().isEmpty()).map(t -> {
+                var open = t.find(Optional.of(Find.EMPTY));
+                return Next.<Pad.Model, Pad.Msg>of(seeded(m.terminals(s.with(open)), open));
+            }).orElseGet(() -> Next.of(m));
+            case FindText(var id, var text) -> s.tab(id).filter(t -> t.find().isPresent())
+                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(found(t, text, Optional.empty(), true)))))
+                    .orElseGet(() -> Next.of(m));
+            case FindStep(var id, var backward) -> s.tab(id).filter(t -> t.find().isPresent())
+                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(found(t, t.find().get().query(),
+                            t.find().get().at(), backward))))).orElseGet(() -> Next.of(m));
+            case FindClose(var id) -> s.tab(id).filter(t -> t.find().isPresent())
+                    .map(t -> Next.<Pad.Model, Pad.Msg>of(m.terminals(s.with(t.find(Optional.empty())))))
+                    .orElseGet(() -> Next.of(m));
             case Copy() -> {
                 var tab = s.shown().filter(t -> t.selection().filter(x -> !x.empty()).isPresent());
                 if (tab.isEmpty()) {
@@ -860,13 +918,45 @@ final class Terminals {
                 s.last());
     }
 
+    /**
+     * {@code m} with tab {@code tab}'s new find bar holding its selected text, when one row of it is selected, and
+     * showing that text's newest hit.
+     */
+    private static Pad.Model seeded(Pad.Model m, Tab tab) {
+        var picked = tab.selection().filter(x -> !x.empty())
+                .map(x -> TermCells.text(tab.term().screen(), x)).filter(x -> !x.isBlank() && x.indexOf('\n') < 0);
+        return picked.map(text -> m.terminals(m.terminals().with(found(tab, text, Optional.empty(), true))))
+                .orElse(m);
+    }
+
+    /**
+     * {@code tab} looking for {@code query}: the hit after {@code from} (before it when {@code backward}; the newest
+     * when there is none), counted among all of them and scrolled into the middle of the view when it is out of it.
+     */
+    static Tab found(Tab tab, String query, Optional<TermFind.Hit> from, boolean backward) {
+        var screen = tab.term().screen();
+        var at = TermFind.step(screen, query, from, backward);
+        var tally = TermFind.tally(screen, query, at, COUNTED);
+        var shown = tab.find(Optional.of(new Find(query, at, tally)));
+        if (at.isEmpty()) {
+            return shown;
+        }
+        long top = TermCells.absolute(screen, tab.scroll(), 0);
+        long row = at.get().row();
+        if (row >= top && row < top + screen.rows()) {
+            return shown;
+        }
+        long scroll = screen.scrolledOff() - (row - screen.rows() / 2);
+        return shown.scrolled((int) Math.max(0, Math.min(Integer.MAX_VALUE, scroll)), 0);
+    }
+
     /** Start a program in a terminal tab and show it when it is a foreground launch. */
     private static Next<Pad.Model, Pad.Msg> start(Pad.Model m, Pad.Env env, String title, Path folder,
                                                   List<String> command, boolean shell, boolean background) {
         var s = m.terminals();
         int id = s.nextId();
         var tab = new Tab(id, title, folder, shell, Terminal.of(COLUMNS, ROWS), 0, 0, Optional.empty(), new Running(),
-                "", false, new WindowSize(COLUMNS, ROWS), "", false, true);
+                "", false, new WindowSize(COLUMNS, ROWS), "", false, true, Optional.empty());
         var tabs = new ArrayList<>(s.tabs());
         tabs.add(tab);
         var consoles = env.consoles();
@@ -1094,6 +1184,9 @@ final class Terminals {
 
     /** What a key sends, with Option (Alt) as Meta when {@code meta} (Escape, then the key). */
     static Optional<Pad.Msg> key(Tab tab, Keystroke k, Platform platform, boolean meta) {
+        if (k.equals(Keystroke.parse("mod-f", platform))) {
+            return Optional.of(new FindOpen(tab.id()));
+        }
         if (platform != Platform.MAC && k.has(Modifier.CONTROL) && k.has(Modifier.SHIFT)) {
             return Optional.empty(); // Ctrl+Shift is the app's on Windows and Linux (copy, paste, the palette)
         }
@@ -1186,7 +1279,7 @@ final class Terminals {
             note = note(k, tab);
             crumbs = m.prefs().options().bool(TerminalSettings.BREADCRUMBS)
                     ? k.text(tab.title(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(1) : ui.row();
-            body = grid(m, k, tab, colours);
+            body = withFind(k, tab, grid(m, k, tab, colours));
         }
         var bar = ui.row(ui.row(pills).gap(t.space(1)).align(Align.CENTER),
                         k.iconButton(Icons.PLUS, new NewShell(Optional.empty()), Kit.Size.XS), crumbs, ui.spacer(),
@@ -1231,7 +1324,7 @@ final class Terminals {
             return ui.column(ui.spacer(), ui.row(ui.spacer(), k.muted("The terminal has ended."), ui.spacer()), ui.spacer())
                     .grow(1);
         }
-        var grid = grid(m, k, tab.get(), lotus.kit.TermColors.of(t), sizes);
+        var grid = withFind(k, tab.get(), grid(m, k, tab.get(), lotus.kit.TermColors.of(t), sizes));
         var note = note(k, tab.get());
         return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid).grow(1)
                 .onKey("mod-c", new Copy()).onKey("ctrl-shift-c", new Copy());
@@ -1282,8 +1375,8 @@ final class Terminals {
             case UNDERLINE -> Cells.Cursor.Shape.UNDERLINE;
             case HOLLOW -> Cells.Cursor.Shape.HOLLOW;
         };
-        var cells = TermCells.composing(TermCells.of(tab.term().screen(), palette, tab.scroll(), tab.selection(),
-                tab.focused(), shape), tab.preedit(), palette);
+        var cells = TermCells.composing(found(TermCells.of(tab.term().screen(), palette, tab.scroll(), tab.selection(),
+                tab.focused(), shape), tab, palette, t), tab.preedit(), palette);
         int id = tab.id();
         var platform = Platform.current();
         var grid = ui.grid(cells)
@@ -1296,6 +1389,56 @@ final class Terminals {
                 .onFocus(on -> new Focused(id, on))
                 .onCompose(text -> new Composed(id, text))
                 .autofocus().grow(1);
+    }
+
+    /**
+     * {@code cells} with the hits of {@code tab}'s find bar on view laid on the theme's warning colour, the one it
+     * shows stronger; the cells as they are while the bar is closed or empty.
+     */
+    private static Cells found(Cells cells, Tab tab, TermCells.Palette palette, Theme t) {
+        var find = tab.find().filter(f -> !f.query().isEmpty());
+        if (find.isEmpty()) {
+            return cells;
+        }
+        var screen = tab.term().screen();
+        long top = TermCells.absolute(screen, tab.scroll(), 0);
+        var marks = new ArrayList<TermCells.Mark>();
+        for (var hit : TermFind.shown(screen, find.get().query(), tab.scroll())) {
+            boolean current = find.get().at().filter(hit::equals).isPresent();
+            marks.add(new TermCells.Mark((int) (hit.row() - top), hit.from(), hit.to(),
+                    t.warning().withAlpha(current ? 0.75 : 0.3)));
+        }
+        return TermCells.marked(cells, marks, palette);
+    }
+
+    /**
+     * A terminal's find bar: the query, where the shown hit stands, Previous, Next and Close. Enter shows the next
+     * hit, Shift+Enter the one before, Escape closes it.
+     */
+    private static Node<Pad.Msg> findBar(Kit<Pad.Msg> k, Tab tab, Find find) {
+        var ui = k.ui();
+        var t = k.theme();
+        int id = tab.id();
+        var tally = find.tally();
+        var said = find.query().isEmpty() ? "" : tally.total() == 0 ? "No results"
+                : (tally.index() > 0 ? tally.index() + " of " : "") + tally.total() + (tally.more() ? "+" : "");
+        var input = k.input(find.query(), "Find", text -> new FindText(id, text), true, Kit.Size.SM).width(240)
+                .shrinkTo(120);
+        return ui.row(input, k.text(said, Type.XS).color(tally.total() == 0 && !find.query().isEmpty()
+                                ? t.destructive() : t.mutedForeground()).noWrap(),
+                        ui.spacer(),
+                        k.iconButton(Icons.ARROW_UP, new FindStep(id, true), Kit.Size.XS),
+                        k.iconButton(Icons.ARROW_DOWN, new FindStep(id, false), Kit.Size.XS),
+                        k.iconButton(Icons.X, new FindClose(id), Kit.Size.XS))
+                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)))
+                .onKey("enter", new FindStep(id, false)).onKey("shift-enter", new FindStep(id, true))
+                .onKey("escape", new FindClose(id)).onKey("mod-f", new FindOpen(id));
+    }
+
+    /** {@code grid} under {@code tab}'s find bar while it is open. */
+    private static Node<Pad.Msg> withFind(Kit<Pad.Msg> k, Tab tab, Node<Pad.Msg> grid) {
+        return tab.find().<Node<Pad.Msg>>map(f -> k.ui().column(findBar(k, tab, f), grid)
+                .grow(1)).orElse(grid);
     }
 
     /**

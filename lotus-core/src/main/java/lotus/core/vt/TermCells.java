@@ -471,6 +471,109 @@ public final class TermCells {
         return new Cells(cells.columns(), cells.rows(), lines, Optional.of(cursor));
     }
 
+    /**
+     * A stretch of a view's row laid on a background: cells {@code from} up to, not including, {@code to} of row
+     * {@code row} of the view (0 its top).
+     */
+    public record Mark(int row, int from, int to, lotus.api.Color background) {
+        public Mark {
+            Objects.requireNonNull(background, "background");
+        }
+    }
+
+    /**
+     * {@code cells} with each mark's cells on its background, their text kept readable on it as {@code palette} asks;
+     * blanks inside a mark take it too. A run a mark covers in part is cut at the mark's edges; a cluster it touches
+     * takes the mark whole. Marks past the grid are left out. Pure; no marks give the cells as they are.
+     */
+    public static Cells marked(Cells cells, List<Mark> marks, Palette palette) {
+        if (marks.isEmpty()) {
+            return cells;
+        }
+        var lines = new ArrayList<>(cells.lines());
+        var byRow = new java.util.TreeMap<Integer, List<Mark>>();
+        for (var mark : marks) {
+            if (mark.row() >= 0 && mark.row() < cells.rows() && mark.from() < cells.columns() && mark.to() > mark.from()) {
+                byRow.computeIfAbsent(mark.row(), r -> new ArrayList<>()).add(mark);
+            }
+        }
+        for (var entry : byRow.entrySet()) {
+            int row = entry.getKey();
+            var own = entry.getValue();
+            while (lines.size() <= row) {
+                lines.add(Cells.Line.EMPTY);
+            }
+            var covered = new boolean[cells.columns()];
+            var runs = new ArrayList<Cells.Run>();
+            for (var run : lines.get(row).runs()) {
+                cut(run, own, palette, runs, covered);
+            }
+            for (var mark : own) {
+                for (int col = mark.from(); col < Math.min(mark.to(), cells.columns()); col++) {
+                    if (!covered[col]) {
+                        covered[col] = true;
+                        runs.add(new Cells.Run(col, " ", 1, onMark(new Cells.Look(palette.foreground(), Optional.empty(),
+                                false, false, false, false), mark, palette)));
+                    }
+                }
+            }
+            runs.sort(java.util.Comparator.comparingInt(Cells.Run::column));
+            lines.set(row, new Cells.Line(runs));
+        }
+        return new Cells(cells.columns(), cells.rows(), lines, cells.cursor());
+    }
+
+    /** Adds {@code run} to {@code out}, cut at the edges of {@code marks}, the parts under one on its background. */
+    private static void cut(Cells.Run run, List<Mark> marks, Palette palette, List<Cells.Run> out, boolean[] covered) {
+        var touching = marks.stream().filter(m -> m.from() < run.end() && m.to() > run.column()).toList();
+        for (int col = run.column(); col < Math.min(run.end(), covered.length); col++) {
+            covered[col] = true;
+        }
+        if (touching.isEmpty()) {
+            out.add(run);
+            return;
+        }
+        if (runWithin(run, run.end()) == null) { // a cluster takes the mark whole
+            out.add(new Cells.Run(run.column(), run.text(), run.width(), onMark(run.look(), touching.getFirst(),
+                    palette)));
+            return;
+        }
+        var edges = new java.util.TreeSet<Integer>();
+        edges.add(run.column());
+        edges.add(run.end());
+        for (var m : touching) {
+            edges.add(Math.max(run.column(), m.from()));
+            edges.add(Math.min(run.end(), m.to()));
+        }
+        Integer from = null;
+        for (int edge : edges) {
+            if (from != null) {
+                var part = slice(run, from, edge);
+                if (part != null) {
+                    int at = from;
+                    var mark = touching.stream().filter(m -> m.from() <= at && m.to() > at).findFirst();
+                    out.add(mark.isEmpty() ? part : new Cells.Run(part.column(), part.text(), part.width(),
+                            onMark(part.look(), mark.get(), palette)));
+                }
+            }
+            from = edge;
+        }
+    }
+
+    /** The cells of a one-character-per-cell {@code run} from column {@code from} up to {@code to}, or null if none. */
+    private static Cells.Run slice(Cells.Run run, int from, int to) {
+        var head = to >= run.end() ? run : runWithin(run, to);
+        return head == null ? null : from <= head.column() ? head : runFrom(head, from);
+    }
+
+    /** {@code look} on {@code mark}'s background, its text moved to read on it. */
+    private static Cells.Look onMark(Cells.Look look, Mark mark, Palette palette) {
+        var ground = over(over(mark.background(), look.background().orElse(palette.background())),
+                palette.background());
+        var fg = readable(look.foreground(), ground, palette.contrast(), palette.measure());
+        return new Cells.Look(fg, Optional.of(ground), look.bold(), look.italic(), look.underline(), look.strike());
+    }
+
     /** The part of a one-character-per-cell {@code run} before column {@code end}, or null if none. */
     private static Cells.Run runWithin(Cells.Run run, int end) {
         int count = run.text().codePointCount(0, run.text().length());

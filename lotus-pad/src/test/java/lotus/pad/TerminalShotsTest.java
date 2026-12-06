@@ -20,7 +20,7 @@ import net.jqwik.api.Example;
 /**
  * Pictures of the terminal's settings, written only when {@code -Dlotus.shots=<dir>} is given: the Terminal page,
  * the Panels page, and a terminal drawn with its title in the toolbar, the count badge, a bar cursor, a comfortable
- * line height and dim colours made readable.
+ * line height and dim colours made readable, and its find bar with the hits marked.
  */
 class TerminalShotsTest {
 
@@ -53,6 +53,13 @@ class TerminalShotsTest {
                 port.emit(pid, new ProcessEvent.Output(pid, shown.getBytes(StandardCharsets.UTF_8)));
                 app.settle();
                 Files.write(out.resolve("terminal-panel" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
+                var logs = "npm run build\r\n> lotus@0.1.3 build\r\nbuilding docs\r\n\u001b[32m✓\u001b[0m built in 2.1s\r\n"
+                        + "watching for changes\r\n$ ";
+                port.emit(pid, new ProcessEvent.Output(pid, logs.getBytes(StandardCharsets.UTF_8)));
+                int id = app.state().terminals().shown().orElseThrow().id();
+                app.send(new Terminals.FindOpen(id)).send(new Terminals.FindText(id, "build")).settle();
+                Files.write(out.resolve("terminal-find" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
+                app.send(new Terminals.FindClose(id)).settle();
                 for (var section : List.of(Settings.Section.TERMINAL, Settings.Section.PANELS)) {
                     app.send(new Settings.Show(section)).settle();
                     var name = "settings-" + section.name().toLowerCase(java.util.Locale.ROOT) + suffix + ".png";

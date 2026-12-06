@@ -410,6 +410,46 @@ class TerminalsTest {
         assertThat(port.launches).hasSize(1);
     }
 
+    /**
+     * The find key opens a find bar over the terminal that takes the typing: the newest hit shows and is counted,
+     * Enter and Shift+Enter step round the hits, scrolling back to one out of view, and Escape gives the keys back.
+     */
+    @Example
+    void theFindBarFindsTextInTheScrollbackAndStepsRoundIt() {
+        var app = pad();
+        app.key("ctrl-backquote").settle();
+        int id = shown(app).id();
+        var lines = new StringBuilder();
+        for (int i = 0; i < 120; i++) {
+            lines.append(i == 5 ? "a Needle here" : i == 110 ? "another needle" : "line " + i).append("\r\n");
+        }
+        out(app, id, lines.toString());
+        app.key("cmd-f").settle();
+        assertThat(shown(app).find()).contains(Terminals.Find.EMPTY);
+        app.type("needle").settle();
+        assertThat(port.written.toString()).doesNotContain("needle");
+        var find = shown(app).find().orElseThrow();
+        assertThat(find.tally()).isEqualTo(new lotus.core.vt.TermFind.Tally(2, 2, false));
+        assertThat(app.dump()).contains("2 of 2");
+        long newest = find.at().orElseThrow().row();
+        app.key("enter").settle();
+        var first = shown(app).find().orElseThrow();
+        assertThat(first.at().orElseThrow().row()).isLessThan(newest);
+        assertThat(first.tally().index()).isEqualTo(1);
+        assertThat(shown(app).scroll()).as("scrolled back to it").isPositive();
+        assertThat(app.dump()).contains("a Needle here").contains("1 of 2");
+        app.key("shift-enter").settle();
+        assertThat(shown(app).find().orElseThrow().at().orElseThrow().row()).isEqualTo(newest);
+        app.type("N").settle();
+        assertThat(shown(app).find().orElseThrow().tally().total()).as("a capital matches with case").isZero();
+        assertThat(app.dump()).contains("No results");
+        app.key("escape").settle();
+        assertThat(shown(app).find()).isEmpty();
+        app.type("x");
+        app.settle();
+        assertThat(port.written.toString()).as("the grid has the keys again").endsWith("x");
+    }
+
     @Example
     void outputIsShownAndInputIsWrittenInOrder() {
         var app = pad();

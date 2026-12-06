@@ -28,7 +28,7 @@ tất cả trong cùng một commit. `CLAUDE.md` chỉ trỏ tới đây.
 | [0016](0016-scrolling.vi.md) | Cuộn | 2026-12-02 | độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục); kéo được thanh cuộn (`Pointer.Thumbing`), editor không có minimap cũng có; box kéo được đi vượt hai đầu một nửa kích thước của nó (`Scrolling.slack`) |
 | [0017](0017-keyboard.vi.md) | Bàn phím | 2026-12-02 | phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển |
 | [0018](0018-git.vi.md) | Git | 2026-12-02 | git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git (danh sách hoặc cây, nhóm, lịch sử, đồng bộ), blame, review |
-| [0019](0019-processes.vi.md) | Tiến trình | 2026-12-02 | pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`. Bộ chọn task có thể chạy task trong tab terminal nền |
+| [0019](0019-processes.vi.md) | Tiến trình | 2026-12-02 | pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`. Bộ chọn task có thể chạy task trong tab terminal nền. Tìm trong terminal (`TermFind`, ⌘F): scrollback và màn hình, smart case, kết quả tô bằng `TermCells.marked` |
 | [0020](0020-commands.vi.md) | Lệnh | 2026-12-02 | dữ liệu `Command`, `Keymap` được `~/.lotuspad/keymap` của người dùng phủ lên, một `CommandRegistry`, palette |
 | [0021](0021-looks.vi.md) | Looks | 2026-12-03 | mặc định Light và Dark Modern của VS Code; `VsTheme` ánh xạ theme VS Code bất kỳ vào token; view không gọi tên màu |
 | [0022](0022-pointer-shapes.vi.md) | Hình dạng con trỏ chuột | 2026-12-03 | `lotus.api.Cursor` qua `Style.cursor`; `Cursors.at`; `SetCursor` chỉ khi đổi |
