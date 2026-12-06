@@ -197,6 +197,26 @@ class PluginStoreTest {
         assertThatThrownBy(() -> store.enable("My-Tools", true)).hasMessageContaining("no plugin");
     }
 
+    /**
+     * One plugin kept from two marketplaces gives each of its servers' names once, so no list shows a name twice; the
+     * second copy is named as a problem.
+     */
+    @Test
+    void aPluginFromTwoMarketplacesNamesEachServerOnce() throws IOException {
+        var folder = dir.resolve("src/airwallex");
+        write(folder.resolve(".claude-plugin/plugin.json"), "{\"name\": \"airwallex\", \"version\": \"1\"}");
+        write(folder.resolve(".mcp.json"), "{\"mcpServers\": {\"dev\": {\"type\": \"http\", \"url\": \"https://d\"},"
+                + " \"prod\": {\"type\": \"http\", \"url\": \"https://p\"}}}");
+        store.adopt(folder, "airwallex", "airwallex-marketplace", "1", true);
+        store.adopt(folder, "airwallex", "claude-plugins-official", "1", true);
+
+        var servers = PluginStore.servers(store.installed().plugins());
+        assertThat(store.installed().plugins()).hasSize(2);
+        assertThat(servers.servers()).extracting(McpServers.Server::name)
+                .containsExactly("plugin:airwallex:dev", "plugin:airwallex:prod");
+        assertThat(servers.problems()).hasSize(2).allMatch(p -> p.startsWith("airwallex@claude-plugins-official"));
+    }
+
     @Test
     void thePartsOfThePluginsOnAreNamedAfterThemWithTheirFoldersPutIn() throws IOException {
         market();

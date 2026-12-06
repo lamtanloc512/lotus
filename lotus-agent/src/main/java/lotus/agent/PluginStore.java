@@ -420,10 +420,13 @@ public final class PluginStore {
 
     /**
      * The MCP servers of {@code plugins}: those in their {@code .mcp.json} and other files, then those in their
-     * manifests, named {@code plugin:<plugin>:<name>} with their folders put in; never throws.
+     * manifests, named {@code plugin:<plugin>:<name>} with their folders put in; never throws. Names are unique: two
+     * plugins of the same name (from two marketplaces) give a server's name once, the first's, and the other is named
+     * as a problem.
      */
     public static McpServers.Read servers(List<Installed> plugins) {
         var servers = new ArrayList<McpServers.Server>();
+        var names = new java.util.HashSet<String>();
         var problems = new ArrayList<String>();
         for (var p : plugins) {
             var found = new ArrayList<McpServers.Server>();
@@ -442,7 +445,13 @@ public final class PluginStore {
             }
             found.addAll(p.manifest().mcpServers());
             for (var s : found) {
-                servers.add(Plugins.server(s, p.manifest().name(), p.root(), p.data()));
+                var named = Plugins.server(s, p.manifest().name(), p.root(), p.data());
+                if (names.add(named.name())) {
+                    servers.add(named);
+                } else {
+                    problems.add(p.entry().id() + ": " + named.name() + " is named by another plugin too; that one's"
+                            + " is used");
+                }
             }
         }
         return new McpServers.Read(servers, problems);
