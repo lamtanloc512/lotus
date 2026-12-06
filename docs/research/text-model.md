@@ -427,5 +427,5 @@ nothing is up to 2 times slower than `String.equals`.
    operation. Not needed before 5.x.
 4. **Code points.** Nothing needs a code point count now. If a server only speaks UTF-32 positions, a
    per-chunk code point summary keeps conversion O(log n).
-5. **`CLAUDE.md`'s Decisions list** should get a "Text model" line when this branch merges. This branch
+5. **The ADR index** (`docs/adr/README.md`) should get a "Text model" row when this branch merges. This branch
    leaves `CLAUDE.md` alone to avoid conflicts with sibling branches.

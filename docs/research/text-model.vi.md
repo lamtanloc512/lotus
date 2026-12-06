@@ -422,5 +422,5 @@ hơn `String.equals` tới khoảng 2 lần.
    toán có test. Chưa cần trước 5.x.
 4. **Code point.** Hiện không gì cần đếm code point. Nếu một server chỉ nói vị trí UTF-32, tóm tắt số code
    point theo khúc giữ phép chuyển đổi ở O(log n).
-5. **Danh sách Decisions trong `CLAUDE.md`** nên có thêm dòng "Text model" khi nhánh này được merge. Nhánh
+5. **Mục lục ADR** (`docs/adr/README.vi.md`) nên có thêm hàng "Text model" khi nhánh này được merge. Nhánh
    này không đụng `CLAUDE.md` để tránh xung đột với các nhánh anh em.
