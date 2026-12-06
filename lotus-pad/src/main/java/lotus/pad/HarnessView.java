@@ -644,10 +644,12 @@ final class HarnessView {
                         k.icon(Icons.ring(use.fraction()), 14).color(Menus.levelColor(use.level(), t))),
                 k.text(tokens(s.usage().context()), Type.XS).color(t.mutedForeground())))
                 .onPress(new Harness.ShowRight());
+        var add = k.iconMenuButton(Icons.PLUS, at -> new Menus.ShowMenu(new Menus.AddToAgent(), at), Kit.Size.XS,
+                "Add an MCP server, skill, command, subagent or plugin");
         return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
                         k.text("/", Type.SM).color(t.border()),
                         k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
-                        k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS), ui.spacer(), usage)
+                        k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS), ui.spacer(), usage, add)
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(4)));
     }
 

@@ -314,8 +314,8 @@ class FilePreviewTest {
         assertThat(preview(app).shown()).contains("Greeting.java");
         app.send(new Harness.PreviewClose("Greeting.java")).settle();
         assertThat(preview(app).tabs()).isEmpty();
-        assertThat(shows(app, "Context") || shows(app, "Session")).isTrue(); // the overview, with no strip
-        assertThat(shows(app, "Overview")).isFalse();
+        assertThat(shows(app, "Context") || shows(app, "Session")).isTrue(); // the overview, under its strip
+        assertThat(shows(app, "Overview")).isTrue();
     }
 
     @Example
