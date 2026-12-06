@@ -365,6 +365,10 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .ticks li { position: relative; padding-left: 26px; font-size: 16px; }
 .ticks li::before { content: ""; position: absolute; left: 2px; top: 9px; width: 12px; height: 7px; border-left: 2px solid var(--fg-muted); border-bottom: 2px solid var(--fg-muted); transform: rotate(-45deg); }
 .ticks code, .feature code { font-size: 14px; background: var(--muted); padding: 1px 6px; border-radius: var(--r-sm); }
+.window-shot { margin: 0; }
+.window-shot img { width: 100%; height: auto; }
+.window-shot-framed img { border-radius: var(--r-2xl); box-shadow: var(--shadow); border: 1px solid var(--border); }
+.window-pair { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px; align-items: start; margin-top: 40px; }
 .feature-shot { margin: 0; }
 .feature-shot img { width: 100%; }
 .feature-shot-crop img, .feature-shot-narrow img { border-radius: var(--r-2xl); box-shadow: var(--shadow); border: 1px solid var(--border); }
@@ -436,6 +440,7 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
   .feature-flip .feature-text { order: 0; }
   .lotus-grid { grid-template-columns: minmax(0, 1fr); padding: 36px; }
   .dl-grid { grid-template-columns: minmax(0, 1fr); }
+  .window-pair { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .points { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }
 /* Phone */

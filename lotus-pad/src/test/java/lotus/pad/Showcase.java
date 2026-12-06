@@ -47,8 +47,8 @@ final class Showcase {
             var look = Look.modern(dark);
             var theme = look.theme().withFonts(new Fonts("Inter, sans-serif", "JetBrains Mono, monospace", "Inter, sans-serif"));
             try (var skia = SkiaText.of(theme.fonts().sans())) {
-                var root = project();
-                var app = agent(root, theme, look, skia);
+                var root = committed(project());
+                var app = agent(root, theme, look, skia, lotus.git.GitCli.onPath());
                 var options = new RenderOptions(theme.background(), theme.foreground(), SCALE);
                 String suffix = dark ? "-dark" : "-light";
                 Files.write(out.resolve("lotuspad-agent" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
@@ -62,7 +62,14 @@ final class Showcase {
 
     /** The agent screen on {@code root}: the right panel open and the scripted session asked and answered. */
     static Headless<Pad.Model, Pad.Msg> agent(Path root, lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted());
+        return agent(root, theme, look, text, lotus.git.GitPort.NONE);
+    }
+
+    /** {@link #agent(Path, lotus.kit.Theme, Look, lotus.core.TextMeasurer)} with {@code git} read for the changes. */
+    static Headless<Pad.Model, Pad.Msg> agent(Path root, lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text,
+                                              lotus.git.GitPort git) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted(), p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE, git);
         var app = Headless.start(Lotuspad.program(root, theme, Optional.of(look.syntax()), env, PadView.Chrome.PLAIN),
                 WINDOW, text, Platform.MAC).settle();
         app.send(new Harness.ToggleRight()).settle();
@@ -109,6 +116,36 @@ final class Showcase {
         write(root, "src/main/java/acme/http/Response.java", "package acme.http;\n\npublic record Response(int status, String body) {}\n");
         write(root, "src/test/java/acme/http/RetryProperties.java", PROPERTIES);
         return root;
+    }
+
+    /**
+     * {@code root} as a git repository whose one commit holds the project before the agent's change, so the shots show
+     * the change in the gutter, the folder panel and the Changes section; the change itself is left on disk.
+     */
+    static Path committed(Path root) throws IOException {
+        var test = root.resolve("src/test/java/acme/http/RetryProperties.java");
+        Files.move(test, root.resolve("RetryProperties.tmp"));
+        write(root, "src/main/java/acme/http/Retry.java", RETRY_BEFORE);
+        git(root, "init", "-q", "-b", "main");
+        git(root, "add", "-A", ":!RetryProperties.tmp");
+        git(root, "-c", "user.name=Showcase", "-c", "user.email=showcase@example.invalid", "commit", "-q", "-m", "Start");
+        Files.move(root.resolve("RetryProperties.tmp"), test);
+        write(root, "src/main/java/acme/http/Retry.java", RETRY);
+        return root;
+    }
+
+    private static void git(Path root, String... args) throws IOException {
+        var command = new java.util.ArrayList<String>(List.of("git"));
+        command.addAll(List.of(args));
+        try {
+            var run = new ProcessBuilder(command).directory(root.toFile()).inheritIO().start();
+            if (run.waitFor() != 0) {
+                throw new IOException("git " + String.join(" ", args) + " failed");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(e);
+        }
     }
 
     private static void write(Path root, String path, String text) throws IOException {

@@ -103,15 +103,15 @@
     <div class="demo" id="demo">
       <div class="demo-bar">
         <div class="seg" role="group" aria-label="Editor theme">
-          <button type="button" data-theme-pick="tokyo" aria-pressed="true">Tokyo Night</button>
-          <button type="button" data-theme-pick="dracula" aria-pressed="false">Dracula</button>
+          <button type="button" data-theme-pick="tokyo" aria-pressed="false">Tokyo Night</button>
+          <button type="button" data-theme-pick="dracula" aria-pressed="true">Dracula</button>
           <button type="button" data-theme-pick="dark" aria-pressed="false">Dark Modern</button>
           <button type="button" data-theme-pick="light" aria-pressed="false">Light Modern</button>
         </div>
         <p class="demo-hint">Any VS Code theme: import a <code>.vsix</code> or install one from Open VSX.</p>
       </div>
 
-      <div class="review" data-ed="tokyo">
+      <div class="review" data-ed="dracula">
         <div class="review-head">
           <svg class="review-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/></svg>
           <div class="review-title">
@@ -294,6 +294,30 @@
         <img src="img/overview.webp" width="642" height="888" loading="lazy" alt="The session overview: context used, model and effort, the session's worktree, two bots with their models, and five finished sub-agents.">
       </figure>
     </article>
+  </div>
+</section>
+
+<section class="section" id="window" aria-labelledby="window-h">
+  <div class="wrap-wide">
+    <div class="section-head">
+      <p class="kicker">On a Mac</p>
+      <h2 id="window-h">One window for the code and the conversation.</h2>
+      <p class="sub">Screenshots of Lotuspad at work on its own source.</p>
+    </div>
+    <figure class="window-shot window-shot-main">
+      <img src="img/window-editor.webp" srcset="img/window-editor-1200.webp 1200w, img/window-editor.webp 2000w" sizes="(max-width: 1320px) 100vw, 1280px" width="2000" height="1293" loading="lazy" alt="Lotuspad on macOS: the folder panel, a Java file in the editor with its minimap, and an agent session in the right panel.">
+      <figcaption class="demo-caption">The editor beside a session: the agent's changes show in the gutter and the folder panel as it works.</figcaption>
+    </figure>
+    <div class="window-pair">
+      <figure class="window-shot">
+        <img src="img/window-git.webp" srcset="img/window-git-1200.webp 1200w, img/window-git.webp 2000w" sizes="(max-width: 1040px) 100vw, 740px" width="2000" height="1293" loading="lazy" alt="Lotuspad on macOS: the Git page lists the changed files, a terminal runs below the editor, and the agent works on the right.">
+        <figcaption class="demo-caption">The Git page, a terminal under the editor and the agent at the right.</figcaption>
+      </figure>
+      <figure class="window-shot window-shot-framed">
+        <img src="img/window-review.webp" width="1216" height="1150" loading="lazy" alt="Review changes: a unified diff of a session's edits with a line comment for the agent.">
+        <figcaption class="demo-caption">Review a session's changes and leave the agent a comment on a line.</figcaption>
+      </figure>
+    </div>
   </div>
 </section>
 
