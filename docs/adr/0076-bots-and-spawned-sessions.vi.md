@@ -28,8 +28,8 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
   và các select cho provider, model, effort, mode (`Crews.select`, một nút trông như ô nhập, mở `Menus.Pick`: các
   provider mà model menu liệt kê, các model đã liệt kê của provider đó với mặc định đứng đầu, các effort provider nhận,
   bốn mode), cùng công tắc worktree. Save lưu danh sách; Delete xoá bot.
-- **Bot riêng của từng session** (`Bots.Override`, `Layout.bots`): Overview có mục Bots liệt kê mọi bot, mỗi bot có
-  công tắc để tắt nó cho session này và các select để đổi model hay effort chỉ cho session này; ↶ trả lại như cũ.
+- **Bot riêng của từng session** (`Bots.Override`, `Layout.bots`): Overview có mục Bots liệt kê mọi bot, mỗi bot một
+  card riêng (tên, vai trò, rồi model và effort), có công tắc để tắt nó cho session này và các select để đổi model hay effort chỉ cho session này; ↶ trả lại như cũ.
   Workspace giữ chúng theo từng tab session (`session-bot <place> <bot> <off> <effort|-> <model|->`). Session do bot
   chạy thì hiện bot nào và ai khởi tạo nó.
 - **Crew** (`lotus.agent.Crew`): bốn tool, giống nhau cho mọi backend. `list_bots` (các bot mà session gọi được dùng,

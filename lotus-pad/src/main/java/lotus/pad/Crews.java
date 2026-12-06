@@ -721,7 +721,7 @@ final class Crews {
     }
 
     /**
-     * The session's Bots section: each bot with a switch that turns it off for this session, and its model and effort
+     * The session's Bots section: each bot on a card with a switch that turns it off for this session, and its model and effort
      * here, which a select changes for this session alone; a session a bot runs says which bot and who started it.
      */
     static Optional<Node<Pad.Msg>> section(Pad.Model m, Kit<Pad.Msg> k) {
@@ -751,12 +751,16 @@ final class Crews {
                     .grow(1).giveUp(1);
             var reset = o.model().isPresent() || o.effort().isPresent()
                     ? k.iconButton(Icons.UNDO, new ClearOverride(id, bot.id()), Kit.Size.XS) : ui.row();
+            var role = bot.role().isBlank() ? ui.row()
+                    : k.text(bot.role(), Type.XS).color(t.mutedForeground()).maxLines(2);
             rows.add(ui.column(ui.row(k.toggle(!o.off(), new Toggle(id, bot.id())), name, reset).gap(t.space(2))
                                     .align(Align.CENTER),
+                            role,
                             o.off() ? ui.row() : ui.row(model.width(0).grow(2), effort.width(0).grow(1)).gap(t.space(2)))
-                    .gap(t.space(1.5f)).key("bot:" + bot.id()));
+                    .gap(t.space(1.5f)).padding(Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                    .background(t.card()).key("bot:" + bot.id()));
         }
-        return Optional.of(ui.column(rows).gap(t.space(3)));
+        return Optional.of(ui.column(rows).gap(t.space(2)));
     }
 
     /** The count the Bots section's header shows: how many bots this session may use, of all. */

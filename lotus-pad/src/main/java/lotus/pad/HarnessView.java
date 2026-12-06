@@ -694,10 +694,6 @@ final class HarnessView {
             upper.add(section(k, chat, Chat.Section.AGENTS, SubAgentsView.tally(all), ui.row(),
                     SubAgentsView.panelRows(s, k)).key("agents"));
         }
-        var commands = COMMANDS.get(new CommandsKey(s.id(), new Same(s.items()), new Hashed(k.theme())),
-                key -> commands(s, k));
-        commands.ifPresent(c -> upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(c.count()), ui.row(),
-                c.rows()).key("commands")));
         var background = BackgroundTasks.of(s.items(), h.library().readBack().getOrDefault(s.id(), 0));
         if (!background.isEmpty()) {
             long running = background.stream().filter(b -> b.state() == BackgroundTasks.State.RUNNING).count();
@@ -706,6 +702,10 @@ final class HarnessView {
         }
         upper.add(section(k, chat, Chat.Section.CUSTOMIZE, chat.setup(Customize.root(m)).count(), ui.row(),
                 Customize.body(m, k)).key("customize"));
+        var commands = COMMANDS.get(new CommandsKey(s.id(), new Same(s.items()), new Hashed(k.theme())),
+                key -> commands(s, k));
+        commands.ifPresent(c -> upper.add(section(k, chat, Chat.Section.COMMANDS, String.valueOf(c.count()), ui.row(),
+                c.rows()).key("commands")));
         var list = GitPanel.changed(m);
         Node<Pad.Msg> review = list.isEmpty() ? ui.row()
                 : quiet(k, Icons.FILE_CODE, "Review", new GitPanel.ReviewAt(list.getFirst().path(), list.getFirst().staged()));

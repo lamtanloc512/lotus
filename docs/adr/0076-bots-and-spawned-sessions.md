@@ -31,7 +31,7 @@ tools and take others only from MCP servers they are told about.
   default first, the efforts the provider takes, the four modes), and a switch for the worktree. Save keeps the list;
   Delete takes a bot out.
 - **Each session's own bots** (`Bots.Override`, `Layout.bots`): the Overview has a Bots section listing every bot
-  with a switch that turns it off for this session and selects that give it another model or effort for this
+  on a card of its own (its name, its role, then its model and effort) with a switch that turns it off for this session and selects that give it another model or effort for this
   session alone; ↶ puts it back. The workspace keeps them per session tab (`session-bot <place> <bot> <off> <effort|->
   <model|->`). A session a bot runs says which bot and who started it instead.
 - **The crew** (`lotus.agent.Crew`): four tools, the same for every backend. `list_bots` (the bots the calling session
