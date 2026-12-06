@@ -438,6 +438,11 @@ public final class Icons {
             "m7 15 5 5 5-5",
             "m7 9 5-5 5 5");
 
+    /** Lucide {@code chevrons-right}: take this side over the other, as a diff's divider does. */
+    public static final Icon CHEVRONS_RIGHT = Icon.lucide("chevrons-right",
+            "m6 17 5-5-5-5",
+            "m13 17 5-5-5-5");
+
     /** Lucide {@code package}: a box with its lid folded, for a plugin. */
     public static final Icon PACKAGE = Icon.lucide("package",
             "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",

@@ -263,9 +263,12 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .edge.add { stroke: var(--ed-add-fg); }
 .edge.del { stroke: var(--ed-del-fg); }
 .edge.chg { stroke: var(--ed-dim); }
-.gutter-keep { position: absolute; left: 50%; transform: translateX(-50%); }
-.gutter-keep .hunk-keep { gap: 0; padding: 3px; border-radius: 5px; background: var(--ed-panel); border: 1px solid var(--ed-border); font-size: 0; }
-.gutter-keep .hunk-keep input { width: 14px; height: 14px; }
+.gutter-acts { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; pointer-events: none; }
+.hunk-act { pointer-events: auto; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ed-dim); cursor: pointer; }
+.hunk-act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hunk-act:hover { background: var(--ed-border); color: var(--ed-fg); }
+.hunk-act[aria-pressed="true"] { color: var(--ed-accent); }
+.hunk-head .hunk-act { width: 22px; height: 22px; }
 .fold { display: flex; align-items: center; gap: 6px; padding: 0 14px 0 10px; min-height: 26px; background: color-mix(in srgb, var(--ed-hunk) 60%, transparent); color: var(--ed-dim); font: 12px var(--font-text); }
 .fold-btn { display: inline-grid; place-items: center; width: 24px; height: 22px; border-radius: 5px; border: 0; background: transparent; color: var(--ed-dim); cursor: pointer; }
 .fold-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -286,8 +289,6 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 
 .hunk-head { display: flex; align-items: center; gap: 10px; padding: 0 14px 0 16px; background: var(--ed-hunk); color: var(--ed-dim); white-space: pre; min-height: 26px; }
 .hunk-head .grow { margin-left: auto; }
-.hunk-keep { display: inline-flex; align-items: center; gap: 6px; color: var(--ed-fg); font-family: var(--font-text); font-size: 12px; cursor: pointer; }
-.hunk-keep input { accent-color: var(--ed-accent); margin: 0; }
 .unified { min-width: 520px; padding-bottom: 6px; }
 .unified .row { grid-template-columns: 44px 44px 18px minmax(0, 1fr); }
 

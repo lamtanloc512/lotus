@@ -29,7 +29,8 @@ thành một khối, và ở đó không có giữ hay hoàn tác từng hunk.
   màu đỏ, cụm chỉ thêm màu xanh lá, cụm thay thế màu xám. Chiều cao dòng cố định nên các dòng của hình vẽ khớp với code.
   Dòng đã mở vẫn căn theo từng dòng với rãnh để trống.
 - **Giữ và hoàn tác từng hunk**: với thay đổi của một session (không phải của trang Git, không phải khi agent đang
-  chạy), Split đặt Keep (✓) và Revert (↶) ở dải đầu tiên của mỗi hunk, còn Unified đặt chúng ở header của hunk. Chúng gửi
+  chạy), Split đặt hai icon nhỏ không có khung nền ở hai mép rãnh, ngang với dòng đầu của dải đầu tiên trong hunk:
+  Revert (», lấy bên trước đè lên) ở mép trái và Keep (✓, giữ bên sau) ở mép phải; còn Unified đặt Keep (✓) và Revert (↶) ở header của hunk. Chúng gửi
   `Harness.AcceptHunk` và `RejectHunk`: hunk được giữ rời khỏi review, hunk bị hoàn tác rời khỏi file qua phép merge ba
   chiều vẫn giữ các chỉnh sửa sau đó của người dùng.
 - Comment đang viết trên một dòng của hunk vẽ hai bên sẽ mở ngay dưới hunk.

@@ -29,7 +29,9 @@ changes and the place it went to were never drawn as one thing, and keeping or r
   removes is red, one that only adds green, one that replaces grey. The rows' height is fixed, so the drawing's rows
   match the code's. Unfolded lines stay aligned row by row with an empty gutter.
 - **Keep and Revert per hunk**: on a session's changes (not the Git page's, not while the agent works), Split puts
-  Keep (✓) and Revert (↶) at the first band of each hunk, and Unified puts them in the hunk's header. They send
+  two small icons with no box behind them on the gutter's edges, level with the first row of the hunk's first band:
+  Revert (», take the before side over) at the left edge and Keep (✓, keep the after side) at the right; Unified puts
+  Keep (✓) and Revert (↶) in the hunk's header. They send
   `Harness.AcceptHunk` and `RejectHunk`: a kept hunk leaves the review, a reverted one leaves the file through the
   three-way merge that keeps the user's later edits.
 - A comment being written on a line of a hunk drawn side by side opens below the hunk.

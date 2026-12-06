@@ -976,10 +976,15 @@ final class Review {
         Node<Pad.Msg> gutter = ui.drawing(Ribbons.drawing(blocks, GUTTER, row, tall, inks));
         if (act.isPresent() && !blocks.isEmpty()) {
             var first = blocks.getFirst();
-            float button = t.space(6);
-            float y = Math.max(0, Math.min(Math.min(first.left(), first.right()) * row, tall * row - button));
-            var buttons = ui.row(hunkActions(d, path, act.get(), k)).gap(t.space(0.5f)).passThrough(false);
-            gutter = ui.stack(gutter, ui.column(ui.row().height(y), ui.row(ui.spacer(), buttons, ui.spacer()))
+            float button = t.space(5);
+            float y = Math.max(0, Math.min(Math.min(first.left(), first.right()) * row + (row - button) / 2,
+                    tall * row - button));
+            int index = act.get();
+            var revert = k.iconButton(Icons.CHEVRONS_RIGHT, new Harness.RejectHunk(d.session(), path, index),
+                    Kit.Size.XS, "Revert this hunk").passThrough(false);
+            var keep = k.iconButton(Icons.CHECK, new Harness.AcceptHunk(d.session(), path, index), Kit.Size.XS,
+                    "Keep this hunk").passThrough(false);
+            gutter = ui.stack(gutter, ui.column(ui.row().height(y), ui.row(revert, ui.spacer(), keep))
                     .passThrough(true));
         }
         rows.add(ui.row(ui.column(left).width(0).grow(1).clip(), ui.column(gutter).width(GUTTER),

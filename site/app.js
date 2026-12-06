@@ -168,8 +168,16 @@
         `<button type="button" class="ed-btn quiet" data-act="cancel">Cancel</button><button type="button" class="ed-btn" data-act="add">Add to queue</button></div>`
       : "";
     const keyOf = l => l.k === "d" ? `o${l.o}` : `n${l.n}`;
-    const keep = h => `<label class="hunk-keep" title="Keep this hunk, or see the file without it">` +
-      `<input type="checkbox" data-keep="${h}" ${state.kept[h] ? "checked" : ""}> Keep</label>`;
+    const ICON = {
+      revert: '<path d="m6 17 5-5-5-5M13 17 18 12 13 7"/>',
+      undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+      keep: '<path d="M20 6 9 17l-5-5"/>'
+    };
+    const act = (h, to, icon, label) => `<button type="button" class="hunk-act" data-hunk="${h}" data-to="${to}" ` +
+      `aria-pressed="${to === "keep" ? state.kept[h] : !state.kept[h]}" aria-label="${label}" title="${label}">` +
+      `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
+    const keep = h => act(h, "keep", "keep", "Keep this hunk");
+    const revert = (h, icon) => act(h, "revert", icon, "Revert this hunk");
 
     /* Word marks for each removed line paired with the added line at the same place in its run. */
     function marks(ls) {
@@ -189,7 +197,7 @@
     function header(h, ls) {
       const o = ls.filter(l => l.o !== null), n = ls.filter(l => l.n !== null);
       const range = `@@ -${o[0]?.o ?? 0},${o.length} +${n[0]?.n ?? 0},${n.length} @@`;
-      return `<div class="hunk-head"><span>${range}</span><span class="grow"></span>${state.layout === "unified" ? keep(h) : ""}</div>`;
+      return `<div class="hunk-head"><span>${range}</span><span class="grow"></span>${state.layout === "unified" ? keep(h) + revert(h, "undo") : ""}</div>`;
     }
 
     function folded(p) {
@@ -264,11 +272,11 @@
           `<path class="edge ${kind}" d="M0 ${y1} C${mid} ${y1} ${mid} ${y3} ${GUTTER} ${y3}"/><path class="edge ${kind}" d="M${GUTTER} ${y4} C${mid} ${y4} ${mid} ${y2} 0 ${y2}"/>`;
       }).join("");
       const original = blocks(OPS.map(([k], i) => ({ k, h: HUNK_OF[i] })).filter(l => l.h === h))[0];
-      const at = original ? Math.max(0, Math.min(Math.min(original.left, original.right) * row, tall * row - 22)) : 0;
+      const at = original ? Math.max(0, Math.min(Math.min(original.left, original.right) * row + (row - 18) / 2, tall * row - 18)) : 0;
       const svg = `<svg width="${GUTTER}" height="${tall * row}" style="width:${GUTTER}px;height:${tall * row}px" viewBox="0 0 ${GUTTER} ${tall * row}" aria-hidden="true">${bands}</svg>`;
       const notes = ls.map(l => (l.k !== "a" ? box(`o${l.o}`) : "") + (l.k !== "d" ? box(`n${l.n}`) : "")).join("");
       return `<div class="hunk-cols"><div class="col">${side(left, "l")}</div><div class="gutter" style="height:${tall * row}px">${svg}` +
-        `<div class="gutter-keep" style="top:${at}px">${keep(h)}</div></div><div class="col">${side(right, "r")}</div></div>${notes}`;
+        `<div class="gutter-acts" style="top:${at}px">${revert(h, "revert")}${keep(h)}</div></div><div class="col">${side(right, "r")}</div></div>${notes}`;
     }
 
     function rowHeight() {
@@ -320,6 +328,16 @@
     }
 
     review.addEventListener("click", e => {
+      const hunk = e.target.closest("[data-hunk]");
+      if (hunk) {
+        const h = hunk.dataset.hunk, to = hunk.dataset.to;
+        state.kept[+h] = to === "keep";
+        state.open = null;
+        render();
+        const again = $(`[data-hunk="${h}"][data-to="${to}"]`, diff);
+        if (again) again.focus();
+        return;
+      }
       const layout = e.target.closest("[data-layout]");
       if (layout) { state.layout = state.chosen = layout.dataset.layout; state.open = null; render(); return; }
       const unfold = e.target.closest("[data-unfold]");
@@ -361,15 +379,6 @@
         state.open = state.open === row.dataset.key ? null : row.dataset.key;
         render(row.dataset.key);
       }
-    });
-    review.addEventListener("change", e => {
-      const h = e.target.dataset.keep;
-      if (h === undefined) return;
-      state.kept[+h] = e.target.checked;
-      state.open = null;
-      render();
-      const again = $(`[data-keep="${h}"]`, diff);
-      if (again) again.focus();
     });
     diff.addEventListener("keydown", e => {
       const box = e.target.closest(".comment-box");
