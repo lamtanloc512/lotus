@@ -126,6 +126,7 @@ public final class ClaudeCode implements AutoCloseable {
         final Set<String> denied = new HashSet<>(); // calls the user said no to
         final Set<String> shown = new HashSet<>(); // calls on a card
         final Set<String> tasks = new HashSet<>(); // Task calls: sub-agents
+        final Set<String> open = new java.util.LinkedHashSet<>(); // calls reported with no result yet
         final Map<String, java.util.concurrent.CompletableFuture<String>> replies =
                 new java.util.concurrent.ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
@@ -727,6 +728,9 @@ public final class ClaudeCode implements AutoCloseable {
         p.edited.clear();
         p.asking.clear();
         p.denied.clear();
+        synchronized (p.open) {
+            p.open.clear();
+        }
         p.steers.clear();
     }
 
@@ -777,8 +781,39 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
+    /**
+     * {@code emit}, closing the turn's calls: a call reported with no result when the turn finishes (a stop that
+     * came before Claude Code answered it, or a process that ended) gets one first, so every call has one result
+     * before {@link AgentEvent.Finished}.
+     */
+    private static Consumer<AgentEvent> closing(Proc p, Consumer<AgentEvent> emit) {
+        return e -> {
+            List<String> unanswered = List.of();
+            synchronized (p.open) {
+                switch (e) {
+                    case AgentEvent.ToolCall c -> p.open.add(c.call());
+                    case AgentEvent.ToolResult r -> p.open.remove(r.call());
+                    case AgentEvent.Finished _ -> {
+                        unanswered = List.copyOf(p.open);
+                        p.open.clear();
+                    }
+                    default -> {
+                    }
+                }
+            }
+            if (e instanceof AgentEvent.Finished(var _, var stopped)) {
+                for (var call : unanswered) {
+                    emit.accept(stopped ? new AgentEvent.ToolResult(call, "Stopped", AgentEvent.Outcome.DENIED)
+                            : new AgentEvent.ToolResult(call, "Claude Code ended before it answered", AgentEvent.Outcome.FAILED));
+                }
+            }
+            emit.accept(e);
+        };
+    }
+
     /** Reads {@code p}'s lines until the turn ends or waits for an answer. */
     private void pump(String session, Proc p, Consumer<AgentEvent> emit) {
+        emit = closing(p, emit);
         long heard = System.nanoTime();
         boolean shown = false;
         try {
