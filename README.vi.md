@@ -240,7 +240,10 @@ phím qua ngữ cảnh phím và action, focus là một giá trị, hit test n�
 [Rune](https://github.com/anomalyco/rune) định hình view là hàm bình thường trên cây có khóa, handler xếp hàng giữa
 các frame, animation bằng quỹ đạo lò xo không bao giờ chạy lại view, máy trạng thái tường minh, và host không cửa
 sổ trước tiên. Trình soạn thảo của Lotuspad theo Zed ở vài chỗ: nhóm và thứ tự của menu văn bản, một số phím tắt,
-language server tự tải và tự quản lý, và blame cạnh con trỏ. Cảm ơn cả hai nhóm.
+language server tự tải và tự quản lý, và blame cạnh con trỏ.
+[Laminar](https://laminar.dev), thư viện UI cho Scala.js, cùng thư viện stream Airstream của nó định hình bind và split:
+một phần chỉ vẽ lại khi thứ nó đọc thay đổi, và các con được giữ theo key khi item của chúng không đổi. Cảm ơn cả ba
+nhóm.
 
 ## Xây dựng trên
 

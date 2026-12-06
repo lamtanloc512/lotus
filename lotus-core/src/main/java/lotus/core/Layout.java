@@ -58,6 +58,11 @@ public final class Layout {
     private static final float UNBOUNDED = Float.POSITIVE_INFINITY;
     private static final float EPSILON = 0.001f;
 
+    /** What a bind that reached layout throws: {@link Binds#resolve} replaces every bind first. */
+    static IllegalStateException unresolved() {
+        return new IllegalStateException("a bind reached layout: resolve the tree's binds first (Binds.resolve)");
+    }
+
     private Layout() {
     }
 
@@ -294,6 +299,7 @@ public final class Layout {
                 }
                 case Node.Spacer<M> _ -> Size.ZERO;
                 case Node.Keyed<M>(var _, var inner) -> measure(inner, available);
+                case Node.Bind<M> _, Node.Split<M> _ -> throw unresolved();
             };
             float width = fixedWidth >= 0 ? available : Math.min(natural.width(), limit);
             var size = new Size(width, (float) style.height().orElse(
@@ -489,6 +495,7 @@ public final class Layout {
                     case Node.Grid<M> _ -> 0; // a grid holds fewer cells instead
                     case Node.Input<M> _, Node.Editor<M> _, Node.Spacer<M> _ -> 0; // fields scroll their text instead
                     case Node.Keyed<M>(var _, var inner) -> minContent(inner);
+                    case Node.Bind<M> _, Node.Split<M> _ -> throw unresolved();
                 };
                 min = Math.min(min, (float) style.maxWidth().orElse(UNBOUNDED));
             }
@@ -693,6 +700,7 @@ public final class Layout {
                      Node.Grid<M> _, Node.Spacer<M> _ -> new LayoutBox<>(node, rect, List.of());
                 case Node.Keyed<M>(var _, var inner) -> new LayoutBox<>(node, rect, inner instanceof Node.Box<M> || inner instanceof Node.Keyed<M>
                         ? arrangeAt(inner, rect, id).children() : place(inner, rect, id).children());
+                case Node.Bind<M> _, Node.Split<M> _ -> throw unresolved();
             };
         }
 
@@ -917,6 +925,7 @@ public final class Layout {
                 case Node.Grid<M> g -> g.style();
                 case Node.Spacer<M> _ -> Style.empty();
                 case Node.Keyed<M>(var _, var inner) -> style(inner);
+                case Node.Bind<M> _, Node.Split<M> _ -> throw unresolved();
             };
         }
 
@@ -925,6 +934,7 @@ public final class Layout {
             return switch (node) {
                 case Node.Spacer<M>(var g) -> g;
                 case Node.Keyed<M>(var _, var inner) -> grow(inner);
+                case Node.Bind<M> _, Node.Split<M> _ -> throw unresolved();
                 case Node.Box<M> _, Node.Text<M> _, Node.Input<M> _, Node.Editor<M> _, Node.Graphic<M> _,
                      Node.Picture<M> _, Node.Drawing<M> _, Node.Grid<M> _ -> (float) style(node).grow().orElse(0);
             };

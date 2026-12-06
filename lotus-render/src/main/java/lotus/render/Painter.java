@@ -203,6 +203,7 @@ public final class Painter {
             case Node.Spacer<?> _ -> {
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
+            case Node.Bind<?> _, Node.Split<?> _ -> throw new IllegalStateException("a bind reached the painter: Binds.resolve replaces them before layout");
         }
         int save = -1;
         var boxStyle = box.content() instanceof Node.Box<?> b ? overlay.styleOf(box, b.style()) : null;

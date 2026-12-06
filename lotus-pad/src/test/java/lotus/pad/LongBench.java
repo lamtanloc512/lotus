@@ -94,7 +94,7 @@ final class LongBench {
             var msg = new Harness.Event("s1", new AgentEvent.Text("stream", "word "));
             time(update, () -> rig.state = rig.program.step(rig.state, msg).state());
             var node = new Object[1];
-            time(view, () -> node[0] = rig.program.render(rig.state));
+            time(view, () -> node[0] = rig.render());
             @SuppressWarnings("unchecked") var tree = (lotus.api.Node<Pad.Msg>) node[0];
             rig.tree = tree;
             time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured, rig.windows));

@@ -116,13 +116,73 @@ final class Steps {
         };
     }
 
-    /** {@code items} cut into parts, oldest first. */
-    static List<Part> parts(List<Session.Item> items) {
+    /** A list of items and its parts, as {@link #parts} last cut it. */
+    private record Cut(List<Session.Item> items, List<Part> parts) {
+    }
+
+    /** The lists {@link #parts} cut lately, newest first: a few, for the session shown and the dialogs over it. */
+    private static final java.util.ArrayDeque<Cut> CUTS = new java.util.ArrayDeque<>();
+
+    private static final int KEPT_CUTS = 4;
+
+    /**
+     * {@code items} cut into parts, oldest first. The parts of a list cut lately are kept: a list that only grew or
+     * changed at its end is cut again from the part its first changed item was in, and the parts before it are the
+     * same instances, so a long conversation costs only its end.
+     */
+    static synchronized List<Part> parts(List<Session.Item> items) {
+        Cut best = null;
+        int same = 0;
+        for (var cut : CUTS) {
+            if (cut.items() == items) {
+                return cut.parts();
+            }
+            int n = Math.min(items.size(), cut.items().size());
+            int i = 0;
+            while (i < n && items.get(i) == cut.items().get(i)) {
+                i++;
+            }
+            if (best == null || i > same) {
+                best = cut;
+                same = i;
+            }
+        }
         var parts = new ArrayList<Part>();
+        int from = 0;
+        if (best != null) {
+            for (var part : best.parts()) {
+                if (part.last() >= same - 1) {
+                    break;
+                }
+                parts.add(part);
+                from = part.last() + 1;
+            }
+        }
+        scan(items, from, parts);
+        var cut = new Cut(items, List.copyOf(parts));
+        if (best != null && same >= best.items().size() - 1) {
+            CUTS.remove(best); // the same list a step later: it takes the older one's place
+        }
+        CUTS.addFirst(cut);
+        while (CUTS.size() > KEPT_CUTS) {
+            CUTS.removeLast();
+        }
+        return cut.parts();
+    }
+
+    /** {@code items} cut into parts from nothing, keeping nothing: what {@link #parts} must give. */
+    static List<Part> cut(List<Session.Item> items) {
+        var parts = new ArrayList<Part>();
+        scan(items, 0, parts);
+        return List.copyOf(parts);
+    }
+
+    /** Cuts {@code items} from {@code start}, a part's first item, into {@code parts}. */
+    private static void scan(List<Session.Item> items, int start, List<Part> parts) {
         var run = new ArrayList<Session.Item>();
         Role open = Role.WALL; // CALL while a group is open, AGENT while a run of sub-agents is, else WALL
-        int from = 0;
-        for (int i = 0; i < items.size(); i++) {
+        int from = start;
+        for (int i = start; i < items.size(); i++) {
             var item = items.get(i);
             var role = role(item);
             boolean joins = switch (role) {
@@ -147,7 +207,6 @@ final class Steps {
             }
         }
         close(parts, run, open, from);
-        return List.copyOf(parts);
     }
 
     private static void close(List<Part> parts, List<Session.Item> run, Role open, int from) {

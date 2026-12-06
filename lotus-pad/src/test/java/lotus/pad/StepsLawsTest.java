@@ -57,6 +57,28 @@ class StepsLawsTest {
 
     // ---- the partition -------------------------------------------------------------------------------
 
+    /** Parts kept from lists cut before are the parts cut from nothing, and a list that grew keeps its older parts. */
+    @Property
+    void keptPartsAreThePartsCutFromNothing(@ForAll("transcripts") List<Session.Item> items,
+                                            @ForAll("transcripts") List<Session.Item> other,
+                                            @ForAll("transcripts") List<Session.Item> more) {
+        Steps.parts(other);
+        var before = Steps.parts(items);
+        assertThat(before).isEqualTo(Steps.cut(items));
+        var grown = new ArrayList<>(items);
+        grown.addAll(more);
+        var after = Steps.parts(grown);
+        assertThat(after).isEqualTo(Steps.cut(grown));
+        for (int i = 0; i < before.size() - 1; i++) {
+            assertThat(after.get(i)).isSameAs(before.get(i));
+        }
+        var changed = new ArrayList<>(grown);
+        if (!changed.isEmpty()) {
+            changed.set(changed.size() - 1, items.isEmpty() ? changed.getLast() : items.getFirst());
+            assertThat(Steps.parts(changed)).isEqualTo(Steps.cut(changed));
+        }
+    }
+
     @Property
     void thePartsInOrderAreTheItems(@ForAll("transcripts") List<Session.Item> items) {
         var flat = new ArrayList<Session.Item>();

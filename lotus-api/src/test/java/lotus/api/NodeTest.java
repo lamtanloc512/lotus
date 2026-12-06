@@ -100,7 +100,7 @@ class NodeTest {
     void switchOverNodesIsExhaustive() {
         Set<Node<String>> nodes = Set.of(ui.row(), ui.text("t"), ui.input("v", "p", v -> v), ui.editor("a\nb", v -> v),
                 ui.icon(Icon.lucide("dot", "M12 12h.01")), ui.grid(Cells.blank(80, 24)), ui.spacer(2),
-                ui.spacer().key(1));
+                ui.spacer().key(1), ui.bind(3, n -> ui.text("n" + n)));
         for (var node : nodes) {
             String kind = switch (node) {
                 case Node.Box<String> b -> "box " + b.axis();
@@ -113,6 +113,8 @@ class NodeTest {
                 case Node.Grid<String> g -> "grid " + g.cells().columns();
                 case Node.Spacer<String>(var grow) -> "spacer " + grow;
                 case Node.Keyed<String>(var key, var _) -> "keyed " + key.value();
+                case Node.Bind<String>(var value, var _) -> "bind " + value;
+                case Node.Split<String> sp -> "split " + sp.items().size();
             };
             assertThat(kind).isNotBlank();
         }

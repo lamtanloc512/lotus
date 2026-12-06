@@ -29,12 +29,12 @@ class TranscriptCostTest {
         var program = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.MAC);
         var app = Headless.start(program, Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC).settle();
         var state = app.state().harness(app.state().harness().put(FrameBench.heavy(300)));
-        program.render(state);
+        var binds = lotus.core.Binds.resolve(program.render(state), lotus.core.Binds.Table.EMPTY).table();
         int diffs = Diffs.computed;
         int parses = Diffs.parsed;
         int searches = AgentFiles.searched;
         for (int frame = 0; frame < 3; frame++) {
-            program.render(state);
+            binds = lotus.core.Binds.resolve(program.render(state), binds).table();
         }
         assertThat(Diffs.computed - diffs).as("diffs worked out again").isZero();
         assertThat(Diffs.parsed - parses).as("inputs read again").isZero();

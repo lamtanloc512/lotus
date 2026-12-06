@@ -240,7 +240,10 @@ through key contexts and actions, focus as a value, hit testing between layout a
 [Rune](https://github.com/anomalyco/rune) shaped views as plain functions over a keyed tree, handlers queued
 between frames, animation by spring tracks that never run views again, explicit state machines, and a headless
 host first. Lotuspad's editor follows Zed in places: the groups and order of the text menu, several key bindings,
-language servers that it fetches and manages itself, and blame beside the caret. Thank you to both teams.
+language servers that it fetches and manages itself, and blame beside the caret.
+[Laminar](https://laminar.dev), a Scala.js UI library, and its streams library Airstream shaped binds and splits: parts
+drawn again only when what they read changes, and children kept by key while their items stay the same. Thank you to
+all three teams.
 
 ## Built with
 

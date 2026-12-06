@@ -120,8 +120,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
 
     /** Text in the text face at {@code type}, in the foreground colour. */
     public Node.Text<M> text(String content, Type type) {
-        return ui.text(content).fontFamily(theme.fonts().sans()).fontSize(theme.size(type)).lineHeight(type.leading())
-                .color(theme.foreground());
+        return ui.text(content).style(Looks.of(theme).text(type));
     }
 
     /** Body text: {@link Type#SM}. */
@@ -275,11 +274,55 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
 
     private Node.Box<M> iconBox(lotus.api.Icon icon, Size size) {
         Objects.requireNonNull(size, "size");
-        var m = metrics(size);
-        return ui.row(ui.spacer(), icon(icon, m.icon()), ui.spacer())
-                .align(Align.CENTER).width(m.height()).height(m.height()).radius(m.radius())
-                .hover(Style.empty().background(hover())).active(Style.empty().background(pressed()))
-                .transition(COLORS);
+        var look = Looks.of(theme).icon(this, size);
+        return ui.row(ui.spacer(), new Node.Graphic<>(icon, look.icon()), ui.spacer()).style(look.box());
+    }
+
+    /** An icon button's box and icon styles for one size. */
+    private record IconLook(Style box, Style icon) {
+    }
+
+    /**
+     * The styles the kit gives most often, worked out once per theme as they are asked for: a frame draws dozens of
+     * icon buttons and hundreds of texts, and styling each from nothing made two styles per property. Views see the
+     * same styles they would have built.
+     */
+    private record Looks(Theme theme, IconLook[] icons, Style[] texts) {
+
+        /** The last theme's looks; a theme lasts many frames, so one is enough. */
+        private static volatile Looks last = new Looks(null, new IconLook[0], new Style[0]);
+
+        static Looks of(Theme theme) {
+            var held = last;
+            if (held.theme() != theme) {
+                held = new Looks(theme, new IconLook[Size.values().length], new Style[Type.values().length]);
+                last = held;
+            }
+            return held;
+        }
+
+        Style text(Type type) {
+            var style = texts[type.ordinal()];
+            if (style == null) {
+                style = Style.empty().fontFamily(theme.fonts().sans()).fontSize(theme.size(type))
+                        .lineHeight(type.leading()).color(theme.foreground());
+                texts[type.ordinal()] = style;
+            }
+            return style;
+        }
+
+        IconLook icon(Kit<?> kit, Size size) {
+            var look = icons[size.ordinal()];
+            if (look == null) {
+                var m = kit.metrics(size);
+                look = new IconLook(Style.empty().align(Align.CENTER).width(m.height()).height(m.height())
+                        .radius(m.radius()).hover(Style.empty().background(kit.hover()))
+                        .active(Style.empty().background(kit.pressed())).transition(COLORS),
+                        Style.empty().width(m.icon()).height(m.icon()).color(theme.mutedForeground()));
+                icons[size.ordinal()] = look;
+            }
+            return look;
+        }
     }
 
     /**

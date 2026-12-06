@@ -500,7 +500,7 @@ public final class AccessTree {
                     }
                     yield labelled(style) || style.tooltip().isPresent() ? Role.GROUP : null;
                 }
-                case Node.Spacer<?> _, Node.Keyed<?> _ -> null;
+                case Node.Spacer<?> _, Node.Keyed<?> _, Node.Bind<?> _, Node.Split<?> _ -> null;
             };
         }
 
@@ -542,7 +542,7 @@ public final class AccessTree {
                 case Node.Picture<?> p -> p.style();
                 case Node.Drawing<?> d -> d.style();
                 case Node.Grid<?> g -> g.style();
-                case Node.Spacer<?> _, Node.Keyed<?> _ -> null;
+                case Node.Spacer<?> _, Node.Keyed<?> _, Node.Bind<?> _, Node.Split<?> _ -> null;
             };
         }
 

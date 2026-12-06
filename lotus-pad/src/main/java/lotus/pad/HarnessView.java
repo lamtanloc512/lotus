@@ -151,7 +151,9 @@ final class HarnessView {
         if (h.library().reopened().contains(s.id()) && !s.items().isEmpty() && !s.backend().known()) {
             keyed.add(k.text(REOPENED, Type.SM).color(t.mutedForeground()).key("reopened"));
         }
-        keyed.addAll(transcript(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));
+        var children = new ArrayList<Node<Pad.Msg>>(keyed);
+        children.add(rows(m, s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k));
+        keyed.clear();
         summary(m, s, k).ifPresent(card -> keyed.add(entering(card, k).key("summary")));
         if (h.layout().asksGit(s.id())) {
             keyed.add(entering(gitAsk(m, s, k), k).key("git-ask"));
@@ -161,7 +163,8 @@ final class HarnessView {
         } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
             keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k), k).key("working"));
         }
-        var transcript = ui.column(ui.column(keyed).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
+        children.addAll(keyed);
+        var transcript = ui.column(new Node.Box<>(lotus.api.Axis.COLUMN, children, Style.empty(), List.of()).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
                         .selectable().windowed())
                 .align(Align.CENTER).grow(1).scrollY(lotus.api.ScrollAnchor.END);
         // what went wrong or finished shows as a notification in the corner, not as a line here
@@ -291,25 +294,20 @@ final class HarnessView {
         var syntaxKey = new Hashed(syntax);
         var themeKey = new Hashed(k.theme());
         var changes = new Same(lastChanges(s.changes()));
+        var context = new PartContext(s.id(), s.phase(), s.busy(), new Same(chat.flipped()), new Same(chat.unclipped()),
+                chat.running(), changes, shows, syntaxKey, root, themeKey, new Same(chat.pictures()));
         for (int p = 0; p < parts.size(); p++) {
             var part = parts.get(p);
             boolean live = s.phase() == Session.Phase.RUNNING && p == parts.size() - 1;
-            Supplier<Optional<Node.Keyed<Pad.Msg>>> draw = () -> {
-                var shown = switch (part) {
-                    case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
-                    case Steps.Group g -> Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, root, k));
-                    case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
-                };
-                var key = part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
-                return shown.map(node -> entering(node, k).key(key));
-            };
-            var drawn = part instanceof Steps.Agents || (live && part instanceof Steps.Group) ? draw.get()
-                    : PARTS.get(new PartKey(part, s.id(), s.phase(), s.busy(), p == parts.size() - 1,
-                            new Same(chat.flipped()), new Same(chat.unclipped()), chat.running(),
-                            changes, shows, syntaxKey, root, themeKey,
-                            GenUi.within(chat.forms(), s.id(), part.first(), part.last()), new Same(chat.pictures())),
-                            x -> draw.get());
-            drawn.ifPresent(keyed::add);
+            if (part instanceof Steps.Agents || (live && part instanceof Steps.Group)) {
+                drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, k).ifPresent(keyed::add);
+            } else if (shows(part)) {
+                keyed.add(k.ui().bind(new PartKey(part, context, p == parts.size() - 1,
+                                GenUi.within(chat.forms(), s.id(), part.first(), part.last())),
+                        x -> PARTS.get(x, y -> drawPart(part, false, elapsed, status, s, chat, shows, syntax, root, k))
+                                .<Node<Pad.Msg>>map(Node.Keyed::node).orElseGet(() -> k.ui().column()))
+                        .key(partKey(s, part)));
+            }
             int last = part.last();
             boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
             if (ends) {
@@ -330,14 +328,128 @@ final class HarnessView {
     }
 
     /**
+     * Session {@code s}'s conversation as one split over its parts ({@link Node.Split}): a row per part that shows
+     * something or ends a turn, the part with the line under its turn and how long the turn took. A part is drawn
+     * again only when it is another instance, the frame's {@link RowContext} changed, or it became or stopped being
+     * the last; the live group and the sub-agents' card are drawn every frame.
+     */
+    static Node.Split<Pad.Msg> rows(Pad.Model m, Session s, Optional<Integer> elapsed, Optional<String> status,
+                                    Kit<Pad.Msg> k) {
+        var chat = m.harness().layout().chat();
+        var syntax = m.colours(k.theme());
+        var items = s.items();
+        var parts = Steps.parts(items);
+        var top = Chat.Shows.of(m.prefs().options());
+        var shows = m.harness().byId(s.id()).isPresent() ? top
+                : Harness.parentOf(m.harness(), s.id()).map(top::under).orElse(top.under(""));
+        var root = m.harness().layout().root(shows.parent().filter(x -> !x.isEmpty()).orElse(s.id()), m.root());
+        var themeKey = new Hashed(k.theme());
+        var changes = new Same(lastChanges(s.changes()));
+        var context = new RowContext(new PartContext(s.id(), s.phase(), s.busy(), new Same(chat.flipped()),
+                new Same(chat.unclipped()), chat.running(), changes, shows, new Hashed(syntax), root, themeKey,
+                new Same(chat.pictures())), new Same(chat.forms()), Optional.ofNullable(chat.took().get(s.id())),
+                m.prefs().options().bool(GitAiSettings.TURN_STATS));
+        var rows = new ArrayList<Steps.Part>(parts.size());
+        for (var part : parts) {
+            if (shows(part) || ends(part, s)) {
+                rows.add(part);
+            }
+        }
+        var newest = parts.isEmpty() ? null : parts.getLast();
+        boolean running = s.phase() == Session.Phase.RUNNING;
+        return k.ui().split(rows, part -> partKey(s, part), context,
+                part -> part instanceof Steps.Agents || (running && part == newest && part instanceof Steps.Group),
+                (part, c) -> row(m, s, part, part == newest, c, elapsed, status, syntax, k));
+    }
+
+    /** What every row of one frame's conversation is drawn from besides its part. */
+    private record RowContext(PartContext part, Same forms, Optional<Integer> took, boolean stats) {
+    }
+
+    /** Whether the turn {@code part} is in ends with it: the next item is a request, or it is the last and idle. */
+    private static boolean ends(Steps.Part part, Session s) {
+        int last = part.last();
+        var items = s.items();
+        return last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
+    }
+
+    /** A row of the conversation: {@code part}, and under it its turn's end and how long the turn took. */
+    private static Node<Pad.Msg> row(Pad.Model m, Session s, Steps.Part part, boolean newest, RowContext c,
+                                     Optional<Integer> elapsed, Optional<String> status, lotus.kit.SyntaxTheme syntax,
+                                     Kit<Pad.Msg> k) {
+        var chat = m.harness().layout().chat();
+        var shows = c.part().shows();
+        var root = c.part().root();
+        boolean live = s.phase() == Session.Phase.RUNNING && newest;
+        var stack = new ArrayList<Node<Pad.Msg>>(3);
+        if (shows(part)) {
+            var drawn = part instanceof Steps.Agents || (live && part instanceof Steps.Group)
+                    ? drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, k)
+                    : PARTS.get(new PartKey(part, c.part(), newest,
+                                    GenUi.within(chat.forms(), s.id(), part.first(), part.last())),
+                            y -> drawPart(part, false, elapsed, status, s, chat, shows, syntax, root, k));
+            drawn.ifPresent(node -> stack.add(node.node()));
+        }
+        if (ends(part, s)) {
+            var items = s.items();
+            int last = part.last();
+            int first = last;
+            while (first > 0 && !(items.get(first) instanceof Session.User)) {
+                first--;
+            }
+            int at = last;
+            ENDS.get(new EndKey(s.id(), first, last, new Same(items.get(first)), new Same(items.get(last)),
+                            c.part().changes(), c.part().theme()),
+                    x -> turnEnd(s, at, k).map(end -> entering(end, k).key(s.id() + ":end:" + at)))
+                    .ifPresent(end -> stack.add(end.node()));
+            if (last == items.size() - 1) {
+                turnStats(m, s, k).ifPresent(line -> stack.add(entering(line, k)));
+            }
+        }
+        return stack.size() == 1 ? stack.getFirst()
+                : new Node.Box<>(lotus.api.Axis.COLUMN, stack, Style.empty(), List.of()).gap(k.theme().space(4));
+    }
+
+    /** The key of {@code part} in the transcript: a group's first call, else its first item's place. */
+    private static String partKey(Session s, Steps.Part part) {
+        return part instanceof Steps.Group g ? Chat.steps(s.id(), g.key()) : s.id() + ":" + part.first();
+    }
+
+    /** {@code part} as drawn, coming in, under its key; nothing for a part that shows nothing. */
+    private static Optional<Node.Keyed<Pad.Msg>> drawPart(Steps.Part part, boolean live, Optional<Integer> elapsed,
+                                                          Optional<String> status, Session s, Chat chat, Chat.Shows shows,
+                                                          lotus.kit.SyntaxTheme syntax, java.nio.file.Path root,
+                                                          Kit<Pad.Msg> k) {
+        var shown = switch (part) {
+            case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
+            case Steps.Group g -> Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, root, k));
+            case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
+        };
+        return shown.map(node -> entering(node, k).key(partKey(s, part)));
+    }
+
+    /** Whether {@code part} draws anything: a lone checkpoint, sub-agent or silent tool call does not. */
+    private static boolean shows(Steps.Part part) {
+        return !(part instanceof Steps.One(var _, var item)) || switch (item) {
+            case Session.Tool tool -> Steps.role(tool) != Steps.Role.SILENT;
+            case Session.Checkpoint _, Session.SubAgent _ -> false;
+            default -> true;
+        };
+    }
+
+    /**
      * What a part of the conversation is drawn from, besides its items: the same values draw the same node, so a long
      * conversation builds, and lays out, only the parts that changed. The live group and the sub-agents' card read
      * more of the session and are drawn every time.
      */
-    private record PartKey(Steps.Part part, String session, Session.Phase phase, boolean busy, boolean last,
-                           Same flipped, Same unclipped, ModelMenu.Backend running, Same changes, Chat.Shows shows,
-                           Hashed syntax, java.nio.file.Path root, Hashed theme,
-                           java.util.Map<String, lotus.a2ui.Json> forms, Same pictures) {
+    private record PartKey(Steps.Part part, PartContext context, boolean last,
+                           java.util.Map<String, lotus.a2ui.Json> forms) {
+    }
+
+    /** What every part of one frame's conversation is drawn from besides its own items, made once a frame. */
+    private record PartContext(String session, Session.Phase phase, boolean busy, Same flipped, Same unclipped,
+                               ModelMenu.Backend running, Same changes, Chat.Shows shows, Hashed syntax,
+                               java.nio.file.Path root, Hashed theme, Same pictures) {
     }
 
     /**
@@ -1234,9 +1346,19 @@ final class HarnessView {
                             d.shows(), k, () -> codeBlock(f, d.syntax(), k))
                     : codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
                     .held((address, word) -> new Harness.OpenChatLink(address, word, true));
-            return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
+            return MarkdownView.blocks(Markdown.cached(d.text()), look, k, (i, block) -> BLOCKS.get(
+                    new DrawnBlock(block, i, d.theme(), d.syntax(), d.prefix(), d.forms(), d.shows()),
+                    x -> MarkdownView.block(block, i, look, k)));
         });
     }
+
+    /** A block of a reply as it is drawn: the block at its place, in the reply's looks. */
+    private record DrawnBlock(Markdown.Block block, int index, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax,
+                              String prefix, java.util.Map<String, lotus.a2ui.Json> forms, GenUi.Shows shows) {
+    }
+
+    /** Blocks drawn lately: a reply being written draws again only the block that grows, not the ones written. */
+    private static final Memo<DrawnBlock, Node<Pad.Msg>> BLOCKS = new Memo<>(4096, 4096, b -> 1);
 
     /**
      * A reply as it is drawn: its text in a theme and a syntax theme, the key its UI blocks start with, what the user
