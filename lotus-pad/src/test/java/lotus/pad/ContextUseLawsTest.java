@@ -57,6 +57,16 @@ class ContextUseLawsTest {
         assertThat(ContextUse.of(usage(1, 0), "claude-opus-5[1m]", List.of()).window()).isEqualTo(1_000_000);
     }
 
+    /** A Claude Code session mid-turn, before it reports its window: its aliases name models that read a million. */
+    @Example
+    void claudeCodesAliasesReadAMillionUntilTheWindowIsReported() {
+        for (var model : List.of("default", "opus", "sonnet", "haiku", "fable", "opus[1m]")) {
+            var use = ContextUse.of(usage(191_300, 0), model, List.of());
+            assertThat(use.window()).as(model).isEqualTo(1_000_000);
+            assertThat(use.source()).as(model).isEqualTo(ContextUse.Source.TABLE);
+        }
+    }
+
     @Property
     void theLevelOnlyRisesWithTheUse(@ForAll @IntRange(max = 300_000) int a, @ForAll @IntRange(max = 300_000) int b) {
         var low = ContextUse.of(usage(Math.min(a, b), 258_400), "x", List.of());

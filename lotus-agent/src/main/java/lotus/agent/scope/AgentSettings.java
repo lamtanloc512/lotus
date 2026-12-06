@@ -99,7 +99,7 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
         return switch (provider) {
             case ANTHROPIC -> 1_000_000;
             case CODEX -> 272_000;
-            case CLAUDE_CODE -> 200_000;
+            case CLAUDE_CODE -> 1_000_000;
             case OPENAI -> 128_000;
         };
     }

@@ -2372,15 +2372,15 @@ final class HarnessView {
         return model.isEmpty() ? "No model" : model;
     }
 
-    /** How many tokens {@code model} reads at once by the program's own table, or 0 for a model it does not know. */
+    /**
+     * How many tokens {@code model} reads at once by the program's own table, or 0 for a model it does not know: used
+     * until a backend reports the window, which Claude Code does only when a turn ends. The current Claude models,
+     * and Claude Code's default and aliases, which name them, read a million tokens.
+     */
     static int contextWindow(String model) {
-        if (model.contains("[1m]")) {
-            return 1_000_000;
-        }
-        if (model.equals(lotus.agent.claude.ClaudeCode.DEFAULT) || lotus.agent.claude.ClaudeCode.ALIASES.contains(model)) {
-            return 200_000; // Claude Code's aliases, unless a [1m] model is named
-        }
-        return model.startsWith("claude") ? 1_000_000 : 0; // the current Claude models read a million tokens
+        boolean claude = model.contains("[1m]") || model.startsWith("claude")
+                || model.equals(lotus.agent.claude.ClaudeCode.DEFAULT) || lotus.agent.claude.ClaudeCode.ALIASES.contains(model);
+        return claude ? 1_000_000 : 0;
     }
 
     /** {@code 42100} as "42.1K". */
