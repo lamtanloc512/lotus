@@ -160,9 +160,21 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
                 err -> new UserKeys(file, Keymap.empty(), List.of(err.split("\n"))));
     }
 
-    /** The defaults with these keys laid over them. */
+    /** The user's keys and the defaults laid under them, as {@link #merged} last worked them out. */
+    private record Merged(Keymap keys, Keymap merged) {
+    }
+
+    /** The last merge: the user's keys change only when their file does, and every frame asks. */
+    private static volatile Merged last = new Merged(null, null);
+
+    /** The defaults with these keys laid over them; the same instance while the keys are. */
     Keymap merged() {
-        return PadCommands.KEYS.then(keys);
+        var held = last;
+        if (held.keys() != keys) {
+            held = new Merged(keys, PadCommands.KEYS.then(keys));
+            last = held;
+        }
+        return held.merged();
     }
 
     /** What reads but cannot work in {@code user}, laid over the defaults, on {@code platform}. */

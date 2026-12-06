@@ -127,6 +127,9 @@ public final class Style {
         if (other == EMPTY) {
             return this;
         }
+        if (this == EMPTY) {
+            return other;
+        }
         return with(b -> {
             if (other.padding != null) b.padding = other.padding;
             if (other.gap != null) b.gap = other.gap;

@@ -30,6 +30,31 @@ public final class Ui<M> {
         return (Ui<M>) INSTANCE;
     }
 
+    /**
+     * The part drawn by {@code render} from {@code value}, drawn again only when the value at its place changes
+     * ({@link Node.Bind}).
+     */
+    @SuppressWarnings("unchecked") // render only ever receives the value it was given with
+    public <T> Node.Bind<M> bind(T value, java.util.function.Function<? super T, ? extends Node<M>> render) {
+        Objects.requireNonNull(render, "render");
+        return new Node.Bind<>(value, v -> render.apply((T) v));
+    }
+
+    /**
+     * The children drawn from {@code items}, each by {@code render} with {@code context}, keyed by {@code key}, drawn
+     * again only when its item, the context or its place at the end changes ({@link Node.Split}).
+     */
+    @SuppressWarnings("unchecked") // render and key only ever receive the items and context they were given with
+    public <T, C> Node.Split<M> split(List<? extends T> items, Function<? super T, ?> key, C context,
+                                      java.util.function.Predicate<? super T> redraws,
+                                      java.util.function.BiFunction<? super T, ? super C, ? extends Node<M>> render) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(redraws, "redraws");
+        Objects.requireNonNull(render, "render");
+        return new Node.Split<>(items, item -> key.apply((T) item), context, item -> redraws.test((T) item),
+                (item, c) -> render.apply((T) item, (C) c));
+    }
+
     /** Children left to right. */
     @SafeVarargs
     public final Node.Box<M> row(Node<M>... children) {

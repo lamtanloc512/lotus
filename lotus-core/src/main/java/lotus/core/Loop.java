@@ -60,6 +60,7 @@ public final class Loop<S, M> implements AutoCloseable {
     private S state;
     private Size viewport;
     private Measured<M> measured;
+    private Binds.Table binds = Binds.Table.EMPTY; // what the last view's binds drew, by place
     /** The last tree the view gave, laid out again when the windows move past what it placed. */
     private Node<M> tree;
     private Windows windows = Windows.NONE;
@@ -261,7 +262,9 @@ public final class Loop<S, M> implements AutoCloseable {
         Node<M> tree;
         probe.begin("view", last);
         try {
-            tree = program.render(state);
+            var resolved = Binds.resolve(program.render(state), binds);
+            tree = resolved.tree();
+            binds = resolved.table();
         } catch (RuntimeException | Error e) {
             return failed(Fault.of(Fault.Phase.VIEW, last, e));
         } finally {

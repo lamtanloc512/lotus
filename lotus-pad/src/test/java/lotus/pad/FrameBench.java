@@ -707,6 +707,7 @@ final class FrameBench {
         Pad.Model state;
         Measured<Pad.Msg> measured;
         lotus.api.Node<Pad.Msg> tree;
+        lotus.core.Binds.Table binds = lotus.core.Binds.Table.EMPTY;
         lotus.core.Windows windows = lotus.core.Windows.NONE;
         /** How often the tree was laid out again because the windows moved past what it placed. */
         int windowings;
@@ -729,7 +730,7 @@ final class FrameBench {
             this.state = set.state();
             this.input = set.interaction();
             this.now = set.clock();
-            this.tree = program.render(state);
+            this.tree = render();
             this.measured = Layout.measure(tree, VIEWPORT, text);
         }
 
@@ -778,6 +779,13 @@ final class FrameBench {
             }
         }
 
+        /** The view of the current state with its binds replaced, as {@code Loop} draws it. */
+        lotus.api.Node<Pad.Msg> render() {
+            var resolved = lotus.core.Binds.resolve(program.render(state), binds);
+            binds = resolved.table();
+            return resolved.tree();
+        }
+
         /** As {@code Host.paint}. */
         Sample frame() {
             long t0 = System.nanoTime();
@@ -793,7 +801,7 @@ final class FrameBench {
             int before = text.calls;
             var work = skia.work();
             if (messages > 0) {
-                var node = program.render(state);
+                var node = render();
                 tree = node;
                 views++;
                 t2 = System.nanoTime();

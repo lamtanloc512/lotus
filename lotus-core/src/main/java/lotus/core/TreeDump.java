@@ -196,6 +196,7 @@ public final class TreeDump {
                 out.append(" grow=").append(num(grow));
             }
             case Node.Keyed<?> _ -> throw new IllegalStateException("content() never returns a keyed node");
+            case Node.Bind<?> _, Node.Split<?> _ -> throw Layout.unresolved();
         }
         out.append('\n');
         for (var child : box.children()) {

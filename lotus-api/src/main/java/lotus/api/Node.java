@@ -1,7 +1,6 @@
 package lotus.api;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -19,7 +18,7 @@ import java.util.function.Function;
  * @param <M> the message type its handlers produce
  */
 public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Editor, Node.Graphic, Node.Picture,
-        Node.Drawing, Node.Grid, Node.Spacer, Node.Keyed {
+        Node.Drawing, Node.Grid, Node.Spacer, Node.Keyed, Node.Bind, Node.Split {
 
     /** This node with an identity among its siblings. */
     default Keyed<M> key(Object key) {
@@ -45,14 +44,8 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Box {
             Objects.requireNonNull(axis, "axis");
             Objects.requireNonNull(style, "style");
-            children = List.copyOf(children);
+            children = Children.of(children);
             handlers = List.copyOf(handlers);
-            var seen = new HashSet<Key>();
-            for (var child : children) {
-                if (child instanceof Keyed<M>(var key, var _) && !seen.add(key)) {
-                    throw new IllegalArgumentException("duplicate key among siblings: " + key.value());
-                }
-            }
         }
 
         /** This box with {@code extra} combined over its style. */
@@ -1374,6 +1367,62 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             if (!Float.isFinite(grow) || grow <= 0) {
                 throw new IllegalArgumentException("spacer grow must be finite and > 0, got " + grow);
             }
+        }
+    }
+
+    /**
+     * A part of the tree drawn from one value: the runtime calls {@code render} only when {@code value} differs from the
+     * one this place had in the last frame, and otherwise keeps the node it drew then, the same instance, so layout and
+     * painting take it over whole. The value is what the part reads of the state, a selector's answer: equal values
+     * must draw equal nodes. Its place is its path from the root, so key it where its siblings come from a
+     * collection.
+     *
+     * <p>Laws: a tree with binds is shown as the tree with each bind replaced by {@code render(value)}; at a place
+     * whose value is equal to the last frame's, the node is the last frame's instance.
+     *
+     * <p>The runtime replaces every bind before layout ({@code lotus.core.Binds}); layout, painting and the
+     * accessibility tree never see one.
+     *
+     * @param value  what the part is drawn from, compared with {@link Object#equals}
+     * @param render draws the part from {@code value}; never returns a keyed node (key the bind instead)
+     * @param <M>    the message type
+     */
+    record Bind<M>(Object value, java.util.function.Function<Object, Node<M>> render) implements Node<M> {
+
+        public Bind {
+            Objects.requireNonNull(value, "value");
+            Objects.requireNonNull(render, "render");
+        }
+    }
+
+    /**
+     * A run of a box's children drawn from a list, one per item, keyed by {@code key}: the runtime draws an item only
+     * when it is new, or another instance than the one its key had in the last frame, or when {@code context} or
+     * whether it is the last item changed; every other child is the last frame's instance. A list that is the same
+     * instance with an equal context costs nothing. Only a box's child; the runtime puts the drawn children in its
+     * place ({@code lotus.core.Binds}).
+     *
+     * <p>Laws: a box holding a split is shown as the box holding {@code render(item, context).key(key(item))} for each
+     * item in order; an item drawn again from the same instance, context and place at the end gives the last frame's
+     * node.
+     *
+     * @param items   the items, in order; their keys are distinct
+     * @param key     an item's identity among the box's children
+     * @param context what every item is drawn from besides itself, compared with {@link Object#equals}
+     * @param redraws the items drawn again on every frame (a clock in them, say)
+     * @param render  draws an item; never returns a keyed node
+     * @param <M>     the message type
+     */
+    record Split<M>(List<?> items, Function<Object, ?> key, Object context,
+                    java.util.function.Predicate<Object> redraws,
+                    java.util.function.BiFunction<Object, Object, Node<M>> render) implements Node<M> {
+
+        public Split {
+            Objects.requireNonNull(items, "items");
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(context, "context");
+            Objects.requireNonNull(redraws, "redraws");
+            Objects.requireNonNull(render, "render");
         }
     }
 

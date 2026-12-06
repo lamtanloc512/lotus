@@ -70,11 +70,21 @@ final class MarkdownView {
 
     /** {@code blocks} as a column, in {@code look}. */
     static Node.Box<Pad.Msg> blocks(List<Markdown.Block> blocks, Look look, Kit<Pad.Msg> k) {
+        return blocks(blocks, look, k, (i, b) -> block(b, i, look, k));
+    }
+
+    /**
+     * {@code blocks} as a column, each drawn by {@code drawn} from its place and itself: a caller that hands back the
+     * node it drew before for an equal block at the same place keeps that node, so a reply being written draws only
+     * the block that grows.
+     */
+    static Node.Box<Pad.Msg> blocks(List<Markdown.Block> blocks, Look look, Kit<Pad.Msg> k,
+                                    java.util.function.BiFunction<Integer, Markdown.Block, Node<Pad.Msg>> drawn) {
         var t = k.theme();
         var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
         var list = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int i = 0; i < blocks.size(); i++) {
-            var node = block(blocks.get(i), i, look, k);
+            var node = drawn.apply(i, blocks.get(i));
             if (blocks.get(i) instanceof Markdown.Item) {
                 list.add(node.key(i)); // a list's items sit closer together than paragraphs
                 continue;
@@ -91,7 +101,7 @@ final class MarkdownView {
         return k.ui().column(keyed).gap(t.space(2.5f));
     }
 
-    private static Node<Pad.Msg> block(Markdown.Block block, int index, Look look, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> block(Markdown.Block block, int index, Look look, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         return switch (block) {

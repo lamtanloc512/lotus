@@ -308,7 +308,7 @@ class LayoutPropertiesTest {
             case Node.Picture<String> p -> p.style();
             case Node.Drawing<String> d -> d.style();
             case Node.Grid<String> g -> g.style();
-            case Node.Spacer<String> _, Node.Keyed<String> _ -> Style.empty();
+            case Node.Spacer<String> _, Node.Keyed<String> _, Node.Bind<String> _, Node.Split<String> _ -> Style.empty();
         };
     }
 

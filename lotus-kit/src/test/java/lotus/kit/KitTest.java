@@ -34,6 +34,35 @@ class KitTest {
                 k.heading("Hello", Type.XXL), k.code("var x = 1;"), k.muted("quiet"));
     }
 
+    /** An icon button whose styles are worked out once per theme is the one styled from nothing, in every theme and size. */
+    @Example
+    void iconButtonsStyledOnceAreStyledAsFromNothing() {
+        for (var theme : List.of(Theme.light(), Theme.dark(), Theme.light())) {
+            var k = Kit.<String>of(theme);
+            for (var size : Kit.Size.values()) {
+                var m = k.metrics(size);
+                var fresh = k.ui().row(k.ui().spacer(), k.icon(Icons.X, m.icon()), k.ui().spacer())
+                        .align(lotus.api.Align.CENTER).width(m.height()).height(m.height()).radius(m.radius())
+                        .hover(Style.empty().background(k.hover())).active(Style.empty().background(k.pressed()))
+                        .transition(Kit.COLORS).onPress("x").tooltip("Close");
+                assertThat(k.iconButton(Icons.X, "x", size, "Close")).isEqualTo(fresh);
+            }
+        }
+    }
+
+    /** Text whose style is worked out once per theme is the text styled from nothing, in every theme and type. */
+    @Example
+    void textStyledOnceIsStyledAsFromNothing() {
+        for (var theme : List.of(Theme.light(), Theme.dark(), Theme.light())) {
+            var k = Kit.<String>of(theme);
+            for (var type : Type.values()) {
+                var fresh = k.ui().text("word").fontFamily(theme.fonts().sans()).fontSize(theme.size(type))
+                        .lineHeight(type.leading()).color(theme.foreground());
+                assertThat(k.text("word", type)).isEqualTo(fresh);
+            }
+        }
+    }
+
     /** A design system holds if components paint with the theme and nothing else. */
     @Example
     void componentsUseOnlyThemeColours() {
@@ -144,6 +173,8 @@ class KitTest {
             case Node.Spacer<String> _ -> {
             }
             case Node.Keyed<String>(var _, var inner) -> collect(inner, out);
+            case Node.Bind<String> b -> collect(b.render().apply(b.value()), out);
+            case Node.Split<String> sp -> sp.items().forEach(i -> collect(sp.render().apply(i, sp.context()), out));
         }
     }
 
