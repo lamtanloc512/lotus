@@ -2070,7 +2070,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 : root.getFileName().toString())));
         init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
         init.setCapabilities(capabilities());
-        var options = jdt ? Optional.of(withClassFileContents(config.of(spec.id()).init()))
+        var options = jdt ? Optional.of(Jdks.with(withClassFileContents(config.of(spec.id()).init()), Jdks.runtimes(
+                Jdks.find(home, Optional.ofNullable(System.getenv("JAVA_HOME"))))))
                 : spec.id().equals("gradle") ? Optional.of(config.of(spec.id()).init().orElse("{\"settings\":{}}"))
                 : config.of(spec.id()).init();
         options.ifPresent(o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
