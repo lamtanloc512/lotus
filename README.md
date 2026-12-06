@@ -56,8 +56,10 @@ More in [Lotuspad in detail](docs/guide/lotuspad.md).
 
 ## Install
 
-Download the build for your machine from the [latest release](https://github.com/lamtanloc512/lotus-ui/releases/latest).
-Each build carries its own Java runtime, so there is nothing else to install.
+Lotuspad is in public beta: 0.1.1 is the first beta. Download the build for your machine from the
+[newest release](https://github.com/lamtanloc512/lotus-ui/releases) (a beta is marked *Pre-release* on GitHub). Each build
+carries its own Java runtime, so there is nothing else to install. Report what breaks in
+[Issues](https://github.com/lamtanloc512/lotus-ui/issues).
 
 | Platform | File | First launch |
 |---|---|---|

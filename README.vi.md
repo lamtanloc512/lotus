@@ -56,8 +56,10 @@ Xem thêm ở [Lotuspad chi tiết](docs/guide/lotuspad.vi.md).
 
 ## Cài đặt
 
-Tải bản cho máy của bạn ở [bản phát hành mới nhất](https://github.com/lamtanloc512/lotus-ui/releases/latest).
-Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm.
+Lotuspad đang ở giai đoạn beta công khai: 0.1.1 là bản beta đầu tiên. Tải bản cho máy của bạn ở
+[bản phát hành mới nhất](https://github.com/lamtanloc512/lotus-ui/releases) (bản beta được GitHub đánh dấu *Pre-release*).
+Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. Gặp lỗi gì thì báo ở
+[Issues](https://github.com/lamtanloc512/lotus-ui/issues).
 
 | Nền tảng | File | Lần mở đầu tiên |
 |---|---|---|

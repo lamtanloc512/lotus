@@ -485,10 +485,11 @@
 
   const mb = bytes => `${Math.round(bytes / 1048576)} MB`;
   async function release() {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(String(res.status));
-    return res.json();
+    const list = await res.json();
+    return list.find(r => !r.draft && r.assets.length) || null;
   }
 
   (async () => {
@@ -513,7 +514,7 @@
       rows.querySelectorAll("td.num").forEach(td => { td.textContent = "soon"; });
       return;
     }
-    const version = (rel.tag_name || "").replace(/^v/, "");
+    const version = (rel.tag_name || "").replace(/^v/, "").replace(/-beta\b/, " beta");
     const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix));
     rows.innerHTML = TARGETS.map(t => {
       const a = asset(t);

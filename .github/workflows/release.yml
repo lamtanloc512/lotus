@@ -4,6 +4,7 @@
 #   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
 # launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
+# A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
 # Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
 name: Release
 
@@ -87,3 +88,5 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          name: Lotuspad ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
