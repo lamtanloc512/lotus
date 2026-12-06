@@ -174,7 +174,7 @@ public final class SurfaceView {
 
         Node<M> row(Json.Obj o, String scope, int depth, Set<String> above) {
             return rowOf(justified(o, children(o, scope, depth, above)))
-                    .gap(k.theme().space(2)).align(align(o, Align.CENTER)).wraps();
+                    .gap(k.theme().space(2)).align(align(o, Align.CENTER));
         }
 
         Node<M> column(Json.Obj o, String scope, int depth, Set<String> above) {
