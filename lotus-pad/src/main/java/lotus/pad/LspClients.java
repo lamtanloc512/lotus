@@ -135,7 +135,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             new Spec("python", List.of("py", "pyi"), List.of(List.of("pyright-langserver", "--stdio"),
                     List.of("basedpyright-langserver", "--stdio"), List.of("pylsp")), "npm i -g pyright"),
             new Spec("typescript", List.of("ts", "tsx", "js", "jsx", "mjs", "cjs"),
-                    List.of(List.of("typescript-language-server", "--stdio")),
+                    List.of(List.of("typescript-language-server", "--stdio"), TypeScripts.NATIVE),
                     "npm i -g typescript typescript-language-server"),
             new Spec("rust", List.of("rs"), List.of(List.of("rust-analyzer")), "rustup component add rust-analyzer"),
             new Spec("go", List.of("go"), List.of(List.of("gopls")), "go install golang.org/x/tools/gopls@latest"),
@@ -600,6 +600,20 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             return Optional.empty();
         }
         return managed.command(spec.id());
+    }
+
+    /**
+     * The command that serves a project in {@code folder}: as {@link #command(Spec, ServerConfig.Entry)}, with
+     * TypeScript's server chosen by the project's TypeScript version ({@link TypeScripts}).
+     */
+    Optional<List<String>> command(Spec spec, ServerConfig.Entry entry, Path folder) {
+        if (!spec.id().equals("typescript")) {
+            return command(spec, entry);
+        }
+        var installed = TypeScripts.installed(folder, find(TypeScripts.NATIVE.getFirst()));
+        var commands = TypeScripts.commands(spec.commands(), installed.flatMap(TypeScripts::version),
+                installed.flatMap(TypeScripts::ownTsc));
+        return command(new Spec(spec.id(), spec.extensions(), commands, spec.install()), entry);
     }
 
     /**
@@ -1901,7 +1915,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         synchronized (this) {
             f = servers.get(key);
             if (f == null) {
-                var command = command(spec, config(root).of(spec.id()));
+                var command = command(spec, config(root).of(spec.id()), root);
                 if (command.isEmpty()) {
                     if (missing.add(spec.id())) {
                         events.add(Lsp.Status.missing(spec.id(), spec.install(Platform.current()).orElse("see its website")));
@@ -1916,7 +1930,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         if (start) {
             try {
                 var config = config(root);
-                var launched = launch(root, spec, command(spec, config.of(spec.id())).orElseThrow(), config);
+                var launched = launch(root, spec, command(spec, config.of(spec.id()), root).orElseThrow(), config);
                 f.complete(launched);
                 launched.process().onExit().thenRun(() -> stoppedByItself(key, launched));
             } catch (Exception e) {

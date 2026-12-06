@@ -287,16 +287,36 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
     }
 
     /**
-     * The value at {@code section} ({@code "python.analysis"}, dots between keys) of {@code language}'s settings, as
-     * a server asks for it with {@code workspace/configuration}; the whole settings for an empty section; empty when
-     * it is not there.
+     * Settings a server is given under the files' own, by language. Metals imports the build by itself: Lotuspad answers
+     * no {@code window/showMessageRequest}, and Metals takes the empty answer to "Import build?" as a refusal, which
+     * leaves every file without a build target.
+     */
+    static final Map<String, String> DEFAULT_SETTINGS = Map.of("scala", "{\"metals\":{\"autoImportBuilds\":\"all\"}}");
+
+    /** {@code top} laid over {@code base}: objects merge key by key, anything else is {@code top}. */
+    private static JsonElement under(JsonElement base, JsonElement top) {
+        if (!base.isJsonObject() || !top.isJsonObject()) {
+            return top;
+        }
+        var out = base.getAsJsonObject().deepCopy();
+        top.getAsJsonObject().entrySet().forEach(e ->
+                out.add(e.getKey(), out.has(e.getKey()) ? under(out.get(e.getKey()), e.getValue()) : e.getValue()));
+        return out;
+    }
+
+    /**
+     * The value at {@code section} ({@code "python.analysis"}, dots between keys) of {@code language}'s settings over
+     * its {@link #DEFAULT_SETTINGS}, as a server asks for it with {@code workspace/configuration}; the whole settings for
+     * an empty section; empty when it is not there.
      */
     Optional<JsonElement> section(String language, String section) {
-        var settings = of(language).settings();
+        var given = of(language).settings().map(JsonParser::parseString);
+        var fallback = Optional.ofNullable(DEFAULT_SETTINGS.get(language)).map(JsonParser::parseString);
+        var settings = given.map(g -> fallback.map(d -> under(d, g)).orElse(g)).or(() -> fallback);
         if (settings.isEmpty()) {
             return Optional.empty();
         }
-        JsonElement at = JsonParser.parseString(settings.get());
+        JsonElement at = settings.get();
         if (section == null || section.isEmpty()) {
             return Optional.of(at);
         }
