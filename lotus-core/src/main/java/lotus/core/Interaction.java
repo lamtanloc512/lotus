@@ -3374,7 +3374,10 @@ public final class Interaction {
         return out;
     }
 
-    /** The thumbs of {@code ed}, an editor without a minimap whose text overflows it, added to {@code out}. */
+    /**
+     * The thumbs of {@code ed}, an editor without a minimap whose text overflows it, added to {@code out}: the sideways
+     * one runs under the text only, from the end of the line numbers.
+     */
     private static <M> void editorThumbs(State<M> state, FocusTree.Target<M> target, Node.Editor<M> ed,
                                          Measured<M> measured, Platform platform, TextMeasurer text, List<Thumb> out) {
         var b = measured.screen(target);
@@ -3401,16 +3404,18 @@ public final class Interaction {
                         b.y() + 2, track - length, max, editor));
             }
         }
+        float from = Math.min(b.x() + m.gutter(), b.right() - 4 * SCROLLBAR);
+        float wide = b.right() - from;
         if (maxX > 0) {
-            float track = b.width() - 4 - (max > 0 ? SCROLLBAR + 2 : 0);
-            float length = Math.max(2 * SCROLLBAR, track * b.width() / (b.width() + maxX));
-            float left = b.x() + 2 + (track - length) * Math.clamp(area.scrollX() / maxX, 0, 1);
+            float track = wide - 4 - (max > 0 ? SCROLLBAR + 2 : 0);
+            float length = Math.max(2 * SCROLLBAR, track * wide / (wide + maxX));
+            float left = from + 2 + (track - length) * Math.clamp(area.scrollX() / maxX, 0, 1);
             var bar = new Rect(left, b.bottom() - SCROLLBAR - 2, length, SCROLLBAR);
             if (!covered(path, bar)) {
                 out.add(new Thumb(target.id(), true, bar, alpha,
-                        new Rect(b.x(), b.bottom() - SCROLLBAR - 2 - GRIP, b.width() - (max > 0 ? SCROLLBAR + 2 + GRIP : 0),
+                        new Rect(from, b.bottom() - SCROLLBAR - 2 - GRIP, wide - (max > 0 ? SCROLLBAR + 2 + GRIP : 0),
                                 SCROLLBAR + 2 + GRIP),
-                        b.x() + 2, track - length, maxX, editor));
+                        from + 2, track - length, maxX, editor));
             }
         }
     }

@@ -177,4 +177,31 @@ class ScrollbarDragTest {
         app.hover(150, 100);
         assertThat(app.overlay().scrollbars()).hasSize(1);
     }
+
+    @Example
+    void anEditorsSidewaysThumbRunsUnderTheTextOnlyAfterTheLineNumbers() {
+        var numbered = wideEditor(true);
+        var bare = wideEditor(false);
+        var bar = sideways(numbered);
+        assertThat(sideways(bare).x()).isEqualTo(2);
+        assertThat(bar.x()).as("past the five columns the numbers of 200 lines take").isGreaterThan(2 + 5 * 4);
+        float y = bar.center().y();
+        numbered.down(bar.x() + 2, y).hover(bar.x() + 52, y).up(bar.x() + 52, y);
+        assertThat(numbered.interaction().area().orElseThrow().scrollX()).isPositive();
+    }
+
+    private static Headless<String, Update<String>> wideEditor(boolean numbers) {
+        var text = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            text.append("line ").append(i).append(" ").append("x".repeat(80)).append('\n');
+        }
+        var program = Program.<String>simple(text.toString(), (t, ui) ->
+                ui.column(ui.editor(t, next -> s -> next).autofocus(true).grow(1).minimap(false).lineNumbers(numbers)));
+        return Headless.start(program, Size.of(300, 200), TextMeasurer.monospace(), Platform.LINUX).settle();
+    }
+
+    private static Rect sideways(Headless<String, Update<String>> app) {
+        return app.overlay().scrollbars().stream().map(Interaction.Scrollbar::bounds)
+                .filter(b -> b.width() > b.height()).findFirst().orElseThrow();
+    }
 }
