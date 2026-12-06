@@ -106,6 +106,14 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
                     call.window() > 0 ? call.window() : window, spent);
         }
 
+        /**
+         * This usage once the model forgets its conversation (a summary taken in or taken out): no context is counted
+         * until the next call says how much; what was written, the window and what was spent stay.
+         */
+        public Usage forgotten() {
+            return new Usage(0, 0, output, window, spent);
+        }
+
         /** This usage with {@code dollars} more spent ({@link AgentEvent.Spent}). */
         public Usage spending(double dollars) {
             return new Usage(context, cached, output, window, spent + dollars);
@@ -482,7 +490,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
     public Session summedUp(String summary, int upTo) {
         var list = new ArrayList<>(items);
         list.add(Math.clamp(upTo, 0, items.size()), new Summary(summary));
-        return new Session(id, title, list, phase, reply, changes, mode, new Usage(0, 0, usage.output(), usage.window()),
+        return new Session(id, title, list, phase, reply, changes, mode, usage.forgotten(),
                 backend);
     }
 
@@ -496,7 +504,7 @@ public record Session(String id, String title, List<Item> items, Phase phase, St
         }
         var list = new ArrayList<>(items);
         list.remove(at);
-        return new Session(id, title, list, phase, reply, changes, mode, new Usage(0, 0, usage.output(), usage.window()),
+        return new Session(id, title, list, phase, reply, changes, mode, usage.forgotten(),
                 backend);
     }
 
