@@ -203,8 +203,12 @@ final class PadView {
                 m.prefs().options().text("project_panel.indent_guides.show").equals("always"),
                 Workbench.on(m, "project_panel.folder_icons"), Workbench.on(m, "project_panel.file_icons"),
                 Workbench.on(m, "project_panel.bold_folder_labels"), Workbench.on(m, "project_panel.git_status"));
-        var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size());
+        var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size() + 2);
+        int projectRows = 0;
         for (var r : rows) {
+            if (r.project() && projectRows++ < 2) {
+                keyed.add(section(k, projectRows == 1 ? "Working Project" : "Other Projects", tall));
+            }
             boolean revealed = reveal != null && r.path().equals(reveal.path());
             var key = new RowKey(r, look, m.expanded().contains(r.path()),
                     picked.several() ? picked.holds(r.path()) : r.path().equals(selected),
@@ -218,6 +222,15 @@ final class PadView {
                 .grow(1).scrollY().scrollX();
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
+    }
+
+    /** A label over the working project's row or the other projects' rows, when the panel shows several. */
+    private static Node.Keyed<Msg> section(Kit<Msg> k, String title, float tall) {
+        var t = k.theme();
+        return k.ui().row(k.text(title.toUpperCase(Locale.ROOT), Type.XS).fontWeight(FontWeight.SEMI_BOLD)
+                        .color(t.mutedForeground()).maxLines(1))
+                .align(Align.CENTER).height(tall).padding(Insets.of(t.space(2), t.space(2), 0, t.space(2)))
+                .key("section-" + title);
     }
 
     /** What every row of the folder panel is drawn with: the look and the panel's settings. */
@@ -410,16 +423,14 @@ final class PadView {
     }
 
     /**
-     * The folders the panel shows, one a project, in the order they were added: the open folder stands for the
-     * project it is a worktree of, and comes first when no project holds it.
+     * The folders the panel shows, one a project: the working project (the open folder, standing for the project it
+     * is a worktree of) first, then the others in the order they were added.
      */
     static List<Path> folders(Model m) {
         var projects = m.projects();
         var owner = projects.owner(m.root());
         var out = new ArrayList<Path>();
-        if (owner.isEmpty()) {
-            out.add(m.root());
-        }
+        out.add(m.root());
         for (var r : projects.roots()) {
             var f = owner.filter(r::equals).isPresent() ? m.root() : r;
             if (!out.contains(f)) {

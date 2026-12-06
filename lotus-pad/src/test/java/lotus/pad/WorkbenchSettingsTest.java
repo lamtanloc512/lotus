@@ -346,7 +346,7 @@ class WorkbenchSettingsTest {
         assertThat(line(app.dump(), "text \"b.txt\"")).doesNotContain("weight=700");
     }
 
-    /** Several projects show as rows of their own: the open one open, another opened in place, a double press works there. */
+    /** Several projects show as rows of their own: the working one first and open, the others below, opened in place. */
     @Example
     void theFolderPanelShowsEveryProject() throws IOException {
         var other = Files.createTempDirectory("other").toRealPath();
@@ -361,15 +361,23 @@ class WorkbenchSettingsTest {
             assertThat(rows).filteredOn(PadView.Row::project).extracting(PadView.Row::path).containsExactly(root, other);
             assertThat(rows).filteredOn(r -> r.path().equals(root.resolve("notes.txt")))
                     .extracting(PadView.Row::depth).containsExactly(1);
-            assertThat(app.dump()).contains("text \"PROJECTS\"").doesNotContain("text \"far.txt\"");
+            assertThat(app.dump()).contains("text \"PROJECTS\"").contains("text \"WORKING PROJECT\"")
+                    .contains("text \"OTHER PROJECTS\"").doesNotContain("text \"far.txt\"");
+            var line = app.dump().lines().filter(l -> l.contains("PickOne[path=" + other + ",")).findFirst().orElseThrow();
+            var nums = line.substring(line.indexOf('[') + 1, line.indexOf(']')).split("[ ,x]+");
+            app.rightClick(Float.parseFloat(nums[0]) + 20, Float.parseFloat(nums[1]) + 5).settle();
+            assertThat(app.dump()).contains("text \"Set as Working Project\"").doesNotContain("text \"Move to Trash\"");
+            app.key("escape").settle();
             app.send(new Pad.Toggle(other)).settle();
             assertThat(app.dump()).contains("text \"far.txt\"").doesNotContain("text \".hidden\"");
             app.send(new Pad.Toggle(root)).settle();
             assertThat(app.dump()).doesNotContain("text \"notes.txt\"");
             app.send(new Settings.Set("project_panel.hide_hidden", "false")).settle();
             assertThat(app.dump()).contains("text \".hidden\"");
-            app.doubleClick(other.getFileName().toString()).settle();
+            app.send(new Projects.Open(other)).settle();
             assertThat(app.state().root()).isEqualTo(other);
+            assertThat(PadView.rows(app.state())).filteredOn(PadView.Row::project).extracting(PadView.Row::path)
+                    .as("the working project comes first").containsExactly(other, root);
         } finally {
             try (var walk = Files.walk(other)) {
                 walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());

@@ -651,11 +651,19 @@ final class Menus {
                 out.add(item("Delete…", new DeleteAsk(path)).destructive());
             }
             case Folder(var path) -> {
-                var rel = m.root().relativize(path).toString();
-                boolean top = path.equals(m.root());
+                var folders = PadView.folders(m);
+                var base = folders.stream().filter(path::startsWith).findFirst().orElse(m.root());
+                var rel = base.relativize(path).toString();
+                boolean top = folders.contains(path);
+                if (top && !path.equals(m.root())) {
+                    out.add(item("Set as Working Project", new Projects.Open(path)).icon(Icons.CHECK));
+                    out.add(item("Remove from Projects", new Projects.Remove(path)).icon(Icons.X));
+                    out.add(MenuEntry.separator());
+                }
                 out.add(item("New File…", new NewFileIn(path)).icon(Icons.FILE_PLUS).shortcut("⌘N"));
                 out.add(item("New Folder…", new NewFolderIn(path)).icon(Icons.FOLDER).shortcut("⌥⌘N"));
-                out.add(item(m.expanded().contains(path) ? "Collapse" : "Expand", new Pad.Toggle(path)).enabled(!top));
+                out.add(item(m.expanded().contains(path) ? "Collapse" : "Expand", new Pad.Toggle(path))
+                        .enabled(!path.equals(m.root()) || folders.size() > 1));
                 out.add(MenuEntry.separator());
                 out.add(item(finder, new Reveal(path)).icon(Icons.FOLDER_OPEN));
                 out.add(item("Open in Terminal", new OpenTerminal(path)).icon(Icons.TERMINAL));
