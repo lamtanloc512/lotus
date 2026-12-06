@@ -1,6 +1,6 @@
 /* A lotus in 3D, drawn in characters like a pencil study: three rings of cupped petals and a seed pod, sampled as
-   points with normals, seen from above at three quarters. A light fixed in the world shades each petal as the flower
-   turns, over ripples spreading on the water. Each character cell is depth-tested and drawn
+   points with normals, seen from the front, turning on its axis over ripples on the water. It blooms, holds, withers
+   and blooms again. A light fixed in the world shades each petal as the flower turns. Each character cell is depth-tested and drawn
    with a ramp by tone: dense glyphs for light on a dark page, for shade on a light one. It assembles from scattered
    code glyphs and scrambles under the pointer. Still under prefers-reduced-motion; paused off screen. */
 (() => {
@@ -21,14 +21,15 @@
     { n: 9, tilt: 1.0, length: 0.98, width: 0.33, base: 0.13, turn: Math.PI / 9 }
   ];
   const SUN = norm([-0.62, 0.72, -0.32]);
-  const PITCH = 0.72, K2 = 4.4, LEAN = 0.32, NOD = 0.24;
+  const PITCH = 0.3, K2 = 4.4;
+  const BUD = [-0.1, 0.02, 0.14], DELAY = [0.35, 0.15, 0], DROOP = [1.1, 1.05, 0.95], CYCLE = 14;
   const KIND = { none: 0, petal: 1, pod: 2, seed: 3, ground: 4 };
 
   let COLS = 80, ROWS = 37, cw = 8, ch = 14, fs = 13, dpr = 1, dark = false;
   let colors = { fg: "#000", muted: "#888", lotus: "#e9729f", font: "monospace" };
   let seeds = new Float32Array(0), zbuf = new Float32Array(0), tone = new Float32Array(0);
   let kind = new Uint8Array(0), part = new Uint8Array(0), line = new Uint8Array(0);
-  let start = performance.now(), pointer = null, visible = true, raf = 0, last = 0;
+  let start = performance.now(), life = 1, pointer = null, visible = true, raf = 0, last = 0;
 
   function norm(v) {
     const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -113,15 +114,36 @@
     line = new Uint8Array(size);
   }
 
+  function ease(x) {
+    return x * x * (3 - 2 * x);
+  }
+
+  /* Where the flower is in its life at a time: a bud fades in, opens ring by ring from the centre outward, holds,
+     then its petals droop past open as it fades; then a new bud. `open` runs 0 (bud) to 1 (open) to 1.6 (withered). */
+  function bloom(time) {
+    const t = time % CYCLE;
+    if (t < 1.5) return { open: 0, alive: ease(t / 1.5) };
+    if (t < 7) return { open: ease((t - 1.5) / 5.5), alive: 1 };
+    if (t < 10) return { open: 1, alive: 1 };
+    const w = ease((t - 10) / 4);
+    return { open: 1 + 0.6 * w, alive: 1 - w };
+  }
+
   function render(time) {
     zbuf.fill(0);
     kind.fill(KIND.none);
     part.fill(0);
     const spin = time * 0.3 + 0.5;
     const cA = Math.cos(spin), sA = Math.sin(spin), cB = Math.cos(PITCH), sB = Math.sin(PITCH);
-    const cL = Math.cos(LEAN), sL = Math.sin(LEAN), cN = Math.cos(NOD), sN = Math.sin(NOD);
-    const breathe = 1 + 0.05 * Math.sin(time * 0.9);
-    const ringTrig = RINGS.map(r => [Math.cos(r.tilt * breathe), Math.sin(r.tilt * breathe)]);
+    const { open, alive } = bloom(time);
+    life = alive;
+    const breathe = 1 + 0.04 * Math.sin(time * 0.9);
+    const ringTrig = RINGS.map((r, n) => {
+      const tilt = open <= 1
+        ? BUD[n] + ease(Math.min(1, Math.max(0, (open - DELAY[n]) / (1 - DELAY[n])))) * (r.tilt * breathe - BUD[n])
+        : r.tilt * breathe + (open - 1) * DROOP[n];
+      return [Math.cos(tilt), Math.sin(tilt)];
+    });
     const K1 = COLS * 3.0, sx = K1 * 0.5, sy = K1 * 0.5 * (cw / ch), cx = COLS / 2, cy = ROWS * 0.64;
     const Lx = SUN[0], Ly = SUN[1] * cB + SUN[2] * sB, Lz = SUN[2] * cB - SUN[1] * sB;
     const cell = (X, Y, Z) => {
@@ -143,16 +165,8 @@
         const nx2 = nx * ca + nz1 * sa, nzz = -nx * sa + nz1 * ca;
         x = x2; y = y1; z = z2; nx = nx2; ny = ny1; nz = nzz;
       }
-      const xs = x * cA + z * sA, zs = -x * sA + z * cA;
-      const nxs = nx * cA + nz * sA, nzs = -nx * sA + nz * cA;
-      const xl = xs * cL - y * sL, yl = xs * sL + y * cL;
-      const nxl = nxs * cL - ny * sL, nyl = nxs * sL + ny * cL;
-      const X = xl;
-      y = yl * cN - zs * sN;
-      const Z = yl * sN + zs * cN;
-      const NX = nxl;
-      ny = nyl * cN - nzs * sN;
-      const NZ = nyl * sN + nzs * cN;
+      const X = x * cA + z * sA, Z = -x * sA + z * cA;
+      const NX = nx * cA + nz * sA, NZ = -nx * sA + nz * cA;
 
       const y2 = y * cB + Z * sB, z2 = Z * cB - y * sB + K2;
       const ooz = 1 / z2;
@@ -205,7 +219,7 @@
   }
 
   function frame(now) {
-    const time = still.matches ? 4 : (now - start) / 1000;
+    const time = still.matches ? 8 : (now - start) / 1000 + 1;
     const settled = still.matches ? Infinity : time;
     render(time);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -221,7 +235,7 @@
         const ink = dark ? tone[i] : 1 - tone[i];
         const stroke = line[i];
         let g = k === KIND.ground ? "~" : stroke ? STROKES[stroke] : RAMP[Math.min(RAMP.length - 1, Math.round(ink * (RAMP.length - 1)))];
-        let alpha = k === KIND.ground ? zbuf[i] * 0.6 : stroke ? 0.95 : 0.12 + 0.6 * ink;
+        let alpha = k === KIND.ground ? zbuf[i] * 0.6 : (stroke ? 0.95 : 0.12 + 0.6 * ink) * life;
         const reveal = 0.2 + seeds[i] * 0.8 + Math.hypot((c - COLS / 2) / COLS, (r - ROWS * 0.5) / ROWS) * 1.6;
         if (settled < reveal) {
           if (seeds[i] > 0.45 + 0.55 * (reveal - settled)) continue;
