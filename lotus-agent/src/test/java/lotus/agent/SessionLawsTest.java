@@ -133,4 +133,21 @@ class SessionLawsTest {
         var u = new AgentEvent.Usage(context, cached, 0, 0);
         assertThat(u.cached()).isBetween(0, u.context());
     }
+
+    /** Taking a summary in or out makes the model forget its window, never what the session wrote or cost. */
+    @Property
+    void aSummaryKeepsWhatTheSessionWroteAndSpent(@ForAll @net.jqwik.api.constraints.IntRange(min = 1) int context,
+            @ForAll @net.jqwik.api.constraints.IntRange(min = 0) int output,
+            @ForAll @net.jqwik.api.constraints.IntRange(min = 0) int window,
+            @ForAll @net.jqwik.api.constraints.DoubleRange(min = 0, max = 1000) double spent,
+            @ForAll @StringLength(max = 20) String summary) {
+        var used = new Session.Usage(context, 0, output, window, spent);
+        var s = new Session("s", "t", List.of(new Session.User("hi")), Session.Phase.IDLE, "", java.util.Map.of(),
+                Session.Mode.ASK, used);
+        var in = s.summedUp(summary, 1);
+        var out = in.withoutSummary(1);
+        for (var u : List.of(in.usage(), out.usage())) {
+            assertThat(u).isEqualTo(new Session.Usage(0, 0, output, window, spent));
+        }
+    }
 }
