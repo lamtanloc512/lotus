@@ -16,6 +16,7 @@ import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Role;
 import lotus.api.ScrollAnchor;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -72,6 +73,9 @@ class AccessTreeLawsTest {
                 if (r.nextInt(10) < 1) {
                     box = box.access(Access.empty().hidden(true));
                 }
+                if (r.nextInt(10) < 1) {
+                    box = box.role(Role.NONE);
+                }
                 if (r.nextInt(10) < 2) {
                     box = box.onContextMenu((lotus.api.Anchor a) -> "menu " + i + " at " + (int) a.x() + "," + (int) a.y());
                 }
@@ -91,6 +95,10 @@ class AccessTreeLawsTest {
             return Next.of(List.copyOf(next));
         });
         return Headless.start(p, lotus.core.Size.of(600, 400), TextMeasurer.monospace(), Platform.MAC).settle();
+    }
+
+    private static boolean saysNone(Node<?> node) {
+        return node instanceof Node.Box<?> b && b.style().access().flatMap(Access::role).orElse(null) == Role.NONE;
     }
 
     private static boolean hiddenOnTheWay(FocusTree.Target<?> target) {
@@ -113,7 +121,7 @@ class AccessTreeLawsTest {
         var focusable = new HashSet<NodeId>();
         var pressable = new HashSet<NodeId>();
         for (var t : FocusTree.focusables(app.laidOut())) {
-            if (!hiddenOnTheWay(t)) {
+            if (!hiddenOnTheWay(t) && !saysNone(t.box().content())) {
                 focusable.add(t.id());
                 if (HitTest.pressable(t.box())) {
                     pressable.add(t.id());
@@ -351,6 +359,41 @@ class AccessTreeLawsTest {
         assertThat(outer.name()).isEqualTo(labelled ? "Label" : tipped ? "Tip" : "Shown");
         assertThat(outer.children()).hasSize(1);
         assertThat(tree.node(outer.children().getFirst()).orElseThrow().name()).isEqualTo("Inner");
+    }
+
+    @Property(tries = 100)
+    void aDialogIsNamedByItsLabelElseItsFirstHeading(@ForAll long seed, @ForAll boolean labelled,
+                                                    @ForAll @IntRange(min = 0, max = 3) int before) {
+        var parts = new ArrayList<Node<String>>();
+        for (int i = 0; i < before; i++) {
+            parts.add(UI.text("line " + i));
+        }
+        parts.add(UI.row(UI.text("Save changes?").style(Style.empty().role(Role.HEADING))));
+        parts.add(UI.text("Second").style(Style.empty().role(Role.HEADING)));
+        parts.add(UI.button("OK", "ok"));
+        @SuppressWarnings("unchecked")
+        Node<String>[] array = parts.toArray(Node[]::new);
+        var layer = UI.column(array).padding(40);
+        var app = app(UI.stack(page(seed), labelled ? layer.label("Unsaved") : layer));
+        var tree = app.access();
+        var dialog = tree.idOf(new NodeId(List.of(1))).flatMap(tree::node).orElseThrow();
+        assertThat(dialog.role()).isEqualTo(Role.DIALOG);
+        assertThat(dialog.name()).isEqualTo(labelled ? "Unsaved" : "Save changes?");
+    }
+
+    @Property(tries = 100)
+    void aNameLeavesOutWhatIsANodeOfItsOwn(@ForAll boolean busy, @ForAll boolean after) {
+        var mark = UI.row(UI.text("…")).access(Access.of(Role.PROGRESS).label("Loading"));
+        var box = busy ? (after ? UI.row(UI.text("Save"), mark) : UI.row(mark, UI.text("Save"))) : UI.row(UI.text("Save"));
+        var tree = app(UI.column(box.onPress("save"))).access();
+        var button = tree.idOf(new NodeId(List.of(0))).flatMap(tree::node).orElseThrow();
+        assertThat(button.name()).isEqualTo("Save");
+        var inner = button.children().stream().map(id -> tree.node(id).orElseThrow()).toList();
+        assertThat(inner).hasSize(busy ? 1 : 0);
+        if (busy) {
+            assertThat(inner.getFirst().role()).isEqualTo(Role.PROGRESS);
+            assertThat(inner.getFirst().name()).isEqualTo("Loading");
+        }
     }
 
     @Property(tries = 50)

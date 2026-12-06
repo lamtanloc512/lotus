@@ -43,6 +43,16 @@ cp "$REPO/lotus-pad/target/lotus-pad-$VERSION-SNAPSHOT.jar" "$APP/Resources/lib/
 rm -f -- "$APP/Resources/lib/"skija-linux-*.jar "$APP/Resources/lib/"skija-windows-*.jar "$APP/Resources/lib/"skija-macos-*.jar
 cp "$M2/skija-macos-$ARCH/$SKIJA/skija-macos-$ARCH-$SKIJA.jar" "$APP/Resources/lib/"
 cp "$HERE/Lotuspad.icns" "$APP/Resources/"
+# AccessKit's library for the screen reader bridge (ADR 0073), in the runtime's lib where lotus.desktop looks;
+# without Rust the app is built without it and VoiceOver sees an empty window
+RUST_TARGET=$([ "$ARCH" = arm64 ] && echo aarch64-apple-darwin || echo x86_64-apple-darwin)
+if command -v cargo >/dev/null; then
+  ACCESSKIT_WORK="$WORK/accesskit" "$REPO/lotus-desktop/native/build-accesskit.sh" "$APP/lib/libaccesskit.dylib" \
+    "$RUST_TARGET"
+else
+  echo "build-app: no cargo, so no AccessKit library: the app is built without screen reader support" >&2
+fi
+rm -f -- "$APP/lib/libaccesskit.dylib".*
 JARS=$(cd "$APP/Resources/lib" && LC_ALL=C ls -- *.jar | tr '\n' ' ')
 
 cat > "$APP/MacOS/lotuspad-launch" <<'EOF'

@@ -1176,7 +1176,7 @@ final class GitPanel {
         int lines = Math.clamp(s.message().split("\n", -1).length, 2, 8);
         // autofocus: the message takes the keys when the panel opens, as in VS Code, and a field that opens later
         // (a new branch's name) takes them from it
-        var editor = ui.editor(s.message(), Message::new).lineNumbers(false).autofocus(true)
+        var editor = ui.editor(s.message(), Message::new).label("Commit message").lineNumbers(false).autofocus(true)
                 .style(Style.empty().fontSize(size).lineHeight(1.5f).color(t.foreground())
                         .height(lines * size * 1.5f + 2))
                 .captures(java.util.Map.of("mod-enter", new Commit())).key("commit-message");
@@ -1190,7 +1190,7 @@ final class GitPanel {
         var label = s.busy() ? "Committing…" : s.amend() ? "Amend" : "Commit";
         var commit = k.button(label, new Commit(), ready ? Kit.Variant.PRIMARY : Kit.Variant.SECONDARY, Kit.Size.SM)
                 .grow(1);
-        var amend = ui.row(k.toggle(s.amend(), new Amend()), k.text("Amend", Type.XS).color(t.mutedForeground()))
+        var amend = ui.row(k.toggle(s.amend(), new Amend(), "Amend"), k.text("Amend", Type.XS).color(t.mutedForeground()))
                 .gap(t.space(1)).align(Align.CENTER).onPress(new Amend());
         return ui.column(box, ui.row(commit, amend).gap(t.space(2)).align(Align.CENTER)).gap(t.space(1.5f));
     }

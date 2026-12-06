@@ -48,31 +48,41 @@ final class Showcase {
             var theme = look.theme().withFonts(new Fonts("Inter, sans-serif", "JetBrains Mono, monospace", "Inter, sans-serif"));
             try (var skia = SkiaText.of(theme.fonts().sans())) {
                 var root = project();
-                var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted());
-                var app = Headless.start(Lotuspad.program(root, theme, Optional.of(look.syntax()), env,
-                        PadView.Chrome.PLAIN), WINDOW, skia, Platform.MAC).settle();
-                app.send(new Harness.ToggleRight()).settle();
-                app.type("Add retries with exponential backoff to HttpClient, and cover them with property tests")
-                        .key("enter").settle().advance(Duration.ofSeconds(2)).idle();
+                var app = agent(root, theme, look, skia);
                 var options = new RenderOptions(theme.background(), theme.foreground(), SCALE);
                 String suffix = dark ? "-dark" : "-light";
                 Files.write(out.resolve("lotuspad-agent" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
-
-                app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
-                for (var folder : List.of("src", "src/main", "src/main/java", "src/main/java/acme",
-                        "src/main/java/acme/http")) {
-                    app.send(new Pad.Toggle(root.resolve(folder))).settle();
-                }
-                app.send(new Pad.Open(root.resolve("src/main/java/acme/http/Retry.java"), true)).settle()
-                        .advance(Duration.ofSeconds(2)).idle();
+                editor(app, root);
                 Files.write(out.resolve("lotuspad-editor" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
             }
         }
     }
 
+    /** The agent screen on {@code root}: the right panel open and the scripted session asked and answered. */
+    static Headless<Pad.Model, Pad.Msg> agent(Path root, lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted());
+        var app = Headless.start(Lotuspad.program(root, theme, Optional.of(look.syntax()), env, PadView.Chrome.PLAIN),
+                WINDOW, text, Platform.MAC).settle();
+        app.send(new Harness.ToggleRight()).settle();
+        app.type("Add retries with exponential backoff to HttpClient, and cover them with property tests")
+                .key("enter").settle().advance(Duration.ofSeconds(2)).idle();
+        return app;
+    }
+
+    /** The editor screen: the folders down to {@code Retry.java} open and the file shown. */
+    static void editor(Headless<Pad.Model, Pad.Msg> app, Path root) {
+        app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+        for (var folder : List.of("src", "src/main", "src/main/java", "src/main/java/acme", "src/main/java/acme/http")) {
+            app.send(new Pad.Toggle(root.resolve(folder))).settle();
+        }
+        app.send(new Pad.Open(root.resolve("src/main/java/acme/http/Retry.java"), true)).settle()
+                .advance(Duration.ofSeconds(2)).idle();
+    }
+
     // ---- the project ----------------------------------------------------------------------------
 
-    private static Path project() throws IOException {
+    /** A small Maven project in a new temporary folder. */
+    static Path project() throws IOException {
         var root = Files.createDirectories(Files.createTempDirectory("showcase").resolve("acme-http"));
         write(root, "pom.xml", "<project>\n  <artifactId>acme-http</artifactId>\n</project>\n");
         write(root, "README.md", "# acme-http\n\nA small HTTP client.\n");

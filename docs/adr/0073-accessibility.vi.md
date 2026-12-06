@@ -3,7 +3,8 @@
 > Bản đọc tiếng Việt của [0073-accessibility.md](0073-accessibility.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05); bước 2 đến 6 làm sau.
+- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06), bước 4
+  đã làm (2026-12-06; còn phải kiểm tay bước 3 và 4 trên Mac); bước 5 và 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -159,9 +160,9 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 1. `Access`, `Role`, role suy ra, `AccessTree`, `Interaction.Read`, `Cmd.announce`, dump và các luật bên dưới. Tất cả
    chạy headless, làm được trên mọi máy. **Đã làm.**
-2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`.
-3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac.
-4. Chữ trong editor, ô nhập và terminal.
+2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`. **Đã làm.**
+3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac. **Đã làm; còn phải kiểm tay.**
+4. Chữ trong editor, ô nhập và terminal. **Đã làm; còn phải kiểm tay.**
 5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm dưới Xvfb với một session bus và `pyatspi` trong CI.
 6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi.
 
@@ -191,6 +192,159 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 - Headless: `Headless.access()` và `Headless.read(action, id)`.
 - Luật: `AccessLawsTest` (`lotus-api`, monoid, và monoid của `Style` có `access` qua `Gen`) và `AccessTreeLawsTest`
   (`lotus-core`, mọi luật bên dưới không cần text run hay kit).
+
+## Bước 2 đã làm thế nào
+
+- **Quy tắc đặt tên** trong `AccessTree`:
+  - Trong một role lấy tên từ nội dung, box nào tự nói một role khác `TEXT` là node riêng và không tính vào tên. Spinner
+    của một tab là một `PROGRESS` "Loading" đứng cạnh tab, không thuộc tên của tab.
+  - Một `DIALOG` không có label lấy tên từ `HEADING` đầu tiên của nó.
+  - Một box bấm được mà nói `Role.NONE` không phải control: scrim, hay lớp của popover đóng lại khi bấm ra ngoài panel.
+    Lớp đó vẫn che những gì nằm dưới.
+- **Kit:**
+  - `segment` là `RADIO` có `checked`, và `segmented` là `RADIO_GROUP`.
+  - `toggle` là `SWITCH` có `checked`; `toggle(on, msg, label)` đặt tên cho nó.
+  - `tab` là `TAB` có `selected`, và `sidebarItem` mang `selected`.
+  - `spinner` là `PROGRESS` tên "Loading", và `shimmer` là `PROGRESS` lấy tên từ thứ nó hiện.
+  - `menu` là `MENU`. Item của nó là `MENU_ITEM` với label, detail, disabled và checked. Header của nó là `HEADING`.
+  - Lớp của `popover` là `NONE`.
+  - `modal` là một `DIALOG` duy nhất: scrim và stack bên trong là `NONE`.
+  - `toast` là `STATUS`, hoặc `ALERT` khi là lỗi. Nút đóng của nó tên "Dismiss".
+  - `heading` là `HEADING`.
+  - `input(value, hint, onChange, size, label)` đặt tên cho chính ô nhập.
+  - `Node.Editor.label` đặt tên cho editor.
+- **Lotuspad:**
+  - Cột windowed của bảng thư mục là một `TREE` mang tên thư mục. Các dòng là `TREE_ITEM` có level tính từ 1, và thư
+    mục có thêm `expanded`. Cột windowed cho mỗi dòng biết vị trí của nó trong toàn bộ các dòng.
+  - Outline cũng là một `TREE` gồm các `TREE_ITEM` như vậy.
+  - Các tab của editor ("Open files"), tab phiên ("Sessions") và tab file của agent ("Agent files") là `TAB_LIST`.
+  - Activity bar là `TOOLBAR`.
+  - Thanh trạng thái là `REGION` tên "Status bar", không phải `STATUS`. Nó chứa vị trí con trỏ, và một live region sẽ
+    đọc lại vị trí đó sau mỗi phím.
+  - Mọi editor đều có tên: tên file, nếu không thì "Message", "Commit message", "Comment", "New name", "Command" hoặc
+    code của ngôn ngữ.
+  - Settings đặt tên cho switch, ô nhập và nút tăng giảm theo tiêu đề của setting ("Increase Tab Size").
+  - Command palette và bộ chọn theme là `DIALOG` mang tên của chúng, với một scrim `NONE`.
+- **Luật:**
+  - `AccessTreeLawsTest` sinh thêm box `NONE` và bỏ chúng ra khỏi tập control mong đợi.
+  - Thêm `aDialogIsNamedByItsLabelElseItsFirstHeading` và `aNameLeavesOutWhatIsANodeOfItsOwn`.
+  - `NamedLawTest` (`lotus-pad`) chạy luật "có tên" qua các màn hình của README (`Showcase.agent` và `Showcase.editor`,
+    sáng và tối), editor cùng các panel, trang git và trang tìm kiếm, thanh tìm, quick open, một menu, palette và ba
+    trang Settings. `aReaderWalksTheEditorAsItIsDrawn` kiểm cây thư mục, danh sách tab, các thanh và tên editor.
+    `aMenuIsAMenuAndADialogIsOneDialog` kiểm menu, một dialog duy nhất, switch và radio.
+
+## Bước 3 đã làm thế nào
+
+- **Thư viện.** `lotus-desktop/native/build-accesskit.sh <file> [rust target]` build AccessKit C từ tag `0.23.2`, có
+  kiểm commit của tag, bằng `cargo build --release --locked`, đã strip (khoảng 2 MB). Không lấy file binary của bản
+  phát hành: build từ tag đã ghim chỉ cần Rust, cho cùng một mã nguồn trên mọi runner, và ra một file cho mỗi CPU.
+  - `build-app.sh` build nó cho CPU của app vào `Contents/lib/libaccesskit.dylib`. Không có `cargo` thì app được
+    build không có nó, và script nói ra điều đó.
+  - CI build file `.so` cho Linux (cache theo hash của script) và chạy test của cầu nối với nó.
+- **Chỗ tìm thư viện** (`AccessKit.places`): `-Dlotus.accesskit` hoặc `LOTUS_ACCESSKIT`, `java.library.path`, thư mục
+  `lib` của Java đang chạy (app Mac), thư mục bên trên nó (`lib` của app jpackage), `~/.lotuspad/native`. Thiếu thư
+  viện, thư viện không có adapter macOS, hoặc `-Dlotus.access=off` thì cửa sổ vẫn như trước; `Report` nói lý do một
+  lần (`accessibility: off, …`).
+- **`AccessUpdate`** (thuần): một `AccessTree` thành các node báo cho AccessKit, với mã của các enum C.
+  - Một update đầy đủ (mọi node và thông tin của cây, toolkit "Lotus") khi trình đọc bắt đầu nghe; sau đó là các node
+    của `AccessTree.changes` và focus.
+  - Gốc là một `WINDOW` lấy tên từ tiêu đề cửa sổ.
+  - Toạ độ: AccessKit cần pixel vật lý, tính từ góc trên bên trái cửa sổ xuống dưới, và transform của một node áp cho
+    chính bounds của nó và mọi thứ bên dưới. Transform của gốc nhân theo scale của màn hình. Transform của một node
+    đã cuộn dời nội dung theo offset của nó, và bounds của chính nó được dời ngược lại trước. Nhờ vậy một lần cuộn là
+    một node trong update, và mọi node nằm đúng chỗ `AccessTree.screen` nói, nhân với scale.
+- **`AccessKit`** (engine FFM, một cho cả tiến trình): ghi một `AccessUpdate` vào một `accesskit_tree_update`, đọc một
+  `accesskit_action_request` (action ở byte 0, node ở byte 24 trong 80), và điều khiển subclassing adapter của macOS
+  (`accesskit_macos_subclassing_adapter_for_window`, `…_update_if_active`, `…_update_view_focus_state`,
+  `accesskit_macos_queued_events_raise`, `…_free`).
+- **`AccessBridge`** (một cho mỗi cửa sổ, `AutoCloseable`): adapter trên content view của cửa sổ và ba native stub.
+  - Callback kích hoạt dựng cả cây; sau mỗi frame đã vẽ `Host` gọi `update`, tốn một lời gọi native trả về ngay khi
+    chưa có trình đọc nghe.
+  - `Host` chỉ dựng cây mới khi instance frame đã layout, các vị trí cuộn, focus hay lời thông báo đổi, hoặc khi còn
+    một lần cuộn đang chạy.
+  - Callback action đọc request, giải phóng nó, rồi xếp `Interaction.Read` của node nó nêu vào UI thread
+    (`App.runOnUIThread`). Một action không node nào có, hay một node đã mất, không làm gì.
+  - Một callback ném lỗi thì được báo và trả về focus cuối, không bao giờ ném vào thư viện.
+  - Cửa sổ được hay mất focus thì báo cho `update_view_focus_state`; `Host.close` giải phóng adapter.
+  - `Host` tạo nó ngay sau cửa sổ, trước layer: adapter đổi class của content view, và dừng cả tiến trình nếu đã có
+    thứ khác quan sát view đó (key-value observing). `Objc.reportsItsOwnClass` kiểm điều này trước, và một view đã bị
+    quan sát thì tắt accessibility thay vì dừng.
+- **JWM:** `WindowMac.getNSWindow()` (một native thêm vào `WindowMac.mm` của `lotus-jwm`). Thư viện JWM build trước
+  thay đổi này ném `UnsatisfiedLinkError`, và accessibility tắt trong lần chạy đó.
+- **Luật và test** (`lotus-desktop`):
+  - `AccessUpdateLawsTest`: mỗi role có mã riêng và không role nào là `WINDOW`; mã action quay về đúng action; update
+    đầy đủ có mỗi node một lần, với con là node có trong cây; cây không đổi thì không gửi gì, và một lần cuộn chỉ gửi
+    scroll view; mọi node, đi qua transform của các tổ tiên, nằm đúng chỗ cây đặt nó tính bằng pixel vật lý (mọi scale
+    từ 1 đến 3, sau các lần cuộn); trạng thái, vị trí trong tập và live region được mang theo.
+  - `AccessKitNativeTest` (với thư viện thật): update thư viện giữ nêu mọi node, role, trạng thái, action và scale của
+    gốc; một request được đọc ra đúng action và node.
+  - `AccessBridgeTest`: các callback được gọi qua native stub như adapter gọi: không có gì trước khi có trình đọc, cả
+    cây khi kích hoạt, rồi các update rỗng; một request click nhấn nút một lần; action khác và node lạ không làm gì;
+    mọi request được giải phóng; đóng hai lần vẫn an toàn.
+  - Cả hai bỏ qua khi không tìm thấy thư viện.
+- **Chưa kiểm trên Mac.** Mới build và test trên Linux: adapter macOS, toạ độ VoiceOver tô, và native mới của JWM. Để
+  kiểm trên Mac:
+  1. `mvn -q install -DskipTests`, rồi `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (đã cài Rust), hoặc
+     chạy từ bản build với `-Dlotus.accesskit=<file dylib>`.
+  2. Bật VoiceOver (⌘F5). Đi bằng VO-→ qua các tab trên thanh tiêu đề, cây thư mục, editor và thanh trạng thái: mỗi
+     thứ nói role và tên của nó, và khung của con trỏ VoiceOver nằm đúng lên thứ được vẽ (Retina và không Retina).
+  3. VO-Space trên một nút thì nhấn nó, trên một dòng của cây thì mở file; VO-⇧M trên một dòng nên mở menu của nó.
+  4. Cuộn panel thư mục: các khung đi theo.
+  5. Accessibility Inspector: các con của cửa sổ, role và khung khớp với `Headless.access().dump()`.
+  6. `~/Library/Logs/Lotuspad.log` không có dòng `accessibility:` nào.
+- **Đo.** Không có gì trong `lotus-core` hay các view thay đổi, nên `LongBench` không đổi. Không có trình đọc thì một
+  frame tốn một lời gọi native; có trình đọc thì mỗi frame thay đổi dựng cây một lần và gửi update cỡ phần đã đổi. Đo
+  khi có trình đọc phải chờ có Mac.
+
+## Bước 4 đã làm thế nào
+
+- **Text run (`lotus.core`).** Node có chữ mang một `AccessText` (`AccessNode.text`) và một id cho mỗi run
+  (`AccessNode.runs`):
+  - `AccessText` giữ các run và vùng chọn dưới dạng offset trong toàn bộ chữ của box (`anchor`, `focus`; -1 là
+    không có). Một `Run` là các ký tự của một hàng, hoặc tối đa 255 ký tự (`AccessText.RUN_LIMIT`, vì điểm đầu từ
+    của AccessKit là một byte): nơi nó bắt đầu, chữ của nó, độ dài mỗi ký tự tính bằng char, x của caret và bề rộng
+    tính từ mép trái run, các ký tự mở đầu một từ, và bounds như box được layout.
+  - Một ký tự là một grapheme; grapheme dài hơn 63 char bị cắt theo code point (`AccessTexts.CHARACTER_LIMIT`), để
+    độ dài UTF-8 vừa một byte của AccessKit.
+  - Hàng nào kết thúc một dòng thì kết thúc bằng `\n`, một ký tự rộng 0.
+  - Thứ box hiển thị do `AccessTexts` đọc, `Interaction.texts(state, measurer)` tạo ra: giá trị của ô nhập cùng caret
+    và vùng chọn khi nó giữ focus, cuộn như khi vẽ; các hàng đang hiện của editor (ngắt dòng mềm và gập như khi vẽ,
+    x lấy từ `Editors.caretX`); màn hình terminal tới dòng cuối hoặc dòng có con trỏ, ký tự rộng là hai ô, con trỏ là
+    caret. Tối đa `TEXT_LIMIT` ký tự mỗi box.
+  - `AccessTexts` so trạng thái các editor theo identity, nên một frame không đổi không dựng cây.
+- **Id và tái dùng.** Id của run giữ theo box và điểm bắt đầu (`RunKey`). Run bằng run của cây trước thì là đúng
+  instance đó, chữ bằng nhau thì là chữ của cây trước, nên gõ trên một dòng giữ nguyên các run phía trước.
+  `AccessTree.run(id)`, `textPlace(run, character)` và `runPlace(node, offset)` đổi qua lại giữa chỗ trong run và
+  offset.
+- **Hành động với chữ.** Ô nhập và editor có `SET_TEXT_SELECTION`; cái nào nhận chữ thì có `REPLACE_SELECTED_TEXT`.
+  `Interaction.Read` mang `Data`: `Select(anchor, focus)` đưa focus vào box như Tab rồi chọn như bàn phím (cả editor
+  chỉ đọc); `Replace(text)` gõ như một lần commit. Trình đọc gõ vào editor chỉ đọc thì không đổi gì, như bàn phím.
+- **Cầu nối (`lotus.desktop`).** `AccessUpdate` đẩy mỗi run thành một con `TEXT_RUN` sau các con khác của node: giá
+  trị, bounds, độ dài UTF-8 của các ký tự, vị trí, bề rộng và điểm đầu từ, trái sang phải. `text_selection` của node
+  gọi tên run và ký tự, và bị bỏ khi một đầu không nằm trong run nào. Node đổi chỉ đẩy các run không còn là instance
+  cũ. `AccessKit.read` đọc cả data của request (chữ của một value, chép ra trước khi request được giải phóng, hoặc một
+  vùng chọn), và `AccessBridge.read` đổi chỗ trong run của vùng chọn thành `Read.Select` trên chữ chứa cả hai đầu.
+  `Host` dựng cây với texts và tính cả trạng thái editor lẫn phần sửa của ô nhập đang focus vào thứ làm cây mới.
+- **Test.**
+  - `AccessTextLawsTest` (core): mỗi run là chữ tại chỗ của nó, theo ký tự trọn vẹn; ký tự đứng chỗ caret được vẽ và
+    vùng chọn là của editor; mọi ký tự tìm lại được qua offset; gõ trên một dòng giữ các run phía trước; trình đọc
+    chọn và gõ như phím, cả trong ô nhập; terminal đọc màn hình và con trỏ; editor chỉ đọc chọn được nhưng không nhận
+    chữ; cụm ký tự dài vẫn vừa một byte mỗi ký tự; frame không đổi không dựng cây mới.
+  - `AccessTextUpdateLawsTest` (desktop): run nối sau các con của node với độ dài UTF-8; một lần sửa đẩy node và chỉ
+    các run đã đổi; vùng chọn đọc từ chỗ trong run là vùng chọn của các offset ấy; request thiếu thứ nó cần thì không
+    làm gì.
+  - `AccessKitNativeTest`: chữ chính thư viện viết ra cho một update có các run, dữ liệu ký tự, vùng chọn và các
+    hành động với chữ; value và vùng chọn của request được đọc đúng offset. `AccessBridgeTest`: trình đọc chọn theo
+    run và gõ vào editor qua callback native, và update sau chỉ có dòng đã đổi.
+- **Chưa kiểm trên Mac.** Để kiểm, sau các bước kiểm của bước 3:
+  1. Trong editor, VO-→ đọc từng ký tự, VO-⌘→ (hoặc rotor) theo từ và dòng, và con trỏ nằm trên ký tự được vẽ.
+  2. Gõ chữ thì caret của VoiceOver đi theo; ⇧→ được đọc là vùng chọn.
+  3. Trong composer và một ô của Settings, giá trị được đọc và VO gõ vào được.
+  4. Tab terminal đọc màn hình; con trỏ là caret.
+  5. Accessibility Inspector: `AXSelectedTextRange` và `AXNumberOfCharacters` của vùng chữ khớp với editor.
+- **Đo.** Không đường frame nào đổi: chữ chỉ được đọc khi dựng cây, mà host chỉ dựng khi có trình đọc nghe, nên
+  `LongBench` không đổi. Có trình đọc thì cây đọc tối đa `TEXT_LIMIT` ký tự mỗi box, các hàng đang hiện của editor,
+  và chỉ dựng lại khi frame, cuộn, focus hoặc trạng thái editor đổi.
 
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 
@@ -228,6 +382,6 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 ## Câu hỏi còn mở
 
-- Bản AccessKit C đã ghim phát hành những file binary nào: dùng chung hay tĩnh, cho CPU nào. Câu trả lời quyết định việc lấy sẵn hay tự build trong CI.
 - Lấy HWND mà thư viện Windows của JWM tạo ra bằng cách nào: qua `user32` theo thread của cửa sổ, hay thêm một getter nhỏ vào `lotus-jwm` cho cả Windows.
-- Chỉ gửi các dòng đang hiện của editor, hay một vùng rộng hơn quanh chúng. Cách VoiceOver đi theo dòng sẽ quyết định, thử trên Mac.
+- Bước 4 chỉ gửi các hàng đang hiện của editor. VoiceOver đi theo dòng có cần một vùng rộng hơn quanh chúng không
+  (tới mép nó xin cuộn, mà `SCROLL_INTO_VIEW` không lo cho chữ) sẽ quyết trên Mac.

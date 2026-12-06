@@ -298,7 +298,8 @@ final class StatusBar {
         row.add(ui.spacer().key("spacer"));
         row.addAll(right);
         return ui.column(k.separator(), ui.row(row).align(Align.CENTER).height(t.space(7))
-                .padding(Insets.symmetric(0, t.space(1))).background(t.statusBar()));
+                .padding(Insets.symmetric(0, t.space(1))).background(t.statusBar())
+                .access(lotus.api.Access.of(lotus.api.Role.REGION).label("Status bar")));
     }
 
     /** An icon toggle: dim until the pointer comes, tinted while its panel shows. */

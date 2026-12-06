@@ -18,6 +18,9 @@ Phím (cũng có trong menu bar): ⌘O mở thư mục, ⌘P mở file, ⌘F tì
 ⌘N file mới, ⌘W đóng tab, ⌘1-9 chuyển tab, ⌘B ẩn/hiện panel, ⌘Q thoát.
 Nhấp "Spaces: 4" ở thanh trạng thái để đổi kiểu thụt lề.
 
+VoiceOver (⌘F5) đọc được cửa sổ: nút, ô nhập, cây thư mục, tab, menu và hộp thoại. Nếu VoiceOver
+chỉ thấy một cửa sổ trống, xem dòng "accessibility:" trong ~/Library/Logs/Lotuspad.log.
+
 Nếu app không mở: xem ~/Library/Logs/Lotuspad.log.
 
 App mang sẵn Java 25 (Eclipse Temurin JRE, GPLv2 + Classpath Exception) bên trong, không cần cài Java.

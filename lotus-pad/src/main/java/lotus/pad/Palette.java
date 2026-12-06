@@ -240,8 +240,9 @@ final class Palette {
                 .passThrough(false).enter(lotus.kit.Motion.pop()).exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
         var placed = ui.column(ui.row(card)).align(Align.CENTER).padding(Insets.of(t.space(16), 0, 0, 0))
                 .passThrough(true);
-        var scrim = ui.row().onPress(new Close());
-        return Optional.of(ui.stack(scrim, placed));
+        var scrim = ui.row().onPress(new Close()).role(lotus.api.Role.NONE);
+        return Optional.of(ui.stack(scrim, placed).access(lotus.api.Access.of(lotus.api.Role.DIALOG)
+                .label("Command palette")));
     }
 
     private static Node<Pad.Msg> row(Command<Pad.Model, Pad.Msg> c, boolean chosen, boolean recent, Platform platform,

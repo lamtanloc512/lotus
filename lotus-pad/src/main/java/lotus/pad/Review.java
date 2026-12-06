@@ -865,7 +865,7 @@ final class Review {
                 ? k.input(n.text(), label, Write::new, true, Kit.Size.SM)
                         .onKey("enter", new SaveNote()).onKey("escape", new CancelNote()).grow(1)
                 : ui.column(k.text(place(n), Type.XS).color(t.mutedForeground()).keepEnd(),
-                        ui.editor(n.text(), Write::new).lineNumbers(false).wrap(true).autofocus(true)
+                        ui.editor(n.text(), Write::new).label("Comment").lineNumbers(false).wrap(true).autofocus(true)
                                 .captures(java.util.Map.<String, Pad.Msg>of(
                                         "mod-enter", new SaveNote(), "escape", new CancelNote()))
                                 .style(Style.empty().height(t.space(16)).fontSize(t.size(Type.SM))

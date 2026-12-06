@@ -774,6 +774,11 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
                     lineNumbers, autofocus, highlighter, indent, submit, lists, assist, syntax);
         }
 
+        /** This editor named {@code text} for screen readers (the file it shows, what is typed in it); blank sets none. */
+        public Editor<M> label(String text) {
+            return style(Style.empty().label(text));
+        }
+
         /** This editor with {@code extra} combined over its gutter style. */
         public Editor<M> gutter(Style extra) {
             return new Editor<>(text, style, gutter.combine(extra), onChange, onCaret, marks, markStyle, matchStyle, select,
