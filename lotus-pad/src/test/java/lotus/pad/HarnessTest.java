@@ -1127,6 +1127,19 @@ class HarnessTest {
                 .isEqualTo(before);
     }
 
+    /** A menu stays open while the agent runs: what a run says is not something the user did. */
+    @Example
+    void aMenuStaysOpenWhileTheAgentStreams() {
+        var app = harness(new Scripted());
+        app.type("Edit the greeting").key("enter").settle();
+        var id = app.state().harness().session().id();
+        var run = app.state().harness().layout().run(id).orElseThrow();
+        app.send(new Menus.ShowMenu(new Menus.AddToAgent(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28))).settle();
+        app.send(new Harness.Ran(run, new Harness.Event(id, new AgentEvent.Text("t", "Working")))).settle();
+        app.send(new Harness.StopDue(id, java.util.Optional.of(run + 1))).settle();
+        assertThat(app.state().menu()).isPresent();
+    }
+
     /**
      * Each session keeps the model it chose or first ran on: choosing another in a new session leaves the first's,
      * which comes back when it is shown again and runs its next request.

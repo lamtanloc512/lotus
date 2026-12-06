@@ -1346,10 +1346,11 @@ public final class Pad {
         return switch (msg) {
             case Listed _, Indexed _, Opened _, Reloaded _, Changed _, Watched _, WatchEnded _, Saved _, Caret _,
                  Remembered _, Quitting _, Harness.Event _, Harness.Ended _, Harness.Woke _, Harness.Followed _, Harness.Follow _, Harness.FileLoaded _, Harness.KeySaved _, Harness.SignedIn _, Harness.SignedOut _, Harness.CodexReady _,
-                 Harness.Done _, Harness.StopReturned _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.LimitsRead _, Harness.LimitsKept _, Harness.FormsKept _, Harness.PictureFetched _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
+                 Harness.Done _, Harness.StopReturned _, Harness.StopDue _, Harness.SteerAnswered _, Harness.Backgrounded _, Harness.BackgroundStopped _, Harness.Compacted _, Harness.ContextRead _, Harness.PreviewRead _, Harness.ModelsKept _, Harness.WorktreeMade _, Customize.Was _, Customize.Failed _, Harness.Configured _, Harness.Kept _, Harness.StoredListed _, Harness.ModelsListed _, Harness.LimitsRead _, Harness.LimitsKept _, Harness.FormsKept _, Harness.PictureFetched _, Harness.Second _, Menus.Done _, Code.Event _, Code.EventsEnded _, Code.Synced _, Code.CaretAt _,
                  Code.Completed _, Code.LinkOver _, Code.LinkDue _, Code.LinkProbed _, Code.HoverShown _, Code.Hovered _, Code.Signed _, Code.HighlightDue _,
                  Code.Highlighted _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Blame.Rested _, Tasks.Found _, Hunks.Staged _ -> true;
+            case Harness.Ran r -> background(r.msg());
             case ModelMenu.Msg x -> ModelMenu.background(x);
             case Terminals.Msg t -> Terminals.background(t);
             case Servers.Msg s -> Servers.background(s);

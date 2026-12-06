@@ -57,11 +57,11 @@ final class FilePreviewView {
                     .onMiddlePress(new Harness.PreviewClose(tab.path()))
                     .onDoublePress(new Harness.PreviewEditor(tab.path(), 0)).key("tab-" + tab.path()));
         }
-        pills.add(ui.spacer().key("space"));
-        pills.add(k.iconButton(Icons.REFRESH, new Customize.Read(), Kit.Size.XS,
-                "Read the plugins, servers, skills and commands from disk again").key("reload"));
+        var reload = k.iconButton(Icons.REFRESH, new Customize.Read(), Kit.Size.XS,
+                "Read the plugins, servers, skills and commands from disk again");
         // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
-        return ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
+        return ui.row(ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).grow(1).key("tabs"), reload.key("reload"))
+                .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
     }
 
     /** One file: its path and the ways to use it, then its text, its change, its picture or why there is none. */
