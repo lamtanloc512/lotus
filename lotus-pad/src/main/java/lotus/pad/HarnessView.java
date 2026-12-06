@@ -667,8 +667,10 @@ final class HarnessView {
         var upper = new ArrayList<Node.Keyed<Pad.Msg>>();
         upper.add(section(k, chat, Chat.Section.SESSION, "", ui.row(), facts(m, k)).key("session"));
         var root = h.layout().root(s.id(), m.root());
+        var branch = h.layout().branch(s.id());
         SessionTrees.repo(root, m.projects()).flatMap(git -> TREES.get(new TreesKey(s.id(), new Same(s.items()),
-                        new Same(s.changes()), root, git, new Hashed(k.theme())), key -> trees(s, root, git, k)))
+                        new Same(s.changes()), root, git, branch, new Hashed(k.theme())),
+                key -> trees(s, root, git, branch, k)))
                 .ifPresent(w -> upper.add(section(k, chat, Chat.Section.WORKTREES, w.count(), ui.row(), w.rows())
                         .key("worktrees")));
         lotus.agent.PlanReview.latest(s.items()).ifPresent(p -> upper.add(section(k, chat, Chat.Section.PLAN,
@@ -846,7 +848,7 @@ final class HarnessView {
 
     /** What the Worktrees section is drawn from: the session's items and changes, its folder, git's checkouts. */
     private record TreesKey(String session, Same items, Same changes, java.nio.file.Path root, Projects.Git git,
-                            Hashed theme) {
+                            Optional<Harness.Branch> branch, Hashed theme) {
     }
 
     /** The Worktrees sections drawn lately: the same session and checkouts draw the same rows. */
@@ -856,7 +858,8 @@ final class HarnessView {
      * The checkouts {@code s} works in ({@link SessionTrees}), its own first: each its branch, where it is beside the
      * session's own, and the files the session changed there; a press opens it as the folder.
      */
-    private static Optional<Trees> trees(Session s, java.nio.file.Path root, Projects.Git git, Kit<Pad.Msg> k) {
+    private static Optional<Trees> trees(Session s, java.nio.file.Path root, Projects.Git git,
+                                         Optional<Harness.Branch> branch, Kit<Pad.Msg> k) {
         var trees = SessionTrees.of(s, root, git);
         if (trees.isEmpty()) {
             return Optional.empty();
@@ -865,7 +868,10 @@ final class HarnessView {
         var t = k.theme();
         var home = trees.getFirst().worktree().path();
         var rows = ui.column(ui.each(trees, w -> w.worktree().path().toString(), w -> {
-            var where = SessionTrees.shown(w.worktree().path(), home) + (w.home() ? "  ·  this session's folder" : "");
+            var started = w.home() ? branch.filter(Harness.Branch::moved).map(b -> "  ·  started on " + b.started())
+                    .orElse("") : "";
+            var where = SessionTrees.shown(w.worktree().path(), home) + (w.home() ? "  ·  this session's folder" : "")
+                    + started;
             var detached = w.worktree().branch().isEmpty();
             return k.item(Kit.Size.DEFAULT, false, List.of(
                             k.icon(Icons.GIT_BRANCH, 13).color(w.home() ? t.foreground() : t.mutedForeground()),

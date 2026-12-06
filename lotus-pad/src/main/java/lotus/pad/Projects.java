@@ -286,8 +286,8 @@ final class Projects {
                         }
                     }
                 }
-                yield kept(m, new State(roots, map, expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline()),
-                        env, Cmd.none());
+                yield Harness.branchesMoved(kept(m, new State(roots, map, expanded, s.changes(), s.panel(), s.search(),
+                        s.picked(), s.outline()), env, Cmd.none()), env);
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),

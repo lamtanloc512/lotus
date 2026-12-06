@@ -44,6 +44,39 @@ class SessionTreesLawsTest {
         return s;
     }
 
+    /**
+     * Law: of repositories inside one another's folders (a home folder that is a repository holding the project), the
+     * session's is the one whose checkout holding its folder is the deepest, in whatever order they are known.
+     */
+    @Property
+    void theRepositoryIsTheDeepestThatHoldsTheFolder(@ForAll boolean outerFirst,
+                                                     @ForAll("folders") String inside) {
+        var outer = new Projects.Git(List.of(new Projects.Worktree(Path.of("/work"), "main", "")));
+        var map = new java.util.LinkedHashMap<Path, Projects.Git>();
+        if (outerFirst) {
+            map.put(Path.of("/work"), outer);
+        }
+        map.put(ROOT, GIT);
+        if (!outerFirst) {
+            map.put(Path.of("/work"), outer);
+        }
+        var projects = new Projects.State(List.of(ROOT), map, java.util.Set.of());
+        var folder = Path.of(inside);
+        var repo = SessionTrees.repo(folder, projects).orElseThrow();
+        boolean ours = GIT.worktrees().stream().anyMatch(w -> folder.startsWith(w.path()));
+        assertThat(repo).isEqualTo(ours ? GIT : outer);
+        assertThat(SessionTrees.home(folder, projects).orElseThrow().path().getNameCount())
+                .isEqualTo(java.util.stream.Stream.concat(GIT.worktrees().stream(), outer.worktrees().stream())
+                        .filter(w -> folder.startsWith(w.path())).mapToInt(w -> w.path().getNameCount()).max()
+                        .orElseThrow());
+    }
+
+    @Provide
+    Arbitrary<String> folders() {
+        return Arbitraries.of("/work/lotus-ui", "/work/lotus-ui/src/main", "/work/lotus-ui/.claude/worktrees/agent-1/x",
+                "/work/lotus-ui-worktrees", "/work/lotus-ui-worktrees/hex-helper/a", "/work/notes", "/work");
+    }
+
     @Property
     void theSessionsOwnCheckoutIsThereAndFirst(@ForAll("runs") List<AgentEvent> events) {
         var trees = SessionTrees.of(session(events), ROOT.resolve("src"), GIT);

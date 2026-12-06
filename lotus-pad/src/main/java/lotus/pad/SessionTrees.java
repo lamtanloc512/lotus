@@ -72,10 +72,29 @@ final class SessionTrees {
         return List.copyOf(out);
     }
 
-    /** The repository {@code root} is in, among those {@code projects} knows of. */
+    /**
+     * The repository {@code root} is in, among those {@code projects} knows of: the one whose checkout holding it is the
+     * deepest, as a repository inside another's folder is its own (a project inside a home folder that is a repository
+     * too).
+     */
     static Optional<Projects.Git> repo(Path root, Projects.State projects) {
         var dir = root.toAbsolutePath().normalize();
-        return projects.git().values().stream().filter(g -> owner(dir, g).isPresent()).findFirst();
+        Projects.Git best = null;
+        int depth = -1;
+        for (var g : projects.git().values()) {
+            var w = owner(dir, g);
+            if (w.isPresent() && w.get().path().getNameCount() > depth) {
+                best = g;
+                depth = w.get().path().getNameCount();
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    /** The checkout {@code root} is in, with its branch, among the repositories {@code projects} knows of. */
+    static Optional<Projects.Worktree> home(Path root, Projects.State projects) {
+        var dir = root.toAbsolutePath().normalize();
+        return repo(dir, projects).flatMap(g -> owner(dir, g));
     }
 
     /**

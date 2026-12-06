@@ -1055,6 +1055,49 @@ class HarnessTest {
         assertThat(app.state().harness().session().items()).contains(new Session.Notice("Stopped", false));
     }
 
+    /** git as it lists the checkout at {@code folder} on {@code branch}, for the window. */
+    private static Projects.Read onBranch(Path folder, String branch) {
+        return new Projects.Read(folder, lotus.api.Result.ok(Optional.of(new Projects.Git(List.of(
+                new Projects.Worktree(folder, branch, "4766f7b"))))));
+    }
+
+    /**
+     * When the session's own checkout goes to another branch (its agent switched it, or anyone else), the conversation
+     * says so once, and the Overview's Worktrees says which branch it started on; nothing is said for a session that
+     * never ran, nor when git lists the same branch again.
+     */
+    @Example
+    void aCheckoutThatMovesToAnotherBranchIsTold() {
+        var app = harness(new Scripted());
+        var folder = app.state().root();
+        app.send(onBranch(folder, "main")).settle();
+        app.key("mod-n").settle();
+        var idle = app.state().harness().session().id(); // never asks anything
+        app.send(new Harness.PickSession(0)).settle();
+        app.type("Edit the greeting").key("enter").settle();
+        app.send(new Harness.Answer(true)).settle();
+        var id = app.state().harness().session().id();
+        assertThat(app.state().harness().layout().branch(id)).hasValue(new Harness.Branch("main", "main"));
+
+        app.send(onBranch(folder, "feat/a2ui")).settle();
+        app.send(onBranch(folder, "feat/a2ui")).settle(); // listed again: said once
+        var notices = app.state().harness().session().items().stream()
+                .filter(i -> i instanceof Session.Notice n && n.text().contains("feat/a2ui")).toList();
+        assertThat(notices).hasSize(1);
+        assertThat(((Session.Notice) notices.getFirst()).text()).contains("is now on feat/a2ui (was main)");
+        assertThat(app.state().harness().layout().branch(id)).hasValue(new Harness.Branch("main", "feat/a2ui"));
+        assertThat(app.state().harness().layout().branch(idle)).isEmpty();
+        if (!app.state().harness().layout().right()) {
+            app.send(new Harness.ToggleRight()).settle();
+        }
+        assertThat(app.dump()).contains("started on main");
+
+        app.send(onBranch(folder, "main")).settle();
+        assertThat(app.state().harness().session().items()).anySatisfy(i -> assertThat(i)
+                .isEqualTo(new Session.Notice(folder.getFileName() + " is back on main.", false)));
+        assertThat(app.dump()).doesNotContain("started on main");
+    }
+
     /**
      * A click on Stop always stops: when the backend does not give way (its stop fails or it keeps going), the window
      * ends the turn after a short grace, and what that run still says is dropped.
