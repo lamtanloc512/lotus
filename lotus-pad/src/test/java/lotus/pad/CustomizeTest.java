@@ -177,8 +177,7 @@ class CustomizeTest {
     @Test
     void thePlusMenuOffersWhatMayBeAdded() {
         var app = start();
-        assertThat(app.dump()).contains("text \"Reload\"");
-        app.press("Add…").settle();
+        app.send(new Menus.ShowMenu(new Menus.AddToAgent(), AT)).settle();
         assertThat(app.dump()).contains("MCP Server…").contains("Skill…").contains("Command…").contains("Subagent…")
                 .contains("Plugins and Marketplaces…");
         app.press("Subagent…").settle();

@@ -17,8 +17,8 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 
 /**
- * The Agent view's right-hand panel when the session has files open in it ({@link FilePreview}): a strip of tabs, the
- * overview first, and under it the shown file's viewer, or the overview itself. Pure functions of the model.
+ * The Agent view's right-hand panel ({@link FilePreview}): a strip of tabs, the overview first and alone when no file is
+ * open, and under it the shown file's viewer, or the overview itself. Pure functions of the model.
  */
 final class FilePreviewView {
 
@@ -33,9 +33,6 @@ final class FilePreviewView {
         var h = m.harness();
         var s = h.session();
         var open = h.layout().chat().preview(s.id());
-        if (open.tabs().isEmpty()) {
-            return overview;
-        }
         var ui = k.ui();
         var t = k.theme();
         Node.Box<Pad.Msg> body = open.current().map(tab -> viewer(m, s, tab, open.blurs(), k)).orElse(overview);
@@ -60,6 +57,9 @@ final class FilePreviewView {
                     .onMiddlePress(new Harness.PreviewClose(tab.path()))
                     .onDoublePress(new Harness.PreviewEditor(tab.path(), 0)).key("tab-" + tab.path()));
         }
+        pills.add(ui.spacer().key("space"));
+        pills.add(k.iconButton(Icons.REFRESH, new Customize.Read(), Kit.Size.XS,
+                "Read the plugins, servers, skills and commands from disk again").key("reload"));
         // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
         return ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
     }
