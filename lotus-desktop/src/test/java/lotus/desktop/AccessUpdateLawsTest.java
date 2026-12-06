@@ -148,12 +148,16 @@ class AccessUpdateLawsTest {
         var app = app(page(seed));
         var tree = app.access();
         var full = AccessUpdate.full(tree, 2, "w");
-        assertThat(full.nodes()).extracting(AccessUpdate.Entry::id)
+        assertThat(full.nodes().stream().filter(e -> e.role() != AccessUpdate.TEXT_RUN))
+                .extracting(AccessUpdate.Entry::id)
                 .containsExactlyElementsOf(tree.nodes().stream().map(lotus.core.AccessNode::id).toList());
         assertThat(full.focus()).isEqualTo(tree.focus());
         for (var e : full.nodes()) {
+            if (e.role() == AccessUpdate.TEXT_RUN) {
+                assertThat(tree.run(e.id())).isPresent();
+            }
             for (long child : e.children()) {
-                assertThat(tree.node(child)).isPresent();
+                assertThat(tree.node(child).isPresent() || tree.run(child).isPresent()).isTrue();
             }
         }
         var same = AccessUpdate.changes(tree, app.access(), 2, "w");

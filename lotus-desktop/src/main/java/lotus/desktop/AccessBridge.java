@@ -22,7 +22,7 @@ import lotus.core.Report;
  * and from then on {@link #update} sends what changed after each frame that may have changed it; while no reader
  * listens {@link #update} costs one native call that returns at once. An action a reader asks for is read, freed and
  * queued for the UI thread as the {@code Interaction.Read} of the node it names, so it does what the same press or
- * key does. A callback that throws is reported and answers as little as it can (the last focus), never into the
+ * key does; a selection it sets or text it types is read against the tree it was last sent. A callback that throws is reported and answers as little as it can (the last focus), never into the
  * library.
  *
  * <p>Resource (OOP): owns the adapter and the callbacks' native stubs; {@link #close} frees them and may be called
@@ -218,18 +218,45 @@ final class AccessBridge implements AutoCloseable {
         }
     }
 
-    /** The action handler: owns {@code request}, so reads and frees it, then queues the read. */
+    /**
+     * The action handler: owns {@code request}, so reads and frees it, then queues the read it asks of the tree the
+     * reader was last sent.
+     */
     private void act(MemorySegment request, MemorySegment ignored) {
         try {
             var asked = AccessKit.read(request);
             platform.freeRequest(request);
-            asked.action().ifPresent(action -> later.accept(() -> {
-                if (sent != null) {
-                    sent.node(asked.node()).ifPresent(n -> reader.accept(new Interaction.Read(action, n.path())));
-                }
-            }));
+            if (sent != null) {
+                read(sent, asked).ifPresent(read -> later.accept(() -> reader.accept(read)));
+            }
         } catch (Throwable t) {
             Report.line("accessibility: could not take an action: " + t);
         }
+    }
+
+    /**
+     * What {@code asked} becomes in {@code tree}: the action on the node it names, a selection's run places turned
+     * into offsets of the text that holds both ends, a replacement's text. Empty for an action no node offers, a node
+     * the tree lacks, a selection whose ends are in no run or in two texts, and a replacement with no text.
+     */
+    static Optional<Interaction.Read> read(AccessTree tree, AccessKit.Request asked) {
+        if (asked.action().isEmpty()) {
+            return Optional.empty();
+        }
+        var action = asked.action().get();
+        return switch (action) {
+            case SET_TEXT_SELECTION -> asked.selection().flatMap(s -> {
+                var anchor = tree.textPlace(s.anchorRun(), (int) s.anchorCharacter());
+                var focus = tree.textPlace(s.focusRun(), (int) s.focusCharacter());
+                if (anchor.isEmpty() || focus.isEmpty() || anchor.get().node() != focus.get().node()) {
+                    return Optional.empty();
+                }
+                return tree.node(anchor.get().node()).map(n -> new Interaction.Read(action, n.path(),
+                        new Interaction.Read.Select(anchor.get().offset(), focus.get().offset())));
+            });
+            case REPLACE_SELECTED_TEXT -> asked.value().flatMap(text -> tree.node(asked.node())
+                    .map(n -> new Interaction.Read(action, n.path(), new Interaction.Read.Replace(text))));
+            default -> tree.node(asked.node()).map(n -> new Interaction.Read(action, n.path()));
+        };
     }
 }

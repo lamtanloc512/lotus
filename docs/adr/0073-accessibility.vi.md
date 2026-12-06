@@ -3,8 +3,8 @@
 > Bản đọc tiếng Việt của [0073-accessibility.md](0073-accessibility.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06; còn
-  phải kiểm tay trên Mac); bước 4 đến 6 làm sau.
+- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06), bước 4
+  đã làm (2026-12-06; còn phải kiểm tay bước 3 và 4 trên Mac); bước 5 và 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -162,7 +162,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
    chạy headless, làm được trên mọi máy. **Đã làm.**
 2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`. **Đã làm.**
 3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac. **Đã làm; còn phải kiểm tay.**
-4. Chữ trong editor, ô nhập và terminal.
+4. Chữ trong editor, ô nhập và terminal. **Đã làm; còn phải kiểm tay.**
 5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm dưới Xvfb với một session bus và `pyatspi` trong CI.
 6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi.
 
@@ -296,6 +296,56 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
   frame tốn một lời gọi native; có trình đọc thì mỗi frame thay đổi dựng cây một lần và gửi update cỡ phần đã đổi. Đo
   khi có trình đọc phải chờ có Mac.
 
+## Bước 4 đã làm thế nào
+
+- **Text run (`lotus.core`).** Node có chữ mang một `AccessText` (`AccessNode.text`) và một id cho mỗi run
+  (`AccessNode.runs`):
+  - `AccessText` giữ các run và vùng chọn dưới dạng offset trong toàn bộ chữ của box (`anchor`, `focus`; -1 là
+    không có). Một `Run` là các ký tự của một hàng, hoặc tối đa 255 ký tự (`AccessText.RUN_LIMIT`, vì điểm đầu từ
+    của AccessKit là một byte): nơi nó bắt đầu, chữ của nó, độ dài mỗi ký tự tính bằng char, x của caret và bề rộng
+    tính từ mép trái run, các ký tự mở đầu một từ, và bounds như box được layout.
+  - Một ký tự là một grapheme; grapheme dài hơn 63 char bị cắt theo code point (`AccessTexts.CHARACTER_LIMIT`), để
+    độ dài UTF-8 vừa một byte của AccessKit.
+  - Hàng nào kết thúc một dòng thì kết thúc bằng `\n`, một ký tự rộng 0.
+  - Thứ box hiển thị do `AccessTexts` đọc, `Interaction.texts(state, measurer)` tạo ra: giá trị của ô nhập cùng caret
+    và vùng chọn khi nó giữ focus, cuộn như khi vẽ; các hàng đang hiện của editor (ngắt dòng mềm và gập như khi vẽ,
+    x lấy từ `Editors.caretX`); màn hình terminal tới dòng cuối hoặc dòng có con trỏ, ký tự rộng là hai ô, con trỏ là
+    caret. Tối đa `TEXT_LIMIT` ký tự mỗi box.
+  - `AccessTexts` so trạng thái các editor theo identity, nên một frame không đổi không dựng cây.
+- **Id và tái dùng.** Id của run giữ theo box và điểm bắt đầu (`RunKey`). Run bằng run của cây trước thì là đúng
+  instance đó, chữ bằng nhau thì là chữ của cây trước, nên gõ trên một dòng giữ nguyên các run phía trước.
+  `AccessTree.run(id)`, `textPlace(run, character)` và `runPlace(node, offset)` đổi qua lại giữa chỗ trong run và
+  offset.
+- **Hành động với chữ.** Ô nhập và editor có `SET_TEXT_SELECTION`; cái nào nhận chữ thì có `REPLACE_SELECTED_TEXT`.
+  `Interaction.Read` mang `Data`: `Select(anchor, focus)` đưa focus vào box như Tab rồi chọn như bàn phím (cả editor
+  chỉ đọc); `Replace(text)` gõ như một lần commit. Trình đọc gõ vào editor chỉ đọc thì không đổi gì, như bàn phím.
+- **Cầu nối (`lotus.desktop`).** `AccessUpdate` đẩy mỗi run thành một con `TEXT_RUN` sau các con khác của node: giá
+  trị, bounds, độ dài UTF-8 của các ký tự, vị trí, bề rộng và điểm đầu từ, trái sang phải. `text_selection` của node
+  gọi tên run và ký tự, và bị bỏ khi một đầu không nằm trong run nào. Node đổi chỉ đẩy các run không còn là instance
+  cũ. `AccessKit.read` đọc cả data của request (chữ của một value, chép ra trước khi request được giải phóng, hoặc một
+  vùng chọn), và `AccessBridge.read` đổi chỗ trong run của vùng chọn thành `Read.Select` trên chữ chứa cả hai đầu.
+  `Host` dựng cây với texts và tính cả trạng thái editor lẫn phần sửa của ô nhập đang focus vào thứ làm cây mới.
+- **Test.**
+  - `AccessTextLawsTest` (core): mỗi run là chữ tại chỗ của nó, theo ký tự trọn vẹn; ký tự đứng chỗ caret được vẽ và
+    vùng chọn là của editor; mọi ký tự tìm lại được qua offset; gõ trên một dòng giữ các run phía trước; trình đọc
+    chọn và gõ như phím, cả trong ô nhập; terminal đọc màn hình và con trỏ; editor chỉ đọc chọn được nhưng không nhận
+    chữ; cụm ký tự dài vẫn vừa một byte mỗi ký tự; frame không đổi không dựng cây mới.
+  - `AccessTextUpdateLawsTest` (desktop): run nối sau các con của node với độ dài UTF-8; một lần sửa đẩy node và chỉ
+    các run đã đổi; vùng chọn đọc từ chỗ trong run là vùng chọn của các offset ấy; request thiếu thứ nó cần thì không
+    làm gì.
+  - `AccessKitNativeTest`: chữ chính thư viện viết ra cho một update có các run, dữ liệu ký tự, vùng chọn và các
+    hành động với chữ; value và vùng chọn của request được đọc đúng offset. `AccessBridgeTest`: trình đọc chọn theo
+    run và gõ vào editor qua callback native, và update sau chỉ có dòng đã đổi.
+- **Chưa kiểm trên Mac.** Để kiểm, sau các bước kiểm của bước 3:
+  1. Trong editor, VO-→ đọc từng ký tự, VO-⌘→ (hoặc rotor) theo từ và dòng, và con trỏ nằm trên ký tự được vẽ.
+  2. Gõ chữ thì caret của VoiceOver đi theo; ⇧→ được đọc là vùng chọn.
+  3. Trong composer và một ô của Settings, giá trị được đọc và VO gõ vào được.
+  4. Tab terminal đọc màn hình; con trỏ là caret.
+  5. Accessibility Inspector: `AXSelectedTextRange` và `AXNumberOfCharacters` của vùng chữ khớp với editor.
+- **Đo.** Không đường frame nào đổi: chữ chỉ được đọc khi dựng cây, mà host chỉ dựng khi có trình đọc nghe, nên
+  `LongBench` không đổi. Có trình đọc thì cây đọc tối đa `TEXT_LIMIT` ký tự mỗi box, các hàng đang hiện của editor,
+  và chỉ dựng lại khi frame, cuộn, focus hoặc trạng thái editor đổi.
+
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 
 - **Có tên:**
@@ -333,4 +383,5 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 ## Câu hỏi còn mở
 
 - Lấy HWND mà thư viện Windows của JWM tạo ra bằng cách nào: qua `user32` theo thread của cửa sổ, hay thêm một getter nhỏ vào `lotus-jwm` cho cả Windows.
-- Chỉ gửi các dòng đang hiện của editor, hay một vùng rộng hơn quanh chúng. Cách VoiceOver đi theo dòng sẽ quyết định, thử trên Mac.
+- Bước 4 chỉ gửi các hàng đang hiện của editor. VoiceOver đi theo dòng có cần một vùng rộng hơn quanh chúng không
+  (tới mép nó xin cuộn, mà `SCROLL_INTO_VIEW` không lo cho chữ) sẽ quyết trên Mac.

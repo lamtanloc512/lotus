@@ -272,12 +272,13 @@ public final class Headless<S, M> {
     }
 
     /**
-     * What a screen reader is told now: the {@link AccessTree} of the placed frame, the focus and the last
-     * announcement, keeping the ids and the equal nodes of the tree this returned last.
+     * What a screen reader is told now: the {@link AccessTree} of the placed frame, the focus, the last
+     * announcement and the text boxes' text ({@link Interaction#texts}), keeping the ids and the equal nodes of the
+     * tree this returned last.
      */
     public AccessTree access() {
         access = AccessTree.of(Interaction.placed(input, loop.measured()), input.focus().map(Interaction.Focus::id),
-                loop.announcement(), access);
+                loop.announcement(), Interaction.texts(input, text), access);
         return access;
     }
 
@@ -287,8 +288,18 @@ public final class Headless<S, M> {
      * @throws NoSuchElementException if the tree has no node {@code id}
      */
     public Headless<S, M> read(AccessAction action, long id) {
+        return read(action, id, Interaction.Read.NONE);
+    }
+
+    /**
+     * A screen reader asks node {@code id} of {@link #access()} for {@code action} with {@code data} (a selection, a
+     * text to put in).
+     *
+     * @throws NoSuchElementException if the tree has no node {@code id}
+     */
+    public Headless<S, M> read(AccessAction action, long id, Interaction.Read.Data data) {
         var node = access().node(id).orElseThrow(() -> new NoSuchElementException("no node " + id));
-        feed(new Interaction.Read(action, node.path()));
+        feed(new Interaction.Read(action, node.path(), data));
         return this;
     }
 

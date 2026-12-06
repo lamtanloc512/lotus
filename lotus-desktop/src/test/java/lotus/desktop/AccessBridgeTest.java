@@ -84,6 +84,33 @@ class AccessBridgeTest {
             }
         }
 
+        void select(long node, long anchorRun, long anchor, long focusRun, long focus) throws Throwable {
+            try (var arena = Arena.ofConfined()) {
+                var request = arena.allocate(AccessKit.REQUEST_SIZE, 8);
+                request.set(ValueLayout.JAVA_BYTE, 0, (byte) 18);
+                request.set(ValueLayout.JAVA_LONG, 24, node);
+                request.set(ValueLayout.JAVA_BOOLEAN, 32, true);
+                request.set(ValueLayout.JAVA_INT, 40, AccessKit.DATA_SET_TEXT_SELECTION);
+                request.set(ValueLayout.JAVA_LONG, 48, anchorRun);
+                request.set(ValueLayout.JAVA_LONG, 56, anchor);
+                request.set(ValueLayout.JAVA_LONG, 64, focusRun);
+                request.set(ValueLayout.JAVA_LONG, 72, focus);
+                CALL_ACTION.invokeExact(action, request, MemorySegment.NULL);
+            }
+        }
+
+        void type(long node, String text) throws Throwable {
+            try (var arena = Arena.ofConfined()) {
+                var request = arena.allocate(AccessKit.REQUEST_SIZE, 8);
+                request.set(ValueLayout.JAVA_BYTE, 0, (byte) 10);
+                request.set(ValueLayout.JAVA_LONG, 24, node);
+                request.set(ValueLayout.JAVA_BOOLEAN, 32, true);
+                request.set(ValueLayout.JAVA_INT, 40, AccessKit.DATA_VALUE);
+                request.set(ValueLayout.ADDRESS, 48, arena.allocateFrom(text));
+                CALL_ACTION.invokeExact(action, request, MemorySegment.NULL);
+            }
+        }
+
         @Override
         public void focused(MemorySegment adapter, boolean on) {
             focus.add(on);
@@ -139,5 +166,33 @@ class AccessBridgeTest {
         assertThat(recorder.freed).isTrue();
         bridge.update();
         assertThat(recorder.updates).hasSize(2);
+    }
+
+    @Test
+    void aReaderSelectsByRunsAndTypesIntoAnEditor() throws Throwable {
+        var kit = AccessKit.load();
+        assumeTrue(kit.isPresent(), () -> AccessKit.why().orElse("no library"));
+        var app = AccessTextUpdateLawsTest.editor("first line\nsecond line", false);
+        var recorder = new Recorder(kit.get());
+        AccessTree[] last = {AccessTree.EMPTY};
+        var bridge = new AccessBridge(kit.get(), recorder, previous -> last[0] = app.access(), read -> {
+            var id = last[0].idOf(read.target()).orElseThrow();
+            app.read(read.action(), id, read.data());
+        }, Runnable::run, () -> 1, "w");
+        try {
+            recorder.activate();
+            assertThat(recorder.updates.getLast()).contains("TextRun").contains("text_selection");
+            var tree = last[0];
+            var editor = tree.nodes().stream().filter(n -> n.text().isPresent()).findFirst().orElseThrow();
+            long secondLine = editor.runs().get(1);
+            recorder.select(editor.id(), secondLine, 0, secondLine, 6);
+            recorder.type(editor.id(), "next");
+            assertThat(recorder.requestsFreed).isEqualTo(2);
+            assertThat(app.settle().state()).isEqualTo("first line\nnext line");
+            bridge.update();
+            assertThat(recorder.updates.getLast()).contains("next line").doesNotContain("first line");
+        } finally {
+            bridge.close();
+        }
     }
 }

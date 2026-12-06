@@ -44,6 +44,10 @@ import lotus.api.Style;
  *       node stands on screen ({@link #screen}) is its bounds less the offsets of the scrolling nodes around it.</li>
  *   <li><b>Reuse.</b> A node equal to the last tree's node of the same id is that instance, so {@link #changes} holds
  *       only what a reader must be told again: one checkbox changed is one node, a scroll is the scrolling node.</li>
+ *   <li><b>Text.</b> A field, an editor and a terminal carry the text they show ({@link AccessText}), read by
+ *       {@link Texts}: their shown rows as runs, each run with an id of its own, kept while a run starts at the same
+ *       place in the same box, and the last tree's run instance when it is equal, so typing on a line changes that
+ *       line's run and the box, not every row.</li>
  *   <li><b>Ids.</b> A box keeps its id while it stays a node; ids of boxes gone are dropped. {@link #ROOT} is the
  *       window and {@link #ANNOUNCER} the live region that says the last {@link Announcement}; a new announcement
  *       is always a new node there, so it is in {@link #changes} even when it says what the last one said.</li>
@@ -71,7 +75,60 @@ public final class AccessTree {
     /** No window yet: a root with nothing in it. */
     public static final AccessTree EMPTY = new AccessTree(Map.of(ROOT, new AccessNode(ROOT, NodeId.ROOT,
             Access.of(Role.GROUP), NOWHERE, 0, 0, 0, 0, Set.of(), List.of())), Map.of(), Map.of(), FIRST, ROOT,
-            Announcement.NONE, null);
+            Announcement.NONE, null, Texts.NONE, Map.of(), Map.of());
+
+    /**
+     * What the text boxes of a frame show: a field's value and caret, an editor's shown rows, a terminal's screen.
+     * The runtime's ({@link Interaction#texts}) reads its editing state; equal readers read the same.
+     */
+    public interface Texts {
+        /** No text: boxes are named and valued, as before text was read. */
+        Texts NONE = new Texts() {
+            @Override
+            public Optional<AccessText> of(LayoutBox<?> box, NodeId path) {
+                return Optional.empty();
+            }
+
+            @Override
+            public String toString() {
+                return "Texts.NONE";
+            }
+        };
+
+        /** The text {@code box}, at {@code path}, shows; empty when it shows none. */
+        Optional<AccessText> of(LayoutBox<?> box, NodeId path);
+    }
+
+    /**
+     * Where a run is.
+     *
+     * @param node  the node whose text it is part of
+     * @param index its place among that text's runs
+     * @param run   the run
+     */
+    public record RunAt(long node, int index, AccessText.Run run) {
+    }
+
+    /**
+     * A place in a node's text.
+     *
+     * @param node   the node
+     * @param offset the offset in its whole text
+     */
+    public record TextPlace(long node, int offset) {
+    }
+
+    /**
+     * A place among a node's runs, as a screen reader names it.
+     *
+     * @param run       the run's id
+     * @param character the character in the run, up to its length for its end
+     */
+    public record RunPlace(long run, int character) {
+    }
+
+    private record RunKey(NodeId path, int start) {
+    }
 
     private final Map<Long, AccessNode> nodes;
     private final Map<Long, Long> parents;
@@ -80,9 +137,13 @@ public final class AccessTree {
     private final long focus;
     private final Announcement said;
     private final Measured<?> frame;
+    private final Texts texts;
+    private final Map<RunKey, Long> runIds;
+    private final Map<Long, RunAt> runs;
 
     private AccessTree(Map<Long, AccessNode> nodes, Map<Long, Long> parents, Map<NodeId, Long> ids, long next,
-                       long focus, Announcement said, Measured<?> frame) {
+                       long focus, Announcement said, Measured<?> frame, Texts texts, Map<RunKey, Long> runIds,
+                       Map<Long, RunAt> runs) {
         this.nodes = nodes;
         this.parents = parents;
         this.ids = ids;
@@ -90,6 +151,9 @@ public final class AccessTree {
         this.focus = focus;
         this.said = said;
         this.frame = frame;
+        this.texts = texts;
+        this.runIds = runIds;
+        this.runs = runs;
     }
 
     /**
@@ -99,15 +163,50 @@ public final class AccessTree {
      */
     public static <M> AccessTree of(Measured<M> frame, Optional<NodeId> focused, Announcement said,
                                     AccessTree previous) {
+        return of(frame, focused, said, Texts.NONE, previous);
+    }
+
+    /**
+     * As {@link #of(Measured, Optional, Announcement, AccessTree)}, with the text boxes read by {@code texts}:
+     * {@code previous} itself when the frame, the focus, the announcement and an equal reader are what it was built
+     * from.
+     */
+    public static <M> AccessTree of(Measured<M> frame, Optional<NodeId> focused, Announcement said, Texts texts,
+                                    AccessTree previous) {
         Objects.requireNonNull(frame, "frame");
         Objects.requireNonNull(focused, "focused");
         Objects.requireNonNull(said, "said");
+        Objects.requireNonNull(texts, "texts");
         Objects.requireNonNull(previous, "previous");
-        if (previous.frame == frame && previous.said.equals(said)
+        if (previous.frame == frame && previous.said.equals(said) && previous.texts.equals(texts)
                 && previous.focus == focused.map(previous.ids::get).orElse(ROOT)) {
             return previous;
         }
-        return new Build<>(frame, previous).tree(focused, said);
+        return new Build<>(frame, previous, texts).tree(focused, said);
+    }
+
+    /** The run with {@code id}, if the tree has it. */
+    public Optional<RunAt> run(long id) {
+        return Optional.ofNullable(runs.get(id));
+    }
+
+    /** The place in its node's text of character {@code character} of run {@code run}. */
+    public Optional<TextPlace> textPlace(long run, int character) {
+        var at = runs.get(run);
+        if (at == null) {
+            return Optional.empty();
+        }
+        var text = nodes.get(at.node()).text().orElseThrow();
+        return text.offset(at.index(), character).map(o -> new TextPlace(at.node(), o));
+    }
+
+    /** Where offset {@code offset} of node {@code node}'s text is among its runs; empty when no run shows it. */
+    public Optional<RunPlace> runPlace(long node, int offset) {
+        var n = nodes.get(node);
+        if (n == null || n.text().isEmpty()) {
+            return Optional.empty();
+        }
+        return n.text().get().place(offset).map(p -> new RunPlace(n.runs().get(p[0]), p[1]));
     }
 
     /** The node with {@code id}, if the tree has it. */
@@ -228,11 +327,15 @@ public final class AccessTree {
         private final LinkedHashMap<Long, AccessNode> nodes = new LinkedHashMap<>();
         private final Map<Long, Long> parents = new HashMap<>();
         private final Map<NodeId, Long> ids = new HashMap<>();
+        private final Texts texts;
+        private final Map<RunKey, Long> runIds = new HashMap<>();
+        private final Map<Long, RunAt> runs = new HashMap<>();
         private long next;
 
-        Build(Measured<M> frame, AccessTree previous) {
+        Build(Measured<M> frame, AccessTree previous, Texts texts) {
             this.frame = frame;
             this.previous = previous;
+            this.texts = texts;
             this.next = previous.next;
             for (var w : frame.windows()) {
                 columns.put(w.column(), w);
@@ -259,7 +362,7 @@ public final class AccessTree {
                     kids));
             long focus = focused.map(ids::get).orElse(ROOT);
             return new AccessTree(Collections.unmodifiableMap(nodes), Map.copyOf(parents), Map.copyOf(ids), next,
-                    focus, said, frame);
+                    focus, said, frame, texts, Map.copyOf(runIds), Map.copyOf(runs));
         }
 
         private void put(AccessNode made) {
@@ -303,9 +406,35 @@ public final class AccessTree {
             for (var k : kids) {
                 parents.put(k, id);
             }
+            var text = texts.of(box, path);
+            var runList = new ArrayList<Long>();
+            if (text.isPresent()) {
+                text = Optional.of(reused(id, path, text.get(), runList));
+            }
             put(new AccessNode(id, path, resolved(box, node, style, given, role), box.bounds(),
-                    frame.offsets().x(box), frame.offsets().y(box), position, setSize, actions(box), kids));
+                    frame.offsets().x(box), frame.offsets().y(box), position, setSize,
+                    actions(box, text.isPresent()), kids, text, runList));
             return List.of(id);
+        }
+
+        /** {@code text} with each run that equals the last tree's run of its id that instance, and the runs' ids. */
+        private AccessText reused(long node, NodeId path, AccessText text, List<Long> ids) {
+            var kept = new ArrayList<AccessText.Run>(text.runs().size());
+            for (int i = 0; i < text.runs().size(); i++) {
+                var run = text.runs().get(i);
+                var key = new RunKey(path, run.start());
+                var known = previous.runIds.get(key);
+                long id = known != null ? known : next++;
+                runIds.put(key, id);
+                var old = previous.runs.get(id);
+                var same = old != null && old.run().equals(run) ? old.run() : run;
+                kept.add(same);
+                runs.put(id, new RunAt(node, i, same));
+                ids.add(id);
+            }
+            var made = new AccessText(kept, text.anchor(), text.focus());
+            var before = previous.nodes.get(node);
+            return before != null && before.text().filter(made::equals).isPresent() ? before.text().get() : made;
         }
 
         private List<Long> children(LayoutBox<M> box, NodeId path, boolean inside) {
@@ -513,8 +642,18 @@ public final class AccessTree {
             return text.length() <= limit ? text : text.substring(0, limit);
         }
 
-        private static Set<AccessAction> actions(LayoutBox<?> box) {
+        private static Set<AccessAction> actions(LayoutBox<?> box, boolean text) {
             var out = EnumSet.of(AccessAction.SCROLL_INTO_VIEW);
+            if (text && box.content() instanceof Node.Input<?>) {
+                out.add(AccessAction.SET_TEXT_SELECTION);
+                out.add(AccessAction.REPLACE_SELECTED_TEXT);
+            }
+            if (text && box.content() instanceof Node.Editor<?> e) {
+                out.add(AccessAction.SET_TEXT_SELECTION);
+                if (!e.assist().readOnly()) {
+                    out.add(AccessAction.REPLACE_SELECTED_TEXT);
+                }
+            }
             if (HitTest.pressable(box)) {
                 out.add(AccessAction.CLICK);
             }

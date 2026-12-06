@@ -169,14 +169,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     /** What a screen reader is told now, keeping {@code previous}'s ids and equal nodes. */
     private lotus.core.AccessTree accessTree(lotus.core.AccessTree previous) {
-        var seen = new AccessSeen(loop.measured(), input.scroll(), input.focus().map(Interaction.Focus::id),
-                loop.announcement());
+        var seen = new AccessSeen(loop.measured(), input.scroll(), input.focus(), input.areas(), loop.announcement());
         if (seen.equals(accessSeen) && !scrolling() && previous != lotus.core.AccessTree.EMPTY) {
             return previous;
         }
         accessSeen = seen;
         return lotus.core.AccessTree.of(Interaction.placed(input, loop.measured()),
-                input.focus().map(Interaction.Focus::id), loop.announcement(), previous);
+                input.focus().map(Interaction.Focus::id), loop.announcement(), Interaction.texts(input, text), previous);
     }
 
     /** Whether a scroll is still moving, so the places in the tree change with time. */
@@ -190,13 +189,17 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         return false;
     }
 
-    /** What a tree is built from: the same frame instance, scrolls, focus and announcement build the same tree. */
+    /**
+     * What a tree is built from: the same frame instance, scrolls, focus with its field's editing, editors' states
+     * (by identity) and announcement build the same tree.
+     */
     private record AccessSeen(lotus.core.Measured<?> frame, java.util.Map<lotus.core.NodeId, Interaction.Scroll> scroll,
-                              java.util.Optional<lotus.core.NodeId> focus, lotus.core.Announcement said) {
+                              java.util.Optional<Interaction.Focus> focus,
+                              java.util.Map<lotus.core.NodeId, Interaction.Area> areas, lotus.core.Announcement said) {
         @Override
         public boolean equals(Object o) {
-            return o instanceof AccessSeen other && frame == other.frame && scroll.equals(other.scroll)
-                    && focus.equals(other.focus) && said.equals(other.said);
+            return o instanceof AccessSeen other && frame == other.frame && areas == other.areas
+                    && scroll.equals(other.scroll) && focus.equals(other.focus) && said.equals(other.said);
         }
 
         @Override
