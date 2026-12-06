@@ -77,7 +77,7 @@ class WorkingStatusTest {
         assertThat(Interaction.nextFrameAt(app.interaction(), app.laidOut(), Platform.MAC)).hasValue(app.clock());
         app.advance(Duration.ofMillis(225));
         assertThat(lines(app, "layer").stream().filter(l -> l.contains("key:working")))
-                .anyMatch(l -> l.contains("shimmer=")).anyMatch(l -> l.endsWith("turn=90"));
+                .anyMatch(l -> l.contains("shimmer=")).anyMatch(l -> l.endsWith("frame=7"));
 
         app.advance(Duration.ofMillis(775)).settle();
         assertThat(app.dump()).contains("text \"1s\"");

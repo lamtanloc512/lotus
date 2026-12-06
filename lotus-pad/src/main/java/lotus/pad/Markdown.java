@@ -168,6 +168,29 @@ final class Markdown {
         return READ.get(text, Markdown::read);
     }
 
+    /**
+     * Whether {@code text} ends inside a fence it opened at its top level and has not closed: a reply still being
+     * written whose last block is code that goes on.
+     */
+    static boolean endsInFence(String text) {
+        String ticks = null;
+        for (var line : text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+            if (ticks == null) {
+                var fence = FENCE.matcher(line);
+                if (fence.matches()) {
+                    ticks = fence.group(1);
+                }
+            } else {
+                var stripped = line.strip();
+                char c = ticks.charAt(0);
+                if (stripped.length() >= ticks.length() && stripped.chars().allMatch(x -> x == c)) {
+                    ticks = null;
+                }
+            }
+        }
+        return ticks != null;
+    }
+
     /** The blocks of {@code text}. Never throws. */
     static List<Block> read(String text) {
         return read(text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1), 0);

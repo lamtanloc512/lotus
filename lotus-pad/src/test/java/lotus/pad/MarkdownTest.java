@@ -265,4 +265,13 @@ class MarkdownTest {
                 "word", "http://x", "\"", "'");
         return pieces.list().ofMaxSize(40).map(l -> String.join("", l));
     }
+
+    @Example
+    void aTextEndsInAFenceOnlyWhileItsLastFenceIsOpen() {
+        assertThat(Markdown.endsInFence("Text\n\n```mermaid\nflowchart LR")).isTrue();
+        assertThat(Markdown.endsInFence("```\na\n```")).isFalse();
+        assertThat(Markdown.endsInFence("~~~~py\nx\n~~~\ny")).isTrue();
+        assertThat(Markdown.endsInFence("```\na\n```\n\n```js\nb\n```\n")).isFalse();
+        assertThat(Markdown.endsInFence("Plain text")).isFalse();
+    }
 }

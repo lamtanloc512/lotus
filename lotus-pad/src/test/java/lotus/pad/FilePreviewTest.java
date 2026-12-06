@@ -171,6 +171,18 @@ class FilePreviewTest {
     }
 
     @Example
+    void aCommandClickOnAFolderOpensItInTheFolderPanel() throws IOException {
+        var deep = Files.createDirectories(root.resolve("src/main/app"));
+        Files.writeString(deep.resolve("Main.java"), "class Main {}\n");
+        var app = start();
+        app.send(new Harness.OpenChatLink("src/main/app/", "app", true)).settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().expanded()).contains(root.resolve("src"), root.resolve("src/main"), deep);
+        assertThat(app.state().docs()).noneMatch(d -> d.path().filter(deep::equals).isPresent());
+        assertThat(app.dump()).contains("text \"Main.java\"");
+    }
+
+    @Example
     void aLinkWithALineRevealsAndMarksItThenLetsGo() {
         var app = start();
         app.send(new Harness.OpenChatLink("Long.txt:12")).settle();

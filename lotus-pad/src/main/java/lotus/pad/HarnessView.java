@@ -1346,27 +1346,35 @@ final class HarnessView {
     }
 
     /**
-     * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, and
-     * code blocks are coloured as the editor colours their language.
+     * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, code
+     * blocks are coloured as the editor colours their language, and a {@code mermaid} block is drawn as its diagram
+     * ({@link Mermaid}) once its fence is closed, as code while it is still being written.
      */
     private static Node<Pad.Msg> reply(String text, String prefix, Chat chat, GenUi.Shows shows,
                                        lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var forms = GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : java.util.Map.<String, lotus.a2ui.Json>of();
         return REPLIES.get(new Drawn(text, k.theme(), syntax, prefix, forms, shows), d -> {
+            var blocks = Markdown.cached(d.text());
+            int writing = Markdown.endsInFence(d.text()) ? blocks.size() - 1 : -1;
             var look = new MarkdownView.Look(Type.SM, (f, i) -> GenUi.is(f)
                     ? GenUi.block(f, d.prefix() + i, java.util.Optional.ofNullable(d.forms().get(d.prefix() + i)),
                             d.shows(), k, () -> codeBlock(f, d.syntax(), k))
+                    : f.language().equalsIgnoreCase("mermaid") && i != writing ? Mermaid.view(f.text(), k)
                     : codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
                     .held((address, word) -> new Harness.OpenChatLink(address, word, true));
-            return MarkdownView.blocks(Markdown.cached(d.text()), look, k, (i, block) -> BLOCKS.get(
-                    new DrawnBlock(block, i, d.theme(), d.syntax(), d.prefix(), d.forms(), d.shows()),
+            return MarkdownView.blocks(blocks, look, k, (i, block) -> BLOCKS.get(
+                    new DrawnBlock(block, i, i == writing, d.theme(), d.syntax(), d.prefix(), d.forms(), d.shows()),
                     x -> MarkdownView.block(block, i, look, k)));
         });
     }
 
-    /** A block of a reply as it is drawn: the block at its place, in the reply's looks. */
-    private record DrawnBlock(Markdown.Block block, int index, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax,
-                              String prefix, java.util.Map<String, lotus.a2ui.Json> forms, GenUi.Shows shows) {
+    /**
+     * A block of a reply as it is drawn: the block at its place, whether it is a fence still being written, in the
+     * reply's looks.
+     */
+    private record DrawnBlock(Markdown.Block block, int index, boolean writing, lotus.kit.Theme theme,
+                              lotus.kit.SyntaxTheme syntax, String prefix, java.util.Map<String, lotus.a2ui.Json> forms,
+                              GenUi.Shows shows) {
     }
 
     /** Blocks drawn lately: a reply being written draws again only the block that grows, not the ones written. */

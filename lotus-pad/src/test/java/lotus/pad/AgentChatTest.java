@@ -183,6 +183,17 @@ class AgentChatTest {
     }
 
     @Example
+    void aMermaidBlockInAReplyIsCodeWhileWrittenAndADiagramOnceClosed() {
+        var port = new Port();
+        port.reply = "The flow:\n\n```mermaid\nflowchart LR\n    A[Ask] --> B[Answer]";
+        var app = asked(port);
+        assertThat(app.dump()).contains("flowchart LR").contains("readOnly").doesNotContain("drawing ");
+        app.send(new Harness.Event("s1", new AgentEvent.Text("b1", "\n```\n\nDone."))).settle();
+        assertThat(app.dump()).contains("drawing ").contains("labels=\"Ask").contains("text \"Done.\"")
+                .doesNotContain("readOnly");
+    }
+
+    @Example
     void aReplyStreamingInKeepsItsNodesAndShowsCodeAsCode() {
         var port = new Port();
         port.reply = "Some **bold** text\n\n```java\nclass A";

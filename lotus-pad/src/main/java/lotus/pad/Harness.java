@@ -1087,7 +1087,8 @@ final class Harness {
 
     /**
      * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
-     * folder, with {@code :12} or {@code #L12} for a line) in the editor.
+     * folder, with {@code :12} or {@code #L12} for a line) in the editor, a folder opened in the folder panel (in the
+     * Finder when it is outside the project).
      */
     record OpenChatLink(String target, String label, boolean editor) implements Msg {
 
@@ -1095,6 +1096,13 @@ final class Harness {
         OpenChatLink(String target) {
             this(target, "", false);
         }
+    }
+
+    /**
+     * What a link's path is was asked of the disk: a {@code folder} shows in the folder panel, opened; anything else
+     * is read for {@code line} and {@code label} ({@link ChatPlaceRead}).
+     */
+    record ChatPlaceKind(java.nio.file.Path file, int line, String label, boolean folder) implements Msg {
     }
 
     /** The text of {@code file} was read for a link that leads to {@code line} (from 0; -1 for none) and names {@code label}. */
@@ -1921,8 +1929,14 @@ final class Harness {
                 if (open.isPresent()) {
                     yield goToElement(shown, file, line, label, open.get().text(), env);
                 }
-                yield Next.of(shown, Cmd.perform(() -> Disk.read(file), c -> new ChatPlaceRead(file, line, label, c)));
+                yield Next.of(shown, Cmd.perform(() -> java.nio.file.Files.isDirectory(file),
+                        d -> new ChatPlaceKind(file, line, label, d.fold(x -> x, e -> false))));
             }
+            case ChatPlaceKind(var file, var line, var label, var folder) when folder ->
+                    Menus.update(m.harness(h.view(View.EDITOR)), Menus.inProject(m, file)
+                            ? new Menus.RevealInPanel(file, true) : new Menus.Reveal(file), env);
+            case ChatPlaceKind(var file, var line, var label, var folder) ->
+                    Next.of(m, Cmd.perform(() -> Disk.read(file), c -> new ChatPlaceRead(file, line, label, c)));
             case ChatPlaceRead(var file, var line, var label, var contents) -> contents.fold(
                     c -> goToElement(m, file, line, label, c instanceof Disk.Text t ? t.text() : lotus.api.Rope.empty(), env),
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), e));

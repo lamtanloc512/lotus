@@ -232,8 +232,16 @@ final class Menus {
     record Pin(int index, boolean on) implements Msg {
     }
 
-    /** Select {@code path} in the Files page and scroll to it, opening its parent folders. */
-    record RevealInPanel(Path path) implements Msg {
+    /**
+     * Select {@code path} in the Files page and scroll to it, opening its parent folders, and the folder itself when
+     * {@code open} (a folder a link names shows what it holds).
+     */
+    record RevealInPanel(Path path, boolean open) implements Msg {
+
+        /** Select {@code path}, its parents opened. */
+        RevealInPanel(Path path) {
+            this(path, false);
+        }
     }
 
     /** The target of the Editor's reveal button and command, when its tab has a file in this project. */
@@ -244,7 +252,7 @@ final class Menus {
         return m.tab().flatMap(Pad.Tab::path).filter(p -> inProject(m, p)).map(RevealInPanel::new);
     }
 
-    private static boolean inProject(Pad.Model m, Path path) {
+    static boolean inProject(Pad.Model m, Path path) {
         return path.startsWith(m.root()) && !path.equals(m.root());
     }
 
@@ -470,13 +478,13 @@ final class Menus {
                 docs.add(on ? at : Math.max(at, 0), d);
                 yield Next.of(m.docs(docs, docs.indexOf(d)));
             }
-            case RevealInPanel(var path) -> {
+            case RevealInPanel(var path, var open) -> {
                 if (!inProject(m, path)) {
                     yield Next.of(m);
                 }
                 var expanded = new java.util.HashSet<>(m.expanded());
                 Cmd<Pad.Msg> lists = Cmd.none();
-                for (var p = path.getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
+                for (var p = open ? path : path.getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
                     expanded.add(p);
                     if (!m.listings().containsKey(p)) {
                         lists = lists.combine(Pad.list(p));
