@@ -44,6 +44,17 @@ public final class Scrolling {
     }
 
     /**
+     * How far past its content's ends a box that pans ({@link lotus.api.Style#pans}) can be pushed, sideways when
+     * {@code across}: half its own width or height, so an edge of what it shows comes as far as its middle and the
+     * content never leaves it. 0 for a box that does not pan. Its offsets run over the content plus this much at each
+     * end; one at {@code slack} shows the content where it is laid out, and that is where it opens.
+     */
+    public static float slack(LayoutBox<?> box, boolean across) {
+        return box.content() instanceof Node.Box<?> b && b.style().pans().orElse(false)
+                ? (across ? box.bounds().width() : box.bounds().height()) / 2 : 0;
+    }
+
+    /**
      * How far {@code box} can scroll sideways: how much its content (children plus right padding) reaches past its
      * right edge. 0 when everything fits or the box does not scroll sideways.
      */
@@ -56,7 +67,7 @@ public final class Scrolling {
             right = Math.max(right, child.bounds().right());
         }
         var pad = ((Node.Box<?>) box.content()).style().padding().orElse(Insets.ZERO);
-        return Math.max(0, right + pad.right() - box.bounds().right());
+        return Math.max(0, right + pad.right() - box.bounds().right()) + 2 * slack(box, true);
     }
 
     /**
@@ -72,7 +83,7 @@ public final class Scrolling {
             bottom = Math.max(bottom, child.bounds().bottom());
         }
         var pad = ((Node.Box<?>) box.content()).style().padding().orElse(Insets.ZERO);
-        return Math.max(0, bottom + pad.bottom() - box.bounds().bottom());
+        return Math.max(0, bottom + pad.bottom() - box.bounds().bottom()) + 2 * slack(box, false);
     }
 
     /**

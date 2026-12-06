@@ -15,3 +15,5 @@ Cử chỉ zoom mượt (2026-12-05): pinch trên trackpad, hoặc lăn wheel kh
 Luật trong `PicturesLawsTest` (một bậc luôn rơi vào một trong các bậc; bậc vào lớn hơn, bậc ra nhỏ hơn, trừ ở hai đầu; bậc ra hoàn tác bậc vào; một cử chỉ phóng đúng theo hệ số giữa tỉ lệ vừa khung và tỉ lệ lớn nhất, và cử chỉ ngược lại đưa về chỗ cũ; tỉ lệ vừa khung không bao giờ vượt kích thước gốc), `PinchesTest` (hai ngón tách ra thì phóng to, chụm lại thì thu nhỏ; hai ngón giữ khoảng cách không bao giờ là pinch; một hay ba ngón không bao giờ là pinch); headless trong `PicturesTest`.
 
 Khi phóng to, ảnh đi theo con trỏ đang giữ nút trên nó (2026-12-05): box cuộn của nó kéo được (`box.pans()`, ADR 0016), nên có thể kéo nó đi như lấy tay đẩy, ngoài việc cuộn.
+
+Ảnh phóng to di chuyển tự do (2026-12-06): có thể kéo hoặc cuộn nó vượt mép một nửa khoảng hiển thị (ADR 0016, `Scrolling.slack`), kể cả theo chiều nó vừa khung, nên phần nào của ảnh cũng đưa được ra giữa.

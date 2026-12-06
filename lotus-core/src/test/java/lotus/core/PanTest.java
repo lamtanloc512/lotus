@@ -16,7 +16,10 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
-/** A scrolling box that pans ({@link Style#pans}) moves with the pointer held down on it, and sends nothing. */
+/**
+ * A scrolling box that pans ({@link Style#pans}) moves with the pointer held down on it, and sends nothing; it may be
+ * pushed past its content's ends by half its own size, so content smaller than the box moves too.
+ */
 class PanTest {
 
     /** A 200 × 200 box showing a 600 × 900 picture-sized block, panned, with a button in its corner. */
@@ -57,8 +60,8 @@ class PanTest {
         var down = step(s, new Pointer.Down(new Point(x, y)), m);
         s = down.state();
         sent.addAll(down.effects());
-        float ox = 0;
-        float oy = 0;
+        float ox = 100; // half the box past each end: it opens showing the content where it is laid out
+        float oy = 100;
         for (var d : moves) {
             float px = x;
             float py = y;
@@ -67,14 +70,37 @@ class PanTest {
             var moved = step(s, new Pointer.Move(new Point(x, y)), m);
             s = moved.state();
             sent.addAll(moved.effects());
-            ox = Math.clamp(ox - (x - px), 0, 400);
-            oy = Math.clamp(oy - (y - py), 0, 700);
+            ox = Math.clamp(ox - (x - px), 0, 600);
+            oy = Math.clamp(oy - (y - py), 0, 900);
             assertThat(offsets(s, m)).containsExactly(ox, oy);
         }
         var up = step(s, new Pointer.Up(new Point(x, y)), m);
         sent.addAll(up.effects());
         assertThat(up.state().pointer()).isInstanceOf(Pointer.Idle.class);
         assertThat(sent).noneMatch(e -> e instanceof Interaction.Send<?>);
+    }
+
+    @Property
+    void contentSmallerThanTheBoxMovesFreelyUntilItsEdgeReachesTheMiddle(@ForAll("moves") List<float[]> moves) {
+        var content = new Node.Box<String>(Axis.COLUMN, List.of(), Style.empty().width(100).height(100), List.of());
+        var style = Style.empty().width(200).height(200).scrollX().scrollY(ScrollAnchor.START).pans(true);
+        var m = Layout.measure(new Node.Box<>(Axis.ROW, List.of(new Node.Box<String>(Axis.COLUMN, List.of(content),
+                style, List.of())), Style.empty(), List.of()), new Size(400, 400), Trees.TEXT);
+        var s = step(Interaction.initial(), new Pointer.Down(new Point(50, 50)), m).state();
+        var box = Scrolling.boxes(m).values().iterator().next();
+        assertThat(Scrolling.slack(box, true)).isEqualTo(100f);
+        assertThat(offsets(s, m)).as("it opens where it is laid out: at its slack").containsExactly(100f, 100f);
+        float x = 50;
+        float y = 50;
+        for (var d : moves) {
+            x += d[0];
+            y += d[1];
+            s = step(s, new Pointer.Move(new Point(x, y)), m).state();
+            var o = offsets(s, m);
+            assertThat(100 - o[0]).as("where it shows, sideways").isBetween(-100f, 100f);
+            assertThat(100 - o[1]).isBetween(-100f, 100f);
+        }
+        assertThat(Interaction.placed(s, m).offsets()).isNotNull();
     }
 
     @Example
@@ -92,7 +118,7 @@ class PanTest {
         s = step(s, new Pointer.Move(new Point(22, 21)), m).state();
         var up = step(s, new Pointer.Up(new Point(22, 21)), m);
         assertThat(up.effects()).contains(new Interaction.Send<>("pressed"));
-        assertThat(offsets(up.state(), m)).containsExactly(0f, 0f);
+        assertThat(offsets(up.state(), m)).containsExactly(100f, 100f);
 
         var first = step(up.state().withMotion(up.state().motion().at(10)), new Pointer.Down(new Point(150, 150)), m);
         var released = step(first.state(), new Pointer.Up(new Point(150, 150)), m);

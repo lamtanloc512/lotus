@@ -15,3 +15,5 @@ A gesture zooms it smoothly (2026-12-05): a trackpad pinch, or the wheel turned 
 Laws in `PicturesLawsTest` (a step lands on one of the steps; a step in is larger and a step out smaller, except at the ends; a step out undoes a step in; a gesture grows by its factor between fitted and the largest scale, and its inverse comes back; a fitted scale never passes the picture's own size), `PinchesTest` (fingers moving apart pinch larger and together smaller; two fingers that keep their gap never pinch; one or three fingers never pinch); headless in `PicturesTest`.
 
 Zoomed, the picture moves with the pointer held down on it (2026-12-05): its scrolling box pans (`box.pans()`, ADR 0016), so it is dragged around like a hand pushing it, as well as scrolled.
+
+A zoomed picture moves freely (2026-12-06): it can be dragged or scrolled past its edges by half the room it is shown in (ADR 0016, `Scrolling.slack`), even along a side where it fits, so any part of it can be brought to the middle.

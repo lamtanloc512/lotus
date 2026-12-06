@@ -2598,9 +2598,9 @@ public final class Interaction {
         }
         var offsets = new HashMap<NodeId, Float>();
         boxes.forEach((id, box) -> {
-            offsets.put(id, offset(state, id, box));
+            offsets.put(id, offset(state, id, box) - Scrolling.slack(box, false));
             if (Scrolling.sideways(box)) {
-                offsets.put(Scrolling.across(id), offsetX(state, id, box));
+                offsets.put(Scrolling.across(id), offsetX(state, id, box) - Scrolling.slack(box, true));
             }
         });
         return Scrolling.place(laidOut, offsets);
@@ -2627,7 +2627,7 @@ public final class Interaction {
     /** How far sideways scrolling box {@code box} (laid out unscrolled) stands on screen for {@code state}. */
     static float offsetX(State<?> state, NodeId id, LayoutBox<?> box) {
         var at = state.scroll().get(Scrolling.across(id));
-        return at == null ? 0 : (float) Math.clamp(at.track().to(), 0, Scrolling.maxOffsetX(box));
+        return at == null ? Scrolling.slack(box, true) : (float) Math.clamp(at.track().to(), 0, Scrolling.maxOffsetX(box));
     }
 
     /** How smooth scrolling moves: quick, no bounce. */
@@ -2638,7 +2638,7 @@ public final class Interaction {
         float max = Scrolling.maxOffset(box);
         var at = state.scroll().get(id);
         if (at == null) {
-            return Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END ? max : 0;
+            return Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END ? max : Scrolling.slack(box, false);
         }
         var track = at.track();
         double now = state.now();
@@ -2651,7 +2651,7 @@ public final class Interaction {
         float max = Scrolling.maxOffset(box);
         var at = state.scroll().get(id);
         if (at == null) {
-            return Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END ? max : 0;
+            return Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END ? max : Scrolling.slack(box, false);
         }
         return (float) Math.clamp(at.track().to(), 0, max);
     }
@@ -3832,7 +3832,7 @@ public final class Interaction {
             var at = next.scroll().get(id);
             if (at == null) {
                 if (max > 0) { // it overflows for the first time: show where it is, briefly
-                    scroll.put(id, new Scroll(Track.at(end ? max : 0), end, now));
+                    scroll.put(id, new Scroll(Track.at(end ? max : Scrolling.slack(box, false)), end, now));
                 }
                 return;
             }
