@@ -271,6 +271,9 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
     thread (`App.runOnUIThread`). An action no node offers, or a node gone, does nothing.
   - A callback that throws is reported and answers the last focus, never into the library.
   - Window focus in and out goes to `update_view_focus_state`; `Host.close` frees the adapter.
+  - `Host` makes it right after the window, before the layer: the adapter swaps the content view's class, and aborts
+    the process if something already observes the view (key-value observing). `Objc.reportsItsOwnClass` checks that
+    first, and a view already observed turns accessibility off instead.
 - **JWM:** `WindowMac.getNSWindow()` (a native added to `lotus-jwm`'s `WindowMac.mm`). A JWM library built before it
   throws `UnsatisfiedLinkError`, which turns accessibility off for that run.
 - **Laws and tests** (`lotus-desktop`):

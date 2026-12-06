@@ -131,22 +131,32 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         if (OPEN.size() == 1) {
             keepMenus();
         }
+        openAccess();
         this.metal = backend == Backend.METAL && MetalLayer.enabled() ? new MetalLayer(this::presentFailed) : null;
         window.setLayer(metal != null ? metal : layer(backend));
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
         feed(new Interaction.Refresh());
         lotus.core.Startup.mark("first layout");
-        openAccess();
         window.setVisible(true);
     }
 
-    /** Makes the screen reader bridge on macOS; a failure leaves the window as it is, said once. */
+    /**
+     * Makes the screen reader bridge on macOS, before the window's layer and anything else can observe its content
+     * view; a failure leaves the window as it is, said once. A view already observed would make the adapter abort
+     * the process, so it is checked first.
+     */
     private void openAccess() {
-        if (!(window instanceof io.github.humbleui.jwm.WindowMac mac)) {
+        if (!(window instanceof io.github.humbleui.jwm.WindowMac mac) || "off".equals(System.getProperty("lotus.access"))) {
             return;
         }
         try {
-            access = AccessBridge.open(mac.getNSWindow(), this::accessTree, read -> {
+            long nsWindow = mac.getNSWindow();
+            var view = Objc.send(java.lang.foreign.MemorySegment.ofAddress(nsWindow), "contentView");
+            if (nsWindow == 0 || view.equals(java.lang.foreign.MemorySegment.NULL) || !Objc.reportsItsOwnClass(view)) {
+                Report.line("accessibility: off, the window's content view is missing or already observed");
+                return;
+            }
+            access = AccessBridge.open(nsWindow, this::accessTree, read -> {
                 if (!closed) {
                     feed(read);
                 }

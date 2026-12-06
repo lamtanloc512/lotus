@@ -109,12 +109,12 @@ final class AccessBridge implements AutoCloseable {
         }
         var kit = AccessKit.load();
         if (kit.isEmpty()) {
-            Report.line("accessibility: off, " + AccessKit.why().orElse("no AccessKit library"));
+            tellOnce("accessibility: off, " + AccessKit.why().orElse("no AccessKit library"));
             return Optional.empty();
         }
         var mac = kit.get().mac();
         if (mac.isEmpty()) {
-            Report.line("accessibility: off, " + kit.get().file() + " has no macOS adapter");
+            tellOnce("accessibility: off, " + kit.get().file() + " has no macOS adapter");
             return Optional.empty();
         }
         var k = kit.get();
@@ -147,6 +147,15 @@ final class AccessBridge implements AutoCloseable {
         };
         return Optional.of(new AccessBridge(k, adapter, build, reader, later, scale,
                 Objects.requireNonNull(title, "title")));
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean TOLD = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Why there is no bridge, said for the first window only. */
+    private static void tellOnce(String why) {
+        if (TOLD.compareAndSet(false, true)) {
+            Report.line(why);
+        }
     }
 
     /** After a frame: sends what changed if a reader listens. */

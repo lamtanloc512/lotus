@@ -266,6 +266,9 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
     (`App.runOnUIThread`). Một action không node nào có, hay một node đã mất, không làm gì.
   - Một callback ném lỗi thì được báo và trả về focus cuối, không bao giờ ném vào thư viện.
   - Cửa sổ được hay mất focus thì báo cho `update_view_focus_state`; `Host.close` giải phóng adapter.
+  - `Host` tạo nó ngay sau cửa sổ, trước layer: adapter đổi class của content view, và dừng cả tiến trình nếu đã có
+    thứ khác quan sát view đó (key-value observing). `Objc.reportsItsOwnClass` kiểm điều này trước, và một view đã bị
+    quan sát thì tắt accessibility thay vì dừng.
 - **JWM:** `WindowMac.getNSWindow()` (một native thêm vào `WindowMac.mm` của `lotus-jwm`). Thư viện JWM build trước
   thay đổi này ném `UnsatisfiedLinkError`, và accessibility tắt trong lần chạy đó.
 - **Luật và test** (`lotus-desktop`):
