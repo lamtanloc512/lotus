@@ -138,7 +138,8 @@ public final class Lotuspad {
         var status = Changes.started(start, env);
         start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        begin = begin.combine(Projects.readAll(projects, env)).combine(status.cmd()).combine(Customize.read(start, env));
+        begin = begin.combine(Projects.readAll(projects, env)).combine(status.cmd()).combine(Customize.read(start, env))
+                .combine(Customize.importAll(start, env));
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }

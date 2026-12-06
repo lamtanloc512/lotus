@@ -222,7 +222,7 @@ public final class Projection {
     }
 
     /** The MCP servers of {@code entries}, once per name, in order. */
-    static List<McpServers.Server> servers(List<Effective.Entry> entries) {
+    public static List<McpServers.Server> servers(List<Effective.Entry> entries) {
         var out = new ArrayList<McpServers.Server>();
         var names = new HashSet<String>();
         for (var e : entries) {

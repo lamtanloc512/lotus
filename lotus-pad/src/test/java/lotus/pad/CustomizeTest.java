@@ -164,8 +164,8 @@ class CustomizeTest {
 
     @Test
     void theBackendsThatReadTheirOwnSettingsSaySo() {
-        assertThat(Customize.note(AgentSettings.Provider.CLAUDE_CODE)).get().asString().contains("~/.claude");
-        assertThat(Customize.note(AgentSettings.Provider.CODEX)).get().asString().contains("~/.codex");
+        assertThat(Customize.note(AgentSettings.Provider.CLAUDE_CODE)).get().asString().contains("claude.ai connectors");
+        assertThat(Customize.note(AgentSettings.Provider.CODEX)).get().asString().contains("commands");
         assertThat(Customize.note(AgentSettings.Provider.ANTHROPIC)).isEmpty();
         assertThat(AgentSetup.EMPTY.count()).isEmpty();
     }

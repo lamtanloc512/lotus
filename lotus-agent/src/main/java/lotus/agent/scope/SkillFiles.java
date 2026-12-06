@@ -20,7 +20,9 @@ import lotus.agent.Skills;
  * place of the user's of the same name. They are text the agent reads, never commands Lotuspad runs, so a
  * project's own are read too. The plugins that are on add theirs first, named after the plugin
  * ({@code acme:review}), with {@value Plugins#ROOT} and {@value Plugins#DATA} put in their text. The {@code skill}
- * tool gives the agent a skill's text, or another file of its folder. Engine: reads the disk.
+ * tool gives the agent a skill's text, or another file of its folder. Made for a folder alone, it gives only what the
+ * switches leave on for Lotuspad's own agent (ADR 0082: {@code setup.json} in the settings folder, then the
+ * project's). Engine: reads the disk.
  */
 public final class SkillFiles {
 
@@ -28,18 +30,29 @@ public final class SkillFiles {
     private final List<Path> commandDirs;
     private final List<Path> agentDirs;
     private final Supplier<List<PluginStore.Installed>> plugins;
+    private final java.util.function.Predicate<lotus.agent.setup.Item> uses;
 
     /**
      * The skills and commands of {@code settingsFolder} (the user's), of the plugins on in its {@code plugins} folder,
      * and of the project at {@code root}.
      */
     public SkillFiles(Path settingsFolder, Path root) {
-        this(settingsFolder, root, () -> PluginStore.of(settingsFolder).installed().enabled());
+        this(settingsFolder, root, () -> PluginStore.of(settingsFolder).installed().enabled().stream()
+                .filter(p -> own(settingsFolder, root).on(lotus.agent.setup.Item.plugin(p.entry().id()),
+                        lotus.agent.setup.Target.LOTUS)).toList(),
+                item -> own(settingsFolder, root).on(item, lotus.agent.setup.Target.LOTUS));
     }
 
     /** The skills and commands of {@code settingsFolder}, of {@code plugins} as they are when asked, and of {@code root}. */
     public SkillFiles(Path settingsFolder, Path root, Supplier<List<PluginStore.Installed>> plugins) {
+        this(settingsFolder, root, plugins, item -> true);
+    }
+
+    /** As above, giving only the items {@code uses} accepts. */
+    public SkillFiles(Path settingsFolder, Path root, Supplier<List<PluginStore.Installed>> plugins,
+                      java.util.function.Predicate<lotus.agent.setup.Item> uses) {
         this.plugins = plugins;
+        this.uses = java.util.Objects.requireNonNull(uses, "uses");
         skillDirs = List.of(settingsFolder.resolve("skills"), root.resolve(".claude/skills"),
                 root.resolve(".lotuspad/skills"));
         commandDirs = List.of(settingsFolder.resolve("commands"), root.resolve(".claude/commands"),
@@ -66,6 +79,16 @@ public final class SkillFiles {
     /** The skills found, by name; later folders take the place of earlier ones. */
     public List<Skills.Skill> skills() {
         return skillsFound().stream().map(Found::value).toList();
+    }
+
+    /** The switches of {@code settingsFolder} with {@code root}'s over them, as the disk has them now. */
+    private static lotus.agent.setup.Switches own(Path settingsFolder, Path root) {
+        return switches(settingsFolder.resolve(lotus.agent.setup.Switches.FILE))
+                .combine(switches(root.resolve(".lotuspad").resolve(lotus.agent.setup.Switches.FILE)));
+    }
+
+    private static lotus.agent.setup.Switches switches(Path file) {
+        return read(file).map(lotus.agent.setup.Switches::parse).orElse(lotus.agent.setup.Switches.EMPTY);
     }
 
     /** The skills found, each with its file and plugin. */
@@ -100,7 +123,7 @@ public final class SkillFiles {
                 });
             }
         }
-        return List.copyOf(out.values());
+        return out.values().stream().filter(f -> uses.test(lotus.agent.setup.Item.skill(f.value().name()))).toList();
     }
 
     /** The custom commands found, by name; later folders take the place of earlier ones. */
@@ -140,7 +163,7 @@ public final class SkillFiles {
                 }
             }
         }
-        return List.copyOf(out.values());
+        return out.values().stream().filter(f -> uses.test(lotus.agent.setup.Item.command(f.value().name()))).toList();
     }
 
     /** The subagents defined, by name, after the general one; later folders take the place of earlier ones. */
@@ -183,7 +206,7 @@ public final class SkillFiles {
                 }
             }
         }
-        return List.copyOf(out.values());
+        return out.values().stream().filter(f -> uses.test(lotus.agent.setup.Item.agent(f.value().name()))).toList();
     }
 
     @Tool(converter = PlainText.class, name = "skill", readOnly = true, description = "Read one of the skills listed in your instructions: its"

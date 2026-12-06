@@ -57,8 +57,32 @@ public final class Codex {
      * Dock does not find, and the commands Codex runs need the user's programs too.
      */
     public Codex(Path codex, List<Path> path) {
+        this(codex, path, Optional.empty());
+    }
+
+    private Codex(Path codex, List<Path> path, Optional<Path> home) {
         this.codex = Objects.requireNonNull(codex, "codex");
         this.path = List.copyOf(path);
+        this.ownHome = Objects.requireNonNull(home, "home");
+    }
+
+    /** The {@code CODEX_HOME} this runner gives Codex, if not Codex's own folder. */
+    private final Optional<Path> ownHome;
+
+    /**
+     * This Codex run with {@code CODEX_HOME} at {@code home}, a folder Lotuspad wrote (ADR 0082): a runner of its own,
+     * with this one's crew and trust, so its threads and processes are its own.
+     */
+    public Codex at(Path home) {
+        var c = new Codex(codex, path, Optional.of(home));
+        c.crewAt = crewAt;
+        c.trusted = trusted;
+        return c;
+    }
+
+    /** The {@code CODEX_HOME} this runner gives Codex, if not Codex's own folder. */
+    public Optional<Path> codexHome() {
+        return ownHome;
     }
 
     /** The {@code PATH} Codex runs with: its own folder, {@code path}, then this process's. */
@@ -83,6 +107,7 @@ public final class Codex {
     ProcessBuilder process(List<String> command) {
         var pb = new ProcessBuilder(command);
         pb.environment().put("PATH", searchPath());
+        ownHome.ifPresent(h -> pb.environment().put("CODEX_HOME", h.toString()));
         return pb;
     }
 

@@ -246,6 +246,21 @@ public interface AgentPort {
     }
 
     /**
+     * Where Lotuspad keeps what the agent may use for every provider and how it is switched (ADR 0082), if anywhere.
+     */
+    default java.util.Optional<lotus.agent.setup.SetupStore> setupStore() {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Copies in what Claude Code and Codex have that was not imported yet (ADR 0082); nothing by default. Reads and
+     * writes the disk; call it in a command.
+     */
+    default lotus.agent.setup.Importer.Result importSetup() {
+        return new lotus.agent.setup.Importer.Result(java.util.List.of(), java.util.List.of());
+    }
+
+    /**
      * What a request in {@code root} carries before its conversation (prompt, instruction files, skills, tools, MCP
      * servers), as far as this backend tells; nothing by default. May start the agent; call it in a command.
      */

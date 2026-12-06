@@ -70,6 +70,13 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     private volatile java.util.Optional<ClaudeCode> claude = java.util.Optional.empty();
     /** Held while Codex or Claude Code is looked for; not the port's own lock, which a run holds for seconds. */
     private final Object finding = new Object();
+    /** What the agent may use, kept by Lotuspad for every provider (ADR 0082). */
+    private final lotus.agent.setup.SetupStore setup;
+    /** Codex with each {@code CODEX_HOME} Lotuspad wrote, and its app server, by that folder. */
+    private final Map<Path, Codex> homes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Path, lotus.agent.codex.CodexServer> servers = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The app server each session last ran on. */
+    private final Map<String, lotus.agent.codex.CodexServer> serverOf = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Without Console sign-in or Codex. */
     ScopeAgents(lotus.agent.scope.AgentOptions options) {
@@ -102,7 +109,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude) {
         this(installed(AgentSettings.load(), findCodex, findClaude), options, login, findCodex, findClaude,
-                Agents.settingsFolder(), Agents::of);
+                Agents.settingsFolder(), Agents::of, lotus.agent.setup.SetupStore.of(Agents.settingsFolder()));
     }
 
     private static AgentSettings installed(AgentSettings s, Supplier<java.util.Optional<Codex>> findCodex,
@@ -110,12 +117,27 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         return s.ready() ? s : s.orInstalled(findClaude.get().isPresent(), findCodex.get().isPresent());
     }
 
-    /** With {@code settings} at first, the settings folder {@code settingsFolder} and agents made by {@code maker}. */
+    /**
+     * With {@code settings} at first, the settings folder {@code settingsFolder} and agents made by {@code maker}; it
+     * imports from no Claude Code or Codex, and hands them nothing of the user's own files.
+     */
     ScopeAgents(AgentSettings settings, lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude,
                 Path settingsFolder, Maker maker) {
+        this(settings, options, login, findCodex, findClaude, settingsFolder, maker, new lotus.agent.setup.SetupStore(
+                settingsFolder, settingsFolder.resolve(NO_HOME), settingsFolder.resolve(NO_HOME).resolve(".codex")));
+    }
+
+    /** A folder that is never there, standing for a home with no Claude Code or Codex in it. */
+    private static final String NO_HOME = ".no-home";
+
+    /** As above, with what the agent may use kept and imported by {@code setup} (ADR 0082). */
+    ScopeAgents(AgentSettings settings, lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
+                Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude,
+                Path settingsFolder, Maker maker, lotus.agent.setup.SetupStore setup) {
         this.settings = settings;
         this.settingsFolder = settingsFolder;
+        this.setup = setup;
         this.maker = maker;
         this.options = options;
         lotus.agent.UiBlocks.on(options.generativeUi());
@@ -132,6 +154,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
                 claude.ifPresent(c -> {
                     c.crew(this::crewAt);
                     c.trustProjects(dir -> ClaudeTrust.trusted(dir, Path.of(System.getProperty("user.home"))));
+                    c.setup(setup::claude);
                 });
             }
             return claude;
@@ -157,13 +180,26 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         }
     }
 
-    /** Codex's app server, which stops to ask, when Codex is installed. */
-    private synchronized java.util.Optional<lotus.agent.codex.CodexServer> codexServer() {
-        if (server.isEmpty()) {
-            server = codex().map(lotus.agent.codex.CodexServer::new);
-            server.ifPresent(x -> x.crew(this::crewAt));
+    /**
+     * Codex for a run in {@code root}, with the {@code CODEX_HOME} Lotuspad writes for what it may use there (ADR 0082),
+     * and that folder.
+     */
+    private java.util.Optional<Map.Entry<Path, Codex>> codexIn(Path root) throws IOException {
+        var base = codex();
+        if (base.isEmpty()) {
+            return java.util.Optional.empty();
         }
-        return server;
+        var home = setup.codexHome(root, CodexTrust.trusted(root, Path.of(System.getProperty("user.home"))));
+        return java.util.Optional.of(Map.entry(home, homes.computeIfAbsent(home, h -> base.get().at(h))));
+    }
+
+    /** The app server of Codex with {@code CODEX_HOME} at {@code home}. */
+    private lotus.agent.codex.CodexServer serverAt(Path home, Codex c) {
+        return servers.computeIfAbsent(home, h -> {
+            var s = new lotus.agent.codex.CodexServer(c);
+            s.crew(this::crewAt);
+            return s;
+        });
     }
 
     /**
@@ -248,26 +284,13 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     }
 
     /**
-     * The MCP servers the user's {@code ~/.lotuspad/mcp.json} lists, then those of the plugins that are on, and what
-     * could not be read of them.
+     * The MCP servers Lotuspad's own agent may use in {@code root} (ADR 0082): the user's, the project's while it is
+     * trusted, and those of the plugins, as the switches leave them on for it; and what could not be read of them.
      */
-    lotus.agent.McpServers.Read mcpServers() {
-        var file = settingsFolder.resolve("mcp.json");
-        lotus.agent.McpServers.Read own;
-        try {
-            own = java.nio.file.Files.isRegularFile(file) ? lotus.agent.McpServers.parse(java.nio.file.Files.readString(file))
-                    : new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of());
-        } catch (IOException e) {
-            own = new lotus.agent.McpServers.Read(java.util.List.of(), java.util.List.of("mcp.json: " + e.getMessage()));
-        }
-        var installed = lotus.agent.PluginStore.of(settingsFolder).installed();
-        var plugins = lotus.agent.PluginStore.servers(installed.enabled());
-        var servers = new java.util.ArrayList<>(own.servers());
-        servers.addAll(plugins.servers());
-        var problems = new java.util.ArrayList<>(own.problems());
-        installed.problems().forEach(x -> problems.add("plugins: " + x));
-        plugins.problems().forEach(x -> problems.add("plugins: " + x));
-        return new lotus.agent.McpServers.Read(servers, problems);
+    lotus.agent.McpServers.Read mcpServers(Path root) {
+        var snapshot = setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
+        return new lotus.agent.McpServers.Read(lotus.agent.setup.Projection.servers(
+                snapshot.effective(lotus.agent.setup.Target.LOTUS)), snapshot.problems());
     }
 
     /** The language servers whose problems the agent is told of after its edits. */
@@ -306,7 +329,8 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         }
         var connections = made == null ? AgentSetup.Connections.NONE
                 : new AgentSetup.Connections(true, made.mcpTools(), failures.getOrDefault(dir, Map.of()));
-        return AgentSetup.read(settingsFolder, dir, lotus.agent.PluginStore.of(settingsFolder), connections);
+        return AgentSetup.read(settingsFolder, dir, lotus.agent.PluginStore.of(settingsFolder), connections,
+                java.util.Optional.of(setup), ClaudeTrust.trusted(dir, Path.of(System.getProperty("user.home"))));
     }
 
     @Override
@@ -322,6 +346,20 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     @Override
     public void reload() {
         reset();
+    }
+
+    @Override
+    public java.util.Optional<lotus.agent.setup.SetupStore> setupStore() {
+        return java.util.Optional.of(setup);
+    }
+
+    @Override
+    public lotus.agent.setup.Importer.Result importSetup() {
+        var result = new lotus.agent.setup.Importer(setup).run();
+        if (!result.copied().isEmpty()) {
+            reset();
+        }
+        return result;
     }
 
     /** One lock per folder, so making an agent for one never holds up another folder's or the window's. */
@@ -356,7 +394,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
                 }
                 var hooks = hooks();
                 made.hooks(hooks.afterEdit());
-                var mcp = mcpServers();
+                var mcp = mcpServers(dir);
                 var problems = new java.util.ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());
                 problems.addAll(mcp.problems());
                 var failed = made.connect(mcp.servers(), mcpEnv); // slow: no lock but this folder's
@@ -409,6 +447,8 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             server = java.util.Optional.empty();
         }
         codex.ifPresent(Codex::close);
+        servers.values().forEach(lotus.agent.codex.CodexServer::close);
+        homes.values().forEach(Codex::close);
         synchronized (crewLock) {
             if (crewServer != null) {
                 crewServer.close();
@@ -584,21 +624,33 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             return;
         }
         if (now.provider() == AgentSettings.Provider.CODEX) {
-            var c = codex();
-            if (c.isEmpty()) {
+            java.util.Optional<Map.Entry<Path, Codex>> found;
+            try {
+                found = codexIn(root);
+            } catch (IOException e) {
+                emit.accept(new AgentEvent.Finished("Could not set Codex up with what it may use: " + e.getMessage(),
+                        false));
+                return;
+            }
+            if (found.isEmpty()) {
                 emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
                 return;
             }
-            var app = codexServer();
-            if (app.isPresent()) { // Codex stops to ask, as the agent does
+            var home = found.get().getKey();
+            var c = found.get().getValue();
+            try {
+                var app = serverAt(home, c); // Codex stops to ask, as the agent does
                 onServer.add(session);
-                if (app.get().runIfAvailable(root, session, out, mode, now.model(), now.effort().claude,
-                        this::allowed, emit)) {
+                serverOf.put(session, app);
+                if (app.runIfAvailable(root, session, out, mode, now.model(), now.effort().claude, this::allowed, emit)) {
                     return;
                 }
+                onServer.remove(session);
+                serverOf.remove(session);
+                c.run(root, session, out, mode, now.model(), now.effort().claude, emit); // never asks
+            } finally {
+                setup.heal(home);
             }
-            onServer.remove(session);
-            c.get().run(root, session, out, mode, now.model(), now.effort().claude, emit); // never asks
             return;
         }
         var agent = on(root, now);
@@ -626,8 +678,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
             claude().get().answer(session, allowed, emit);
             return;
         }
-        if (onServer.contains(session) && server.isPresent()) { // Codex's app server asked
-            server.get().answer(session, allowed, emit);
+        var app = serverOf.get(session);
+        if (onServer.contains(session) && app != null) { // Codex's app server asked
+            app.answer(session, allowed, emit);
             return;
         }
         if (now.provider() == AgentSettings.Provider.CODEX && codex().isPresent()) { // codex exec never stops to ask
@@ -643,10 +696,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         if (provider == AgentSettings.Provider.CLAUDE_CODE) {
             return claude().map(c -> c.steer(session, id, text)).orElse(false);
         }
-        java.util.Optional<lotus.agent.codex.CodexServer> app;
+        var app = java.util.Optional.ofNullable(serverOf.get(session));
         Agents agent;
         synchronized (this) {
-            app = server;
             agent = agents.get(new Key(root.toAbsolutePath().normalize(), settingsOf(session)));
         }
         if (onServer.contains(session)) {
@@ -711,6 +763,8 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     public synchronized void stop(String session) {
         codex.ifPresent(c -> c.stop(session)); // only one that was found can be running
         server.ifPresent(s -> s.stop(session));
+        homes.values().forEach(c -> c.stop(session));
+        servers.values().forEach(s -> s.stop(session));
         claude.ifPresent(c -> c.stop(session));
         agents.values().forEach(a -> a.stop(session));
         retired.forEach(a -> a.stop(session));
@@ -799,6 +853,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     public synchronized void forget(String session) {
         codex.ifPresent(c -> c.forget(session));
         server.ifPresent(s -> s.forget(session));
+        homes.values().forEach(c -> c.forget(session));
+        servers.values().forEach(s -> s.forget(session));
+        serverOf.remove(session);
         claude.ifPresent(c -> c.forget(session));
         agents.values().forEach(a -> a.forget(session));
     }
@@ -808,6 +865,8 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         synchronized (this) {
             codex.ifPresent(c -> c.forget(session));
             server.ifPresent(s -> s.forget(session));
+            homes.values().forEach(c -> c.forget(session));
+            servers.values().forEach(s -> s.forget(session));
             claude.ifPresent(c -> c.forget(session));
             agents.values().forEach(a -> a.forgotten(session, memory));
         }
@@ -891,6 +950,9 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
                     server.ifPresent(lotus.agent.codex.CodexServer::close); // it kept the account it started with
                     server = java.util.Optional.empty();
                 }
+                servers.values().forEach(lotus.agent.codex.CodexServer::close);
+                servers.clear();
+                serverOf.clear();
                 c.logout();
                 yield c.account();
             }

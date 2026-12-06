@@ -38,14 +38,25 @@ public interface Engine extends AutoCloseable {
         var settings = loaded.ready() ? loaded : loaded.orInstalled(
                 lotus.agent.claude.ClaudeCode.find(path).isPresent(), lotus.agent.codex.Codex.find(path).isPresent());
         var dir = root.toAbsolutePath().normalize();
+        var setup = lotus.agent.setup.SetupStore.of(AgentSettings.file().getParent()); // what Lotuspad hands each (ADR 0082)
         if (settings.provider() == AgentSettings.Provider.CODEX) {
-            var codex = lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path))
+            var found = lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path))
                     .orElseThrow(() -> new IllegalStateException("Install Codex first: " + lotus.agent.codex.Codex.INSTALL));
-            codex.trustByCodex(); // a terminal's own run: the project's files load as codex exec would load them
+            found.trustByCodex(); // a terminal's own run: the project's files load as codex exec would load them
+            lotus.agent.codex.Codex codex;
+            try {
+                codex = found.at(setup.codexHome(dir, true));
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Could not set Codex up with what it may use: " + e.getMessage(), e);
+            }
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-                    codex.run(dir, session, lotus.agent.Outgoing.of(request), mode, settings.model(), settings.effort().claude, emit);
+                    try {
+                        codex.run(dir, session, lotus.agent.Outgoing.of(request), mode, settings.model(), settings.effort().claude, emit);
+                    } finally {
+                        codex.codexHome().ifPresent(setup::heal);
+                    }
                 }
 
                 @Override
@@ -69,6 +80,7 @@ public interface Engine extends AutoCloseable {
                     .orElseThrow(() -> new IllegalStateException("Install Claude Code first: "
                             + lotus.agent.claude.ClaudeCode.INSTALL));
             claude.trustProjects(d -> true);
+            claude.setup(setup::claude);
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
@@ -98,9 +110,8 @@ public interface Engine extends AutoCloseable {
         var agents = Agents.of(dir, settings, AgentOptions.DEFAULT, tokens);
         var home = AgentSettings.file().getParent();
         read(home.resolve("hooks.json")).map(lotus.agent.Hooks::parse).ifPresent(h -> agents.hooks(h.afterEdit()));
-        var servers = new java.util.ArrayList<lotus.agent.McpServers.Server>();
-        read(home.resolve("mcp.json")).map(lotus.agent.McpServers::parse).ifPresent(m -> servers.addAll(m.servers()));
-        servers.addAll(lotus.agent.PluginStore.servers(lotus.agent.PluginStore.of(home).installed().enabled()).servers());
+        var servers = lotus.agent.setup.Projection.servers(setup.read(dir, true)
+                .effective(lotus.agent.setup.Target.LOTUS));
         if (!servers.isEmpty()) {
             agents.connect(servers, Map.of("PATH", String.join(java.io.File.pathSeparator,
                     path.stream().map(Path::toString).toList())));

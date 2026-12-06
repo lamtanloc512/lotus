@@ -1,0 +1,174 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import lotus.agent.PluginStore;
+import lotus.agent.setup.Importer;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.SetupStore;
+import lotus.agent.setup.Target;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Settings › Skills & MCP, headless (ADR 0082): what Claude Code and Codex had, imported, each row saying where it came
+ * from, its switches written globally or for the project, and the Customize section listing what a provider gets.
+ * With {@code LOTUS_SHOTS} set to a folder, the page is also drawn there, light and dark.
+ */
+class SetupViewTest {
+
+    private Path home;
+    private Path settings;
+    private Path root;
+    private SetupStore store;
+
+    @BeforeEach
+    void lay() throws IOException {
+        home = Files.createTempDirectory("setup-view").toRealPath();
+        settings = home.resolve(".lotuspad");
+        root = Files.createDirectories(home.resolve("work"));
+        var codex = home.resolve(".codex");
+        write(home.resolve(".claude.json"), "{\"mcpServers\": {\"context7\": {\"type\": \"http\", \"url\": \"https://c\"},"
+                + " \"icm\": {\"command\": \"icm\", \"args\": [\"serve\"]}}}");
+        write(home.resolve(".claude/skills/review/SKILL.md"), "---\nname: review\ndescription: Reviews\n---\n");
+        write(home.resolve(".claude/commands/recall.md"), "Recall $ARGUMENTS\n");
+        write(home.resolve(".claude/agents/explorer.md"), "---\nname: explorer\ndescription: Finds\n---\nFind.\n");
+        var plugin = home.resolve(".claude/plugins/cache/official/stripe/1");
+        write(plugin.resolve(".claude-plugin/plugin.json"), "{\"name\": \"stripe\", \"version\": \"1\"}");
+        write(plugin.resolve("skills/test-cards/SKILL.md"), "---\nname: test-cards\ndescription: Cards\n---\n");
+        write(home.resolve(".claude/plugins/installed_plugins.json"), "{\"plugins\": {\"stripe@official\": [{\"scope\":"
+                + " \"user\", \"installPath\": \"" + plugin + "\", \"version\": \"1\"}]}}");
+        write(home.resolve(".claude/settings.json"), "{\"enabledPlugins\": {\"stripe@official\": true}}");
+        write(codex.resolve("config.toml"), "model = \"gpt-6\"\n[mcp_servers.node_repl]\ncommand = \"node\"\n");
+        write(codex.resolve("skills/imagegen/SKILL.md"), "---\nname: imagegen\ndescription: Images\n---\n");
+        write(codex.resolve("agents/worker.toml"), "name = \"worker\"\ndescription = \"Works\"\n"
+                + "developer_instructions = \"Work.\"\n");
+        write(settings.resolve("skills/notes/SKILL.md"), "---\nname: notes\ndescription: Notes\n---\n");
+        store = new SetupStore(settings, home, codex);
+    }
+
+    @AfterEach
+    void clean() throws IOException {
+        try (var walk = Files.walk(home)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    private static void write(Path file, String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text);
+    }
+
+    private final class Port extends AgentPanelTest.Quiet {
+        @Override
+        public AgentSetup setup(Path folder) {
+            return AgentSetup.read(settings, folder, PluginStore.of(settings), AgentSetup.Connections.NONE,
+                    Optional.of(store), false);
+        }
+
+        @Override
+        public Optional<SetupStore> setupStore() {
+            return Optional.of(store);
+        }
+
+        @Override
+        public Importer.Result importSetup() {
+            return new Importer(store).run();
+        }
+
+        @Override
+        public Optional<PluginStore> plugins() {
+            return Optional.of(PluginStore.of(settings));
+        }
+
+        @Override
+        public Optional<Path> settingsFolder() {
+            return Optional.of(settings);
+        }
+    }
+
+    private Headless<Pad.Model, Pad.Msg> start(Theme theme, Size size, lotus.core.TextMeasurer text) {
+        return start(theme, size, text, false);
+    }
+
+    private Headless<Pad.Model, Pad.Msg> start(Theme theme, Size size, lotus.core.TextMeasurer text, boolean drawn) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Port());
+        var program = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
+        var app = drawn ? Headless.start(program, size, text, Platform.MAC, true) : Headless.start(program, size, text,
+                Platform.MAC);
+        return app.settle().send(new Settings.Show(Settings.Section.SETUP)).settle();
+    }
+
+    @Test
+    void thePageListsWhatWasImportedWithWhereItCameFrom() {
+        var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+        var dump = app.dump();
+        assertThat(dump).contains("text \"Skills & MCP\"").contains("text \"MCP servers (3)\"")
+                .contains("text \"context7\"").contains("text \"node_repl\"").contains("text \"From Claude Code\"")
+                .contains("text \"From Codex\"").contains("text \"In stripe@official\"").contains("text \"notes\"")
+                .contains("text \"Lotuspad\"").contains("claude.ai connectors");
+        assertThat(settings.resolve("skills/review/SKILL.md")).exists();
+    }
+
+    @Test
+    void aSwitchIsWrittenGloballyOrForTheProject() {
+        var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+        app.send(new SetupView.Flip(Item.skill("review"), Target.CODEX, false, false)).settle();
+        assertThat(store.switches(Optional.empty()).on(Item.skill("review"), Target.CODEX)).isFalse();
+        assertThat(app.state().harness().layout().chat().setup(root).on(Item.skill("review"), Target.CODEX)).isFalse();
+
+        app.send(new SetupView.Scope(true)).settle();
+        app.send(new SetupView.Flip(Item.skill("review"), Target.CODEX, true, true)).settle();
+        assertThat(store.switches(Optional.of(root)).on(Item.skill("review"), Target.CODEX)).isTrue();
+        var setup = app.state().harness().layout().chat().setup(root);
+        assertThat(setup.on(Item.skill("review"), Target.CODEX)).isTrue();
+        assertThat(app.dump()).contains("text \"Inherit\"");
+        app.send(new SetupView.Inherit(Item.skill("review"))).settle();
+        assertThat(app.state().harness().layout().chat().setup(root).on(Item.skill("review"), Target.CODEX)).isFalse();
+    }
+
+    @Test
+    void customizeListsWhatAProviderGets() {
+        var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+        app.send(new SetupView.Flip(Item.mcp("icm"), Target.CLAUDE_CODE, false, false)).settle();
+        var setup = app.state().harness().layout().chat().setup(root);
+        assertThat(setup.gets(Target.CLAUDE_CODE).servers()).extracting(AgentSetup.Server::name).doesNotContain("icm")
+                .contains("context7");
+        assertThat(setup.gets(Target.LOTUS).servers()).extracting(AgentSetup.Server::name).contains("icm");
+        assertThat(setup.gets(Target.CODEX).commands()).isEmpty();
+    }
+
+    @Test
+    void drawsThePageWhenAskedTo() throws IOException {
+        var dir = System.getenv("LOTUS_SHOTS");
+        if (dir == null || dir.isBlank()) {
+            return;
+        }
+        var out = Files.createDirectories(Path.of(dir));
+        for (var theme : List.of(Theme.light(), Theme.dark())) {
+            try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+                for (var scope : List.of(false, true)) {
+                    var app = start(theme, Size.of(1280, 800), text, true);
+                    if (scope) {
+                        app.send(new SetupView.Flip(Item.skill("review"), Target.CODEX, false, true))
+                                .send(new SetupView.Scope(true)).settle();
+                    }
+                    var options = new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+                    var name = "setup-" + (scope ? "project" : "global") + (theme.darkMode() ? "-dark" : "") + ".png";
+                    Files.write(out.resolve(name), lotus.render.Snapshot.png(app.overlay(), text, options));
+                }
+            }
+        }
+    }
+}

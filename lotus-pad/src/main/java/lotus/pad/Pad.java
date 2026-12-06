@@ -823,7 +823,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
+            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, SetupView.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1472,6 +1472,7 @@ public final class Pad {
             case Palette.Msg x -> Palette.update(m, x, env);
             case ThemePicker.Msg x -> ThemePicker.update(m, x, env);
             case Customize.Msg x -> Customize.update(m, x, env);
+            case SetupView.Msg x -> SetupView.update(m, x, env);
             case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
             case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
             case OpenFolder() -> {

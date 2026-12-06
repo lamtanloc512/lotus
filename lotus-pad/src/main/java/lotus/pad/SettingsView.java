@@ -78,6 +78,7 @@ final class SettingsView {
             case APPEARANCE -> appearance(m, o, k, system);
             case KEYMAP -> keymap(m, k);
             case SERVERS -> servers(m, k);
+            case SETUP -> SetupView.page(m, o, k);
             case GENERAL -> general(m, k);
             case EDITOR, SEARCH, WINDOW, PANELS, TERMINAL, GIT -> List.<Node<Pad.Msg>>of();
         });
@@ -292,6 +293,7 @@ final class SettingsView {
             case GIT -> Icons.GIT_BRANCH;
             case MODEL -> Icons.SPARKLES;
             case AGENT -> Icons.BOT;
+            case SETUP -> Icons.PACKAGE;
         };
     }
 

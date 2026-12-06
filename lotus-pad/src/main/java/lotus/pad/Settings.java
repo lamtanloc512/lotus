@@ -28,7 +28,7 @@ final class Settings {
     enum Section {
         GENERAL("General"), APPEARANCE("Appearance"), KEYMAP("Keymap"), EDITOR("Editor"),
         SERVERS("Languages & Tools"), SEARCH("Search & Files"), WINDOW("Window & Layout"), PANELS("Panels"),
-        TERMINAL("Terminal"), GIT("Version Control"), MODEL("AI"), AGENT("Agent");
+        TERMINAL("Terminal"), GIT("Version Control"), MODEL("AI"), AGENT("Agent"), SETUP("Skills & MCP");
 
         final String title;
 
@@ -908,6 +908,8 @@ final class Settings {
                         d.auth())).models(models)));
             }
             case Pick(var section) -> section == Section.SERVERS ? looked(Next.of(with(m, o.section(section).query(""))), env)
+                    : section == Section.SETUP ? Next.of(with(m, o.section(section).query("")),
+                    Customize.read(with(m, o.section(section).query("")), env))
                     : Next.of(with(m, o.section(section).query("")));
             case SetTheme(var choice) -> {
                 var prefs = choice instanceof ThemeChoice.Auto ? p.appearance(Prefs.Appearance.SYSTEM) : p;

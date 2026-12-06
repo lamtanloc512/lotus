@@ -104,6 +104,8 @@ public final class ClaudeCode implements AutoCloseable {
         final String effort;
         /** Whether the folder's own Claude Code files were loaded. */
         final boolean project;
+        /** What Lotuspad handed it to use ({@link Setup}), as flags. */
+        final List<String> flags;
         /** Claude Code's conversation the process was started from ({@code ""}: it started a new one). */
         final String resumed;
         boolean told; // it was sent a request (guarded by this)
@@ -131,7 +133,7 @@ public final class ClaudeCode implements AutoCloseable {
                 new java.util.concurrent.ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
         Proc(Process process, Path root, String model, String effort, Session.Mode mode, String resumed,
-             boolean project) {
+             boolean project, List<String> flags) {
             this.process = process;
             this.out = process.getOutputStream();
             this.root = root;
@@ -140,6 +142,7 @@ public final class ClaudeCode implements AutoCloseable {
             this.mode = mode;
             this.resumed = resumed;
             this.project = project;
+            this.flags = List.copyOf(flags);
         }
 
         synchronized void send(String line) throws IOException {
@@ -224,10 +227,21 @@ public final class ClaudeCode implements AutoCloseable {
      * project's hooks, helpers, allowed tools, plugins and {@code .mcp.json} servers ({@link ProjectSettings}) do not.
      */
     List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume, boolean project) {
+        return command(mode, model, effort, resume, project, List.of());
+    }
+
+    /**
+     * {@link #command(Session.Mode, String, String, Optional, boolean)} with what Lotuspad hands Claude Code to use
+     * ({@link Setup}): its {@code flags}, which say the setting sources themselves; none: Claude Code's own.
+     */
+    List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume, boolean project,
+                         List<String> flags) {
         var c = new ArrayList<>(List.of(claude.toString(), "-p", "--input-format", "stream-json", "--output-format",
                 "stream-json", "--verbose", "--permission-prompts", "host", "--permission-mode",
                 Control.permissionMode(mode)));
-        if (!project) {
+        if (!flags.isEmpty()) {
+            c.addAll(flags);
+        } else if (!project) {
             c.addAll(List.of("--setting-sources", "user"));
         }
         if (lotus.agent.UiBlocks.on()) {
@@ -446,6 +460,31 @@ public final class ClaudeCode implements AutoCloseable {
         trusted = java.util.Objects.requireNonNull(trusts, "trusts");
     }
 
+    /**
+     * What Lotuspad hands Claude Code to use in a folder (ADR 0082): the flags of its run folder, which name the setting
+     * sources, the MCP servers, the plugins and the rest.
+     */
+    @FunctionalInterface
+    public interface Setup {
+        /**
+         * The flags for a process in {@code dir}, whose own Claude Code files load as {@code project} says.
+         *
+         * @throws IOException when the run folder cannot be written
+         */
+        List<String> flags(Path dir, boolean project) throws IOException;
+    }
+
+    /** What each process is handed; {@code null}: Claude Code's own settings. */
+    private volatile Setup setup;
+
+    /**
+     * Hands every process what {@code s} gives, asked as a session's process starts; a process whose flags changed
+     * starts again with its next request.
+     */
+    public void setup(Setup s) {
+        setup = java.util.Objects.requireNonNull(s, "s");
+    }
+
     /** Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by default. */
     private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
             s -> java.util.Optional.empty();
@@ -472,17 +511,19 @@ public final class ClaudeCode implements AutoCloseable {
     private Proc proc(Path dir, String session, Session.Mode mode, String model, String effort) throws IOException {
         var p = procs.get(session);
         boolean project = trusted.test(dir);
+        var given = setup;
+        var flags = given == null ? List.<String>of() : given.flags(dir, project);
         if (p != null && (!p.process.isAlive() || p.stopped || !p.root.equals(dir) || !p.model.equals(model)
-                || !p.effort.equals(effort) || p.project != project)) {
+                || !p.effort.equals(effort) || p.project != project || !p.flags.equals(flags))) {
             end(session, p);
             p = null;
         }
         if (p == null) {
             var resume = Optional.ofNullable(ids.get(session));
-            var line = new ArrayList<>(command(mode, model, effort, resume, project));
+            var line = new ArrayList<>(command(mode, model, effort, resume, project, flags));
             crewAt.apply(session).ifPresent(url -> line.addAll(crewFlags(url)));
             var process = process(line).directory(dir.toFile()).start();
-            var started = new Proc(process, dir, model, effort, mode, resume.orElse(""), project);
+            var started = new Proc(process, dir, model, effort, mode, resume.orElse(""), project, flags);
             Thread.ofPlatform().daemon().name("claude-code-out").start(() -> read(started)); // a blocked pipe read never holds a carrier of the virtual threads
             started.errors = Thread.ofPlatform().daemon().name("claude-code-err").start(() -> errors(started));
             procs.put(session, started);

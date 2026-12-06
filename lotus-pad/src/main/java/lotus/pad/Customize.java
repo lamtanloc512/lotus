@@ -42,6 +42,48 @@ final class Customize {
     record Turn(String id, boolean on) implements Msg {
     }
 
+    /** Copy in again what Claude Code and Codex have that was not imported yet (ADR 0082). */
+    record ImportAgain() implements Msg {
+    }
+
+    /**
+     * An import from Claude Code and Codex ended: the source keys it copied in, what failed, and what {@code root}
+     * reads as after it.
+     */
+    record Imported(List<String> copied, List<String> problems, Path root, AgentSetup setup) implements Msg {
+        Imported {
+            copied = List.copyOf(copied);
+            problems = List.copyOf(problems);
+        }
+    }
+
+    /**
+     * Copies in, off the UI thread, what Claude Code and Codex have that Lotuspad has not imported yet, then reads the
+     * shown session's folder again.
+     */
+    static Cmd<Pad.Msg> importAll(Pad.Model m, Pad.Env env) {
+        var root = root(m);
+        var agent = env.agent();
+        return Cmd.perform(() -> {
+            var r = agent.importSetup();
+            return new Imported(r.copied(), r.problems(), root, agent.setup(root));
+        }, r -> r.fold(x -> x, e -> new Failed("Could not import from Claude Code and Codex", e)));
+    }
+
+    /** What an import says in a toast: {@code 12 skills, 3 MCP servers}. */
+    static String imported(List<String> copied) {
+        var counts = lotus.agent.setup.Importer.counts(copied);
+        var out = new ArrayList<String>();
+        counts.forEach((kind, n) -> out.add(n + " " + switch (kind) {
+            case MCP -> n == 1 ? "MCP server" : "MCP servers";
+            case PLUGIN -> n == 1 ? "plugin" : "plugins";
+            case SKILL -> n == 1 ? "skill" : "skills";
+            case COMMAND -> n == 1 ? "command" : "commands";
+            case AGENT -> n == 1 ? "subagent" : "subagents";
+        }));
+        return String.join(", ", out);
+    }
+
     /** A change could not be made. */
     record Failed(String what, String why) implements Msg {
     }
@@ -267,6 +309,15 @@ final class Customize {
                 }, r -> r.fold(s -> new Was(root, s), e -> new Failed("Could not turn " + id + (on ? " on" : " off"), e))));
             }
             case Failed(var what, var why) -> Toasts.show(m, Kit.Tone.ERROR, what, why);
+            case ImportAgain() -> Next.of(m, importAll(m, env));
+            case Imported(var copied, var problems, var root, var setup) -> {
+                var stored = m.harness(h.layout(h.layout().chat(h.layout().chat().setup(root, setup))));
+                if (!copied.isEmpty()) {
+                    yield Toasts.show(stored, Kit.Tone.SUCCESS, "Imported from Claude Code and Codex", imported(copied)
+                            + (problems.isEmpty() ? "" : "; " + problems.size() + " could not be copied"));
+                }
+                yield Next.of(stored); // nothing new: a launch says nothing
+            }
             case OpenPart(var file) -> Harness.update(m, new Harness.OpenInEditor(file.toString()), env);
             case Add(var adding) -> Next.of(m.harness(h.dialog(java.util.Optional.of(Form.of(adding)))));
             case Name(var text) -> form(m).map(f -> Next.<Pad.Model, Pad.Msg>of(dialog(m, new Form(f.adding(), text, f.detail(), f.project(),
@@ -481,12 +532,15 @@ final class Customize {
 
     // ---- the view ----------------------------------------------------------------------------------
 
-    /** The section's body: a note on the backend, then the plugins, MCP servers, skills, commands and subagents. */
+    /**
+     * The section's body: what the shown session's provider gets (ADR 0082), a note on what it keeps of its own, then the
+     * plugins, MCP servers, skills, commands and subagents.
+     */
     static Node<Pad.Msg> body(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var chat = m.harness().layout().chat();
-        var setup = chat.setup(root(m));
+        var setup = chat.setup(root(m)).gets(lotus.agent.setup.Target.of(chat.running().provider()));
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         note(chat.running().provider()).ifPresent(n -> parts.add(ui.row(k.icon(Icons.INFO, 13).color(t.mutedForeground()),
                         k.text(n, Type.XS).color(t.mutedForeground()).grow(1))
@@ -525,13 +579,16 @@ final class Customize {
         return ui.column(parts).gap(t.space(3));
     }
 
-    /** What the panel says when the backend reads its own settings, not these. */
+    /**
+     * What the panel says of what the backend keeps besides what Lotuspad hands it (ADR 0082); what is listed is what it
+     * gets. Settings › Skills & MCP switches each item per provider.
+     */
     static java.util.Optional<String> note(AgentSettings.Provider provider) {
         return switch (provider) {
-            case CLAUDE_CODE -> java.util.Optional.of("Claude Code reads its own skills, plugins and MCP servers from"
-                    + " ~/.claude. What is listed here is for Lotuspad's own agent.");
-            case CODEX -> java.util.Optional.of("Codex reads its own settings from ~/.codex. What is listed here is for"
-                    + " Lotuspad's own agent.");
+            case CLAUDE_CODE -> java.util.Optional.of("Claude Code gets what is listed here, and its own built-in skills."
+                    + " Your claude.ai connectors are not loaded. Switch items per provider in Settings › Skills & MCP.");
+            case CODEX -> java.util.Optional.of("Codex gets what is listed here but commands, which it has none of, and"
+                    + " its own bundled plugins. Switch items per provider in Settings › Skills & MCP.");
             case ANTHROPIC, OPENAI -> java.util.Optional.empty();
         };
     }

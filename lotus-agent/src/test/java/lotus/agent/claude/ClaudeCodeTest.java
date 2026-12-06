@@ -495,4 +495,23 @@ class ClaudeCodeTest {
         assertThat(commandLines().getFirst()).containsSubsequence("--setting-sources", "user");
         assertThat(commandLines().getLast()).doesNotContain("--setting-sources");
     }
+
+    /**
+     * What Lotuspad hands Claude Code (ADR 0082) takes the place of its own settings: the flags name the setting sources,
+     * so the user's are not added, and a change of them starts the session's process again.
+     */
+    @Example
+    void whatLotuspadHandsOverIsWhatLoads() throws IOException {
+        var given = new java.util.concurrent.atomic.AtomicReference<>(List.of("--setting-sources", "",
+                "--strict-mcp-config", "--mcp-config", "/run/a/mcp.json"));
+        claude.setup((dir, project) -> given.get());
+        run("hello", Session.Mode.AUTO, c -> true);
+        run("hello", Session.Mode.AUTO, c -> true);
+        given.set(List.of("--setting-sources", "", "--strict-mcp-config", "--mcp-config", "/run/b/mcp.json"));
+        run("hello", Session.Mode.AUTO, c -> true);
+        assertThat(commandLines()).hasSize(2);
+        assertThat(commandLines().getFirst()).containsSubsequence("--setting-sources", "", "--strict-mcp-config",
+                "--mcp-config", "/run/a/mcp.json").doesNotContain("user");
+        assertThat(commandLines().getLast()).contains("/run/b/mcp.json");
+    }
 }

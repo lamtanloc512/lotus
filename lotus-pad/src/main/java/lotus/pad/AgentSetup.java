@@ -23,13 +23,20 @@ import lotus.agent.scope.SkillFiles;
  * @param commands the custom commands
  * @param agents   the subagents defined in files
  * @param problems what could not be read
+ * @param snapshot where each item came from and how it is switched for each target (ADR 0082)
  */
 record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Server> servers, List<Part> skills,
-                  List<Part> commands, List<Part> agents, List<String> problems) {
+                  List<Part> commands, List<Part> agents, List<String> problems,
+                  lotus.agent.setup.Snapshot snapshot) {
 
     /** Nothing read yet. */
     static final AgentSetup EMPTY = new AgentSetup(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-            List.of());
+            List.of(), lotus.agent.setup.Snapshot.EMPTY);
+
+    AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Server> servers, List<Part> skills,
+               List<Part> commands, List<Part> agents, List<String> problems) {
+        this(plugins, markets, servers, skills, commands, agents, problems, lotus.agent.setup.Snapshot.EMPTY);
+    }
 
     AgentSetup {
         plugins = List.copyOf(plugins);
@@ -39,6 +46,36 @@ record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Se
         commands = List.copyOf(commands);
         agents = List.copyOf(agents);
         problems = List.copyOf(problems);
+        Objects.requireNonNull(snapshot, "snapshot");
+    }
+
+    /** The item's entry in the snapshot, if it has one. */
+    Optional<lotus.agent.setup.Effective.Entry> entry(lotus.agent.setup.Item item) {
+        return snapshot.inventory().stream().filter(e -> e.item().equals(item)).findFirst();
+    }
+
+    /** Whether {@code target} gets {@code item} here; an item the snapshot does not name is on. */
+    boolean on(lotus.agent.setup.Item item, lotus.agent.setup.Target target) {
+        return entry(item).map(e -> snapshot.on(e, target)).orElse(true);
+    }
+
+    /** Where {@code item} came from, as the snapshot says; Lotuspad's own when it does not name it. */
+    lotus.agent.setup.Origin source(lotus.agent.setup.Item item) {
+        return entry(item).map(lotus.agent.setup.Effective.Entry::origin).orElse(lotus.agent.setup.Origin.LOTUS);
+    }
+
+    /** This with only what {@code target} gets: the plugins, servers and parts it is handed. */
+    AgentSetup gets(lotus.agent.setup.Target target) {
+        if (snapshot.inventory().isEmpty()) {
+            return this;
+        }
+        return new AgentSetup(plugins.stream().filter(p -> on(lotus.agent.setup.Item.plugin(p.id()), target)).toList(),
+                markets, servers.stream().filter(s -> on(lotus.agent.setup.Item.mcp(s.name()), target)).toList(),
+                skills.stream().filter(s -> on(lotus.agent.setup.Item.skill(s.name()), target)).toList(),
+                target == lotus.agent.setup.Target.CODEX ? List.of()
+                        : commands.stream().filter(s -> on(lotus.agent.setup.Item.command(s.name()), target)).toList(),
+                agents.stream().filter(s -> on(lotus.agent.setup.Item.agent(s.name()), target)).toList(), problems,
+                snapshot);
     }
 
     /** Whose a part is. */
@@ -224,6 +261,15 @@ record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Se
      * {@code store}, and the servers' {@code connections}. Never throws: what cannot be read is named.
      */
     static AgentSetup read(Path settingsFolder, Path root, PluginStore store, Connections connections) {
+        return read(settingsFolder, root, store, connections, Optional.empty(), false);
+    }
+
+    /**
+     * {@link #read(Path, Path, PluginStore, Connections)} with what {@code setup} keeps for every provider (ADR 0082): every
+     * plugin's parts, on or off, the project's servers while it is {@code trusted}, and the snapshot of switches.
+     */
+    static AgentSetup read(Path settingsFolder, Path root, PluginStore store, Connections connections,
+                           Optional<lotus.agent.setup.SetupStore> setup, boolean trusted) {
         var problems = new ArrayList<String>();
         var listed = store.installed();
         problems.addAll(listed.problems());
@@ -231,7 +277,8 @@ record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Se
                 p.entry().version(), p.manifest().description(), p.entry().enabled(), p.root(), p.manifest().unused()))
                 .toList();
         var settings = settingsFolder.toAbsolutePath().normalize();
-        var files = new SkillFiles(settings, root, listed::enabled);
+        var files = setup.isPresent() ? new SkillFiles(settings, root, listed::plugins)
+                : new SkillFiles(settings, root, listed::enabled);
         var skills = files.skillsFound().stream().map(f -> new Part(f.value().name(), f.value().description(),
                 origin(f, settings), f.file())).toList();
         var commands = files.commandsFound().stream().map(f -> new Part(f.value().name(), f.value().description(),
@@ -248,13 +295,29 @@ record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Se
         } catch (java.io.IOException e) {
             problems.add("mcp.json: " + e.getMessage());
         }
-        var theirs = PluginStore.servers(listed.enabled());
+        if (trusted && setup.isPresent()) {
+            for (var f : List.of(root.resolve(".mcp.json"), root.resolve(".lotuspad").resolve("mcp.json"))) {
+                try {
+                    if (java.nio.file.Files.isRegularFile(f)) {
+                        var theirs = McpServers.parseEither(java.nio.file.Files.readString(f));
+                        theirs.servers().forEach(s -> {
+                            servers.removeIf(x -> x.name().equals(s.name()));
+                            servers.add(server(s, Origin.PROJECT, connections));
+                        });
+                    }
+                } catch (java.io.IOException e) {
+                    problems.add(f.getFileName() + ": " + e.getMessage());
+                }
+            }
+        }
+        var theirs = PluginStore.servers(setup.isPresent() ? listed.plugins() : listed.enabled());
         problems.addAll(theirs.problems());
         for (var s : theirs.servers()) {
             var plugin = s.name().substring("plugin:".length(), s.name().indexOf(':', "plugin:".length()));
             servers.add(server(s, new Origin(Whose.PLUGIN, plugin), connections));
         }
-        return new AgentSetup(plugins, store.markets(), servers, skills, commands, agents, problems);
+        var snapshot = setup.map(x -> x.read(root, trusted)).orElse(lotus.agent.setup.Snapshot.EMPTY);
+        return new AgentSetup(plugins, store.markets(), servers, skills, commands, agents, problems, snapshot);
     }
 
     private static Origin origin(SkillFiles.Found<?> f, Path settings) {
