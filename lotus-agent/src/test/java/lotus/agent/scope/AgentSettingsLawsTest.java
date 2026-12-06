@@ -62,6 +62,33 @@ class AgentSettingsLawsTest {
         assertThat(AgentSettings.read(s.render(env), env)).isEqualTo(s);
     }
 
+    @Property
+    void readySettingsAreKeptWhateverIsInstalled(@ForAll("settings") AgentSettings s, @ForAll boolean claude,
+                                                 @ForAll boolean codex) {
+        net.jqwik.api.Assume.that(s.ready());
+        assertThat(s.orInstalled(claude, codex)).isSameAs(s);
+    }
+
+    @Property
+    void settingsWithNothingSetUpRunOnAnInstalledCommandLine(@ForAll("unset") AgentSettings s,
+                                                             @ForAll boolean claude, @ForAll boolean codex) {
+        var after = s.orInstalled(claude, codex);
+        assertThat(after.ready()).isEqualTo(claude || codex);
+        assertThat(after.provider()).isEqualTo(claude ? AgentSettings.Provider.CLAUDE_CODE
+                : codex ? AgentSettings.Provider.CODEX : s.provider());
+        assertThat(after.effort()).isEqualTo(s.effort());
+        assertThat(after.keys()).isEqualTo(s.keys());
+    }
+
+    @Provide
+    Arbitrary<AgentSettings> unset() {
+        var kept = Arbitraries.maps(Arbitraries.of("a.example", "b.example"),
+                Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(10)).ofMaxSize(2);
+        return Combinators.combine(Arbitraries.of(AgentSettings.Provider.ANTHROPIC, AgentSettings.Provider.OPENAI),
+                Arbitraries.of("", "sonnet", "gpt-5"), Arbitraries.of(AgentSettings.Effort.class), kept)
+                .as((p, m, e, k) -> new AgentSettings(p, "", m, "", e, AgentSettings.Auth.KEY, k));
+    }
+
     @Example
     void onlyTheCommandLinesRunTheAgentThemselves() {
         assertThat(AgentSettings.Provider.CODEX.runsItself()).isTrue();

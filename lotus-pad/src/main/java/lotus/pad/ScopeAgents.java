@@ -96,11 +96,18 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
 
     /**
      * Signing in with {@code login}, and running on the Codex {@code findCodex} finds or the Claude Code
-     * {@code findClaude} finds: each looked for again until it is found.
+     * {@code findClaude} finds: each looked for again until it is found. Settings with no model set up run on
+     * whichever of the two is installed ({@link AgentSettings#orInstalled}).
      */
     ScopeAgents(lotus.agent.scope.AgentOptions options, java.util.Optional<ConsoleLogin> login,
                 Supplier<java.util.Optional<Codex>> findCodex, Supplier<java.util.Optional<ClaudeCode>> findClaude) {
-        this(AgentSettings.load(), options, login, findCodex, findClaude, Agents.settingsFolder(), Agents::of);
+        this(installed(AgentSettings.load(), findCodex, findClaude), options, login, findCodex, findClaude,
+                Agents.settingsFolder(), Agents::of);
+    }
+
+    private static AgentSettings installed(AgentSettings s, Supplier<java.util.Optional<Codex>> findCodex,
+                                           Supplier<java.util.Optional<ClaudeCode>> findClaude) {
+        return s.ready() ? s : s.orInstalled(findClaude.get().isPresent(), findCodex.get().isPresent());
     }
 
     /** With {@code settings} at first, the settings folder {@code settingsFolder} and agents made by {@code maker}. */

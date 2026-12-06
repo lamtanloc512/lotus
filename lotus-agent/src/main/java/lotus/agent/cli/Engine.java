@@ -34,7 +34,9 @@ public interface Engine extends AutoCloseable {
 
     /** The engine the user's settings name, working in {@code root}; the {@code PATH} searched is {@code path}. */
     static Engine of(Path root, List<Path> path) {
-        var settings = AgentSettings.load();
+        var loaded = AgentSettings.load();
+        var settings = loaded.ready() ? loaded : loaded.orInstalled(
+                lotus.agent.claude.ClaudeCode.find(path).isPresent(), lotus.agent.codex.Codex.find(path).isPresent());
         var dir = root.toAbsolutePath().normalize();
         if (settings.provider() == AgentSettings.Provider.CODEX) {
             var codex = lotus.agent.codex.Codex.find(path).map(c -> new lotus.agent.codex.Codex(c, path))

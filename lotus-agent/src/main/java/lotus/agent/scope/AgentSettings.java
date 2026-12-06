@@ -244,6 +244,20 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
     }
 
     /**
+     * These settings, or, when they are not {@link #ready()}, a command line installed here that signs in by itself:
+     * Claude Code when {@code claudeCode}, else Codex when {@code codex}, with its own default model. Pure.
+     *
+     * <p>Laws: ready settings come back as they are; the result is ready whenever either command line is installed;
+     * the effort and the kept keys stay.
+     */
+    public AgentSettings orInstalled(boolean claudeCode, boolean codex) {
+        if (ready() || !(claudeCode || codex)) {
+            return this;
+        }
+        return new AgentSettings(claudeCode ? Provider.CLAUDE_CODE : Provider.CODEX, "", "", "", effort, Auth.KEY, keys);
+    }
+
+    /**
      * These settings' keys and sign-in, sending where {@code picked} sends (its provider and address) with its model
      * and effort: a session's own model kept apart from the keys, which stay the ones in use. Pure.
      */
