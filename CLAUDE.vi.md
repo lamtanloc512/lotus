@@ -82,7 +82,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0040 Chi phí agent](docs/adr/0040-agent-cost.vi.md): `TokenBench`, cache theo nhà cung cấp (`Caching`), tool trả văn bản thuần, cắt instruction và output.
 - [0041 Nén hội thoại và context](docs/adr/0041-compaction-and-context.vi.md): tóm tắt chạy nền khi tới ngưỡng của model (`Compaction`, `CompactAt`); một request mang gì (`Context`).
 - [0042 Nút giữa chuột](docs/adr/0042-middle-button.vi.md): `onMiddlePress`; mọi tab đóng bằng nút này.
-- [0043 Panel thư mục và các pane của trình soạn thảo](docs/adr/0043-folder-panel-and-editor-panes.vi.md): chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor, kéo để chia (`Panes.Zone`).
+- [0043 Panel thư mục và các pane của trình soạn thảo](docs/adr/0043-folder-panel-and-editor-panes.vi.md): chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor, kéo để chia (`Panes.Zone`); mỗi project là một hàng riêng (`PadView.folders`), nút con mắt để hiện file ẩn.
 - [0044 Đóng tab và vùng chọn](docs/adr/0044-closing-and-selections.vi.md): đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`).
 - [0045 Xem trước Markdown và Mermaid](docs/adr/0045-markdown-preview-and-mermaid.vi.md): tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class, state diagram, Gantt và pie chart Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng.
 - [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal và dự án đi theo phiên đang chọn. Hỗ trợ `--fresh`.

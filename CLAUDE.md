@@ -80,7 +80,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0040 Agent cost](docs/adr/0040-agent-cost.md): `TokenBench`, provider caching (`Caching`), plain-text tools, instructions and outputs cut.
 - [0041 Compaction and context](docs/adr/0041-compaction-and-context.md): a background summary at the model's share (`Compaction`, `CompactAt`); what a request carries (`Context`).
 - [0042 Middle button](docs/adr/0042-middle-button.md): `onMiddlePress`; every tab closes with it.
-- [0043 Folder panel and editor panes](docs/adr/0043-folder-panel-and-editor-panes.md): Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes, drag to split (`Panes.Zone`).
+- [0043 Folder panel and editor panes](docs/adr/0043-folder-panel-and-editor-panes.md): Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes, drag to split (`Panes.Zone`); every project as a row of its own (`PadView.folders`), an eye button for hidden files.
 - [0044 Closing and selections](docs/adr/0044-closing-and-selections.md): closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`).
 - [0045 Markdown preview and Mermaid](docs/adr/0045-markdown-preview-and-mermaid.md): `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs.
 - [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals, and the project following the selected session. Supports `--fresh`.

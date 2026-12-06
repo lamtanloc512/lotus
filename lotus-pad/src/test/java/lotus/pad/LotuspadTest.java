@@ -322,7 +322,8 @@ class LotuspadTest {
         assertThat(app.dump()).contains("dragWindow"); // the title bar the app draws moves the window
         app.key("mod-o").settle();
         assertThat(app.state().root()).isEqualTo(other.toAbsolutePath().normalize());
-        assertThat(app.dump()).contains("text \"DOCS\"").contains("text \"readme.md\"");
+        // the folder before stays a project of its own, so the panel shows both
+        assertThat(app.dump()).contains("text \"PROJECTS\"").contains("text \"readme.md\"");
         assertThat(app.state().docs()).hasSize(1); // notes.txt stays open
         assertThat(remembered).containsExactly(other.toAbsolutePath().normalize());
         var cancelled = new Pad.Env(() -> { }, java.util.Optional::empty, remembered::add, AgentPort.NONE);

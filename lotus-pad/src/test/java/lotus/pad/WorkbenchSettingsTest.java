@@ -346,6 +346,55 @@ class WorkbenchSettingsTest {
         assertThat(line(app.dump(), "text \"b.txt\"")).doesNotContain("weight=700");
     }
 
+    /** Several projects show as rows of their own: the open one open, another opened in place, a double press works there. */
+    @Example
+    void theFolderPanelShowsEveryProject() throws IOException {
+        var other = Files.createTempDirectory("other").toRealPath();
+        Files.writeString(other.resolve("far.txt"), "far\n");
+        Files.writeString(other.resolve(".hidden"), "x\n");
+        try {
+            var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), Pad.Env.quitting(() -> { }),
+                            PadView.Chrome.PLAIN, Prefs.DEFAULT.projects(List.of(root, other))), Size.of(1300, 800),
+                    TextMeasurer.monospace(), Platform.MAC)
+                    .send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+            var rows = PadView.rows(app.state());
+            assertThat(rows).filteredOn(PadView.Row::project).extracting(PadView.Row::path).containsExactly(root, other);
+            assertThat(rows).filteredOn(r -> r.path().equals(root.resolve("notes.txt")))
+                    .extracting(PadView.Row::depth).containsExactly(1);
+            assertThat(app.dump()).contains("text \"PROJECTS\"").doesNotContain("text \"far.txt\"");
+            app.send(new Pad.Toggle(other)).settle();
+            assertThat(app.dump()).contains("text \"far.txt\"").doesNotContain("text \".hidden\"");
+            app.send(new Pad.Toggle(root)).settle();
+            assertThat(app.dump()).doesNotContain("text \"notes.txt\"");
+            app.send(new Settings.Set("project_panel.hide_hidden", "false")).settle();
+            assertThat(app.dump()).contains("text \".hidden\"");
+            app.doubleClick(other.getFileName().toString()).settle();
+            assertThat(app.state().root()).isEqualTo(other);
+        } finally {
+            try (var walk = Files.walk(other)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+            }
+        }
+    }
+
+    /** The panel's eye button shows the hidden files, and hides them again. */
+    @Example
+    void theEyeButtonShowsHiddenFiles() {
+        var app = pad();
+        assertThat(app.dump()).doesNotContain("text \".env\"");
+        assertThat(PadView.rows(app.state())).noneMatch(PadView.Row::project);
+        click(app, "Set[key=project_panel.hide_hidden, value=false]");
+        assertThat(app.dump()).contains("text \".env\"");
+        click(app, "Set[key=project_panel.hide_hidden, value=true]");
+        assertThat(app.dump()).doesNotContain("text \".env\"");
+    }
+
+    private static void click(Headless<Pad.Model, Pad.Msg> app, String sends) {
+        var line = app.dump().lines().filter(l -> l.contains("onPress=" + sends)).findFirst().orElseThrow();
+        var nums = line.substring(line.indexOf('[') + 1, line.indexOf(']')).split("[ ,x]+");
+        app.click(Float.parseFloat(nums[0]) + 4, Float.parseFloat(nums[1]) + 4).settle();
+    }
+
     @Example
     void indentAndGuidesFollowTheirSettings() {
         var app = pad().send(new Pad.Toggle(root.resolve("src"))).settle();

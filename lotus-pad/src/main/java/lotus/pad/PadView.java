@@ -156,9 +156,13 @@ final class PadView {
 
     /**
      * One row of the folder panel: an entry of {@code path}'s folder, or when {@code hidden} is more than 0 the
-     * note that {@code hidden} entries of the folder {@code path} are not shown.
+     * note that {@code hidden} entries of the folder {@code path} are not shown, or when {@code project} a project's
+     * own folder, the top of its entries when the panel shows several projects ({@link #folders}).
      */
-    record Row(Path path, boolean folder, int depth, int hidden) {
+    record Row(Path path, boolean folder, int depth, int hidden, boolean project) {
+        Row(Path path, boolean folder, int depth, int hidden) {
+            this(path, folder, depth, hidden, false);
+        }
     }
 
     /**
@@ -184,8 +188,13 @@ final class PadView {
         if (m.projects().outline().shown()) {
             return ui.column(Outline.view(m, k)).width(m.prefs().sidebar());
         }
-        var revealAction = Menus.revealActive(m).map(msg -> k.iconButton(Icons.CROSSHAIR, msg, Kit.Size.XS));
-        var header = header(k, name, revealAction);
+        boolean hiding = Workbench.on(m, "project_panel.hide_hidden");
+        var hidden = k.iconButton(hiding ? Icons.EYE_OFF : Icons.EYE,
+                new Settings.Set("project_panel.hide_hidden", hiding ? "false" : "true"), Kit.Size.XS,
+                hiding ? "Show hidden files" : "Hide hidden files");
+        var actions = ui.row(Menus.revealActive(m).map(msg -> k.iconButton(Icons.CROSSHAIR, msg, Kit.Size.XS))
+                .orElseGet(() -> ui.row()), hidden).align(Align.CENTER);
+        var header = header(k, folders(m).size() > 1 ? "Projects" : name, Optional.of(actions));
         var reveal = picked.reveal().orElse(null);
         var selected = reveal == null ? current : reveal.path();
         float tall = treeRow(m.prefs());
@@ -242,7 +251,7 @@ final class PadView {
         boolean open = key.open();
         Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                 : ui.row().width(14);
-        var label = r.path().getFileName().toString();
+        var label = r.path().getFileName() == null ? r.path().toString() : r.path().getFileName().toString();
         boolean pictured = r.folder() ? look.folderIcons() : look.fileIcons();
         Node<Msg> kind = !pictured ? ui.row().width(0)
                 : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
@@ -253,7 +262,7 @@ final class PadView {
         var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
                 label, "", key.lit(), press).height(look.tall());
         row = named(row, Style.empty().fontSize(look.textSize()));
-        if (r.folder() && look.boldFolders()) {
+        if (r.folder() && look.boldFolders() || r.project()) {
             row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
         }
         var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(r.depth() + 1);
@@ -264,7 +273,8 @@ final class PadView {
         if (key.reveal().isPresent()) {
             item = item.revealed();
         }
-        var shown = r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
+        var shown = r.project() ? item.onDoublePress(new Projects.Open(r.path()))
+                : r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
         return key.reveal().isPresent() ? shown.key(key.reveal().get()) : shown.key(r.path().toString());
     }
 
@@ -377,11 +387,42 @@ final class PadView {
 
     /**
      * The rows of the panel: the root's entries, each open folder's below it, as the panel's settings leave and order
-     * them ({@link Workbench#shown}), no folder showing more than {@link #FOLDER_ROWS}.
+     * them ({@link Workbench#shown}), no folder showing more than {@link #FOLDER_ROWS}. With several projects each
+     * project's folder is a row of its own, its entries below it while it is open.
      */
     static List<Row> rows(Model m) {
         var out = new ArrayList<Row>();
-        walk(m, m.root(), 0, out);
+        var folders = folders(m);
+        if (folders.size() == 1) {
+            walk(m, m.root(), 0, out);
+            return out;
+        }
+        for (var f : folders) {
+            out.add(new Row(f, true, 0, 0, true));
+            if (m.expanded().contains(f)) {
+                walk(m, f, 1, out);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The folders the panel shows, one a project, in the order they were added: the open folder stands for the
+     * project it is a worktree of, and comes first when no project holds it.
+     */
+    static List<Path> folders(Model m) {
+        var projects = m.projects();
+        var owner = projects.owner(m.root());
+        var out = new ArrayList<Path>();
+        if (owner.isEmpty()) {
+            out.add(m.root());
+        }
+        for (var r : projects.roots()) {
+            var f = owner.filter(r::equals).isPresent() ? m.root() : r;
+            if (!out.contains(f)) {
+                out.add(f);
+            }
+        }
         return out;
     }
 

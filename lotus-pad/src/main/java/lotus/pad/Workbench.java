@@ -155,12 +155,17 @@ final class Workbench {
         return globs;
     }
 
-    /** Whether {@code path}, under the open folder, is left out by {@code file_scan_exclusions}. */
+    /** Whether {@code path}, under the open folder or a project's, is left out by {@code file_scan_exclusions}. */
     static boolean excluded(Model m, Path path) {
-        if (!path.startsWith(m.root()) || path.equals(m.root())) {
-            return false;
+        if (path.startsWith(m.root())) {
+            return !path.equals(m.root()) && exclusions(m).excludes(m.root().relativize(path).toString());
         }
-        return exclusions(m).excludes(m.root().relativize(path).toString());
+        for (var r : m.projects().roots()) {
+            if (path.startsWith(r)) {
+                return !path.equals(r) && exclusions(m).excludes(r.relativize(path).toString());
+            }
+        }
+        return false;
     }
 
     private record Indexed(List<Path> index, Globs globs, List<Path> kept) {
