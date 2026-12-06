@@ -160,6 +160,9 @@ final class MarkdownView {
         return k.ui().column(lines);
     }
 
+    /** A link under the pointer: faded a little, every piece of it alike, instead of a tint behind one word. */
+    private static final Style LINK_HOVER = Style.empty().opacity(0.7f);
+
     /** A code span up to this long is never broken at its spaces. */
     private static final int CODE_WORD = 40;
 
@@ -218,7 +221,10 @@ final class MarkdownView {
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var piece : word) {
             var style = piece.style();
-            var text = text(piece.text(), size, look, k).noWrap().color(style.link().isPresent() ? t.info() : t.foreground());
+            boolean pathLink = style.code() && style.link().isEmpty() && look.held().isPresent()
+                    && Harness.pathLike(piece.text().strip());
+            boolean linked = style.link().isPresent() || pathLink;
+            var text = text(piece.text(), size, look, k).noWrap().color(linked ? t.info() : t.foreground());
             if (style.code()) {
                 text = text.fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).style(look.font());
             }
@@ -231,7 +237,7 @@ final class MarkdownView {
                 text = text.style(Style.empty().italic(true));
             }
             Node<Pad.Msg> node = text;
-            if (style.code()) {
+            if (style.code() && !pathLink) {
                 // the space after a code span lies outside its tint
                 var body = piece.text().stripTrailing();
                 var tinted = ui.row(text.content().equals(body) ? text : text(body, size, look, k).noWrap()
@@ -241,20 +247,25 @@ final class MarkdownView {
                 node = body.length() == piece.text().length() ? tinted
                         : ui.row(tinted, text(piece.text().substring(body.length()), size, look, k).noWrap());
             }
-            if (style.code() && style.link().isEmpty() && look.held().isPresent()
-                    && Harness.pathLike(piece.text().strip())) { // a path in a code span opens as a link to it does
+            if (pathLink && !piece.text().equals(piece.text().stripTrailing())) { // the space after a path is not its own
+                var body = text(piece.text().stripTrailing(), size, look, k).noWrap().color(t.info())
+                        .fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).style(look.font());
+                node = ui.row(underlined(body, t.info(), k),
+                        text(piece.text().substring(piece.text().stripTrailing().length()), size, look, k).noWrap());
+            } else if (linked) {
+                node = underlined(node, t.info(), k);
+            }
+            if (pathLink) { // a path in a code span opens as a link to it does
                 var path = piece.text().strip();
-                node = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(path))
+                node = ui.row(node).onPress(look.link().apply(path))
                         .onPressHeld("mod", look.held().get().apply(path, "")).cursor(lotus.api.Cursor.HAND)
-                        .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
-                        .tooltip("Show beside \u00b7 " + (lotus.api.Platform.current() == lotus.api.Platform.MAC
+                        .hover(LINK_HOVER).tooltip("Show beside \u00b7 " + (lotus.api.Platform.current() == lotus.api.Platform.MAC
                                 ? "\u2318" : "Ctrl") + "-click to open in the editor");
             }
             if (style.link().isPresent()) {
                 var address = style.link().get();
-                var box = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(address))
-                        .cursor(lotus.api.Cursor.HAND).hover(Style.empty().background(k.hover()))
-                        .transition(Kit.COLORS);
+                var box = ui.row(node).onPress(look.link().apply(address)).cursor(lotus.api.Cursor.HAND)
+                        .hover(LINK_HOVER).tooltip(address);
                 // the whole word pressed, as the element it names: "Pad.update" though its pieces differ in style
                 var pressed = word.stream().filter(p -> p.style().link().equals(style.link())).map(Piece::text)
                         .collect(java.util.stream.Collectors.joining()).strip();
@@ -264,5 +275,13 @@ final class MarkdownView {
         }
         words.add((parts.size() == 1 ? parts.getFirst().node() : ui.row(parts)).key(words.size()));
         word.clear();
+    }
+
+    /**
+     * {@code node} over a line one pixel high in {@code color}: a link's underline, drawn under each of its pieces
+     * with the space after it, so a link of several words is underlined from end to end.
+     */
+    private static Node<Pad.Msg> underlined(Node<Pad.Msg> node, lotus.api.Color color, Kit<Pad.Msg> k) {
+        return k.ui().column(node, k.ui().row().height(1).background(color.withAlpha(0.7)));
     }
 }

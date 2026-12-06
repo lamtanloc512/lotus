@@ -302,7 +302,8 @@ final class HarnessView {
                     : PARTS.get(new PartKey(part, s.id(), s.phase(), s.busy(), p == parts.size() - 1,
                             new Same(chat.flipped()), new Same(chat.unclipped()), chat.running(),
                             changes, shows, syntaxKey, root, themeKey,
-                            GenUi.within(chat.forms(), s.id(), part.first(), part.last())), x -> draw.get());
+                            GenUi.within(chat.forms(), s.id(), part.first(), part.last()), new Same(chat.pictures())),
+                            x -> draw.get());
             drawn.ifPresent(keyed::add);
             int last = part.last();
             boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
@@ -331,7 +332,7 @@ final class HarnessView {
     private record PartKey(Steps.Part part, String session, Session.Phase phase, boolean busy, boolean last,
                            Same flipped, Same unclipped, ModelMenu.Backend running, Same changes, Chat.Shows shows,
                            Hashed syntax, java.nio.file.Path root, Hashed theme,
-                           java.util.Map<String, lotus.a2ui.Json> forms) {
+                           java.util.Map<String, lotus.a2ui.Json> forms, Same pictures) {
     }
 
     /**
@@ -417,7 +418,9 @@ final class HarnessView {
         return Optional.<Node<Pad.Msg>>ofNullable(switch (item) {
             case Session.User(var text) -> request(text, s, at, root, k);
             case Session.Steer steer -> SteerView.steer(steer, root, k);
-            case Session.Reply(var _, var text) -> reply(text, GenUi.prefix(s.id(), at), chat, syntax, k);
+            case Session.Reply(var _, var text) -> reply(text, GenUi.prefix(s.id(), at), chat,
+                    GenUi.mayHold(text) ? new GenUi.Shows(GenUi.before(s, at), chat.pictures(), root) : GenUi.Shows.NONE,
+                    syntax, k);
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
@@ -1209,13 +1212,13 @@ final class HarnessView {
      * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, and
      * code blocks are coloured as the editor colours their language.
      */
-    private static Node<Pad.Msg> reply(String text, String prefix, Chat chat, lotus.kit.SyntaxTheme syntax,
-                                       Kit<Pad.Msg> k) {
+    private static Node<Pad.Msg> reply(String text, String prefix, Chat chat, GenUi.Shows shows,
+                                       lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var forms = GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : java.util.Map.<String, lotus.a2ui.Json>of();
-        return REPLIES.get(new Drawn(text, k.theme(), syntax, prefix, forms), d -> {
+        return REPLIES.get(new Drawn(text, k.theme(), syntax, prefix, forms, shows), d -> {
             var look = new MarkdownView.Look(Type.SM, (f, i) -> GenUi.is(f)
-                    ? GenUi.block(f, d.prefix() + i, java.util.Optional.ofNullable(d.forms().get(d.prefix() + i)), k,
-                            () -> codeBlock(f, d.syntax(), k))
+                    ? GenUi.block(f, d.prefix() + i, java.util.Optional.ofNullable(d.forms().get(d.prefix() + i)),
+                            d.shows(), k, () -> codeBlock(f, d.syntax(), k))
                     : codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
                     .held((address, word) -> new Harness.OpenChatLink(address, word, true));
             return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
@@ -1223,11 +1226,11 @@ final class HarnessView {
     }
 
     /**
-     * A reply as it is drawn: its text in a theme and a syntax theme, the key its UI blocks start with, and what
-     * the user entered on them.
+     * A reply as it is drawn: its text in a theme and a syntax theme, the key its UI blocks start with, what the user
+     * entered on them, and what they continue and show ({@link GenUi.Shows}).
      */
     private record Drawn(String text, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax, String prefix,
-                         java.util.Map<String, lotus.a2ui.Json> forms) {
+                         java.util.Map<String, lotus.a2ui.Json> forms, GenUi.Shows shows) {
     }
 
     /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
@@ -1848,7 +1851,7 @@ final class HarnessView {
     }
 
     /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */
-    private static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
+    static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
         if (held(file) != Held.PICTURE) {
             return Optional.empty();
         }

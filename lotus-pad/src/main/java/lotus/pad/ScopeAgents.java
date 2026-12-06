@@ -111,6 +111,7 @@ final class ScopeAgents implements AgentPort {
         this.settingsFolder = settingsFolder;
         this.maker = maker;
         this.options = options;
+        lotus.agent.UiBlocks.on(options.generativeUi());
         this.login = login;
         this.findCodex = findCodex;
         this.findClaude = findClaude;
@@ -439,6 +440,40 @@ final class ScopeAgents implements AgentPort {
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
+    /** The most forms kept between launches; the ones changed longest ago go first. */
+    static final int FORMS = 200;
+
+    @Override
+    public Map<String, lotus.a2ui.Json> savedForms() {
+        try {
+            var file = formsFile();
+            if (!java.nio.file.Files.isRegularFile(file)) {
+                return Map.of();
+            }
+            return lotus.a2ui.Json.object(java.nio.file.Files.readString(file)).map(o -> Map.copyOf(o.fields()))
+                    .orElse(Map.of());
+        } catch (IOException e) {
+            return Map.of();
+        }
+    }
+
+    @Override
+    public synchronized void saveForms(Map<String, lotus.a2ui.Json> forms) throws IOException {
+        var kept = new java.util.LinkedHashMap<String, lotus.a2ui.Json>();
+        forms.entrySet().stream().skip(Math.max(0, forms.size() - FORMS)).forEach(e -> kept.put(e.getKey(), e.getValue()));
+        var file = formsFile();
+        java.nio.file.Files.createDirectories(file.getParent());
+        var temp = file.resolveSibling(file.getFileName() + ".tmp");
+        java.nio.file.Files.writeString(temp, new lotus.a2ui.Json.Obj(kept).render());
+        java.nio.file.Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** Where the forms are kept between launches: {@code forms.json} in Lotuspad's agent folder. */
+    private static Path formsFile() {
+        return Agents.settingsFolder().resolve("forms.json");
+    }
+
     /** Where the limits are kept between launches: {@code limits.tsv} in Lotuspad's agent folder. */
     private static Path limitsFile() {
         return Agents.settingsFolder().resolve("limits.tsv");
@@ -761,6 +796,7 @@ final class ScopeAgents implements AgentPort {
         }
         settings = next; // for the sessions that chose none, and new ones: the others keep theirs
         options = nextOptions;
+        lotus.agent.UiBlocks.on(nextOptions.generativeUi());
         if (!agents.values().stream().allMatch(a -> a.retune(nextOptions))) {
             reset(); // the next run builds the agents with these
         }

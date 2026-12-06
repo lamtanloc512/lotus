@@ -206,9 +206,85 @@ public sealed interface Json {
         return reader.i == text.length() ? Optional.of(value) : Optional.empty();
     }
 
+    /**
+     * The values of {@code text} one after another, apart by white space only (JSON lines, or objects written over
+     * several lines each); empty when anything in it does not read, or it holds none.
+     */
+    static Optional<java.util.List<Json>> sequence(String text, int most) {
+        var reader = new Reader(text);
+        var out = new java.util.ArrayList<Json>();
+        reader.skipBlanks();
+        while (reader.i < text.length() && out.size() < most) {
+            var value = reader.value(0);
+            if (value == null) {
+                return Optional.empty();
+            }
+            out.add(value);
+            reader.skipBlanks();
+        }
+        return out.isEmpty() ? Optional.empty() : Optional.of(out);
+    }
+
+    /** Where the first whole value of {@code text} ends; -1 when it does not end in {@code text}. */
+    static int end(String text) {
+        var reader = new Reader(text);
+        reader.skipBlanks();
+        return reader.value(0) == null ? -1 : reader.i;
+    }
+
     /** The top-level object of {@code text}; empty when it is not valid JSON or its value is not an object. */
     public static Optional<Obj> object(String text) {
         return parse(text).flatMap(j -> j instanceof Obj o ? Optional.of(o) : Optional.empty());
+    }
+
+    /**
+     * As much of {@code text}, perhaps cut short while it is written, as reads: cut after the last object or array
+     * that closed, with what was still open closed after it. The whole value when {@code text} is valid; empty when
+     * no object or array closed yet.
+     */
+    static Optional<Json> partial(String text) {
+        var whole = parse(text);
+        if (whole.isPresent()) {
+            return whole;
+        }
+        var cuts = new java.util.ArrayList<String>();
+        var open = new StringBuilder();
+        boolean inString = false;
+        for (int i = 0; i < text.length() && open.length() <= MAX_DEPTH; i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            switch (c) {
+                case '"' -> inString = true;
+                case '{', '[' -> open.append(c);
+                case '}', ']' -> {
+                    if (open.isEmpty()) {
+                        return Optional.empty();
+                    }
+                    open.setLength(open.length() - 1);
+                    var closers = new StringBuilder();
+                    for (int j = open.length() - 1; j >= 0; j--) {
+                        closers.append(open.charAt(j) == '{' ? '}' : ']');
+                    }
+                    cuts.add(text.substring(0, i + 1) + closers);
+                }
+                default -> {
+                }
+            }
+        }
+        for (int k = cuts.size() - 1; k >= 0 && k >= cuts.size() - 8; k--) {
+            var read = parse(cuts.get(k));
+            if (read.isPresent()) {
+                return read;
+            }
+        }
+        return Optional.empty();
     }
 
     /** One pass over one text; a method returns null at the first thing that is not valid. */

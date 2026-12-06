@@ -456,6 +456,7 @@ public final class Agents implements AutoCloseable {
         var every = lotus.agent.Context.Sent.EVERY;
         parts.add(part(lotus.agent.Context.Kind.SYSTEM, "Lotuspad's prompt", "Built in", basePrompt(root).length(),
                 every, "How to work, the folder, the tools' rules"));
+        parts.add(lotus.agent.UiBlocks.part(options.generativeUi()));
         if (options.readAgentsMd()) {
             rules(settingsFolder.resolve(AGENTS_MD), USER_HEADING, "Yours, for every project").ifPresent(parts::add);
             projectRules(root).flatMap(f -> rules(f, "The project's own instructions, from " + f.getFileName() + ":",
@@ -563,7 +564,7 @@ public final class Agents implements AutoCloseable {
      */
     public boolean retune(AgentOptions next) {
         if (next.maxSteps() != options.maxSteps() || next.readAgentsMd() != options.readAgentsMd()
-                || !next.compactAt().equals(options.compactAt())) {
+                || !next.compactAt().equals(options.compactAt()) || next.generativeUi() != options.generativeUi()) {
             return false;
         }
         options = next;
@@ -593,7 +594,7 @@ public final class Agents implements AutoCloseable {
      * the user's own AGENTS.md from {@code settingsFolder} and the project's rules ({@link #projectRules}).
      */
     static String prompt(Path root, Path settingsFolder, AgentOptions options) {
-        var base = basePrompt(root);
+        var base = basePrompt(root, options);
         if (!options.readAgentsMd()) {
             return base;
         }
@@ -649,6 +650,11 @@ public final class Agents implements AutoCloseable {
         return out.toString();
     }
 
+    /** The harness's own prompt for {@code root}, with the generative UI instructions when {@code options} ask. */
+    static String basePrompt(Path root, AgentOptions options) {
+        return basePrompt(root) + (options.generativeUi() ? lotus.agent.UiBlocks.INSTRUCTIONS : "");
+    }
+
     static String basePrompt(Path root) {
         return """
                 You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
@@ -669,7 +675,7 @@ public final class Agents implements AutoCloseable {
                 Paths are relative to the project folder. Keep changes small and focused on the request.
                 When you are done, say briefly what you changed and why. The user reviews every change as a
                 diff, and may be asked to allow your edits and commands before they run.
-                """.formatted(root) + lotus.agent.UiBlocks.INSTRUCTIONS;
+                """.formatted(root);
     }
 
     private RuntimeContext context(String sessionId) {

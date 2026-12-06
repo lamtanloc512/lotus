@@ -56,6 +56,47 @@ class SurfaceLawsTest {
         assertThat(s.component(last.text("id").orElseThrow())).contains(last);
     }
 
+    @Property
+    void aWholeTextReadPartiallyIsTheTextRead(@ForAll("components") List<String> components) {
+        var text = update(components);
+        assertThat(Surface.partial(text, java.util.Map.of())).contains(ok(Surface.read(text)));
+    }
+
+    @Property
+    void aTextCutShortReadsAsFarAsItGoes(@ForAll("components") List<String> components,
+                                         @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 400) int cut) {
+        var text = update(components);
+        var prefix = text.substring(0, Math.min(cut, text.length()));
+        Surface.partial(prefix, java.util.Map.of()).ifPresent(s ->
+                assertThat(ok(Surface.read(text)).components().keySet()).containsAll(s.components().keySet()));
+    }
+
+    @Property
+    void continuingASurfaceIsReadingBothAsOne(@ForAll("components") List<String> components,
+                                              @ForAll("components") List<String> more) {
+        var first = update(components);
+        var second = update(more.subList(1, more.size()).isEmpty() ? more : more.subList(1, more.size()));
+        assertThat(ok(Surface.read(second, Surface.all(List.of(first)))))
+                .isEqualTo(ok(Surface.read(first + "\n" + second)));
+    }
+
+    @Test
+    void anUpdateWithoutAValueRemovesIt() {
+        var model = "{\"updateDataModel\":{\"surfaceId\":\"s\",\"path\":\"/a\",\"value\":1}}";
+        var gone = "{\"updateDataModel\":{\"surfaceId\":\"s\",\"path\":\"/a\"}}";
+        var s = ok(Surface.read(update(List.of(text("root", "x"))) + "\n" + model + "\n" + gone));
+        assertThat(Data.get(s.data(), "/a")).isEmpty();
+    }
+
+    @Test
+    void aThemeAndSendingTheModelAreRead() {
+        var create = "{\"createSurface\":{\"surfaceId\":\"s\",\"catalogId\":\"x\",\"theme\":{\"primaryColor\":\"#00BFFF\"},"
+                + "\"sendDataModel\":true}}";
+        var s = ok(Surface.read(create + "\n" + update(List.of(text("root", "x")))));
+        assertThat(s.primary()).contains("#00BFFF");
+        assertThat(s.sendsModel()).isTrue();
+    }
+
     @Test
     void readsEveryShape() {
         var create = "{\"version\":\"v0.9\",\"createSurface\":{\"surfaceId\":\"s\",\"catalogId\":\"x\"}}";

@@ -1052,6 +1052,14 @@ final class Harness {
     record UiSignal(String key, lotus.a2ui.Signal signal, lotus.a2ui.Json base) implements Msg {
     }
 
+    /** What the user entered on generated surfaces in earlier runs, as kept on disk ({@link AgentPort#savedForms}). */
+    record FormsKept(Map<String, lotus.a2ui.Json> forms) implements Msg {
+    }
+
+    /** The picture a generated surface shows from {@code address} was fetched, or why not ({@link GenUi#fetch}). */
+    record PictureFetched(String address, Result<lotus.api.Image> picture) implements Msg {
+    }
+
     /**
      * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
      * folder, with {@code :12} or {@code #L12} for a line) in the editor.
@@ -1437,6 +1445,9 @@ final class Harness {
                 if (event instanceof AgentEvent.Backend(var name, var known) && known.isEmpty() && remembered.known()) {
                     next = lost(next, id, env); // the backend forgot the conversation: tell it the whole one next time
                 }
+                if (event instanceof AgentEvent.Finished) {
+                    next = pictures(next, id);
+                }
                 if (event instanceof AgentEvent.Finished(var error, var stopped) && error.isEmpty() && !stopped) {
                     next = settle(next, id, env); // a summary chosen while the turn ran goes in now
                     var after = next.state().harness();
@@ -1771,7 +1782,11 @@ final class Harness {
                 case lotus.a2ui.Signal.Changed c -> {
                     var chat = h.layout().chat();
                     var model = lotus.a2ui.Data.set(chat.form(key).orElse(base), c.path(), c.value());
-                    yield Next.of(m.harness(h.layout(h.layout().chat(chat.form(key, model)))));
+                    var next = chat.form(key, model);
+                    yield Next.of(m.harness(h.layout(h.layout().chat(next))), Cmd.perform(() -> {
+                        port.saveForms(next.forms());
+                        return true;
+                    }, r -> new Done()));
                 }
                 case lotus.a2ui.Signal.Acted a -> {
                     var sent = submit(m, GenUi.request(a, java.time.Instant.now().toString()), env);
@@ -1779,6 +1794,18 @@ final class Harness {
                 }
                 case lotus.a2ui.Signal.Opened o -> update(m, new OpenChatLink(o.url()), env);
             };
+            case FormsKept(var kept) -> {
+                var chat = h.layout().chat();
+                for (var e : kept.entrySet()) { // what this run entered already stands over what the last one kept
+                    if (chat.form(e.getKey()).isEmpty()) {
+                        chat = chat.form(e.getKey(), e.getValue());
+                    }
+                }
+                yield Next.of(m.harness(h.layout(h.layout().chat(chat))));
+            }
+            case PictureFetched(var address, var picture) -> picture.fold(
+                    p -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().picture(address, p))))),
+                    e -> Next.of(m));
             case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
             case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
             case Fold(var section) -> {
@@ -1998,6 +2025,26 @@ final class Harness {
                     Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
         }
         return send(m.harness(h.draft("")), s.id(), request, env);
+    }
+
+    /** {@code next} also fetching the web pictures session {@code id}'s UI blocks show and the chat has not yet. */
+    static Next<Pad.Model, Pad.Msg> pictures(Next<Pad.Model, Pad.Msg> next, String id) {
+        var h = next.state().harness();
+        var s = h.byId(id);
+        if (s.isEmpty()) {
+            return next;
+        }
+        var wanted = GenUi.wanted(s.get(), h.layout().chat().pictures().keySet());
+        if (wanted.isEmpty()) {
+            return next;
+        }
+        var cmd = next.cmd();
+        for (var a : wanted.stream().limit(16).toList()) {
+            cmd = Cmd.batch(cmd, Cmd.perform(() -> GenUi.fetch(a).fold(p -> p, e -> {
+                throw new IllegalStateException(e);
+            }), r -> new PictureFetched(a, r)));
+        }
+        return Next.of(next.state(), cmd);
     }
 
     /** {@code m} sending {@code request} in session {@code id}, which is idle. */
@@ -2588,7 +2635,8 @@ final class Harness {
     /** At launch: the limits kept from the last run at once, then the configured backend's asked again. */
     static Cmd<Pad.Msg> startLimits(Pad.Env env) {
         var port = env.agent();
-        return Cmd.batch(Cmd.perform(port::savedLimits, r -> new LimitsKept(r.fold(kept -> kept, e -> Map.of()))), readLimits(port.backend(), env));
+        return Cmd.batch(Cmd.perform(port::savedLimits, r -> new LimitsKept(r.fold(kept -> kept, e -> Map.of()))), readLimits(port.backend(), env),
+                Cmd.perform(port::savedForms, r -> new FormsKept(r.fold(kept -> kept, e -> Map.of()))));
     }
 
     /**

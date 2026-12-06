@@ -225,7 +225,10 @@ public final class ClaudeCode implements AutoCloseable {
     List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume) {
         var c = new ArrayList<>(List.of(claude.toString(), "-p", "--input-format", "stream-json", "--output-format",
                 "stream-json", "--verbose", "--permission-prompts", "host", "--permission-mode",
-                Control.permissionMode(mode), "--append-system-prompt", lotus.agent.UiBlocks.INSTRUCTIONS));
+                Control.permissionMode(mode)));
+        if (lotus.agent.UiBlocks.on()) {
+            c.addAll(List.of("--append-system-prompt", lotus.agent.UiBlocks.INSTRUCTIONS));
+        }
         if (!model.isBlank()) {
             c.addAll(List.of("--model", model.strip()));
         }
@@ -851,6 +854,7 @@ public final class ClaudeCode implements AutoCloseable {
         var unmeasured = lotus.agent.Context.UNMEASURED;
         parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Claude Code's prompt", "Claude Code",
                 unmeasured, every, "Claude Code writes it and does not show it"));
+        parts.add(lotus.agent.UiBlocks.part(lotus.agent.UiBlocks.on()));
         var home = Path.of(System.getProperty("user.home"), ".claude", "CLAUDE.md");
         var dir = root.toAbsolutePath().normalize();
         for (var file : java.util.List.of(home, dir.resolve("CLAUDE.md"), dir.resolve(".claude").resolve("CLAUDE.md"),

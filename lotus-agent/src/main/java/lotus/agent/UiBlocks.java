@@ -3,8 +3,9 @@ package lotus.agent;
 /**
  * What every backend is told about generative UI (ADR 0075): when a table, chart, form or choice helps more than
  * prose, a reply holds a {@code ```a2ui} block of A2UI v0.9 components, which Lotuspad draws in the conversation.
- * Sent as Lotuspad's own prompt's last part, Claude Code's {@code --append-system-prompt} and Codex's developer
- * instructions. Pure.
+ * Sent as Lotuspad's own prompt's last part ({@link lotus.agent.scope.AgentOptions#generativeUi}), Claude Code's
+ * {@code --append-system-prompt} and Codex's developer instructions, while the setting is on ({@link #on}): the
+ * command-line backends read it when they start a process, so a change holds from their next one.
  */
 public final class UiBlocks {
 
@@ -27,6 +28,25 @@ public final class UiBlocks {
             {"path":"/items","componentId":"row"}, whose paths without a leading slash read each item. A pressed \
             button sends you its action and context as the next message. Use real numbers and say where they come \
             from; no HTML or scripts. Answer in plain text when a UI adds nothing.""";
+
+    private static volatile boolean on = true;
+
+    /** Whether the backends are told; set from the settings whenever they are applied. */
+    public static boolean on() {
+        return on;
+    }
+
+    /** Tells the backends from their next process on ({@code true}), or stops telling them. */
+    public static void on(boolean tell) {
+        on = tell;
+    }
+
+    /** The row a backend's context shows for these instructions: sent with every request, or off in Settings. */
+    public static lotus.agent.Context.Part part(boolean sent) {
+        return new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Generative UI", "Lotuspad",
+                sent ? INSTRUCTIONS.length() : 0, sent ? lotus.agent.Context.Sent.EVERY : lotus.agent.Context.Sent.NEVER,
+                sent ? "How to write a2ui blocks Lotuspad draws in the chat" : "Off in Settings");
+    }
 
     /** {@link #INSTRUCTIONS} as a TOML basic string, for a {@code -c key=value} override. */
     public static String toml() {

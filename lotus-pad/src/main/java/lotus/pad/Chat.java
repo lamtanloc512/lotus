@@ -33,11 +33,13 @@ import lotus.agent.Session;
  *                  conversation
  * @param setups    what the agent may use in each folder ({@link AgentSetup}), as last read
  * @param forms     what the user entered on each generated surface ({@link GenUi}), by its key
+ * @param pictures  the pictures generated surfaces show from the web, by address, as fetched
  */
 record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, float split,
             Map<String, Settings.Models> catalogs, ModelMenu.Backend running, Map<String, Integer> took,
             Map<String, FilePreview> previews, Map<String, List<Review.Note>> reviews, boolean overview,
-            Map<java.nio.file.Path, AgentSetup> setups, Map<String, lotus.a2ui.Json> forms) {
+            Map<java.nio.file.Path, AgentSetup> setups, Map<String, lotus.a2ui.Json> forms,
+            Map<String, lotus.api.Image> pictures) {
 
     /** The least and most of the panel's height the sections above Changes take. */
     static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -54,11 +56,12 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         reviews = Map.copyOf(reviews);
         setups = Map.copyOf(setups);
         forms = Map.copyOf(forms);
+        pictures = Map.copyOf(pictures);
     }
 
     static final Chat EMPTY = new Chat(Set.of(), Set.of(), Set.of(), Float.NaN, Map.of(),
             new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""), Map.of(), Map.of(), Map.of(),
-            false, Map.of(), Map.of());
+            false, Map.of(), Map.of(), Map.of());
 
     /** The right-hand panel's sections, top to bottom. */
     enum Section {
@@ -156,7 +159,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, setups, forms);
+        return new Chat(set, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -165,7 +168,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(key)) {
             set.add(key);
         }
-        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, set, folded, split, catalogs, running, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** Section {@code s} folded to its header, or opened again. */
@@ -174,7 +177,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         if (!set.remove(s)) {
             set.add(s);
         }
-        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, set, split, catalogs, running, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** The part of the panel's height above the Changes section: where the user put the divider, else half. */
@@ -189,7 +192,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     }
 
     Chat split(float at) {
-        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, at, catalogs, running, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** The models {@code host} lists, as far as they were asked for: none for a host nobody asked. */
@@ -206,7 +209,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     Chat models(Settings.Models m) {
         var map = new HashMap<>(catalogs);
         map.put(m.host(), m);
-        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, map, running, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** The lists that came, by host, without those still asked for or failed: what is kept for the next launch. */
@@ -222,7 +225,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
 
     /** These with {@code b} as what runs the model. */
     Chat running(ModelMenu.Backend b) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, b, took, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** What runs the model, as the panel names it. */
@@ -243,7 +246,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         } else {
             map.put(id, p);
         }
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups, forms, pictures);
     }
 
     /** Comments queued for {@code id}. */
@@ -262,27 +265,27 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         } else {
             map.put(id, List.copyOf(notes));
         }
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, map, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, map, overview, setups, forms, pictures);
     }
 
     /** Without what session {@code id} had open: the session is gone. */
     Chat forgotten(String id) {
         var map = new HashMap<>(previews);
         map.remove(id);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups, forms)
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, map, reviews, overview, setups, forms, pictures)
                 .review(id, List.of());
     }
 
     /** The Editor view's panel showing the overview ({@code true}) or the conversation. */
     Chat overview(boolean shown) {
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, shown, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, shown, setups, forms, pictures);
     }
 
     /** Session {@code id}'s last turn took {@code seconds}. */
     Chat took(String id, int seconds) {
         var map = new HashMap<>(took);
         map.put(id, seconds);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, reviews, overview, setups, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, map, previews, reviews, overview, setups, forms, pictures);
     }
 
     /** What the agent may use in {@code root}, as last read; empty until read. */
@@ -294,7 +297,7 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
     Chat setup(java.nio.file.Path root, AgentSetup setup) {
         var map = new HashMap<>(setups);
         map.put(root, setup);
-        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, map, forms);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, map, forms, pictures);
     }
 
     /** What the user entered on the generated surface {@code key}: its model, if they changed it. */
@@ -307,6 +310,14 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
         var map = new HashMap<>(forms);
         map.put(key, model);
         return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, setups,
-                map);
+                map, pictures);
+    }
+
+    /** This with {@code picture} fetched from {@code address}, for the generated surfaces that show it. */
+    Chat picture(String address, lotus.api.Image picture) {
+        var map = new HashMap<>(pictures);
+        map.put(address, picture);
+        return new Chat(flipped, unclipped, folded, split, catalogs, running, took, previews, reviews, overview, setups,
+                forms, map);
     }
 }

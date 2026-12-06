@@ -53,6 +53,9 @@ public final class Gallery {
                 counter.press("More").frame().press("More").frame().press("More").frame();
                 write(out, "counter" + suffix, counter, text, options(theme));
 
+                var form = Headless.start(A2uiDemo.program(theme), Size.of(720, 900), text);
+                write(out, "a2ui" + suffix, form, text, options(theme));
+
                 // macOS keys, so the script means the same on every machine that renders the gallery
                 var agents = Headless.start(AgentPanel.program(theme, Duration.ZERO), Size.of(1200, 780), text,
                         Platform.MAC);

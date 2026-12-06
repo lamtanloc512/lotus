@@ -96,6 +96,41 @@ class SurfaceViewTest {
     }
 
     @Test
+    void aSecretIsEditedThroughItsDots() {
+        assertThat(SurfaceView.masked("abc")).isEqualTo("\u2022\u2022\u2022");
+        assertThat(SurfaceView.unmasked("abc", "\u2022\u2022\u2022d")).isEqualTo("abcd");
+        assertThat(SurfaceView.unmasked("abc", "\u2022\u2022")).isEqualTo("ab");
+    }
+
+    @Test
+    void aButtonWhoseChecksFailSendsNothingButShowsWhy() {
+        var form = read("""
+                {"components":[{"id":"root","component":"Column","children":["n","go"]},
+                 {"id":"n","component":"TextField","label":"Name","value":{"path":"/name"},
+                  "checks":[{"condition":{"call":"required","args":{"value":{"path":"/name"}}},"message":"Name, please"}]},
+                 {"id":"go","component":"Button","label":"Go","action":{"event":{"name":"go"}}}],"data":{"name":""}}""");
+        var presses = presses(SurfaceView.view(form, K, s -> s));
+        assertThat(presses).noneMatch(p -> p instanceof Signal.Acted);
+        assertThat(presses).anyMatch(p -> p instanceof Signal.Changed c && c.path().equals(SurfaceView.OWN + "/tried"));
+        var tried = form.put(SurfaceView.OWN + "/tried", new Json.Bool(true));
+        assertThat(texts(SurfaceView.view(tried, K, s -> s))).contains("Name, please");
+        var filled = form.put("/name", new Json.Str("Ann"));
+        assertThat(presses(SurfaceView.view(filled, K, s -> s))).anyMatch(p -> p instanceof Signal.Acted);
+    }
+
+    @Test
+    void aModalOpensUnderItsTrigger() {
+        var modal = read("""
+                {"components":[{"id":"root","component":"Modal","trigger":"open","content":"body"},
+                 {"id":"open","component":"Button","label":"Details","action":{"event":{"name":"x"}}},
+                 {"id":"body","component":"Text","text":"Inside"}]}""");
+        assertThat(texts(SurfaceView.view(modal, K, s -> s))).doesNotContain("Inside");
+        var open = presses(SurfaceView.view(modal, K, s -> s)).stream().filter(p -> p instanceof Signal.Changed)
+                .map(p -> (Signal.Changed) p).findFirst().orElseThrow();
+        assertThat(texts(SurfaceView.view(modal.put(open.path(), open.value()), K, s -> s))).contains("Inside");
+    }
+
+    @Test
     void aComponentHoldingItselfStops() {
         var loop = read("{\"components\":[{\"id\":\"root\",\"component\":\"Column\",\"children\":[\"root\"]}]}");
         assertThat(texts(SurfaceView.view(loop, K, s -> s))).anyMatch(t -> t.startsWith("Nested too deep"));

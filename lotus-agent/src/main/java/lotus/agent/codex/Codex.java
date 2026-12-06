@@ -257,7 +257,9 @@ public final class Codex {
             c.addAll(List.of("-m", model));
         }
         c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
-        c.addAll(List.of("-c", "developer_instructions=" + lotus.agent.UiBlocks.toml()));
+        if (lotus.agent.UiBlocks.on()) {
+            c.addAll(List.of("-c", "developer_instructions=" + lotus.agent.UiBlocks.toml()));
+        }
         for (var image : images) {
             c.addAll(List.of("-i", image.toString()));
         }
@@ -480,6 +482,7 @@ public final class Codex {
         int unmeasured = lotus.agent.Context.UNMEASURED;
         parts.add(new lotus.agent.Context.Part(lotus.agent.Context.Kind.SYSTEM, "Codex's prompt", "Codex", unmeasured,
                 every, "Codex writes it and does not show it"));
+        parts.add(lotus.agent.UiBlocks.part(lotus.agent.UiBlocks.on()));
         var home = home();
         var dir = root.toAbsolutePath().normalize();
         for (var file : java.util.List.of(home.resolve("AGENTS.md"), dir.resolve("AGENTS.md"))) {

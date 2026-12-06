@@ -176,6 +176,18 @@ public interface AgentPort {
         return lotus.agent.RateLimits.NONE;
     }
 
+    /**
+     * What the user entered on generated surfaces ({@link GenUi}), by block key, as kept between launches
+     * ({@link #saveForms}); none at first.
+     */
+    default Map<String, lotus.a2ui.Json> savedForms() {
+        return Map.of();
+    }
+
+    /** Keeps {@code forms} for the next launch. */
+    default void saveForms(Map<String, lotus.a2ui.Json> forms) throws IOException {
+    }
+
     /** The limits each backend last reported, as kept between launches ({@link #saveLimits}); none at first. */
     default Map<String, lotus.agent.RateLimits> savedLimits() {
         return Map.of();

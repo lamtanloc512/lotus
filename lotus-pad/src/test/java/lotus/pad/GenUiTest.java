@@ -34,18 +34,36 @@ class GenUiTest {
     void aBlockIsDrawnWithWhatTheUserEntered() {
         var fence = new Markdown.Fence("a2ui", BLOCK);
         assertThat(GenUi.is(fence)).isTrue();
-        assertThat(has(GenUi.block(fence, "k", Optional.empty(), K, () -> K.text("code", lotus.kit.Type.XS)), "Ann"))
+        assertThat(has(GenUi.block(fence, "k", Optional.empty(), GenUi.Shows.NONE, K, () -> K.text("code", lotus.kit.Type.XS)), "Ann"))
                 .isTrue();
         var entered = lotus.a2ui.Data.set(lotus.a2ui.Data.EMPTY, "/name", new Json.Str("Bo"));
-        assertThat(has(GenUi.block(fence, "k", Optional.of(entered), K, () -> K.text("code", lotus.kit.Type.XS)),
+        assertThat(has(GenUi.block(fence, "k", Optional.of(entered), GenUi.Shows.NONE, K, () -> K.text("code", lotus.kit.Type.XS)),
                 "Bo")).isTrue();
     }
 
     @Test
     void aBlockThatDoesNotReadShowsItsCode() {
         var fence = new Markdown.Fence("a2ui", "{\"surfaceId\":");
-        assertThat(has(GenUi.block(fence, "k", Optional.empty(), K, () -> K.text("code", lotus.kit.Type.XS)),
+        assertThat(has(GenUi.block(fence, "k", Optional.empty(), GenUi.Shows.NONE, K, () -> K.text("code", lotus.kit.Type.XS)),
                 "code")).isTrue();
+    }
+
+    @Test
+    void aBlockContinuesTheSurfaceAnEarlierReplyMade() {
+        var before = lotus.a2ui.Surface.all(java.util.List.of(BLOCK));
+        var update = new Markdown.Fence("a2ui",
+                "{\"updateDataModel\":{\"surfaceId\":\"s\",\"path\":\"/name\",\"value\":\"Cy\"}}");
+        var shows = new GenUi.Shows(before, Map.of(), java.nio.file.Path.of("."));
+        assertThat(has(GenUi.block(update, "k", Optional.empty(), shows, K, () -> K.text("code", lotus.kit.Type.XS)),
+                "Cy")).isTrue();
+    }
+
+    @Test
+    void aBlockStillBeingWrittenIsDrawnAsFarAsItGoes() {
+        var cut = new Markdown.Fence("a2ui", BLOCK.substring(0, BLOCK.indexOf("\"value\"")));
+        var drawn = GenUi.block(cut, "k", Optional.empty(), GenUi.Shows.NONE, K, () -> K.text("code", lotus.kit.Type.XS));
+        assertThat(has(drawn, "Still being written, or cut short")).isTrue();
+        assertThat(has(drawn, "code")).isFalse();
     }
 
     @Test

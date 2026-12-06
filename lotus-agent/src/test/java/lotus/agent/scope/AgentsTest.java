@@ -728,7 +728,7 @@ class AgentsTest {
     void aLongFileIsCutAfterAWholeLineAndSaysWhereTheRestIs() throws IOException {
         Files.writeString(root.resolve("AGENTS.md"), "rule\n".repeat(10_000));
         var prompt = Agents.prompt(root, userFolder, AgentOptions.DEFAULT);
-        var rules = prompt.substring(Agents.basePrompt(root).length());
+        var rules = prompt.substring(Agents.basePrompt(root, AgentOptions.DEFAULT).length());
         assertThat(rules.length()).isLessThan(Agents.MAX_RULES + 200);
         assertThat(rules).contains("rule\n\n[Cut: lines 1-6400 of 10000 shown. Read the rest with read_file, path"
                 + " AGENTS.md, offset 6401.]");
@@ -781,22 +781,30 @@ class AgentsTest {
     }
 
     @Example
+    void generativeUiIsToldUnlessTurnedOff() {
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).contains("a2ui");
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT.generativeUi(false))).doesNotContain("a2ui");
+    }
+
+    @Example
     void withTheOptionOffNothingIsRead() throws IOException {
         Files.writeString(userFolder.resolve("AGENTS.md"), "USER RULE");
         Files.writeString(root.resolve("AGENTS.md"), "PROJECT RULE");
         var off = new AgentOptions(60, List.of(), false);
-        assertThat(Agents.prompt(root, userFolder, off)).isEqualTo(Agents.basePrompt(root));
+        assertThat(Agents.prompt(root, userFolder, off)).isEqualTo(Agents.basePrompt(root, off));
     }
 
     @Example
     void noFilesGivesExactlyTheBasePrompt() {
-        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).isEqualTo(Agents.basePrompt(root));
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT))
+                .isEqualTo(Agents.basePrompt(root, AgentOptions.DEFAULT));
     }
 
     @Example
     void anEmptyFileAddsNothing() throws IOException {
         Files.writeString(root.resolve("AGENTS.md"), "  \n");
-        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT)).isEqualTo(Agents.basePrompt(root));
+        assertThat(Agents.prompt(root, userFolder, AgentOptions.DEFAULT))
+                .isEqualTo(Agents.basePrompt(root, AgentOptions.DEFAULT));
     }
 
     @Property

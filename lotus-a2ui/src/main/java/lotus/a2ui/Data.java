@@ -69,6 +69,42 @@ public final class Data {
         return new Json.Obj(fields);
     }
 
+    /**
+     * {@code model} without the value at {@code path}: an object loses the member, an array the item; the empty
+     * model for {@code /}, and the same model when nothing is there.
+     */
+    public static Json remove(Json model, String path) {
+        var keys = keys(path);
+        return keys.isEmpty() ? EMPTY : remove(model, keys, 0);
+    }
+
+    private static Json remove(Json at, List<String> keys, int from) {
+        var key = keys.get(from);
+        boolean last = from == keys.size() - 1;
+        return switch (at) {
+            case Json.Obj o when o.fields().containsKey(key) -> {
+                var fields = new LinkedHashMap<>(o.fields());
+                if (last) {
+                    fields.remove(key);
+                } else {
+                    fields.put(key, remove(fields.get(key), keys, from + 1));
+                }
+                yield new Json.Obj(fields);
+            }
+            case Json.Arr a when index(key).filter(i -> i < a.items().size()).isPresent() -> {
+                int i = index(key).orElseThrow();
+                var items = new ArrayList<>(a.items());
+                if (last) {
+                    items.remove(i);
+                } else {
+                    items.set(i, remove(items.get(i), keys, from + 1));
+                }
+                yield new Json.Arr(items);
+            }
+            default -> at;
+        };
+    }
+
     /** The keys of {@code path}, escapes read; none for {@code /} or the empty path. */
     static List<String> keys(String path) {
         var p = path.startsWith("/") ? path.substring(1) : path;

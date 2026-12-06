@@ -130,6 +130,19 @@ public record Theme(
                 10f, DEFAULT_SPACING, Fonts.platform());
     }
 
+    /**
+     * This theme with {@code primary} as its primary colour, and black or white on it, whichever reads better: a
+     * surface that names its own accent.
+     */
+    public Theme withPrimary(Color primary) {
+        double luma = 0.2126 * primary.red() + 0.7152 * primary.green() + 0.0722 * primary.blue();
+        var on = luma > 150 ? Color.BLACK : Color.WHITE;
+        return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,
+                accentForeground, primary, on, secondary, secondaryForeground, border, input, ring,
+                success, warning, destructive, info, selected, selectedForeground, fieldBackground, fieldBorder,
+                statusBar, radius, spacing, fonts, textScale);
+    }
+
     /** This theme set in {@code fonts}, for example {@link Fonts#auvyx()} for the bundled Auvyx faces. */
     public Theme withFonts(Fonts fonts) {
         return new Theme(darkMode, background, foreground, card, cardForeground, muted, mutedForeground, accent,

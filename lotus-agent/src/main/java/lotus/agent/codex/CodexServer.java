@@ -630,7 +630,10 @@ public final class CodexServer implements AutoCloseable {
                 .put("sandbox", switch (mode) {
                     case PLAN, ASK -> "read-only";
                     case ACCEPT_EDITS, AUTO -> "workspace-write";
-                }).put("developerInstructions", lotus.agent.UiBlocks.INSTRUCTIONS);
+                });
+        if (lotus.agent.UiBlocks.on()) {
+            params.put("developerInstructions", lotus.agent.UiBlocks.INSTRUCTIONS);
+        }
         if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
             params.put("model", model);
         }

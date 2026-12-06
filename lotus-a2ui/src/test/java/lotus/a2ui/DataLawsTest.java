@@ -56,6 +56,23 @@ class DataLawsTest {
         assertThat(Data.path(Data.keys(path))).isEqualTo(path);
     }
 
+    @Provide
+    Arbitrary<String> names() {
+        return Arbitraries.strings().withChars("abc").ofMinLength(1).ofMaxLength(3).list().ofMinSize(1).ofMaxSize(3)
+                .map(Data::path);
+    }
+
+    @Property
+    void removingWhatWasSetLeavesNothingThere(@ForAll("models") Json model, @ForAll("names") String path,
+                                              @ForAll("values") Json v) {
+        assertThat(Data.get(Data.remove(Data.set(model, path, v), path), path)).isEmpty();
+    }
+
+    @Property
+    void removingWhatIsNotThereChangesNothing(@ForAll("names") String path) {
+        assertThat(Data.remove(Data.EMPTY, path)).isEqualTo(Data.EMPTY);
+    }
+
     @Property
     void rootReplacesTheModel(@ForAll("models") Json model, @ForAll("values") Json v) {
         assertThat(Data.set(model, "/", v)).isEqualTo(v);

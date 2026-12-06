@@ -38,6 +38,7 @@ final class GitAiSettings {
     static final String MIN_LINES = "agent.message_editor_min_lines";
     static final String AUTO_COMPACT = "agent.auto_compact.enabled";
     static final String PLAN_REMINDER = "agent.plan_reminder";
+    static final String GENERATIVE_UI = "agent.generative_ui";
     static final String NOTIFY = "agent.notify_when_agent_waiting";
 
     /** The files edit prediction leaves alone by default: secrets. */
@@ -101,6 +102,8 @@ final class GitAiSettings {
                         + " close it.", "auto", "auto", "Open while new", "expanded", "Open", "collapsed", "Closed"),
                 toggle(TURN_STATS, a, "Conversation", "Time each turn", "Under the newest answer, how long its turn"
                         + " took.", false),
+                toggle(GENERATIVE_UI, a, "Conversation", "Generative UI", "Tell the agent it may answer with tables,"
+                        + " charts and forms drawn in the chat (about 450 tokens with every request).", true),
                 toggle(MODIFIER_SENDS, a, "Composer", "Send with \u2318\u21a9", "Return breaks the line and"
                         + " \u2318\u21a9 sends; \u2318\u21e7\u21a9 queues while the agent works.", false),
                 number(MIN_LINES, a, "Composer", "Least lines", "The height of the empty message box, in lines.", 1,
@@ -109,6 +112,6 @@ final class GitAiSettings {
 
     /** {@code p}'s agent options with what the agent settings of {@link Options} say. */
     static AgentOptions agent(Prefs p) {
-        return p.agent().planReminder(p.options().bool(PLAN_REMINDER));
+        return p.agent().planReminder(p.options().bool(PLAN_REMINDER)).generativeUi(p.options().bool(GENERATIVE_UI));
     }
 }
