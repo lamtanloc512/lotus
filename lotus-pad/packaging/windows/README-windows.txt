@@ -1,4 +1,4 @@
-Lotuspad 0.1.1 for Windows (preview, not signed)
+Lotuspad 0.1.2 for Windows (preview, not signed)
 
 1. Unzip the Lotuspad folder anywhere, for example to %LOCALAPPDATA%\Programs\Lotuspad.
 2. Run Lotuspad.exe. Windows SmartScreen asks once because the program is not signed:

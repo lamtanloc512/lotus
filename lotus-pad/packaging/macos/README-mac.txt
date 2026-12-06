@@ -1,4 +1,4 @@
-Lotuspad 0.1.1 for macOS (preview, not signed)
+Lotuspad 0.1.2 for macOS (preview, not signed)
 
 1. Drag Lotuspad.app into your Applications folder.
 2. Apple has not signed the app, so macOS blocks the first launch. Open the app once, then go to
@@ -18,7 +18,7 @@ Licence: Apache-2.0.
 
 -------- Tiếng Việt --------
 
-Lotuspad 0.1.1 cho macOS (bản thử, chưa ký)
+Lotuspad 0.1.2 cho macOS (bản thử, chưa ký)
 
 1. Kéo Lotuspad.app vào thư mục Applications.
 2. Vì app chưa được Apple ký, macOS sẽ chặn lần mở đầu. Hãy mở app một lần, rồi vào
