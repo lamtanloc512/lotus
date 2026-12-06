@@ -1,0 +1,47 @@
+# Lotuspad website: design
+
+The site uses the Auvyx tokens that `lotus.kit.Theme` ports, so the page and the app share one look. Values live as
+CSS variables in `styles.css`; pages name variables, never raw colours.
+
+## Colour
+
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| `--bg` | `#ffffff` | `#0a0a0a` | page |
+| `--card` | `#ffffff` | `#0f0f10` | cards, the diff panel's frame |
+| `--muted` | `#f4f4f5` | `#171717` | quiet fills, code blocks, segmented controls |
+| `--fg` | `#09090b` | `#fafafa` | text |
+| `--fg-muted` | `#6b6b74` | `#8a8a8a` | secondary text (5:1 or better on `--bg`) |
+| `--primary` / `--primary-fg` | `#18181b` / `#ffffff` | `#fafafa` / `#18181b` | the one filled button, links on hover |
+| `--border` | black 10% | white 10% | every border and divider |
+| `--input` | `#d4d4d8` | `#3f3f46` | outline buttons, fields |
+| `--ring` | `#71717a` | `#a1a1aa` | focus ring |
+| `--add` / `--del` | green / red | green / red | diff counts only |
+| `--lotus` | `#e9729f` | `#f29bbd` | the logo's petals and one small mark; never text or fills |
+
+Monochrome by intent: colour comes from the screenshots and the diff, not the chrome.
+
+## Type
+
+- Headlines: Bricolage Grotesque (bundled with `lotus.kit`, OFL), weight 600, tight tracking.
+- Text: the platform's UI font (`system-ui`: San Francisco, Segoe UI, the desktop font).
+- Code: the platform's monospace (`ui-monospace`: SF Mono, Cascadia Mono, Consolas).
+- Scale (px): 13, 15, 17 (body), 20, 26, 36, 52 (h1, 36 on phones). Body line height 1.6, measure 64ch.
+
+## Space and shape
+
+- Spacing unit 4 px; sections 112 px apart (72 on phones); content 1180 px wide, 16 px gutters on phones.
+- Radius: sm 4, md 6, lg 10 (controls, cards), 2xl 16 (screenshots).
+- One shadow, for the diff panel: `0 24px 60px -24px rgb(0 0 0 / .35)`.
+
+## Components
+
+- Buttons: primary (filled), outline (`--input` border), ghost; 40 px tall, radius 10; hover darkens, focus shows a
+  2 px `--ring` outline.
+- Segmented control (Unified / Split, themes): a `--muted` track with the chosen item on `--card`.
+- Code and the diff use the chosen editor theme's colours; the page chrome stays monochrome.
+
+## Imagery
+
+Real Lotuspad screenshots only, taken on macOS, with personal details (host names, spending) painted out. Icons are
+inline Lucide paths, as in the app.

@@ -134,4 +134,28 @@ class ServerConfigLawsTest {
         assertThat(ServerConfig.Entry.NONE.then(new ServerConfig.Entry(Optional.of(List.of("x")), Optional.empty(),
                 Optional.empty(), Optional.empty())).command()).contains(List.of("x"));
     }
+    @Example
+    void metalsImportsTheBuildWithNothingSet() {
+        assertThat(ServerConfig.EMPTY.section("scala", "metals.autoImportBuilds"))
+                .contains(JsonParser.parseString("\"all\""));
+        assertThat(ServerConfig.EMPTY.section("python", "")).isEmpty();
+    }
+
+    @Property
+    void theFilesSettingsWinOverTheDefaultsAndKeepTheRest(
+            @ForAll("words") String importing, @ForAll("words") String other) {
+        var c = ServerConfig.parse("{\"languageServers\": {\"scala\": {\"settings\": {\"metals\": {"
+                + "\"autoImportBuilds\": \"" + importing + "\", \"other\": \"" + other + "\"}}}}}").config();
+        assertThat(c.section("scala", "metals.autoImportBuilds"))
+                .contains(JsonParser.parseString("\"" + importing + "\""));
+        assertThat(c.section("scala", "metals.other")).contains(JsonParser.parseString("\"" + other + "\""));
+        var elsewhere = ServerConfig.parse("{\"languageServers\": {\"scala\": {\"settings\": {\"metals\": {"
+                + "\"other\": \"" + other + "\"}}}}}").config();
+        assertThat(elsewhere.section("scala", "metals.autoImportBuilds")).contains(JsonParser.parseString("\"all\""));
+    }
+
+    @Provide
+    Arbitrary<String> words() {
+        return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8);
+    }
 }
