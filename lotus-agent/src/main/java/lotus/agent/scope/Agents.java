@@ -669,7 +669,7 @@ public final class Agents implements AutoCloseable {
                 Paths are relative to the project folder. Keep changes small and focused on the request.
                 When you are done, say briefly what you changed and why. The user reviews every change as a
                 diff, and may be asked to allow your edits and commands before they run.
-                """.formatted(root);
+                """.formatted(root) + lotus.agent.UiBlocks.INSTRUCTIONS;
     }
 
     private RuntimeContext context(String sessionId) {

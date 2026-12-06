@@ -415,7 +415,7 @@ final class HarnessView {
         return Optional.<Node<Pad.Msg>>ofNullable(switch (item) {
             case Session.User(var text) -> request(text, s, at, root, k);
             case Session.Steer steer -> SteerView.steer(steer, root, k);
-            case Session.Reply(var _, var text) -> reply(text, syntax, k);
+            case Session.Reply(var _, var text) -> reply(text, GenUi.prefix(s.id(), at), chat, syntax, k);
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
@@ -1201,16 +1201,25 @@ final class HarnessView {
      * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the editor, and
      * code blocks are coloured as the editor colours their language.
      */
-    private static Node<Pad.Msg> reply(String text, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
-        return REPLIES.get(new Drawn(text, k.theme(), syntax), d -> {
-            var look = new MarkdownView.Look(Type.SM, (f, i) -> codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
+    private static Node<Pad.Msg> reply(String text, String prefix, Chat chat, lotus.kit.SyntaxTheme syntax,
+                                       Kit<Pad.Msg> k) {
+        var forms = GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : java.util.Map.<String, lotus.a2ui.Json>of();
+        return REPLIES.get(new Drawn(text, k.theme(), syntax, prefix, forms), d -> {
+            var look = new MarkdownView.Look(Type.SM, (f, i) -> GenUi.is(f)
+                    ? GenUi.block(f, d.prefix() + i, java.util.Optional.ofNullable(d.forms().get(d.prefix() + i)), k,
+                            () -> codeBlock(f, d.syntax(), k))
+                    : codeBlock(f, d.syntax(), k), Harness.OpenChatLink::new)
                     .held((address, word) -> new Harness.OpenChatLink(address, word, true));
             return MarkdownView.blocks(Markdown.cached(d.text()), look, k);
         });
     }
 
-    /** A reply as it is drawn: its text in a theme and a syntax theme. */
-    private record Drawn(String text, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax) {
+    /**
+     * A reply as it is drawn: its text in a theme and a syntax theme, the key its UI blocks start with, and what
+     * the user entered on them.
+     */
+    private record Drawn(String text, lotus.kit.Theme theme, lotus.kit.SyntaxTheme syntax, String prefix,
+                         java.util.Map<String, lotus.a2ui.Json> forms) {
     }
 
     /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
