@@ -122,7 +122,10 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
         synchronized (finding) {
             if (claude.isEmpty()) {
                 claude = findClaude.get();
-                claude.ifPresent(c -> c.crew(this::crewAt));
+                claude.ifPresent(c -> {
+                    c.crew(this::crewAt);
+                    c.trustProjects(dir -> ClaudeTrust.trusted(dir, Path.of(System.getProperty("user.home"))));
+                });
             }
             return claude;
         }

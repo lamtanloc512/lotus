@@ -2178,7 +2178,20 @@ final class Harness {
                             }
                             port.run(root, id, memory, out, mode, e -> emit.accept(new Ran(run, new Event(id, e))));
                         },
-                        r -> new Ran(run, new Ended(id, r))), Cmd.after(SECOND, new Second(id, 1)))), id, env);
+                        r -> new Ran(run, new Ended(id, r))), Cmd.after(SECOND, new Second(id, 1)),
+                        claudeTrust(by, root))), id, env);
+    }
+
+    /**
+     * For a run on Claude Code in {@code root}: the project's own Claude Code files that would run something and are
+     * not trusted, asked about ({@link ClaudeTrust}); until they are, Claude Code loads only the user's settings.
+     */
+    private static Cmd<Pad.Msg> claudeTrust(String by, Path root) {
+        if (!by.equals(lotus.agent.claude.ClaudeCode.NAME)) {
+            return Cmd.none();
+        }
+        return Cmd.perform(() -> ClaudeTrust.asked(root, Path.of(System.getProperty("user.home"))),
+                Trusting.Found::new);
     }
 
     /**

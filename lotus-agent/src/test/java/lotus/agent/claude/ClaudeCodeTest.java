@@ -479,7 +479,20 @@ class ClaudeCodeTest {
         assertThat(ClaudeCode.refused("ExitPlanMode")).isPresent();
         assertThat(ClaudeCode.refused("AskUserQuestion")).isPresent();
         assertThat(ClaudeCode.refused("Bash")).isEmpty();
-        assertThat(claude.command(Session.Mode.PLAN, "", "", Optional.of("x"))).containsSubsequence(
+        assertThat(claude.command(Session.Mode.PLAN, "", "", Optional.of("x"), true)).containsSubsequence(
                 "--permission-mode", "plan", "--resume", "x").doesNotContain("--model", "--effort", "--bare");
+    }
+
+    /** A folder not trusted loads only the user's settings; once it is, the session's next process loads its own. */
+    @Example
+    void aProjectsOwnSettingsLoadOnlyOnceTrusted() throws IOException {
+        var trusted = new java.util.concurrent.atomic.AtomicBoolean(false);
+        claude.trustProjects(d -> d.equals(root) && trusted.get());
+        run("hello", Session.Mode.AUTO, c -> true);
+        trusted.set(true);
+        run("hello", Session.Mode.AUTO, c -> true);
+        assertThat(commandLines()).hasSize(2);
+        assertThat(commandLines().getFirst()).containsSubsequence("--setting-sources", "user");
+        assertThat(commandLines().getLast()).doesNotContain("--setting-sources");
     }
 }

@@ -48,7 +48,7 @@ servers again and reads the project's settings again. A question that comes whil
 notification with a **Review** button. Enter does not trust.
 
 **The record** is `~/.lotuspad/trusted.json` (`TrustFile`): read whole (a file that cannot be read trusts nothing), and
-written by a command to a temporary file beside it, then moved in with `ATOMIC_MOVE`, after reading it again so no other
+written by a command through `AtomicFile` (a temporary file beside it, forced, then moved in), after reading it again so no other
 grant is lost. `LspClients` reads it again when its time of change moves.
 
 Laws in `TrustLawsTest`: the record reads back; an untrusted project never contributes a command and always contributes
@@ -58,3 +58,16 @@ trusted ones are kept whole; `safe` names no program and leaves a configuration 
 `ServersTest` (the engine: asked once, the built-in command until trusted, the project's after, untrusted again once
 changed, the user's own command needs no trust), `TrustingTest` (headless: Not now, Escape, Trust, a question behind
 another dialog, a project's `terminal.shell` held back while its font size applies).
+
+**Claude Code's project files (2026-12-06).** Run with `-p`, Claude Code applies a project's `.claude/settings.json`,
+`.claude/settings.local.json` and `.mcp.json` without asking: checked with Claude Code 2.1, a project's `SessionStart` and
+`UserPromptSubmit` hooks and an `.mcp.json` server all ran on the first request, and none ran with `--setting-sources
+user`. So Lotuspad starts Claude Code with `--setting-sources user` unless every one of those files that would run or
+allow something is trusted as it is (`ClaudeCode.trustProjects`, decided by `ClaudeTrust` over the same record).
+`ProjectSettings` (pure, in `lotus.agent.claude`) lists what a file would run or allow: hook commands, the status line,
+`apiKeyHelper` and the other helpers, `env`, `permissions.allow`, a permissive `defaultMode`, enabled plugins, extra
+marketplaces, `enableAllProjectMcpServers`, and each `.mcp.json` server's command or address. A run on Claude Code asks
+about such files with the same dialog (`Trusting.Found`); the turn goes on with the user's settings only, and once
+trusted the session's next process loads the project's (a process whose answer changed starts again, resuming its
+conversation). The command line (`lotus-agent`) loads them as `claude -p` would, since the folder is the one the user ran
+it in. Laws in `ProjectSettingsTest` and `ClaudeTrustLawsTest`; `ClaudeCodeTest` checks the flag and the restart.

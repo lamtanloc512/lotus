@@ -36,7 +36,7 @@ final class Trusting {
     }
 
     /** Messages of the question. */
-    sealed interface Msg extends Pad.Msg permits Show, Grant, NotNow, Granted {
+    sealed interface Msg extends Pad.Msg permits Show, Found, Grant, NotNow, Granted {
     }
 
     /** Ask {@code questions} now (a notification's button). */
@@ -44,6 +44,10 @@ final class Trusting {
         Show {
             questions = List.copyOf(questions);
         }
+    }
+
+    /** Files found to name programs while something runs (Claude Code's project files as a session starts): asked as {@link #ask} asks. */
+    record Found(Result<List<Trust.Question>> questions) implements Msg {
     }
 
     /** Trust the files of {@code questions} as they were read. */
@@ -121,6 +125,14 @@ final class Trusting {
             case Show(var questions) -> {
                 var out = Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.empty())));
                 for (var q : questions) {
+                    var next = ask(out.state(), q);
+                    out = Next.of(next.state(), out.cmd().combine(next.cmd()));
+                }
+                yield out;
+            }
+            case Found(var found) -> {
+                var out = Next.<Pad.Model, Pad.Msg>of(m);
+                for (var q : found.fold(qs -> qs, e -> List.<Trust.Question>of())) {
                     var next = ask(out.state(), q);
                     out = Next.of(next.state(), out.cmd().combine(next.cmd()));
                 }

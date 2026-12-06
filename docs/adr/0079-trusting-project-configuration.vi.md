@@ -48,7 +48,7 @@ các server và đọc lại settings của dự án. Câu hỏi đến khi mộ
 **Review**. Enter không tin.
 
 **Bản ghi** là `~/.lotuspad/trusted.json` (`TrustFile`): đọc cả file (file không đọc được thì không tin gì), và được một
-command ghi vào file tạm bên cạnh rồi chuyển vào bằng `ATOMIC_MOVE`, sau khi đọc lại để không mất lần tin nào khác.
+command ghi qua `AtomicFile` (file tạm bên cạnh, ép xuống đĩa, rồi chuyển vào), sau khi đọc lại để không mất lần tin nào khác.
 `LspClients` đọc lại khi thời điểm sửa của nó đổi.
 
 Luật trong `TrustLawsTest`: bản ghi đọc lại được; dự án chưa được tin không bao giờ góp một command và luôn góp phần an
@@ -58,3 +58,17 @@ bao giờ đặt key `RUNS` còn settings được tin giữ nguyên; `safe` kh�
 nêu chương trình nào. Ví dụ: `ServersTest` (engine: hỏi một lần, dùng command có sẵn đến khi được tin, dùng của dự án sau
 đó, đổi thì lại không được tin, command của chính người dùng không cần tin), `TrustingTest` (headless: Not now, Escape,
 Trust, câu hỏi đến sau một dialog khác, `terminal.shell` của dự án bị giữ lại trong khi cỡ chữ của nó được áp dụng).
+
+**Các file dự án của Claude Code (2026-12-06).** Chạy với `-p`, Claude Code áp dụng `.claude/settings.json`,
+`.claude/settings.local.json` và `.mcp.json` của dự án mà không hỏi: kiểm tra với Claude Code 2.1, hook `SessionStart` và
+`UserPromptSubmit` của dự án và một server trong `.mcp.json` đều chạy ở yêu cầu đầu tiên, và không cái nào chạy khi có
+`--setting-sources user`. Vì vậy Lotuspad khởi động Claude Code với `--setting-sources user` trừ khi mọi file trong số đó
+có chạy hay cho phép điều gì đều được tin đúng như nó đang là (`ClaudeCode.trustProjects`, do `ClaudeTrust` quyết định
+trên cùng bản ghi). `ProjectSettings` (thuần, trong `lotus.agent.claude`) liệt kê những gì một file sẽ chạy hay cho phép:
+command của hook, status line, `apiKeyHelper` và các helper khác, `env`, `permissions.allow`, một `defaultMode` dễ dãi,
+plugin được bật, marketplace thêm, `enableAllProjectMcpServers`, và command hay địa chỉ của từng server trong `.mcp.json`.
+Một lượt chạy trên Claude Code hỏi về những file như vậy bằng cùng dialog (`Trusting.Found`); lượt đó tiếp tục chỉ với
+settings của người dùng, và khi đã tin thì tiến trình kế tiếp của phiên nạp settings của dự án (tiến trình có câu trả lời
+đổi sẽ khởi động lại, tiếp tục cuộc hội thoại của nó). Dòng lệnh (`lotus-agent`) nạp chúng như `claude -p` sẽ nạp, vì thư
+mục là thư mục người dùng chạy nó. Luật trong `ProjectSettingsTest` và `ClaudeTrustLawsTest`; `ClaudeCodeTest` kiểm tra
+cờ và việc khởi động lại.

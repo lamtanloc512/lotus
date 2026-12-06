@@ -15,7 +15,8 @@ import lotus.agent.scope.ConsoleLogin;
 /**
  * The agent as the command line and the ACP server drive it, without the app: the model the user's settings name
  * ({@code ~/.lotuspad/agent.properties}), AgentScope's agent or the Codex or Claude Code command line, with the user's MCP servers
- * and hooks. A port, so tests drive a scripted one.
+ * and hooks. Claude Code loads the folder's own Claude Code files as {@code claude -p} would: the folder is the one
+ * the user ran the command in. A port, so tests drive a scripted one.
  */
 public interface Engine extends AutoCloseable {
 
@@ -64,6 +65,7 @@ public interface Engine extends AutoCloseable {
             var claude = lotus.agent.claude.ClaudeCode.find(path).map(c -> new lotus.agent.claude.ClaudeCode(c, path))
                     .orElseThrow(() -> new IllegalStateException("Install Claude Code first: "
                             + lotus.agent.claude.ClaudeCode.INSTALL));
+            claude.trustProjects(d -> true);
             return new Engine() {
                 @Override
                 public void run(String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {

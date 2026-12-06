@@ -102,6 +102,8 @@ public final class ClaudeCode implements AutoCloseable {
         final Path root;
         final String model;
         final String effort;
+        /** Whether the folder's own Claude Code files were loaded. */
+        final boolean project;
         /** Claude Code's conversation the process was started from ({@code ""}: it started a new one). */
         final String resumed;
         boolean told; // it was sent a request (guarded by this)
@@ -127,7 +129,8 @@ public final class ClaudeCode implements AutoCloseable {
         final Map<String, java.util.concurrent.CompletableFuture<String>> replies =
                 new java.util.concurrent.ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
-        Proc(Process process, Path root, String model, String effort, Session.Mode mode, String resumed) {
+        Proc(Process process, Path root, String model, String effort, Session.Mode mode, String resumed,
+             boolean project) {
             this.process = process;
             this.out = process.getOutputStream();
             this.root = root;
@@ -135,6 +138,7 @@ public final class ClaudeCode implements AutoCloseable {
             this.effort = effort;
             this.mode = mode;
             this.resumed = resumed;
+            this.project = project;
         }
 
         synchronized void send(String line) throws IOException {
@@ -215,11 +219,16 @@ public final class ClaudeCode implements AutoCloseable {
     /**
      * The command line of a session's process: stream-json both ways, questions to the host, the mode, and the model
      * and effort unless Claude Code's own are wanted ({@code ""}); {@code resume} continues Claude Code's session.
+     * Unless {@code project} is trusted, only the user's own settings load ({@code --setting-sources user}): the
+     * project's hooks, helpers, allowed tools, plugins and {@code .mcp.json} servers ({@link ProjectSettings}) do not.
      */
-    List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume) {
+    List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume, boolean project) {
         var c = new ArrayList<>(List.of(claude.toString(), "-p", "--input-format", "stream-json", "--output-format",
                 "stream-json", "--verbose", "--permission-prompts", "host", "--permission-mode",
                 Control.permissionMode(mode)));
+        if (!project) {
+            c.addAll(List.of("--setting-sources", "user"));
+        }
         if (lotus.agent.UiBlocks.on()) {
             c.addAll(List.of("--append-system-prompt", lotus.agent.UiBlocks.INSTRUCTIONS));
         }
@@ -299,7 +308,7 @@ public final class ClaudeCode implements AutoCloseable {
      */
     public List<Catalog.Entry> models() throws IOException {
         var dir = Path.of(System.getProperty("java.io.tmpdir"));
-        var c = new ArrayList<>(command(Session.Mode.PLAN, "", "", Optional.empty()));
+        var c = new ArrayList<>(command(Session.Mode.PLAN, "", "", Optional.empty(), false));
         c.add("--no-session-persistence");
         var p = process(c).directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         var watchdog = Thread.ofVirtual().start(() -> {
@@ -425,6 +434,17 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
 
+    /** Whether a folder's own Claude Code files may load ({@link ProjectSettings}); none by default. */
+    private volatile Predicate<Path> trusted = dir -> false;
+
+    /**
+     * Lets the project files of each folder {@code trusts} accepts load as Claude Code would load them ({@link
+     * ProjectSettings}); asked as a session's process starts, and a process whose answer changed starts again.
+     */
+    public void trustProjects(Predicate<Path> trusts) {
+        trusted = java.util.Objects.requireNonNull(trusts, "trusts");
+    }
+
     /** Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by default. */
     private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
             s -> java.util.Optional.empty();
@@ -450,17 +470,18 @@ public final class ClaudeCode implements AutoCloseable {
     /** The session's process, started (or started again) for this folder, model and effort, in {@code mode}. */
     private Proc proc(Path dir, String session, Session.Mode mode, String model, String effort) throws IOException {
         var p = procs.get(session);
+        boolean project = trusted.test(dir);
         if (p != null && (!p.process.isAlive() || p.stopped || !p.root.equals(dir) || !p.model.equals(model)
-                || !p.effort.equals(effort))) {
+                || !p.effort.equals(effort) || p.project != project)) {
             end(session, p);
             p = null;
         }
         if (p == null) {
             var resume = Optional.ofNullable(ids.get(session));
-            var line = new ArrayList<>(command(mode, model, effort, resume));
+            var line = new ArrayList<>(command(mode, model, effort, resume, project));
             crewAt.apply(session).ifPresent(url -> line.addAll(crewFlags(url)));
             var process = process(line).directory(dir.toFile()).start();
-            var started = new Proc(process, dir, model, effort, mode, resume.orElse(""));
+            var started = new Proc(process, dir, model, effort, mode, resume.orElse(""), project);
             Thread.ofPlatform().daemon().name("claude-code-out").start(() -> read(started)); // a blocked pipe read never holds a carrier of the virtual threads
             started.errors = Thread.ofPlatform().daemon().name("claude-code-err").start(() -> errors(started));
             procs.put(session, started);
