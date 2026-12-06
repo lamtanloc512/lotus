@@ -246,4 +246,42 @@ class GitAiSettingsLawsTest {
         assertThat(commands.tool(command, false)).isTrue();
         assertThat(commands.tool(edit, false)).isFalse();
     }
+
+    @Property
+    void theWaitingIconIsTheKindNamedOrTheRing(@ForAll lotus.kit.Spinners.Kind kind) {
+        var s = Session.start("s", Session.Mode.ASK).ask("go");
+        assertThat(GitAiSettings.spinner(kind.name().toLowerCase(java.util.Locale.ROOT), s)).hasValue(kind);
+        assertThat(GitAiSettings.spinner(GitAiSettings.RING, s)).isEmpty();
+        assertThat(GitAiSettings.spinner("no such icon", s)).isEmpty();
+    }
+
+    @Property
+    void aRandomWaitingIconHoldsThroughATurn(@ForAll @IntRange(min = 0, max = 30) int steps,
+                                             @ForAll @IntRange(min = 1, max = 5) int turns) {
+        var s = Session.start("session-" + steps + "-" + turns, Session.Mode.ASK);
+        for (int i = 0; i < turns; i++) {
+            s = s.ask("request " + i);
+        }
+        var first = GitAiSettings.spinner(GitAiSettings.RANDOM, s);
+        assertThat(first).isPresent();
+        var items = new java.util.ArrayList<>(s.items());
+        for (int i = 0; i < steps; i++) {
+            items.add(new Session.Reply("b" + i, "word"));
+            var later = new Session(s.id(), s.title(), items, s.phase(), s.reply(), s.changes(), s.mode(), s.usage(),
+                    s.backend());
+            assertThat(GitAiSettings.spinner(GitAiSettings.RANDOM, later)).isEqualTo(first);
+        }
+    }
+
+    @Example
+    void randomWaitingIconsChangeBetweenTurnsAndSessions() {
+        var seen = new java.util.HashSet<lotus.kit.Spinners.Kind>();
+        for (int i = 0; i < 60; i++) {
+            var s = Session.start("session-" + i, Session.Mode.ASK).ask("one").ask("two");
+            GitAiSettings.spinner(GitAiSettings.RANDOM, s).ifPresent(seen::add);
+        }
+        assertThat(seen).hasSizeGreaterThan(4);
+        assertThat(Options.NONE.text(GitAiSettings.SPINNER))
+                .isEqualTo(GitAiSettings.SPINNER_DEFAULT);
+    }
 }

@@ -177,6 +177,35 @@ class StageTest {
         assertThat(line(app, "layer /key:page/key:list/key:spinner")).endsWith("turn=90");
     }
 
+    static Headless<Boolean, Boolean> flipbook(boolean reduce) {
+        var book = new Cycle.Frames(java.util.List.of(new lotus.api.Drawing(16, 16, java.util.List.of()),
+                new lotus.api.Drawing(16, 16, java.util.List.of()), new lotus.api.Drawing(16, 16, java.util.List.of()),
+                new lotus.api.Drawing(16, 16, java.util.List.of())), 1);
+        return Headless.start(Program.<Boolean, Boolean>of(true,
+                        (on, ui) -> ui.column(on ? ui.row().size(16, 16).cycle(book).key("book") : ui.row().key("still")),
+                        (on, msg) -> Next.of(msg)),
+                Size.of(100, 100), TextMeasurer.monospace(), Platform.LINUX, reduce);
+    }
+
+    @Example
+    void aFlipbookAsksForAFrameOnlyWhenItsPageChanges() {
+        var app = flipbook(false);
+        double start = app.clock();
+        assertThat(line(app, "layer")).endsWith("frame=0");
+        assertThat(next(app).getAsDouble()).isGreaterThan(start).isLessThanOrEqualTo(start + 0.25 + 1e-9);
+        app.advance(Duration.ofMillis(300));
+        assertThat(line(app, "layer")).endsWith("frame=1");
+        app.advance(Duration.ofMillis(500));
+        assertThat(line(app, "layer")).endsWith("frame=3");
+    }
+
+    @Example
+    void withReducedMotionAFlipbookShowsItsFirstPageAndTheWindowSleeps() {
+        var app = flipbook(true);
+        app.advance(Duration.ofMillis(300));
+        assertThat(next(app)).isEmpty();
+    }
+
     @Example
     void aSpinnerOutOfViewOrCoveredLetsTheWindowSleep() {
         var hidden = app(new Model(false, true, false, false, 0), false);

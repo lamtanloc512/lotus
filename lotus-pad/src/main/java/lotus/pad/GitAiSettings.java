@@ -40,6 +40,16 @@ final class GitAiSettings {
     static final String PLAN_REMINDER = "agent.plan_reminder";
     static final String GENERATIVE_UI = "agent.generative_ui";
     static final String NOTIFY = "agent.notify_when_agent_waiting";
+    static final String SPINNER = "agent.spinner";
+
+    /** The waiting icon until the user picks another: the orbit. */
+    static final String SPINNER_DEFAULT = "orbit";
+
+    /** The setting's value for a different icon each turn. */
+    static final String RANDOM = "random";
+
+    /** The setting's value for the turning ring shown before the waiting icons. */
+    static final String RING = "ring";
 
     /** The files edit prediction leaves alone by default: secrets. */
     static final String SECRETS = "**/.env*, **/*.pem, **/*.key, **/*.cert, **/*.crt, **/.dev.vars, **/secrets.yml";
@@ -100,6 +110,8 @@ final class GitAiSettings {
                         + " printed without a press.", false),
                 choice(THINKING, a, "Conversation", "Thinking", "How the model's thinking shows until you open or"
                         + " close it.", "auto", "auto", "Open while new", "expanded", "Open", "collapsed", "Closed"),
+                choice(SPINNER, a, "Conversation", "Waiting icon", "What moves beside the line that says what the"
+                        + " agent does.", SPINNER_DEFAULT, spinners()),
                 toggle(TURN_STATS, a, "Conversation", "Time each turn", "Under the newest answer, how long its turn"
                         + " took.", false),
                 toggle(GENERATIVE_UI, a, "Conversation", "Generative UI", "Tell the agent it may answer with tables,"
@@ -108,6 +120,34 @@ final class GitAiSettings {
                         + " \u2318\u21a9 sends; \u2318\u21e7\u21a9 queues while the agent works.", false),
                 number(MIN_LINES, a, "Composer", "Least lines", "The height of the empty message box, in lines.", 1,
                         1, 10, 1));
+    }
+
+    /** The waiting icon's choices: each kind, the ring, and a different one each turn, as value and label pairs. */
+    private static String[] spinners() {
+        var out = new java.util.ArrayList<String>();
+        for (var kind : lotus.kit.Spinners.Kind.values()) {
+            out.add(kind.name().toLowerCase(java.util.Locale.ROOT));
+            out.add(kind.label());
+        }
+        out.addAll(List.of(RING, "Ring", RANDOM, "A different one each turn"));
+        return out.toArray(String[]::new);
+    }
+
+    /**
+     * The waiting icon {@code setting} names for the turn {@code s} is in: its kind, a kind chosen by the session and
+     * the turn for {@link #RANDOM} (the same all through one turn), or none for {@link #RING} or a name it does not
+     * know, which shows the ring. Reads back only to the turn's request. Pure.
+     */
+    static java.util.Optional<lotus.kit.Spinners.Kind> spinner(String setting, lotus.agent.Session s) {
+        if (!RANDOM.equals(setting)) {
+            return lotus.kit.Spinners.Kind.named(setting);
+        }
+        var items = s.items();
+        int asked = items.size() - 1;
+        while (asked >= 0 && !(items.get(asked) instanceof lotus.agent.Session.User)) {
+            asked--;
+        }
+        return java.util.Optional.of(lotus.kit.Spinners.Kind.pick(31L * s.id().hashCode() + asked));
     }
 
     /** {@code p}'s agent options with what the agent settings of {@link Options} say. */

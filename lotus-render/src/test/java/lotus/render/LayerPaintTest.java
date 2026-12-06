@@ -21,7 +21,10 @@ import lotus.core.TextMeasurer;
 import lotus.motion.Spring;
 import net.jqwik.api.Example;
 
-/** Opacity blends a box and its children as one layer; a shimmer lights only what the box drew, where its band is. */
+/**
+ * Opacity blends a box and its children as one layer; a shimmer lights only what the box drew, where its band is; a
+ * flipbook draws the page of the moment, fitted in its box.
+ */
 class LayerPaintTest {
 
     private static final Color PAPER = Color.hex(0x808080);
@@ -97,5 +100,23 @@ class LayerPaintTest {
         var rest = ImageIO.read(new ByteArrayInputStream(Snapshot.png(app.overlay(), SKIA,
                 new RenderOptions(PAPER, Color.BLACK, 1))));
         assertThat(rgb(rest, 50, 22)).containsExactly(0xFF, 0, 0);
+    }
+
+    private static lotus.api.Drawing square(float x) {
+        return new lotus.api.Drawing(20, 10, java.util.List.of(
+                lotus.api.Drawing.Path.filled("M" + x + " 0h10v10h-10z", RED)));
+    }
+
+    @Example
+    void aFlipbookDrawsThePageOfTheMomentFittedInItsBox() throws IOException {
+        var book = new Cycle.Frames(java.util.List.of(square(0), square(10)), 1);
+        var app = app(UI.row().size(40, 20).cycle(book));
+        var first = draw(app);
+        near(rgb(first, 10, 10), 255, 0, 0);
+        near(rgb(first, 30, 10), 0x80, 0x80, 0x80);
+        app.advance(Duration.ofMillis(600));
+        var second = draw(app);
+        near(rgb(second, 10, 10), 0x80, 0x80, 0x80);
+        near(rgb(second, 30, 10), 255, 0, 0);
     }
 }

@@ -104,7 +104,9 @@ final class Gen {
                 .flatMap(s -> offstages().injectNull(0.7).map(o -> o == null ? s : s.enter(o)))
                 .flatMap(s -> offstages().injectNull(0.7).map(o -> o == null ? s : s.exit(o)))
                 .flatMap(s -> Arbitraries.<Cycle>of(new Cycle.Spin(0.8), new Cycle.Pulse(0.4f, 1, 1.2),
-                        new Cycle.Shimmer(Color.WHITE, 40, 1.5)).injectNull(0.7).map(c -> c == null ? s : s.cycle(c)))
+                        new Cycle.Shimmer(Color.WHITE, 40, 1.5),
+                        new Cycle.Frames(java.util.List.of(new Drawing(16, 16, java.util.List.of()),
+                                new Drawing(16, 16, java.util.List.of())), 0.8)).injectNull(0.7).map(c -> c == null ? s : s.cycle(c)))
                 .flatMap(s -> Arbitraries.of(Cursor.class).injectNull(0.7).map(c -> c == null ? s : s.cursor(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.selectable(c)))
                 .flatMap(s -> Arbitraries.of(true, false).injectNull(0.8).map(c -> c == null ? s : s.pans(c)))

@@ -128,7 +128,7 @@ public final class Painter {
 
     /**
      * Draws {@code box} as {@code layer} says: moved, scaled and turned about its centre, then as one layer blended at
-     * the layer's opacity, with a shimmer's band of light over what it drew.
+     * the layer's opacity, with a flipbook's drawing and a shimmer's band of light over what it drew.
      */
     private static void paint(LayoutBox<?> box, Stage.Layer layer, Rect visible, Canvas canvas, SkiaText text,
                               RenderOptions options, Interaction.Overlay overlay, Paint fill) {
@@ -161,6 +161,7 @@ public final class Painter {
             canvas.saveLayer(room, null);
         }
         paintBoxAndChildren(box, visible, canvas, text, options, overlay, fill);
+        layer.frame().ifPresent(p -> shapes(p.drawing(), lotus.core.Layout.fit(p.drawing(), r), canvas, text, ""));
         layer.shimmer().ifPresent(sweep -> shimmer(sweep, r, canvas));
         canvas.restoreToCount(save);
     }
@@ -763,12 +764,18 @@ public final class Painter {
             fill.setColor(c.argb());
             canvas.drawRect(rect(at), fill);
         });
-        var drawing = d.drawing();
+        shapes(d.drawing(), at, canvas, text, d.style().fontFamily().orElse(""));
+    }
+
+    /**
+     * Draws {@code drawing} scaled as a whole into {@code at}: its paths filled then stroked, its labels in
+     * {@code family}, each centred on its line.
+     */
+    private static void shapes(lotus.api.Drawing drawing, Rect at, Canvas canvas, SkiaText text, String family) {
         float scale = at.width() / drawing.width();
         int save = canvas.save();
         canvas.translate(at.x(), at.y());
         canvas.scale(scale, scale);
-        var family = d.style().fontFamily().orElse("");
         try (var paint = new Paint().setAntiAlias(true)) {
             for (var shape : drawing.shapes()) {
                 switch (shape) {

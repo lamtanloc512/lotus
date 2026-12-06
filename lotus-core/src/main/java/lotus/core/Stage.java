@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Color;
 import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.Node;
 import lotus.api.Offstage;
 import lotus.api.Style;
@@ -99,7 +100,8 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
     /**
      * How a box is drawn this frame beyond its style: the painter draws it and everything in it as one layer at
      * {@code opacity}, moved by ({@code dx}, {@code dy}), scaled by {@code scale} and turned clockwise by
-     * {@code turn} degrees about its centre, with {@code shimmer}'s light over what it drew.
+     * {@code turn} degrees about its centre, with {@code shimmer}'s light over what it drew and {@code frame}, a
+     * flipbook's drawing this frame, fitted in its bounds over what it drew.
      *
      * @param opacity 0 to 1
      * @param dx      logical pixels right
@@ -107,18 +109,38 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
      * @param scale   a multiple of its size
      * @param turn    degrees clockwise, 0 to 360
      * @param shimmer the light sweeping across it, if it shimmers this frame
+     * @param frame   the page a flipbook shows this frame, if it is one
      */
-    public record Layer(float opacity, float dx, float dy, float scale, float turn, Optional<Sweep> shimmer) {
+    public record Layer(float opacity, float dx, float dy, float scale, float turn, Optional<Sweep> shimmer,
+                        Optional<Page> frame) {
         /** Drawn as it is. */
         public static final Layer NONE = new Layer(1, 0, 0, 1, 0, Optional.empty());
 
         public Layer {
             Objects.requireNonNull(shimmer, "shimmer");
+            Objects.requireNonNull(frame, "frame");
+        }
+
+        /** A layer that shows no flipbook's drawing. */
+        public Layer(float opacity, float dx, float dy, float scale, float turn, Optional<Sweep> shimmer) {
+            this(opacity, dx, dy, scale, turn, shimmer, Optional.empty());
         }
 
         /** {@code true} if it draws the box as it is. */
         public boolean plain() {
             return equals(NONE);
+        }
+    }
+
+    /**
+     * A flipbook's page this frame.
+     *
+     * @param index   which of its frames, from 0
+     * @param drawing that frame's drawing
+     */
+    public record Page(int index, Drawing drawing) {
+        public Page {
+            Objects.requireNonNull(drawing, "drawing");
         }
     }
 
@@ -287,6 +309,41 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
         return Optional.of(new Sweep(shimmer.light(), shimmer.band(), at));
     }
 
+    /**
+     * Which of a flipbook's drawings shows at {@code now}: the {@code i}-th from {@code i * step} into each period
+     * until the next; the first with {@code reduce}.
+     */
+    public static int frame(Cycle.Frames frames, double now, boolean reduce) {
+        int n = frames.frames().size();
+        return reduce ? 0 : (int) Math.floorMod((long) Math.floor(now / frames.step()), (long) n);
+    }
+
+    private static Page page(Cycle.Frames frames, double now, boolean reduce) {
+        int index = frame(frames, now, reduce);
+        return new Page(index, frames.frames().get(index));
+    }
+
+    /**
+     * How often a cycle's picture changes, in seconds: a flipbook's {@linkplain Cycle.Frames#step step} (infinite
+     * with one drawing, which never changes), 0 for the others, which change in every frame.
+     */
+    static double step(Cycle cycle) {
+        return switch (cycle) {
+            case Cycle.Frames f -> f.frames().size() > 1 ? f.step() : Double.POSITIVE_INFINITY;
+            case Cycle.Spin _, Cycle.Pulse _, Cycle.Shimmer _ -> 0;
+        };
+    }
+
+    /** The first instant after {@code now} at which a picture that changes every {@code step} seconds changes. */
+    static double nextChange(double now, double step) {
+        double k = Math.floor(now / step);
+        double next = Math.max((k + 1) * step, Math.nextUp(now));
+        for (int i = 0; i < 64 && Math.floor(next / step) <= k; i++) {
+            next = Math.nextUp(next);
+        }
+        return next;
+    }
+
     /** How far into its period the clock is, 0 (inclusive) to 1 (exclusive). */
     static double phase(double now, double period) {
         double cycles = now / period;
@@ -331,6 +388,8 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
                             layer.dy(), layer.scale(), 0, Optional.empty());
                     case Cycle.Shimmer shimmer -> new Layer(layer.opacity(), layer.dx(), layer.dy(), layer.scale(), 0,
                             sweep(shimmer, now, reduce, box.bounds()));
+                    case Cycle.Frames frames -> new Layer(layer.opacity(), layer.dx(), layer.dy(), layer.scale(), 0,
+                            Optional.empty(), Optional.of(page(frames, now, reduce)));
                 };
             }
             if (!layer.plain()) {
@@ -384,16 +443,34 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
     }
 
     /**
-     * {@code true} while a box that cycles is on screen: inside the window and every box that clips it, not
-     * invisible, and not under an opaque box drawn after it. With {@code reduce} nothing cycles.
+     * When the picture of a box that cycles next changes, while one is on screen (inside the window and every box
+     * that clips it, not invisible, and not under an opaque box drawn after it): {@code now} if one of them changes
+     * continuously (a spin, a pulse, a shimmer), else the next instant a flipbook turns its page; empty when none is
+     * on screen or with {@code reduce}, when nothing cycles.
      */
-    static <M> boolean cycling(Measured<M> placed, boolean reduce) {
+    static <M> java.util.OptionalDouble nextCycle(Measured<M> placed, double now, boolean reduce) {
         if (reduce) {
-            return false;
+            return java.util.OptionalDouble.empty();
         }
         var root = placed.root();
         var offsets = placed.offsets();
-        return placed.cycling(() -> cycling(root, root, root.bounds(), offsets, 0, 0));
+        double[] steps = placed.cycling(() -> {
+            var found = new java.util.TreeSet<Double>();
+            cycling(root, root, root.bounds(), offsets, 0, 0, found);
+            found.remove(Double.POSITIVE_INFINITY);
+            return found.stream().mapToDouble(Double::doubleValue).toArray();
+        });
+        if (steps.length == 0) {
+            return java.util.OptionalDouble.empty();
+        }
+        if (steps[0] == 0) {
+            return java.util.OptionalDouble.of(now);
+        }
+        double next = Double.POSITIVE_INFINITY;
+        for (double step : steps) {
+            next = Math.min(next, nextChange(now, step));
+        }
+        return java.util.OptionalDouble.of(next);
     }
 
     /** {@code box}'s bounds moved {@code dx} left and {@code dy} up: where it stands on screen. */
@@ -402,7 +479,9 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
         return dx == 0 && dy == 0 ? r : new Rect(r.x() - dx, r.y() - dy, r.width(), r.height());
     }
 
-    private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip, Offsets offsets, float dx, float dy) {
+    /** Adds to {@code steps} the {@link #step} of each cycle on screen in {@code box}; stops at one that is 0. */
+    private static boolean cycling(LayoutBox<?> root, LayoutBox<?> box, Rect clip, Offsets offsets, float dx, float dy,
+                                   java.util.SortedSet<Double> steps) {
         Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
         if (st != null && st.opacity().orElse(1) <= 0) {
             return false;
@@ -410,13 +489,17 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
         var seen = intersect(moved(box, dx, dy), clip);
         if (st != null && st.cycle().isPresent() && seen.width() > 0 && seen.height() > 0
                 && !covered(root, box, seen.center(), offsets)) {
-            return true;
+            double step = step(st.cycle().get());
+            steps.add(step);
+            if (step == 0) {
+                return true;
+            }
         }
         var inner = st != null && (st.scrollY().isPresent() || st.scrollsX() || st.clip().orElse(false)) ? seen : clip;
         float ix = dx + offsets.x(box);
         float iy = dy + offsets.y(box);
         for (var child : box.children()) {
-            if (cycling(root, child, inner, offsets, ix, iy)) {
+            if (cycling(root, child, inner, offsets, ix, iy, steps)) {
                 return true;
             }
         }
@@ -493,6 +576,7 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
             out.append(" turn=").append(TreeDump.num(layer.turn()));
         }
         layer.shimmer().ifPresent(s -> out.append(" shimmer=").append(TreeDump.num(s.at())));
+        layer.frame().ifPresent(p -> out.append(" frame=").append(p.index()));
         return out.toString();
     }
 

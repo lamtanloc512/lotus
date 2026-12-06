@@ -497,6 +497,15 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
+     * A waiting icon {@code size} pixels square: {@code kind}'s flipbook in {@code color}, turned by the runtime while
+     * it is on screen; with reduced motion it shows its first drawing.
+     */
+    public Node.Box<M> spinner(Spinners.Kind kind, float size, Color color) {
+        return ui.row().size(size, size).cycle(Spinners.frames(kind, color))
+                .access(Access.of(Role.PROGRESS).label("Loading"));
+    }
+
+    /**
      * {@code content} with a soft band of the foreground colour sweeping across what it draws, once per
      * {@link Motion#SHIMMER}: a muted label that says work goes on ("Working…"). Not drawn with reduced motion.
      */

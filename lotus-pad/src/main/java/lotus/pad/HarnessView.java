@@ -161,7 +161,8 @@ final class HarnessView {
         if (s.phase() == Session.Phase.ASKING) {
             keyed.add(entering(approval(s, k), k).key("asking"));
         } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
-            keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()), k), k).key("working"));
+            keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()),
+                    m.prefs().options().text(GitAiSettings.SPINNER), k), k).key("working"));
         }
         children.addAll(keyed);
         var transcript = ui.column(new Node.Box<>(lotus.api.Axis.COLUMN, children, Style.empty(), List.of()).gap(t.space(4)).maxWidth(820).padding(Insets.symmetric(t.space(6), t.space(6)))
@@ -580,7 +581,7 @@ final class HarnessView {
         var chevron = k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground());
         var line = new ArrayList<Node<Pad.Msg>>();
         if (live) {
-            line.addAll(liveLine(s, elapsed, status, k));
+            line.addAll(liveLine(s, elapsed, status, shows.spinner(), k));
         } else {
             var sum = Steps.summary(g.tools());
             line.add(k.text(sum.text(), Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(1));
@@ -630,30 +631,37 @@ final class HarnessView {
         return box.enter(lotus.kit.Motion.rise());
     }
 
-    /** {@link #working(Session, Optional, Optional, Kit)} with nothing from the backend to say. */
-    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Kit<Pad.Msg> k) {
-        return working(s, elapsed, Optional.empty(), k);
+    /** {@link #working(Session, Optional, Optional, String, Kit)} with nothing from the backend to say. */
+    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, String spinner, Kit<Pad.Msg> k) {
+        return working(s, elapsed, Optional.empty(), spinner, k);
     }
 
     /**
      * The line that ends the transcript while the agent works: a spinner, what it is doing now in a shimmering
      * label, and how long ago the request went out (counted in the model by {@link Harness.Second}). A {@code status}
-     * the backend gave (a silent process, a request tried again) is the label's text as it is.
+     * the backend gave (a silent process, a request tried again) is the label's text as it is. {@code spinner} is the
+     * {@link GitAiSettings#SPINNER} setting's value.
      */
-    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Optional<String> status, Kit<Pad.Msg> k) {
-        var line = liveLine(s, elapsed, status, k);
+    static Node<Pad.Msg> working(Session s, Optional<Integer> elapsed, Optional<String> status, String spinner,
+                                 Kit<Pad.Msg> k) {
+        var line = liveLine(s, elapsed, status, spinner, k);
         return k.ui().row(line.get(0), line.get(1), line.get(2)).gap(k.theme().space(2)).align(Align.CENTER);
     }
 
-    /** The live line's parts: the spinner, what the session does now in a shimmering label, the clock. */
+    /**
+     * The live line's parts: the waiting icon {@code spinner} names in the primary colour (the muted ring for
+     * {@link GitAiSettings#RING}), what the session does now in a shimmering label, the clock.
+     */
     private static List<Node<Pad.Msg>> liveLine(Session s, Optional<Integer> elapsed, Optional<String> status,
-                                               Kit<Pad.Msg> k) {
+                                               String spinner, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var label = k.shimmer(k.text(status.orElseGet(() -> doing(s) + "…"), Type.SM).color(t.mutedForeground()).maxLines(1)).giveUp(1).clip();
         Node<Pad.Msg> time = elapsed.<Node<Pad.Msg>>map(n -> k.text(clock(n), Type.XS).color(t.mutedForeground())
                 .fontFamily(t.fonts().mono()).noWrap()).orElseGet(ui::row);
-        return List.of(k.spinner(14, t.mutedForeground()), label, time);
+        var icon = GitAiSettings.spinner(spinner, s).<Node<Pad.Msg>>map(kind -> k.spinner(kind, 14, t.primary()))
+                .orElseGet(() -> k.spinner(14, t.mutedForeground()));
+        return List.of(icon, label, time);
     }
 
     /**

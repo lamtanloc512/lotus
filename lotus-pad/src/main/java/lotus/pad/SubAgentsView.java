@@ -300,7 +300,8 @@ final class SubAgentsView {
             if ((a.state() == Session.AgentState.RUNNING || a.state() == Session.AgentState.BACKGROUND)
                     && a.session().phase() != Session.Phase.ASKING) {
                 if (!HarnessView.lives(a.session())) {
-                    parts.add(HarnessView.working(a.session(), elapsed, k).key("working"));
+                    parts.add(HarnessView.working(a.session(), elapsed, m.prefs().options().text(GitAiSettings.SPINNER), k)
+                            .key("working"));
                 }
             } else if (a.state() == Session.AgentState.WAITING) {
                 parts.add(k.text("It waits for the main agent's answer to its question.", Type.SM).color(t.warning())

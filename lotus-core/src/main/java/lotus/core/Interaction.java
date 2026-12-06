@@ -3715,15 +3715,20 @@ public final class Interaction {
     /**
      * When the picture next changes by itself, in clock seconds: now while anything moves or a box that
      * {@linkplain lotus.api.Cycle cycles} is visible (inside the window and its clipping boxes, not under an opaque
-     * box drawn after it), else the next caret blink or scrollbar fade; empty when nothing will change until the
+     * box drawn after it), unless every such box is a flipbook, which asks for the instant its page turns; else the
+     * next caret blink or scrollbar fade; empty when nothing will change until the
      * next event. Hosts draw a frame then, and sleep until then otherwise.
      */
     public static <M> java.util.OptionalDouble nextFrameAt(State<M> state, Measured<M> laidOut, Platform platform) {
         double now = state.now();
-        if (moving(state, laidOut, platform) || Stage.cycling(placed(state, laidOut), state.motion().reduce())) {
+        if (moving(state, laidOut, platform)) {
             return java.util.OptionalDouble.of(now);
         }
-        double next = Double.POSITIVE_INFINITY;
+        var cycle = Stage.nextCycle(placed(state, laidOut), now, state.motion().reduce());
+        if (cycle.isPresent() && cycle.getAsDouble() <= now) {
+            return cycle;
+        }
+        double next = cycle.orElse(Double.POSITIVE_INFINITY);
         if (platform == Platform.MAC) {
             for (var e : Scrolling.boxes(laidOut).entrySet()) {
                 var at = state.scroll().get(e.getKey());

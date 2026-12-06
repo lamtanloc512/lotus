@@ -34,8 +34,8 @@ public final class Measured<M> {
     private volatile Shifted<M> shifted;
     /** What every step looks for in the tree, found in one walk when first asked. */
     private volatile Index<M> index;
-    /** Whether a box that cycles shows in this frame, worked out when first asked. */
-    private volatile Boolean cycling;
+    /** How often the cycles that show in this frame change, worked out when first asked. */
+    private volatile double[] cycling;
 
     private record Shifted<M>(Map<NodeId, Float> offsets, Measured<M> tree) {
     }
@@ -151,18 +151,23 @@ public final class Measured<M> {
         return known;
     }
 
-    /** Whether a box that cycles shows in this frame, by {@code visible} the first time; {@code false} with none. */
-    boolean cycling(java.util.function.BooleanSupplier visible) {
+    /**
+     * The distinct steps, in seconds and ascending, of the cycles that show in this frame ({@code Stage.step}), by
+     * {@code visible} the first time; none when the tree holds no cycle. The caller does not change the array.
+     */
+    double[] cycling(java.util.function.Supplier<double[]> visible) {
         if (!index().cycles()) {
-            return false;
+            return NO_STEPS;
         }
         var known = cycling;
         if (known == null) {
-            known = visible.getAsBoolean();
+            known = visible.get();
             cycling = known;
         }
         return known;
     }
+
+    private static final double[] NO_STEPS = {};
 
     /** This tree on screen with {@code offsets} ({@link Scrolling#place}): the last frame made when they are the same. */
     Measured<M> shifted(Map<NodeId, Float> offsets, Supplier<Offsets> place) {

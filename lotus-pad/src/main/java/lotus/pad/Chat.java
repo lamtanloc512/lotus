@@ -101,29 +101,33 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
 
     /**
      * What the settings open by default beyond what a part is about: finished edits ({@code edits}), finished
-     * commands ({@code commands}), and how thinking shows. Value type.
+     * commands ({@code commands}), how thinking shows, and the waiting icon ({@code spinner}, the
+     * {@link GitAiSettings#SPINNER} setting's value). Value type.
      */
-    record Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking, java.util.Optional<String> parent) {
+    record Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking, java.util.Optional<String> parent,
+                 String spinner) {
         static final Shows DEFAULT = new Shows(false, false, GitAiSettings.Thinking.AUTO);
 
         Shows {
             java.util.Objects.requireNonNull(thinking, "thinking");
             java.util.Objects.requireNonNull(parent, "parent");
+            java.util.Objects.requireNonNull(spinner, "spinner");
         }
 
-        /** In a session's own conversation. */
+        /** In a session's own conversation, with the default waiting icon. */
         Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking) {
-            this(edits, commands, thinking, java.util.Optional.empty());
+            this(edits, commands, thinking, java.util.Optional.empty(), GitAiSettings.SPINNER_DEFAULT);
         }
 
         /** In the conversation of a sub-agent session {@code parent}'s agent started. */
         Shows under(String parent) {
-            return new Shows(edits, commands, thinking, java.util.Optional.of(parent));
+            return new Shows(edits, commands, thinking, java.util.Optional.of(parent), spinner);
         }
 
         static Shows of(Options o) {
             return new Shows(o.bool(GitAiSettings.EXPAND_EDITS), o.bool(GitAiSettings.EXPAND_COMMANDS),
-                    o.choice(GitAiSettings.THINKING, GitAiSettings.Thinking.class));
+                    o.choice(GitAiSettings.THINKING, GitAiSettings.Thinking.class), java.util.Optional.empty(),
+                    o.text(GitAiSettings.SPINNER));
         }
 
         /** Whether a call shows its detail untouched: {@code byDefault}, or a finished edit or command these open. */

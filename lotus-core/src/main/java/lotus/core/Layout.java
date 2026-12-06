@@ -196,9 +196,15 @@ public final class Layout {
     /** Where {@code drawing} is drawn in {@code box}: as large as fits, its proportions kept, centred. */
     public static Rect fit(Node.Drawing<?> drawing, Rect box) {
         Objects.requireNonNull(drawing, "drawing");
+        return fit(drawing.drawing(), box);
+    }
+
+    /** Where {@code drawing} is drawn in {@code box}: as large as fits, its proportions kept, centred. */
+    public static Rect fit(lotus.api.Drawing drawing, Rect box) {
+        Objects.requireNonNull(drawing, "drawing");
         Objects.requireNonNull(box, "box");
-        float w = drawing.drawing().width();
-        float h = drawing.drawing().height();
+        float w = drawing.width();
+        float h = drawing.height();
         float scale = Math.min(box.width() / w, box.height() / h);
         float width = Math.min(box.width(), w * scale);
         float height = Math.min(box.height(), h * scale);

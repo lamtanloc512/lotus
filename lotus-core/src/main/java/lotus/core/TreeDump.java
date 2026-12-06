@@ -248,6 +248,7 @@ public final class TreeDump {
             case lotus.api.Cycle.Spin _ -> " spin";
             case lotus.api.Cycle.Pulse _ -> " pulse";
             case lotus.api.Cycle.Shimmer _ -> " shimmer";
+            case lotus.api.Cycle.Frames f -> " frames=" + f.frames().size();
         }));
     }
 

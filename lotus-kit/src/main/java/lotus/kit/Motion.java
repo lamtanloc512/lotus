@@ -44,6 +44,27 @@ public final class Motion {
     /** Seconds per turn of a spinner. */
     public static final double SPIN = 0.9;
 
+    /** Seconds per quarter turn of the {@link Spinners.Kind#ORBIT orbit}'s four dots. */
+    public static final double ORBIT = 0.7;
+
+    /** Seconds per twinkle of the {@link Spinners.Kind#SPARKLE sparkle}. */
+    public static final double SPARKLE = 1.4;
+
+    /** Seconds per wave across the {@link Spinners.Kind#WAVE wave}'s three dots. */
+    public static final double WAVE = 1.1;
+
+    /** Seconds per round of the {@link Spinners.Kind#EQUALIZER equalizer}'s bars. */
+    public static final double EQUALIZER = 1.2;
+
+    /** Seconds per month of the {@link Spinners.Kind#MOON moon}. */
+    public static final double MOON = 2.4;
+
+    /** Seconds per lap of the {@link Spinners.Kind#BRAILLE braille} dots. */
+    public static final double BRAILLE = 0.8;
+
+    /** Seconds per change of the {@link Spinners.Kind#BLOB blob}'s shape. */
+    public static final double BLOB = 2.0;
+
     /** Seconds per breath of a pulsing mark. */
     public static final double PULSE = 1.6;
 

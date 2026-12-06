@@ -3,7 +3,10 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import lotus.api.Color;
+import java.util.List;
+import java.util.stream.IntStream;
 import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.Offstage;
 import lotus.motion.Spring;
 import lotus.motion.Track;
@@ -14,8 +17,12 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.DoubleRange;
+import net.jqwik.api.constraints.IntRange;
 
-/** The laws of entering, leaving and cycling: bounded, finite, periodic, still with reduced motion. */
+/**
+ * The laws of entering, leaving and cycling: bounded, finite, periodic, still with reduced motion; a flipbook's page
+ * holds until the next change it names.
+ */
 class StageLawsTest {
 
     @Provide
@@ -112,5 +119,44 @@ class StageLawsTest {
         var pulse = new Cycle.Pulse(0.2f, 0.8f, period);
         assertThat(Stage.pulse(pulse, t, true)).isEqualTo(pulse.middle());
         assertThat(Stage.sweep(new Cycle.Shimmer(Color.WHITE, 40, period), t, true, new Rect(0, 0, 100, 20))).isEmpty();
+    }
+
+    static Cycle.Frames flipbook(int pages, double period) {
+        return new Cycle.Frames(IntStream.range(0, pages).mapToObj(i -> new Drawing(16, 16 + i, List.of())).toList(),
+                period);
+    }
+
+    @Property
+    void aFlipbookIsPeriodicAndShowsOneOfItsPages(@ForAll @IntRange(min = 1, max = 30) int pages,
+                                                  @ForAll("periods") double period, @ForAll("times") double t) {
+        var book = flipbook(pages, period);
+        int page = Stage.frame(book, t, false);
+        assertThat(page).isBetween(0, pages - 1);
+        double later = Stage.nextChange(t, book.step()) + book.step() / 2;
+        assertThat(Stage.frame(book, later + period, false)).isEqualTo(Stage.frame(book, later, false));
+    }
+
+    @Property
+    void aFlipbookHoldsItsPageUntilTheNextChange(@ForAll @IntRange(min = 2, max = 30) int pages,
+                                                 @ForAll("periods") double period, @ForAll("times") double t,
+                                                 @ForAll @DoubleRange(min = 0, max = 1, maxIncluded = false) double into) {
+        var book = flipbook(pages, period);
+        double next = Stage.nextChange(t, book.step());
+        assertThat(next).isGreaterThan(t);
+        assertThat(next - t).isLessThanOrEqualTo(book.step() * (1 + 1e-9));
+        double inside = Math.max(t, Math.min(t + (next - t) * into, Math.nextDown(next)));
+        assertThat(Stage.frame(book, inside, false)).isEqualTo(Stage.frame(book, t, false));
+    }
+
+    @Property
+    void flipbooksOfOnePeriodAndCountTurnTheirPagesTogether(@ForAll @IntRange(min = 1, max = 30) int pages,
+                                                            @ForAll("periods") double period, @ForAll("times") double t) {
+        assertThat(Stage.frame(flipbook(pages, period), t, false)).isEqualTo(Stage.frame(flipbook(pages, period), t, false));
+    }
+
+    @Property
+    void withReducedMotionAFlipbookShowsItsFirstPage(@ForAll @IntRange(min = 1, max = 30) int pages,
+                                                     @ForAll("periods") double period, @ForAll("times") double t) {
+        assertThat(Stage.frame(flipbook(pages, period), t, true)).isZero();
     }
 }
