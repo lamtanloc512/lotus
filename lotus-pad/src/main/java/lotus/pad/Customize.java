@@ -3,6 +3,8 @@ package lotus.pad;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
 import lotus.api.Cmd;
@@ -28,6 +30,79 @@ final class Customize {
 
     /** What the section is told. */
     sealed interface Msg extends Pad.Msg {
+    }
+
+    /** The section's groups of rows, top to bottom; each folds to its title. */
+    enum Group {
+        PLUGINS("Plugins"), MARKETS("Marketplaces"), SERVERS("MCP servers"), SKILLS("Skills"), COMMANDS("Commands"),
+        AGENTS("Subagents");
+
+        final String title;
+
+        Group(String title) {
+            this.title = title;
+        }
+
+        /** The key of the group's box. */
+        String key() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** The key of the row {@code id} of this group, as the pointer's row is named. */
+        String row(String id) {
+            return key() + ":" + id;
+        }
+    }
+
+    /** A group with more rows than this shows folded until the user opens it. */
+    static final int FOLD_ABOVE = 8;
+
+    /**
+     * How the section shows, view state the user sets: the groups turned from how they show by default
+     * ({@link #open}), and the row the pointer is on (its trash button shows only then). Value type: immutable.
+     * Laws: turning a group twice gives the state back; the pointer entering a row and leaving it gives no row.
+     *
+     * @param turned the groups the user turned from their default
+     * @param hot    the row the pointer is on, named by {@link Group#row}, if any
+     */
+    record Shown(Set<Group> turned, Optional<String> hot) {
+
+        static final Shown EMPTY = new Shown(Set.of(), Optional.empty());
+
+        Shown {
+            turned = Set.copyOf(turned);
+            java.util.Objects.requireNonNull(hot, "hot");
+        }
+
+        /** Group {@code g} turned from its default, or back. */
+        Shown turn(Group g) {
+            var set = new java.util.HashSet<>(turned);
+            if (!set.remove(g)) {
+                set.add(g);
+            }
+            return new Shown(set, hot);
+        }
+
+        /** The pointer came onto row {@code row}, or left it: leaving a row the pointer has since come onto another of changes nothing. */
+        Shown hot(String row, boolean over) {
+            if (over) {
+                return hot.filter(row::equals).isPresent() ? this : new Shown(turned, Optional.of(row));
+            }
+            return hot.filter(row::equals).isPresent() ? new Shown(turned, Optional.empty()) : this;
+        }
+    }
+
+    /** Whether group {@code g} of {@code rows} rows shows its rows: open unless long, as the user turned it. */
+    static boolean open(Shown shown, Group g, int rows) {
+        return (rows <= FOLD_ABOVE) != shown.turned().contains(g);
+    }
+
+    /** Fold group {@code group} to its title, or open it. */
+    record Fold(Group group) implements Msg {
+    }
+
+    /** The pointer came onto the row {@code row} ({@code over}) or left it. */
+    record Hot(String row, boolean over) implements Msg {
     }
 
     /** Read again what the agent may use in the shown session's folder. */
@@ -309,6 +384,12 @@ final class Customize {
                 }, r -> r.fold(s -> new Was(root, s), e -> new Failed("Could not turn " + id + (on ? " on" : " off"), e))));
             }
             case Failed(var what, var why) -> Toasts.show(m, Kit.Tone.ERROR, what, why);
+            case Fold(var group) -> Next.of(shown(m, h.layout().chat().customize().turn(group)));
+            case Hot(var row, var over) -> {
+                var was = h.layout().chat().customize();
+                var now = was.hot(row, over);
+                yield now == was ? Next.of(m) : Next.of(shown(m, now));
+            }
             case ImportAgain() -> Next.of(m, importAll(m, env));
             case Imported(var copied, var problems, var root, var setup) -> {
                 var stored = m.harness(h.layout(h.layout().chat(h.layout().chat().setup(root, setup))));
@@ -381,6 +462,11 @@ final class Customize {
                 yield Toasts.show(closed, Kit.Tone.SUCCESS, what, "");
             }
         };
+    }
+
+    private static Pad.Model shown(Pad.Model m, Shown s) {
+        var h = m.harness();
+        return m.harness(h.layout(h.layout().chat(h.layout().chat().customize(s))));
     }
 
     private static java.util.Optional<Removing> removing(Pad.Model m) {
@@ -551,26 +637,30 @@ final class Customize {
                     + " project's .claude/skills; MCP servers in ~/.lotuspad/mcp.json.", Type.XS)
                     .color(t.mutedForeground()).key("empty"));
         }
+        var shown = chat.customize();
         if (!setup.plugins().isEmpty()) {
-            parts.add(group(k, "Plugins", ui.column(ui.each(setup.plugins(), AgentSetup.Plugin::id,
-                    p -> plugin(k, setup, p))).gap(t.space(1))).key("plugins"));
+            parts.add(group(k, shown, Group.PLUGINS, setup.plugins().size(), () -> ui.column(ui.each(setup.plugins(),
+                    AgentSetup.Plugin::id, p -> plugin(k, setup, p, shown.hot()))).gap(t.space(1))));
         }
         if (!setup.markets().isEmpty()) {
-            parts.add(group(k, "Marketplaces", ui.column(ui.each(setup.markets(), s -> s.market().name(),
-                    s -> market(k, setup, s))).gap(t.space(0.5f))).key("markets"));
+            parts.add(group(k, shown, Group.MARKETS, setup.markets().size(), () -> ui.column(ui.each(setup.markets(),
+                    s -> s.market().name(), s -> market(k, setup, s, shown.hot()))).gap(t.space(0.5f))));
         }
         if (!setup.servers().isEmpty()) {
-            parts.add(group(k, "MCP servers", ui.column(ui.each(setup.servers(), AgentSetup.Server::name,
-                    s -> server(k, s))).gap(t.space(1))).key("servers"));
+            parts.add(group(k, shown, Group.SERVERS, setup.servers().size(), () -> ui.column(ui.each(setup.servers(),
+                    AgentSetup.Server::name, s -> server(k, s, shown.hot()))).gap(t.space(1))));
         }
         if (!setup.skills().isEmpty()) {
-            parts.add(group(k, "Skills", rows(k, NewParts.Kind.SKILL, Icons.SPARKLES, setup.skills())).key("skills"));
+            parts.add(group(k, shown, Group.SKILLS, setup.skills().size(), () -> rows(k, Group.SKILLS,
+                    NewParts.Kind.SKILL, Icons.SPARKLES, setup.skills(), shown.hot())));
         }
         if (!setup.commands().isEmpty()) {
-            parts.add(group(k, "Commands", rows(k, NewParts.Kind.COMMAND, Icons.HASH, setup.commands())).key("commands"));
+            parts.add(group(k, shown, Group.COMMANDS, setup.commands().size(), () -> rows(k, Group.COMMANDS,
+                    NewParts.Kind.COMMAND, Icons.HASH, setup.commands(), shown.hot())));
         }
         if (!setup.agents().isEmpty()) {
-            parts.add(group(k, "Subagents", rows(k, NewParts.Kind.AGENT, Icons.BOT, setup.agents())).key("agents"));
+            parts.add(group(k, shown, Group.AGENTS, setup.agents().size(), () -> rows(k, Group.AGENTS,
+                    NewParts.Kind.AGENT, Icons.BOT, setup.agents(), shown.hot())));
         }
         for (int i = 0; i < Math.min(3, setup.problems().size()); i++) {
             parts.add(ui.row(k.icon(Icons.WARNING, 13).color(t.warning()),
@@ -757,13 +847,41 @@ final class Customize {
                 rows.key("rows")).gap(t.space(1.5f)).padding(t.space(2)).radius(t.radiusMd()).border(1, t.border());
     }
 
-    private static Node.Box<Pad.Msg> group(Kit<Pad.Msg> k, String title, Node<Pad.Msg> rows) {
+    /**
+     * A group of rows under a title that folds it: a chevron, the title and how many rows. The rows are built only
+     * while it shows them.
+     */
+    private static Node.Keyed<Pad.Msg> group(Kit<Pad.Msg> k, Shown shown, Group g, int count,
+                                             java.util.function.Supplier<Node<Pad.Msg>> rows) {
         var t = k.theme();
-        return k.ui().column(k.text(title, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()).key("title"),
-                rows.key("rows")).gap(t.space(1));
+        boolean open = open(shown, g, count);
+        var head = k.item(Kit.Size.XS, false, List.of(k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
+                        .color(t.mutedForeground()),
+                k.text(g.title, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()).noWrap(),
+                k.text(String.valueOf(count), Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
+                .onPress(new Fold(g)).key("title");
+        var body = k.ui().column(open ? List.of(head, rows.get().key("rows")) : List.of(head)).gap(t.space(1));
+        return body.key(g.key());
     }
 
-    private static Node<Pad.Msg> plugin(Kit<Pad.Msg> k, AgentSetup setup, AgentSetup.Plugin p) {
+    /**
+     * What ends a row that can be removed: its trash button while the pointer is on the row, else a cell of the same
+     * size so the row does not move; nothing for a row that cannot be removed.
+     */
+    private static Node<Pad.Msg> trash(Kit<Pad.Msg> k, Group g, String id, String name, Row row,
+                                       Optional<String> hot) {
+        var ui = k.ui();
+        if (!removable(row)) {
+            return ui.row();
+        }
+        var cell = k.metrics(Kit.Size.XS).height();
+        return hot.filter(g.row(id)::equals).isPresent()
+                ? k.iconButton(Icons.TRASH, new Ask(row), Kit.Size.XS, "Remove " + name)
+                : ui.row().width(cell).height(cell);
+    }
+
+    private static Node<Pad.Msg> plugin(Kit<Pad.Msg> k, AgentSetup setup, AgentSetup.Plugin p,
+                                        Optional<String> hot) {
         var ui = k.ui();
         var t = k.theme();
         var gives = p.enabled() ? setup.gives(p.name()) : "Off";
@@ -773,6 +891,7 @@ final class Customize {
                         k.text(p.market().isEmpty() ? p.version() : "@" + p.market()
                                 + (p.version().isEmpty() ? "" : " · " + p.version()), Type.XS)
                                 .color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1),
+                        trash(k, Group.PLUGINS, p.id(), p.name(), new Row.PluginRow(p.id(), p.name(), p.enabled()), hot),
                         more(k, new Row.PluginRow(p.id(), p.name(), p.enabled()), "More for " + p.name()),
                         k.toggle(p.enabled(), new Turn(p.id(), !p.enabled()), p.name()))
                 .gap(t.space(2)).align(Align.CENTER);
@@ -787,6 +906,7 @@ final class Customize {
         }
         var row = new Row.PluginRow(p.id(), p.name(), p.enabled());
         return ui.column(lines).gap(t.space(0.5f)).padding(Insets.symmetric(t.space(1), t.space(2)))
+                .onHoverChange(over -> new Hot(Group.PLUGINS.row(p.id()), over))
                 .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(row), at));
     }
 
@@ -797,7 +917,8 @@ final class Customize {
     }
 
     /** A marketplace: how many plugins it lists, or why it cannot be read; a press lists them to install. */
-    private static Node<Pad.Msg> market(Kit<Pad.Msg> k, AgentSetup setup, lotus.agent.PluginStore.Shelf s) {
+    private static Node<Pad.Msg> market(Kit<Pad.Msg> k, AgentSetup setup, lotus.agent.PluginStore.Shelf s,
+                                        Optional<String> hot) {
         var ui = k.ui();
         var t = k.theme();
         var name = s.market().name();
@@ -811,13 +932,15 @@ final class Customize {
                         k.text(name, Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
                         k.text(status, Type.XS).color(listed.isPresent() ? t.mutedForeground() : t.warning())
                                 .maxLines(1).giveUp(2).grow(1),
+                        trash(k, Group.MARKETS, name, name, row, hot),
                         more(k, row, "More for " + name)))
                 .onPress(new Browse(name))
+                .onHoverChange(over -> new Hot(Group.MARKETS.row(name), over))
                 .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(row), at))
                 .tooltip(s.market().where());
     }
 
-    private static Node<Pad.Msg> server(Kit<Pad.Msg> k, AgentSetup.Server s) {
+    private static Node<Pad.Msg> server(Kit<Pad.Msg> k, AgentSetup.Server s, Optional<String> hot) {
         var ui = k.ui();
         var t = k.theme();
         Color dot = switch (s.state()) {
@@ -830,29 +953,36 @@ final class Customize {
             case FAILED -> s.why();
             case WAITING -> "Starts with the next request";
         };
+        var menu = new Row.ServerRow(s.name(), s.origin().whose());
         var row = ui.row(ui.row().width(7).height(7).radius(4).background(dot),
                         k.text(s.shortName(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
                         k.text(s.origin().label(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1),
                         k.text(status, Type.XS).color(s.state() == AgentSetup.State.FAILED ? t.destructive()
-                                : t.mutedForeground()).maxLines(1).giveUp(3))
+                                : t.mutedForeground()).maxLines(1).giveUp(3),
+                        trash(k, Group.SERVERS, s.name(), s.shortName(), menu, hot))
                 .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(2)));
-        var menu = new Row.ServerRow(s.name(), s.origin().whose());
-        var shown = row.onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(menu), at));
+        var shown = row.onHoverChange(over -> new Hot(Group.SERVERS.row(s.name()), over))
+                .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(menu), at));
         return s.state() == AgentSetup.State.CONNECTED ? shown.tooltip(String.join(", ", s.tools()))
                 : s.state() == AgentSetup.State.FAILED ? shown.tooltip(s.why()) : shown;
     }
 
-    private static Node<Pad.Msg> rows(Kit<Pad.Msg> k, NewParts.Kind kind, lotus.api.Icon icon,
-                                      List<AgentSetup.Part> parts) {
+    private static Node<Pad.Msg> rows(Kit<Pad.Msg> k, Group g, NewParts.Kind kind, lotus.api.Icon icon,
+                                      List<AgentSetup.Part> parts, Optional<String> hot) {
         var ui = k.ui();
         var t = k.theme();
-        return ui.column(ui.each(parts, p -> p.name() + "@" + p.file(), p -> k.item(Kit.Size.SM, false, List.of(
-                        k.icon(icon, 13).color(t.mutedForeground()),
-                        k.text(p.name(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
-                        k.text(p.origin().label(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1)))
-                .onPress(new OpenPart(p.file()))
-                .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(new Row.PartRow(kind, p.name(), p.file(),
-                        p.origin().whose())), at))
-                .tooltip(p.description().isEmpty() ? p.file().toString() : p.description())));
+        return ui.column(ui.each(parts, p -> p.name() + "@" + p.file(), p -> {
+            var row = new Row.PartRow(kind, p.name(), p.file(), p.origin().whose());
+            var id = p.name() + "@" + p.file();
+            return k.item(Kit.Size.SM, false, List.of(
+                            k.icon(icon, 13).color(t.mutedForeground()),
+                            k.text(p.name(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
+                            k.text(p.origin().label(), Type.XS).color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1),
+                            trash(k, g, id, p.name(), row, hot)))
+                    .onPress(new OpenPart(p.file()))
+                    .onHoverChange(over -> new Hot(g.row(id), over))
+                    .onContextMenu(at -> new Menus.ShowMenu(new Menus.AgentRow(row), at))
+                    .tooltip(p.description().isEmpty() ? p.file().toString() : p.description());
+        }));
     }
 }
