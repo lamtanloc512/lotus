@@ -151,6 +151,11 @@ final class Harness {
             return sessions.get(current);
         }
 
+        /** Whether the Editor view's right panel is open, with the sessions beside the code. */
+        boolean beside() {
+            return view == View.EDITOR && layout.right();
+        }
+
         /** {@code v} shown; another view brings back its own right-hand panel ({@link Layout#swapped}). */
         State view(View v) {
             var l = v == view ? layout : layout.swapped();
@@ -854,7 +859,7 @@ final class Harness {
     record NewSession() implements Msg {
     }
 
-    /** Show session {@code index}. */
+    /** Show session {@code index}: in the right panel beside the code when it is open, else in the Agent view. */
     record PickSession(int index) implements Msg {
     }
 
@@ -1416,7 +1421,7 @@ final class Harness {
                         "This session works in " + path + " on its own branch. Merge it when you are done.");
                 return Next.of(shown.state(), Cmd.batch(next.cmd(), shown.cmd(), Projects.read(owner, env)));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
-            case PickSession(var i) -> showSession(m, h.current(i).view(View.AGENT), env);
+            case PickSession(var i) -> showSession(m, h.current(i).view(h.beside() ? View.EDITOR : View.AGENT), env);
             case RenameSession(var id) -> Next.of(h.byId(id)
                     .map(s -> m.harness(h.dialog(Optional.of(new RenameView(id, s.title()))))).orElse(m));
             case RenameTitle(var title) -> h.dialog().orElse(null) instanceof RenameView(var id, var _)

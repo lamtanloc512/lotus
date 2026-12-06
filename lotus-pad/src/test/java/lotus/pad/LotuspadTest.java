@@ -522,6 +522,35 @@ class LotuspadTest {
         assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
     }
 
+    /** A session picked beside the code stays in the Editor view; picked in the Agent view it stays there. */
+    @Example
+    void pickingASessionBesideTheCodeKeepsTheEditorView() {
+        var app = pad().send(new Harness.NewSession()).settle();
+        var first = app.state().harness().sessions().getFirst().id();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().harness().layout().right()).as("a new session opens beside the code").isTrue();
+        assertThat(app.state().harness().session().id()).isNotEqualTo(first);
+        app.send(new Harness.PickSession(0)).settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().harness().session().id()).isEqualTo(first);
+        assertThat(app.state().harness().layout().right()).isTrue();
+
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.send(new Harness.PickSession(1)).settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+        assertThat(app.state().harness().session().id()).isNotEqualTo(first);
+    }
+
+    /** With the right panel shut, a session picked in the Editor view (History, a toast) opens the Agent view. */
+    @Example
+    void pickingASessionWithTheRightPanelShutOpensTheAgentView() {
+        var app = pad().send(new Harness.NewSession()).send(new Harness.ToggleRight()).settle();
+        assertThat(app.state().harness().layout().right()).isFalse();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        app.send(new Harness.PickSession(0)).settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+    }
+
     /** Go to File lists each file with its folder, moves with the arrows and opens the chosen one. */
     @Example
     void goToFileShowsFoldersAndOpensTheChosenRow() {
