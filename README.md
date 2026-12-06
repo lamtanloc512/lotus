@@ -61,9 +61,9 @@ Each build carries its own Java runtime, so there is nothing else to install.
 
 | Platform | File | First launch |
 |---|---|---|
-| **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.0-macos-arm64.zip` or `-macos-x64.zip` | Not signed yet. Move it to Applications, then run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
-| **Linux** (x86_64 or aarch64) | `Lotuspad-0.1.0-linux-x86_64.AppImage` or `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, then run it. Needs OpenGL and EGL, which any desktop has. `./Lotuspad-*.AppImage agent …` runs the agent. |
-| **Windows** x64 (preview) | `Lotuspad-0.1.0-windows-x64.zip` | Unzip it and run `Lotuspad.exe`. SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. |
+| **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.1-macos-arm64.zip` or `-macos-x64.zip` | Not signed yet. Move it to Applications, then run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
+| **Linux** (x86_64 or aarch64) | `Lotuspad-0.1.1-linux-x86_64.AppImage` or `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, then run it. Needs OpenGL and EGL, which any desktop has. `./Lotuspad-*.AppImage agent …` runs the agent. |
+| **Windows** x64 (preview) | `Lotuspad-0.1.1-windows-x64.zip` | Unzip it and run `Lotuspad.exe`. SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. |
 
 Lotuspad follows the system's light or dark mode. `--dark` or `--light` overrides it.
 

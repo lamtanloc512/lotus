@@ -61,9 +61,9 @@ Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm.
 
 | Nền tảng | File | Lần mở đầu tiên |
 |---|---|---|
-| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.0-macos-arm64.zip` hoặc `-macos-x64.zip` | Chưa được ký. Kéo vào Applications, rồi chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
-| **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.0-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
-| **Windows** x64 (bản xem trước) | `Lotuspad-0.1.0-windows-x64.zip` | Giải nén và chạy `Lotuspad.exe`. SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. |
+| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.1-macos-arm64.zip` hoặc `-macos-x64.zip` | Chưa được ký. Kéo vào Applications, rồi chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
+| **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.1-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
+| **Windows** x64 (bản xem trước) | `Lotuspad-0.1.1-windows-x64.zip` | Giải nén và chạy `Lotuspad.exe`. SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. |
 
 Lotuspad theo chế độ sáng hay tối của hệ thống. `--dark` hoặc `--light` để chọn khác.
 

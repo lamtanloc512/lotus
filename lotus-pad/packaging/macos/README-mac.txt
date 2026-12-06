@@ -1,4 +1,4 @@
-Lotuspad 0.1.0 cho macOS (bản thử, chưa ký)
+Lotuspad 0.1.1 cho macOS (bản thử, chưa ký)
 
 1. Kéo Lotuspad.app vào thư mục Applications.
 2. Vì app chưa được Apple ký, lần đầu hãy chạy lệnh này trong Terminal:
