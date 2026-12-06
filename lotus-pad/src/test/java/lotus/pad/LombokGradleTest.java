@@ -127,7 +127,7 @@ class LombokGradleTest {
         var whole = new ServerSources.Installation(dir, List.of("extension/lib/gradle-server.jar",
                 "extension/lib/gradle-language-server.jar"), java.util.Optional.empty());
         assertThat(ServerSources.command(source, MAC, whole, Path.of("/jdk/bin/java"))).hasValue(List.of(
-                "/jdk/bin/java", "-Xmx512m", "-cp", dir.resolve("extension/lib/gradle-server.jar").toString(),
+                "/jdk/bin/java", "-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Xmx512m", "-cp", dir.resolve("extension/lib/gradle-server.jar").toString(),
                 "com.microsoft.gradle.GradleLanguageServer"));
         var half = new ServerSources.Installation(dir, List.of("extension/lib/gradle-language-server.jar"),
                 java.util.Optional.empty());
