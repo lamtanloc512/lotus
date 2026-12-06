@@ -154,7 +154,8 @@ public final class SetupStore {
             var item = Item.agent(f.value().name());
             out.add(new Effective.Entry(item, origin(f, item, ledger), plugin(f, ids), new Effective.Payload.File(f.file())));
         }
-        return new Snapshot(out, plugins, switches(Optional.empty()), switches(Optional.of(dir)), problems);
+        return new Snapshot(out, plugins, ledger.defaults(), switches(Optional.empty()), switches(Optional.of(dir)),
+                problems);
     }
 
     private static Origin own(Ledger ledger, Item item) {

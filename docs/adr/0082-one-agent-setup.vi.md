@@ -15,18 +15,19 @@
 - Claude Code: MCP server của người dùng (`mcpServers` trong `~/.claude.json`), skill (`~/.claude/skills/<name>`), command (`~/.claude/commands`), subagent (`~/.claude/agents`), và plugin đã cài (`~/.claude/plugins/installed_plugins.json`, bật hay tắt theo `enabledPlugins` của `~/.claude/settings.json`).
 - Codex: MCP server (bảng `[mcp_servers.<name>]` của `~/.codex/config.toml`, tắt khi có `enabled = false`), skill (`~/.codex/skills/<name>`, bỏ thư mục ẩn), subagent (`~/.codex/agents/*.toml`, ghi lại thành Markdown), và plugin (`[plugins."name@market"]`, lấy từ `~/.codex/plugins/cache/<market>/<name>/<version>`, bản mới nhất).
 - Một sổ ghi, `~/.lotuspad/imported.json` (`Ledger`), giữ mọi khoá nguồn (`claude:skill:review`, `codex:mcp:context7`) cùng mục nó đã thành. `Import.plan` chỉ chép thứ sổ chưa có, nên một mục người dùng xoá trong Lotuspad không bao giờ quay lại, và tên Lotuspad đã có thì thắng: nguồn được ghi vào sổ, không chép gì. Của Claude Code đứng trước của Codex khi trùng tên.
+- **Mỗi agent giữ thứ nó đã có.** Một mục nhập vào chỉ bật cho các agent đã có nó: của Claude Code cho Claude Code, của Codex cho Codex, mục cả hai cùng có (cùng tên ở cả hai) cho cả hai. Harness riêng của Lotuspad không nhận gì từ việc nhập. Dùng chéo giữa các agent là một công tắc người dùng tự bật. Các giá trị mặc định này là một lớp công tắc tính từ sổ ghi (`Ledger.defaults`), không lưu xuống đĩa, nên những mục đã nhập trước quy tắc này cũng theo nó mà không cần nhập lại. Plugin được định danh bằng id (`name@market`), nên cùng một plugin từ hai marketplace là hai mục, mỗi agent một mục.
 - Không nhập: server phạm vi local của một dự án trong `~/.claude.json` (`projects[dir].mcpServers`), marketplace (plugin thì có nhập), custom prompt của Codex. Connector của tài khoản claude.ai (Gmail, Drive…) nằm trong tài khoản và không chép được; với `--strict-mcp-config` Claude Code không nạp chúng, và trang nói rõ điều này.
 
 **Mục và công tắc.** Một mục là một loại và một tên (`Item`: MCP, PLUGIN, SKILL, COMMAND, AGENT). Một lớp công tắc (`Switches`) gán cho mỗi mục bật hay tắt theo từng đích (`Target`: LOTUS, harness riêng cho provider Anthropic và OpenAI; CLAUDE_CODE; CODEX). Mục không lớp nào nhắc tới thì bật.
 
-- Các lớp: bật/tắt riêng của plugin trong `plugins.json`, rồi `~/.lotuspad/setup.json`, rồi `.lotuspad/setup.json` của dự án. Chúng ghép thành một monoid: lớp rỗng là phần tử trung hoà, và lớp sau thắng theo từng mục và từng đích.
+- Các lớp: bật/tắt riêng của plugin trong `plugins.json`, rồi giá trị mặc định của việc nhập (`Ledger.defaults`, chỉ tắt chứ không bật), rồi `~/.lotuspad/setup.json`, rồi `.lotuspad/setup.json` của dự án. Chúng ghép thành một monoid: lớp rỗng là phần tử trung hoà, và lớp sau thắng theo từng mục và từng đích.
 - Một dự án thêm mục của riêng nó: `.lotuspad/mcp.json`, `.lotuspad/{skills,commands,agents}`, và `.claude/{skills,commands,agents}`. Server trong `.mcp.json` và `.lotuspad/mcp.json` của nó chỉ được tính khi dự án được tin ([ADR 0079](0079-trusting-project-configuration.vi.md)).
 - Phần của một plugin đi theo plugin: phần đó bật khi plugin bật và không lớp nào tắt riêng phần đó.
 - `Effective.of(inventory, layers, target)` là thứ một đích nhận được.
 
 **Mỗi lần chạy chiếu tập hiệu lực, một cách thuần.** `Projection` biến tập đó thành file và cờ; `RunFolder` ghi chúng vào `~/.lotuspad/run/<target>/<key>` (key là hash của các file, nên tập giống nhau dùng chung thư mục, và một thư mục chỉ được ghi lại khi tập của nó đổi). File là liên kết tới thư mục của chính Lotuspad, nên không chép gì lớn.
 
-- **Claude Code** chạy với `--strict-mcp-config --mcp-config <run>/mcp.json` (các server, kể cả của plugin: với cờ strict, Claude Code không nạp `.mcp.json` của plugin nào), `--plugin-dir <run>/plugins` (một liên kết cho mỗi plugin đang bật), `--settings <run>/settings.json` (`~/.claude/settings.json` của người dùng bỏ `enabledPlugins` và `extraKnownMarketplaces`, nên hook, quyền và env vẫn giữ), và `--append-system-prompt-file <run>/memory.md` (`~/.claude/CLAUDE.md` của người dùng cùng các import `@`, và `~/.claude/rules/*.md`: chúng chỉ nạp với nguồn user, mà nguồn này bị bỏ).
+- **Claude Code** chạy với `--strict-mcp-config --mcp-config <run>/mcp.json` (các server, kể cả của plugin: với cờ strict, Claude Code không nạp `.mcp.json` của plugin nào), `--plugin-dir <run>/plugins` (một liên kết cho mỗi plugin đang bật, mỗi tên plugin một liên kết: Claude Code đặt tên server của plugin chỉ theo tên plugin), `--settings <run>/settings.json` (`~/.claude/settings.json` của người dùng bỏ `enabledPlugins` và `extraKnownMarketplaces`, nên hook, quyền và env vẫn giữ), và `--append-system-prompt-file <run>/memory.md` (`~/.claude/CLAUDE.md` của người dùng cùng các import `@`, và `~/.claude/rules/*.md`: chúng chỉ nạp với nguồn user, mà nguồn này bị bỏ).
   - Dự án được tin: `--setting-sources project,local` và `--add-dir <run>/home`, trong đó `.claude/{skills,commands,agents}` liên kết tới các mục của Lotuspad, nên tên của chúng giữ nguyên. File `.claude` riêng của dự án do Claude Code tự nạp, dù công tắc Claude Code của chúng nói gì.
   - Dự án khác: `--setting-sources ""`, không nạp nguồn cấu hình nào và không nạp `.claude` của thư mục thêm vào; các mục của Lotuspad nằm trong một plugin riêng, `lotuspad`, nên tên đọc là `lotuspad:<name>`.
   - Không bao giờ dùng `--bare`: nó tắt đăng nhập bằng gói thuê bao.
@@ -46,7 +47,7 @@
 **Luật** (jqwik, `lotus.agent.setup`):
 
 - `SwitchesLawsTest`: phép ghép có tính kết hợp với lớp rỗng là phần tử trung hoà; lớp bên phải thắng theo mục và đích; `parse(render(s))` là `s`.
-- `ImportLawsTest`: nhập hai lần bằng nhập một lần; nguồn đã có trong sổ không bao giờ được chép; tên Lotuspad đã có không bao giờ được chép; mỗi mục đến từ nhiều nhất một nguồn; sổ ghi đọc lại đúng như đã ghi.
+- `ImportLawsTest`: nhập hai lần bằng nhập một lần; nguồn đã có trong sổ không bao giờ được chép; tên Lotuspad đã có không bao giờ được chép; mỗi mục đến từ nhiều nhất một nguồn; sổ ghi đọc lại đúng như đã ghi; giá trị mặc định của việc nhập chỉ tắt chứ không bật, chỉ nhắc tới mục đã được chép vào, và để mỗi mục đó bật cho đúng những agent đã có nó.
 - `EffectiveLawsTest`: mục bị tắt cho một đích không có trong phép chiếu nào cho đích đó; lớp dự án rỗng cho đúng tập global; phần của plugin đang tắt không bao giờ có mặt.
 - `ProjectionLawsTest`: `mcp.json` của Claude Code và server của Codex đọc lại ra đúng tập; cùng một tập cho cùng key thư mục.
 - `CodexTomlLawsTest`: `read(render(servers))` là các server; `base` giữ mọi bảng khác và bỏ mọi bảng `mcp_servers` và `plugins`; subagent của Codex đọc lại đúng như đã ghi.
@@ -55,6 +56,8 @@
 ## Hệ quả
 
 - Thứ người dùng thấy trên trang là thứ mỗi agent nhận, và một dự án có thể khác phần còn lại.
+- Mặc định một agent không nhận plugin của agent khác: plugin của Codex nạp vào Claude Code, hay cùng một plugin từ hai marketplace nạp hai lần, từng lỗi hoặc trùng tên.
+- Harness riêng của Lotuspad bắt đầu chỉ với thứ được tạo trong Lotuspad; người dùng tự bật từng mục đã nhập cho nó.
 - Lần khởi động đầu tiên chép những gì các agent kia có (ở đây khoảng 90 MB skill); các lần sau chỉ chép thứ mới.
 - Claude Code mất skill, plugin và server trong `~/.claude` của người dùng nếu chúng chưa được nhập, và mất hẳn connector của claude.ai.
 - File `.claude` riêng của một dự án được tin vẫn nạp trong Claude Code dù công tắc nói gì; Lotuspad chỉ tắt được thứ nó trao đi.

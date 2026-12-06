@@ -12,7 +12,9 @@ import lotus.agent.Json;
  * already. A source in the ledger is never imported again, so an item the user deleted stays deleted. A value;
  * reading and writing are pure.
  *
- * <p>Law ({@code LedgerLawsTest}): {@code parse(render(l))} is {@code l}.
+ * <p>Laws ({@code ImportLawsTest}): {@code parse(render(l))} is {@code l}; {@link #defaults} never turns a target on,
+ * never names an item the ledger did not copy in, leaves an item copied in on for each agent that had it and off for
+ * the others and for Lotuspad's own harness.
  *
  * @param imported the sources copied in, each with its item
  * @param passed   the sources passed over, each with the item Lotuspad had
@@ -60,6 +62,43 @@ public record Ledger(Map<String, Item> imported, Map<String, Item> passed) {
                     }
                     return Optional.empty();
                 });
+    }
+
+    /**
+     * The switches an import leaves: an item copied in is off for every target but the agents that had it (its
+     * source copied in and the sources passed over for it), and off for Lotuspad's own harness. An item never copied
+     * in is not named. It only turns targets off; a layer over it turns them on again.
+     */
+    public Switches defaults() {
+        var from = new LinkedHashMap<Item, java.util.Set<Target>>();
+        new TreeMap<>(imported).forEach((source, item) -> agent(source).ifPresent(t ->
+                from.computeIfAbsent(item, i -> java.util.EnumSet.noneOf(Target.class)).add(t)));
+        new TreeMap<>(passed).forEach((source, item) -> {
+            if (from.containsKey(item)) {
+                agent(source).ifPresent(t -> from.get(item).add(t));
+            }
+        });
+        var out = new LinkedHashMap<Item, Map<Target, Boolean>>();
+        from.forEach((item, agents) -> {
+            var off = new java.util.EnumMap<Target, Boolean>(Target.class);
+            for (var t : Target.values()) {
+                if (!agents.contains(t)) {
+                    off.put(t, false);
+                }
+            }
+            out.put(item, off);
+        });
+        return new Switches(out);
+    }
+
+    private static Optional<Target> agent(String source) {
+        if (source.startsWith(Origin.CLAUDE_CODE.key() + ":")) {
+            return Optional.of(Target.CLAUDE_CODE);
+        }
+        if (source.startsWith(Origin.CODEX.key() + ":")) {
+            return Optional.of(Target.CODEX);
+        }
+        return Optional.empty();
     }
 
     /** The file's text, sources in order; {@link #parse} reads it back. */

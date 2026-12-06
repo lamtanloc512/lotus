@@ -83,7 +83,9 @@ public final class SkillFiles {
 
     /** The switches of {@code settingsFolder} with {@code root}'s over them, as the disk has them now. */
     private static lotus.agent.setup.Switches own(Path settingsFolder, Path root) {
-        return switches(settingsFolder.resolve(lotus.agent.setup.Switches.FILE))
+        return read(settingsFolder.resolve(lotus.agent.setup.Ledger.FILE)).map(lotus.agent.setup.Ledger::parse)
+                .orElse(lotus.agent.setup.Ledger.EMPTY).defaults()
+                .combine(switches(settingsFolder.resolve(lotus.agent.setup.Switches.FILE)))
                 .combine(switches(root.resolve(".lotuspad").resolve(lotus.agent.setup.Switches.FILE)));
     }
 

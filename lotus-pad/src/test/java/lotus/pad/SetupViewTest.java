@@ -145,8 +145,11 @@ class SetupViewTest {
         var setup = app.state().harness().layout().chat().setup(root);
         assertThat(setup.gets(Target.CLAUDE_CODE).servers()).extracting(AgentSetup.Server::name).doesNotContain("icm")
                 .contains("context7");
-        assertThat(setup.gets(Target.LOTUS).servers()).extracting(AgentSetup.Server::name).contains("icm");
+        assertThat(setup.gets(Target.LOTUS).servers()).extracting(AgentSetup.Server::name).doesNotContain("icm");
         assertThat(setup.gets(Target.CODEX).commands()).isEmpty();
+        app.send(new SetupView.Flip(Item.mcp("icm"), Target.LOTUS, true, false)).settle();
+        assertThat(app.state().harness().layout().chat().setup(root).gets(Target.LOTUS).servers())
+                .extracting(AgentSetup.Server::name).contains("icm");
     }
 
     @Test

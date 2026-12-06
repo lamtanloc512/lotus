@@ -85,6 +85,21 @@ class SetupStoreTest {
     }
 
     @Test
+    void eachAgentGetsWhatItHadAndLotuspadGetsNothingImported() throws IOException {
+        new Importer(store).run();
+        var snapshot = store.read(project, false);
+        assertThat(snapshot.effective(Target.CLAUDE_CODE)).anyMatch(e -> e.item().equals(Item.agent("helper")))
+                .noneMatch(e -> e.item().equals(Item.skill("plan")));
+        assertThat(snapshot.effective(Target.CODEX)).anyMatch(e -> e.item().equals(Item.skill("plan")))
+                .noneMatch(e -> e.item().equals(Item.agent("helper")));
+        assertThat(snapshot.effective(Target.LOTUS)).noneMatch(e -> e.origin() == Origin.CLAUDE_CODE
+                || e.origin() == Origin.CODEX);
+
+        store.set(Optional.empty(), Item.skill("plan"), Optional.of(Target.LOTUS), Optional.of(true));
+        assertThat(store.read(project, false).effective(Target.LOTUS)).anyMatch(e -> e.item().equals(Item.skill("plan")));
+    }
+
+    @Test
     void aProjectTurnsAGlobalItemOffForOneTarget() throws IOException {
         new Importer(store).run();
         store.set(Optional.of(project), Item.skill("review"), Optional.of(Target.CODEX), Optional.of(false));
@@ -107,7 +122,8 @@ class SetupStoreTest {
                 .containsExactly("ctx");
         assertThat(Files.isSymbolicLink(dir.resolve("auth.json"))).isTrue();
         assertThat(Files.isSymbolicLink(dir.resolve("skills/review"))).isTrue();
-        assertThat(dir.resolve("agents/helper.toml")).exists();
+        assertThat(dir.resolve("agents/worker.toml")).exists();
+        assertThat(dir.resolve("agents/helper.toml")).doesNotExist();
         assertThat(store.codexHome(project, false)).isEqualTo(dir);
 
         Files.delete(dir.resolve("auth.json"));
