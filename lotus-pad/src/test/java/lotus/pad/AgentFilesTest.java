@@ -277,10 +277,16 @@ class AgentFilesTest {
     @Example
     void aFileOfASessionOpensFromThatSessionsFolderAfterTheProjectChanged() throws IOException {
         var app = made();
+        var made = app.state().harness().session().id();
         var other = Files.createTempDirectory("elsewhere");
         try {
             app.send(new Projects.Open(other)).settle();
             assertThat(app.state().root()).isEqualTo(other);
+            assertThat(app.state().harness().session().id()).isNotEqualTo(made); // the other project shows its own
+            var sessions = app.state().harness().sessions();
+            int index = sessions.indexOf(app.state().harness().byId(made).orElseThrow());
+            app.send(new Harness.PickSession(index)).settle();
+            assertThat(app.state().root()).isNotEqualTo(other); // the window follows the session to its folder
             app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
             app.send(new Harness.OpenFile("src/app/Fresh.java")).settle();
             assertThat(FilePreviewTest.editor(app).text().toString()).isEqualTo(NEW); // read from the session's folder
