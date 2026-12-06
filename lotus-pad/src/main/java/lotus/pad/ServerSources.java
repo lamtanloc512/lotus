@@ -390,7 +390,7 @@ final class ServerSources {
                 if (launcher.isEmpty() || config.isEmpty()) {
                     yield Optional.empty();
                 }
-                yield Optional.of(List.of(jvm.toString(), "-Declipse.application=org.eclipse.jdt.ls.core.id1",
+                yield Optional.of(java(jvm, "-Declipse.application=org.eclipse.jdt.ls.core.id1",
                         "-Dosgi.bundles.defaultStartLevel=4", "-Declipse.product=org.eclipse.jdt.ls.core.product",
                         "-Dfile.encoding=UTF-8", "-Xmx1G", "--add-modules=ALL-SYSTEM", "--add-opens",
                         "java.base/java.util=ALL-UNNAMED", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "-jar",
@@ -398,7 +398,7 @@ final class ServerSources {
             }
             case METALS -> install.classpath().filter(c -> !c.isBlank()).map(c -> {
                 var jars = c.lines().filter(l -> !l.isBlank()).map(l -> dir.resolve(l).toString()).toList();
-                return List.of(jvm.toString(), "-Xss4m", "-Xms100m", "-Dfile.encoding=UTF-8", "-cp",
+                return java(jvm, "-Xss4m", "-Xms100m", "-Dfile.encoding=UTF-8", "-cp",
                         String.join(java.io.File.pathSeparator, jars), "scala.meta.metals.Main");
             });
             case KOTLIN -> {
@@ -419,12 +419,27 @@ final class ServerSources {
                 // the server jar's manifest names the rest of its class path; the socket's path follows (LspClients)
                 var jar = "extension/lib/gradle-server.jar";
                 yield target.os() != Platform.WINDOWS && install.files().contains(jar)
-                        ? Optional.of(List.of(jvm.toString(), "-Xmx512m", "-cp", dir.resolve(jar).toString(),
+                        ? Optional.of(java(jvm, "-Xmx512m", "-cp", dir.resolve(jar).toString(),
                                 "com.microsoft.gradle.GradleLanguageServer"))
                         : Optional.empty();
             }
         };
     }
+
+    /**
+     * A Java server started on {@code jvm} with {@code args}, as a background process: headless, so on macOS it never
+     * shows in the Dock, whichever program {@code jvm} is (the app's own launcher too).
+     */
+    static List<String> java(Path jvm, String... args) {
+        var c = new java.util.ArrayList<String>();
+        c.add(jvm.toString());
+        c.addAll(HEADLESS);
+        c.addAll(List.of(args));
+        return List.copyOf(c);
+    }
+
+    /** The options that keep a Java server out of the Dock and the menu bar. */
+    static final List<String> HEADLESS = List.of("-Djava.awt.headless=true", "-Dapple.awt.UIElement=true");
 
     /** JDT LS's configuration folder for the machine: {@code config_mac_arm}, {@code config_linux}, {@code config_win}... */
     static Optional<String> jdtlsConfig(List<String> files, Target t) {

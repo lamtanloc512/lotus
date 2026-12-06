@@ -36,6 +36,9 @@ mkdir -p "$APP/MacOS" "$APP/Resources/lib"
 # app's own: macOS names it Lotuspad in the menu bar and the Dock, with this app's icon
 cp -R "$JHOME/lib" "$JHOME/conf" "$JHOME/legal" "$JHOME/release" "$APP/"
 cp "$JHOME/bin/java" "$APP/MacOS/Lotuspad"
+# <java.home>/bin/java for the language servers Lotuspad starts, so they run on a program that is not the app's own
+# launcher and macOS does not show them in the Dock as a second Lotuspad
+mkdir -p "$APP/bin" && cp "$JHOME/bin/java" "$APP/bin/java"
 # Lotuspad and everything it needs at run time (lotus modules, Skia, JWM, AgentScope and its libraries),
 # with Skia's library for this Mac in place of the one for the machine that builds
 cp "$REPO/lotus-pad/target/lotus-pad-$VERSION-SNAPSHOT.jar" "$APP/Resources/lib/"

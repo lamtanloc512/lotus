@@ -407,7 +407,7 @@ final class ManagedServers {
     private void classpath(Path tree, String coordinates) throws IOException {
         var cache = tree.resolve("cache");
         Files.createDirectories(cache);
-        var out = runner.run(List.of(jvm.toString(), "-jar", tree.resolve("coursier.jar").toString(), "fetch",
+        var out = runner.run(ServerSources.java(jvm, "-jar", tree.resolve("coursier.jar").toString(), "fetch",
                 "--classpath", coordinates), tree, Map.of("COURSIER_CACHE", cache.toString()));
         var line = out.lines().filter(l -> !l.isBlank()).reduce((a, b) -> b).orElse("");
         if (line.isBlank()) {

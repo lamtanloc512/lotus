@@ -163,6 +163,18 @@ class ServerSourcesTest {
     }
 
     @Example
+    void javaServersRunHeadlessSoTheyNeverShowInTheDock() {
+        var jdtls = ServerSources.command(ServerSources.of("java").orElseThrow(), MAC, new ServerSources.Installation(DIR,
+                List.of("plugins/org.eclipse.equinox.launcher_1.7.0.v2026.jar", "config_mac/config.ini"), Optional.empty()),
+                JAVA).orElseThrow();
+        var metals = ServerSources.command(ServerSources.of("scala").orElseThrow(), MAC, new ServerSources.Installation(DIR,
+                List.of("classpath.txt"), Optional.of("cache/a.jar\n")), JAVA).orElseThrow();
+        for (var cmd : List.of(jdtls, metals)) {
+            assertThat(cmd.subList(1, 1 + ServerSources.HEADLESS.size())).isEqualTo(ServerSources.HEADLESS);
+        }
+    }
+
+    @Example
     void metalsStartsFromItsClassPathFile() {
         var cmd = ServerSources.command(ServerSources.of("scala").orElseThrow(), MAC, new ServerSources.Installation(DIR,
                 List.of("classpath.txt"), Optional.of("cache/a.jar\ncache/b.jar\n")), JAVA).orElseThrow();
