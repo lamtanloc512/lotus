@@ -23,6 +23,7 @@
   <a href="#the-lotus-framework">Framework</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#documentation">Docs</a> ·
+  <a href="https://lamtanloc512.github.io/lotus-ui/">Website</a> ·
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
