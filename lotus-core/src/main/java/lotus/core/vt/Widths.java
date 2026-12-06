@@ -1,7 +1,7 @@
 package lotus.core.vt;
 
 /** How many terminal cells a code point takes: 0 (combining), 1, or 2 (East Asian wide, emoji). Pure. */
-final class Widths {
+public final class Widths {
 
     private Widths() {
     }
@@ -12,7 +12,8 @@ final class Widths {
         0x16FE0, 0x16FE4, 0x17000, 0x18AFF, 0x1B000, 0x1B2FF, 0x20000, 0x2FFFD, 0x30000, 0x3FFFD,
     };
 
-    static int of(int cp) {
+    /** The cells code point {@code cp} takes: 0, 1 or 2. */
+    public static int of(int cp) {
         if (cp < 0x300) {
             return 1;
         }

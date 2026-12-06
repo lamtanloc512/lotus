@@ -12,5 +12,9 @@ public enum AccessAction {
     /** Scroll every box around it until it shows. */
     SCROLL_INTO_VIEW,
     /** Open its context menu, as a secondary press at its middle would. */
-    SHOW_CONTEXT_MENU
+    SHOW_CONTEXT_MENU,
+    /** Select part of its text, or place its caret, as a press and a drag would ({@link Interaction.Read.Select}). */
+    SET_TEXT_SELECTION,
+    /** Put text in place of its selection, as typing would ({@link Interaction.Read.Replace}). */
+    REPLACE_SELECTED_TEXT
 }

@@ -3,8 +3,8 @@
 > Vietnamese reader copy: [0073-accessibility.vi.md](0073-accessibility.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-05
-- **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06), step 3 built (2026-12-06; the check by
-  hand on a Mac is still to do); steps 4 to 6 to come.
+- **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06), step 3 built (2026-12-06), step 4 built
+  (2026-12-06; the checks by hand on a Mac for steps 3 and 4 are still to do); steps 5 and 6 to come.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -163,7 +163,7 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen. **Built.**
 3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac. **Built; the check by hand
    is still to do.**
-4. Text in editors, inputs and the terminal.
+4. Text in editors, inputs and the terminal. **Built; the check by hand is still to do.**
 5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked under Xvfb with a session bus and `pyatspi` in CI.
 6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task.
 
@@ -301,6 +301,62 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
   costs one native call; with a reader, one tree build per changed frame and an update the size of what changed.
   Measuring with a reader on waits for a Mac.
 
+## Step 4 as built
+
+- **Text runs (`lotus.core`).** A node with text carries an `AccessText` (`AccessNode.text`) and one run id per run
+  (`AccessNode.runs`):
+  - `AccessText` holds the runs and the selection as offsets in the box's whole text (`anchor`, `focus`; -1 for
+    none). A `Run` is a row's characters, or up to 255 of them (`AccessText.RUN_LIMIT`, AccessKit's word starts are
+    one byte): where it begins, its text, each character's length in chars, its caret x and width from the run's
+    left, the characters that begin a word, and its bounds as boxes are laid out.
+  - A character is a grapheme; one longer than 63 chars is cut at code points (`AccessTexts.CHARACTER_LIMIT`), so its
+    UTF-8 length fits AccessKit's byte.
+  - A row that ends a line ends with its `\n`, a character of width 0.
+  - What a box shows is read by `AccessTexts`, which `Interaction.texts(state, measurer)` makes: a field's value
+    with its caret and selection while it has the focus, scrolled as it is drawn; an editor's visible rows (soft
+    wrapped and folded as drawn, x from `Editors.caretX`); a terminal's screen up to its last line or its cursor,
+    a wide character two cells, the cursor as the caret. At most `TEXT_LIMIT` characters a box.
+  - `AccessTexts` compares the editors' states by identity, so an unchanged frame builds no tree.
+- **Ids and reuse.** A run's id is kept by its box and start (`RunKey`). A run equal to the last tree's is that
+  instance, and an equal text is the last tree's, so typing on a line keeps the runs before it.
+  `AccessTree.run(id)`, `textPlace(run, character)` and `runPlace(node, offset)` turn run places and offsets into
+  each other.
+- **Text actions.** Fields and editors offer `SET_TEXT_SELECTION`; those that take text offer
+  `REPLACE_SELECTED_TEXT`. `Interaction.Read` carries `Data`: `Select(anchor, focus)` focuses the box as Tab does and
+  selects as the keyboard does (a read-only editor too); `Replace(text)` types as a commit does. A reader's typing in
+  a read-only editor changes nothing, as the keyboard's does not.
+- **The bridge (`lotus.desktop`).** `AccessUpdate` pushes each run as a `TEXT_RUN` child after its node's other
+  children: its value, bounds, the characters' UTF-8 lengths, positions, widths and word starts, left to right. The
+  node's `text_selection` names runs and characters, and is left out when either end is in no run. A changed node
+  pushes only the runs that are not the same instance as before. `AccessKit.read` also reads a request's data (a
+  value's text, copied before the request is freed, or a selection), and `AccessBridge.read` turns the selection's
+  run places into a `Read.Select` of the text that holds both ends. `Host` builds the tree with the texts and counts
+  the editors' states and the focused field's editing in what makes a tree new.
+- **Tests.**
+  - `AccessTextLawsTest` (core): each run is the text at its place in whole characters; a character stands where the
+    caret is drawn and the selection is the editor's; every character is found again by its offset; typing on a line
+    keeps the runs before it; a reader's selecting and typing do what the keys do, in fields too; a terminal reads
+    its screen and cursor; a read-only editor selects but takes no text; a long cluster still fits a byte per
+    character; an unchanged frame builds no new tree.
+  - `AccessTextUpdateLawsTest` (desktop): runs follow their node's children with their UTF-8 lengths; an edit pushes
+    its node and only the runs that changed; a selection read from run places is the selection of its offsets; a
+    request without what it needs does nothing.
+  - `AccessKitNativeTest`: the library's own text of an update holds the runs, their character data, the selection
+    and the text actions; a request's value and selection are read at their offsets. `AccessBridgeTest`: a reader
+    selects by runs and types into an editor through the native callback, and the next update holds the changed line
+    only.
+- **Not checked on a Mac yet.** To check, after step 3's checks:
+  1. In an editor, VO-→ reads by character, VO-⌘→ (or the rotor) by word and line, and the cursor sits on the
+     character drawn.
+  2. Typing moves VoiceOver's caret with it; ⇧→ is read as a selection.
+  3. In the composer and a Settings field, the value is read and VO-typing goes in.
+  4. A terminal tab reads its screen; the cursor is the caret.
+  5. Accessibility Inspector: the text area's `AXSelectedTextRange` and `AXNumberOfCharacters` agree with the editor.
+- **Measured.** No frame path changed: the texts are read only while a tree is built, which a host does only while a
+  reader listens, so `LongBench` is unchanged. With a reader, a tree reads at most `TEXT_LIMIT` characters a box,
+  the visible rows of an editor, and is rebuilt only when the frame, the scrolls, the focus or an editor's state
+  changed.
+
 ## Laws (each a jqwik property, headless)
 
 - **Named:**
@@ -338,4 +394,5 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 ## Open questions
 
 - How to reach the HWND that JWM's published Windows library makes: through `user32` by the window's thread, or a small getter added to `lotus-jwm` for Windows too.
-- Whether to send the editor's visible lines only, or a larger window around them. VoiceOver's line navigation decides, tried on a Mac.
+- Step 4 sends an editor's visible rows only. Whether VoiceOver's line navigation needs a larger window around them
+  (it asks to scroll at the edge, which `SCROLL_INTO_VIEW` does not cover for text) is decided on a Mac.

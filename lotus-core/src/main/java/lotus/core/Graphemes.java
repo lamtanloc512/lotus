@@ -196,7 +196,7 @@ public final class Graphemes {
         return isWord(cp) ? 0 : cp == '\n' ? 2 : Character.isWhitespace(cp) ? 1 : 3;
     }
 
-    private static boolean isWord(int cp) {
+    static boolean isWord(int cp) {
         return switch (Character.getType(cp)) {
             case Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
                  Character.CONNECTOR_PUNCTUATION -> true;

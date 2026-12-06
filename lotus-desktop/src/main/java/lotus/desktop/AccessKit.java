@@ -38,9 +38,24 @@ final class AccessKit {
     private static final MemoryLayout RECT = MemoryLayout.structLayout(DOUBLE.withName("x0"), DOUBLE.withName("y0"),
             DOUBLE.withName("x1"), DOUBLE.withName("y1"));
     private static final MemoryLayout AFFINE = MemoryLayout.sequenceLayout(6, DOUBLE);
-    /** {@code sizeof(accesskit_action_request)}; the action is at 0 and the target node at 24. */
+    private static final ValueLayout.OfFloat FLOAT = ValueLayout.JAVA_FLOAT;
+    private static final MemoryLayout POSITION = MemoryLayout.structLayout(ID.withName("node"),
+            SIZE.withName("character_index"));
+    private static final MemoryLayout SELECTION = MemoryLayout.structLayout(POSITION.withName("anchor"),
+            POSITION.withName("focus"));
+    /**
+     * {@code sizeof(accesskit_action_request)}: the action at 0, the target node at 24, then the optional action
+     * data: whether it is there at 32, its tag at 40 and its union at 48 (a value's {@code char*}, or a selection's
+     * anchor node and character and focus node and character, 8 bytes each).
+     */
     static final long REQUEST_SIZE = 80;
     private static final long REQUEST_NODE = 24;
+    private static final long REQUEST_HAS_DATA = 32;
+    private static final long REQUEST_DATA_TAG = 40;
+    private static final long REQUEST_DATA = 48;
+    /** {@code ACCESSKIT_ACTION_DATA_VALUE} and {@code ACCESSKIT_ACTION_DATA_SET_TEXT_SELECTION}. */
+    static final int DATA_VALUE = 1;
+    static final int DATA_SET_TEXT_SELECTION = 7;
 
     /** The callback types: a factory and an activation handler return an update, an action handler takes one. */
     static final FunctionDescriptor FACTORY = FunctionDescriptor.of(PTR, PTR);
@@ -70,6 +85,18 @@ final class AccessKit {
     private final MethodHandle setLive = fn("accesskit_node_set_live", FunctionDescriptor.ofVoid(PTR, BYTE));
     private final MethodHandle setScrollX = fn("accesskit_node_set_scroll_x", FunctionDescriptor.ofVoid(PTR, DOUBLE));
     private final MethodHandle setScrollY = fn("accesskit_node_set_scroll_y", FunctionDescriptor.ofVoid(PTR, DOUBLE));
+    private final MethodHandle setCharacterLengths = fn("accesskit_node_set_character_lengths",
+            FunctionDescriptor.ofVoid(PTR, SIZE, PTR));
+    private final MethodHandle setCharacterPositions = fn("accesskit_node_set_character_positions",
+            FunctionDescriptor.ofVoid(PTR, SIZE, PTR));
+    private final MethodHandle setCharacterWidths = fn("accesskit_node_set_character_widths",
+            FunctionDescriptor.ofVoid(PTR, SIZE, PTR));
+    private final MethodHandle setWordStarts = fn("accesskit_node_set_word_starts",
+            FunctionDescriptor.ofVoid(PTR, SIZE, PTR));
+    private final MethodHandle setTextDirection = fn("accesskit_node_set_text_direction",
+            FunctionDescriptor.ofVoid(PTR, BYTE));
+    private final MethodHandle setTextSelection = fn("accesskit_node_set_text_selection",
+            FunctionDescriptor.ofVoid(PTR, SELECTION));
     private final MethodHandle infoNew = fn("accesskit_tree_info_new", FunctionDescriptor.of(PTR, ID));
     private final MethodHandle infoToolkit = fn("accesskit_tree_info_set_toolkit_name",
             FunctionDescriptor.ofVoid(PTR, PTR));
@@ -225,6 +252,31 @@ final class AccessKit {
                 if (e.scrollY() != 0) {
                     setScrollY.invokeExact(node, (double) e.scrollY());
                 }
+                if (e.run().isPresent()) {
+                    var run = e.run().get();
+                    long n = run.lengths().length;
+                    if (n > 0) {
+                        setCharacterLengths.invokeExact(node, n, arena.allocateFrom(BYTE, run.lengths()));
+                        setCharacterPositions.invokeExact(node, n, arena.allocateFrom(FLOAT, run.positions()));
+                        setCharacterWidths.invokeExact(node, n, arena.allocateFrom(FLOAT, run.widths()));
+                    } else {
+                        setCharacterLengths.invokeExact(node, 0L, arena.allocate(1));
+                    }
+                    var words = run.words();
+                    if (words.length > 0) {
+                        setWordStarts.invokeExact(node, (long) words.length, arena.allocateFrom(BYTE, words));
+                    }
+                    setTextDirection.invokeExact(node, run.direction());
+                }
+                if (e.selection().isPresent()) {
+                    var sel = e.selection().get();
+                    var at = arena.allocate(SELECTION);
+                    at.set(ID, 0, sel.anchorRun());
+                    at.set(ID, 8, sel.anchorCharacter());
+                    at.set(ID, 16, sel.focusRun());
+                    at.set(ID, 24, sel.focusCharacter());
+                    setTextSelection.invokeExact(node, at);
+                }
                 pushNode.invokeExact(out, e.id(), node);
             }
             return out;
@@ -256,14 +308,37 @@ final class AccessKit {
         }
     }
 
-    /** What an action request asks: the action, if one a node offers, and the target node's id. */
-    record Request(Optional<AccessAction> action, long node) {
+    /**
+     * What an action request asks: the action, if one a node offers, the target node's id, and its data: the text a
+     * value carries (copied, so it outlives the request) or the selection it names.
+     */
+    record Request(Optional<AccessAction> action, long node, Optional<String> value,
+                   Optional<AccessUpdate.Selection> selection) {
+
+        Request(Optional<AccessAction> action, long node) {
+            this(action, node, Optional.empty(), Optional.empty());
+        }
     }
 
     /** Reads {@code request} (an {@code accesskit_action_request*}) without freeing it. */
     static Request read(MemorySegment request) {
         var at = request.reinterpret(REQUEST_SIZE);
-        return new Request(AccessUpdate.action(at.get(BYTE, 0)), at.get(ID, REQUEST_NODE));
+        var action = AccessUpdate.action(at.get(BYTE, 0));
+        long node = at.get(ID, REQUEST_NODE);
+        if (!at.get(BOOL, REQUEST_HAS_DATA)) {
+            return new Request(action, node);
+        }
+        return switch (at.get(ValueLayout.JAVA_INT, REQUEST_DATA_TAG)) {
+            case DATA_VALUE -> {
+                var text = at.get(PTR, REQUEST_DATA);
+                yield new Request(action, node, text.equals(MemorySegment.NULL) ? Optional.empty()
+                        : Optional.of(text.reinterpret(Long.MAX_VALUE).getString(0)), Optional.empty());
+            }
+            case DATA_SET_TEXT_SELECTION -> new Request(action, node, Optional.empty(),
+                    Optional.of(new AccessUpdate.Selection(at.get(ID, REQUEST_DATA), at.get(ID, REQUEST_DATA + 8),
+                            at.get(ID, REQUEST_DATA + 16), at.get(ID, REQUEST_DATA + 24))));
+            default -> new Request(action, node);
+        };
     }
 
     /** Frees a request the library handed an action handler. */

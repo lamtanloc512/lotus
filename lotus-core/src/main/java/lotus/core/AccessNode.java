@@ -2,6 +2,7 @@ package lotus.core;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lotus.api.Access;
 import lotus.api.Role;
@@ -22,9 +23,19 @@ import lotus.api.Role;
  * @param setSize  how many children that column has; 0 when it belongs to none
  * @param actions  what a reader may ask of it
  * @param children the ids of its child nodes, in reading order
+ * @param text     the text it shows, for a field, an editor or a terminal ({@link AccessText})
+ * @param runs     the ids of {@code text}'s runs, one per run in order; empty without text
  */
 public record AccessNode(long id, NodeId path, Access access, Rect bounds, float scrollX, float scrollY, int position,
-                         int setSize, Set<AccessAction> actions, List<Long> children) {
+                         int setSize, Set<AccessAction> actions, List<Long> children, Optional<AccessText> text,
+                         List<Long> runs) {
+
+    /** A node that shows no text. */
+    public AccessNode(long id, NodeId path, Access access, Rect bounds, float scrollX, float scrollY, int position,
+                      int setSize, Set<AccessAction> actions, List<Long> children) {
+        this(id, path, access, bounds, scrollX, scrollY, position, setSize, actions, children, Optional.empty(),
+                List.of());
+    }
 
     public AccessNode {
         Objects.requireNonNull(path, "path");
@@ -35,6 +46,11 @@ public record AccessNode(long id, NodeId path, Access access, Rect bounds, float
         }
         actions = Set.copyOf(actions);
         children = List.copyOf(children);
+        Objects.requireNonNull(text, "text");
+        runs = List.copyOf(runs);
+        if (runs.size() != text.map(t -> t.runs().size()).orElse(0)) {
+            throw new IllegalArgumentException("one id per run");
+        }
     }
 
     /** Its role. */

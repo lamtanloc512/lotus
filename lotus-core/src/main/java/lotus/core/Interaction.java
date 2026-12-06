@@ -551,12 +551,49 @@ public final class Interaction {
      * {@link AccessAction#FOCUS} focuses the node as Tab does (the ring shown) and scrolls it into view,
      * {@link AccessAction#SCROLL_INTO_VIEW} scrolls the boxes around it until it shows, and
      * {@link AccessAction#SHOW_CONTEXT_MENU} sends its menu's message anchored at its middle, as a right click there
-     * does. A node gone from the tree, or one that cannot do the action, changes nothing.
+     * does. {@link AccessAction#SET_TEXT_SELECTION} focuses a field or an editor as Tab does and selects
+     * {@link Select}'s range in it (a read-only editor too), as a drag does; {@link AccessAction#REPLACE_SELECTED_TEXT}
+     * focuses it and puts {@link Replace}'s text in place of its selection, as committed typing does (a read-only
+     * editor takes none). A node gone from the tree, one that cannot do the action, or data of the wrong kind
+     * changes nothing.
+     *
+     * @param data what the action needs beside its target: {@link #NONE}, a {@link Select} or a {@link Replace}
      */
-    public record Read(AccessAction action, NodeId target) implements Event {
+    public record Read(AccessAction action, NodeId target, Data data) implements Event {
+        /** No data. */
+        public static final Data NONE = new Nothing();
+
         public Read {
             Objects.requireNonNull(action, "action");
             Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(data, "data");
+        }
+
+        /** An action that needs nothing beside its target. */
+        public Read(AccessAction action, NodeId target) {
+            this(action, target, NONE);
+        }
+
+        /** What an action needs beside its target. */
+        public sealed interface Data permits Nothing, Select, Replace {
+        }
+
+        /** Nothing. */
+        public record Nothing() implements Data {
+        }
+
+        /**
+         * A selection, as offsets in the box's whole text: from {@code anchor} to {@code focus}, where the caret is;
+         * equal for a caret alone.
+         */
+        public record Select(int anchor, int focus) implements Data {
+        }
+
+        /** Text to put in place of the selection. */
+        public record Replace(String text) implements Data {
+            public Replace {
+                Objects.requireNonNull(text, "text");
+            }
         }
     }
 
@@ -774,7 +811,8 @@ public final class Interaction {
             case Paste(var t, var files) -> paste(state, measured, text, out, t);
             case Refresh() -> refresh(state, laidOut, measured, text);
             case Held(var modifiers) -> state.withReach(state.reach().held(modifiers));
-            case Read(var action, var target) -> read(state, action, target, laidOut, measured, out);
+            case Read(var action, var target, var data) -> read(state, action, target, data, laidOut, measured, text,
+                    out);
             case Tick(var now) -> chordDue(hover(state.withMotion(state.motion().at(Math.max(now, state.now()))), measured,
                     text, out), measured, platform, out);
         };
@@ -1780,8 +1818,18 @@ public final class Interaction {
 
     // ---- screen readers ---------------------------------------------------------------------
 
-    private static <M> State<M> read(State<M> s, AccessAction action, NodeId id, Measured<M> laidOut,
-                                     Measured<M> measured, List<Effect<M>> out) {
+    /**
+     * What the text boxes of {@code state} show a screen reader ({@link AccessTree.Texts}): a focused field's value
+     * and caret, each editor's shown rows and selection, each terminal's screen and cursor, placed as the painter
+     * places them with {@code text}. Equal for the same editing states, so an unchanged frame builds no new tree.
+     */
+    public static AccessTree.Texts texts(State<?> state, TextMeasurer text) {
+        return new AccessTexts(state.areas(), state.focus(), text);
+    }
+
+    private static <M> State<M> read(State<M> s, AccessAction action, NodeId id, Read.Data data,
+                                     Measured<M> laidOut, Measured<M> measured, TextMeasurer text,
+                                     List<Effect<M>> out) {
         var found = FocusTree.find(measured, id);
         if (found.isEmpty()) {
             return s;
@@ -1812,7 +1860,50 @@ public final class Interaction {
                 }
                 yield s;
             }
+            case SET_TEXT_SELECTION -> data instanceof Read.Select(var anchor, var head)
+                    ? selectRead(s, target, anchor, head, laidOut, measured, text, out) : s;
+            case REPLACE_SELECTED_TEXT -> {
+                if (!(data instanceof Read.Replace(var t)) || !textBox(target)) {
+                    yield s;
+                }
+                yield edit(single(focusedOn(s, target, laidOut)), measured, text, out, true,
+                        e -> e.commit(t, -1, -1));
+            }
         };
+    }
+
+    private static boolean textBox(FocusTree.Target<?> target) {
+        return target.input().isPresent() || target.editor().isPresent();
+    }
+
+    /** {@code s} with {@code target} focused, as Tab would focus it, unless it already is. */
+    private static <M> State<M> focusedOn(State<M> s, FocusTree.Target<M> target, Measured<M> laidOut) {
+        boolean already = s.focus().map(Focus::id).filter(target.id()::equals).isPresent();
+        return already || !FocusTree.focusable(target.box()) ? s : focusOn(s, target, laidOut);
+    }
+
+    /** A reader's selection in a field or an editor: focused, then selected from {@code anchor} to {@code head}. */
+    private static <M> State<M> selectRead(State<M> s, FocusTree.Target<M> target, int anchor, int head,
+                                           Measured<M> laidOut, Measured<M> measured, TextMeasurer text,
+                                           List<Effect<M>> out) {
+        if (!textBox(target)) {
+            return s;
+        }
+        var on = single(focusedOn(s, target, laidOut));
+        if (on.focus().map(Focus::id).filter(target.id()::equals).isEmpty()) {
+            return s;
+        }
+        var ed = target.editor();
+        var area = on.area();
+        if (ed.isPresent() && area.isPresent()) {
+            var before = area.get();
+            return areaEdited(on, before, before.edit().select(anchor, head), false, target, ed.get(), text, out);
+        }
+        var edit = on.focus().flatMap(Focus::edit);
+        if (edit.isEmpty() || target.input().isEmpty()) {
+            return on;
+        }
+        return withEdit(on, edit.get().select(anchor, head), edit.get(), target.input().get(), out);
     }
 
     // ---- text -------------------------------------------------------------------------------
@@ -3700,7 +3791,7 @@ public final class Interaction {
     }
 
     /** How far to shift the text left so the caret is inside the field. */
-    private static <M> float scroll(LayoutBox<M> box, Node.Input<M> in, TextEdit edit, TextMeasurer text) {
+    static <M> float scroll(LayoutBox<M> box, Node.Input<M> in, TextEdit edit, TextMeasurer text) {
         var spec = TextSpec.of(in.style()).singleLine();
         float caretX = text.caretX(edit.shown().toString(), spec, edit.shownCaret());
         return Math.max(0, caretX + CARET_WIDTH - box.bounds().width());

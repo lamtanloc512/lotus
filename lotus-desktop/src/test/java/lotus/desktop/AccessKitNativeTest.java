@@ -79,6 +79,55 @@ class AccessKitNativeTest {
     }
 
     @Test
+    void textRunsAndTheSelectionReachTheLibrary() {
+        var kit = kit();
+        var app = AccessTextUpdateLawsTest.editor("héllo wörld\nsecond 👍 line", false);
+        var tree = app.access();
+        long id = tree.nodes().stream().filter(n -> n.role() == lotus.api.Role.TEXT_AREA).findFirst().orElseThrow()
+                .id();
+        app.read(AccessAction.SET_TEXT_SELECTION, id, new lotus.core.Interaction.Read.Select(1, 15));
+        var update = AccessUpdate.full(app.access(), 2, "w");
+        var written = kit.write(update);
+        String said;
+        try {
+            said = kit.debug(written);
+        } finally {
+            kit.free(written);
+        }
+        assertThat(said).contains("TextRun").contains("character_lengths").contains("character_positions")
+                .contains("character_widths").contains("word_starts").contains("text_selection")
+                .contains("héllo wörld\\n").contains("SetTextSelection").contains("ReplaceSelectedText");
+    }
+
+    @Test
+    void aRequestCarriesTheTextItTypesOrTheSelectionItSets() {
+        try (var arena = Arena.ofConfined()) {
+            var request = arena.allocate(AccessKit.REQUEST_SIZE, 8);
+            request.set(ValueLayout.JAVA_BYTE, 0, (byte) 10);
+            request.set(ValueLayout.JAVA_LONG, 24, 5L);
+            request.set(ValueLayout.JAVA_BOOLEAN, 32, true);
+            request.set(ValueLayout.JAVA_INT, 40, AccessKit.DATA_VALUE);
+            request.set(ValueLayout.ADDRESS, 48, arena.allocateFrom("chữ 👍"));
+            var typed = AccessKit.read(request);
+            assertThat(typed.action()).contains(AccessAction.REPLACE_SELECTED_TEXT);
+            assertThat(typed.value()).contains("chữ 👍");
+            assertThat(typed.selection()).isEmpty();
+            request.set(ValueLayout.JAVA_BYTE, 0, (byte) 18);
+            request.set(ValueLayout.JAVA_INT, 40, AccessKit.DATA_SET_TEXT_SELECTION);
+            request.set(ValueLayout.JAVA_LONG, 48, 11L);
+            request.set(ValueLayout.JAVA_LONG, 56, 2L);
+            request.set(ValueLayout.JAVA_LONG, 64, 12L);
+            request.set(ValueLayout.JAVA_LONG, 72, 7L);
+            var selected = AccessKit.read(request);
+            assertThat(selected.action()).contains(AccessAction.SET_TEXT_SELECTION);
+            assertThat(selected.selection()).contains(new AccessUpdate.Selection(11, 2, 12, 7));
+            assertThat(selected.value()).isEmpty();
+            request.set(ValueLayout.JAVA_BOOLEAN, 32, false);
+            assertThat(AccessKit.read(request).selection()).isEmpty();
+        }
+    }
+
+    @Test
     void aLibraryForAnotherSystemHasNoMacAdapterHere() {
         var kit = kit();
         assertThat(kit.mac().isPresent()).isEqualTo(System.getProperty("os.name").startsWith("Mac"));

@@ -1,5 +1,6 @@
 package lotus.desktop;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -8,6 +9,7 @@ import lotus.api.Access;
 import lotus.api.Role;
 import lotus.core.AccessAction;
 import lotus.core.AccessNode;
+import lotus.core.AccessText;
 import lotus.core.AccessTree;
 
 /**
@@ -24,6 +26,10 @@ import lotus.core.AccessTree;
  *       {@link AccessTree#changes} and always names the focus.</li>
  *   <li><b>The root</b> is the window: its role is {@code WINDOW} and, with no name of its own, it is named by the
  *       window's title.</li>
+ *   <li><b>Text.</b> A node with text has its runs as {@code TEXT_RUN} children after its other children: each
+ *       character's UTF-8 length, caret x and width, the characters that begin words, left to right; its selection
+ *       names runs and characters, and is left out when either end is in no run. A changed node pushes only the runs
+ *       that are not the same instance as before.</li>
  * </ul>
  *
  * <p>Value type: immutable, a pure function of the trees, the scale and the title. The codes are those of AccessKit C
@@ -41,16 +47,20 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
     /**
      * One node to push: its id, role code, texts ({@code ""} for none, except a value, which may be empty), bounds as
      * x0, y0, x1, y1 in its coordinate space, its transform as AccessKit's six affine coefficients (empty for none),
-     * states, set place (0 for none), live code, scroll offsets, action codes and children.
+     * states, set place (0 for none), live code, scroll offsets, action codes, children, what a text run carries and
+     * the text selection.
      */
     record Entry(long id, byte role, String label, String description, Optional<String> value, double[] bounds,
                  Optional<double[]> transform, Optional<Byte> toggled, Optional<Boolean> expanded,
                  Optional<Boolean> selected, boolean disabled, int level, int position, int setSize,
-                 Optional<Byte> live, float scrollX, float scrollY, byte[] actions, long[] children) {
+                 Optional<Byte> live, float scrollX, float scrollY, byte[] actions, long[] children,
+                 Optional<Run> run, Optional<Selection> selection) {
 
         Entry {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(run, "run");
+            Objects.requireNonNull(selection, "selection");
             bounds = bounds.clone();
             transform = transform.map(double[]::clone);
             actions = actions.clone();
@@ -78,11 +88,56 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
         }
     }
 
+    /**
+     * What a text run carries: each character's length in UTF-8 bytes, caret x and width from the run's left, the
+     * characters that begin words, and the direction code.
+     */
+    record Run(byte[] lengths, float[] positions, float[] widths, byte[] words, byte direction) {
+
+        Run {
+            lengths = lengths.clone();
+            positions = positions.clone();
+            widths = widths.clone();
+            words = words.clone();
+        }
+
+        @Override
+        public byte[] lengths() {
+            return lengths.clone();
+        }
+
+        @Override
+        public float[] positions() {
+            return positions.clone();
+        }
+
+        @Override
+        public float[] widths() {
+            return widths.clone();
+        }
+
+        @Override
+        public byte[] words() {
+            return words.clone();
+        }
+    }
+
+    /** A text selection as AccessKit names it: the anchor's and the focus's run ids and characters. */
+    record Selection(long anchorRun, long anchorCharacter, long focusRun, long focusCharacter) {
+    }
+
+    /** {@code ACCESSKIT_ROLE_TEXT_RUN}. */
+    static final byte TEXT_RUN = 1;
+
+    /** {@code ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT}. */
+    static final byte LEFT_TO_RIGHT = 0;
+
     /** The whole of {@code tree}, with the tree's info: what a reader gets when it starts listening. */
     static AccessUpdate full(AccessTree tree, float scale, String title) {
         var out = new ArrayList<Entry>(tree.size());
         for (var n : tree.nodes()) {
-            out.add(entry(n, scale, title));
+            out.add(entry(tree, n, scale, title));
+            runs(n, AccessTree.EMPTY, out);
         }
         return new AccessUpdate(true, tree.focus(), out);
     }
@@ -91,9 +146,62 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
     static AccessUpdate changes(AccessTree before, AccessTree tree, float scale, String title) {
         var out = new ArrayList<Entry>();
         for (var n : tree.changes(before)) {
-            out.add(entry(n, scale, title));
+            out.add(entry(tree, n, scale, title));
+            runs(n, before, out);
         }
         return new AccessUpdate(false, tree.focus(), out);
+    }
+
+    private static void runs(AccessNode n, AccessTree before, List<Entry> out) {
+        if (n.text().isEmpty()) {
+            return;
+        }
+        var runs = n.text().get().runs();
+        for (int i = 0; i < runs.size(); i++) {
+            long id = n.runs().get(i);
+            var run = runs.get(i);
+            if (before.run(id).map(AccessTree.RunAt::run).orElse(null) != run) {
+                out.add(run(id, run));
+            }
+        }
+    }
+
+    private static Entry run(long id, AccessText.Run run) {
+        var b = run.bounds();
+        var text = run.text();
+        int n = run.characters();
+        var lengths = new byte[n];
+        int at = 0;
+        var chars = run.lengths();
+        for (int i = 0; i < n; i++) {
+            lengths[i] = (byte) text.substring(at, at + chars[i]).getBytes(StandardCharsets.UTF_8).length;
+            at += chars[i];
+        }
+        var starts = run.words();
+        var words = new byte[starts.length];
+        for (int i = 0; i < words.length; i++) {
+            words[i] = (byte) starts[i];
+        }
+        return new Entry(id, TEXT_RUN, "", "", Optional.of(text),
+                new double[] {b.x(), b.y(), b.x() + b.width(), b.y() + b.height()}, Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), false, 0, 0, 0, Optional.empty(), 0, 0,
+                new byte[0], new long[0],
+                Optional.of(new Run(lengths, run.positions(), run.widths(), words, LEFT_TO_RIGHT)),
+                Optional.empty());
+    }
+
+    private static Optional<Selection> selection(AccessTree tree, AccessNode n) {
+        var text = n.text().filter(AccessText::hasSelection);
+        if (text.isEmpty()) {
+            return Optional.empty();
+        }
+        var anchor = tree.runPlace(n.id(), text.get().anchor());
+        var focus = tree.runPlace(n.id(), text.get().focus());
+        if (anchor.isEmpty() || focus.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new Selection(anchor.get().run(), anchor.get().character(), focus.get().run(),
+                focus.get().character()));
     }
 
     /** Only the focus: what an update says when nothing could be built. */
@@ -101,7 +209,7 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
         return new AccessUpdate(false, focus, List.of());
     }
 
-    private static Entry entry(AccessNode n, float scale, String title) {
+    private static Entry entry(AccessTree tree, AccessNode n, float scale, String title) {
         var a = n.access();
         boolean root = n.id() == AccessTree.ROOT;
         var b = n.bounds();
@@ -125,15 +233,19 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
                 actions[i++] = action(action);
             }
         }
-        var children = new long[n.children().size()];
-        for (int c = 0; c < children.length; c++) {
+        var children = new long[n.children().size() + n.runs().size()];
+        for (int c = 0; c < n.children().size(); c++) {
             children[c] = n.children().get(c);
+        }
+        for (int r = 0; r < n.runs().size(); r++) {
+            children[n.children().size() + r] = n.runs().get(r);
         }
         return new Entry(n.id(), root ? WINDOW : role(n.role()), label, a.description().orElse(""), a.value(),
                 new double[] {x, y, x + b.width(), y + b.height()}, transform,
                 a.checked().map(AccessUpdate::toggled), a.expanded(), a.selected(),
                 a.disabled().orElse(false), a.level().orElse(0), n.position(), n.setSize(),
-                a.live().map(AccessUpdate::live), n.scrollX(), n.scrollY(), actions, children);
+                a.live().map(AccessUpdate::live), n.scrollX(), n.scrollY(), actions, children, Optional.empty(),
+                selection(tree, n));
     }
 
     /** {@code ACCESSKIT_ROLE_WINDOW}. */
@@ -186,6 +298,8 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
             case FOCUS -> 1;
             case SCROLL_INTO_VIEW -> 15;
             case SHOW_CONTEXT_MENU -> 21;
+            case SET_TEXT_SELECTION -> 18;
+            case REPLACE_SELECTED_TEXT -> 10;
         };
     }
 
@@ -196,6 +310,8 @@ record AccessUpdate(boolean full, long focus, List<Entry> nodes) {
             case 1 -> Optional.of(AccessAction.FOCUS);
             case 15 -> Optional.of(AccessAction.SCROLL_INTO_VIEW);
             case 21 -> Optional.of(AccessAction.SHOW_CONTEXT_MENU);
+            case 18 -> Optional.of(AccessAction.SET_TEXT_SELECTION);
+            case 10 -> Optional.of(AccessAction.REPLACE_SELECTED_TEXT);
             default -> Optional.empty();
         };
     }
