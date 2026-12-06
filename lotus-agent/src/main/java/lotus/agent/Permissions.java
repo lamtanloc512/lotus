@@ -61,7 +61,7 @@ public final class Permissions {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(call, "call");
         if (call.tool().equals("execute") || call.tool().equals("start_background")) {
-            return Commands.allowed(rules.stream().filter(r -> !r.startsWith("edit:") && !r.startsWith("fetch:")).toList(),
+            return Commands.allowed(rules.stream().filter(r -> !r.startsWith("edit:") && !r.startsWith("fetch:") && !r.startsWith("tool:")).toList(),
                     call.command());
         }
         if (EDITS.contains(call.tool())) {

@@ -253,10 +253,27 @@ public final class ProjectTools {
         Objects.requireNonNull(path, "path");
         var p = root.resolve(path.startsWith("/") && path.startsWith(root.toString()) ? root.relativize(Path.of(path)).toString()
                 : path).normalize();
-        if (!p.startsWith(root)) {
+        if (!p.startsWith(root) || !inside(p)) {
             throw new IllegalArgumentException("outside the project folder: " + path);
         }
         return p;
+    }
+
+    /**
+     * Whether {@code p}, once every symbolic link on its way is followed, is inside the folder's real path. A path
+     * that does not exist yet is judged by its nearest existing parent; a link that leads nowhere is outside.
+     */
+    boolean inside(Path p) {
+        try {
+            var real = root.toRealPath();
+            var at = p;
+            while (at != null && !Files.exists(at, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                at = at.getParent();
+            }
+            return at != null && at.toRealPath().startsWith(real);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private String relative(Path p) {
@@ -403,7 +420,7 @@ public final class ProjectTools {
         var file = resolve(path);
         var before = readOrEmpty(file);
         Files.createDirectories(file.getParent());
-        Files.writeString(file, content, StandardCharsets.UTF_8);
+        lotus.agent.AtomicFile.writeString(file, content);
         report(ctx, file, before, content);
         return (before.isEmpty() ? "Created " : "Wrote ") + relative(file) + afterEdit(ctx, file, content)
                 + rules(ctx, file);
@@ -432,7 +449,7 @@ public final class ProjectTools {
         var after = Boolean.TRUE.equals(replaceAll) ? before.replace(oldString, newString)
                 : before.substring(0, before.indexOf(oldString)) + newString
                         + before.substring(before.indexOf(oldString) + oldString.length());
-        Files.writeString(file, after, StandardCharsets.UTF_8);
+        lotus.agent.AtomicFile.writeString(file, after);
         report(ctx, file, before, after);
         return "Edited " + relative(file) + " (" + (Boolean.TRUE.equals(replaceAll) ? count : 1) + " replacement(s))"
                 + afterEdit(ctx, file, after) + rules(ctx, file);
@@ -458,7 +475,7 @@ public final class ProjectTools {
                     "Error: edit " + edit + " of " + edits.size() + " failed in " + path + ": " + reason
                             + "; no edit was applied";
             case TextEdits.Applied.Done(String after, int replacements) -> {
-                Files.writeString(file, after, StandardCharsets.UTF_8);
+                lotus.agent.AtomicFile.writeString(file, after);
                 report(ctx, file, before, after);
                 yield "Edited " + relative(file) + " (" + edits.size() + " edit(s), " + replacements
                         + " replacement(s))" + afterEdit(ctx, file, after) + rules(ctx, file);
@@ -553,6 +570,9 @@ public final class ProjectTools {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (attrs.isSymbolicLink() && !inside(file)) {
+                    return FileVisitResult.CONTINUE;
+                }
                 return visit.test(file) ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
             }
 

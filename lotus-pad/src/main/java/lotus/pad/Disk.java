@@ -387,14 +387,16 @@ public final class Disk {
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
-        try (var out = new java.io.OutputStreamWriter(Files.newOutputStream(file), encoder(cs))) {
+        lotus.agent.AtomicFile.write(file, stream -> {
+            var out = new java.io.OutputStreamWriter(stream, encoder(cs));
             for (int i = 0; i < text.length(); ) {
                 int j = sliceEnd(text, i);
                 var part = text.subSequence(i, j).toString();
                 out.write(eol == Eol.LF ? part : part.replace("\n", eol.bytes));
                 i = j;
             }
-        }
+            out.flush();
+        });
         return file;
     }
 
@@ -480,7 +482,7 @@ public final class Disk {
         } catch (CharacterCodingException e) {
             throw new IOException("not valid UTF-8 text");
         }
-        Files.write(file, Lsp.apply(raw, edits).getBytes(StandardCharsets.UTF_8));
+        lotus.agent.AtomicFile.writeBytes(file, Lsp.apply(raw, edits).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Every file under {@code root} (up to {@code limit}), skipping {@link #SKIPPED} and hidden folders. */
@@ -576,7 +578,7 @@ public final class Disk {
             return file;
         }
         var out = text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
-        Files.writeString(file, out, StandardCharsets.UTF_8);
+        lotus.agent.AtomicFile.writeString(file, out);
         return file;
     }
 
@@ -602,7 +604,7 @@ public final class Disk {
             return file;
         }
         var out = text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
-        Files.writeString(file, out, StandardCharsets.UTF_8);
+        lotus.agent.AtomicFile.writeString(file, out);
         return file;
     }
 }

@@ -125,7 +125,7 @@ record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<lo
                         + render(PadCommands.KEYS);
                 yield lotus.api.Next.of(m, lotus.api.Cmd.<java.nio.file.Path, Pad.Msg>perform(() -> {
                     java.nio.file.Files.createDirectories(file.getParent());
-                    java.nio.file.Files.writeString(file, text);
+                    lotus.agent.AtomicFile.writeString(file, text);
                     return file;
                 }, Ready::new));
             }

@@ -81,6 +81,6 @@ final class Checkpoints {
             return;
         }
         Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
+        lotus.agent.AtomicFile.writeString(file, text);
     }
 }

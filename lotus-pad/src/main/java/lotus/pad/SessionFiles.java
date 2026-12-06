@@ -2,10 +2,8 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -104,18 +102,9 @@ final class SessionFiles implements SessionStore {
         }
         var whole = SessionCodec.write(saved);
         var text = whole.text();
-        Files.createDirectories(folder);
-        var temp = Files.createTempFile(folder, ".saving-", ".tmp");
-        try {
-            Files.writeString(temp, text, StandardCharsets.UTF_8);
-            try {
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        lotus.agent.AtomicFile.privateFolders(folder.getParent());
+        lotus.agent.AtomicFile.privateFolders(folder);
+        lotus.agent.AtomicFile.writePrivateString(target, text);
         long size = Files.size(target);
         kept.put(file, new Kept(whole.written(), size, size));
     }

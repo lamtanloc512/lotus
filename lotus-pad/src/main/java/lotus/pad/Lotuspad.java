@@ -302,13 +302,13 @@ public final class Lotuspad {
      */
     private static void savePrefs(Prefs prefs) {
         try {
-            Files.createDirectories(prefsFile().getParent());
-            Files.writeString(prefsFile(), prefs.print());
+            lotus.agent.AtomicFile.privateFolders(prefsFile().getParent());
+            lotus.agent.AtomicFile.writeString(prefsFile(), prefs.print());
             var json = SettingsFile.user(Path.of(System.getProperty("user.home")));
             var text = SettingsFile.print(prefs);
             if (!Files.exists(json) || !SettingsFile.read(Files.readString(json)).values()
                     .equals(SettingsFile.read(text).values())) {
-                Files.writeString(json, text);
+                lotus.agent.AtomicFile.writeString(json, text);
             }
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
@@ -331,8 +331,8 @@ public final class Lotuspad {
 
     private static void remember(Path folder) {
         try {
-            Files.createDirectories(stateFile().getParent());
-            Files.writeString(stateFile(), folder.toString());
+            lotus.agent.AtomicFile.privateFolders(stateFile().getParent());
+            lotus.agent.AtomicFile.writeString(stateFile(), folder.toString());
         } catch (java.io.IOException e) {
             System.err.println("lotuspad: could not remember " + folder + ": " + e.getMessage());
         }

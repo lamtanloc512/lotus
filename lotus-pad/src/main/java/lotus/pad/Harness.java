@@ -1636,7 +1636,7 @@ final class Harness {
                         Files.deleteIfExists(file); // rejected back to no file
                     } else {
                         Files.createDirectories(file.getParent());
-                        Files.writeString(file, text);
+                        lotus.agent.AtomicFile.writeString(file, text);
                     }
                     return true;
                 }, r -> new Rejected(id, next, r)));

@@ -297,7 +297,7 @@ final class SettingsFile {
                 yield Next.of(m, Cmd.perform(() -> {
                     java.nio.file.Files.createDirectories(file.getParent());
                     if (!java.nio.file.Files.exists(file)) {
-                        java.nio.file.Files.writeString(file, text);
+                        lotus.agent.AtomicFile.writeString(file, text);
                     }
                     return file;
                 }, Ready::new));
@@ -318,7 +318,7 @@ final class SettingsFile {
                 var text = defaults();
                 yield Next.of(m, Cmd.perform(() -> {
                     java.nio.file.Files.createDirectories(file.getParent());
-                    java.nio.file.Files.writeString(file, text);
+                    lotus.agent.AtomicFile.writeString(file, text);
                     return file;
                 }, Ready::new));
             }

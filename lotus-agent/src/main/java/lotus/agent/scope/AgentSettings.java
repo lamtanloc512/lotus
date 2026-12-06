@@ -347,14 +347,11 @@ public record AgentSettings(Provider provider, String apiKey, String model, Stri
     /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
     public void save() throws IOException {
         var p = render(System::getenv);
-        Files.createDirectories(file().getParent());
-        try (var out = Files.newBufferedWriter(file())) {
-            p.store(out, "Lotuspad agent settings");
-        }
-        try {
-            Files.setPosixFilePermissions(file(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-        } catch (UnsupportedOperationException e) {
-            // not a POSIX file system
-        }
+        lotus.agent.AtomicFile.privateFolders(file().getParent());
+        lotus.agent.AtomicFile.writePrivate(file(), out -> {
+            var writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
+            p.store(writer, "Lotuspad agent settings");
+            writer.flush();
+        });
     }
 }

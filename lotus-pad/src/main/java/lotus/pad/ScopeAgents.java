@@ -879,7 +879,7 @@ final class ScopeAgents implements AgentPort {
     public void keepModels(java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> lists)
             throws IOException {
         java.nio.file.Files.createDirectories(settingsFolder);
-        java.nio.file.Files.writeString(settingsFolder.resolve(ModelLists.FILE), ModelLists.print(lists));
+        lotus.agent.AtomicFile.writeString(settingsFolder.resolve(ModelLists.FILE), ModelLists.print(lists));
     }
 
     @Override
