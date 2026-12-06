@@ -51,7 +51,7 @@ record AgentSetup(List<Plugin> plugins, List<PluginStore.Shelf> markets, List<Se
 
     /** The item's entry in the snapshot, if it has one. */
     Optional<lotus.agent.setup.Effective.Entry> entry(lotus.agent.setup.Item item) {
-        return snapshot.inventory().stream().filter(e -> e.item().equals(item)).findFirst();
+        return snapshot.entry(item);
     }
 
     /** Whether {@code target} gets {@code item} here; an item the snapshot does not name is on. */

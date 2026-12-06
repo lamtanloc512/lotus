@@ -90,4 +90,18 @@ class EffectiveLawsTest {
         }
         assertThat(inventory).containsAll(got);
     }
+
+    @Property(tries = 200)
+    void aSnapshotFindsTheFirstEntryOfAnItemAndAnswersAsItsLayers(@ForAll("inventory") List<Effective.Entry> inventory,
+                                                                  @ForAll("layer") Switches global,
+                                                                  @ForAll("layer") Switches project) {
+        var snapshot = new Snapshot(inventory, Switches.EMPTY, Switches.EMPTY, global, project, List.of());
+        for (var e : inventory) {
+            assertThat(snapshot.entry(e.item())).contains(inventory.stream().filter(x -> x.item().equals(e.item()))
+                    .findFirst().orElseThrow());
+            for (var t : Target.values()) {
+                assertThat(snapshot.on(e, t)).isEqualTo(Effective.on(e, global.combine(project), t));
+            }
+        }
+    }
 }
