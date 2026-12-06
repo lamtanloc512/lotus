@@ -93,7 +93,7 @@ final class DesktopShell implements Pad.Shell {
     }
 
     private static void run(List<String> command, String input) throws IOException, InterruptedException {
-        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var process = builder(command).start();
         if (input != null) {
             try (var in = process.getOutputStream()) {
                 in.write(input.getBytes(StandardCharsets.UTF_8));
@@ -103,5 +103,15 @@ final class DesktopShell implements Pad.Shell {
         if (process.waitFor() != 0) {
             throw new IOException(command.getFirst() + ": " + (out.isEmpty() ? "exit " + process.exitValue() : out));
         }
+    }
+
+    /**
+     * The process for {@code command}, told that its text is UTF-8: an app opened from the Finder has no locale, and
+     * {@code pbcopy} would then read the bytes as Mac Roman.
+     */
+    static ProcessBuilder builder(List<String> command) {
+        var builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().put("LC_ALL", "en_US.UTF-8");
+        return builder;
     }
 }
