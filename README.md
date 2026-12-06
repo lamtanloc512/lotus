@@ -23,7 +23,7 @@
   <a href="#the-lotus-framework">Framework</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#documentation">Docs</a> ·
-  <a href="https://site-production-8610aa95.up.railway.app/">Website</a> ·
+  <a href="https://lotus.auvyx.org/">Website</a> ·
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 

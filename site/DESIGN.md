@@ -53,8 +53,9 @@ inline Lucide paths, as in the app.
 
 Umami, self-hosted in the same Railway project (`umami` service, Postgres beside it), at
 https://umami-production-d92de200.up.railway.app. It sets no cookies and keeps no personal data, so the page needs no
-consent banner. The script in `<head>` counts page views only on the hosts in its `data-domains` (add a custom domain
-there when one is attached), so local previews count nothing. Events:
+consent banner. The site is https://lotus.auvyx.org (a CNAME to Railway in Cloudflare's DNS) and still answers at its
+Railway address. The script in `<head>` counts page views only on the hosts in its `data-domains` (both of those;
+add any further domain there), so local previews count nothing. Events:
 
 - `download`: a press on any link to a release file (`/releases/download/`), with `file`, `build` (the target's id)
   and `from` (the section). These count presses on this page; GitHub's own `download_count` per asset counts every
