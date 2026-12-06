@@ -140,6 +140,15 @@ interface LanguagePort {
         return List.of();
     }
 
+    /**
+     * The source of the type {@code qualified} ({@code java.lang.String}) as the Java server of the project at
+     * {@code root} knows it: a copy of a library's source, its address kept beside it, or a file of the project. Empty
+     * when no Java server runs for the project or it knows no such type.
+     */
+    default java.util.Optional<Path> typeSource(Path root, String qualified) throws Exception {
+        return java.util.Optional.empty();
+    }
+
     /** Whether any server is running or starting. Does not block. */
     default boolean running() {
         return false;

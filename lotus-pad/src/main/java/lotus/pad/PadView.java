@@ -221,17 +221,22 @@ final class PadView {
                 m.prefs().options().text("project_panel.indent_guides.show").equals("always"),
                 Workbench.on(m, "project_panel.folder_icons"), Workbench.on(m, "project_panel.file_icons"),
                 Workbench.on(m, "project_panel.bold_folder_labels"), Workbench.on(m, "project_panel.git_status"));
-        var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size() + 2);
+        var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size() + 3);
         int projectRows = 0;
+        var jdk = m.code().servers().jdk().found();
         for (var r : rows) {
             if (r.project() && projectRows++ < 2) {
                 keyed.add(section(k, projectRows == 1 ? "Working Project" : "Other Projects", tall));
+            }
+            if (jdk.isPresent() && r.path().equals(jdk.get().zip())) {
+                keyed.add(section(k, "External Libraries", tall));
             }
             boolean revealed = reveal != null && r.path().equals(reveal.path());
             var key = new RowKey(r, look, m.expanded().contains(r.path()),
                     picked.several() ? picked.holds(r.path()) : r.path().equals(selected),
                     revealed ? Optional.of(reveal) : Optional.empty(),
-                    look.tints() ? Changes.tint(m, r.path(), r.folder()) : Optional.empty());
+                    look.tints() && !JdkSources.holds(r.path()) ? Changes.tint(m, r.path(), r.folder()) : Optional.empty(),
+                    jdk.filter(j -> r.path().equals(j.zip())).map(JdkSources.Root::label));
             keyed.add(ROWS.get(key, x -> row(x, k)));
         }
         // no gap: the guides run on
@@ -261,7 +266,7 @@ final class PadView {
      * rows builds, and lays out, only the rows that changed.
      */
     private record RowKey(Row row, RowLook look, boolean open, boolean lit, Optional<Picked.Reveal> reveal,
-                          Optional<lotus.git.Git.Tint> tint) {
+                          Optional<lotus.git.Git.Tint> tint, Optional<String> name) {
     }
 
     /** The rows drawn lately: enough for a panel of many open folders, so drawing it in order never misses. */
@@ -282,13 +287,17 @@ final class PadView {
         boolean open = key.open();
         Node<Msg> mark = r.folder() ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
                 : ui.row().width(14);
-        var label = r.path().getFileName() == null ? r.path().toString() : r.path().getFileName().toString();
+        var label = key.name().orElseGet(() -> r.path().getFileName() == null ? r.path().toString()
+                : r.path().getFileName().toString());
+        boolean library = JdkSources.holds(r.path());
         boolean pictured = r.folder() ? look.folderIcons() : look.fileIcons();
-        Node<Msg> kind = !pictured ? ui.row().width(0)
+        Node<Msg> kind = key.name().isPresent() ? k.icon(Icons.PACKAGE, GLYPH) : !pictured ? ui.row().width(0)
                 : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
         // one click shows a file in the preview tab; a double click keeps it open
         // a plain click picks the row alone; the command key adds or takes it away, Shift picks a range, as Zed
-        Msg press = new Menus.PickOne(r.path(), r.folder() ? new Pad.Toggle(r.path()) : new Pad.Open(r.path(), false));
+        Msg opens = library ? new Code.OpenJdkFile(r.path(), false) : new Pad.Open(r.path(), false);
+        Msg then = r.folder() ? new Pad.Toggle(r.path()) : opens;
+        Msg press = library ? then : new Menus.PickOne(r.path(), then);
         Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
         var row = k.sidebarItem(ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
                 label, "", key.lit(), press).height(look.tall());
@@ -300,16 +309,20 @@ final class PadView {
             row = named(row, Style.empty().color(t.info()));
         }
         var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(r.depth() + 1);
-        var item = (r.project() ? row : tinted(row, key.tint(), t)).access(r.folder() ? said.expanded(open) : said)
-                .onPressHeld("mod", new Menus.PickMore(r.path()))
-                .onPressHeld("shift", new Menus.PickRange(r.path()))
-                .onContextMenu(a -> new Menus.ShowMenu(target, a));
+        var item = (r.project() ? row : tinted(row, key.tint(), t)).access(r.folder() ? said.expanded(open) : said);
+        if (!library) { // the JDK's sources are read: nothing to pick several of, rename or delete
+            item = item.onPressHeld("mod", new Menus.PickMore(r.path()))
+                    .onPressHeld("shift", new Menus.PickRange(r.path()))
+                    .onContextMenu(a -> new Menus.ShowMenu(target, a));
+        }
         if (key.reveal().isPresent()) {
             item = item.revealed();
         }
         var shown = r.project() ? item.onDoublePress(new Projects.Open(r.path()))
-                : r.folder() ? item : item.onDoublePress(new Pad.Open(r.path(), true));
-        return key.reveal().isPresent() ? shown.key(key.reveal().get()) : shown.key(r.path().toString());
+                : r.folder() ? item : item.onDoublePress(library ? new Code.OpenJdkFile(r.path(), true)
+                : new Pad.Open(r.path(), true));
+        return key.reveal().isPresent() ? shown.key(key.reveal().get())
+                : shown.key(library ? "jdk:" + r.path() : r.path().toString());
     }
 
     /**
@@ -429,14 +442,20 @@ final class PadView {
         var folders = folders(m);
         if (folders.size() == 1) {
             walk(m, m.root(), 0, out);
-            return out;
-        }
-        for (var f : folders) {
-            out.add(new Row(f, true, 0, 0, true));
-            if (m.expanded().contains(f)) {
-                walk(m, f, 1, out);
+        } else {
+            for (var f : folders) {
+                out.add(new Row(f, true, 0, 0, true));
+                if (m.expanded().contains(f)) {
+                    walk(m, f, 1, out);
+                }
             }
         }
+        m.code().servers().jdk().found().ifPresent(jdk -> {
+            out.add(new Row(jdk.zip(), true, 0, 0));
+            if (m.expanded().contains(jdk.zip())) {
+                walk(m, jdk.zip(), 1, out);
+            }
+        });
         return out;
     }
 

@@ -41,7 +41,7 @@ final class FolderWatcher implements Pad.Watcher, AutoCloseable {
             keys.remove(folder).cancel();
         }
         for (var folder : folders) {
-            if (!keys.containsKey(folder) && Files.isDirectory(folder)) {
+            if (!keys.containsKey(folder) && folder.getFileSystem() == FileSystems.getDefault() && Files.isDirectory(folder)) {
                 keys.put(folder, folder.register(service, StandardWatchEventKinds.ENTRY_CREATE,
                         StandardWatchEventKinds.ENTRY_DELETE, StandardWatchEventKinds.ENTRY_MODIFY));
             }

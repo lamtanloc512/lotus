@@ -38,14 +38,21 @@ final class Servers {
      * @param inventory what was found on disk and the search path at the last look
      * @param toasts    the notification showing each fetch's progress, by language
      */
-    record State(Map<String, Managed.Status> status, ServerManager.Inventory inventory, Map<String, Integer> toasts) {
+    record State(Map<String, Managed.Status> status, ServerManager.Inventory inventory, Map<String, Integer> toasts,
+                 JdkSources.Known jdk) {
         State {
+            Objects.requireNonNull(jdk, "jdk");
             status = Map.copyOf(status);
             Objects.requireNonNull(inventory, "inventory");
             toasts = Map.copyOf(toasts);
         }
 
-        static final State EMPTY = new State(Map.of(), ServerManager.Inventory.EMPTY, Map.of());
+        static final State EMPTY = new State(Map.of(), ServerManager.Inventory.EMPTY, Map.of(), JdkSources.UNKNOWN);
+
+        /** With what is known of the Java server's JDK {@code k}. */
+        State jdk(JdkSources.Known k) {
+            return new State(status, inventory, toasts, k);
+        }
 
         /** {@code language}'s state. */
         Managed.Status of(String language) {
@@ -55,7 +62,7 @@ final class Servers {
         State with(String language, Managed.Status s) {
             var map = new LinkedHashMap<>(status);
             map.put(language, s);
-            return new State(map, inventory, toasts);
+            return new State(map, inventory, toasts, jdk);
         }
 
         State step(String language, Managed.Event e) {
@@ -63,13 +70,13 @@ final class Servers {
         }
 
         State inventory(ServerManager.Inventory i) {
-            return new State(status, i, toasts);
+            return new State(status, i, toasts, jdk);
         }
 
         State toast(String language, Optional<Integer> id) {
             var map = new LinkedHashMap<>(toasts);
             id.ifPresentOrElse(i -> map.put(language, i), () -> map.remove(language));
-            return new State(status, inventory, map);
+            return new State(status, inventory, map, jdk);
         }
     }
 

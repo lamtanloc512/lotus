@@ -1412,6 +1412,47 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         return gather(asked, LspClients::workspaceAnswer, WORKSPACE_SYMBOLS_DEADLINE);
     }
 
+    /** How long a type's source is waited for: jdtls answers late while it indexes a large project. */
+    static final Duration TYPE_SOURCE_DEADLINE = Duration.ofSeconds(30);
+
+    @Override
+    @SuppressWarnings("deprecation") // the flat shape is deprecated, and jdtls still answers with it
+    public Optional<Path> typeSource(Path root, String qualified) throws Exception {
+        Server server = null;
+        for (var start : new ArrayList<>(servers.values())) {
+            var s = start.getNow(null);
+            if (s != null && s.language().equals("java") && (server == null || root.startsWith(s.root()))) {
+                server = s;
+            }
+        }
+        if (server == null) {
+            return Optional.empty();
+        }
+        int dot = qualified.lastIndexOf('.');
+        var name = qualified.substring(dot + 1);
+        var container = dot < 0 ? "" : qualified.substring(0, dot);
+        var answer = server.remote().getWorkspaceService().symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams(qualified))
+                .get(TYPE_SOURCE_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+        if (answer == null) {
+            return Optional.empty();
+        }
+        var uris = new ArrayList<String>();
+        if (answer.isLeft()) {
+            for (var s : answer.getLeft()) {
+                if (name.equals(s.getName()) && container.equals(s.getContainerName())) {
+                    uris.add(s.getLocation().getUri());
+                }
+            }
+        } else {
+            for (var s : answer.getRight()) {
+                if (name.equals(s.getName()) && container.equals(s.getContainerName())) {
+                    uris.add(s.getLocation().isLeft() ? s.getLocation().getLeft().getUri() : s.getLocation().getRight().getUri());
+                }
+            }
+        }
+        return uris.isEmpty() ? Optional.empty() : Optional.of(place(server, uris.getFirst()));
+    }
+
     /** Records {@code requests} as the current search and cancels those of the one before it. */
     void supersede(List<? extends CompletableFuture<?>> requests) {
         cancelOpen(searching.getAndSet(List.copyOf(requests)));

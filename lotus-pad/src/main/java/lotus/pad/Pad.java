@@ -1390,7 +1390,7 @@ public final class Pad {
         var out = new java.util.TreeSet<Path>();
         out.add(m.root());
         for (var f : m.expanded()) {
-            if (m.listings().containsKey(f)) {
+            if (m.listings().containsKey(f) && !JdkSources.holds(f)) {
                 out.add(f);
             }
         }
@@ -1523,6 +1523,7 @@ public final class Pad {
                     ? files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)) : m);
             case Open(var file, var asked) when m.welcome() -> Toasts.show(m, lotus.kit.Kit.Tone.INFO,
                     "Open a folder first", file.getFileName() + " opens in a folder's window: choose one with Open Folder.");
+            case Open(var file, var asked) when JdkSources.holds(file) -> Code.update(m, new Code.OpenJdkFile(file, asked), env);
             case Open(var file, var asked) -> {
                 boolean keep = Workbench.keeps(m, asked);
                 for (int i = 0; i < m.docs().size(); i++) {

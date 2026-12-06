@@ -479,12 +479,14 @@ final class Menus {
                 yield Next.of(m.docs(docs, docs.indexOf(d)));
             }
             case RevealInPanel(var path, var open) -> {
-                if (!inProject(m, path)) {
+                var jdk = m.code().servers().jdk().found().map(JdkSources.Root::zip).filter(path::startsWith);
+                if (!inProject(m, path) && jdk.isEmpty()) {
                     yield Next.of(m);
                 }
+                var base = jdk.orElse(m.root());
                 var expanded = new java.util.HashSet<>(m.expanded());
                 Cmd<Pad.Msg> lists = Cmd.none();
-                for (var p = open ? path : path.getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
+                for (var p = open ? path : path.getParent(); p != null && p.startsWith(base); p = p.getParent()) {
                     expanded.add(p);
                     if (!m.listings().containsKey(p)) {
                         lists = lists.combine(Pad.list(p));
@@ -492,7 +494,7 @@ final class Menus {
                 }
                 var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
                 var projects = files.projects();
-                yield Next.of(files.tree(m.listings(), expanded)
+                yield Next.of(files.tree(m.listings(), expanded).sidebar(true)
                         .projects(projects.picked(projects.picked().reveal(path))), lists);
             }
             case OpenDefault(var path) -> Next.of(m, run(() -> shell.open(path), "Open " + path.getFileName()));

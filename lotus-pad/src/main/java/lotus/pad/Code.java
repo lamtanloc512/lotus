@@ -423,7 +423,28 @@ final class Code {
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
             ActionsFound, ActionMove, ActionPick, ActionPickAt, ActionResolved, Edited, EditWritten, Commanded, CancelAsk, LinkOver,
-            CommandClicked, ClickDefined, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady {
+            CommandClicked, ClickDefined, LinkDue, LinkProbed, InstallServer, Recheck, RestartServers, Restarted, EditServerSettings, ServerSettingsReady,
+            JdkFound, RevealPackage, PackageFound, OpenJdkFile, JdkFileOpened {
+    }
+
+    /** The JDK the Java server compiles the project against, asked of it: its sources, when it has them. */
+    record JdkFound(Result<Optional<JdkSources.Root>> root) implements Msg {
+    }
+
+    /** Show the package {@code name} in the folder panel: its folder in the project, else in the JDK's sources. */
+    record RevealPackage(String name) implements Msg {
+    }
+
+    /** The folder of the package {@code name} in the JDK's sources, looked for. */
+    record PackageFound(String name, Result<Optional<Path>> folder) implements Msg {
+    }
+
+    /** Open the file {@code entry} of the JDK's sources: its type, as the Java server shows it. */
+    record OpenJdkFile(Path entry, boolean keep) implements Msg {
+    }
+
+    /** The source of the type of {@code entry}, as the Java server gave it. */
+    record JdkFileOpened(Path entry, boolean keep, Result<Optional<Path>> source) implements Msg {
     }
 
     /** Install the missing server for {@code language} with {@code line}, in a terminal tab. */
@@ -843,6 +864,12 @@ final class Code {
             case Event(Lsp.Diagnostics(var file, var found)) -> Problems.follow(m.code(c.problems(file, found)));
             case Event(Lsp.Status(var language, var text)) -> {
                 var next = m.code(c.status(language, text));
+                if (language.equals("java") && Lsp.Status.stateOf(text) == Lsp.ServerState.READY
+                        && c.servers().jdk() instanceof JdkSources.Known.Unknown) {
+                    var root = m.root();
+                    yield Next.of(next.code(next.code().servers(c.servers().jdk(new JdkSources.Known.Asking()))),
+                            Cmd.perform(() -> findJdk(port, root), JdkFound::new));
+                }
                 if (text.startsWith("No ")) { // a server is missing: say how to get one, once
                     yield Toasts.show(next, lotus.kit.Kit.Tone.INFO, "No language server for " + language, text.substring(text.indexOf('(') + 1)
                             .replace(")", ""));
@@ -894,6 +921,41 @@ final class Code {
             }
             case ServerSettingsReady(var file) -> file.fold(f -> Pad.update(m, new Pad.Open(f, true), env),
                     err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not make the server settings file", err));
+            case JdkFound(var found) -> Next.of(m.code(c.servers(c.servers().jdk(found.fold( // a failure asks again at the next ready
+                    r -> r.<JdkSources.Known>map(JdkSources.Known.Found::new).orElse(new JdkSources.Known.None()),
+                    e -> JdkSources.UNKNOWN)))));
+            case RevealPackage(var name) -> {
+                var mine = JdkSources.projectFolder(m.index(), name);
+                if (mine.isPresent()) {
+                    yield Pad.update(m, new Menus.RevealInPanel(mine.get(), true), env);
+                }
+                var jdk = c.servers().jdk().found();
+                if (jdk.isEmpty()) {
+                    yield Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No folder for " + name,
+                            "The JDK's sources show under External Libraries once the Java server is ready.");
+                }
+                yield Next.of(m, Cmd.perform(() -> JdkSources.folder(jdk.get(), name), r -> new PackageFound(name, r)));
+            }
+            case PackageFound(var name, var folder) -> folder.fold(
+                    f -> f.map(p -> Pad.update(m, new Menus.RevealInPanel(p, true), env))
+                            .orElseGet(() -> Toasts.show(m, lotus.kit.Kit.Tone.INFO, "No folder for " + name,
+                                    "Neither the project nor the JDK's sources hold the package " + name + ".")),
+                    e -> failed(m, "Could not look for " + name, e));
+            case OpenJdkFile(var entry, var keep) -> {
+                var type = JdkSources.type(entry);
+                if (type.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var root = m.root();
+                yield Next.of(m.notice("Opening " + type.get() + "…"),
+                        Cmd.perform(() -> port.typeSource(root, type.get()), r -> new JdkFileOpened(entry, keep, r)));
+            }
+            case JdkFileOpened(var entry, var keep, var source) -> source.fold(
+                    f -> f.map(file -> Pad.update(m.notice(""), new Pad.Open(file, keep), env))
+                            .orElseGet(() -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO,
+                                    "The Java server does not know " + JdkSources.type(entry).orElse(entry.toString()),
+                                    "Open it again once the server is ready.")),
+                    e -> failed(m.notice(""), "Could not open " + entry.getFileName(), e));
             case RestartServers() -> port == LanguagePort.NONE ? Next.of(m)
                     : Next.of(m, Cmd.perform(() -> {
                         port.restart();
@@ -1351,11 +1413,53 @@ final class Code {
     }
 
     /**
+     * The JDK the Java server of {@code root} compiles against: where the source of {@code java.lang.Object} it gives
+     * came from, and that JDK's sources.
+     */
+    static Optional<JdkSources.Root> findJdk(LanguagePort port, Path root) throws Exception {
+        var object = port.typeSource(root, "java.lang.Object");
+        if (object.isEmpty()) {
+            return Optional.empty();
+        }
+        var origin = object.get().resolveSibling(Library.ORIGIN);
+        if (!java.nio.file.Files.isRegularFile(origin)) {
+            return Optional.empty();
+        }
+        var home = JdkSources.home(java.nio.file.Files.readString(origin).strip());
+        return home.isEmpty() ? Optional.empty() : JdkSources.open(home.get());
+    }
+
+    /** The package a command-click on {@code index} of a Java file's {@code package} or {@code import} line names. */
+    static Optional<String> packageClicked(Pad.Doc d, int index) {
+        if (!d.path().map(p -> p.getFileName().toString()).orElse(d.name()).endsWith(".java")) {
+            return Optional.empty();
+        }
+        var text = d.text();
+        if (index < 0 || index > text.length()) {
+            return Optional.empty();
+        }
+        int start = index;
+        while (start > 0 && text.charAt(start - 1) != '\n') {
+            start--;
+        }
+        int end = index;
+        while (end < text.length() && text.charAt(end) != '\n') {
+            end++;
+        }
+        return JdkSources.packageAt(text.subSequence(start, end).toString(), index - start);
+    }
+
+    /**
      * A command-click: on a name in a file a server serves it asks for the definition at the caret, and {@link #click}
-     * decides what follows (a jump, a list, or on the definition itself its references); anywhere else nothing more.
+     * decides what follows (a jump, a list, or on the definition itself its references); on a
+     * package of a {@code package} or {@code import} line, its folder in the panel; anywhere else nothing more.
      */
     private static Next<Pad.Model, Pad.Msg> commandClicked(Pad.Model m, int index, Pad.Env env) {
         var d = m.doc();
+        var named = d.flatMap(x -> packageClicked(x, index));
+        if (named.isPresent()) {
+            return update(m, new RevealPackage(named.get()), env);
+        }
         if (d.isEmpty() || nameAt(d.get(), index, env).isEmpty() || !served(d.get(), env)) {
             return Next.of(m);
         }
