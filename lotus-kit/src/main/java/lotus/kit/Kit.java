@@ -484,9 +484,17 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
      * shown tab is raised on the selected colour; the others show the accent on hover and a step more when pressed.
      */
     public Node.Box<M> tab(Node<M> lead, String text, boolean shown, boolean italic, Node<M> trail, M onPress) {
-        var m = metrics(Size.SM);
         var title = tabLabel(text, shown);
-        var pill = ui.row(lead, italic ? title.style(Style.empty().italic(true)) : title, trail).gap(m.gap())
+        return tab(lead, italic ? title.style(Style.empty().italic(true)) : title, shown, trail, onPress);
+    }
+
+    /**
+     * {@link #tab(Node, String, boolean, boolean, Node, Object)} with its label made by the caller from
+     * {@link #tabLabel}: a tab in a row that scrolls sideways keeps its whole title with {@code noWrap()}.
+     */
+    public Node.Box<M> tab(Node<M> lead, Node.Text<M> title, boolean shown, Node<M> trail, M onPress) {
+        var m = metrics(Size.SM);
+        var pill = ui.row(lead, title, trail).gap(m.gap())
                 .align(Align.CENTER).height(m.height())
                 .padding(Insets.of(0, (m.height() - metrics(Size.XS).height()) / 2, 0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(shown ? hoverShown() : hover()))

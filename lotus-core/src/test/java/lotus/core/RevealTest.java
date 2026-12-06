@@ -71,4 +71,36 @@ class RevealTest {
         app.send(n -> 60).settle().idle();
         assertThat(top(app, 60)).as("the user's scrolling is left alone").isNotEqualTo(y);
     }
+
+    /** A row of 100 boxes of 40 wide that scrolls sideways in a window 300 wide; box {@code chosen} is revealed. */
+    private static Headless<Integer, Update<Integer>> strip(int start) {
+        var program = Program.<Integer>simple(start, (chosen, ui) -> {
+            var boxes = new ArrayList<Node.Keyed<Update<Integer>>>();
+            for (int i = 0; i < 100; i++) {
+                var box = ui.row().style(Style.empty().width(40).height(30));
+                boxes.add(i == chosen ? box.revealed().key("chosen-" + i) : box.key("box-" + i));
+            }
+            return ui.column(ui.row(boxes).scrollX().style(Style.empty().width(300)));
+        });
+        return Headless.start(program, Size.of(300, 200), TextMeasurer.monospace(), Platform.MAC);
+    }
+
+    private static float left(Headless<Integer, Update<Integer>> app, int box) {
+        return app.measured().root().children().getFirst().children().get(box).bounds().x();
+    }
+
+    @Property(tries = 40)
+    void inARowThatScrollsSidewaysTheChosenBoxIsOnScreen(@ForAll @IntRange(min = 0, max = 99) int a,
+                                                         @ForAll @IntRange(min = 0, max = 99) int b) {
+        var app = strip(0);
+        app.send(n -> a).settle().idle().send(n -> b).settle().idle();
+        assertThat(left(app, b)).isBetween(-0.5f, 260.5f);
+    }
+
+    @Example
+    void aChosenBoxAlreadyInViewMovesNothing() {
+        var app = strip(0);
+        app.send(n -> 3).settle().idle();
+        assertThat(left(app, 0)).isEqualTo(0f);
+    }
 }

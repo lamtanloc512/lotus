@@ -2837,6 +2837,9 @@ public final class Interaction {
         for (int depth = steps.size() - 1; depth >= 0; depth--) {
             var id = new NodeId(steps.subList(0, depth));
             var box = boxes.get(id);
+            if (box != null && Scrolling.maxOffsetX(box) > 0) {
+                state = revealAcross(state, id, box, target, laidOut);
+            }
             if (box == null || Scrolling.maxOffset(box) == 0) {
                 continue;
             }
@@ -2859,6 +2862,32 @@ public final class Interaction {
             }
         }
         return state;
+    }
+
+    /**
+     * {@code s} with the box {@code id}, which scrolls sideways, moved the least that shows {@code target} whole, or its
+     * left edge when it is wider than the box; sideways offsets move at once, as the wheel moves them.
+     */
+    private static <M> State<M> revealAcross(State<M> s, NodeId id, LayoutBox<M> box, FocusTree.Target<M> target,
+                                             Measured<M> laidOut) {
+        var placed = placed(s, laidOut);
+        var shown = placed.screen(FocusTree.find(placed, target.id()).orElseThrow());
+        var view = placed.screen(FocusTree.find(placed, id).orElseThrow());
+        float from = offsetX(s, id, box);
+        float to = from;
+        if (shown.x() < view.x()) {
+            to = from - (view.x() - shown.x());
+        } else if (shown.right() > view.right()) {
+            to = from + Math.min(shown.right() - view.right(), shown.x() - view.x());
+        }
+        to = Math.clamp(to, 0, Scrolling.maxOffsetX(box));
+        if (to == from) {
+            return s;
+        }
+        var scroll = new HashMap<>(s.scroll());
+        scroll.put(Scrolling.across(id), new Scroll(Track.at(to), false, s.now()));
+        return new State<>(s.pointer(), s.focus(), s.selecting(), s.shortcut(), s.blurred(), scroll, s.hover(),
+                s.motion(), s.areas(), s.seen(), s.clicks(), s.rest(), s.reach(), s.sweep());
     }
 
     // ---- what to draw -----------------------------------------------------------------------

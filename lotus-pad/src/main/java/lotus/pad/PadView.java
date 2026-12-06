@@ -415,7 +415,7 @@ final class PadView {
                 : ui.row(buttons, k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM));
         var views = k.segmented(k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
                 k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
-        Node<Msg> middle = agent ? sessionTabs(m, k) : m.panes().split() || !Workbench.on(m, "tab_bar.show") ? ui.row()
+        Node<Msg> middle = agent ? sessionTabs(m, k, 28, false) : m.panes().split() || !Workbench.on(m, "tab_bar.show") ? ui.row()
                 : tabs; // panes have their own
         // the changes live in the right panel: shut, its button counts them, quietly
         int changes = agent && !m.harness().layout().right() ? GitPanel.changed(m).size() : 0;
@@ -548,8 +548,13 @@ final class PadView {
                 .grow(1).passThrough(true));
     }
 
-    /** The sessions open as tabs: a pill each, the shown one raised, with a close button. */
-    private static Node<Msg> sessionTabs(Model m, Kit<Msg> k) {
+    /**
+     * The sessions open as tabs: a pill each, the shown one raised, with a close button, its title cut to
+     * {@code longest} characters. The Agent view shows them in the title bar, where they shrink; the Editor view atop
+     * its right panel in a row that scrolls sideways, where each keeps its whole title ({@code whole}) and the shown
+     * one scrolls into view when it becomes the shown one.
+     */
+    static Node.Box<Msg> sessionTabs(Model m, Kit<Msg> k, int longest, boolean whole) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
@@ -572,13 +577,15 @@ final class PadView {
                 case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
             };
             var fullTitle = s.title();
-            var title = fullTitle.codePointCount(0, fullTitle.length()) > 28
-                    ? fullTitle.substring(0, fullTitle.offsetByCodePoints(0, 27)) + "…" : fullTitle;
-            var pill = k.tab(lead, title, shown, false, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
+            var title = fullTitle.codePointCount(0, fullTitle.length()) > longest
+                    ? fullTitle.substring(0, fullTitle.offsetByCodePoints(0, longest - 1)) + "…" : fullTitle;
+            var label = whole ? k.tabLabel(title, shown).noWrap() : k.tabLabel(title, shown);
+            var pill = k.tab(lead, label, shown, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
                             new Harness.PickSession(index))
                     .onMiddlePress(new Harness.CloseTab(id))
-                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
-            pills.add(pill.key(id));
+                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a))
+                    .tooltip(fullTitle);
+            pills.add(whole && shown ? pill.revealed().key(id + ":shown") : pill.key(id));
         }
         return ui.row(pills).gap(t.space(1)).align(Align.CENTER).access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Sessions"));
     }

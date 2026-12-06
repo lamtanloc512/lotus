@@ -649,7 +649,7 @@ final class HarnessView {
                 .onPress(new Harness.ShowRight());
         var add = k.iconMenuButton(Icons.PLUS, at -> new Menus.ShowMenu(new Menus.AddToAgent(), at), Kit.Size.XS,
                 "Add an MCP server, skill, command, subagent or plugin");
-        return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1),
+        return ui.row(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(2),
                         k.text("/", Type.SM).color(t.border()),
                         k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
                         k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS), ui.spacer(), usage, add)
@@ -996,19 +996,23 @@ final class HarnessView {
     }
 
     /**
-     * The Editor view's right-hand panel: two tabs, the conversation beside the code and the session's overview (its
-     * facts, plan, sub-agents, commands and changes, as the Agent view's panel shows them).
+     * The Editor view's right-hand panel: the open sessions as tabs, which the Agent view keeps in the title bar, with
+     * a new session and the history beside them, and a choice between the shown session's conversation and its
+     * overview (its facts, plan, sub-agents, commands and changes, as the Agent view's panel shows them).
      */
     static Node.Box<Pad.Msg> beside(Pad.Model m, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         boolean overview = m.harness().layout().chat().overview();
-        var tabs = ui.row(k.tab(k.tabIcon(Icons.SPARKLES, !overview), "Agent", !overview, false, ui.row(),
-                                new Harness.ShowBeside(false)).key("agent"),
-                        k.tab(k.tabIcon(Icons.LIST, overview), "Overview", overview, false, ui.row(),
-                                new Harness.ShowBeside(true)).key("overview"),
-                        ui.spacer().key("space"),
-                        k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM).key("new"))
+        var sessions = PadView.sessionTabs(m, k, 24, true).width(0).grow(1).scrollX().clip();
+        var views = k.segmented(k.segment("Chat", !overview, new Harness.ShowBeside(false)),
+                k.segment("Overview", overview, new Harness.ShowBeside(true)));
+        var tabs = ui.row(sessions.key("sessions"),
+                        k.iconButton(Icons.PLUS, new Harness.NewSession(), Kit.Size.SM).key("new"),
+                        k.iconMenuButton(Icons.HISTORY, at -> new Menus.ShowMenu(new Menus.History(), at),
+                                Kit.Size.SM, "History").key("history"),
+                        ui.row().width(t.space(1)).key("gap"),
+                        views.key("views"))
                 .gap(t.space(1)).align(Align.CENTER).height(t.space(11)).padding(Insets.symmetric(0, t.space(2)));
         Node.Box<Pad.Msg> body = overview ? overview(m, k) : (Node.Box<Pad.Msg>) main(m, k);
         return ui.column(tabs.key("tabs"), k.separator().key("rule"),
