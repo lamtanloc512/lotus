@@ -301,7 +301,8 @@ final class HarnessView {
             var drawn = part instanceof Steps.Agents || (live && part instanceof Steps.Group) ? draw.get()
                     : PARTS.get(new PartKey(part, s.id(), s.phase(), s.busy(), p == parts.size() - 1,
                             new Same(chat.flipped()), new Same(chat.unclipped()), chat.running(),
-                            changes, shows, syntaxKey, root, themeKey), x -> draw.get());
+                            changes, shows, syntaxKey, root, themeKey,
+                            GenUi.within(chat.forms(), s.id(), part.first(), part.last())), x -> draw.get());
             drawn.ifPresent(keyed::add);
             int last = part.last();
             boolean ends = last == items.size() - 1 ? !s.busy() : items.get(last + 1) instanceof Session.User;
@@ -329,7 +330,8 @@ final class HarnessView {
      */
     private record PartKey(Steps.Part part, String session, Session.Phase phase, boolean busy, boolean last,
                            Same flipped, Same unclipped, ModelMenu.Backend running, Same changes, Chat.Shows shows,
-                           Hashed syntax, java.nio.file.Path root, Hashed theme) {
+                           Hashed syntax, java.nio.file.Path root, Hashed theme,
+                           java.util.Map<String, lotus.a2ui.Json> forms) {
     }
 
     /**

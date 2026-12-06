@@ -45,6 +45,21 @@ final class GenUi {
         return session + "#" + at + "#";
     }
 
+    /**
+     * The forms of {@code forms} on the blocks of items {@code first} to {@code last} of session {@code session}: what
+     * a part of the conversation shows, so it is drawn again when they change and only then.
+     */
+    static Map<String, Json> within(Map<String, Json> forms, String session, int first, int last) {
+        if (forms.isEmpty()) {
+            return Map.of();
+        }
+        var out = new java.util.HashMap<String, Json>();
+        for (int at = first; at <= last; at++) {
+            out.putAll(of(forms, prefix(session, at)));
+        }
+        return Map.copyOf(out);
+    }
+
     /** The forms of {@code forms} whose keys start with {@code prefix}: what one reply's blocks show. */
     static Map<String, Json> of(Map<String, Json> forms, String prefix) {
         var out = new java.util.HashMap<String, Json>();

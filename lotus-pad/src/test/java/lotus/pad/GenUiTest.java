@@ -56,6 +56,16 @@ class GenUiTest {
     }
 
     @Test
+    void aPartSeesTheFormsOfItsOwnItems() {
+        var e = lotus.a2ui.Data.EMPTY;
+        var forms = Map.<String, Json>of(GenUi.prefix("a", 2) + "0", e, GenUi.prefix("a", 5) + "1", e,
+                GenUi.prefix("a", 9) + "0", e);
+        assertThat(GenUi.within(forms, "a", 2, 5)).containsOnlyKeys(GenUi.prefix("a", 2) + "0",
+                GenUi.prefix("a", 5) + "1");
+        assertThat(GenUi.within(Map.of(), "a", 0, 100)).isEmpty();
+    }
+
+    @Test
     void anActionIsSentAsItsClientMessage() {
         var acted = new Signal.Acted("s", "go", "order", new Json.Obj(Map.of("size", new Json.Str("m"))));
         var request = GenUi.request(acted, "2026-12-06T00:00:00Z");
