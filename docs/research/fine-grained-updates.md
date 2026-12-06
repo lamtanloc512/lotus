@@ -5,7 +5,7 @@
 The question: a long agent session must cost the same per frame whatever its length (rule 7). After
 [ADR 0059](../adr/0059-incremental-frames.md) and [ADR 0061](../adr/0061-windowed-transcript.md), layout was flat but
 the view was not. This note weighs the ways to draw only what changed, and records what the measurements said. The
-decision is [ADR 0077](../adr/0077-binds-and-splits.md).
+decision is [ADR 0078](../adr/0078-binds-and-splits.md).
 
 ## Two ways to know what changed
 

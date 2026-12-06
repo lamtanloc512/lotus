@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -148,12 +149,15 @@ final class Review {
      * @param split   whether the old and new code are shown side by side
      * @param git     the side of the repository's changes shown in place of the session's, when opened from the Git
      *                page; comments on it go to the session as well
+     * @param unfolded per path, the lines of its diff unfolded around the hunks ({@link Unfold#reveal})
      */
     record Open(String session, List<Note> notes, Optional<Note> writing, String message, Optional<String> working,
-                Optional<Said> said, Optional<Note> focus, boolean split, Optional<GitSide> git) implements Harness.Dialog {
+                Optional<Said> said, Optional<Note> focus, boolean split, Optional<GitSide> git,
+                Map<String, List<Unfold.Span>> unfolded) implements Harness.Dialog {
         Open {
             Objects.requireNonNull(session, "session");
             Objects.requireNonNull(git, "git");
+            unfolded = Map.copyOf(unfolded);
             notes = notes.stream().sorted(Note.ORDER).toList();
             Objects.requireNonNull(writing, "writing");
             Objects.requireNonNull(message, "message");
@@ -163,47 +167,54 @@ final class Review {
 
         static Open of(String session, List<Note> notes) {
             return new Open(session, notes, Optional.empty(), "", Optional.empty(), Optional.empty(), Optional.empty(),
-                    false, Optional.empty());
+                    false, Optional.empty(), Map.of());
         }
 
         /** Showing only {@code target}'s file, hunk or line, with no comment opened on it. */
         Open focus(Optional<Note> target) {
-            return new Open(session, notes, Optional.empty(), message, working, said, target, split, git);
+            return new Open(session, notes, Optional.empty(), message, working, said, target, split, git, unfolded);
         }
 
         /** Showing {@code side} of the repository's changes instead of the session's. */
         Open git(Optional<GitSide> side) {
-            return new Open(session, notes, writing, message, working, said, focus, split, side);
+            return new Open(session, notes, writing, message, working, said, focus, split, side, unfolded);
         }
 
         Open at(Optional<Note> target) {
-            return new Open(session, notes, target, message, working, said, target, split, git);
+            return new Open(session, notes, target, message, working, said, target, split, git, unfolded);
         }
 
         Open notes(List<Note> n) {
-            return new Open(session, n, writing, message, working, said, focus, split, git);
+            return new Open(session, n, writing, message, working, said, focus, split, git, unfolded);
         }
 
         Open writing(Optional<Note> w) {
-            return new Open(session, notes, w, message, working, said, focus, split, git);
+            return new Open(session, notes, w, message, working, said, focus, split, git, unfolded);
         }
 
         Open message(String text) {
-            return new Open(session, notes, writing, text, working, said, focus, split, git);
+            return new Open(session, notes, writing, text, working, said, focus, split, git, unfolded);
         }
 
         Open working(Optional<String> w) {
-            return new Open(session, notes, writing, message, w, said, focus, split, git);
+            return new Open(session, notes, writing, message, w, said, focus, split, git, unfolded);
+        }
+
+        /** With {@code more} of {@code path}'s lines unfolded. */
+        Open unfold(String path, Unfold.Span more) {
+            var next = new java.util.HashMap<>(unfolded);
+            next.put(path, Unfold.reveal(unfolded.getOrDefault(path, List.of()), more));
+            return new Open(session, notes, writing, message, working, said, focus, split, git, next);
         }
 
         Open split(boolean show) {
-            return new Open(session, notes, writing, message, working, said, focus, show, git);
+            return new Open(session, notes, writing, message, working, said, focus, show, git, unfolded);
         }
 
         /** Done working, saying how it went. */
         Open said(boolean failed, String text) {
             return new Open(session, notes, writing, message, Optional.empty(), Optional.of(new Said(failed, text)),
-                    focus, split, git);
+                    focus, split, git, unfolded);
         }
 
     }
@@ -232,7 +243,7 @@ final class Review {
 
     /** Messages of the review dialog. */
     sealed interface Msg extends Pad.Msg permits Show, Comment, Write, SaveNote, CancelNote, RemoveNote, Send,
-            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed, OpenAt, SetSplit, GitRead, ShowAll {
+            Message, Suggest, Suggested, Commit, Committed, PullRequest, Pushed, OpenAt, SetSplit, GitRead, ShowAll, Expand {
     }
 
     /** Open the review at the supplied file, hunk or line. */
@@ -252,6 +263,10 @@ final class Review {
 
     /** Open the dialog for the current session. */
     record Show() implements Msg {
+    }
+
+    /** Unfold the lines {@code [from, to)} of {@code path}'s diff, folded away between or around its hunks. */
+    record Expand(String path, int from, int to) implements Msg {
     }
 
     /** Switch the open dialog's diff layout. */
@@ -490,6 +505,8 @@ final class Review {
             case Show _, OpenAt _, GitRead _ -> Next.of(m);
             case ShowAll() -> Next.of(with(m, d.at(Optional.empty())));
             case SetSplit(var split) -> Next.of(m.harness(h.dialog(Optional.of(d.split(split)))));
+            case Expand(var path, var from, var to) -> from < 0 || to < from ? Next.of(m)
+                    : Next.of(m.harness(h.dialog(Optional.of(d.unfold(path, new Unfold.Span(from, to))))));
             case Comment(var target) -> Next.of(with(m, d.writing(Optional.of(edit(d, target)))));
             case Write(var text) -> Next.of(with(m, d.writing(d.writing().map(w -> w.text(text)))));
             case SaveNote() -> {
@@ -708,7 +725,8 @@ final class Review {
                                     : "Everything the agent changed is reviewed. Commit it, or push it for a pull request.")))
                     .padding(Insets.all(t.space(6))).grow(1).scrollY();
         } else {
-            body = ui.column(files(d, visible, m.colours(t), m.prefs().codeSize(), k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
+            body = ui.column(files(d, visible, m.colours(t), m.prefs().codeSize(),
+                    d.git().isEmpty() && s.isPresent() && !busy, k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
                     .scrollY().key(d.focus().map(Review::place).orElse("review-" + d.session()));
         }
         var panel = ui.column(header, k.separator(), body, k.separator(), footer(d, s.isPresent() && !busy, k))
@@ -721,9 +739,15 @@ final class Review {
         return k.modal(scrim, centered, Align.STRETCH);
     }
 
-    /** Each file: a header with its counts and buttons, then its hunks with their lines and notes. */
+    /** The width of the split view's gutter, where bands join each run of changes across the two sides. */
+    static final float GUTTER = 56;
+
+    /**
+     * Each file: a header with its counts and buttons, then its hunks with their lines and notes, the lines unfolded
+     * around them, and a row for each run still folded away. {@code actions} puts Keep and Revert on each hunk.
+     */
     private static List<Node.Keyed<Pad.Msg>> files(Open d, List<FileChange> changes, SyntaxTheme syntax, float size,
-                                                  Kit<Pad.Msg> k) {
+                                                  boolean actions, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -731,7 +755,7 @@ final class Review {
         for (var c : changes) {
             var counts = Diffs.counts(c);
             var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-            var code = DiffCode.of(c.path(), syntax, size);
+            var code = DiffCode.dense(c.path(), syntax, size);
             var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
                             k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
                                     .grow(1),
@@ -743,34 +767,66 @@ final class Review {
                     .background(t.muted().withAlpha(0.5));
             var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
             rows.add(head.key("head"));
-            var hunks = Diffs.hunks(c);
-            if (d.focus().filter(n -> !n.file()).isPresent()) {
-                hunks = hunks.stream().filter(d.focus().get()::includes).toList();
+            var all = Diffs.hunks(c);
+            var hunks = new ArrayList<Diff.Hunk>();
+            var indices = new ArrayList<Integer>();
+            for (int i = 0; i < all.size(); i++) {
+                var hunk = all.get(i);
+                if (d.focus().filter(n -> !n.file()).map(n -> n.includes(hunk)).orElse(true)) {
+                    hunks.add(hunk);
+                    indices.add(i);
+                }
             }
             var file = Note.file(c.path());
             if (d.writing().filter(file::sameLine).isPresent() || hunks.isEmpty()) {
                 d.writing().filter(n -> n.path().equals(c.path())).ifPresent(n -> rows.add(writing(n, k).key("file-note")));
             }
             if (d.split() && !hunks.isEmpty()) {
-                rows.add(ui.row(sideTitle("Before", k), k.separatorVertical(), sideTitle("After", k))
+                rows.add(ui.row(sideTitle("Before", k), ui.row().width(GUTTER), sideTitle("After", k))
                         .background(t.muted().withAlpha(0.5)).key("sides"));
             }
-            for (var hunk : hunks) {
-                var at = Note.hunk(c.path(), hunk);
-                var range = k.text(at.range(), Type.XS).fontFamily(t.fonts().mono()).color(t.info());
-                var hunkKey = "hunk-" + at.range();
-                rows.add(ui.row(range, ui.spacer(), k.button("Comment on hunk", new Comment(at),
-                                Kit.Variant.GHOST, Kit.Size.XS))
-                        .align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
-                        .background(t.info().withAlpha(0.10)).key(hunkKey));
-                d.writing().filter(at::sameLine).ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note")));
-                var lines = hunk.lines().subList(0, Math.min(hunk.lines().size(), budget));
-                if (d.split()) {
-                    splitRows(rows, d, c.path(), hunkKey, code, lines, k);
-                } else {
-                    unifiedRows(rows, d, c.path(), hunkKey, code, lines, k);
+            var lines = Diffs.lines(c);
+            var pieces = hunks.isEmpty() ? List.<Unfold.Piece>of() : Unfold.pieces(lines.size(),
+                    Unfold.spans(lines, hunks), d.unfolded().getOrDefault(c.path(), List.of()));
+            for (var piece : pieces) {
+                switch (piece) {
+                    case Unfold.Hunk(var i, var span) -> {
+                        var hunk = hunks.get(i);
+                        var at = Note.hunk(c.path(), hunk);
+                        var hunkKey = "hunk-" + at.range();
+                        var act = actions ? Optional.of(indices.get(i)) : Optional.<Integer>empty();
+                        var top = new ArrayList<Node.Keyed<Pad.Msg>>();
+                        top.add(k.text(at.range(), Type.XS).fontFamily(t.fonts().mono()).color(t.info()).key("range"));
+                        top.add(ui.spacer().key("space"));
+                        if (!d.split()) {
+                            act.ifPresent(index -> top.addAll(hunkActions(d, c.path(), index, k)));
+                        }
+                        top.add(k.button("Comment on hunk", new Comment(at), Kit.Variant.GHOST, Kit.Size.XS).key("comment"));
+                        rows.add(ui.row(top).gap(t.space(1)).align(Align.CENTER)
+                                .padding(Insets.symmetric(t.space(0.5f), t.space(3)))
+                                .background(t.info().withAlpha(0.10)).key(hunkKey));
+                        d.writing().filter(at::sameLine).ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note")));
+                        var shown = hunk.lines().subList(0, Math.min(hunk.lines().size(), budget));
+                        if (d.split()) {
+                            ribbonRows(rows, d, c.path(), hunkKey, code, shown, act, k);
+                        } else {
+                            unifiedRows(rows, d, c.path(), hunkKey, code, shown, k);
+                        }
+                        budget -= shown.size();
+                    }
+                    case Unfold.Shown(var span) -> {
+                        var shown = lines.subList(span.from(), Math.min(span.to(), span.from() + Math.max(0, budget)));
+                        var key = "unfolded-" + span.from();
+                        if (d.split()) {
+                            alignedRows(rows, d, c.path(), key, code, shown, k);
+                        } else {
+                            unifiedRows(rows, d, c.path(), key, code, shown, k);
+                        }
+                        budget -= shown.size();
+                    }
+                    case Unfold.Hidden hidden -> rows.add(folded(c.path(), hidden, code.row(), k)
+                            .key("folded-" + hidden.span().from()));
                 }
-                budget -= lines.size();
                 if (budget <= 0) {
                     rows.add(k.muted("… more lines: open the file to see them").key("more"));
                     break;
@@ -782,6 +838,48 @@ final class Review {
             }
         }
         return out;
+    }
+
+    /** Keep and Revert for hunk {@code index} of {@code path}: the agent's change stays, or goes from the file. */
+    private static List<Node.Keyed<Pad.Msg>> hunkActions(Open d, String path, int index, Kit<Pad.Msg> k) {
+        return List.of(
+                k.iconButton(Icons.CHECK, new Harness.AcceptHunk(d.session(), path, index), Kit.Size.XS, "Keep this hunk")
+                        .key("keep"),
+                k.iconButton(Icons.UNDO, new Harness.RejectHunk(d.session(), path, index), Kit.Size.XS,
+                        "Revert this hunk").key("revert"));
+    }
+
+    /** A run of lines folded away: arrows unfold {@link Unfold#STEP} lines up or down, or all of a short run. */
+    private static Node.Box<Pad.Msg> folded(String path, Unfold.Hidden hidden, float row, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var span = hidden.span();
+        int n = span.size();
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+        if (n <= Unfold.STEP) {
+            parts.add(k.iconButton(Icons.CHEVRONS_UP_DOWN, new Expand(path, span.from(), span.to()), Kit.Size.XS,
+                    "Show " + n + (n == 1 ? " hidden line" : " hidden lines")).key("all"));
+        } else {
+            if (hidden.below()) {
+                var up = span.up();
+                parts.add(k.iconButton(Icons.ARROW_UP, new Expand(path, up.from(), up.to()), Kit.Size.XS,
+                        "Expand up").key("up"));
+            }
+            if (hidden.above()) {
+                var down = span.down();
+                parts.add(k.iconButton(Icons.ARROW_DOWN, new Expand(path, down.from(), down.to()), Kit.Size.XS,
+                        "Expand down").key("down"));
+            }
+        }
+        parts.add(k.text(n + (n == 1 ? " line hidden" : " lines hidden"), Type.XS).color(t.mutedForeground())
+                .key("count"));
+        parts.add(ui.spacer().key("space"));
+        if (n > Unfold.STEP) {
+            parts.add(k.button("Show all", new Expand(path, span.from(), span.to()), Kit.Variant.GHOST, Kit.Size.XS)
+                    .key("show-all"));
+        }
+        return ui.row(parts).gap(t.space(1)).align(Align.CENTER).height(Math.max(row, t.space(6)))
+                .padding(Insets.symmetric(0, t.space(2))).background(t.info().withAlpha(0.06));
     }
 
     private static Node.Box<Pad.Msg> sideTitle(String label, Kit<Pad.Msg> k) {
@@ -830,8 +928,9 @@ final class Review {
         return List.copyOf(rows);
     }
 
-    private static void splitRows(List<Node.Keyed<Pad.Msg>> rows, Open d, String path, String hunkKey,
-                                  DiffCode code, List<Diff.Line> lines, Kit<Pad.Msg> k) {
+    /** Lines drawn row by row on both sides with an empty gutter between: unfolded context. */
+    private static void alignedRows(List<Node.Keyed<Pad.Msg>> rows, Open d, String path, String hunkKey,
+                                    DiffCode code, List<Diff.Line> lines, Kit<Pad.Msg> k) {
         var before = code.rows(lines, DiffCode.Layout.BEFORE, k).iterator();
         var after = code.rows(lines, DiffCode.Layout.AFTER, k).iterator();
         var ui = k.ui();
@@ -841,12 +940,57 @@ final class Review {
             var right = pair.after().map(line -> Note.line(path, line));
             var oldCell = left.map(n -> commentCell(before.next(), n, k)).orElseGet(ui::row);
             var newCell = right.map(n -> commentCell(after.next(), n, k)).orElseGet(ui::row);
-            var key = hunkKey + "-split-" + i++;
-            rows.add(ui.row(oldCell.width(0).grow(1).clip(), k.separatorVertical(), newCell.width(0).grow(1).clip())
-                    .key(key));
+            rows.add(ui.row(oldCell.width(0).grow(1).clip(), ui.row().width(GUTTER), newCell.width(0).grow(1).clip())
+                    .key(hunkKey + "-split-" + i++));
             d.writing().filter(n -> left.filter(n::sameLine).isPresent() || right.filter(n::sameLine).isPresent())
                     .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
         }
+    }
+
+    /**
+     * A hunk side by side: each side's lines in a column of its own, joined across the gutter by a band for each run
+     * of changes ({@link Ribbons}), with Keep and Revert at the first band when {@code act} names the hunk. A comment
+     * being written on one of its lines opens below it.
+     */
+    private static void ribbonRows(List<Node.Keyed<Pad.Msg>> rows, Open d, String path, String hunkKey, DiffCode code,
+                                   List<Diff.Line> lines, Optional<Integer> act, Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var before = code.rows(lines, DiffCode.Layout.BEFORE, k);
+        var after = code.rows(lines, DiffCode.Layout.AFTER, k);
+        var left = new ArrayList<Node.Keyed<Pad.Msg>>();
+        var right = new ArrayList<Node.Keyed<Pad.Msg>>();
+        for (var line : lines) {
+            var note = Note.line(path, line);
+            if (line.kind() != Diff.Kind.ADDED) {
+                left.add(commentCell(before.get(left.size()), note, k).key(left.size()));
+            }
+            if (line.kind() != Diff.Kind.REMOVED) {
+                right.add(commentCell(after.get(right.size()), note, k).key(right.size()));
+            }
+        }
+        float row = code.row();
+        int tall = Ribbons.rows(lines);
+        var blocks = Ribbons.blocks(lines);
+        var inks = new Ribbons.Inks(t.destructive(), t.success(), t.mutedForeground());
+        Node<Pad.Msg> gutter = ui.drawing(Ribbons.drawing(blocks, GUTTER, row, tall, inks));
+        if (act.isPresent() && !blocks.isEmpty()) {
+            var first = blocks.getFirst();
+            float button = t.space(5);
+            float y = Math.max(0, Math.min(Math.min(first.left(), first.right()) * row + (row - button) / 2,
+                    tall * row - button));
+            int index = act.get();
+            var revert = k.iconButton(Icons.CHEVRONS_RIGHT, new Harness.RejectHunk(d.session(), path, index),
+                    Kit.Size.XS, "Revert this hunk").passThrough(false);
+            var keep = k.iconButton(Icons.CHECK, new Harness.AcceptHunk(d.session(), path, index), Kit.Size.XS,
+                    "Keep this hunk").passThrough(false);
+            gutter = ui.stack(gutter, ui.column(ui.row().height(y), ui.row(revert, ui.spacer(), keep))
+                    .passThrough(true));
+        }
+        rows.add(ui.row(ui.column(left).width(0).grow(1).clip(), ui.column(gutter).width(GUTTER),
+                ui.column(right).width(0).grow(1).clip()).key(hunkKey + "-sides"));
+        d.writing().filter(n -> lines.stream().anyMatch(line -> Note.line(path, line).sameLine(n)))
+                .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
     }
 
     private static Node.Box<Pad.Msg> commentCell(Node.Box<Pad.Msg> rendered, Note note, Kit<Pad.Msg> k) {

@@ -1,6 +1,6 @@
-# 77. Bind và split: phần chỉ được vẽ lại khi thứ nó đọc đổi
+# 78. Bind và split: phần chỉ được vẽ lại khi thứ nó đọc đổi
 
-> Bản tiếng Anh: [0077-binds-and-splits.md](0077-binds-and-splits.md). Giữ hai bản đồng bộ trong cùng một commit.
+> Bản tiếng Anh: [0078-binds-and-splits.md](0078-binds-and-splits.md). Giữ hai bản đồng bộ trong cùng một commit.
 
 - **Ngày:** 2026-12-06
 - **Trạng thái:** Đã chấp nhận (đã xây: `bind`, `split`, transcript, các block của một câu trả lời, style của kit; chrome còn để sau)

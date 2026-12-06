@@ -5,7 +5,7 @@
 Câu hỏi: một session agent dài phải tốn cùng một chi phí mỗi frame bất kể độ dài (quy tắc 7). Sau
 [ADR 0059](../adr/0059-incremental-frames.vi.md) và [ADR 0061](../adr/0061-windowed-transcript.vi.md), layout đã phẳng
 nhưng view thì chưa. Ghi chú này cân nhắc các cách chỉ vẽ phần đã đổi và ghi lại những gì phép đo cho thấy. Quyết định
-là [ADR 0077](../adr/0077-binds-and-splits.vi.md).
+là [ADR 0078](../adr/0078-binds-and-splits.vi.md).
 
 ## Hai cách để biết cái gì đã đổi
 

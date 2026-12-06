@@ -13,7 +13,7 @@ import lotus.render.Snapshot;
 
 /**
  * Pictures of the editor to look at: several rows picked in the folder panel, Go to File, three columns, the
- * question asked before an edited tab closes, and the right panel's Overview. {@code main(dir)} writes them as PNG.
+ * question asked before an edited tab closes, the right panel's Overview, and its conversation under the session tabs. {@code main(dir)} writes them as PNG.
  */
 final class EditorShots {
 
@@ -56,6 +56,9 @@ final class EditorShots {
                 write(out, "unsaved" + suffix, app, text, theme);
                 app.send(new Harness.CloseDialog()).send(new Harness.ShowBeside(true)).settle();
                 write(out, "overview" + suffix, app, text, theme);
+                app.send(new Harness.NewSession()).send(new Harness.NewSession()).send(new Harness.ShowBeside(false))
+                        .settle();
+                write(out, "beside" + suffix, app, text, theme);
             }
         }
     }

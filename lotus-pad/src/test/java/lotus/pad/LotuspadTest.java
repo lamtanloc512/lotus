@@ -501,17 +501,21 @@ class LotuspadTest {
         assertThat(h.layout().chat().overview()).isFalse();
     }
 
-    /** In the Editor view the right panel has the conversation and the overview as tabs; the ring opens the overview. */
+    /**
+     * In the Editor view the right panel holds the session tabs, and a choice between the conversation and the
+     * overview; the ring opens the overview.
+     */
     @Example
     void theEditorsRightPanelShowsTheOverviewAsATab() {
         var app = pad().send(new Harness.ToggleRight()).settle();
-        assertThat(app.dump()).contains("text \"Agent\"").contains("text \"Overview\"");
+        assertThat(app.dump()).contains("text \"Chat\"").contains("text \"Overview\"")
+                .contains("text \"" + app.state().harness().session().title() + "\"");
         float width = app.state().prefs().panel();
         app.press("Overview").settle();
         assertThat(app.state().harness().layout().chat().overview()).isTrue();
         assertThat(app.dump()).contains("text \"Session\"");
         assertThat(app.state().prefs().panel()).isEqualTo((int) width);
-        app.send(new Harness.ShowBeside(false)).settle(); // its Agent tab: a press by label finds the title bar's first
+        app.press("Chat").settle();
         assertThat(app.state().harness().layout().chat().overview()).isFalse();
         app.send(new Harness.ShowRight()).settle();
         assertThat(app.state().harness().layout().chat().overview()).isTrue();

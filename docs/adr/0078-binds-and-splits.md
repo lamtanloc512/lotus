@@ -1,6 +1,6 @@
-# 77. Binds and splits: parts drawn again only when what they read changes
+# 78. Binds and splits: parts drawn again only when what they read changes
 
-> Vietnamese reader copy: [0077-binds-and-splits.vi.md](0077-binds-and-splits.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0078-binds-and-splits.vi.md](0078-binds-and-splits.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-06
 - **Status:** Accepted (built: `bind`, `split`, the transcript, a reply's blocks, the kit's styles; the chrome to come)
