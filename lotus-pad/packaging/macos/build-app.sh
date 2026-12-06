@@ -11,7 +11,7 @@ ARCH=${1:?arm64 or x64}
 OUT=${2:-target/dist}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-SKIJA=0.143.18 VERSION=0.1.2
+SKIJA=0.143.18 VERSION=0.1.3
 case "$ARCH" in arm64) JARCH=aarch64 ;; x64) JARCH=x64 ;; *) echo "arm64 or x64" >&2; exit 2 ;; esac
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
