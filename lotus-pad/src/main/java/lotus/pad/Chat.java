@@ -103,11 +103,22 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, flo
      * What the settings open by default beyond what a part is about: finished edits ({@code edits}), finished
      * commands ({@code commands}), and how thinking shows. Value type.
      */
-    record Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking) {
+    record Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking, java.util.Optional<String> parent) {
         static final Shows DEFAULT = new Shows(false, false, GitAiSettings.Thinking.AUTO);
 
         Shows {
             java.util.Objects.requireNonNull(thinking, "thinking");
+            java.util.Objects.requireNonNull(parent, "parent");
+        }
+
+        /** In a session's own conversation. */
+        Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking) {
+            this(edits, commands, thinking, java.util.Optional.empty());
+        }
+
+        /** In the conversation of a sub-agent session {@code parent}'s agent started. */
+        Shows under(String parent) {
+            return new Shows(edits, commands, thinking, java.util.Optional.of(parent));
         }
 
         static Shows of(Options o) {

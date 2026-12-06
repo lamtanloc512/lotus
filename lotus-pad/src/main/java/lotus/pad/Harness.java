@@ -799,8 +799,21 @@ final class Harness {
     record StopReturned(String session, List<Session.Tool> asking, Result<Boolean> result) implements Msg {
     }
 
-    /** Move the command the shown session's agent is running to the background ({@link AgentPort#background}). */
-    record Background() implements Msg {
+    /**
+     * Move command {@code call} session {@code session}'s agent is running to the background
+     * ({@link AgentPort#background}); with no session, the command the shown session's agent is running.
+     */
+    record Background(String session, String call) implements Msg {
+        Background() {
+            this("", "");
+        }
+    }
+
+    /**
+     * Move sub-agent {@code agent} that session {@code session}'s agent waits for to the background, so the agent goes
+     * on while it works (Claude Code's Ctrl+B on a sub-agent; a command inside one does not move).
+     */
+    record BackgroundAgent(String session, String agent) implements Msg {
     }
 
     /** Stop the command session {@code session}'s agent left running in the background as {@code name}. */
@@ -1319,18 +1332,39 @@ final class Harness {
                 yield Next.of(taken.map(x -> m.harness(x.getValue().draft(given(List.of(x.getKey()), h.draft()))))
                         .orElse(m));
             }
-            case Background() -> {
-                var id = h.session().id();
+            case Background(var session, var given) -> {
+                var id = session.isEmpty() ? h.session().id() : session;
+                var s = h.byId(id);
+                if (s.isEmpty()) {
+                    yield Next.of(m);
+                }
                 var root = h.layout().root(id, m.root());
-                var call = h.session().items().reversed().stream()
-                        .filter(i -> i instanceof Session.Tool t && HarnessView.movable(t, h.session(), h.layout().chat()))
+                var call = !given.isEmpty() ? given : s.get().items().reversed().stream()
+                        .filter(i -> i instanceof Session.Tool t && HarnessView.movable(t, s.get(), h.layout().chat()))
                         .map(i -> ((Session.Tool) i).call()).findFirst().orElse("");
                 yield Next.of(m, Cmd.perform(() -> port.background(root, id, call),
                         r -> new Backgrounded(id, r.fold(moved -> moved, e -> false))));
             }
-            case Backgrounded(var id, var moved) -> moved ? Next.of(m) : Toasts.show(m, lotus.kit.Kit.Tone.WARNING,
-                    "Could not move it to the background", "The command ended already, or this agent runs its"
-                            + " commands itself (Codex).");
+            case BackgroundAgent(var session, var agent) -> {
+                if (h.byId(session).isEmpty()) {
+                    yield Next.of(m);
+                }
+                var root = h.layout().root(session, m.root());
+                yield Next.of(m, Cmd.perform(() -> port.background(root, session, agent),
+                        r -> new Backgrounded(session, r.fold(moved -> moved, e -> false))));
+            }
+            case Backgrounded(var id, var moved) -> {
+                if (moved) {
+                    yield Next.of(m);
+                }
+                var provider = provider(h, id);
+                yield Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Could not move it to the background",
+                        switch (provider) {
+                            case CODEX -> "Codex runs its commands itself and cannot move one.";
+                            case CLAUDE_CODE -> "It ended already, or Claude Code would not move it.";
+                            case ANTHROPIC, OPENAI -> "It ended already.";
+                        });
+            }
             case Stop() when h.session().busy() -> {
                 var session = h.session();
                 var id = session.id();
@@ -2089,8 +2123,10 @@ final class Harness {
     }
 
     /**
-     * {@code next} and, when session {@code id}'s agent runs a command and no steer is being handed over, the first
-     * request waiting to steer handed into its turn, so the model reads it when the command is done.
+     * {@code next} and, when session {@code id}'s agent waits on a call (a command, or a sub-agent it handed work to)
+     * and no steer is being handed over, the first request waiting to steer handed into its turn, so the model reads
+     * it when the call is done; a sub-agent Claude Code runs in the foreground goes to the background with it
+     * ({@link #handOver}), so the agent reads it now and goes on while the sub-agent works.
      */
     static Next<Pad.Model, Pad.Msg> release(Next<Pad.Model, Pad.Msg> next, String id, Pad.Env env) {
         var m = next.state();
@@ -2098,7 +2134,7 @@ final class Harness {
         var waiting = h.layout().steers(id);
         var s = h.byId(id);
         if (waiting.isEmpty() || s.isEmpty() || s.get().phase() != Session.Phase.RUNNING
-                || h.layout().sending(id).isPresent() || !runsCommand(s.get())) {
+                || h.layout().sending(id).isPresent() || !waitsOnCall(s.get())) {
             return next;
         }
         var rest = new ArrayList<>(waiting);
@@ -2113,14 +2149,44 @@ final class Harness {
         return s.items().stream().anyMatch(i -> i instanceof Session.Tool t && t.state() == Session.ToolState.RUNNING);
     }
 
+    /** The provider session {@code id} runs on: its own model's, else the one the composer shows running. */
+    static lotus.agent.scope.AgentSettings.Provider provider(State h, String id) {
+        return h.layout().pick(id).map(lotus.agent.scope.AgentSettings::provider)
+                .orElse(h.layout().chat().running().provider());
+    }
+
+    /** The session whose agent started sub-agent {@code agent} itself, if one did. */
+    static Optional<String> parentOf(State h, String agent) {
+        return h.sessions().stream().filter(x -> x.items().stream()
+                .anyMatch(i -> i instanceof Session.SubAgent a && a.id().equals(agent))).map(Session::id).findFirst();
+    }
+
+    /** Whether {@code s}'s agent waits on a call: a command, or a sub-agent working in the foreground. */
+    static boolean waitsOnCall(Session s) {
+        return runsCommand(s) || !foreground(s).isEmpty();
+    }
+
+    /** The calls of {@code s}'s sub-agents that work in the foreground, the agent waiting for their answers. */
+    static List<String> foreground(Session s) {
+        return s.items().stream().filter(i -> i instanceof Session.SubAgent a && a.state() == Session.AgentState.RUNNING)
+                .map(i -> ((Session.SubAgent) i).id()).toList();
+    }
+
     /** {@code m} asking session {@code id}'s backend to take {@code steer} into its running turn. */
     static Next<Pad.Model, Pad.Msg> handOver(Pad.Model m, String id, Session.Steer steer, Pad.Env env) {
         var h = m.harness();
         var port = env.agent();
         var root = h.layout().root(id, m.root());
-        return Next.of(m.harness(h.layout(h.layout().sending(id, Optional.of(steer.id())))), Cmd.perform(
-                () -> port.steer(root, id, steer.id(), steer.text()),
-                r -> new SteerAnswered(id, steer.id(), r.fold(taken -> taken, e -> false))));
+        // Claude Code moves a sub-agent it waits for to the background (its Ctrl+B): the agent reads the steer now
+        boolean claude = provider(h, id) == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE;
+        var waited = claude ? h.byId(id).map(Harness::foreground).orElse(List.of()) : List.<String>of();
+        return Next.of(m.harness(h.layout(h.layout().sending(id, Optional.of(steer.id())))), Cmd.perform(() -> {
+            boolean taken = port.steer(root, id, steer.id(), steer.text());
+            if (taken) {
+                waited.forEach(call -> port.background(root, id, call));
+            }
+            return taken;
+        }, r -> new SteerAnswered(id, steer.id(), r.fold(taken -> taken, e -> false))));
     }
 
     /**

@@ -293,6 +293,67 @@ class SteeringTest {
         }
     }
 
+    /** Lotuspad with its shown session on {@code provider}, its agent waiting for sub-agent t1, which runs a command. */
+    private Headless<Pad.Model, Pad.Msg> delegating(Steerable agent, lotus.agent.scope.AgentSettings.Provider provider) {
+        var app = working(agent, false, Optional.of(new ModelMenu.Backend(provider.name(), provider, "")));
+        emit(app, new AgentEvent.SubAgent("t1", "Run the tests", "general-purpose", "Run mvn test", "",
+                Session.AgentState.RUNNING, ""));
+        emit(app, new AgentEvent.Within("t1", new AgentEvent.ToolCall("c9", "execute",
+                "{\"command\":\"mvn -q test\"}", "")));
+        return app;
+    }
+
+    /**
+     * While the agent waits for a sub-agent, Enter reaches it at once, and on Claude Code the sub-agent goes to the
+     * background so the agent reads it now and goes on while the sub-agent works; elsewhere it is only handed over.
+     */
+    @Example
+    void enterWhileASubAgentWorksReachesTheAgentAndTheSubAgentGoesOn() {
+        var agent = new Steerable();
+        var app = delegating(agent, lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
+        var id = session(app).id();
+        app.type("Also check the docs").key("enter").settle();
+        assertThat(agent.steers).hasSize(1);
+        assertThat(session(app).waiting()).extracting(Session.Steer::text).containsExactly("Also check the docs");
+        assertThat(app.dump()).doesNotContain(HarnessView.STEER_LABEL);
+        assertThat(agent.backgrounded).containsExactly(id + " t1");
+
+        var other = new Steerable();
+        var own = delegating(other, lotus.agent.scope.AgentSettings.Provider.ANTHROPIC);
+        own.type("Also check the docs").key("enter").settle();
+        assertThat(other.steers).hasSize(1);
+        assertThat(other.backgrounded).isEmpty();
+    }
+
+    /**
+     * In a sub-agent's view, Claude Code moves the sub-agent, not a command inside it (which it will not move): the
+     * button says so and names the sub-agent; Lotuspad's own agent offers nothing there.
+     */
+    @Example
+    void inASubAgentsViewTheSubAgentGoesToTheBackground() {
+        var agent = new Steerable();
+        var app = delegating(agent, lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
+        var id = session(app).id();
+        app.send(new Harness.OpenAgent(id, "t1")).settle();
+        assertThat(app.dump()).contains(HarnessView.AGENT_TO_BACKGROUND);
+        app.clickOn(HarnessView.AGENT_TO_BACKGROUND).settle();
+        assertThat(agent.backgrounded).containsExactly(id + " t1");
+
+        var own = delegating(new Steerable(), lotus.agent.scope.AgentSettings.Provider.ANTHROPIC);
+        own.send(new Harness.OpenAgent(session(own).id(), "t1")).settle();
+        assertThat(own.dump()).doesNotContain(HarnessView.AGENT_TO_BACKGROUND);
+    }
+
+    /** A move that does not happen says why for the backend the session runs on, never naming another. */
+    @Example
+    void aMoveThatFailsNamesTheSessionsOwnBackend() {
+        var agent = new Steerable();
+        var app = working(agent, true, Optional.of(new ModelMenu.Backend("CLAUDE_CODE",
+                lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE, "")));
+        app.send(new Harness.Backgrounded(session(app).id(), false)).settle();
+        assertThat(app.dump()).contains("Claude Code would not move it").doesNotContain("Codex");
+    }
+
     /** A steer that mentions a picture shows it in its bubble, as a request does, and no longer names it. */
     @Example
     void aSteerShowsThePictureItMentions() throws IOException {

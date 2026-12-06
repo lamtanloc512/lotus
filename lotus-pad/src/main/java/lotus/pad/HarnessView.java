@@ -281,8 +281,10 @@ final class HarnessView {
         var syntax = m.colours(k.theme());
         var items = s.items();
         var parts = Steps.parts(items);
-        var shows = Chat.Shows.of(m.prefs().options());
-        var root = m.harness().layout().root(s.id(), m.root());
+        var top = Chat.Shows.of(m.prefs().options());
+        var shows = m.harness().byId(s.id()).isPresent() ? top
+                : Harness.parentOf(m.harness(), s.id()).map(top::under).orElse(top.under(""));
+        var root = m.harness().layout().root(shows.parent().filter(x -> !x.isEmpty()).orElse(s.id()), m.root());
         var syntaxKey = new Hashed(syntax);
         var themeKey = new Hashed(k.theme());
         var changes = new Same(lastChanges(s.changes()));
@@ -477,10 +479,10 @@ final class HarnessView {
         line.add(chevron);
         var head = ui.row(k.item(Kit.Size.XS, false, line).onPress(new Harness.Flip(key)));
         // closed, the group's line offers what its running command's row would
-        boolean movable = g.tools().stream().anyMatch(x -> movable(x, s, chat));
+        var moving = g.tools().stream().filter(x -> movable(x, s, chat, shows)).findFirst();
         if (!open) {
-            return movable ? ui.row(head, quiet(k, Icons.ARROW_DOWN, TO_BACKGROUND, new Harness.Background()))
-                    .gap(t.space(2)).align(Align.CENTER) : head;
+            return moving.map(x -> (Node<Pad.Msg>) ui.row(head, toBackground(x, s, shows, k)).gap(t.space(2))
+                    .align(Align.CENTER)).orElse(head);
         }
         var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int j = 0; j < g.items().size(); j++) {
@@ -1403,7 +1405,8 @@ final class HarnessView {
         var t = k.theme();
         var key = Chat.card(s.id(), tool.call());
         boolean open = chat.open(key, shows.tool(tool, grouped ? Steps.rowOpenByDefault(tool) : Chat.openByDefault(tool)));
-        var head = toolHead(tool, open, key, grouped, movable(tool, s, chat), k);
+        var head = toolHead(tool, open, key, grouped, movable(tool, s, chat, shows)
+                ? Optional.of(toBackground(tool, s, shows, k)) : Optional.empty(), k);
         if (!open) {
             return grouped ? head
                     : ui.column(head).radius(t.radiusMd()).border(1, t.border()).background(t.card()).clip();
@@ -1424,13 +1427,34 @@ final class HarnessView {
      * background: Lotuspad's own agent and Claude Code can; Codex runs its commands itself.
      */
     static boolean movable(Session.Tool tool, Session s, Chat chat) {
+        return movable(tool, s, chat, Chat.Shows.DEFAULT);
+    }
+
+    /**
+     * Whether running command {@code tool} of {@code s} offers the background: in a session's own conversation when
+     * its backend moves commands (not Codex); in a sub-agent's ({@code shows.parent()}) only on Claude Code, which
+     * moves the sub-agent itself, not a command inside it.
+     */
+    static boolean movable(Session.Tool tool, Session s, Chat chat, Chat.Shows shows) {
+        var provider = chat.running().provider();
         return tool.name().equals("execute") && tool.state() == Session.ToolState.RUNNING
                 && s.phase() == Session.Phase.RUNNING
-                && chat.running().provider() != lotus.agent.scope.AgentSettings.Provider.CODEX;
+                && (shows.parent().isEmpty() ? provider != lotus.agent.scope.AgentSettings.Provider.CODEX
+                : !shows.parent().get().isEmpty() && provider == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
     }
 
     /** The quiet button that moves a running command to the background, shown on its row. */
     static final String TO_BACKGROUND = "Run in background";
+
+    /** In a sub-agent's conversation, the button that moves the whole sub-agent to the background. */
+    static final String AGENT_TO_BACKGROUND = "Run subagent in background";
+
+    /** The button that moves {@code tool}, or the sub-agent it runs in, to the background. */
+    private static Node.Box<Pad.Msg> toBackground(Session.Tool tool, Session s, Chat.Shows shows, Kit<Pad.Msg> k) {
+        return shows.parent().map(parent -> quiet(k, Icons.ARROW_DOWN, AGENT_TO_BACKGROUND,
+                        new Harness.BackgroundAgent(parent, s.id())))
+                .orElseGet(() -> quiet(k, Icons.ARROW_DOWN, TO_BACKGROUND, new Harness.Background(s.id(), tool.call())));
+    }
 
     /**
      * A call's header row, which opens or closes its detail. As a row of a group ({@code row}) it is one line: the
@@ -1439,7 +1463,7 @@ final class HarnessView {
      * {@code movable} command has Run in background before its mark.
      */
     private static Node.Box<Pad.Msg> toolHead(Session.Tool tool, boolean open, String key, boolean row,
-                                              boolean movable, Kit<Pad.Msg> k) {
+                                              Optional<Node.Box<Pad.Msg>> movable, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var chevron = k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12).color(t.mutedForeground());
@@ -1461,9 +1485,7 @@ final class HarnessView {
                 parts.add(chevron.key("closed"));
             }
             parts.add(ui.spacer().key("spacer"));
-            if (movable) {
-                parts.add(quiet(k, Icons.ARROW_DOWN, TO_BACKGROUND, new Harness.Background()).key("background"));
-            }
+            movable.ifPresent(b -> parts.add(b.key("background")));
             parts.add(badge(tool, k).key("badge"));
             parts.add(toolState(tool, true, k).key("state"));
             if (open) {
@@ -1475,9 +1497,7 @@ final class HarnessView {
         }
         var cells = new ArrayList<Node.Keyed<Pad.Msg>>(List.of(chevron.key("chevron"), glyph.key("glyph"),
                 k.text(summary(tool), Type.SM).color(t.foreground()).maxLines(1).grow(1).key("what")));
-        if (movable) {
-            cells.add(quiet(k, Icons.ARROW_DOWN, TO_BACKGROUND, new Harness.Background()).key("background"));
-        }
+        movable.ifPresent(b -> cells.add(b.key("background")));
         cells.add(badge(tool, k).key("badge"));
         cells.add(toolState(tool, false, k).key("state"));
         return ui.row(cells)
@@ -2072,9 +2092,9 @@ final class HarnessView {
             for (int i = 0; i < waiting.size(); i++) {
                 rows.add(ui.row(k.icon(Icons.HISTORY, 13).color(t.mutedForeground()),
                                 k.text(waiting.get(i).strip().lines().findFirst().orElse(""), Type.XS).color(t.foreground())
-                                        .maxLines(1).grow(1),
+                                        .maxLines(1).grow(1).giveUp(1),
                                 k.text(i < steers ? STEER_LABEL : i == steers ? "Next" : "Queued", Type.XS)
-                                        .color(t.mutedForeground()),
+                                        .color(t.mutedForeground()).noWrap(),
                                 k.iconButton(Icons.PENCIL, new Harness.EditQueued(s.id(), i), Kit.Size.XS),
                                 k.iconButton(Icons.X, new Harness.Unqueue(s.id(), i), Kit.Size.XS))
                         .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1), t.space(3)))
