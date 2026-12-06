@@ -941,8 +941,9 @@ final class Terminals {
     }
 
     /**
-     * The program ended: a shell's tab closes, a command's stays with how it ended. A command that ended well may
-     * have installed a language server, so the files no server served are looked at again.
+     * The program ended: a shell's tab closes, a command's stays with how it ended and says so to screen readers
+     * ({@link #said}). A command that ended well may have installed a language server, so the files no server served
+     * are looked at again.
      */
     private static Next<Pad.Model, Pad.Msg> ended(Pad.Model m, Tab tab, Exit exit, Pad.Env env) {
         var s = m.terminals();
@@ -950,7 +951,25 @@ final class Terminals {
             return Next.of(m.terminals(without(s, tab.id())));
         }
         var kept = m.terminals(s.with(tab.status(new Ended(exit))));
-        return exit.success() ? Code.update(kept, new Code.Recheck(), env) : Next.of(kept);
+        Next<Pad.Model, Pad.Msg> next = exit.success() ? Code.update(kept, new Code.Recheck(), env) : Next.of(kept);
+        return tab.shell() ? next : Next.of(next.state(), next.cmd().combine(said(tab.title(), exit)));
+    }
+
+    /**
+     * What a screen reader says when a command ({@code title}, a task, a run button's) ends: its name and how it
+     * ended, at once when it failed or could not start; a command ended well or stopped is said when the reader has
+     * finished what it is saying.
+     */
+    static Cmd<Pad.Msg> said(String title, Exit exit) {
+        var how = ended(exit);
+        var head = title.strip();
+        var text = head.isEmpty() ? how : head + ", " + Character.toLowerCase(how.charAt(0)) + how.substring(1);
+        var failed = switch (exit) {
+            case Exit.Exited(var code) -> code != 0;
+            case Exit.Killed _ -> false;
+            case Exit.NotStarted _ -> true;
+        };
+        return Cmd.announce(text, failed ? lotus.api.Access.Politeness.ASSERTIVE : lotus.api.Access.Politeness.POLITE);
     }
 
     /** {@code text} for tab {@code id}'s program, after what waits; {@code user}: typed, so the view goes to the bottom. */

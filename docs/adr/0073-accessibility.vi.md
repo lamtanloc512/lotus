@@ -4,8 +4,8 @@
 
 - **Ngày:** 2026-12-05
 - **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06), bước 4
-  đã làm (2026-12-06), bước 5 đã làm (2026-12-06; còn phải kiểm tay bước 3 và 4 trên Mac và bước 5 trên Windows);
-  bước 6 làm sau.
+  đã làm (2026-12-06), bước 5 đã làm (2026-12-06), bước 6 đã làm (2026-12-06); còn phải kiểm tay bước 3 và 4 trên Mac,
+  bước 5 trên Windows, và bước 6 với trình đọc.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -166,7 +166,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 4. Chữ trong editor, ô nhập và terminal. **Đã làm; còn phải kiểm tay.**
 5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm với một session bus và `pyatspi` trong CI.
    **Đã làm; Linux đã kiểm trong CI, còn phải kiểm tay trên Windows.**
-6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi.
+6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi. **Đã làm; còn phải kiểm với trình đọc.**
 
 **Đóng gói thư viện**
 
@@ -401,6 +401,31 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 - **Đo.** Không đường frame nào đổi: host Windows và Linux làm như host macOS ở bước 3, một lời gọi native mỗi frame
   vẽ ra khi không có trình đọc nghe, nên `LongBench` không đổi. Di chuyển hay đổi cỡ cửa sổ trên X11 thêm một lời gọi
   native.
+
+## Bước 6 đã làm thế nào
+
+- **Toast** (`Toasts.said`): mỗi thông báo được đọc khi nó hiện (`show`, `pin`, và một `replace` kết thúc một thông
+  báo ghim): tiêu đề, rồi nội dung, nối bằng dấu chấm trừ khi tiêu đề đã kết thúc bằng dấu câu. Lỗi là `ASSERTIVE`,
+  mọi loại khác là `POLITE`. Các lần cập nhật tại chỗ của một thông báo ghim (tiến độ tải xuống) không đọc gì, và
+  đóng một thông báo cũng không đọc gì. Thẻ vẫn là `STATUS` hoặc `ALERT` không có `live`, nên không gì bị đọc hai
+  lần.
+- **Agent** (`Harness.said`): một session không đang hiện đã báo việc nó xong qua một thông báo (`Harness.told`,
+  mục Notify trong Settings), và thông báo đó được đọc. Session đang hiện thì không có thông báo, nên cửa sổ đọc
+  "The agent finished.", đọc ngay "The agent stopped: …" khi lượt đó lỗi (trong lúc chạy hoặc ngoài nó), hoặc
+  "The agent needs an answer." khi nó dừng lại để hỏi. Một lượt người dùng tự dừng thì không đọc gì.
+- **Lệnh** (`Terminals.said`): tab của một lệnh (task, lệnh của nút chạy, dòng cài đặt) đọc tên và cách nó kết thúc
+  khi nó kết thúc, "make: build, exited with code 2". Lỗi hoặc lệnh không chạy được là `ASSERTIVE`; lệnh kết thúc
+  tốt hoặc bị dừng là `POLITE`. Tab của shell không đọc gì.
+- **Một vùng live.** Tất cả đi qua `Cmd.announce` và announcer của cửa sổ (bước 1). Hai lần đọc trong một lần cập
+  nhật thì còn lần sau, và đọc lại đúng những chữ ấy vẫn được đọc lại.
+- **Test.** `AnnounceLawsTest`: một thông báo đọc tiêu đề rồi nội dung, lỗi thì đọc ngay; hiện, ghim và kết thúc đều
+  đọc thông báo, còn cập nhật một thông báo ghim thì không đọc gì; một lệnh kết thúc đọc tên và cách kết thúc, đọc
+  ngay khi lỗi. `TasksTest.aTaskThatFailsIsSaidAtOnceAndOneThatEndsWellPolitely` và
+  `HarnessTest.theShownSessionsTurnIsSaidWhenItEnds` đọc announcer trong `Headless.access()`.
+- **Chưa kiểm với trình đọc.** Trên Mac với VoiceOver, trên Windows với Narrator và trên Linux với Orca: toast được
+  đọc mà focus không di chuyển, lỗi chen vào ngay, việc một lượt và một task kết thúc được đọc một lần.
+- **Đo.** Không đường frame nào đổi: một lần đọc là một leaf mà `Loop` giữ, và announcer là một node, chỉ dựng lại
+  khi có gì được đọc. `LongBench` không đổi.
 
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 

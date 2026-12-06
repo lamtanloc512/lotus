@@ -4,8 +4,8 @@
 
 - **Date:** 2026-12-05
 - **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06), step 3 built (2026-12-06), step 4 built
-  (2026-12-06), step 5 built (2026-12-06; the checks by hand on a Mac for steps 3 and 4 and on Windows for step 5 are
-  still to do); step 6 to come.
+  (2026-12-06), step 5 built (2026-12-06), step 6 built (2026-12-06); the checks by hand on a Mac for steps 3 and 4, on
+  Windows for step 5, and with a reader for step 6 are still to do.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -167,7 +167,8 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 4. Text in editors, inputs and the terminal. **Built; the check by hand is still to do.**
 5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked with a session bus and `pyatspi` in CI.
    **Built; Linux checked in CI, the Windows check by hand is still to do.**
-6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task.
+6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task. **Built; the check with a reader is still
+   to do.**
 
 **Shipping the library**
 
@@ -416,6 +417,31 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 - **Measured.** No frame path changed: the Windows and Linux hosts do what macOS's did in step 3, one native call per
   painted frame while no reader listens, so `LongBench` is unchanged. Moving or resizing a window on X11 adds one
   native call.
+
+## Step 6 as built
+
+- **Toasts** (`Toasts.said`): every notification is said as it shows (`show`, `pin`, and a `replace` that ends a pinned
+  one): its title, then its message, joined by a full stop unless the title ends in punctuation. An error is
+  `ASSERTIVE`, every other tone `POLITE`. A pinned notification's updates in place (a download's progress) say
+  nothing, and closing one says nothing. The card stays a `STATUS` or `ALERT` without `live`, so nothing is read
+  twice.
+- **The agent** (`Harness.said`): a session that is not shown already tells of its end through a notification
+  (`Harness.told`, Settings' Notify), which is said. The shown session shows none, so its window says "The agent
+  finished.", "The agent stopped: …" at once when the turn failed (in the run or outside it), or "The agent needs an
+  answer." when it stops to ask. A turn the user stopped says nothing.
+- **Commands** (`Terminals.said`): a command's tab (a task, a run button's command, an install line) says its name
+  and how it ended as it ends, "make: build, exited with code 2". A failure or a command that could not start is
+  `ASSERTIVE`; one that ended well or was stopped is `POLITE`. A shell's tab says nothing.
+- **One live region.** All of them go through `Cmd.announce` and the window's announcer (step 1). Two in one update
+  leave the last, and saying the same words again is read again.
+- **Tests.** `AnnounceLawsTest`: a notification says its title then its message, an error at once; showing, pinning
+  and ending say the notification and a pinned update says nothing; a command that ends says its name and how, at
+  once when it failed. `TasksTest.aTaskThatFailsIsSaidAtOnceAndOneThatEndsWellPolitely` and
+  `HarnessTest.theShownSessionsTurnIsSaidWhenItEnds` read the announcer in `Headless.access()`.
+- **Not checked with a reader yet.** On a Mac with VoiceOver, on Windows with Narrator and on Linux with Orca: a toast
+  is read without moving the focus, an error cuts in, the end of a turn and of a task are read once.
+- **Measured.** No frame path changed: an announcement is a leaf the `Loop` keeps, and the announcer is one node,
+  rebuilt only when something is said. `LongBench` is unchanged.
 
 ## Laws (each a jqwik property, headless)
 

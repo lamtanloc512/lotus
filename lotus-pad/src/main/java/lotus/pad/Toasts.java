@@ -13,7 +13,8 @@ import lotus.kit.Kit;
 /**
  * Notifications in the corner of the window: what went wrong, what finished, what to do next, with an action
  * when there is one. Information and success hide themselves after a few seconds, warnings later, errors
- * stay until closed. Pure.
+ * stay until closed. Screen readers say each one as it shows, an error at once ({@link #said}); a pinned one's updates
+ * in place say nothing. Pure.
  */
 final class Toasts {
 
@@ -78,7 +79,23 @@ final class Toasts {
         };
     }
 
-    /** {@code m} showing a new notification, and the timer that hides it. */
+    /**
+     * What a screen reader says of a notification as it shows: its title, then its message, read when the reader has
+     * finished what it is saying, or at once for an error. Nothing when both are blank.
+     */
+    static Cmd<Pad.Msg> said(Kit.Tone tone, String title, String message) {
+        var head = title.strip();
+        var more = message.strip();
+        var text = head.isEmpty() ? more : more.isEmpty() ? head
+                : head + (".:!?".indexOf(head.charAt(head.length() - 1)) >= 0 ? " " : ". ") + more;
+        if (text.isEmpty()) {
+            return Cmd.none();
+        }
+        return Cmd.announce(text, tone == Kit.Tone.ERROR ? lotus.api.Access.Politeness.ASSERTIVE
+                : lotus.api.Access.Politeness.POLITE);
+    }
+
+    /** {@code m} showing a new notification, said to screen readers, and the timer that hides it. */
     static Next<Pad.Model, Pad.Msg> show(Pad.Model m, Kit.Tone tone, String title, String message,
                                          Optional<Action> action) {
         var s = m.toasts();
@@ -94,13 +111,13 @@ final class Toasts {
             list.removeFirst();
         }
         var next = m.toasts(new State(list, s.next() + 1));
-        return stays(tone).map(d -> Next.<Pad.Model, Pad.Msg>of(next, Cmd.after(d, new Close(toast.id()))))
-                .orElse(Next.of(next));
+        var say = said(tone, title, message);
+        return Next.of(next, stays(tone).map(d -> say.combine(Cmd.after(d, new Close(toast.id())))).orElse(say));
     }
 
     /**
      * {@code m} showing a notification that stays until {@link #replace} changes it or the user closes it: for work under way
-     * (a download). Its id is {@code m.toasts().next()} as {@code m} was.
+     * (a download), said to screen readers once. Its id is {@code m.toasts().next()} as {@code m} was.
      */
     static Next<Pad.Model, Pad.Msg> pin(Pad.Model m, Kit.Tone tone, String title, String message) {
         var s = m.toasts();
@@ -109,12 +126,12 @@ final class Toasts {
         while (list.size() > MAX) {
             list.removeFirst();
         }
-        return Next.of(m.toasts(new State(list, s.next() + 1)));
+        return Next.of(m.toasts(new State(list, s.next() + 1)), said(tone, title, message));
     }
 
     /**
-     * Notification {@code id} with a new tone, text and action, in its place. While {@code pinned} it stays; otherwise it
-     * hides after the tone's time as any does. When the user closed it meanwhile, a pinned update says nothing and a final one
+     * Notification {@code id} with a new tone, text and action, in its place. While {@code pinned} it stays and says
+     * nothing; otherwise it is said and hides after the tone's time as any does. When the user closed it meanwhile, a pinned update says nothing and a final one
      * shows as a new notification.
      */
     static Next<Pad.Model, Pad.Msg> replace(Pad.Model m, int id, Kit.Tone tone, String title, String message,
@@ -132,8 +149,11 @@ final class Toasts {
         }
         list.set(at, new Toast(id, tone, title, message, action));
         var next = m.toasts(new State(list, s.next()));
-        return pinned ? Next.of(next) : stays(tone).map(d -> Next.<Pad.Model, Pad.Msg>of(next, Cmd.after(d, new Close(id))))
-                .orElse(Next.of(next));
+        if (pinned) {
+            return Next.of(next);
+        }
+        var say = said(tone, title, message);
+        return Next.of(next, stays(tone).map(d -> say.combine(Cmd.after(d, new Close(id)))).orElse(say));
     }
 
     /** {@link #replace} without an action. */
