@@ -70,7 +70,7 @@ carries its own Java runtime, so there is nothing else to install. Report what b
 |---|---|---|
 | **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.2-macos-arm64.zip` or `-macos-x64.zip` | Not signed yet. Move it to Applications, then run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
 | **Linux** (x86_64 or aarch64) | `Lotuspad-0.1.2-linux-x86_64.AppImage` or `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, then run it. Needs OpenGL and EGL, which any desktop has. `./Lotuspad-*.AppImage agent …` runs the agent. |
-| **Windows** x64 (preview) | `Lotuspad-0.1.2-windows-x64.zip` | Unzip it and run `Lotuspad.exe`. SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. An installer is on its way. |
+| **Windows** x64 (preview) | `Lotuspad-<version>-windows-x64-setup.exe`, or `-windows-x64.zip` to run from any folder | The installer is a setup wizard: it installs into Program Files (or, for you alone, into `%LOCALAPPDATA%\Programs`), with a Start menu entry and an uninstaller. Not signed yet, so SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. 0.1.2 has the zip alone; the installer comes with the next release. |
 
 Lotuspad follows the system's light or dark mode. `--dark` or `--light` overrides it.
 
@@ -102,10 +102,10 @@ lotus-pad/packaging/linux/build-appimage.sh target/dist        # on Linux; needs
 ```
 
 ```bash
-lotus-pad/packaging/windows/build-windows.sh target/dist       # on Windows, in Git Bash
+lotus-pad/packaging/windows/build-windows.sh target/dist       # on Windows, in Git Bash; needs Inno Setup 6
 ```
 
-The [release workflow](.github/workflows/release.yml) builds all five files for every `v*` tag.
+The [release workflow](.github/workflows/release.yml) builds all six files for every `v*` tag.
 </details>
 
 ## The Lotus framework
@@ -364,7 +364,7 @@ flowchart LR
 Lotus and Lotuspad are young (0.1.2 beta), and the APIs will still change. Lotuspad is built on macOS first.
 The Linux build runs (checked in a real X window). The Windows build is a preview.
 
-Next: ConPTY for the terminal on Windows, a Windows installer, signed builds, and drawing that never waits for the
+Next: ConPTY for the terminal on Windows, signed builds, and drawing that never waits for the
 program (ADR 0072). The research notes behind each part are in [`docs/research`](docs/research).
 
 ## Documentation

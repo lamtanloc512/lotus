@@ -70,7 +70,7 @@ Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. G�
 |---|---|---|
 | **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.2-macos-arm64.zip` hoặc `-macos-x64.zip` | Chưa được ký. Kéo vào Applications, rồi chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
 | **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.2-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
-| **Windows** x64 (bản xem trước) | `Lotuspad-0.1.2-windows-x64.zip` | Giải nén và chạy `Lotuspad.exe`. SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. Bộ cài đặt đang được làm. |
+| **Windows** x64 (bản xem trước) | `Lotuspad-<version>-windows-x64-setup.exe`, hoặc `-windows-x64.zip` để chạy từ thư mục bất kỳ | Bộ cài đặt là một wizard: cài vào Program Files (hoặc, chỉ cho riêng bạn, vào `%LOCALAPPDATA%\Programs`), có mục trong Start menu và trình gỡ cài đặt. Chưa có chữ ký, nên SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. Bản 0.1.2 chỉ có zip; bộ cài đặt có từ bản phát hành kế tiếp. |
 
 Lotuspad theo chế độ sáng hay tối của hệ thống. `--dark` hoặc `--light` để chọn khác.
 
@@ -102,10 +102,10 @@ lotus-pad/packaging/linux/build-appimage.sh target/dist        # trên Linux; c�
 ```
 
 ```bash
-lotus-pad/packaging/windows/build-windows.sh target/dist       # trên Windows, trong Git Bash
+lotus-pad/packaging/windows/build-windows.sh target/dist       # trên Windows, trong Git Bash; cần Inno Setup 6
 ```
 
-[Workflow phát hành](.github/workflows/release.yml) build cả năm file cho mỗi tag `v*`.
+[Workflow phát hành](.github/workflows/release.yml) build cả sáu file cho mỗi tag `v*`.
 </details>
 
 ## Framework Lotus
@@ -365,7 +365,7 @@ flowchart LR
 Lotus và Lotuspad còn non trẻ (0.1.2 beta), và API vẫn sẽ thay đổi. Lotuspad được làm trên macOS trước. Bản
 Linux chạy được (đã kiểm tra trong cửa sổ X thật). Bản Windows là bản xem trước.
 
-Tiếp theo: ConPTY cho terminal trên Windows, bộ cài đặt cho Windows, bản build có chữ ký, và việc vẽ không bao
+Tiếp theo: ConPTY cho terminal trên Windows, bản build có chữ ký, và việc vẽ không bao
 giờ chờ chương trình (ADR 0072). Ghi chép nghiên cứu cho từng phần nằm ở [`docs/research`](docs/research).
 
 ## Tài liệu

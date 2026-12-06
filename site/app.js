@@ -451,7 +451,8 @@
     { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip", tab: "tab-mac" },
     { id: "linux-x86_64", os: "Linux", name: "Linux · x86_64", suffix: "-linux-x86_64.AppImage", tab: "tab-linux" },
     { id: "linux-aarch64", os: "Linux", name: "Linux · aarch64", suffix: "-linux-aarch64.AppImage", tab: "tab-linux" },
-    { id: "windows-x64", os: "Windows", name: "Windows x64 · preview", suffix: "-windows-x64.zip", tab: "tab-win" }
+    { id: "windows-x64", os: "Windows", name: "Windows x64 · installer", suffix: "-windows-x64-setup.exe", fallback: "-windows-x64.zip", tab: "tab-win" },
+    { id: "windows-x64-zip", os: "Windows", name: "Windows x64 · zip", suffix: "-windows-x64.zip", tab: "tab-win" }
   ];
 
   document.addEventListener("click", e => {
@@ -515,8 +516,9 @@
       return;
     }
     const version = (rel.tag_name || "").replace(/^v/, "").replace(/-beta\b/, " beta");
-    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix));
-    rows.innerHTML = TARGETS.map(t => {
+    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix))
+      || (t.fallback && rel.assets.find(a => a.name.endsWith(t.fallback)));
+    rows.innerHTML = TARGETS.filter(t => !t.fallback || rel.assets.some(a => a.name.endsWith(t.suffix))).map(t => {
       const a = asset(t);
       const file = a ? `<a href="${a.browser_download_url}"><code>${esc(a.name)}</code></a>` : "<code>not in this release</code>";
       const size = a ? mb(a.size) : "—";
@@ -526,14 +528,15 @@
     if (sums) $(".js-sums").href = sums.browser_download_url;
     $(".js-release-line").textContent = `Version ${version}, published ${new Date(rel.published_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}. Each build carries its own Java runtime.`;
     const a = target && asset(target);
+    const shown = a && (TARGETS.find(t => a.name.endsWith(t.suffix)) || target);
     if (a) {
       $$(".js-dl").forEach(link => { link.href = a.browser_download_url; });
       $$(".js-dl-label").forEach(s => { s.textContent = `Download for ${target.os}`; });
       const other = target.id === "macos-arm64" ? TARGETS[1] : target.id === "macos-x64" ? TARGETS[0] : null;
       const otherAsset = other && asset(other);
-      $(".js-dl-meta").innerHTML = `${esc(target.name)} · ${mb(a.size)} · v${esc(version)}` +
+      $(".js-dl-meta").innerHTML = `${esc(shown.name)} · ${mb(a.size)} · v${esc(version)}` +
         (otherAsset ? ` · <a href="${otherAsset.browser_download_url}">${other.id === "macos-x64" ? "Intel Mac?" : "Apple silicon?"}</a>` : "");
-      $(".js-dl-note").textContent = `Version ${version} · ${target.name} · ${mb(a.size)}. Free and Apache-2.0.`;
+      $(".js-dl-note").textContent = `Version ${version} · ${shown.name} · ${mb(a.size)}. Free and Apache-2.0.`;
     } else {
       $$(".js-dl").forEach(link => { link.href = "#download"; });
       $(".js-dl-meta").textContent = `Version ${version}: choose your build from the list.`;

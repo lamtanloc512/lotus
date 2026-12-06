@@ -1,8 +1,9 @@
 Lotuspad 0.1.2 for Windows (preview, not signed)
 
-1. Unzip the Lotuspad folder anywhere, for example to %LOCALAPPDATA%\Programs\Lotuspad.
-2. Run Lotuspad.exe. Windows SmartScreen asks once because the program is not signed:
-   More info > Run anyway.
+1. Install it with Lotuspad-0.1.2-windows-x64-setup.exe, which puts it in Program Files (or, for you alone, in
+   %LOCALAPPDATA%\Programs) with a Start menu entry and an uninstaller. Or unzip the Lotuspad folder of the zip
+   anywhere and run Lotuspad.exe from there.
+2. Windows SmartScreen asks once because the program is not signed: More info > Run anyway.
 3. Lotuspad opens the folder open last time (your home folder the first time); Ctrl+O opens another.
    It follows Windows' light or dark app mode; Lotuspad.exe --dark or --light overrides it.
 

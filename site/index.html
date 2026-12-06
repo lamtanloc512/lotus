@@ -385,7 +385,8 @@
             <tr><td>macOS 12+ · Intel</td><td><code>Lotuspad-…-macos-x64.zip</code></td><td class="num">—</td></tr>
             <tr><td>Linux · x86_64</td><td><code>Lotuspad-…-linux-x86_64.AppImage</code></td><td class="num">—</td></tr>
             <tr><td>Linux · aarch64</td><td><code>Lotuspad-…-linux-aarch64.AppImage</code></td><td class="num">—</td></tr>
-            <tr><td>Windows x64 · preview</td><td><code>Lotuspad-…-windows-x64.zip</code></td><td class="num">—</td></tr>
+            <tr><td>Windows x64 · installer</td><td><code>Lotuspad-…-windows-x64-setup.exe</code></td><td class="num">—</td></tr>
+            <tr><td>Windows x64 · zip</td><td><code>Lotuspad-…-windows-x64.zip</code></td><td class="num">—</td></tr>
           </tbody>
         </table>
         <p class="table-foot"><a class="link js-sums" href="https://github.com/lamtanloc512/lotus-ui/releases">SHA256SUMS and release notes</a></p>
@@ -410,8 +411,11 @@
         <p class="small"><code>./Lotuspad-*.AppImage agent "fix the failing test"</code> runs the agent in a terminal.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-win" aria-labelledby="tab-win" tabindex="0" hidden>
-        <p>Unzip it and run <b>Lotuspad.exe</b>. SmartScreen asks once: choose <i>More info › Run anyway</i>. Windows is a
-          preview: the terminal panel waits for ConPTY.</p>
+        <p>Run the installer and follow its steps: it puts Lotuspad in Program Files, or in your own folder if you choose
+          to install it for yourself alone, and adds it to the Start menu and to <i>Installed apps</i>. It is not signed
+          yet, so SmartScreen asks once: choose <i>More info › Run anyway</i>.</p>
+        <p class="small">The zip holds the same folder to run from anywhere. Windows is a preview: the terminal panel
+          waits for ConPTY.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-src" aria-labelledby="tab-src" tabindex="0" hidden>
         <p>You need JDK 25 and Maven 3.9 (on Linux, also <code>libegl1</code>). Then, in a clone of the repository:</p>

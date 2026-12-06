@@ -1,6 +1,6 @@
 # Builds Lotuspad for every platform and, for a tag v*, publishes them as a GitHub release:
 #   Linux    Lotuspad-<version>-linux-x86_64.AppImage, Lotuspad-<version>-linux-aarch64.AppImage
-#   Windows  Lotuspad-<version>-windows-x64.zip
+#   Windows  Lotuspad-<version>-windows-x64-setup.exe (a setup wizard), Lotuspad-<version>-windows-x64.zip
 #   macOS    Lotuspad-<version>-macos-arm64.zip, Lotuspad-<version>-macos-x64.zip
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
 # launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
@@ -83,7 +83,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           APPIMAGETOOL="$RUNNER_TEMP/appimagetool" lotus-pad/packaging/linux/build-appimage.sh dist
 
-      - name: Windows zip
+      - name: Inno Setup for the Windows installer
+        if: matrix.name == 'windows-x64'
+        run: |
+          if ! command -v iscc >/dev/null && [ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            choco install innosetup --no-progress -y
+          fi
+
+      - name: Windows installer and zip
         if: matrix.name == 'windows-x64'
         run: lotus-pad/packaging/windows/build-windows.sh dist
 
