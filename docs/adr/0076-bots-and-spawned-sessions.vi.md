@@ -1,0 +1,71 @@
+# 76. Bot, và các session do agent khởi tạo
+
+> Bản tiếng Anh: [0076-bots-and-spawned-sessions.md](0076-bots-and-spawned-sessions.md). Giữ hai bản đồng bộ trong cùng một commit.
+
+- **Ngày:** 2026-12-06
+- **Trạng thái:** Đã chấp nhận
+
+## Bối cảnh
+
+Sub-agent làm việc bên trong session đã khởi tạo nó: người dùng thấy nó trong một thẻ và một dialog, không nói chuyện
+được với nó, và nó chạy trên backend của session. Người dùng muốn agent chính giao việc cho cả một session: mỗi
+session có tab riêng, người dùng xem, trả lời và steer được, chạy bằng model được chọn cho việc đó (model rẻ và nhanh
+để đọc log, model mạnh để review, Codex cho việc này, Claude Code cho việc kia). Những model nào được dùng là lựa chọn
+của người dùng, đặt một lần, và mỗi session có thể thu hẹp hoặc đổi model cho riêng nó.
+
+Lotuspad chạy ba backend. Agent riêng của Lotuspad (AgentScope) nhận tool Java trực tiếp. Claude Code và Codex chạy
+tool của riêng chúng và chỉ nhận tool khác từ các MCP server được khai báo cho chúng.
+
+## Quyết định
+
+- **Bot** (`Bots`, thuần, luật trong `BotsLawsTest`). Một bot gồm id, tên, mô tả dùng để làm gì (một dòng agent đọc),
+  chỉ dẫn gửi kèm mỗi việc, provider cùng địa chỉ và model, effort, mode (Ask, Edits, Plan, Auto) và việc mỗi session
+  nó chạy có làm trong git worktree riêng hay không. Danh sách là global: `~/.lotuspad/bots.txt` (`AgentPort.bots`,
+  `keepBots`; ghi ra file mới rồi đổi tên đè lên), một dòng tiêu đề rồi mỗi bot một khối dòng `key value`, chỉ dẫn
+  nằm trên một dòng với `\n` và `\\` được escape. Dòng không biết thì bỏ qua; văn bản bất kỳ đọc ra bot hoặc lỗi.
+- **Panel Bots** nằm dưới Projects trong sidebar của view Agent (`Crews.panel`): mỗi bot cùng model và effort; nút +
+  tạo bot theo settings đang dùng và mở nó trong dialog (`Crews.Editing`): tên, dùng để làm gì, chỉ dẫn (một editor),
+  và các select cho provider, model, effort, mode (`Crews.select`, một nút trông như ô nhập, mở `Menus.Pick`: các
+  provider mà model menu liệt kê, các model đã liệt kê của provider đó với mặc định đứng đầu, các effort provider nhận,
+  bốn mode), cùng công tắc worktree. Save lưu danh sách; Delete xoá bot.
+- **Bot riêng của từng session** (`Bots.Override`, `Layout.bots`): Overview có mục Bots liệt kê mọi bot, mỗi bot có
+  công tắc để tắt nó cho session này và các select để đổi model hay effort chỉ cho session này; ↶ trả lại như cũ.
+  Workspace giữ chúng theo từng tab session (`session-bot <place> <bot> <off> <effort|-> <model|->`). Session do bot
+  chạy thì hiện bot nào và ai khởi tạo nó.
+- **Crew** (`lotus.agent.Crew`): bốn tool, giống nhau cho mọi backend. `list_bots` (các bot mà session gọi được dùng,
+  theo cách session đó cấu hình), `spawn_session(bot, title, prompt)`, `session_status(session)` (một session mà
+  session gọi đã khởi tạo: đang làm, chờ người dùng, hay đã xong, kèm câu trả lời cuối; để trống thì là tất cả) và
+  `message_session(session, text)`. Spawn trả về ngay id session mới: session gọi làm tiếp.
+- **Cửa sổ trả lời** (`Crews`). Mỗi lời gọi thành một `CrewDesk.Request` kèm future; `CrewDesk.serve`, một stream
+  chạy từ lúc mở app (`Crews.start`), chuyển từng request vào vòng update dưới dạng `Crews.Asked`, nơi trả lời từ state
+  và hoàn tất future trong một command (lời gọi chờ tối đa hai phút). Spawn mở một tab session mới với tiêu đề được
+  yêu cầu, session của bên gọi vẫn đang hiện, gốc ở thư mục của bên gọi, chạy theo settings của bot với key đang dùng
+  (`Bots.Bot.settings`, `AgentSettings.sendingAs`, lựa chọn theo session của ADR 0029), theo mode của bot, và gửi cho
+  nó chỉ dẫn của bot rồi tới việc cần làm. Bot có worktree thì trước hết tạo `../<folder>-<stamp>-<session>` trên một
+  nhánh mới (`Crews.TreeMade`). Message được đưa vào lượt đang chạy của session dưới dạng steer, hoặc gửi thành yêu
+  cầu tiếp theo khi session đang rảnh. Cửa sổ nhớ ai khởi tạo mỗi session (`Bots.Spawned`, và `session-by <place>
+  <parent> <bot>` trong workspace); chỉ session khởi tạo mới đọc hay gửi message cho nó, và session do bot chạy không
+  tự khởi tạo session nào.
+- **Agent riêng**: `Agents.crew` đăng ký các tool (`Agents.CrewTools`) một lần cho agent chính, không cho sub-agent;
+  bên gọi là session mà model của nó đã hỏi (khoá session của `RuntimeContext` → `owners`). `list_bots` và
+  `session_status` chạy không cần hỏi; spawn và message hỏi trừ khi mode cho phép.
+- **Claude Code và Codex**: `CrewServer`, một MCP server qua Streamable HTTP trên loopback, khởi động ở lần chạy đầu
+  tiên cần tới, mỗi session một địa chỉ (`http://127.0.0.1:<port>/mcp/<token>/<session>`, token là một bí mật ngẫu
+  nhiên). Nó trả lời JSON-RPC gửi bằng POST với JSON: `initialize`, `ping`, `tools/list`, `tools/call`, và nhận
+  notification; GET bị từ chối (không có event stream), sai token là 404. Claude Code nhận `--mcp-config` với server
+  và `--allowedTools=` cho hai tool chỉ đọc (`ClaudeCode.crewFlags`); Codex exec nhận
+  `-c mcp_servers.lotuspad.url=…` và `default_tools_approval_mode="approve"`, vì exec không bao giờ hỏi và sẽ từ chối
+  lời gọi; app server của Codex nhận đúng như vậy dưới dạng `config` của thread.
+- Đã thử với công cụ thật: Claude Code 2.1.307 (haiku) và Codex 0.173 (exec và app server) liệt kê được bot và khởi
+  tạo session qua server; không có approval mode thì Codex từ chối `spawn_session` ("requires approval, but approval
+  policy is never").
+
+## Hệ quả
+
+- Agent chia việc ra nhiều session mà người dùng thấy và điều khiển được, mỗi session chạy model được chọn cho nó, và
+  làm tiếp trong lúc chúng chạy. Người dùng trả lời câu hỏi của session con trong tab của nó.
+- Session con là session bình thường: được lưu, khôi phục, đổi tên và đóng như mọi session khác. Ai khởi tạo chúng
+  được lưu cùng workspace; session con mà session khởi tạo đã đóng thì không còn ai đọc được nó.
+- Các tool crew thêm bốn schema vào mỗi request của agent có crew, và Codex chạy chúng không hỏi.
+- Chưa làm: kết quả của session con không tự đẩy về cho bên gọi (bên gọi hỏi bằng `session_status`); không giới hạn
+  số session một agent khởi tạo.

@@ -1,0 +1,185 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import lotus.agent.AgentEvent;
+import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/**
+ * An agent starts sessions with the user's bots: each in a tab of its own, the agent's session staying shown, on the
+ * bot's model, effort and mode with its instructions; it reads where they are and tells them more; a session turns
+ * bots off or gives one another model for itself; the bots are edited in their dialog and kept.
+ */
+class CrewTest {
+
+    private Path root;
+
+    @BeforeTry
+    void folder() throws IOException {
+        root = Files.createTempDirectory("crew");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    static final Bots.Bot REVIEWER = new Bots.Bot("reviewer", "Reviewer", "Reads a diff and points out mistakes",
+            "Be terse.\nName the file and line.", AgentSettings.Provider.CLAUDE_CODE, "", "claude-sonnet-4-6",
+            AgentSettings.Effort.HIGH, Session.Mode.AUTO, false);
+
+    /** A backend that never ends a turn by itself, with the user's bots and what it was asked. */
+    static final class Crewed extends SteeringTest.Steerable {
+        final List<Bots.Bot> kept = new ArrayList<>();
+        final List<String> sessions = new ArrayList<>();
+        List<Bots.Bot> bots = List.of(REVIEWER);
+
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode,
+                        java.util.function.Consumer<AgentEvent> emit) {
+            sessions.add(session + " " + mode);
+            super.run(folder, session, request, mode, emit);
+            emit.accept(new AgentEvent.Text("b" + sessions.size(), "Line 12 of A.java is wrong."));
+            emit.accept(new AgentEvent.Finished("", false));
+        }
+
+        @Override
+        public List<Bots.Bot> bots() {
+            return bots;
+        }
+
+        @Override
+        public void keepBots(List<Bots.Bot> list) {
+            kept.clear();
+            kept.addAll(list);
+        }
+    }
+
+    private Headless<Pad.Model, Pad.Msg> pad(Crewed agent) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle();
+    }
+
+    private static String ask(Headless<Pad.Model, Pad.Msg> app, java.util.function.Function<CompletableFuture<String>,
+            CrewDesk.Request> request) {
+        var answer = new CompletableFuture<String>();
+        app.send(new Crews.Asked(request.apply(answer))).settle();
+        assertThat(answer).as("answered").isDone();
+        return answer.join();
+    }
+
+    @Example
+    void anAgentStartsASessionWithABotAndTalksToIt() {
+        var agent = new Crewed();
+        var app = pad(agent);
+        app.type("Ship the feature").key("enter").settle();
+        var main = app.state().harness().session().id();
+
+        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("reviewer (Reviewer): Reads a diff")
+                .contains("claude code claude-sonnet-4-6, high effort, does everything without asking");
+        var answer = ask(app, f -> new CrewDesk.Spawn(main, "reviewer", "Review the diff", "Review HEAD~1..HEAD", f));
+        var h = app.state().harness();
+        var child = h.layout().tabs().getLast();
+        assertThat(answer).startsWith("Started session " + child + " with bot reviewer");
+        assertThat(child).isNotEqualTo(main);
+        assertThat(h.session().id()).as("the agent's own session stays shown").isEqualTo(main);
+        assertThat(h.byId(child).orElseThrow().title()).isEqualTo("Review the diff");
+        assertThat(agent.requests.getLast()).isEqualTo(
+                "Instructions for this session:\nBe terse.\nName the file and line.\n\nTask:\nReview HEAD~1..HEAD");
+        assertThat(agent.sessions.getLast()).isEqualTo(child + " AUTO");
+        var pick = h.layout().pick(child).orElseThrow();
+        assertThat(pick.provider()).isEqualTo(AgentSettings.Provider.CLAUDE_CODE);
+        assertThat(pick.model()).isEqualTo("claude-sonnet-4-6");
+        assertThat(pick.effort()).isEqualTo(AgentSettings.Effort.HIGH);
+
+        assertThat(ask(app, f -> new CrewDesk.Status(main, "", f))).contains("- " + child + " \"Review the diff\""
+                + " (reviewer): done, idle. Last reply: Line 12");
+        assertThat(ask(app, f -> new CrewDesk.Status(main, child, f))).contains("done, idle")
+                .contains("Last reply:\nLine 12 of A.java is wrong.");
+
+        assertThat(ask(app, f -> new CrewDesk.Message(main, child, "Check the tests too", f)))
+                .contains("as its next request");
+        assertThat(agent.requests.getLast()).isEqualTo("Check the tests too");
+        assertThat(ask(app, f -> new CrewDesk.Spawn(child, "reviewer", "", "More", f)))
+                .isEqualTo(Crews.SPAWNED_DO_NOT_SPAWN);
+        assertThat(ask(app, f -> new CrewDesk.Status(main, "s99", f))).contains("not a session you started");
+        assertThat(ask(app, f -> new CrewDesk.Spawn(main, "writer", "", "Write", f))).contains("No bot writer")
+                .contains("There are: reviewer");
+    }
+
+    /** A session turns a bot off, or gives it another model for itself; the agent then sees the bot as the session has it. */
+    @Example
+    void aSessionTurnsABotOffOrGivesItAnotherModel() {
+        var agent = new Crewed();
+        var app = pad(agent);
+        var main = app.state().harness().session().id();
+        app.send(new Crews.Override(main, "reviewer", Bots.Override.NONE.model(Optional.of("claude-opus-4-5"))))
+                .settle();
+        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("claude-opus-4-5");
+        ask(app, f -> new CrewDesk.Spawn(main, "reviewer", "", "Look", f));
+        var child = app.state().harness().layout().tabs().getLast();
+        assertThat(app.state().harness().layout().pick(child).orElseThrow().model()).isEqualTo("claude-opus-4-5");
+
+        app.send(new Crews.Toggle(main, "reviewer")).settle();
+        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("no bots on");
+        assertThat(ask(app, f -> new CrewDesk.Spawn(main, "reviewer", "", "Look", f))).contains("No bot reviewer");
+    }
+
+    /** The bots' panel makes one in its dialog; Save keeps the list, Delete takes it out. */
+    @Example
+    void theDialogMakesKeepsAndDeletesABot() {
+        var agent = new Crewed();
+        agent.bots = List.of();
+        var app = pad(agent);
+        app.send(new Crews.NewBot()).settle();
+        var editing = (Crews.Editing) app.state().harness().dialog().orElseThrow();
+        app.send(new Crews.Edit(editing.bot().named("Test Writer").role("Writes the missing tests")
+                .effort(AgentSettings.Effort.LOW).mode(Session.Mode.ASK).worktree(true))).settle();
+        app.send(new Crews.SaveBot()).settle();
+        assertThat(app.state().harness().dialog()).isEmpty();
+        assertThat(agent.kept).singleElement().satisfies(b -> {
+            assertThat(b.id()).isEqualTo("test-writer");
+            assertThat(b.role()).isEqualTo("Writes the missing tests");
+            assertThat(b.effort()).isEqualTo(AgentSettings.Effort.LOW);
+            assertThat(b.worktree()).isTrue();
+        });
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        assertThat(app.dump()).contains("text \"Test Writer\"");
+        app.send(new Crews.DeleteBot("test-writer")).settle();
+        assertThat(agent.kept).isEmpty();
+    }
+
+    /** Law, by example: a session's bots and who started it read back from the workspace as written. */
+    @Example
+    void theWorkspaceKeepsASessionsBotsAndWhoStartedIt() {
+        var tabs = List.of(new Workspace.SessionTab(Optional.of("a"), Optional.empty(),
+                        Map.of("reviewer", new Bots.Override(true, Optional.empty(), Optional.empty()),
+                                "writer", new Bots.Override(false, Optional.of("gpt 6"), Optional.of(AgentSettings.Effort.LOW))),
+                        Optional.empty()),
+                new Workspace.SessionTab(Optional.of("b"), Optional.empty(), Map.of(),
+                        Optional.of(new Workspace.By(0, "reviewer"))));
+        var w = new Workspace(true, true, Workspace.Page.FILES, false, tabs, 0, List.of(), -1, Optional.empty(), false,
+                List.of(), -1, Workspace.GitLook.DEFAULT);
+        assertThat(Workspace.decode(Workspace.encode(w))).isEqualTo(lotus.api.Result.ok(w));
+    }
+}

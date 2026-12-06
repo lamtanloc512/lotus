@@ -239,6 +239,16 @@ public final class Codex {
         return command(session, mode, model, effort, List.of());
     }
 
+
+    /** Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by default. */
+    private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
+            s -> java.util.Optional.empty();
+
+    /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
+    public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
+        crewAt = java.util.Objects.requireNonNull(at, "at");
+    }
+
     /** {@link #command(String, Session.Mode, String, String)} attaching {@code images} (files) to the request. */
     List<String> command(String session, Session.Mode mode, String model, String effort, List<Path> images) {
         var c = new ArrayList<String>();
@@ -260,6 +270,9 @@ public final class Codex {
         if (lotus.agent.UiBlocks.on()) {
             c.addAll(List.of("-c", "developer_instructions=" + lotus.agent.UiBlocks.toml()));
         }
+        crewAt.apply(session).ifPresent(url -> c.addAll(List.of("-c", "mcp_servers." + lotus.agent.CrewServer.NAME
+                + ".url=\"" + url + "\"", "-c", "mcp_servers." + lotus.agent.CrewServer.NAME
+                + ".default_tools_approval_mode=\"approve\""))); // exec never asks: the user's bots are theirs to start
         for (var image : images) {
             c.addAll(List.of("-i", image.toString()));
         }

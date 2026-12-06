@@ -1,0 +1,73 @@
+# 76. Bots, and sessions an agent starts
+
+> Vietnamese reader copy: [0076-bots-and-spawned-sessions.vi.md](0076-bots-and-spawned-sessions.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-06
+- **Status:** Accepted
+
+## Context
+
+A sub-agent works inside the session that started it: the user sees it in a card and a dialog, cannot talk to it, and
+it runs on the session's backend. The user wants the main agent to hand work to whole sessions instead: each in a tab
+of its own, which the user can watch, answer and steer, run by a model chosen for the job (a cheap fast model to read
+logs, a strong one to review, Codex for one task, Claude Code for another). Which models are offered is the user's
+choice, made once, and a session may narrow it or change a model for itself.
+
+Lotuspad runs three backends. Its own agent (AgentScope) takes Java tools directly. Claude Code and Codex run their own
+tools and take others only from MCP servers they are told about.
+
+## Decision
+
+- **Bots** (`Bots`, pure, laws in `BotsLawsTest`). A bot is an id, a name, what it is for (one line the agent reads),
+  instructions given with each task, a provider with its address and model, an effort, a mode (Ask, Edits, Plan, Auto)
+  and whether each session it runs works in a git worktree of its own. The list is global: `~/.lotuspad/bots.txt`
+  (`AgentPort.bots`, `keepBots`; written to a new file and moved over), a header then a block of `key value` lines per
+  bot, instructions on one line with `\n` and `\\` escaped. Lines a reader does not know are skipped; any text reads as
+  bots or an error.
+- **The Bots panel** sits under Projects in the Agent view's sidebar (`Crews.panel`): each bot with its model and
+  effort; + makes one on the settings in use and opens it in its dialog (`Crews.Editing`): name, what it is for,
+  instructions (an editor), and selects for provider, model, effort and mode (`Crews.select`, a field-like button
+  that opens a `Menus.Pick`: the providers the model menu lists, the models listed for the bot's provider with its
+  default first, the efforts the provider takes, the four modes), and a switch for the worktree. Save keeps the list;
+  Delete takes a bot out.
+- **Each session's own bots** (`Bots.Override`, `Layout.bots`): the Overview has a Bots section listing every bot
+  with a switch that turns it off for this session and selects that give it another model or effort for this
+  session alone; ↶ puts it back. The workspace keeps them per session tab (`session-bot <place> <bot> <off> <effort|->
+  <model|->`). A session a bot runs says which bot and who started it instead.
+- **The crew** (`lotus.agent.Crew`): four tools, the same for every backend. `list_bots` (the bots the calling session
+  may use, as it has them), `spawn_session(bot, title, prompt)`, `session_status(session)` (one session the caller
+  started: working, waiting for the user, or done, with its last reply; all of them when blank) and
+  `message_session(session, text)`. Spawning answers at once with the new session's id: the caller goes on.
+- **The window answers** (`Crews`). A call becomes a `CrewDesk.Request` with a future; `CrewDesk.serve`, a stream
+  started at launch (`Crews.start`), hands each to the update loop as `Crews.Asked`, which answers from the state and
+  completes the future in a command (the call waits up to two minutes). A spawn opens a new session tab titled as
+  asked, the caller's session staying shown, rooted in the caller's folder, on the bot's settings with the keys in
+  use (`Bots.Bot.settings`, `AgentSettings.sendingAs`, the per-session pick of ADR 0029), in the bot's mode, and sends
+  it the bot's instructions followed by the task. A worktree bot first makes `../<folder>-<stamp>-<session>` on a new
+  branch (`Crews.TreeMade`). A message goes into a working session's turn as a steer, or is sent as its next request
+  when it is idle. The window keeps who started each session (`Bots.Spawned`, and `session-by <place> <parent>
+  <bot>` in the workspace); only the session that started one reads or messages it, and a session a bot runs starts
+  none of its own.
+- **Own agent**: `Agents.crew` registers the tools (`Agents.CrewTools`) on the main agent, not its subagents, once;
+  the caller is the session whose model asked (`RuntimeContext` session key → `owners`). `list_bots` and
+  `session_status` run without asking; spawning and messaging ask unless the mode allows.
+- **Claude Code and Codex**: `CrewServer`, an MCP server over Streamable HTTP on the loopback, started at the first
+  run that wants it, one address per session (`http://127.0.0.1:<port>/mcp/<token>/<session>`, the token a random
+  secret). It answers posted JSON-RPC with JSON: `initialize`, `ping`, `tools/list`, `tools/call`, and takes
+  notifications; GET is refused (no event stream), a wrong token is 404. Claude Code gets `--mcp-config` with the
+  server and `--allowedTools=` for the two reading tools (`ClaudeCode.crewFlags`); Codex exec gets
+  `-c mcp_servers.lotuspad.url=…` and `default_tools_approval_mode="approve"`, since exec never asks and would refuse
+  the call; Codex's app server gets the same as a thread's `config` overrides.
+- Tried against the real tools: Claude Code 2.1.307 (haiku) and Codex 0.173 (exec and app server) list the bots and
+  start a session through the server; without the approval mode Codex refuses `spawn_session` ("requires approval,
+  but approval policy is never").
+
+## Consequences
+
+- An agent can split work over sessions the user sees and controls, each on the model chosen for it, and keep
+  working while they run. The user answers a spawned session's questions in its tab.
+- Spawned sessions are ordinary sessions: they are kept, restored, renamed and closed like any other. Who started
+  them is kept with the workspace; a spawned session whose starter is closed can no longer be read by it.
+- The crew tools add four schemas to each request of a crewed agent, and Codex runs them without asking.
+- Not done: a spawned session's result is not pushed to the caller (it asks with `session_status`); there is no limit
+  on how many sessions an agent starts.

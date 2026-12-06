@@ -809,7 +809,7 @@ public final class Pad {
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst, QuickMove,
             GoToLineShow, GoToLineText, GoToLineConfirm,
-            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg,
+            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
             Servers.Msg, StatusBar.Msg,
             Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
@@ -1351,6 +1351,7 @@ public final class Pad {
                  Code.Highlighted _, FileGit.Linked _, FileGit.Historied _, FileGit.CommitRead _, Code.RenamePrepared _, Code.ActionsFound _, Code.ActionResolved _, Code.Edited _,
                  Code.EditWritten _, Code.Commanded _, Code.Recheck _, Code.Restarted _, Code.ServerSettingsReady _, Toasts.Close _, Changes.Msg _, Blame.Due _, Blame.Blamed _, Blame.Rested _, Tasks.Found _, Hunks.Staged _ -> true;
             case Harness.Ran r -> background(r.msg());
+            case Crews.Msg c -> Crews.background(c);
             case ModelMenu.Msg x -> ModelMenu.background(x);
             case Terminals.Msg t -> Terminals.background(t);
             case Servers.Msg s -> Servers.background(s);
@@ -1449,6 +1450,7 @@ public final class Pad {
         return switch (msg) {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
             case Harness.Msg h -> Harness.update(m, h, env);
+            case Crews.Msg c -> Crews.update(m, c, env);
             case Settings.Msg x -> Settings.update(m, x, env);
             case SettingsFile.Msg x -> SettingsFile.update(m, x, env);
             case InlineEdit.Msg x -> InlineEdit.update(m, x, env);

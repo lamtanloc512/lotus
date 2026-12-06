@@ -42,7 +42,7 @@ class SteeringTest {
     }
 
     /** A backend that takes steers when {@code takes} says so, and records what it was asked. */
-    static final class Steerable extends WorkingStatusTest.IdleAgent {
+    static class Steerable extends WorkingStatusTest.IdleAgent {
         final List<String> requests = new ArrayList<>();
         final List<String> steers = new ArrayList<>();
         boolean takes = true;

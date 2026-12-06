@@ -430,6 +430,28 @@ public final class ClaudeCode implements AutoCloseable {
         }
     }
 
+
+    /** Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by default. */
+    private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
+            s -> java.util.Optional.empty();
+
+    /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
+    public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
+        crewAt = java.util.Objects.requireNonNull(at, "at");
+    }
+
+    /**
+     * Claude Code's flags for Lotuspad's crew at {@code url}: the server, and its tools that only read allowed without
+     * asking (starting and messaging a session ask, as the mode says).
+     */
+    static List<String> crewFlags(String url) {
+        var config = "{\"mcpServers\":{\"" + lotus.agent.CrewServer.NAME + "\":{\"type\":\"http\",\"url\":\""
+                + url + "\"}}}";
+        var prefix = "mcp__" + lotus.agent.CrewServer.NAME + "__";
+        return List.of("--mcp-config", config, "--allowedTools=" // one word: the flag takes several values
+                + prefix + lotus.agent.Crew.LIST + "," + prefix + lotus.agent.Crew.STATUS);
+    }
+
     /** The session's process, started (or started again) for this folder, model and effort, in {@code mode}. */
     private Proc proc(Path dir, String session, Session.Mode mode, String model, String effort) throws IOException {
         var p = procs.get(session);
@@ -440,7 +462,9 @@ public final class ClaudeCode implements AutoCloseable {
         }
         if (p == null) {
             var resume = Optional.ofNullable(ids.get(session));
-            var process = process(command(mode, model, effort, resume)).directory(dir.toFile()).start();
+            var line = new ArrayList<>(command(mode, model, effort, resume));
+            crewAt.apply(session).ifPresent(url -> line.addAll(crewFlags(url)));
+            var process = process(line).directory(dir.toFile()).start();
             var started = new Proc(process, dir, model, effort, mode, resume.orElse(""));
             Thread.ofPlatform().daemon().name("claude-code-out").start(() -> read(started)); // a blocked pipe read never holds a carrier of the virtual threads
             started.errors = Thread.ofPlatform().daemon().name("claude-code-err").start(() -> errors(started));

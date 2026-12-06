@@ -618,6 +618,16 @@ public final class CodexServer implements AutoCloseable {
         return false;
     }
 
+
+    /** Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by default. */
+    private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
+            s -> java.util.Optional.empty();
+
+    /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
+    public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
+        crewAt = java.util.Objects.requireNonNull(at, "at");
+    }
+
     /**
      * {@code session}'s thread on {@code p}: the one it had, resumed when this process does not know it (the
      * process was started again), or a new one; a thread Codex cannot resume is replaced and the session told.
@@ -637,6 +647,9 @@ public final class CodexServer implements AutoCloseable {
         if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
             params.put("model", model);
         }
+        crewAt.apply(session).ifPresent(url -> params.putObject("config")
+                .put("mcp_servers." + lotus.agent.CrewServer.NAME + ".url", url)
+                .put("mcp_servers." + lotus.agent.CrewServer.NAME + ".default_tools_approval_mode", "approve"));
         if (thread != null && !p.loaded.contains(thread)) {
             try {
                 p.call("thread/resume", params.deepCopy().put("threadId", thread), answerLimit, () -> turn.stopped);

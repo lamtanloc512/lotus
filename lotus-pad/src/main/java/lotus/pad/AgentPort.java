@@ -307,6 +307,23 @@ public interface AgentPort {
             throws IOException {
     }
 
+    /** The user's bots ({@link Bots}), kept from earlier launches; none by default. */
+    default java.util.List<Bots.Bot> bots() throws IOException {
+        return java.util.List.of();
+    }
+
+    /** Keeps {@code bots} for the next launch; by default nothing is kept. */
+    default void keepBots(java.util.List<Bots.Bot> bots) throws IOException {
+    }
+
+    /**
+     * The sessions agents start ({@link lotus.agent.Crew}), as the window answers for them; {@link lotus.agent.Crew#NONE}
+     * when this port gives its agents no such tools. The window serves it ({@link CrewDesk#serve}).
+     */
+    default CrewDesk crew() {
+        return CrewDesk.NONE;
+    }
+
     /** No agent: never ready. */
     AgentPort NONE = new AgentPort() {
         @Override

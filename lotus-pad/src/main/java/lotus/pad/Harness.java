@@ -37,7 +37,7 @@ final class Harness {
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
             RenameView, CommandView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form,
-            Customize.Removing {
+            Customize.Removing, Crews.Editing {
     }
 
     /** The session being renamed and its unsubmitted title. */
@@ -374,8 +374,9 @@ final class Harness {
                   Map<String, List<String>> steers, boolean otherRight,
                   Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs,
                   Map<String, Boolean> gitAsks, Map<String, lotus.agent.RateLimits> limits,
-                  Map<String, Branch> branches) {
+                  Map<String, Branch> branches, Bots.State bots) {
         Layout {
+            Objects.requireNonNull(bots, "bots");
             branches = Map.copyOf(branches);
             gitAsks = Map.copyOf(gitAsks);
             limits = Map.copyOf(limits);
@@ -407,7 +408,13 @@ final class Harness {
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
             this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false,
-                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Bots.State.EMPTY);
+        }
+
+        /** The bots and the sessions they run in place of {@code b}'s. */
+        Layout bots(Bots.State b) {
+            return b.equals(bots) ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending,
+                    summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, b);
         }
 
         /** The branch of session {@code id}'s own checkout as it was when it first ran and as last seen, if it ran. */
@@ -423,7 +430,7 @@ final class Harness {
             var map = new HashMap<>(branches);
             map.put(id, b);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, runs, gitAsks, limits, map);
+                    otherRight, picks, runs, gitAsks, limits, map, bots);
         }
 
         /** The model settings session {@code id} runs on, if it chose or ran on any. */
@@ -439,7 +446,7 @@ final class Harness {
             var map = new HashMap<>(picks);
             map.put(id, settings);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, map, runs, gitAsks, limits, branches);
+                    otherRight, map, runs, gitAsks, limits, branches, bots);
         }
 
         /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
@@ -455,7 +462,7 @@ final class Harness {
             var map = new HashMap<>(runs);
             run.ifPresentOrElse(r -> map.put(id, r), () -> map.remove(id));
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, map, gitAsks, limits, branches);
+                    otherRight, picks, map, gitAsks, limits, branches, bots);
         }
 
         /**
@@ -464,7 +471,7 @@ final class Harness {
          */
         Layout swapped() {
             return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, right, picks, runs, gitAsks, limits, branches);
+                    sending, summaries, steers, right, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -478,7 +485,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -501,7 +508,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -516,7 +523,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         Layout opened(String id) {
@@ -525,31 +532,31 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, on, picks, runs, gitAsks, limits, branches);
+                    sending, summaries, steers, on, picks, runs, gitAsks, limits, branches, bots);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -561,7 +568,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /**
@@ -576,7 +583,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -588,7 +595,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -604,7 +611,7 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
         /** What backend {@code backend}'s account has used of its limits, as last reported; none when never. */
@@ -623,7 +630,7 @@ final class Harness {
             }
             var map = new HashMap<>(limits);
             map.put(backend, merged);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, map, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, map, branches, bots);
         }
 
         /** Whether session {@code id} asks to let its backend's sandbox write the repository's {@code .git}. */
@@ -635,7 +642,7 @@ final class Harness {
         Layout gitAsk(String id, boolean asking) {
             var map = new HashMap<>(gitAsks);
             map.put(id, asking);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map, limits, branches);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map, limits, branches, bots);
         }
     }
 

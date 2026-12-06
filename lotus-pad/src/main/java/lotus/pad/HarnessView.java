@@ -40,7 +40,10 @@ final class HarnessView {
         var header = ui.row(section(k, "Projects"), ui.spacer(), k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.of(0, t.space(2), 0, t.space(3)));
         var list = ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-        return ui.column(header, ui.column(list).grow(1).scrollY()).width(m.prefs().sidebar());
+        var botsHeader = ui.row(section(k, "Bots"), ui.spacer(), k.iconButton(Icons.PLUS, new Crews.NewBot(), Kit.Size.XS))
+                .align(Align.CENTER).height(t.space(9)).padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
+        var bots = ui.column(Crews.panel(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
+        return ui.column(header, ui.column(list, botsHeader, bots).grow(1).scrollY()).width(m.prefs().sidebar());
     }
 
     /**
@@ -682,6 +685,8 @@ final class HarnessView {
                 key -> trees(s, root, git, branch, k)))
                 .ifPresent(w -> upper.add(section(k, chat, Chat.Section.WORKTREES, w.count(), ui.row(), w.rows())
                         .key("worktrees")));
+        Crews.section(m, k).ifPresent(b -> upper.add(section(k, chat, Chat.Section.BOTS, Crews.count(m), ui.row(), b)
+                .key("bots")));
         lotus.agent.PlanReview.latest(s.items()).ifPresent(p -> upper.add(section(k, chat, Chat.Section.PLAN,
                 planCount(p), ui.row(), planBody(p, s.busy(), k)).key("plan")));
         if (!s.agents().isEmpty()) {
@@ -2273,6 +2278,9 @@ final class HarnessView {
         if (d instanceof Harness.CommandView c) {
             return commandDialog(m, c, k, theme);
         }
+        if (d instanceof Crews.Editing e) {
+            return Crews.dialog(m, e, k);
+        }
         if (d instanceof Customize.Form f) {
             return Customize.dialog(m, f, k);
         }
@@ -2295,6 +2303,7 @@ final class HarnessView {
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
             case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
             case Customize.Form _, Customize.Removing _ -> throw new IllegalStateException("drawn by Customize");
+            case Crews.Editing _ -> throw new IllegalStateException("drawn by Crews");
             case Harness.HeadView(var change, var head) -> {
                 path = change.path();
                 var n = Diffs.counts(change);

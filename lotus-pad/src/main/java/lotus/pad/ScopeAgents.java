@@ -122,6 +122,7 @@ final class ScopeAgents implements AgentPort {
         synchronized (finding) {
             if (claude.isEmpty()) {
                 claude = findClaude.get();
+                claude.ifPresent(c -> c.crew(this::crewAt));
             }
             return claude;
         }
@@ -137,6 +138,7 @@ final class ScopeAgents implements AgentPort {
         synchronized (finding) {
             if (codex.isEmpty()) {
                 codex = findCodex.get();
+                codex.ifPresent(c -> c.crew(this::crewAt));
             }
             return codex;
         }
@@ -146,6 +148,7 @@ final class ScopeAgents implements AgentPort {
     private synchronized java.util.Optional<lotus.agent.codex.CodexServer> codexServer() {
         if (server.isEmpty()) {
             server = codex().map(lotus.agent.codex.CodexServer::new);
+            server.ifPresent(x -> x.crew(this::crewAt));
         }
         return server;
     }
@@ -335,6 +338,7 @@ final class ScopeAgents implements AgentPort {
                 });
                 var made = maker.make(dir, now, opts, tokens, settingsFolder);
                 made.checks(checks(dir));
+                made.crew(desk);
                 var hooks = hooks();
                 made.hooks(hooks.afterEdit());
                 var mcp = mcpServers();
@@ -874,6 +878,57 @@ final class ScopeAgents implements AgentPort {
             throws IOException {
         java.nio.file.Files.createDirectories(settingsFolder);
         java.nio.file.Files.writeString(settingsFolder.resolve(ModelLists.FILE), ModelLists.print(lists));
+    }
+
+    @Override
+    public java.util.List<Bots.Bot> bots() throws IOException {
+        var file = settingsFolder.resolve(BOTS);
+        if (!java.nio.file.Files.exists(file)) {
+            return java.util.List.of();
+        }
+        var read = Bots.decode(java.nio.file.Files.readString(file));
+        if (read instanceof lotus.api.Result.Err<java.util.List<Bots.Bot>> e) {
+            throw new IOException(BOTS + ": " + e.message());
+        }
+        return ((lotus.api.Result.Ok<java.util.List<Bots.Bot>>) read).value();
+    }
+
+    @Override
+    public void keepBots(java.util.List<Bots.Bot> bots) throws IOException {
+        java.nio.file.Files.createDirectories(settingsFolder);
+        var file = settingsFolder.resolve(BOTS);
+        var next = settingsFolder.resolve(BOTS + ".new");
+        java.nio.file.Files.writeString(next, Bots.encode(bots));
+        java.nio.file.Files.move(next, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** The file the bots are kept in, in the settings folder. */
+    static final String BOTS = "bots.txt";
+
+    private final CrewDesk desk = new CrewDesk();
+
+    /** The crew over MCP for Claude Code and Codex, started at the first run that wants it. */
+    private lotus.agent.CrewServer crewServer; // under crewLock
+    private final Object crewLock = new Object();
+
+    /** Where session {@code session} reaches the crew over MCP, the server started if it was not. */
+    private java.util.Optional<String> crewAt(String session) {
+        synchronized (crewLock) {
+            try {
+                if (crewServer == null) {
+                    crewServer = lotus.agent.CrewServer.start(desk);
+                }
+                return java.util.Optional.of(crewServer.url(session));
+            } catch (IOException e) {
+                return java.util.Optional.empty();
+            }
+        }
+    }
+
+    @Override
+    public CrewDesk crew() {
+        return desk;
     }
 
     @Override

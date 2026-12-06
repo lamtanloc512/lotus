@@ -41,7 +41,24 @@ final class Menus {
     /** What a menu is about. */
     sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
             Project, Branches, GitFile, GitFolder, GitBulk, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout,
-            TerminalTab, Selection, Controls, AddToAgent, AgentRow {
+            TerminalTab, Selection, Controls, AddToAgent, AgentRow, Pick {
+    }
+
+    /** A choice among {@code choices}, under {@code header}: a select's menu. */
+    record Pick(String header, java.util.List<Choice> choices) implements Target {
+        public Pick {
+            Objects.requireNonNull(header, "header");
+            choices = java.util.List.copyOf(choices);
+        }
+    }
+
+    /** One of a {@link Pick}'s choices: what it says, a quieter detail, what it sends, whether it is the one chosen. */
+    record Choice(String label, String detail, Pad.Msg message, boolean checked) {
+        public Choice {
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(detail, "detail");
+            Objects.requireNonNull(message, "message");
+        }
     }
 
     /** The Customize section's +: what may be added for the agent ({@link Customize}). */
@@ -737,6 +754,15 @@ final class Menus {
                 }
             }
             case Choose _ -> {
+            }
+            case Pick(var header, var choices) -> {
+                if (!header.isEmpty()) {
+                    out.add(MenuEntry.header(header));
+                }
+                for (var c : choices) {
+                    var it = item(c.label(), c.message()).checked(c.checked());
+                    out.add(c.detail().isEmpty() ? it : it.detail(c.detail()));
+                }
             }
             case Reference(var tab, var hit) -> out.addAll(ReferencesView.entries(m, tab, hit));
             case Usage() -> {

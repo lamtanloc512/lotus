@@ -75,7 +75,8 @@ public final class Agents implements AutoCloseable {
     static final int MAX_RULES = 32_000;
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
-            "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task");
+            "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task",
+            lotus.agent.Crew.LIST, lotus.agent.Crew.STATUS);
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -442,6 +443,66 @@ public final class Agents implements AutoCloseable {
     /** Asks {@code checks} what the language servers say of the files the agent edits. */
     public void checks(Checks checks) {
         tools.checks(checks);
+    }
+
+    /** Whether the crew's tools are registered: once, by the first {@link #crew}. */
+    private volatile boolean crewed;
+
+    /**
+     * Gives the main agent (not its subagents) {@code crew}'s tools: list the user's bots, start a session run by one,
+     * read where it is, and tell it more ({@link lotus.agent.Crew}). Each call names the session that made it.
+     */
+    public synchronized void crew(lotus.agent.Crew crew) {
+        Objects.requireNonNull(crew, "crew");
+        if (!crewed) {
+            toolkit.registerTool(new CrewTools(crew));
+            crewed = true;
+        }
+    }
+
+    /** {@link lotus.agent.Crew} as the main agent's tools; the caller is the session whose model asked. */
+    public final class CrewTools {
+        private final lotus.agent.Crew crew;
+
+        CrewTools(lotus.agent.Crew crew) {
+            this.crew = crew;
+        }
+
+        private String caller(RuntimeContext ctx) {
+            var key = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
+            return owners.getOrDefault(key, key);
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.LIST, readOnly = true,
+                description = lotus.agent.Crew.Docs.LIST)
+        public String listBots(RuntimeContext ctx) {
+            return crew.bots(caller(ctx));
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.SPAWN, description = lotus.agent.Crew.Docs.SPAWN)
+        public String spawnSession(RuntimeContext ctx,
+                                   @ToolParam(name = "bot", description = lotus.agent.Crew.Docs.BOT) String bot,
+                                   @ToolParam(name = "title", description = lotus.agent.Crew.Docs.TITLE) String title,
+                                   @ToolParam(name = "prompt", description = lotus.agent.Crew.Docs.PROMPT) String prompt) {
+            return crew.spawn(caller(ctx), bot == null ? "" : bot, title == null ? "" : title,
+                    prompt == null ? "" : prompt);
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.STATUS, readOnly = true,
+                description = lotus.agent.Crew.Docs.STATUS)
+        public String sessionStatus(RuntimeContext ctx,
+                                    @ToolParam(name = "session", required = false,
+                                            description = lotus.agent.Crew.Docs.SESSION) String session) {
+            return crew.status(caller(ctx), session == null ? "" : session);
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.MESSAGE, description = lotus.agent.Crew.Docs.MESSAGE)
+        public String messageSession(RuntimeContext ctx,
+                                     @ToolParam(name = "session", description = lotus.agent.Crew.Docs.SESSION)
+                                     String session,
+                                     @ToolParam(name = "text", description = lotus.agent.Crew.Docs.TEXT) String text) {
+            return crew.message(caller(ctx), session == null ? "" : session, text == null ? "" : text);
+        }
     }
 
     /**

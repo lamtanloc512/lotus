@@ -109,16 +109,38 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
      * A session tab: the file its conversation is kept in, empty while nothing was asked in it, and the model it runs
      * on when it has its own ({@link Harness.Layout#picks}).
      */
-    record SessionTab(Optional<String> file, Optional<Model> model) {
+    record SessionTab(Optional<String> file, Optional<Model> model, Map<String, Bots.Override> bots,
+                      Optional<By> by) {
         SessionTab {
             Objects.requireNonNull(file, "file");
             Objects.requireNonNull(model, "model");
+            Objects.requireNonNull(by, "by");
             file.ifPresent(f -> line(f, "a session file"));
+            bots = Map.copyOf(new java.util.TreeMap<>(bots));
+            bots.keySet().forEach(b -> {
+                if (!b.matches("[a-z0-9][a-z0-9-]{0,39}")) {
+                    throw new IllegalArgumentException("not a bot's id: " + b);
+                }
+            });
+        }
+
+        /** With no bots of its own. */
+        SessionTab(Optional<String> file, Optional<Model> model) {
+            this(file, model, Map.of(), Optional.empty());
         }
 
         /** On the model new sessions take. */
         SessionTab(Optional<String> file) {
             this(file, Optional.empty());
+        }
+    }
+
+    /** A session a bot runs: the place of the session tab that started it, and the bot's id. */
+    record By(int parent, String bot) {
+        By {
+            if (parent < 0 || !bot.matches("[a-z0-9][a-z0-9-]{0,39}")) {
+                throw new IllegalArgumentException("a session started by " + parent + " with " + bot);
+            }
         }
     }
 
@@ -225,6 +247,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
         });
         session = Math.clamp(session, sessions.isEmpty() ? -1 : 0, sessions.size() - 1);
+        int tabs = sessions.size();
+        sessions.forEach(t -> t.by().ifPresent(b -> {
+            if (b.parent() >= tabs) {
+                throw new IllegalArgumentException("a session started by tab " + b.parent() + " of " + tabs);
+            }
+        }));
         int count = files.size() + terms.size();
         active = Math.clamp(active, count == 0 ? -1 : 0, count - 1);
         shell = Math.clamp(shell, shells.isEmpty() ? -1 : 0, shells.size() - 1);
@@ -269,6 +297,13 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var h = m.harness();
         var sessions = new ArrayList<SessionTab>();
         int shown = -1;
+        var placeOf = new HashMap<String, Integer>();
+        for (var id : h.layout().tabs()) {
+            if (h.byId(id).isPresent()) {
+                placeOf.put(id, placeOf.size());
+            }
+        }
+        var crew = h.layout().bots();
         for (var id : h.layout().tabs()) {
             var s = h.byId(id);
             if (s.isEmpty()) {
@@ -279,7 +314,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
             boolean kept = s.get().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
             var model = h.layout().pick(id).filter(Workspace::plain).map(Model::of);
-            sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty(), model));
+            var by = Optional.ofNullable(crew.spawned().get(id)).filter(x -> placeOf.containsKey(x.parent()))
+                    .map(x -> new By(placeOf.get(x.parent()), x.bot()));
+            sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty(), model,
+                    crew.overrides().getOrDefault(id, Map.of()), by));
         }
         var terminals = m.terminals();
         var shells = new ArrayList<Path>();
@@ -408,6 +446,17 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         .append(x.effort().name()).append(' ').append(x.address().isEmpty() ? "-" : x.address())
                         .append(' ').append(x.id()).append('\n');
             }
+            for (var b : w.sessions().get(i).bots().entrySet()) {
+                var o = b.getValue();
+                out.append("session-bot ").append(i).append(' ').append(b.getKey()).append(' ').append(o.off() ? 1 : 0)
+                        .append(' ').append(o.effort().map(Enum::name).orElse("-")).append(' ')
+                        .append(o.model().orElse("-")).append('\n');
+            }
+            var by = w.sessions().get(i).by();
+            if (by.isPresent()) {
+                out.append("session-by ").append(i).append(' ').append(by.get().parent()).append(' ')
+                        .append(by.get().bot()).append('\n');
+            }
         }
         out.append("file-shown ").append(w.active()).append('\n');
         for (var f : w.files()) {
@@ -480,6 +529,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var terms = new ArrayList<TermTab>();
         float terminalHeight = 0;
         var models = new HashMap<Integer, Model>();
+        var botsOf = new HashMap<Integer, Map<String, Bots.Override>>();
+        var byOf = new HashMap<Integer, By>();
         var panes = new ArrayList<String>();
         var docked = new ArrayList<Integer>();
         int dockShown = -1;
@@ -519,6 +570,18 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         terms.add(new TermTab(Integer.parseInt(words[0]), Integer.parseInt(words[1]),
                                 words[2].equals("1"), words.length > 3 ? words[3] : ""));
                     }
+                    case "session-bot" -> {
+                        var words = rest.split(" ", 5);
+                        var o = new Bots.Override(words[2].equals("1"), words[4].equals("-") ? Optional.empty()
+                                : Optional.of(words[4]), words[3].equals("-") ? Optional.empty()
+                                : Optional.of(lotus.agent.scope.AgentSettings.Effort.valueOf(words[3])));
+                        botsOf.computeIfAbsent(Integer.parseInt(words[0]), x -> new java.util.TreeMap<>())
+                                .put(words[1], o);
+                    }
+                    case "session-by" -> {
+                        var words = rest.split(" ", 3);
+                        byOf.put(Integer.parseInt(words[0]), new By(Integer.parseInt(words[1]), words[2]));
+                    }
                     case "session-model" -> {
                         var words = rest.split(" ", 5);
                         var provider = lotus.agent.scope.AgentSettings.Provider.valueOf(words[1]);
@@ -537,11 +600,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     }
                 }
             }
-            for (var e : models.entrySet()) {
-                int i = e.getKey();
-                if (i >= 0 && i < sessions.size()) {
-                    sessions.set(i, new SessionTab(sessions.get(i).file(), Optional.of(e.getValue())));
-                }
+            for (int i = 0; i < sessions.size(); i++) {
+                var by = Optional.ofNullable(byOf.get(i)).filter(b -> b.parent() < sessions.size());
+                sessions.set(i, new SessionTab(sessions.get(i).file(), Optional.ofNullable(models.get(i)),
+                        botsOf.getOrDefault(i, Map.of()), by));
             }
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
@@ -1033,6 +1095,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var taken = new java.util.HashSet<String>();
         var target = "";
         int place = 0;
+        var ids = new ArrayList<String>(); // each tab's session, by its place in the workspace
         for (var l : f.sessions()) {
             String id;
             if (l.saved().isPresent() && !open.contains(l.tab().file().get())) {
@@ -1059,7 +1122,18 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             if (!id.isEmpty() && l.tab().model().isPresent()) {
                 h = h.layout(h.layout().pick(id, l.tab().model().get().settings(now)));
             }
+            if (!id.isEmpty() && !l.tab().bots().isEmpty()) {
+                h = h.layout(h.layout().bots(h.layout().bots().overrides(id, l.tab().bots())));
+            }
+            ids.add(id);
             place++;
+        }
+        for (int i = 0; i < ids.size(); i++) { // who started each session a bot runs
+            var by = f.sessions().get(i).tab().by();
+            if (by.isPresent() && !ids.get(i).isEmpty() && !ids.get(by.get().parent()).isEmpty()) {
+                h = h.layout(h.layout().bots(h.layout().bots().spawned(ids.get(i),
+                        new Bots.Spawned(ids.get(by.get().parent()), by.get().bot()))));
+            }
         }
         if (untouched && !taken.contains(first.id())) {
             h = h.without(0, m.prefs().defaultMode());
