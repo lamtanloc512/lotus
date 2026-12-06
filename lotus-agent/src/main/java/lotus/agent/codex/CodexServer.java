@@ -58,6 +58,17 @@ public final class CodexServer implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final JsonNode ENDED = JSON.createObjectNode().put("method", "lotus/ended");
 
+    /** An HTTP 401 standing as a status of its own, never inside a word, a number or a path. */
+    private static final java.util.regex.Pattern UNAUTHORIZED = java.util.regex.Pattern.compile("(?<![\\w/\\\\.-])401(?![\\w/\\\\.-])");
+
+    /**
+     * Whether an error says Codex refused the account: a 401 status, not a 401 that a temporary folder's name or
+     * another number happens to hold.
+     */
+    static boolean signedOut(String message) {
+        return message != null && UNAUTHORIZED.matcher(message).find();
+    }
+
     /** How long Codex has to answer a request such as {@code turn/start}. */
     static final Duration ANSWER = Duration.ofSeconds(60);
 
@@ -589,7 +600,7 @@ public final class CodexServer implements AutoCloseable {
             return true;
         } catch (IOException e) {
             turns.remove(session, turn);
-            emit.accept(new AgentEvent.Finished(e.getMessage() != null && e.getMessage().contains("401")
+            emit.accept(new AgentEvent.Finished(signedOut(e.getMessage())
                     ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login"
                     : "Codex: " + e.getMessage(), false));
             return true;
@@ -1072,7 +1083,7 @@ public final class CodexServer implements AutoCloseable {
                 return over(session, turn, emit);
             }
             case AppServerEvents.Failed(var message, var stopped) -> {
-                var why = stopped ? "" : message.contains("401")
+                var why = stopped ? "" : signedOut(message)
                         ? "Codex is not signed in: use Sign in to Codex in Settings, or run codex login" : message;
                 if (!agent.isEmpty()) {
                     out.accept(new AgentEvent.Finished(why, stopped));

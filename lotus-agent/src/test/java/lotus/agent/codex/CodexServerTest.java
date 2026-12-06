@@ -16,6 +16,7 @@ import lotus.agent.Session;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -303,6 +304,17 @@ class CodexServerTest {
         assertThat(events).hasSize(1);
         assertThat(events.getFirst()).isInstanceOfSatisfying(AgentEvent.Finished.class,
                 f -> assertThat(f.error()).startsWith("Codex: "));
+    }
+
+    /** A 401 inside a folder's name or a longer number is not a refused account; a 401 status is. */
+    @Property
+    void onlyAStatusOf401MeansSignedOut(@ForAll @IntRange(min = 0, max = 99999) int before, @ForAll @IntRange(min = 0, max = 99999) int after) {
+        assertThat(CodexServer.signedOut("Cannot run program \"/tmp/junit" + before + "401" + after + "/missing\"")).isFalse();
+        assertThat(CodexServer.signedOut("Cannot run program \"/tmp/401/missing\"")).isFalse();
+        assertThat(CodexServer.signedOut("C:\\Temp\\401\\codex.exe not found")).isFalse();
+        assertThat(CodexServer.signedOut("unexpected status 401 Unauthorized: Missing bearer")).isTrue();
+        assertThat(CodexServer.signedOut("401")).isTrue();
+        assertThat(CodexServer.signedOut(null)).isFalse();
     }
 
     /** Any message, of any shape, reads without throwing; another thread's say nothing. */
