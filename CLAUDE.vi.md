@@ -67,7 +67,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0025 Nút](docs/adr/0025-buttons.vi.md): nút phẳng: PRIMARY, SECONDARY (tonal), OUTLINE, GHOST; hàng Settings và thanh lưu.
 - [0026 Liên kết với phím lệnh](docs/adr/0026-links-with-the-command-key.vi.md): lexer chọn tên, server xác nhận có định nghĩa (`Code.Answers`) rồi mới gạch chân.
 - [0027 Độ rộng các panel](docs/adr/0027-panel-widths.vi.md): nội dung giữ `CONTENT_BASIS`; panel hai bên rộng cố định với `shrinkTo`; splitter kéo 1:1.
-- [0028 Language server](docs/adr/0028-language-servers.vi.md): tìm trên `PATH` hoặc tự quản lý trong `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json`.
+- [0028 Language server](docs/adr/0028-language-servers.vi.md): tìm trên `PATH` hoặc tự quản lý trong `~/.lotuspad/servers` (`ManagedServers`, `ServerSources`, `Archive`); `servers.json` đặt đè lên settings mặc định có sẵn (`ServerConfig.DEFAULT_SETTINGS`: Metals tự import build).
 - [0029 Chat của agent](docs/adr/0029-agent-chat.vi.md): `Style.selectable`, câu trả lời Markdown, những gì gập (`Chat`), một menu model tìm được (`ModelMenu`), các phần của panel phải, ô soạn xuống dòng, đưa lệnh xuống nền.
 - [0030 Agent files](docs/adr/0030-agent-files.vi.md): panel phải giữ các thay đổi của phiên; mọi lối tới file agent tạo đều mở được nó.
 - [0031 Context usage](docs/adr/0031-context-usage.vi.md): `AgentEvent.Usage` đúng như mỗi backend báo, không bịa; `ContextUse`; chip effort; giới hạn tài khoản (`AgentEvent.Limits`, `RateLimits`) và chi phí (`AgentEvent.Spent`, định dạng session 8) trong composer (`Spending`).
