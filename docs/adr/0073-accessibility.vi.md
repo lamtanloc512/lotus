@@ -3,7 +3,7 @@
 > Bản đọc tiếng Việt của [0073-accessibility.md](0073-accessibility.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Đề xuất
+- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05); bước 2 đến 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -35,7 +35,7 @@
   - Đây là ba khối việc lớn, tách rời nhau, mỗi khối có lỗi riêng. COM provider viết tay qua FFM rất khó làm đúng.
 - **C. `javax.accessibility`.** Cần peer của AWT, mà cửa sổ của mình là của JWM chứ không phải AWT. Không dùng được.
 
-## Quyết định (đề xuất)
+## Quyết định
 
 Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm thuần trong `lotus.core`. Cầu nối là một engine trong `lotus.desktop`. Làm thành sáu bước, mỗi bước có luật riêng.
 
@@ -59,7 +59,8 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
   - danh sách, cây và menu: `LIST`, `LIST_ITEM`, `TREE`, `TREE_ITEM`, `MENU`, `MENU_ITEM`, `MENU_BAR`;
   - hộp thoại và thông báo: `DIALOG`, `ALERT`, `STATUS`;
   - nội dung: `HEADING`, `IMAGE`, `PROGRESS`, `TOOLBAR`, `GROUP`, `REGION`, `SCROLL_VIEW`, `SPLITTER`, `TERMINAL`, `DOCUMENT`;
-  - `NONE`, giữ box nằm ngoài cây.
+  - `TEXT`, chữ chỉ để đọc;
+  - `NONE`: box không là node, và những gì nó chứa đứng vào box bao quanh nó.
 - Box không ghi role thì nhận role từ chính nó, nên phần lớn một app chạy được mà không phải sửa gì:
 
   | Node | Role của nó |
@@ -69,25 +70,31 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
   | `Editor` | `TEXT_AREA` (`DOCUMENT` khi chỉ đọc) |
   | `Grid` | `TERMINAL` |
   | `Picture` hoặc `Drawing` | `IMAGE` |
-  | `Graphic` không có label | ẩn |
+  | `Graphic` không có label hay tooltip | bỏ ra ngoài |
   | Box cuộn | `SCROLL_VIEW` |
   | Thanh chia (`onDrag`) | `SPLITTER` |
   | Lớp stack nhận các lần nhấn | `DIALOG` |
-  | `Text` | chữ tĩnh |
-  | Box khác | `GROUP`, hoặc để ngoài cây khi không mang nghĩa gì |
+  | Cột windowed, và mỗi con của nó | `LIST`, `LIST_ITEM` |
+  | `Text` | `TEXT` |
+  | Box khác | `GROUP` khi có label hay tooltip, nếu không thì không là node: những gì nó chứa đứng vào box bao quanh |
 
 - **Tên** của box lấy từ cái đầu tiên mà nó có trong danh sách này:
   1. `label` của nó;
   2. `tooltip` của nó (nên mọi nút icon mà bộ đọc `Kit.tips` đặt tên đều đã có tên);
-  3. chữ bên trong nó, ghép lại và có giới hạn.
+  3. với role được gọi tên theo những gì nó hiện (button, link, checkbox, switch, radio, tab, menu item, heading, tree
+     item, slider, progress, image), chữ bên trong nó, ghép lại và cắt ở 256 ký tự. Bên trong role như thế, chỉ cái
+     nhấn hay focus được, hoặc có role riêng, mới còn là node; phần còn lại là tên của nó.
+  - Ô nhập không có label thì lấy placeholder làm tên, và giá trị của nó là `value`.
 - `Cmd.announce(text, politeness)` nói một điều mà không dời focus, qua một live region duy nhất của cửa sổ. Hai chỗ dùng: một toast, và một lượt agent vừa xong.
 
 **2. Cây (`lotus.core`, thuần)**
 
-- `AccessTree.of(measured, interaction)` dựng cây từ frame đã đặt chỗ và trạng thái của runtime:
+- `AccessTree.of(frame, focus, announcement, previous)` dựng cây từ frame đã đặt chỗ, `NodeId` đang focus,
+  `Announcement` cuối cùng và cây lần trước:
   - role, tên và trạng thái;
   - focus, lấy từ `Interaction`;
-  - khung, lấy từ `Measured.screen`;
+  - khung: hình chữ nhật box được bố cục, và trên node cuộn thì kèm offset của nó; `AccessTree.screen(id)` trừ offset của
+    các node cuộn bao quanh, ra đúng `Measured.screen`;
   - con theo thứ tự đọc.
 - Mỗi cây đã layout chỉ đi một lượt, đặt cạnh `Index`. Bước nào không đổi `Measured` thì không dựng gì.
 - **Dùng lại theo identity:**
@@ -107,7 +114,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 **3. Action là event (`lotus.core`)**
 
-- Những gì trình đọc yêu cầu đến dưới dạng một event của `Interaction`, `Event.Access(action, id)`:
+- Những gì trình đọc yêu cầu đến dưới dạng một event của `Interaction`, `Interaction.Read(action, target)` (`AccessAction`):
   - click, focus, cuộn tới cho thấy;
   - mở và đóng;
   - tăng và giảm;
@@ -125,7 +132,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 - **Không dựng gì cho tới khi có trình đọc nghe.** Callback activation khiến `Host` dựng cả cây một lần. Từ đó, sau mỗi frame tạo ra một `Measured` mới, `Host` gửi bản cập nhật qua `*_update_if_active`. Callback deactivation dừng việc này.
 - **Thread.**
   - Callback có thể đến trên thread khác: của AT-SPI thì luôn như vậy, của Windows thì có thể.
-  - Callback chỉ xếp `Event.Access` vào hàng đợi và đánh thức host, như các event của JWM.
+  - Callback chỉ xếp `Interaction.Read` vào hàng đợi và đánh thức host, như các event của JWM.
   - Cây được dựng và gửi trên UI thread.
   - Trên macOS, các lời gọi của AppKit vốn đã đến trên UI thread.
 - **Khi thiếu thư viện.** Thư viện thiếu hoặc không nạp được thì app chạy như bây giờ. `Report` báo việc đó một lần.
@@ -150,7 +157,8 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 **6. Thứ tự làm**
 
-1. `Access`, `Role`, role suy ra, `AccessTree`, `Event.Access`, `Cmd.announce`, dòng dump và các luật bên dưới. Tất cả chạy headless, làm được trên mọi máy.
+1. `Access`, `Role`, role suy ra, `AccessTree`, `Interaction.Read`, `Cmd.announce`, dump và các luật bên dưới. Tất cả
+   chạy headless, làm được trên mọi máy. **Đã làm.**
 2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`.
 3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac.
 4. Chữ trong editor, ô nhập và terminal.
@@ -167,13 +175,30 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 - Lấy từ các file binary của bản phát hành nếu có bản dùng chung. Nếu không, mỗi runner trong CI tự build từ tag đã ghim (Rust và CMake). Mỗi file được kiểm bằng SHA-256.
 - Đóng gói cạnh thư viện của JWM trong mọi gói, và có mặt trong lần chạy train AOT.
 
+## Bước 1 đã làm thế nào
+
+- `lotus.api`: `Role`, `Access` (với `Checked` và `Politeness`), `Style.access`, `role` và `label`, và các hàm như thế
+  trên `Node.Box`; `Cmd.announce(text)` và `Cmd.announce(text, how)`, một `Cmd.Leaf` mà `Loop` giữ lại thành một
+  `Announcement` (chữ, mức khẩn và một số đếm) thay vì chạy.
+- `lotus.core`: `AccessTree`, `AccessNode` (id, path, `Access` đã điền role và tên, khung, offset cuộn, vị trí trong tập,
+  action, con) và `AccessAction` (`CLICK`, `FOCUS`, `SCROLL_INTO_VIEW`, `SHOW_CONTEXT_MENU`). `Interaction.Read` chạy
+  chúng qua đúng đường của chuột và phím: message của lần nhấn, focus của Tab kèm vòng focus, phần cuộn tới mà Tab dùng,
+  menu của chuột phải đặt ở giữa box.
+- Id: `ROOT` là 1, `ANNOUNCER` là 2, box bắt đầu từ 16; box giữ id khi còn là node, bảng id dựng lại mỗi lần duyệt nên id
+  của box đã mất bị bỏ.
+- Announcer là một node `STATUS` có khung bằng 0, con cuối của gốc; mỗi thông báo mới là một instance node mới, nên vẫn
+  được gửi khi nó nói giống thông báo trước.
+- Headless: `Headless.access()` và `Headless.read(action, id)`.
+- Luật: `AccessLawsTest` (`lotus-api`, monoid, và monoid của `Style` có `access` qua `Gen`) và `AccessTreeLawsTest`
+  (`lotus-core`, mọi luật bên dưới không cần text run hay kit).
+
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 
 - **Có tên:**
   - Mọi box mà chuột hay phím tác động được đều có role và một tên không rỗng.
   - Luật chạy qua các cây kit sinh ngẫu nhiên và mọi màn hình của `Showcase`, như `HoverLawTest` làm với hover.
 - **Focus khớp:** focus của cây luôn là `NodeId` đang được focus trong `Interaction`.
-- **Một cách cư xử:** `Event.Access(CLICK, id)` gửi đúng các message mà một lần nhấn chuột vào giữa box đó gửi. Focus, mở và các action về chữ cũng khớp với phím tương ứng theo cùng cách.
+- **Một cách cư xử:** `Interaction.Read(CLICK, id)` gửi đúng các message mà một lần nhấn chuột vào giữa box đó gửi. Focus, mở và các action về chữ cũng khớp với phím tương ứng theo cùng cách.
 - **Khung khớp:** khung của mỗi node là hình chữ nhật của box trên màn hình (`Measured.screen`), tính cả cuộn.
 - **Dùng lại:**
   - Cùng `Measured` và cùng trạng thái cho ra cùng instance cây.
@@ -197,7 +222,8 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 - Mỗi control mới ghi role và trạng thái ngay khi viết. Handler nhấn mà không có tên thì luật sẽ báo lỗi, nên kit không thể thêm một control mà trình đọc không thấy.
 - `lotus.desktop` có thêm một thư viện native cho mỗi nền tảng. Nạp lỗi thì chỉ mất tính năng này.
-- Dump của cây (`Headless.dump`) có thêm một dòng `access` cho mỗi node (`role=button name="Save" checked=on`). Agent và test đọc được đúng những gì trình đọc màn hình sẽ đọc.
+- `AccessTree.dump()` (`Headless.access().dump()`) viết cây mỗi node một dòng, thụt lề: `button "Save" checked=on
+  3/12 focused`. Agent và test đọc được đúng những gì trình đọc màn hình sẽ đọc. `Headless.dump` giữ nguyên.
 - `lotus.platform` không còn cần cho accessibility. Dòng của nó trong `CLAUDE.md` chỉ giữ phần còn lại.
 
 ## Câu hỏi còn mở

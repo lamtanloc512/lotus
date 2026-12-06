@@ -3,7 +3,7 @@
 > Vietnamese reader copy: [0073-accessibility.vi.md](0073-accessibility.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-05
-- **Status:** Proposed
+- **Status:** Accepted. Step 1 built (2026-12-05); steps 2 to 6 to come.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -35,7 +35,7 @@
   - Three large, separate pieces of work, each with its own bugs. COM providers written by hand through FFM are hard to get right.
 - **C. `javax.accessibility`.** It needs AWT peers, and our windows are JWM's, not AWT's. It is not usable.
 
-## Decision (proposed)
+## Decision
 
 Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus.core`. The bridge is one engine in `lotus.desktop`. It ships in six steps, each with its laws.
 
@@ -59,7 +59,8 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
   - lists, trees and menus: `LIST`, `LIST_ITEM`, `TREE`, `TREE_ITEM`, `MENU`, `MENU_ITEM`, `MENU_BAR`;
   - windows and messages: `DIALOG`, `ALERT`, `STATUS`;
   - content: `HEADING`, `IMAGE`, `PROGRESS`, `TOOLBAR`, `GROUP`, `REGION`, `SCROLL_VIEW`, `SPLITTER`, `TERMINAL`, `DOCUMENT`;
-  - `NONE`, which keeps a box out of the tree.
+  - `TEXT`, text that is only read;
+  - `NONE`: the box is not a node, and what it holds stands in the box around it.
 - A box that names no role gets one from what it already is, so most of an app works with no change:
 
   | The node | Its role |
@@ -69,25 +70,31 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
   | `Editor` | `TEXT_AREA` (`DOCUMENT` when read-only) |
   | `Grid` | `TERMINAL` |
   | `Picture`, or `Drawing` | `IMAGE` |
-  | `Graphic` with no label | hidden |
+  | `Graphic` with no label or tooltip | left out |
   | Scrolling box | `SCROLL_VIEW` |
   | Splitter (`onDrag`) | `SPLITTER` |
   | Stack layer that takes the presses | `DIALOG` |
-  | `Text` | static text |
-  | Other boxes | `GROUP`, or left out of the tree when they carry no meaning |
+  | Windowed column, and each of its children | `LIST`, `LIST_ITEM` |
+  | `Text` | `TEXT` |
+  | Other boxes | `GROUP` when labelled or tipped, else not a node: what they hold stands in the box around them |
 
 - A box's **name** comes from the first of these that it has:
   1. its `label`;
   2. its `tooltip` (so every icon button the `Kit.tips` reader names is already named);
-  3. the text inside it, joined and bounded.
+  3. for a role named by what it shows (button, link, checkbox, switch, radio, tab, menu item, heading, tree item,
+     slider, progress, image), the text inside it, joined and cut at 256 characters. Inside such a role only what can be
+     pressed or focused, or has a role of its own, stays a node; the rest is its name.
+  - An input with no label is named by its placeholder, and its value is its `value`.
 - `Cmd.announce(text, politeness)` says something without moving focus, through one live region that the window owns. Two uses: a toast, and an agent turn that ends.
 
 **2. The tree (`lotus.core`, pure)**
 
-- `AccessTree.of(measured, interaction)` builds the tree from the placed frame and the runtime's state:
+- `AccessTree.of(frame, focus, announcement, previous)` builds the tree from the placed frame, the focused `NodeId`,
+  the last `Announcement` and the last tree:
   - roles, names and states;
   - focus, from `Interaction`;
-  - bounds, from `Measured.screen`;
+  - bounds: the box's laid-out rectangle, and on a scrolling node its offsets; `AccessTree.screen(id)` takes the
+    offsets of the scrolling nodes around it away, which is `Measured.screen`;
   - children in reading order.
 - It is one walk per laid-out tree, beside `Index`. A step that changes no `Measured` builds nothing.
 - **Reuse by identity:**
@@ -107,7 +114,7 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 **3. Actions as events (`lotus.core`)**
 
-- What a reader asks for arrives as an `Interaction` event, `Event.Access(action, id)`:
+- What a reader asks for arrives as an `Interaction` event, `Interaction.Read(action, target)` (`AccessAction`):
   - click, focus, scroll into view;
   - expand and collapse;
   - increment and decrement;
@@ -125,7 +132,7 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 - **Nothing is built until a reader listens.** The activation callback makes `Host` build the whole tree once. From then on, after each frame that made a new `Measured`, `Host` sends the update through `*_update_if_active`. The deactivation callback stops it.
 - **Threads.**
   - Callbacks can come on another thread: AT-SPI's always do, and Windows' may.
-  - They only queue `Event.Access` and wake the host, as JWM's events do.
+  - They only queue `Interaction.Read` and wake the host, as JWM's events do.
   - The tree is built and sent on the UI thread.
   - On macOS, AppKit's calls already come on the UI thread.
 - **When the library is missing.** A missing or unloadable library leaves the app as it is today. `Report` says so once.
@@ -150,7 +157,8 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 **6. Order of work**
 
-1. `Access`, `Role`, inferred roles, `AccessTree`, `Event.Access`, `Cmd.announce`, the dump and the laws below. All headless, done on any machine.
+1. `Access`, `Role`, inferred roles, `AccessTree`, `Interaction.Read`, `Cmd.announce`, the dump and the laws below. All
+   headless, done on any machine. **Built.**
 2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen.
 3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac.
 4. Text in editors, inputs and the terminal.
@@ -167,13 +175,30 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 - Taken from the release's binaries if it publishes shared ones, else built from the pinned tag in CI by each runner (Rust and CMake). Each file is checked by its SHA-256.
 - Packaged beside JWM's library in every package, and in the AOT training run.
 
+## Step 1 as built
+
+- `lotus.api`: `Role`, `Access` (with `Checked` and `Politeness`), `Style.access`, `role` and `label`, and the same on
+  `Node.Box`; `Cmd.announce(text)` and `Cmd.announce(text, how)`, a `Cmd.Leaf` the `Loop` keeps as an `Announcement`
+  (its text, how and a count) instead of running it.
+- `lotus.core`: `AccessTree`, `AccessNode` (id, path, `Access` with its role and name resolved, bounds, scroll offsets,
+  place in its set, actions, children) and `AccessAction` (`CLICK`, `FOCUS`, `SCROLL_INTO_VIEW`,
+  `SHOW_CONTEXT_MENU`). `Interaction.Read` runs them through what the pointer and keys run: a press's message, Tab's
+  focus with its ring, the reveal that Tab scrolls with, a right click's menu at the box's middle.
+- Ids: `ROOT` is 1, `ANNOUNCER` 2, boxes from 16; a box keeps its id while it stays a node, the table is rebuilt each
+  walk, so the ids of boxes gone are dropped.
+- The announcer is a `STATUS` node with zero bounds, the last child of the root; every new announcement is a new node
+  instance, so it is sent even when it says what the last one said.
+- Headless: `Headless.access()` and `Headless.read(action, id)`.
+- Laws: `AccessLawsTest` (`lotus-api`, the monoid, and `Style`'s monoid with `access` set through `Gen`) and
+  `AccessTreeLawsTest` (`lotus-core`, every law below that needs no text runs or kit).
+
 ## Laws (each a jqwik property, headless)
 
 - **Named:**
   - Every box a pointer or a key can act on has a role and a non-empty name.
   - This runs over generated kit trees and every `Showcase` screen, as `HoverLawTest` does for hover.
 - **Focus agrees:** the tree's focus is `Interaction`'s focused `NodeId`, always.
-- **One behaviour:** `Event.Access(CLICK, id)` sends exactly the messages a pointer press at the centre of that box sends. Focus, expand and the text actions match their keys the same way.
+- **One behaviour:** `Interaction.Read(CLICK, id)` sends exactly the messages a pointer press at the centre of that box sends. Focus, expand and the text actions match their keys the same way.
 - **Bounds agree:** each node's bounds are its box's rectangle on screen (`Measured.screen`), scrolling included.
 - **Reuse:**
   - The same `Measured` and state give the same tree instance.
@@ -197,7 +222,8 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 - Every new control names its role and state when it is written. A press handler with no name fails the law, so the kit cannot grow a control that readers cannot see.
 - `lotus.desktop` gains one native library per platform. A failure to load it costs nothing but the feature.
-- The tree dump (`Headless.dump`) gains one `access` line per node (`role=button name="Save" checked=on`). Agents and tests read what a screen reader would read.
+- `AccessTree.dump()` (`Headless.access().dump()`) writes the tree one node a line, indented: `button "Save"
+  checked=on 3/12 focused`. Agents and tests read what a screen reader would read. `Headless.dump` is unchanged.
 - `lotus.platform` is no longer needed for accessibility. Its row in `CLAUDE.md` keeps only what is left.
 
 ## Open questions

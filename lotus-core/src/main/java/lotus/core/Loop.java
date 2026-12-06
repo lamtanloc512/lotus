@@ -69,6 +69,7 @@ public final class Loop<S, M> implements AutoCloseable {
     private volatile Probe probe = Probe.NONE;
     private String last = "init";
     private volatile Fault stale;
+    private Announcement announcement = Announcement.NONE;
 
     private Loop(Program<S, M> program, Size viewport, TextMeasurer text, ExecutorService executor, Runnable wake) {
         this.program = Objects.requireNonNull(program, "program");
@@ -104,6 +105,14 @@ public final class Loop<S, M> implements AutoCloseable {
     /** The placed tree for the current state and viewport. */
     public Measured<M> measured() {
         return measured;
+    }
+
+    /**
+     * The last thing the program had screen readers say ({@link Cmd#announce}), or {@link Announcement#NONE}. UI
+     * thread only.
+     */
+    public Announcement announcement() {
+        return announcement;
     }
 
     /** The viewport the tree is laid out in. */
@@ -317,6 +326,10 @@ public final class Loop<S, M> implements AutoCloseable {
 
     private void start(Cmd<M> cmd) {
         for (var leaf : cmd.leaves()) {
+            if (leaf instanceof Cmd.Announce<M>(var text, var how)) {
+                announcement = announcement.then(text, how);
+                continue;
+            }
             if (leaf instanceof Cmd.After<M>(var delay, var message)) {
                 if (executor == null) {
                     timers.add(new Timer<>(clock + delay.toNanos() / 1e9, timersMade++, message));
@@ -365,6 +378,7 @@ public final class Loop<S, M> implements AutoCloseable {
                 out.accept(message);
             }
             case Cmd.After<M> _ -> throw new IllegalStateException("delays are started by start()");
+            case Cmd.Announce<M> _ -> throw new IllegalStateException("announcements are kept by start()");
             case Cmd.Stream<M>(var work, var done) -> {
                 Result<Void> outcome;
                 try {

@@ -23,7 +23,7 @@ import java.util.function.Function;
 public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
 
     /** One piece of work: {@link Perform} (one outcome) or {@link Stream} (messages as they come). */
-    sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream, After {
+    sealed interface Leaf<M> extends Cmd<M> permits Perform, Stream, After, Announce {
     }
 
     /**
@@ -118,6 +118,35 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
                 throw new IllegalArgumentException("a delay is never negative, got " + delay);
             }
         }
+    }
+
+    /**
+     * Has screen readers say {@code text} without moving the focus: a notification, the end of a long task. The
+     * runtime keeps the last thing said on a live region of the window, read {@code how} soon; saying the same text
+     * again is read again. Sends no message.
+     *
+     * @param text what to say, not blank
+     * @param how  how soon a reader says it
+     * @param <M>  the message type
+     */
+    record Announce<M>(String text, Access.Politeness how) implements Leaf<M> {
+        public Announce {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(how, "how");
+            if (text.isBlank()) {
+                throw new IllegalArgumentException("an announcement says something");
+            }
+        }
+    }
+
+    /** Has screen readers say {@code text} when they finish what they are saying; see {@link Announce}. */
+    static <M> Cmd<M> announce(String text) {
+        return new Announce<>(text, Access.Politeness.POLITE);
+    }
+
+    /** Has screen readers say {@code text}, {@code how} soon; see {@link Announce}. */
+    static <M> Cmd<M> announce(String text, Access.Politeness how) {
+        return new Announce<>(text, how);
     }
 
     /** Sends {@code message} after {@code delay}; see {@link After}. */

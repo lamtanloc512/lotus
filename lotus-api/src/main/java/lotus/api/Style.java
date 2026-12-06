@@ -67,6 +67,7 @@ public final class Style {
     private final Boolean selectable;
     private final Boolean windowed;
     private final Boolean pans;
+    private final Access access;
 
     private Style(Builder b) {
         padding = b.padding;
@@ -112,6 +113,7 @@ public final class Style {
         selectable = b.selectable;
         windowed = b.windowed;
         pans = b.pans;
+        access = b.access;
     }
 
     /** A style with no property set; the identity of {@link #combine}. */
@@ -169,6 +171,7 @@ public final class Style {
             if (other.selectable != null) b.selectable = other.selectable;
             if (other.windowed != null) b.windowed = other.windowed;
             if (other.pans != null) b.pans = other.pans;
+            if (other.access != null) b.access = b.access == null ? other.access : b.access.combine(other.access);
         });
     }
 
@@ -618,6 +621,30 @@ public final class Style {
         return Optional.ofNullable(tooltip);
     }
 
+    /**
+     * What a screen reader says about the box ({@link Access}): combined over what the style already says, property by
+     * property, so {@code role} and {@code label} set apart add up. Not inherited.
+     */
+    public Style access(Access value) {
+        Objects.requireNonNull(value, "access");
+        return value.isEmpty() ? this : with(b -> b.access = b.access == null ? value : b.access.combine(value));
+    }
+
+    /** This style with {@code role} for screen readers; see {@link #access(Access)}. */
+    public Style role(Role role) {
+        return access(Access.of(role));
+    }
+
+    /** This style named {@code text} for screen readers; blank text sets none. See {@link #access(Access)}. */
+    public Style label(String text) {
+        return access(Access.empty().label(text));
+    }
+
+    /** What a screen reader says about the box, if anything is set. */
+    public Optional<Access> access() {
+        return Optional.ofNullable(access);
+    }
+
     /** The pointer shape, if set. */
     public Optional<Cursor> cursor() {
         return Optional.ofNullable(cursor);
@@ -849,7 +876,8 @@ public final class Style {
                 && Objects.equals(tooltip, s.tooltip)
                 && Objects.equals(selectable, s.selectable)
                 && Objects.equals(windowed, s.windowed)
-                && Objects.equals(pans, s.pans);
+                && Objects.equals(pans, s.pans)
+                && Objects.equals(access, s.access);
     }
 
     @Override
@@ -857,7 +885,7 @@ public final class Style {
         return Objects.hash(padding, gap, background, radius, align, color, fontSize, fontWeight, italic, width, height, grow,
                 border, shadow, lineHeight, letterSpacing, maxLines, maxWidth, maxHeight, fontFamily, scrollY, scrollX, hover, active,
                 transition, clip, passThrough, reveal, noWrap, wraps, giveUp, shrinkTo, keepEnd, sheen, opacity, enter, exit, cycle, cursor,
-                tooltip, selectable, windowed, pans);
+                tooltip, selectable, windowed, pans, access);
     }
 
     @Override
@@ -906,6 +934,7 @@ public final class Style {
         append(b, "selectable", selectable);
         append(b, "windowed", windowed);
         append(b, "pans", pans);
+        append(b, "access", access);
         if (b.charAt(b.length() - 1) == ' ') {
             b.setLength(b.length() - 2);
         }
@@ -981,6 +1010,7 @@ public final class Style {
         Boolean selectable;
         Boolean windowed;
         Boolean pans;
+        Access access;
 
         Builder() {
         }
@@ -1029,6 +1059,7 @@ public final class Style {
             selectable = s.selectable;
             windowed = s.windowed;
             pans = s.pans;
+            access = s.access;
         }
 
         Style build() {
