@@ -68,7 +68,7 @@ carries its own Java runtime, so there is nothing else to install. Report what b
 
 | Platform | File | First launch |
 |---|---|---|
-| **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.2-macos-arm64.zip` or `-macos-x64.zip` | Not signed yet. Move it to Applications, then run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
+| **macOS** 12+ (Apple silicon or Intel) | `Lotuspad-0.1.3-macos-arm64.zip` or `-macos-x64.zip` | Signed with Developer ID and notarized by Apple from 0.1.3: move it to Applications and open it. For 0.1.2 and older, which were not signed, run `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` once. |
 | **Linux** (x86_64 or aarch64) | `Lotuspad-0.1.2-linux-x86_64.AppImage` or `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, then run it. Needs OpenGL and EGL, which any desktop has. `./Lotuspad-*.AppImage agent …` runs the agent. |
 | **Windows** x64 (preview) | `Lotuspad-<version>-windows-x64-setup.exe`, or `-windows-x64.zip` to run from any folder | The installer is a setup wizard: it installs into Program Files (or, for you alone, into `%LOCALAPPDATA%\Programs`), with a Start menu entry and an uninstaller. Not signed yet, so SmartScreen asks once: *More info › Run anyway*. The terminal panel waits for ConPTY. 0.1.2 has the zip alone; the installer comes with the next release. |
 
@@ -105,7 +105,7 @@ lotus-pad/packaging/linux/build-appimage.sh target/dist        # on Linux; needs
 lotus-pad/packaging/windows/build-windows.sh target/dist       # on Windows, in Git Bash; needs Inno Setup 6
 ```
 
-The [release workflow](.github/workflows/release.yml) builds all six files for every `v*` tag.
+The [release workflow](.github/workflows/release.yml) builds all six files for every `v*` tag and signs and notarizes the macOS apps ([Releasing](CONTRIBUTING.md#releasing)).
 </details>
 
 ## The Lotus framework

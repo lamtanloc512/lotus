@@ -1,11 +1,11 @@
-Lotuspad 0.1.2 for macOS (preview, not signed)
+Lotuspad 0.1.3 for macOS (preview)
 
 1. Drag Lotuspad.app into your Applications folder.
-2. Apple has not signed the app, so macOS blocks the first launch. Open the app once, then go to
-   System Settings > Privacy & Security and press "Open Anyway" near the bottom of the page.
-   Or run this in Terminal:
+2. Open it. A release is signed with a Developer ID and notarized by Apple, so macOS opens it after asking once
+   whether to open an app downloaded from the internet.
+   A build that is not signed (one you built yourself, or a release built without the signing keys) is blocked
+   at first launch: go to System Settings > Privacy & Security and press "Open Anyway", or run in Terminal
        xattr -dr com.apple.quarantine /Applications/Lotuspad.app
-   (Since macOS 15, right-click > Open is no longer enough.)
 3. Lotuspad opens the folder open last time (your home folder the first time); Cmd+O opens another.
    The dark theme follows macOS's Dark appearance.
 
@@ -18,14 +18,14 @@ Licence: Apache-2.0.
 
 -------- Tiếng Việt --------
 
-Lotuspad 0.1.2 cho macOS (bản thử, chưa ký)
+Lotuspad 0.1.3 cho macOS (bản thử)
 
 1. Kéo Lotuspad.app vào thư mục Applications.
-2. Vì app chưa được Apple ký, macOS sẽ chặn lần mở đầu. Hãy mở app một lần, rồi vào
-   Cài đặt hệ thống > Quyền riêng tư & Bảo mật > nhấn "Vẫn mở" (Open Anyway) ở cuối trang.
-   Hoặc chạy lệnh này trong Terminal:
+2. Mở app. Bản phát hành được ký bằng Developer ID và Apple notarize, nên macOS mở được sau khi hỏi
+   một lần có mở app tải từ internet không.
+   Bản chưa ký (tự build, hoặc bản phát hành build không có khoá ký) bị chặn lần mở đầu: vào
+   Cài đặt hệ thống > Quyền riêng tư & Bảo mật > nhấn "Vẫn mở" (Open Anyway), hoặc chạy trong Terminal
        xattr -dr com.apple.quarantine /Applications/Lotuspad.app
-   (Từ macOS 15, nhấp chuột phải > Open không còn đủ.)
 3. Mở app: nó mở lại thư mục lần trước (lần đầu là thư mục nhà). ⌘O hoặc nút thư mục
    trên thanh trên cùng để mở thư mục khác. Theme tối tự bật khi macOS ở chế độ Dark.
 

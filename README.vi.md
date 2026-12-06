@@ -68,7 +68,7 @@ Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. G�
 
 | Nền tảng | File | Lần mở đầu tiên |
 |---|---|---|
-| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.2-macos-arm64.zip` hoặc `-macos-x64.zip` | Chưa được ký. Kéo vào Applications, rồi chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
+| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.3-macos-arm64.zip` hoặc `-macos-x64.zip` | Từ 0.1.3 được ký bằng Developer ID và Apple notarize: kéo vào Applications rồi mở. Với 0.1.2 trở về trước, chưa ký, chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
 | **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.2-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
 | **Windows** x64 (bản xem trước) | `Lotuspad-<version>-windows-x64-setup.exe`, hoặc `-windows-x64.zip` để chạy từ thư mục bất kỳ | Bộ cài đặt là một wizard: cài vào Program Files (hoặc, chỉ cho riêng bạn, vào `%LOCALAPPDATA%\Programs`), có mục trong Start menu và trình gỡ cài đặt. Chưa có chữ ký, nên SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. Bản 0.1.2 chỉ có zip; bộ cài đặt có từ bản phát hành kế tiếp. |
 
@@ -105,7 +105,7 @@ lotus-pad/packaging/linux/build-appimage.sh target/dist        # trên Linux; c�
 lotus-pad/packaging/windows/build-windows.sh target/dist       # trên Windows, trong Git Bash; cần Inno Setup 6
 ```
 
-[Workflow phát hành](.github/workflows/release.yml) build cả sáu file cho mỗi tag `v*`.
+[Workflow phát hành](.github/workflows/release.yml) build cả sáu file cho mỗi tag `v*`, rồi ký và notarize app macOS ([Phát hành](CONTRIBUTING.vi.md#phát-hành)).
 </details>
 
 ## Framework Lotus

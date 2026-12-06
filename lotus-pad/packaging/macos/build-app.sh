@@ -126,12 +126,8 @@ cat > "$APP/Info.plist" <<EOF
 EOF
 
 # the app is whole (its Info.plist written) before it is launched to train: AppKit hangs a bundle without one
-if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PLIST_ARCH" ]; then
-  CP=""
-  for j in $JARS; do CP="$CP${CP:+:}$APP/Resources/lib/$j"; done
-  # the same collector as the launcher's: a cache made with another one is refused
-  "$HERE/../train-aot.sh" "$APP/Resources/Lotuspad.aot" "$REPO" "$APP/MacOS/Lotuspad" -XstartOnFirstThread \
-    -XX:+UseZGC -Xmx4g -XX:SoftMaxHeapSize=768m -XX:ZUncommitDelay=30 --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
+if [ "${NO_AOT-}" != 1 ]; then
+  "$HERE/train-app.sh" "$WORK/Lotuspad.app" "$REPO"
 fi
 
 cp "$HERE/README-mac.txt" "$WORK/README.txt"

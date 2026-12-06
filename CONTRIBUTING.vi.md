@@ -58,3 +58,25 @@ Tóm tắt:
 4. Mô tả những gì đã đổi và vì sao. Kèm ảnh chụp cho mọi thứ nhìn thấy được.
 
 Khi gửi đóng góp, bạn đồng ý rằng nó được cấp phép theo [Apache License 2.0](LICENSE), như phần còn lại của dự án.
+
+## Phát hành
+
+Người duy trì đẩy một tag `vX.Y.Z` (có hậu tố, như `v0.2.0-rc.1`, cho bản pre-release);
+[workflow release](.github/workflows/release.yml) chạy test, build mọi gói, ký và notarize app macOS, rồi phát hành.
+Trước khi gắn tag, mọi số phiên bản tăng một so với bản phát hành trước: `pom.xml` gốc và của mọi module,
+`build-app.sh`, `app-image.sh`, `Lotuspad.iss` và các file README trong gói.
+
+App macOS chỉ được ký trong job `sign-macos`, job duy nhất đọc các secret ký. Chúng nằm trong một GitHub environment
+tên `release` (Settings › Environments), nên chỉ cho tag `v*` và `main` dùng:
+
+| Secret | Chứa gì |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | chứng chỉ "Developer ID Application" kèm khoá riêng, xuất từ Keychain Access thành `.p12`, rồi mã hoá base64 (`base64 -i cert.p12 \| pbcopy`) |
+| `MACOS_CERTIFICATE_PASSWORD` | mật khẩu đặt khi xuất `.p12` |
+| `NOTARY_API_KEY_P8` | một App Store Connect API key (Users and Access › Integrations › Team Keys, vai trò Developer), file `.p8` nguyên dạng hoặc mã hoá base64 |
+| `NOTARY_API_KEY_ID` | ID của key đó |
+| `NOTARY_API_ISSUER_ID` | issuer ID hiện phía trên danh sách key |
+
+Job chỉ ký bằng Developer ID của team `MQT3MB6VWY`. Nó ký app từ trong ra ngoài với hardened runtime (`sign-app.sh`,
+cả thư viện native trong các jar, rồi làm lại AOT cache vì jar đã đổi), gửi app cho dịch vụ notary của Apple, gắn
+ticket (staple) và kiểm bằng `spctl`. Không có secret thì app macOS được phát hành chưa ký, kèm cảnh báo trên lần chạy.

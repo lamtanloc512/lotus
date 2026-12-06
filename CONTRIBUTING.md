@@ -58,3 +58,26 @@ short:
 
 By sending a contribution, you agree that it is licensed under the [Apache License 2.0](LICENSE), like the rest of
 the project.
+
+## Releasing
+
+A maintainer pushes a tag `vX.Y.Z` (with a suffix, such as `v0.2.0-rc.1`, for a pre-release); the
+[release workflow](.github/workflows/release.yml) runs the tests, builds every package, signs and notarizes the macOS
+apps, and publishes the release. Before the tag, every version number is one above the last release's: the root
+`pom.xml` and every module's, `build-app.sh`, `app-image.sh`, `Lotuspad.iss` and the README files of the packages.
+
+The macOS apps are signed in the `sign-macos` job only, the one job that reads the signing secrets. They live in a
+GitHub environment named `release` (Settings › Environments), which should allow only `v*` tags and `main`:
+
+| Secret | What it holds |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | the "Developer ID Application" certificate with its private key, exported from Keychain Access as a `.p12`, then base64-encoded (`base64 -i cert.p12 \| pbcopy`) |
+| `MACOS_CERTIFICATE_PASSWORD` | the password given when exporting the `.p12` |
+| `NOTARY_API_KEY_P8` | an App Store Connect API key (Users and Access › Integrations › Team Keys, role Developer), the `.p8` file as it is or base64-encoded |
+| `NOTARY_API_KEY_ID` | that key's ID |
+| `NOTARY_API_ISSUER_ID` | the issuer ID shown above the keys |
+
+The job signs only with a Developer ID of team `MQT3MB6VWY`. It signs the app inside out with the hardened runtime
+(`sign-app.sh`, the native libraries inside the jars too, then the AOT cache made again since the jars changed), sends
+it to Apple's notary service, staples the ticket and checks it with `spctl`. Without the secrets the macOS apps are
+released unsigned, with a warning on the run.

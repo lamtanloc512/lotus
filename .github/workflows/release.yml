@@ -6,6 +6,9 @@
 # launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
 # A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
 # Every build waits for the tests (the verify job, the same as CI's Linux job).
+# The macOS apps are signed with Developer ID and notarized in the sign-macos job, the only job that reads the signing
+# secrets: they live in the `release` environment (CONTRIBUTING.md, Releasing). Without them the apps are released unsigned,
+# with a warning.
 # Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
 name: Release
 
@@ -106,15 +109,139 @@ jobs:
           path: dist/Lotuspad-*
           if-no-files-found: error
 
+  # Signs each tested macOS build with Developer ID (sign-app.sh: inside out, the libraries in the jars too, the AOT
+  # cache made again on a Mac of the app's CPU), notarizes it with Apple and staples the ticket, so macOS opens it
+  # with no warning. The only job that can read the signing secrets.
+  sign-macos:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    env:
+      HAS_SIGNING: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.NOTARY_API_KEY_P8 != '' }}
+      # Only this team's Developer ID may sign releases (public: it is visible in every signed app).
+      APPLE_TEAM_ID: MQT3MB6VWY
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: lotuspad-macos-${{ matrix.arch }}
+          path: built
+
+      - name: Unpack the tested build
+        run: |
+          ZIP=$(ls built/Lotuspad-*-macos-"$ARCH".zip)
+          echo "ZIP_NAME=$(basename "$ZIP")" >> "$GITHUB_ENV"
+          mkdir work && ditto -x -k "$ZIP" work
+          ls work
+
+      - name: Warn about an unsigned release
+        if: env.HAS_SIGNING != 'true'
+        run: echo "::warning::Signing secrets are not set in the 'release' environment, so the macOS apps are released unsigned and macOS will block their first launch. See CONTRIBUTING.md, Releasing."
+
+      - name: Sign with Developer ID
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          TRAIN_FOLDER: ${{ github.workspace }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | grep -o "\"Developer ID Application: [^\"]*($APPLE_TEAM_ID)\"" | head -1 | tr -d '"')
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::MACOS_CERTIFICATE_P12 has no 'Developer ID Application' identity for team $APPLE_TEAM_ID"; exit 1
+          fi
+          echo "Signing as: $IDENTITY"
+          lotus-pad/packaging/macos/sign-app.sh work/Lotuspad.app "$IDENTITY"
+          codesign --verify --strict --verbose=2 work/Lotuspad.app
+          codesign -dv work/Lotuspad.app 2>&1 | grep -q "^TeamIdentifier=$APPLE_TEAM_ID$"
+
+      - name: Notarize and staple
+        if: env.HAS_SIGNING == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_API_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/notary.p8"
+          # the .p8 as it is, or base64-encoded
+          if printf '%s' "$NOTARY_KEY" | grep -q 'BEGIN PRIVATE KEY'; then
+            printf '%s\n' "$NOTARY_KEY" > "$KEY"
+          else
+            printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
+          fi
+          ditto -c -k --keepParent work/Lotuspad.app notarize.zip
+          xcrun notarytool submit notarize.zip --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
+            --wait --timeout 30m --output-format json | tee notary.json
+          rm -f notarize.zip
+          STATUS=$(python3 -c 'import json; print(json.load(open("notary.json"))["status"])')
+          if [ "$STATUS" != Accepted ]; then
+            ID=$(python3 -c 'import json; print(json.load(open("notary.json"))["id"])')
+            echo "::error::Notarization: $STATUS"
+            xcrun notarytool log "$ID" --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+            rm -f "$KEY"
+            exit 1
+          fi
+          rm -f "$KEY"
+          xcrun stapler staple work/Lotuspad.app
+          xcrun stapler validate work/Lotuspad.app
+          spctl --assess --type execute --verbose=2 work/Lotuspad.app
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+      - name: Package
+        run: |
+          mkdir signed
+          if [ "$HAS_SIGNING" = true ]; then
+            ditto -c -k --sequesterRsrc work "signed/$ZIP_NAME"
+          else
+            cp "built/$ZIP_NAME" signed/
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lotuspad-macos-${{ matrix.arch }}-signed
+          path: signed/Lotuspad-*
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, sign-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: lotuspad-linux-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lotuspad-windows-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lotuspad-macos-*-signed
           path: dist
           merge-multiple: true
       - name: Checksums
