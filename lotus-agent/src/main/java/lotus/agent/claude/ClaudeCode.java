@@ -225,7 +225,7 @@ public final class ClaudeCode implements AutoCloseable {
     List<String> command(Session.Mode mode, String model, String effort, Optional<String> resume) {
         var c = new ArrayList<>(List.of(claude.toString(), "-p", "--input-format", "stream-json", "--output-format",
                 "stream-json", "--verbose", "--permission-prompts", "host", "--permission-mode",
-                Control.permissionMode(mode)));
+                Control.permissionMode(mode), "--append-system-prompt", lotus.agent.UiBlocks.INSTRUCTIONS));
         if (!model.isBlank()) {
             c.addAll(List.of("--model", model.strip()));
         }

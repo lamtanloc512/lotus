@@ -1046,6 +1046,13 @@ final class Harness {
     }
 
     /**
+     * The user did {@code signal} on the generated surface {@code key} ({@link GenUi}), whose agent-written model is
+     * {@code base}.
+     */
+    record UiSignal(String key, lotus.a2ui.Signal signal, lotus.a2ui.Json base) implements Msg {
+    }
+
+    /**
      * Open what a link in the conversation points to: a web page in the browser, a file (a path in the session's
      * folder, with {@code :12} or {@code #L12} for a line) in the editor.
      */
@@ -1760,6 +1767,18 @@ final class Harness {
             }
             case ShowBeside(var overview) -> Next.of(m.harness(h.layout(h.layout().right(true)
                     .chat(h.layout().chat().overview(overview)))));
+            case UiSignal(var key, var signal, var base) -> switch (signal) {
+                case lotus.a2ui.Signal.Changed c -> {
+                    var chat = h.layout().chat();
+                    var model = lotus.a2ui.Data.set(chat.form(key).orElse(base), c.path(), c.value());
+                    yield Next.of(m.harness(h.layout(h.layout().chat(chat.form(key, model)))));
+                }
+                case lotus.a2ui.Signal.Acted a -> {
+                    var sent = submit(m, GenUi.request(a, java.time.Instant.now().toString()), env);
+                    yield Next.of(sent.state().harness(sent.state().harness().draft(h.draft())), sent.cmd());
+                }
+                case lotus.a2ui.Signal.Opened o -> update(m, new OpenChatLink(o.url()), env);
+            };
             case Flip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().flip(key)))));
             case Unclip(var key) -> Next.of(m.harness(h.layout(h.layout().chat(h.layout().chat().unclip(key)))));
             case Fold(var section) -> {

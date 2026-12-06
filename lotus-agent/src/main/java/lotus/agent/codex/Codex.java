@@ -257,6 +257,7 @@ public final class Codex {
             c.addAll(List.of("-m", model));
         }
         c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
+        c.addAll(List.of("-c", "developer_instructions=" + lotus.agent.UiBlocks.toml()));
         for (var image : images) {
             c.addAll(List.of("-i", image.toString()));
         }
