@@ -141,7 +141,7 @@ class CrewTest {
         assertThat(app.state().harness().layout().pick(child).orElseThrow().model()).isEqualTo("claude-opus-4-5");
 
         app.send(new Crews.Toggle(main, "reviewer")).settle();
-        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("no bots on");
+        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("No bots are on for this session");
         assertThat(ask(app, f -> new CrewDesk.Spawn(main, "reviewer", "", "Look", f))).contains("No bot reviewer");
     }
 
@@ -166,6 +166,65 @@ class CrewTest {
         app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
         assertThat(app.dump()).contains("text \"Test Writer\"");
         app.send(new Crews.DeleteBot("test-writer")).settle();
+        assertThat(agent.kept).isEmpty();
+    }
+
+    private static CompletableFuture<String> propose(Headless<Pad.Model, Pad.Msg> app,
+                                                     java.util.function.Function<CompletableFuture<String>,
+                                                             CrewDesk.Request> request) {
+        var answer = new CompletableFuture<String>();
+        app.send(new Crews.Asked(request.apply(answer))).settle();
+        return answer;
+    }
+
+    /**
+     * An agent proposes a bot: the dialog opens filled in and says who proposed it, nothing is kept until the user
+     * saves; the agent is told what the user did, the bot keeps where it came from; Discard tells it nothing was kept.
+     */
+    @Example
+    void anAgentProposesABotAndTheUserSavesIt() {
+        var agent = new Crewed();
+        agent.bots = List.of();
+        var app = pad(agent);
+        app.type("Set up a team").key("enter").settle();
+        var main = app.state().harness().session().id();
+        assertThat(ask(app, f -> new CrewDesk.ListBots(main, f))).contains("Propose one with save_bot")
+                .contains("Providers a bot can run on").contains("Modes: ask, edits, plan, auto");
+
+        var answer = propose(app, f -> new CrewDesk.SaveBot(main, Map.of("name", "Log Reader", "role",
+                "Reads logs and finds the first error", "provider", "Anthropic", "model", "claude-haiku-4-5", "effort",
+                "low", "mode", "plan", "instructions", "Quote the line."), f));
+        assertThat(answer).as("waits for the user").isNotDone();
+        var editing = (Crews.Editing) app.state().harness().dialog().orElseThrow();
+        assertThat(editing.proposal()).isPresent();
+        assertThat(editing.bot().mode()).isEqualTo(Session.Mode.PLAN);
+        assertThat(app.dump()).contains("proposes this bot");
+        assertThat(agent.kept).isEmpty();
+        app.send(new Crews.Edit(editing.bot().effort(AgentSettings.Effort.MEDIUM))).settle(); // the user changes it
+        app.send(new Crews.SaveBot()).settle();
+        assertThat(answer.join()).startsWith("The user saved bot log-reader:").contains("medium effort")
+                .contains("plans only");
+        assertThat(agent.kept).singleElement().satisfies(b -> {
+            assertThat(b.model()).isEqualTo("claude-haiku-4-5");
+            assertThat(b.instructions()).isEqualTo("Quote the line.");
+            assertThat(b.origin()).isEqualTo(app.state().harness().session().title());
+        });
+
+        var dropped = propose(app, f -> new CrewDesk.SaveBot(main, Map.of("name", "Spare", "role", "x",
+                "provider", "Anthropic"), f));
+        app.send(new Harness.CloseDialog()).settle();
+        assertThat(dropped.join()).isEqualTo("The user did not save the bot.");
+        assertThat(agent.kept).hasSize(1);
+
+        assertThat(ask(app, f -> new CrewDesk.SaveBot(main, Map.of("name", "X", "provider", "Nowhere"), f)))
+                .startsWith("No provider Nowhere");
+        assertThat(ask(app, f -> new CrewDesk.SaveBot(main, Map.of("name", "X", "effort", "huge"), f)))
+                .startsWith("No effort huge");
+
+        var delete = propose(app, f -> new CrewDesk.DeleteBot(main, "log-reader", f));
+        assertThat(app.dump()).contains("proposes to delete this bot");
+        app.send(new Crews.DeleteBot("log-reader")).settle();
+        assertThat(delete.join()).isEqualTo("The user deleted bot log-reader.");
         assertThat(agent.kept).isEmpty();
     }
 

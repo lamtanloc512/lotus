@@ -146,6 +146,17 @@ public final class CrewServer implements AutoCloseable {
                             a.path("prompt").asText(""));
                     case Crew.STATUS -> crew.status(session, a.path("session").asText(""));
                     case Crew.MESSAGE -> crew.message(session, a.path("session").asText(""), a.path("text").asText(""));
+                    case Crew.SAVE_BOT -> {
+                        var fields = new java.util.LinkedHashMap<String, String>();
+                        for (var f : Crew.BOT_FIELDS) {
+                            var v = a.path(f);
+                            if (!v.isMissingNode() && !v.isNull() && !v.asText("").isBlank()) {
+                                fields.put(f, v.asText());
+                            }
+                        }
+                        yield crew.saveBot(session, fields);
+                    }
+                    case Crew.DELETE_BOT -> crew.deleteBot(session, a.path("id").asText(""));
                     default -> null;
                 };
                 if (text == null) {
@@ -177,6 +188,20 @@ public final class CrewServer implements AutoCloseable {
         property(message, "session", Crew.Docs.SESSION, true);
         property(message, "text", Crew.Docs.TEXT, true);
         list.add(message);
+        var save = tool(Crew.SAVE_BOT, Crew.Docs.SAVE_BOT, true); // the user decides, in Lotuspad's dialog
+        property(save, "id", Crew.Docs.BOT_ID, false);
+        property(save, "name", Crew.Docs.BOT_NAME, true);
+        property(save, "role", Crew.Docs.BOT_ROLE, true);
+        property(save, "instructions", Crew.Docs.BOT_INSTRUCTIONS, false);
+        property(save, "provider", Crew.Docs.BOT_PROVIDER, true);
+        property(save, "model", Crew.Docs.BOT_MODEL, false);
+        property(save, "effort", Crew.Docs.BOT_EFFORT, false);
+        property(save, "mode", Crew.Docs.BOT_MODE, false);
+        property(save, "worktree", Crew.Docs.BOT_WORKTREE, false);
+        list.add(save);
+        var delete = tool(Crew.DELETE_BOT, Crew.Docs.DELETE_BOT, true);
+        property(delete, "id", Crew.Docs.BOT, true);
+        list.add(delete);
         return list;
     }
 

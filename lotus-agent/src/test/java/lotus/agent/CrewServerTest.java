@@ -43,6 +43,18 @@ class CrewServerTest {
             calls.add(session + " message " + child + " " + text);
             return "Sent";
         }
+
+        @Override
+        public synchronized String saveBot(String session, java.util.Map<String, String> fields) {
+            calls.add(session + " save " + new java.util.TreeMap<>(fields));
+            return "The user saved bot reviewer";
+        }
+
+        @Override
+        public synchronized String deleteBot(String session, String id) {
+            calls.add(session + " delete " + id);
+            return "The user kept bot " + id;
+        }
     }
 
     private static HttpResponse<String> post(String url, String body) throws Exception {
@@ -69,7 +81,8 @@ class CrewServerTest {
                     .path("result").path("tools");
             var names = new ArrayList<String>();
             tools.forEach(t -> names.add(t.path("name").asText()));
-            assertThat(names).containsExactly(Crew.LIST, Crew.SPAWN, Crew.STATUS, Crew.MESSAGE);
+            assertThat(names).containsExactly(Crew.LIST, Crew.SPAWN, Crew.STATUS, Crew.MESSAGE, Crew.SAVE_BOT,
+                    Crew.DELETE_BOT);
             assertThat(tools.get(1).path("inputSchema").path("required").toString()).isEqualTo("[\"bot\",\"title\",\"prompt\"]");
 
             var called = JSON.readTree(post(url, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{"
@@ -77,6 +90,10 @@ class CrewServerTest {
                     .body()).path("result");
             assertThat(called.path("content").get(0).path("text").asText()).isEqualTo("Started session s2");
             assertThat(calls.calls).containsExactly("s 1 spawn reviewer T P");
+
+            post(url, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"save_bot\","
+                    + "\"arguments\":{\"name\":\"Reviewer\",\"role\":\"Reviews\",\"provider\":\"Claude Code\",\"mode\":\"\"}}}");
+            assertThat(calls.calls.getLast()).isEqualTo("s 1 save {name=Reviewer, provider=Claude Code, role=Reviews}");
 
             var unknown = JSON.readTree(post(url, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/list\"}").body());
             assertThat(unknown.path("error").path("code").asInt()).isEqualTo(-32601);

@@ -27,8 +27,9 @@ class BotsLawsTest {
                 Arbitraries.of("", "http://localhost:11434/v1"), Arbitraries.of("", "claude-sonnet-4-6", "gpt 6"),
                 Arbitraries.of(AgentSettings.Effort.values()), Arbitraries.of(Session.Mode.values()),
                 Arbitraries.of(true, false)).as(net.jqwik.api.Tuple::of);
-        return Combinators.combine(id, line, line, text, how).as((i, n, r, ins, h) -> new Bots.Bot(i, n, r, ins,
-                h.get1(), h.get2(), h.get3(), h.get4(), h.get5(), h.get6()));
+        return Combinators.combine(id, line, line, text, how, Arbitraries.of("", "Set up a team")).as(
+                (i, n, r, ins, h, o) -> new Bots.Bot(i, n, r, ins, h.get1(), h.get2(), h.get3(), h.get4(), h.get5(),
+                        h.get6(), o));
     }
 
     @Provide

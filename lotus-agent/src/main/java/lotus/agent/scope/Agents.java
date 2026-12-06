@@ -76,7 +76,7 @@ public final class Agents implements AutoCloseable {
     /** Tools that only read: never asked about. */
     private static final Set<String> READS = Set.of("read_file", "list_files", "glob_files", "grep_files",
             "todo_write", "diagnostics", "read_background", "stop_background", "skill", "task",
-            lotus.agent.Crew.LIST, lotus.agent.Crew.STATUS);
+            lotus.agent.Crew.LIST, lotus.agent.Crew.STATUS, lotus.agent.Crew.SAVE_BOT, lotus.agent.Crew.DELETE_BOT);
     /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
     private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
@@ -494,6 +494,40 @@ public final class Agents implements AutoCloseable {
                                     @ToolParam(name = "session", required = false,
                                             description = lotus.agent.Crew.Docs.SESSION) String session) {
             return crew.status(caller(ctx), session == null ? "" : session);
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.SAVE_BOT, readOnly = true,
+                description = lotus.agent.Crew.Docs.SAVE_BOT)
+        public String saveBot(RuntimeContext ctx,
+                              @ToolParam(name = "id", required = false, description = lotus.agent.Crew.Docs.BOT_ID) String id,
+                              @ToolParam(name = "name", description = lotus.agent.Crew.Docs.BOT_NAME) String name,
+                              @ToolParam(name = "role", description = lotus.agent.Crew.Docs.BOT_ROLE) String role,
+                              @ToolParam(name = "instructions", required = false,
+                                      description = lotus.agent.Crew.Docs.BOT_INSTRUCTIONS) String instructions,
+                              @ToolParam(name = "provider", description = lotus.agent.Crew.Docs.BOT_PROVIDER) String provider,
+                              @ToolParam(name = "model", required = false, description = lotus.agent.Crew.Docs.BOT_MODEL)
+                              String model,
+                              @ToolParam(name = "effort", required = false, description = lotus.agent.Crew.Docs.BOT_EFFORT)
+                              String effort,
+                              @ToolParam(name = "mode", required = false, description = lotus.agent.Crew.Docs.BOT_MODE)
+                              String mode,
+                              @ToolParam(name = "worktree", required = false,
+                                      description = lotus.agent.Crew.Docs.BOT_WORKTREE) String worktree) {
+            var fields = new java.util.LinkedHashMap<String, String>();
+            var values = new String[] {id, name, role, instructions, provider, model, effort, mode, worktree};
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] != null && !values[i].isBlank()) {
+                    fields.put(lotus.agent.Crew.BOT_FIELDS.get(i), values[i]);
+                }
+            }
+            return crew.saveBot(caller(ctx), fields);
+        }
+
+        @Tool(converter = PlainText.class, name = lotus.agent.Crew.DELETE_BOT, readOnly = true,
+                description = lotus.agent.Crew.Docs.DELETE_BOT)
+        public String deleteBot(RuntimeContext ctx,
+                                @ToolParam(name = "id", description = lotus.agent.Crew.Docs.BOT) String id) {
+            return crew.deleteBot(caller(ctx), id == null ? "" : id);
         }
 
         @Tool(converter = PlainText.class, name = lotus.agent.Crew.MESSAGE, description = lotus.agent.Crew.Docs.MESSAGE)

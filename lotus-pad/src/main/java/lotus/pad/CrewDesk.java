@@ -14,8 +14,8 @@ import java.util.function.Consumer;
  */
 class CrewDesk implements lotus.agent.Crew {
 
-    /** How long a call waits for the window before it gives up. */
-    static final long WAIT_SECONDS = 120;
+    /** How long a call waits for the window before it gives up; one the user answers in a dialog, longer. */
+    static final long WAIT_SECONDS = 120, USER_SECONDS = 30 * 60;
 
     /** A call, and where its answer goes. */
     sealed interface Request {
@@ -41,6 +41,18 @@ class CrewDesk implements lotus.agent.Crew {
 
     /** {@link lotus.agent.Crew#message}. */
     record Message(String session, String child, String text, CompletableFuture<String> answer) implements Request {
+    }
+
+    /** {@link lotus.agent.Crew#saveBot}: the fields as the agent gave them. */
+    record SaveBot(String session, java.util.Map<String, String> fields, CompletableFuture<String> answer)
+            implements Request {
+        SaveBot {
+            fields = java.util.Map.copyOf(fields);
+        }
+    }
+
+    /** {@link lotus.agent.Crew#deleteBot}. */
+    record DeleteBot(String session, String id, CompletableFuture<String> answer) implements Request {
     }
 
     private final BlockingQueue<Request> asked = new LinkedBlockingQueue<>();
@@ -72,11 +84,22 @@ class CrewDesk implements lotus.agent.Crew {
         return ask(new Message(session, child, text, new CompletableFuture<>()));
     }
 
+    @Override
+    public String saveBot(String session, java.util.Map<String, String> fields) {
+        return ask(new SaveBot(session, fields, new CompletableFuture<>()));
+    }
+
+    @Override
+    public String deleteBot(String session, String id) {
+        return ask(new DeleteBot(session, id, new CompletableFuture<>()));
+    }
+
     private String ask(Request r) {
         Objects.requireNonNull(r.session(), "session");
         asked.add(r);
+        boolean user = r instanceof SaveBot || r instanceof DeleteBot;
         try {
-            return r.answer().get(WAIT_SECONDS, TimeUnit.SECONDS);
+            return r.answer().get(user ? USER_SECONDS : WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "Interrupted.";
@@ -109,6 +132,16 @@ class CrewDesk implements lotus.agent.Crew {
         @Override
         public String message(String session, String child, String text) {
             return lotus.agent.Crew.NONE.message(session, child, text);
+        }
+
+        @Override
+        public String saveBot(String session, java.util.Map<String, String> fields) {
+            return lotus.agent.Crew.NONE.saveBot(session, fields);
+        }
+
+        @Override
+        public String deleteBot(String session, String id) {
+            return lotus.agent.Crew.NONE.deleteBot(session, id);
         }
     };
 }

@@ -449,7 +449,8 @@ public final class ClaudeCode implements AutoCloseable {
                 + url + "\"}}}";
         var prefix = "mcp__" + lotus.agent.CrewServer.NAME + "__";
         return List.of("--mcp-config", config, "--allowedTools=" // one word: the flag takes several values
-                + prefix + lotus.agent.Crew.LIST + "," + prefix + lotus.agent.Crew.STATUS);
+                + prefix + lotus.agent.Crew.LIST + "," + prefix + lotus.agent.Crew.STATUS + "," + prefix
+                + lotus.agent.Crew.SAVE_BOT + "," + prefix + lotus.agent.Crew.DELETE_BOT);
     }
 
     /** The session's process, started (or started again) for this folder, model and effort, in {@code mode}. */

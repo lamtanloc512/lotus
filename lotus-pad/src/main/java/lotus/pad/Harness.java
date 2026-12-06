@@ -1603,7 +1603,7 @@ final class Harness {
                 return keep(Next.of(m.harness(h.put(next))), id, env);
             }, error -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Could not stop " + name, error));
             case OpenCommand(var session, var call) -> Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
-            case CloseDialog() -> Next.of(m.harness(h.dialog(Optional.empty())));
+            case CloseDialog() -> Crews.discarded(Next.of(m.harness(h.dialog(Optional.empty()))), h.dialog());
             case AcceptHunk(var id, var path, var hunk) -> {
                 var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));
                 if (s.isEmpty()) {

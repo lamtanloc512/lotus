@@ -35,7 +35,11 @@ final class Crews {
 
     /** Messages of the crew and the bots. */
     sealed interface Msg extends Pad.Msg permits BotsRead, BotsKept, Asked, TreeMade, NewBot, EditBot, Edit, SaveBot,
-            DeleteBot, Choose, Toggle, Override, ClearOverride {
+            DeleteBot, Discard, Choose, Toggle, Override, ClearOverride {
+    }
+
+    /** Close the bot's dialog without keeping it; an agent that proposed it is told. */
+    record Discard() implements Msg {
     }
 
     /** The bots kept from earlier launches were read. */
@@ -96,11 +100,45 @@ final class Crews {
      * @param bot   as it is now
      * @param isNew it is not in the list yet
      */
-    record Editing(Bots.Bot bot, boolean isNew, List<ModelMenu.Backend> backends) implements Harness.Dialog {
+    record Editing(Bots.Bot bot, boolean isNew, List<ModelMenu.Backend> backends, Optional<Proposal> proposal)
+            implements Harness.Dialog {
         Editing {
             Objects.requireNonNull(bot, "bot");
             backends = List.copyOf(backends);
+            Objects.requireNonNull(proposal, "proposal");
         }
+
+        Editing(Bots.Bot bot, boolean isNew, List<ModelMenu.Backend> backends) {
+            this(bot, isNew, backends, Optional.empty());
+        }
+
+        Editing bot(Bots.Bot b) {
+            return new Editing(b, isNew, backends, proposal);
+        }
+    }
+
+    /**
+     * What an agent proposed in the dialog: to save the bot shown, or to delete it, and where the answer goes.
+     *
+     * @param request the call, answered with what the user did
+     * @param by      the title of the session whose agent proposed it
+     * @param delete  it proposes to delete the bot, not to save it
+     */
+    record Proposal(CrewDesk.Request request, String by, boolean delete) {
+        Proposal {
+            Objects.requireNonNull(request, "request");
+            Objects.requireNonNull(by, "by");
+        }
+    }
+
+    /** {@code next}, the dialog {@code was} having closed: an agent that proposed what it showed is told it was not kept. */
+    static Next<Pad.Model, Pad.Msg> discarded(Next<Pad.Model, Pad.Msg> next, Optional<Harness.Dialog> was) {
+        if (was.orElse(null) instanceof Editing e && e.proposal().isPresent()) {
+            var p = e.proposal().get();
+            return Next.of(next.state(), next.cmd().combine(answer(p.request(), p.delete()
+                    ? "The user kept bot " + e.bot().id() + "." : "The user did not save the bot.")));
+        }
+        return next;
     }
 
     static boolean background(Msg msg) {
@@ -149,22 +187,30 @@ final class Crews {
             }
             case EditBot(var id) -> Next.of(bots(m).bot(id)
                     .map(b -> m.harness(h.dialog(Optional.of(new Editing(b, false, backends(env)))))).orElse(m));
-            case Edit(var bot) -> h.dialog().orElse(null) instanceof Editing(var _, var isNew, var all)
-                    ? Next.of(m.harness(h.dialog(Optional.of(new Editing(bot, isNew, all))))) : Next.of(m);
+            case Edit(var bot) -> h.dialog().orElse(null) instanceof Editing e
+                    ? Next.of(m.harness(h.dialog(Optional.of(e.bot(bot))))) : Next.of(m);
+            case Discard() -> discarded(Next.of(m.harness(h.dialog(Optional.empty()))), h.dialog());
             case SaveBot() -> {
-                if (!(h.dialog().orElse(null) instanceof Editing(var bot, var isNew, var _)) || bot.name().isBlank()) {
+                if (!(h.dialog().orElse(null) instanceof Editing(var bot, var isNew, var _, var proposal))
+                        || bot.name().isBlank() || proposal.filter(Proposal::delete).isPresent()) {
                     yield Next.of(m);
                 }
                 var id = isNew ? Bots.id(bot.name(), bots(m).bots()) : bot.id();
+                var origin = proposal.map(Proposal::by).orElse(bot.origin());
                 var kept = new Bots.Bot(id, bot.name().strip(), bot.role().strip(), bot.instructions().strip(),
-                        bot.provider(), bot.address(), bot.model(), bot.effort(), bot.mode(), bot.worktree());
+                        bot.provider(), bot.address(), bot.model(), bot.effort(), bot.mode(), bot.worktree(), origin);
                 var next = bots(m).put(kept);
-                yield Next.of(with(m.harness(h.dialog(Optional.empty())), next), keep(next.bots(), env));
+                Cmd<Pad.Msg> told = proposal.map(p -> answer(p.request(), "The user saved bot " + id
+                        + (isNew ? "" : " (changed)") + ":\n" + kept.described())).orElse(Cmd.none());
+                yield Next.of(with(m.harness(h.dialog(Optional.empty())), next), keep(next.bots(), env).combine(told));
             }
             case DeleteBot(var id) -> {
                 var next = bots(m).without(id);
-                var closed = h.dialog().orElse(null) instanceof Editing ? m.harness(h.dialog(Optional.empty())) : m;
-                yield Next.of(with(closed, next), keep(next.bots(), env));
+                var open = h.dialog().orElse(null) instanceof Editing e ? Optional.of(e) : Optional.<Editing>empty();
+                var closed = open.isPresent() ? m.harness(h.dialog(Optional.empty())) : m;
+                Cmd<Pad.Msg> told = open.flatMap(Editing::proposal).map(p -> answer(p.request(),
+                        "The user deleted bot " + id + ".")).orElse(Cmd.none());
+                yield Next.of(with(closed, next), keep(next.bots(), env).combine(told));
             }
             case Choose(var at, var pick) -> Menus.update(m, new Menus.ShowMenu(pick, at), env);
             case Toggle(var session, var bot) -> {
@@ -214,14 +260,126 @@ final class Crews {
                     yield Next.of(m, answer(r, SPAWNED_DO_NOT_SPAWN));
                 }
                 var usable = b.usable(session);
-                yield Next.of(m, answer(r, usable.isEmpty()
-                        ? "The user has no bots on for this session. They add bots in the Agent view's Bots panel."
+                yield Next.of(m, answer(r, (usable.isEmpty()
+                        ? "No bots are on for this session. Propose one with save_bot; the user saves it."
                         : "Bots you can start a session with (spawn_session):\n" + String.join("\n",
-                        usable.stream().map(Bots.Bot::described).toList())));
+                        usable.stream().map(Bots.Bot::described).toList())) + "\n\n" + providers(m, env)));
             }
             case CrewDesk.Spawn s -> spawn(m, s, env);
+            case CrewDesk.SaveBot s -> propose(m, s, env);
+            case CrewDesk.DeleteBot d -> {
+                var bot = b.bot(d.id().strip());
+                if (bot.isEmpty()) {
+                    yield Next.of(m, answer(r, "No bot " + d.id() + ". There are: " + String.join(", ",
+                            b.bots().stream().map(Bots.Bot::id).toList()) + "."));
+                }
+                if (h.dialog().isPresent()) {
+                    yield Next.of(m, answer(r, BUSY));
+                }
+                var by = h.byId(session).map(Session::title).orElse(session);
+                yield Next.of(m.harness(h.dialog(Optional.of(new Editing(bot.get(), false, backends(env),
+                        Optional.of(new Proposal(r, by, true)))))));
+            }
             case CrewDesk.Status(var parent, var child, var _) -> Next.of(m, answer(r, status(m, parent, child.strip())));
             case CrewDesk.Message(var parent, var child, var text, var _) -> message(m, r, parent, child.strip(), text, env);
+        };
+    }
+
+    static final String BUSY = "The user has another window open in Lotuspad; propose it again in a moment.";
+
+    /** The providers a bot may run on, each with the models Lotuspad has a list of, for an agent to choose from. */
+    static String providers(Pad.Model m, Pad.Env env) {
+        var out = new StringBuilder("Providers a bot can run on (save_bot):");
+        for (var be : backends(env)) {
+            var models = models(m, be).stream().map(lotus.agent.scope.Catalog.Entry::id).limit(20).toList();
+            out.append("\n- ").append(be.name()).append(models.isEmpty() ? " (its default model)"
+                    : ": " + String.join(", ", models));
+        }
+        return out.append("\nEfforts: low, medium, high, extra. Modes: ask, edits, plan, auto.").toString();
+    }
+
+    /**
+     * Opens what an agent proposed to save in the bot's dialog, filled in, for the user to save, change or not;
+     * fields that do not read are answered at once with why.
+     */
+    private static Next<Pad.Model, Pad.Msg> propose(Pad.Model m, CrewDesk.SaveBot r, Pad.Env env) {
+        var h = m.harness();
+        var b = bots(m);
+        var f = r.fields();
+        var id = f.getOrDefault("id", "").strip();
+        var existing = id.isEmpty() ? Optional.<Bots.Bot>empty() : b.bot(id);
+        if (!id.isEmpty() && existing.isEmpty()) {
+            return Next.of(m, answer(r, "No bot " + id + " to change. Leave id empty for a new bot."));
+        }
+        var name = f.getOrDefault("name", existing.map(Bots.Bot::name).orElse("")).strip().replace('\n', ' ');
+        if (name.isEmpty()) {
+            return Next.of(m, answer(r, "Give the bot a name."));
+        }
+        var bot = existing.orElseGet(() -> Bots.Bot.of(Bots.id(name, b.bots()), name, env.agent().settings()))
+                .named(name);
+        if (f.containsKey("role")) {
+            bot = bot.role(f.get("role").strip().replace('\n', ' '));
+        }
+        if (f.containsKey("instructions")) {
+            bot = bot.instructions(f.get("instructions").strip());
+        }
+        var all = backends(env);
+        if (f.containsKey("provider")) {
+            var wanted = f.get("provider").strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+            var be = all.stream().filter(x -> x.name().toLowerCase(java.util.Locale.ROOT).equals(wanted)
+                    || x.provider().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ').equals(wanted))
+                    .findFirst();
+            if (be.isEmpty()) {
+                return Next.of(m, answer(r, "No provider " + f.get("provider") + ". There are: " + String.join(", ",
+                        all.stream().map(ModelMenu.Backend::name).toList()) + "."));
+            }
+            bot = bot.on(be.get().provider(), be.get().address(), "");
+        }
+        if (f.containsKey("model")) {
+            bot = bot.on(bot.provider(), bot.address(), f.get("model").strip().replace('\n', ' '));
+        }
+        if (f.containsKey("effort")) {
+            var e = effort(f.get("effort"));
+            if (e.isEmpty()) {
+                return Next.of(m, answer(r, "No effort " + f.get("effort") + ": low, medium, high or extra."));
+            }
+            bot = bot.effort(e.get());
+        }
+        if (f.containsKey("mode")) {
+            var mode = mode(f.get("mode"));
+            if (mode.isEmpty()) {
+                return Next.of(m, answer(r, "No mode " + f.get("mode") + ": ask, edits, plan or auto."));
+            }
+            bot = bot.mode(mode.get());
+        }
+        if (f.containsKey("worktree")) {
+            bot = bot.worktree(f.get("worktree").strip().equalsIgnoreCase("true"));
+        }
+        if (h.dialog().isPresent()) {
+            return Next.of(m, answer(r, BUSY));
+        }
+        var by = h.byId(r.session()).map(Session::title).orElse(r.session());
+        return Next.of(m.harness(h.dialog(Optional.of(new Editing(bot, existing.isEmpty(), all,
+                Optional.of(new Proposal(r, by, false)))))));
+    }
+
+    static Optional<AgentSettings.Effort> effort(String text) {
+        return switch (text.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "low" -> Optional.of(AgentSettings.Effort.LOW);
+            case "medium" -> Optional.of(AgentSettings.Effort.MEDIUM);
+            case "high" -> Optional.of(AgentSettings.Effort.HIGH);
+            case "extra", "xhigh", "max" -> Optional.of(AgentSettings.Effort.EXTRA);
+            default -> Optional.empty();
+        };
+    }
+
+    static Optional<Session.Mode> mode(String text) {
+        return switch (text.strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')) {
+            case "ask" -> Optional.of(Session.Mode.ASK);
+            case "edits", "accept edits", "edit" -> Optional.of(Session.Mode.ACCEPT_EDITS);
+            case "plan" -> Optional.of(Session.Mode.PLAN);
+            case "auto" -> Optional.of(Session.Mode.AUTO);
+            default -> Optional.empty();
         };
     }
 
@@ -405,9 +563,11 @@ final class Crews {
         for (var b : list) {
             out.add(k.item(Kit.Size.DEFAULT, false, List.of(k.slot(k.icon(Icons.BOT, 14).color(t.mutedForeground())),
                             k.text(b.name(), Type.SM).color(t.foreground()).maxLines(1).grow(1).giveUp(1),
+                            b.origin().isEmpty() ? ui.row() : k.icon(Icons.SPARKLES, 12).color(t.mutedForeground()),
                             k.text(short_(b), Type.XS).color(t.mutedForeground()).fontFamily(t.fonts().mono())
                                     .maxLines(1).noWrap()))
-                    .onPress(new EditBot(b.id())).tooltip(b.role().isBlank() ? b.name() : b.role())
+                    .onPress(new EditBot(b.id())).tooltip((b.role().isBlank() ? b.name() : b.role())
+                            + (b.origin().isEmpty() ? "" : " · made by the agent in " + b.origin()))
                     .key("bot:" + b.id()));
         }
         return out;
@@ -496,12 +656,21 @@ final class Crews {
         var ui = k.ui();
         var t = k.theme();
         var b = e.bot();
-        var cancel = new Harness.CloseDialog();
-        var save = new SaveBot();
+        var cancel = new Discard();
+        var deleting = e.proposal().filter(Proposal::delete).isPresent();
+        Pad.Msg save = deleting ? new DeleteBot(b.id()) : new SaveBot();
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         parts.add(ui.row(k.icon(Icons.BOT, 18).color(t.mutedForeground()),
-                        k.text(e.isNew() ? "New Bot" : "Edit Bot", Type.LG).fontWeight(FontWeight.SEMI_BOLD))
+                        k.text(deleting ? "Delete Bot?" : e.isNew() ? "New Bot" : "Edit Bot", Type.LG)
+                                .fontWeight(FontWeight.SEMI_BOLD))
                 .gap(t.space(2)).align(Align.CENTER).key("title"));
+        e.proposal().ifPresent(p -> parts.add(ui.row(k.icon(Icons.SPARKLES, 14).color(t.primary()),
+                        k.text("The agent in " + p.by() + (p.delete() ? " proposes to delete this bot."
+                                : e.isNew() ? " proposes this bot. Change what you like, then save it."
+                                : " proposes these changes. Change what you like, then save them."), Type.SM)
+                                .color(t.foreground()).grow(1).width(0))
+                .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(3)))
+                .radius(t.radiusMd()).background(t.muted()).key("proposal")));
         parts.add(field(k, "Name", k.input(b.name(), "reviewer", x -> new Edit(b.named(x)), true, Kit.Size.SM))
                 .key("name"));
         parts.add(field(k, "What it is for", k.input(b.role(), "Reads a diff and points out mistakes",
@@ -530,11 +699,13 @@ final class Crews {
                                 k.text("Each session it runs works on a branch of its own, beside the folder.", Type.XS)
                                         .color(t.mutedForeground())).grow(1).width(0))
                 .gap(t.space(3)).align(Align.CENTER).key("worktree"));
-        parts.add(ui.row(e.isNew() ? ui.row() : k.button("Delete", new DeleteBot(b.id()), Kit.Variant.DESTRUCTIVE,
-                                Kit.Size.SM), ui.spacer(),
-                        k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
-                        k.button(e.isNew() ? "Add" : "Save", save, b.name().isBlank() ? Kit.Variant.SECONDARY
-                                : Kit.Variant.PRIMARY, Kit.Size.SM))
+        var go = deleting ? k.button("Delete", save, Kit.Variant.DESTRUCTIVE, Kit.Size.SM)
+                : k.button(e.isNew() ? "Add" : "Save", save, b.name().isBlank() ? Kit.Variant.SECONDARY
+                        : Kit.Variant.PRIMARY, Kit.Size.SM);
+        parts.add(ui.row(e.isNew() || deleting || e.proposal().isPresent() ? ui.row()
+                                : k.button("Delete", new DeleteBot(b.id()), Kit.Variant.DESTRUCTIVE, Kit.Size.SM),
+                        ui.spacer(), k.button(deleting ? "Keep" : e.proposal().isPresent() ? "Discard" : "Cancel",
+                                cancel, Kit.Variant.GHOST, Kit.Size.SM), go)
                 .gap(t.space(2)).align(Align.CENTER).key("buttons"));
         var panel = ui.column(parts).gap(t.space(4)).padding(t.space(6)).width(t.space(140)).shrinkTo(0)
                 .radius(t.radiusLg()).border(1, t.border()).background(t.background()).shadow(k.shadowLg())

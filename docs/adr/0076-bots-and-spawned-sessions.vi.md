@@ -46,14 +46,28 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
   cầu tiếp theo khi session đang rảnh. Cửa sổ nhớ ai khởi tạo mỗi session (`Bots.Spawned`, và `session-by <place>
   <parent> <bot>` trong workspace); chỉ session khởi tạo mới đọc hay gửi message cho nó, và session do bot chạy không
   tự khởi tạo session nào.
+- **Agent đề xuất bot; người dùng quyết định** (`save_bot`, `delete_bot`). Người dùng hiếm khi tự tay cấu hình bot,
+  nên agent bất kỳ có thể đề xuất một bot: tên, dùng để làm gì, chỉ dẫn, provider, model, effort, mode và worktree,
+  hoặc thay đổi cho một bot có sẵn theo id (`Crew.saveBot`, một map các `Crew.BOT_FIELDS`). Trường không đọc được
+  (provider không có trong danh sách, effort hay mode không tồn tại) được trả lời ngay kèm những giá trị có thể dùng.
+  Nếu không, dialog của bot mở ra đã điền sẵn, có một dòng ghi session nào đã đề xuất (`Crews.Proposal`); không gì được
+  lưu cho tới khi người dùng bấm Save, sau khi sửa tuỳ ý, và agent được báo những gì đã lưu (`described`), hoặc người
+  dùng đã bỏ qua (Discard, Escape, bấm ra ngoài, mọi `Harness.CloseDialog`: `Crews.discarded`). Đề xuất xoá mở cùng
+  dialog với tiêu đề "Delete Bot?" và hai nút Delete, Keep. Điều này đúng ở mọi mode, kể cả Auto: quyết định nằm ở
+  Lotuspad chứ không ở backend, nên các tool này chạy mà backend không cần hỏi trước. Đề xuất đến khi đang có dialog
+  khác mở thì được trả lời ngay ("the user has another window open"). Lời gọi chờ người dùng tối đa 30 phút
+  (`CrewDesk.USER_SECONDS`). Bot do agent đề xuất giữ nguồn gốc (`Bot.origin`, tiêu đề session, dòng `origin` trong
+  `bots.txt`), hiện bằng biểu tượng lấp lánh trong panel. `list_bots` kết thúc bằng các provider bot có thể chạy và
+  các model đã liệt kê của từng provider, các effort và các mode, để agent đề xuất đúng thứ có thật.
 - **Agent riêng**: `Agents.crew` đăng ký các tool (`Agents.CrewTools`) một lần cho agent chính, không cho sub-agent;
-  bên gọi là session mà model của nó đã hỏi (khoá session của `RuntimeContext` → `owners`). `list_bots` và
-  `session_status` chạy không cần hỏi; spawn và message hỏi trừ khi mode cho phép.
+  bên gọi là session mà model của nó đã hỏi (khoá session của `RuntimeContext` → `owners`). `list_bots`,
+  `session_status`, `save_bot` và `delete_bot` chạy không cần hỏi (hai tool sau hỏi trong dialog của Lotuspad); spawn
+  và message hỏi trừ khi mode cho phép.
 - **Claude Code và Codex**: `CrewServer`, một MCP server qua Streamable HTTP trên loopback, khởi động ở lần chạy đầu
   tiên cần tới, mỗi session một địa chỉ (`http://127.0.0.1:<port>/mcp/<token>/<session>`, token là một bí mật ngẫu
   nhiên). Nó trả lời JSON-RPC gửi bằng POST với JSON: `initialize`, `ping`, `tools/list`, `tools/call`, và nhận
   notification; GET bị từ chối (không có event stream), sai token là 404. Claude Code nhận `--mcp-config` với server
-  và `--allowedTools=` cho hai tool chỉ đọc (`ClaudeCode.crewFlags`); Codex exec nhận
+  và `--allowedTools=` cho các tool không cần nó hỏi (hai tool chỉ đọc, và hai tool do dialog quyết định) (`ClaudeCode.crewFlags`); Codex exec nhận
   `-c mcp_servers.lotuspad.url=…` và `default_tools_approval_mode="approve"`, vì exec không bao giờ hỏi và sẽ từ chối
   lời gọi; app server của Codex nhận đúng như vậy dưới dạng `config` của thread.
 - Đã thử với công cụ thật: Claude Code 2.1.307 (haiku) và Codex 0.173 (exec và app server) liệt kê được bot và khởi

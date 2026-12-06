@@ -48,14 +48,29 @@ tools and take others only from MCP servers they are told about.
   when it is idle. The window keeps who started each session (`Bots.Spawned`, and `session-by <place> <parent>
   <bot>` in the workspace); only the session that started one reads or messages it, and a session a bot runs starts
   none of its own.
+- **An agent proposes bots; the user decides** (`save_bot`, `delete_bot`). Users rarely set bots up by hand, so any
+  agent may propose one: its name, what it is for, instructions, provider, model, effort, mode and worktree, or
+  changes to an existing one by id (`Crew.saveBot`, a map of `Crew.BOT_FIELDS`). Fields that do not read (a provider
+  not listed, an effort or a mode that is none) are answered at once with what there is. Otherwise the bot's dialog
+  opens filled in, with a banner naming the session whose agent proposed it (`Crews.Proposal`); nothing is kept until
+  the user presses Save, after changing what they like, and the agent is told what was kept (`described`), or that the
+  user discarded it (Discard, Escape, the scrim, any `Harness.CloseDialog`: `Crews.discarded`). A proposed delete
+  opens the same dialog as "Delete Bot?" with Delete and Keep. This holds in every mode, Auto included: the decision is
+  in Lotuspad, not in the backend, so the tools run without the backend asking first. A proposal while another dialog
+  is open is answered at once ("the user has another window open"). The call waits up to 30 minutes for the user
+  (`CrewDesk.USER_SECONDS`). A bot an agent proposed keeps where it came from (`Bot.origin`, the session's title,
+  `origin` in `bots.txt`), shown with a sparkle in the panel. `list_bots` ends with the providers a bot may run on and
+  the models listed for each, the efforts and the modes, so an agent proposes ones that exist.
 - **Own agent**: `Agents.crew` registers the tools (`Agents.CrewTools`) on the main agent, not its subagents, once;
-  the caller is the session whose model asked (`RuntimeContext` session key → `owners`). `list_bots` and
-  `session_status` run without asking; spawning and messaging ask unless the mode allows.
+  the caller is the session whose model asked (`RuntimeContext` session key → `owners`). `list_bots`,
+  `session_status`, `save_bot` and `delete_bot` run without asking (the last two ask in Lotuspad's dialog); spawning
+  and messaging ask unless the mode allows.
 - **Claude Code and Codex**: `CrewServer`, an MCP server over Streamable HTTP on the loopback, started at the first
   run that wants it, one address per session (`http://127.0.0.1:<port>/mcp/<token>/<session>`, the token a random
   secret). It answers posted JSON-RPC with JSON: `initialize`, `ping`, `tools/list`, `tools/call`, and takes
   notifications; GET is refused (no event stream), a wrong token is 404. Claude Code gets `--mcp-config` with the
-  server and `--allowedTools=` for the two reading tools (`ClaudeCode.crewFlags`); Codex exec gets
+  server and `--allowedTools=` for the tools that do not need its asking (the two that read, and the two the dialog
+  decides) (`ClaudeCode.crewFlags`); Codex exec gets
   `-c mcp_servers.lotuspad.url=…` and `default_tools_approval_mode="approve"`, since exec never asks and would refuse
   the call; Codex's app server gets the same as a thread's `config` overrides.
 - Tried against the real tools: Claude Code 2.1.307 (haiku) and Codex 0.173 (exec and app server) list the bots and

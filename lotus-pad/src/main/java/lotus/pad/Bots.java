@@ -41,10 +41,20 @@ final class Bots {
      * @param effort       how hard it thinks
      * @param mode         what it may do without asking
      * @param worktree     whether each session it runs works in a git worktree of its own, on its own branch
+     * @param origin       who made it when an agent proposed it (the session's title), or empty: the user did
      */
     record Bot(String id, String name, String role, String instructions, AgentSettings.Provider provider,
-               String address, String model, AgentSettings.Effort effort, Session.Mode mode, boolean worktree) {
+               String address, String model, AgentSettings.Effort effort, Session.Mode mode, boolean worktree,
+               String origin) {
+
+        /** One the user made. */
+        Bot(String id, String name, String role, String instructions, AgentSettings.Provider provider,
+            String address, String model, AgentSettings.Effort effort, Session.Mode mode, boolean worktree) {
+            this(id, name, role, instructions, provider, address, model, effort, mode, worktree, "");
+        }
+
         Bot {
+            line(origin, "an origin");
             Objects.requireNonNull(provider, "provider");
             Objects.requireNonNull(effort, "effort");
             Objects.requireNonNull(mode, "mode");
@@ -65,32 +75,36 @@ final class Bots {
         }
 
         Bot named(String n) {
-            return new Bot(id, n, role, instructions, provider, address, model, effort, mode, worktree);
+            return new Bot(id, n, role, instructions, provider, address, model, effort, mode, worktree, origin);
         }
 
         Bot role(String r) {
-            return new Bot(id, name, r, instructions, provider, address, model, effort, mode, worktree);
+            return new Bot(id, name, r, instructions, provider, address, model, effort, mode, worktree, origin);
         }
 
         Bot instructions(String i) {
-            return new Bot(id, name, role, i, provider, address, model, effort, mode, worktree);
+            return new Bot(id, name, role, i, provider, address, model, effort, mode, worktree, origin);
         }
 
         /** On provider {@code p} at address {@code at} with model {@code m}. */
         Bot on(AgentSettings.Provider p, String at, String m) {
-            return new Bot(id, name, role, instructions, p, at, m, effort, mode, worktree);
+            return new Bot(id, name, role, instructions, p, at, m, effort, mode, worktree, origin);
         }
 
         Bot effort(AgentSettings.Effort e) {
-            return new Bot(id, name, role, instructions, provider, address, model, e, mode, worktree);
+            return new Bot(id, name, role, instructions, provider, address, model, e, mode, worktree, origin);
         }
 
         Bot mode(Session.Mode m) {
-            return new Bot(id, name, role, instructions, provider, address, model, effort, m, worktree);
+            return new Bot(id, name, role, instructions, provider, address, model, effort, m, worktree, origin);
+        }
+
+        Bot origin(String o) {
+            return new Bot(id, name, role, instructions, provider, address, model, effort, mode, worktree, o);
         }
 
         Bot worktree(boolean on) {
-            return new Bot(id, name, role, instructions, provider, address, model, effort, mode, on);
+            return new Bot(id, name, role, instructions, provider, address, model, effort, mode, on, origin);
         }
 
         /** The settings a session it runs uses: its provider, address, model and effort with {@code now}'s keys. */
@@ -153,7 +167,7 @@ final class Bots {
 
         Bot applied(Bot b) {
             return new Bot(b.id(), b.name(), b.role(), b.instructions(), b.provider(), b.address(),
-                    model.orElse(b.model()), effort.orElse(b.effort()), b.mode(), b.worktree());
+                    model.orElse(b.model()), effort.orElse(b.effort()), b.mode(), b.worktree(), b.origin());
         }
     }
 
@@ -304,6 +318,9 @@ final class Bots {
             out.append("mode ").append(b.mode().name()).append('\n');
             out.append("worktree ").append(b.worktree() ? 1 : 0).append('\n');
             out.append("instructions ").append(escape(b.instructions())).append('\n');
+            if (!b.origin().isEmpty()) {
+                out.append("origin ").append(b.origin()).append('\n');
+            }
             out.append("end\n");
         }
         return out.toString();
@@ -352,7 +369,7 @@ final class Bots {
                 m.getOrDefault("address", ""), m.getOrDefault("model", ""),
                 AgentSettings.Effort.valueOf(m.getOrDefault("effort", AgentSettings.Effort.MEDIUM.name())),
                 Session.Mode.valueOf(m.getOrDefault("mode", Session.Mode.ACCEPT_EDITS.name())),
-                m.getOrDefault("worktree", "0").equals("1"));
+                m.getOrDefault("worktree", "0").equals("1"), m.getOrDefault("origin", ""));
     }
 
     /** {@code text} on one line: a backslash doubled, line breaks as {@code \n}, carriage returns as {@code \r}. */
