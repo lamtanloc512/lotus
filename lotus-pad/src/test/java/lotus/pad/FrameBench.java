@@ -927,6 +927,11 @@ final class FrameBench {
     /** An agent that is set up and does nothing: the transcript comes from the bench. */
     static final class ReadyAgent implements AgentPort {
         @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
         }
 

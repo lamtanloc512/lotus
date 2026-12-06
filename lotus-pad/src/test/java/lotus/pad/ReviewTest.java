@@ -103,6 +103,11 @@ class ReviewTest {
 
     /** Changes "old" to "new" in Greeting.java at once, and records what it was asked. */
     static final class Editing implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<String> requests = new ArrayList<>();
         String summary = "Say new instead of old";
 

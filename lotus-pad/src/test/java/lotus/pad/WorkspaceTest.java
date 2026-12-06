@@ -57,6 +57,11 @@ class WorkspaceTest {
 
     /** Answers every request with a line and ends the turn, or stops to ask when {@code pause}. */
     private static final class Quick implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final boolean pause;
 
         Quick(boolean pause) {

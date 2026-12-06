@@ -159,6 +159,11 @@ final class Showcase {
     /** A model that plans, reads, edits, sends two sub-agents and answers, all at once. */
     static final class Scripted implements AgentPort {
         @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             emit.accept(new AgentEvent.Thinking("t1", "Retries belong in a policy of their own, so HttpClient stays a "
                     + "thin shell. The delays must grow, stay under a cap and never be negative: good laws for jqwik."));

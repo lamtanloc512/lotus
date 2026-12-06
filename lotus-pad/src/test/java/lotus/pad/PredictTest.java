@@ -44,6 +44,11 @@ class PredictTest {
 
     /** A model that always guesses the same. */
     static final class Guess implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<String> asked = new ArrayList<>();
         final String answer;
 

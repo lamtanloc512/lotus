@@ -42,6 +42,11 @@ class ResumeTest {
 
     /** A port on Claude Code's backend that writes down what each request carries. */
     static final class Remembering implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<Outgoing> outs = new ArrayList<>();
         final List<String> forgot = new ArrayList<>();
 

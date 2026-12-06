@@ -88,6 +88,11 @@ class WelcomeTest {
     /** An agent that notes every request it is asked to run. */
     private final class Asked implements AgentPort {
         @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             asked.add(folder + ": " + request);
             emit.accept(new AgentEvent.Finished("", false));

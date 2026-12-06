@@ -45,6 +45,11 @@ class HarnessTest {
 
     /** Asks to edit Greeting.java, then edits it once allowed. */
     class Scripted implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<String> requests = new ArrayList<>();
         final List<Path> folders = new ArrayList<>();
         String key = "";

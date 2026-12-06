@@ -27,6 +27,11 @@ class AgentPanelTest {
 
     static class Quiet implements AgentPort {
         @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
             emit.accept(new AgentEvent.Finished("", false));
         }

@@ -70,6 +70,11 @@ final class SubAgentShots {
      * work when the picture is taken.
      */
     static final class Orchestrator implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
 
         @Override
         public void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {

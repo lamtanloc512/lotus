@@ -55,6 +55,11 @@ class AgentFilesTest {
 
     /** Creates src/app/Fresh.java, edits Greeting.java and writes a picture with a command. */
     static final class Making implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         /** How the model names the file it writes: as it is, with ./ in front, or absolute. */
         String style = "plain";
         boolean command;

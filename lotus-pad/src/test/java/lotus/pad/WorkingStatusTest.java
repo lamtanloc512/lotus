@@ -200,6 +200,11 @@ class WorkingStatusTest {
     /** A model that is set up but never asked anything here. */
     static class IdleAgent implements AgentPort {
         @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
+        @Override
         public void run(Path folder, String session, String request, Session.Mode mode,
                         java.util.function.Consumer<AgentEvent> emit) {
         }

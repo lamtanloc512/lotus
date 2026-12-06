@@ -53,6 +53,11 @@ class SubAgentsTest {
      * allows Ada's command, both finish and the agent answers.
      */
     static class Port implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<Map<String, Boolean>> answers = new ArrayList<>();
 
         @Override

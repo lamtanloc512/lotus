@@ -43,6 +43,11 @@ class SessionKeepTest {
 
     /** Pauses for approval on the first request, then reports an edit and finishes once answered. */
     private static final class Scripted implements AgentPort {
+        @Override
+        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return java.util.List.of();
+        }
+
         final List<String> requests = new java.util.ArrayList<>();
 
         @Override
