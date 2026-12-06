@@ -2284,7 +2284,7 @@ final class Code {
         var was = m.code().renaming().map(Renaming::name).orElse("");
         // a one-line editor, not an input: an editor takes a selection request, so the bar opens with the old
         // name selected and typing replaces it
-        var editor = ui.editor(m.query(), RenameText::new).lineNumbers(false).autofocus(true)
+        var editor = ui.editor(m.query(), RenameText::new).label("New name").lineNumbers(false).autofocus(true)
                 .captures(Map.<String, Pad.Msg>of("enter", new RenameConfirm(), "escape", new Pad.PanelClose()));
         if (m.code().renaming().isPresent()) {
             editor = editor.select(new TextRange(0, was.length()), m.code().renaming().get());

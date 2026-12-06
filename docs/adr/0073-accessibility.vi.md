@@ -3,7 +3,7 @@
 > Bản đọc tiếng Việt của [0073-accessibility.md](0073-accessibility.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05); bước 2 đến 6 làm sau.
+- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06); bước 3 đến 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -159,7 +159,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 1. `Access`, `Role`, role suy ra, `AccessTree`, `Interaction.Read`, `Cmd.announce`, dump và các luật bên dưới. Tất cả
    chạy headless, làm được trên mọi máy. **Đã làm.**
-2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`.
+2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`. **Đã làm.**
 3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac.
 4. Chữ trong editor, ô nhập và terminal.
 5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm dưới Xvfb với một session bus và `pyatspi` trong CI.
@@ -191,6 +191,46 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 - Headless: `Headless.access()` và `Headless.read(action, id)`.
 - Luật: `AccessLawsTest` (`lotus-api`, monoid, và monoid của `Style` có `access` qua `Gen`) và `AccessTreeLawsTest`
   (`lotus-core`, mọi luật bên dưới không cần text run hay kit).
+
+## Bước 2 đã làm thế nào
+
+- **Quy tắc đặt tên** trong `AccessTree`:
+  - Trong một role lấy tên từ nội dung, box nào tự nói một role khác `TEXT` là node riêng và không tính vào tên. Spinner
+    của một tab là một `PROGRESS` "Loading" đứng cạnh tab, không thuộc tên của tab.
+  - Một `DIALOG` không có label lấy tên từ `HEADING` đầu tiên của nó.
+  - Một box bấm được mà nói `Role.NONE` không phải control: scrim, hay lớp của popover đóng lại khi bấm ra ngoài panel.
+    Lớp đó vẫn che những gì nằm dưới.
+- **Kit:**
+  - `segment` là `RADIO` có `checked`, và `segmented` là `RADIO_GROUP`.
+  - `toggle` là `SWITCH` có `checked`; `toggle(on, msg, label)` đặt tên cho nó.
+  - `tab` là `TAB` có `selected`, và `sidebarItem` mang `selected`.
+  - `spinner` là `PROGRESS` tên "Loading", và `shimmer` là `PROGRESS` lấy tên từ thứ nó hiện.
+  - `menu` là `MENU`. Item của nó là `MENU_ITEM` với label, detail, disabled và checked. Header của nó là `HEADING`.
+  - Lớp của `popover` là `NONE`.
+  - `modal` là một `DIALOG` duy nhất: scrim và stack bên trong là `NONE`.
+  - `toast` là `STATUS`, hoặc `ALERT` khi là lỗi. Nút đóng của nó tên "Dismiss".
+  - `heading` là `HEADING`.
+  - `input(value, hint, onChange, size, label)` đặt tên cho chính ô nhập.
+  - `Node.Editor.label` đặt tên cho editor.
+- **Lotuspad:**
+  - Cột windowed của bảng thư mục là một `TREE` mang tên thư mục. Các dòng là `TREE_ITEM` có level tính từ 1, và thư
+    mục có thêm `expanded`. Cột windowed cho mỗi dòng biết vị trí của nó trong toàn bộ các dòng.
+  - Outline cũng là một `TREE` gồm các `TREE_ITEM` như vậy.
+  - Các tab của editor ("Open files"), tab phiên ("Sessions") và tab file của agent ("Agent files") là `TAB_LIST`.
+  - Activity bar là `TOOLBAR`.
+  - Thanh trạng thái là `REGION` tên "Status bar", không phải `STATUS`. Nó chứa vị trí con trỏ, và một live region sẽ
+    đọc lại vị trí đó sau mỗi phím.
+  - Mọi editor đều có tên: tên file, nếu không thì "Message", "Commit message", "Comment", "New name", "Command" hoặc
+    code của ngôn ngữ.
+  - Settings đặt tên cho switch, ô nhập và nút tăng giảm theo tiêu đề của setting ("Increase Tab Size").
+  - Command palette và bộ chọn theme là `DIALOG` mang tên của chúng, với một scrim `NONE`.
+- **Luật:**
+  - `AccessTreeLawsTest` sinh thêm box `NONE` và bỏ chúng ra khỏi tập control mong đợi.
+  - Thêm `aDialogIsNamedByItsLabelElseItsFirstHeading` và `aNameLeavesOutWhatIsANodeOfItsOwn`.
+  - `NamedLawTest` (`lotus-pad`) chạy luật "có tên" qua các màn hình của README (`Showcase.agent` và `Showcase.editor`,
+    sáng và tối), editor cùng các panel, trang git và trang tìm kiếm, thanh tìm, quick open, một menu, palette và ba
+    trang Settings. `aReaderWalksTheEditorAsItIsDrawn` kiểm cây thư mục, danh sách tab, các thanh và tên editor.
+    `aMenuIsAMenuAndADialogIsOneDialog` kiểm menu, một dialog duy nhất, switch và radio.
 
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 

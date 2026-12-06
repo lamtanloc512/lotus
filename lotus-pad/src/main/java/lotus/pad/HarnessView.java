@@ -1229,7 +1229,8 @@ final class HarnessView {
         var t = k.theme();
         var language = Languages.ofFence(f.language());
         int lines = Math.max(1, f.text().split("\n", -1).length);
-        var editor = ui.editor(f.text(), x -> new Harness.Done()).readOnly(true).lineNumbers(false)
+        var editor = ui.editor(f.text(), x -> new Harness.Done()).label(f.language().isBlank() ? "Code"
+                        : f.language() + " code").readOnly(true).lineNumbers(false)
                 .highlight(Languages.highlighter(language, syntax))
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(CODE).lineHeight(CODE_LINE)
                         .color(t.foreground()).height(lines * CODE * CODE_LINE + 2));
@@ -1681,7 +1682,7 @@ final class HarnessView {
     private static Node.Box<Pad.Msg> command(String command, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        var editor = ui.editor(command, x -> new Harness.Done()).readOnly(true).lineNumbers(false).wrap(true)
+        var editor = ui.editor(command, x -> new Harness.Done()).label("Command").readOnly(true).lineNumbers(false).wrap(true)
                 .highlight(Languages.highlighter(Languages.ofFence("sh"), syntax))
                 .style(Style.empty().fontFamily(t.fonts().mono()).fontSize(t.size(Type.SM)).lineHeight(CODE_LINE)
                         .color(t.foreground()).maxHeight(COMMAND_ROWS * t.size(Type.SM) * CODE_LINE).grow(1));
@@ -1927,7 +1928,7 @@ final class HarnessView {
         var options = m.prefs().options();
         int least = Math.min(options.integer(GitAiSettings.MIN_LINES), MAX_LINES);
         boolean modifierSends = options.bool(GitAiSettings.MODIFIER_SENDS);
-        var editor = ui.editor(attachments.text(), attachments::edit).lineNumbers(false).lists(true).wrap(true)
+        var editor = ui.editor(attachments.text(), attachments::edit).label("Message").lineNumbers(false).lists(true).wrap(true)
                 .onPasteFiles(Harness.PasteFiles::new);
         var keys = new java.util.HashMap<String, Pad.Msg>();
         if (modifierSends) { // Return breaks the line, the command key sends
@@ -2289,7 +2290,7 @@ final class HarnessView {
             }
             case Harness.FileView(var p, var text) -> {
                 path = p;
-                body = ui.editor(text, x -> new Harness.Done()).grow(1)
+                body = ui.editor(text, x -> new Harness.Done()).label(p.substring(p.lastIndexOf('/') + 1)).grow(1)
                         .style(EditorLook.font(m.prefs(), t).color(t.foreground())).lineNumbers(m.prefs().lineNumbers())
                         .gutter(Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
                         .highlight(Languages.highlighter(Languages.of(p), m.colours(t)))

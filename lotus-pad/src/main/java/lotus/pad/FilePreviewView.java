@@ -61,7 +61,8 @@ final class FilePreviewView {
                     .onDoublePress(new Harness.PreviewEditor(tab.path(), 0)).key("tab-" + tab.path()));
         }
         // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
-        return ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
+        return ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)))
+                .access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Agent files"));
     }
 
     /** One file: its path and the ways to use it, then its text, its change, its picture or why there is none. */
@@ -180,7 +181,7 @@ final class FilePreviewView {
             }
         }
         var name = tab.name();
-        var editor = ui.editor(rope, c -> (Pad.Msg) new Harness.Done()).grow(1).style(style).gutter(gutter)
+        var editor = ui.editor(rope, c -> (Pad.Msg) new Harness.Done()).label(name).grow(1).style(style).gutter(gutter)
                 .lineNumbers(m.prefs().lineNumbers())
                 .highlight(EditorLook.highlighter(Languages.highlighter(Languages.of(name), syntax),
                         Languages.of(name).syntax(true), m.prefs(), t))

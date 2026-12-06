@@ -32,8 +32,10 @@ import lotus.api.Style;
  *       around them. A scrolling box is always a node.</li>
  *   <li><b>Names.</b> A node's name is its label, else its tooltip, else for a control and other roles named by what
  *       they show (a button, a tab, a menu item, a heading, a tree row) the text inside it, joined and cut at
- *       {@value #NAME_LIMIT} characters; an input without a label is named by its placeholder. Inside such a role,
- *       text and pictures are its name, not nodes of their own, while what can be pressed or focused stays a node.</li>
+ *       {@value #NAME_LIMIT} characters; an input without a label is named by its placeholder, a dialog without one by
+ *       its first {@link Role#HEADING}. Inside a role named by its content, text and pictures are its name, not nodes
+ *       of their own, while what can be pressed or focused, and a box that says a role other than {@link Role#TEXT},
+ *       stays a node and is left out of the name.</li>
  *   <li><b>Hidden.</b> A box hidden by its {@link Access}, and everything under a layer that covers its stack and
  *       takes its presses, is left out. Ghosts are never in the placed tree.</li>
  *   <li><b>Sets.</b> A child of a windowed column knows its place among all the column's children, those without a
@@ -430,6 +432,9 @@ public final class AccessTree {
                     collect(box, text, true);
                     name = cut(text.toString().strip(), NAME_LIMIT);
                 }
+                if (name.isEmpty() && role == Role.DIALOG) {
+                    name = heading(box).orElse("");
+                }
                 out = out.label(name);
             }
             if (out.value().isEmpty() && node instanceof Node.Input<?> in && !in.value().isEmpty()) {
@@ -444,7 +449,7 @@ public final class AccessTree {
             if (style == null || style.access().map(Access::hidden).orElse(false) || out.length() > NAME_LIMIT) {
                 return;
             }
-            if (!top && (HitTest.pressable(box) || FocusTree.focusable(box))) {
+            if (!top && (HitTest.pressable(box) || FocusTree.focusable(box) || ownNode(style))) {
                 return;
             }
             var label = style.access().flatMap(Access::label);
@@ -461,6 +466,36 @@ public final class AccessTree {
                     }
                 }
             }
+        }
+
+        /** Whether a box inside a role named by its content is a node of its own: it says a role, and not text. */
+        private static boolean ownNode(Style style) {
+            var role = style.access().flatMap(Access::role);
+            return role.isPresent() && role.get() != Role.TEXT && role.get() != Role.NONE;
+        }
+
+        /** The name of the first box under {@code box} that says it is a {@link Role#HEADING}, in tree order. */
+        private static Optional<String> heading(LayoutBox<?> box) {
+            for (var child : box.children()) {
+                var style = styleOf(child.content());
+                if (style == null || style.access().map(Access::hidden).orElse(false)) {
+                    continue;
+                }
+                if (style.access().flatMap(Access::role).orElse(null) == Role.HEADING) {
+                    var label = style.access().flatMap(Access::label);
+                    if (label.isPresent()) {
+                        return label;
+                    }
+                    var text = new StringBuilder();
+                    collect(child, text, true);
+                    return Optional.of(cut(text.toString().strip(), NAME_LIMIT));
+                }
+                var found = heading(child);
+                if (found.isPresent()) {
+                    return found;
+                }
+            }
+            return Optional.empty();
         }
 
         private static void append(StringBuilder out, String text) {

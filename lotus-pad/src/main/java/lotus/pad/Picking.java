@@ -53,7 +53,7 @@ final class Picking {
                                Map<String, Pad.Msg> captures, String key) {
         var ui = k.ui();
         // the kit's framed one-line field, so a picker's field has the height and corners of the buttons beside it
-        var editor = ui.editor(typed, onTyped).lineNumbers(false).autofocus(true).captures(captures);
+        var editor = ui.editor(typed, onTyped).label(hint).lineNumbers(false).autofocus(true).captures(captures);
         var shown = typed.isEmpty() ? hint : "";
         // the stack grows to the frame: with typed text the hint is empty and the stack would shrink to the caret
         return k.framed(ui.stack(ui.column(k.fieldHint(shown, Kit.Size.SM)).padding(Insets.of(0, 0, 0, 6)),

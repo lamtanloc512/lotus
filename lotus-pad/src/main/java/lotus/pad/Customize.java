@@ -737,7 +737,7 @@ final class Customize {
                                 + (p.version().isEmpty() ? "" : " · " + p.version()), Type.XS)
                                 .color(t.mutedForeground()).maxLines(1).giveUp(2).grow(1),
                         more(k, new Row.PluginRow(p.id(), p.name(), p.enabled()), "More for " + p.name()),
-                        k.toggle(p.enabled(), new Turn(p.id(), !p.enabled())))
+                        k.toggle(p.enabled(), new Turn(p.id(), !p.enabled()), p.name()))
                 .gap(t.space(2)).align(Align.CENTER);
         var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
         lines.add(head.key("head"));

@@ -3,7 +3,7 @@
 > Vietnamese reader copy: [0073-accessibility.vi.md](0073-accessibility.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-05
-- **Status:** Accepted. Step 1 built (2026-12-05); steps 2 to 6 to come.
+- **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06); steps 3 to 6 to come.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -159,7 +159,7 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 1. `Access`, `Role`, inferred roles, `AccessTree`, `Interaction.Read`, `Cmd.announce`, the dump and the laws below. All
    headless, done on any machine. **Built.**
-2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen.
+2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen. **Built.**
 3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac.
 4. Text in editors, inputs and the terminal.
 5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked under Xvfb with a session bus and `pyatspi` in CI.
@@ -191,6 +191,48 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 - Headless: `Headless.access()` and `Headless.read(action, id)`.
 - Laws: `AccessLawsTest` (`lotus-api`, the monoid, and `Style`'s monoid with `access` set through `Gen`) and
   `AccessTreeLawsTest` (`lotus-core`, every law below that needs no text runs or kit).
+
+## Step 2 as built
+
+- **Naming rules** in `AccessTree`:
+  - A box inside a role named by its content that says a role other than `TEXT` is a node of its own and is left out
+    of the name. A tab's spinner is a `PROGRESS` "Loading" beside the tab, not part of the tab's name.
+  - A `DIALOG` with no label is named by its first `HEADING`.
+  - A pressable box that says `Role.NONE` is no control: a scrim, or a popover's layer that closes on a press outside
+    its panel. The layer still hides what it covers.
+- **The kit:**
+  - `segment` is a `RADIO` with `checked`, and `segmented` a `RADIO_GROUP`.
+  - `toggle` is a `SWITCH` with `checked`; `toggle(on, msg, label)` names it.
+  - `tab` is a `TAB` with `selected`, and `sidebarItem` carries `selected`.
+  - `spinner` is a `PROGRESS` named "Loading", and `shimmer` a `PROGRESS` named by what it shows.
+  - `menu` is a `MENU`. Its items are `MENU_ITEM`s with their label, detail, disabled and checked. Its headers are
+    `HEADING`s.
+  - `popover`'s layer is `NONE`.
+  - `modal` is one `DIALOG`: its scrim and inner stack are `NONE`.
+  - `toast` is a `STATUS`, or an `ALERT` for an error. Its close button is "Dismiss".
+  - `heading` is a `HEADING`.
+  - `input(value, hint, onChange, size, label)` names the field itself.
+  - `Node.Editor.label` names an editor.
+- **Lotuspad:**
+  - The folder panel's windowed column is a `TREE` named by the folder. Its rows are `TREE_ITEM`s with a level from 1
+    and `expanded` on folders. The windowed column gives each row its place among all the rows.
+  - The Outline is a `TREE` of `TREE_ITEM`s in the same way.
+  - The editor's tabs ("Open files"), the session tabs ("Sessions") and the agent's file tabs ("Agent files") are
+    `TAB_LIST`s.
+  - The activity bar is a `TOOLBAR`.
+  - The status bar is a `REGION` named "Status bar", not a `STATUS`. It holds the caret's place, and a live region
+    would read it at every key.
+  - Every editor is named: by its file, else "Message", "Commit message", "Comment", "New name", "Command" or its
+    language's code.
+  - Settings name their switches, fields and steppers by the setting's title ("Increase Tab Size").
+  - The command palette and the theme picker are `DIALOG`s named by what they are, with a `NONE` scrim.
+- **Laws:**
+  - `AccessTreeLawsTest` generates `NONE` boxes and leaves them out of the controls it expects.
+  - It adds `aDialogIsNamedByItsLabelElseItsFirstHeading` and `aNameLeavesOutWhatIsANodeOfItsOwn`.
+  - `NamedLawTest` (`lotus-pad`) runs the named law over the README's screens (`Showcase.agent` and `Showcase.editor`,
+    light and dark), the editor with its panels, the git and search pages, the find bar, quick open, a menu, the
+    palette and three Settings pages. `aReaderWalksTheEditorAsItIsDrawn` checks the tree, the tab list, the bars and
+    the editor's name. `aMenuIsAMenuAndADialogIsOneDialog` checks menus, a single dialog, switches and radios.
 
 ## Laws (each a jqwik property, headless)
 

@@ -204,7 +204,8 @@ final class PadView {
             keyed.add(ROWS.get(key, x -> row(x, k)));
         }
         // no gap: the guides run on
-        var tree = ui.column(ui.column(keyed).padding(Insets.symmetric(t.space(1), t.space(2))).windowed())
+        var tree = ui.column(ui.column(keyed).padding(Insets.symmetric(t.space(1), t.space(2))).windowed()
+                        .access(lotus.api.Access.of(lotus.api.Role.TREE).label(name)))
                 .grow(1).scrollY().scrollX();
         return ui.column(header, tree).width(m.prefs().sidebar())
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
@@ -255,7 +256,8 @@ final class PadView {
         if (r.folder() && look.boldFolders()) {
             row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
         }
-        var item = tinted(row, key.tint(), t)
+        var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(r.depth() + 1);
+        var item = tinted(row, key.tint(), t).access(r.folder() ? said.expanded(open) : said)
                 .onPressHeld("mod", new Menus.PickMore(r.path()))
                 .onPressHeld("shift", new Menus.PickRange(r.path()))
                 .onContextMenu(a -> new Menus.ShowMenu(target, a));
@@ -505,7 +507,7 @@ final class PadView {
         if (landing.isPresent() && landing.get().before().isEmpty()) {
             pills.add(dropBar(k).key("drop-end"));
         }
-        return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
+        return ui.row(pills).gap(t.space(1)).align(Align.CENTER).access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Open files"));
     }
 
     /** Where a dragged tab would land in a tab strip: a short upright bar in the accent colour. */
@@ -578,7 +580,7 @@ final class PadView {
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a));
             pills.add(pill.key(id));
         }
-        return ui.row(pills).gap(t.space(1)).align(Align.CENTER);
+        return ui.row(pills).gap(t.space(1)).align(Align.CENTER).access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Sessions"));
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------
@@ -864,7 +866,7 @@ final class PadView {
         if (m.prefs().guides()) {
             indent = indent.guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border()));
         }
-        var editor = ui.editor(d.text(), Pad.Edit::new).onCaret(Pad.Caret::new).autofocus(true).grow(1)
+        var editor = ui.editor(d.text(), Pad.Edit::new).label(d.name()).onCaret(Pad.Caret::new).autofocus(true).grow(1)
                 .style(editorStyle).gutter(gutter).lineNumbers(m.prefs().lineNumbers())
                 .highlight(highlighter(m, d, syntax, t))
                 .indent(indent).syntax(Languages.of(d.name()).syntax(m.prefs().autoClose()))
@@ -939,7 +941,7 @@ final class PadView {
             indent = indent.guides(syntax.guides().orElse(syntax.background().isPresent() ? ink.withAlpha(0.15) : t.border()));
         }
         var peek = References.peeked(m, d);
-        var editor = ui.editor(d.text(), text -> (Msg) new Panes.In(leaf, new Pad.Edit(text)))
+        var editor = ui.editor(d.text(), text -> (Msg) new Panes.In(leaf, new Pad.Edit(text))).label(d.name())
                 .onCaret(at -> peek.filter(p -> p.range().start() == at.start() && p.range().end() == at.end()).isPresent()
                         ? (Msg) new Pad.Remembered() // the place a click in the results asked for: no reason to take the focus
                         : new Panes.In(leaf, new Pad.Caret(at))).grow(1)
