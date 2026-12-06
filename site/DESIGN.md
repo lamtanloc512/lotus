@@ -51,7 +51,8 @@ inline Lucide paths, as in the app.
 
 The hero's one ornament is a lotus in 3D drawn in monospaced characters (`lotus.js`, a canvas beside the heading):
 three rings of petals and a seed pod, seen from the front and a little above, turning on its axis over rippling water.
-It lives a 14 s cycle: a bud opens ring by ring from the centre, holds, droops and fades, and a new bud rises.
+It lives a 14 s cycle: a bud opens ring by ring from the centre, holds, droops and fades, and a new bud rises. As it
+opens, a wave of three `--lotus` rings spreads from its heart over the water.
 Each cell is depth-tested; where a nearer petal meets a farther one it is drawn as a stroke (`| - / \`), inside a
 petal by a tone ramp (dense for light on a dark page, for shade on a light one). Petals use `--lotus`, the pod `--fg`,
 the water `--fg-muted`. It gathers from scattered code glyphs on load and

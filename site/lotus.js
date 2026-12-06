@@ -1,6 +1,6 @@
 /* A lotus in 3D, drawn in characters like a pencil study: three rings of cupped petals and a seed pod, sampled as
    points with normals, seen from the front, turning on its axis over ripples on the water. It blooms, holds, withers
-   and blooms again. A light fixed in the world shades each petal as the flower turns. Each character cell is depth-tested and drawn
+   and blooms again; as it opens, a wave spreads from its heart over the water. A light fixed in the world shades each petal as the flower turns. Each character cell is depth-tested and drawn
    with a ramp by tone: dense glyphs for light on a dark page, for shade on a light one. It assembles from scattered
    code glyphs and scrambles under the pointer. Still under prefers-reduced-motion; paused off screen. */
 (() => {
@@ -23,7 +23,8 @@
   const SUN = norm([-0.62, 0.72, -0.32]);
   const PITCH = 0.3, K2 = 4.4;
   const BUD = [-0.1, 0.02, 0.14], DELAY = [0.35, 0.15, 0], DROOP = [1.1, 1.05, 0.95], CYCLE = 14;
-  const KIND = { none: 0, petal: 1, pod: 2, seed: 3, ground: 4 };
+  const WAVE_AT = 6.2, WAVE_LIFE = 4;
+  const KIND = { none: 0, petal: 1, pod: 2, seed: 3, ground: 4, wave: 5 };
 
   let COLS = 80, ROWS = 37, cw = 8, ch = 14, fs = 13, dpr = 1, dark = false;
   let colors = { fg: "#000", muted: "#888", lotus: "#e9729f", font: "monospace" };
@@ -186,17 +187,26 @@
 
     contours();
 
-    for (let n = 0; n < 3; n++) {
-      const radius = 0.55 + ((time * 0.12 + n / 3) % 1) * 0.8;
-      const fade = 1 - (radius - 0.55) / 0.8;
-      const steps = Math.round(90 + radius * 140);
+    const ring = (radius, k, strength) => {
+      const steps = Math.round(90 + radius * 160);
       for (let s = 0; s < steps; s++) {
         const a = s / steps * 2 * Math.PI, i = cell(radius * Math.cos(a), 0, radius * Math.sin(a));
-        if (i < 0 || kind[i] !== KIND.none) continue;
-        kind[i] = KIND.ground;
-        tone[i] = dark ? 0.5 : 0.5;
-        zbuf[i] = 0.25 + 0.75 * fade;
+        if (i < 0 || (kind[i] !== KIND.none && !(k === KIND.wave && kind[i] === KIND.ground))) continue;
+        kind[i] = k;
+        tone[i] = 0.5;
+        zbuf[i] = strength;
       }
+    };
+    for (let n = 0; n < 2; n++) {
+      const radius = 0.6 + ((time * 0.1 + n / 2) % 1) * 0.7;
+      ring(radius, KIND.ground, 0.35 * (1 - (radius - 0.6) / 0.7));
+    }
+    const since = time % CYCLE - WAVE_AT;
+    for (let n = 0; n < 3; n++) {
+      const age = since - n * 0.35;
+      if (age < 0 || age > WAVE_LIFE) continue;
+      const radius = 0.25 + age * 0.55, fade = 1 - age / WAVE_LIFE;
+      ring(radius, KIND.wave, fade * fade * (1 - n * 0.25));
     }
   }
 
@@ -234,13 +244,13 @@
         if (k === KIND.none) continue;
         const ink = dark ? tone[i] : 1 - tone[i];
         const stroke = line[i];
-        let g = k === KIND.ground ? "~" : stroke ? STROKES[stroke] : RAMP[Math.min(RAMP.length - 1, Math.round(ink * (RAMP.length - 1)))];
-        let alpha = k === KIND.ground ? zbuf[i] * 0.6 : (stroke ? 0.95 : 0.12 + 0.6 * ink) * life;
+        let g = k === KIND.ground || k === KIND.wave ? "~" : stroke ? STROKES[stroke] : RAMP[Math.min(RAMP.length - 1, Math.round(ink * (RAMP.length - 1)))];
+        let alpha = k === KIND.ground ? zbuf[i] * 0.6 : k === KIND.wave ? zbuf[i] : (stroke ? 0.95 : 0.12 + 0.6 * ink) * life;
         const reveal = 0.2 + seeds[i] * 0.8 + Math.hypot((c - COLS / 2) / COLS, (r - ROWS * 0.5) / ROWS) * 1.6;
         if (settled < reveal) {
           if (seeds[i] > 0.45 + 0.55 * (reveal - settled)) continue;
           g = CODE[(seeds[i] * 997 + time * 24) % CODE.length | 0];
-        } else if (!still.matches && k !== KIND.ground) {
+        } else if (!still.matches && k !== KIND.ground && k !== KIND.wave) {
           if (pointer && Math.hypot((c - pc) * 0.55, r - pr) < 4.5) {
             if (Math.random() < 0.5) g = CODE[Math.random() * CODE.length | 0];
             alpha = Math.min(1, alpha + 0.3);
@@ -249,7 +259,7 @@
           }
         }
         if (g === " ") continue;
-        const pass = k === KIND.petal || k === KIND.seed ? "lotus" : k === KIND.ground ? "muted" : "fg";
+        const pass = k === KIND.petal || k === KIND.seed || k === KIND.wave ? "lotus" : k === KIND.ground ? "muted" : "fg";
         passes[pass].push(c * cw, r * ch, g, alpha);
       }
     }
