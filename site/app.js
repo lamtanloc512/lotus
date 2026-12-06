@@ -20,64 +20,52 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", labelToggle);
   labelToggle();
 
-  /* The diff demo */
-  const OLD = [
-    "package acme.http;",
-    "",
-    "import java.io.IOException;",
-    "",
-    "/** Sends requests over one transport. */",
-    "public final class HttpClient {",
-    "",
-    "    private final Transport transport;",
-    "",
-    "    public HttpClient(Transport transport) {",
-    "        this.transport = transport;",
-    "    }",
-    "",
-    "    public Response send(Request request) throws IOException {",
-    "        return transport.send(request);",
-    "    }",
-    "}"
+  /* The diff demo: the file as a line diff ("s" same, "d" removed, "a" added) */
+  const S = t => ["s", t], D = t => ["d", t], A = t => ["a", t];
+  const OPS = [
+    S("package acme.http;"), S(""), S("import java.io.IOException;"), S("import java.time.Duration;"), S(""),
+    D("/** Sends requests over one transport. */"),
+    A("/** Sends requests over one transport, with retries. */"),
+    S("public final class HttpClient {"), S(""),
+    S("    private final Transport transport;"),
+    A("    private final Retry retry;"),
+    S(""),
+    D("    public HttpClient(Transport transport) {"),
+    A("    public HttpClient(Transport transport, Retry retry) {"),
+    S("        this.transport = transport;"),
+    A("        this.retry = retry;"),
+    S("    }"), S(""),
+    S("    /** The transport requests go over. */"), S("    public Transport transport() {"), S("        return transport;"), S("    }"), S(""),
+    S("    /** A request to {@code path} with no body. */"), S("    public Request get(String path) {"),
+    S("        return Request.of(\"GET\", path);"), S("    }"), S(""),
+    S("    /** A request to {@code path} carrying {@code body}. */"), S("    public Request post(String path, byte[] body) {"),
+    S("        return Request.of(\"POST\", path, body);"), S("    }"), S(""),
+    S("    /** How long a request may take before it fails. */"), S("    public Duration timeout() {"),
+    S("        return transport.timeout();"), S("    }"), S(""),
+    S("    /** Closes the transport; later requests fail. */"), S("    public void close() throws IOException {"),
+    S("        transport.close();"), S("    }"), S(""),
+    S("    public Response send(Request request) throws IOException {"),
+    D("        return transport.send(request);"),
+    A("        return retry.run(() -> transport.send(request));"),
+    S("    }"), S("}")
   ];
-  const NEW = [
-    "package acme.http;",
-    "",
-    "import java.io.IOException;",
-    "",
-    "/** Sends requests over one transport, with retries. */",
-    "public final class HttpClient {",
-    "",
-    "    private final Transport transport;",
-    "    private final Retry retry;",
-    "",
-    "    public HttpClient(Transport transport, Retry retry) {",
-    "        this.transport = transport;",
-    "        this.retry = retry;",
-    "    }",
-    "",
-    "    public Response send(Request request) throws IOException {",
-    "        return retry.run(() -> transport.send(request));",
-    "    }",
-    "}"
-  ];
-  const ctx = (o, n) => ({ type: "ctx", o, n, h: -1 });
-  const ROWS = [
-    ctx(0, 0), ctx(1, 1), ctx(2, 2), ctx(3, 3),
-    { type: "chg", o: 4, n: 4, h: 0 },
-    ctx(5, 5), ctx(6, 6), ctx(7, 7),
-    { type: "add", o: null, n: 8, h: 1 },
-    { type: "ctx", o: 8, n: 9, h: 1 },
-    { type: "chg", o: 9, n: 10, h: 1 },
-    { type: "ctx", o: 10, n: 11, h: 1 },
-    { type: "add", o: null, n: 12, h: 1 },
-    ctx(11, 13), ctx(12, 14),
-    ctx(13, 15),
-    { type: "chg", o: 14, n: 16, h: 2 },
-    ctx(15, 17), ctx(16, 18)
-  ];
-  const HUNKS = 3;
-
+  const CONTEXT = 3, STEP = 20, GUTTER = 56;
+  const HUNK_OF = (() => {
+    const of = Array(OPS.length).fill(-1);
+    let i = 0, h = 0;
+    while (i < OPS.length) {
+      while (i < OPS.length && OPS[i][0] === "s") i++;
+      if (i >= OPS.length) break;
+      let start = Math.max(0, i - CONTEXT), end = i, quiet = 0;
+      while (end < OPS.length && quiet <= 2 * CONTEXT) { quiet = OPS[end][0] === "s" ? quiet + 1 : 0; end++; }
+      end = Math.min(OPS.length, end - Math.max(0, quiet - CONTEXT));
+      for (let j = start; j < end; j++) of[j] = h;
+      h++;
+      i = end;
+    }
+    return of;
+  })();
+  const HUNKS = Math.max(...HUNK_OF) + 1;
   const KEYWORDS = new Set(("package import public private protected final class interface record static void return new " +
     "throws throw this int long boolean if else for while try catch var sealed permits switch case").split(" "));
   const TOKEN = /(\/\*.*?\*\/|\/\/.*$)|("(?:[^"\\]|\\.)*")|(\b\d+\b)|(\b[A-Za-z_]\w*\b)|(\s+|.)/g;
@@ -128,17 +116,48 @@
     return [[s, ea], [s, eb]];
   }
 
+
   const demo = $("#demo");
   if (demo) {
     const review = $(".review", demo);
     const diff = $("#diff");
     const narrow = matchMedia("(max-width: 720px)");
     const state = {
+      chosen: "split",
       layout: narrow.matches ? "unified" : "split",
       kept: Array(HUNKS).fill(true),
+      unfolded: {},
       open: null,
       queue: []
     };
+
+    /* The lines as shown: a hunk not kept is drawn as it was before. Each has its kind, numbers and hunk. */
+    function lines() {
+      const out = [];
+      let o = 0, n = 0;
+      OPS.forEach(([k, t], i) => {
+        const h = HUNK_OF[i];
+        let kind = k;
+        if (h >= 0 && !state.kept[h]) { if (k === "a") return; kind = "s"; }
+        out.push({ k: kind, t, h, o: kind !== "a" ? ++o : null, n: kind !== "d" ? ++n : null });
+      });
+      return out;
+    }
+
+    /* The pieces in order: each hunk's lines, and each gap between with its unfolded top and bottom. */
+    function pieces(all) {
+      const out = [];
+      let i = 0, gap = 0;
+      while (i < all.length) {
+        const h = all[i].h;
+        let j = i;
+        while (j < all.length && all[j].h === h) j++;
+        if (h >= 0) out.push({ hunk: h, lines: all.slice(i, j) });
+        else out.push({ gap: gap++, lines: all.slice(i, j), first: i === 0, last: j === all.length });
+        i = j;
+      }
+      return out;
+    }
 
     const rowHtml = (cls, nums, mark, html, key) =>
       `<div class="row ${cls}" data-key="${key}" tabindex="-1">${nums.map(n => `<span class="ln">${n ?? ""}</span>`).join("")}` +
@@ -148,77 +167,132 @@
       ? `<div class="comment-box" data-for="${key}"><input type="text" aria-label="Comment on this line" placeholder="Comment on this line">` +
         `<button type="button" class="ed-btn quiet" data-act="cancel">Cancel</button><button type="button" class="ed-btn" data-act="add">Add to queue</button></div>`
       : "";
+    const keyOf = l => l.k === "d" ? `o${l.o}` : `n${l.n}`;
+    const keep = h => `<label class="hunk-keep" title="Keep this hunk, or see the file without it">` +
+      `<input type="checkbox" data-keep="${h}" ${state.kept[h] ? "checked" : ""}> Keep</label>`;
 
-    function header(h, newLn) {
-      const on = state.kept[h];
-      const rs = ROWS.filter(x => x.h === h);
-      const o0 = Math.min(...rs.filter(x => x.o !== null).map(x => x.o)) + 1;
-      const oc = rs.filter(x => x.o !== null).length, nc = rs.filter(x => x.n !== null).length;
-      return `<div class="hunk-head"><span>@@ -${o0},${oc} +${newLn + 1},${on ? nc : oc} @@</span><label class="hunk-keep grow">` +
-        `<input type="checkbox" data-keep="${h}" ${on ? "checked" : ""}> Keep</label></div>`;
+    /* Word marks for each removed line paired with the added line at the same place in its run. */
+    function marks(ls) {
+      const out = new Map();
+      for (let i = 0; i < ls.length;) {
+        if (ls[i].k === "s") { i++; continue; }
+        const del = [], add = [];
+        while (i < ls.length && ls[i].k !== "s") (ls[i].k === "d" ? del : add).push(ls[i++]);
+        for (let j = 0; j < Math.min(del.length, add.length); j++) {
+          const [a, b] = changed(del[j].t, add[j].t);
+          out.set(del[j], a); out.set(add[j], b);
+        }
+      }
+      return out;
     }
 
-    function renderSplit() {
-      let html = "", newLn = 0;
-      const pad = '<div class="row pad"><span class="ln"></span><span class="mk"></span><span class="tx"> </span></div>';
-      ROWS.forEach((r, i) => {
-        if (r.h >= 0 && ROWS.findIndex(x => x.h === r.h) === i) html += header(r.h, newLn);
-        const on = r.h < 0 || state.kept[r.h];
-        let left, right, keys = [];
-        if (r.type === "ctx" || !on) {
-          if (r.o === null) return;
-          newLn++;
-          const ko = `o${r.o}`, kn = `n${newLn}`;
-          keys = [ko, kn];
-          left = rowHtml("l" + commented(ko), [r.o + 1], " ", paint(OLD[r.o], null), ko);
-          right = rowHtml("r" + commented(kn), [newLn], " ", paint(OLD[r.o], null), kn);
-        } else if (r.type === "chg") {
-          const [mo, mn] = changed(OLD[r.o], NEW[r.n]);
-          newLn++;
-          const ko = `o${r.o}`, kn = `n${newLn}`;
-          keys = [ko, kn];
-          left = rowHtml("l del" + commented(ko), [r.o + 1], "−", paint(OLD[r.o], mo, "w-del"), ko);
-          right = rowHtml("r add" + commented(kn), [newLn], "+", paint(NEW[r.n], mn, "w-add"), kn);
+    function header(h, ls) {
+      const o = ls.filter(l => l.o !== null), n = ls.filter(l => l.n !== null);
+      const range = `@@ -${o[0]?.o ?? 0},${o.length} +${n[0]?.n ?? 0},${n.length} @@`;
+      return `<div class="hunk-head"><span>${range}</span><span class="grow"></span>${state.layout === "unified" ? keep(h) : ""}</div>`;
+    }
+
+    function folded(p) {
+      const u = state.unfolded[p.gap] || { top: 0, bottom: 0 };
+      const total = p.lines.length;
+      const top = p.first ? 0 : Math.min(u.top, total);
+      const bottom = p.last ? 0 : Math.min(u.bottom, total - top);
+      const hidden = total - top - bottom;
+      if (hidden <= 0) return { top: p.lines, row: "", bottom: [] };
+      const btn = (dir, label, icon) => `<button type="button" class="fold-btn" data-unfold="${p.gap}" data-dir="${dir}" aria-label="${label}" title="${label}">${icon}</button>`;
+      const up = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg>';
+      const down = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>';
+      const both = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>';
+      let buttons = "";
+      if (hidden <= STEP) buttons = btn("all", `Show ${hidden} hidden lines`, both);
+      else {
+        if (!p.last) buttons += btn("up", "Expand up", up);
+        if (!p.first) buttons += btn("down", "Expand down", down);
+      }
+      const all = hidden > STEP ? `<button type="button" class="fold-all" data-unfold="${p.gap}" data-dir="all">Show all</button>` : "";
+      const row = `<div class="fold">${buttons}<span>${hidden} lines hidden</span>${all}</div>`;
+      return { top: p.lines.slice(0, top), row, bottom: p.lines.slice(total - bottom) };
+    }
+
+    function unifiedRows(ls) {
+      const m = marks(ls);
+      return ls.map(l => {
+        const key = keyOf(l);
+        const cls = l.k === "d" ? "del" : l.k === "a" ? "add" : "";
+        const sign = l.k === "d" ? "−" : l.k === "a" ? "+" : " ";
+        return rowHtml((cls + commented(key)).trim(), [l.o, l.n], sign, paint(l.t, m.get(l), l.k === "d" ? "w-del" : "w-add"), key) + box(key);
+      }).join("");
+    }
+
+    function alignedRows(ls) {
+      return ls.map(l => {
+        const ko = `o${l.o}`, kn = `n${l.n}`;
+        return `<div class="srow">${rowHtml("l" + commented(ko), [l.o], " ", paint(l.t), ko)}<div class="gutter"></div>` +
+          `${rowHtml("r" + commented(kn), [l.n], " ", paint(l.t), kn)}</div>` + box(ko) + box(kn);
+      }).join("");
+    }
+
+    /* Each run of changes: its rows on the left and on the right, counted from the top of the hunk. */
+    function blocks(ls) {
+      const out = [];
+      let left = 0, right = 0;
+      for (let i = 0; i < ls.length;) {
+        if (ls[i].k === "s") { left++; right++; i++; continue; }
+        let del = 0, add = 0;
+        while (i < ls.length && ls[i].k !== "s") ls[i++].k === "d" ? del++ : add++;
+        out.push({ left, del, right, add });
+        left += del; right += add;
+      }
+      return out;
+    }
+
+    function ribbonRows(h, ls, row) {
+      const m = marks(ls);
+      const left = ls.filter(l => l.k !== "a"), right = ls.filter(l => l.k !== "d");
+      const tall = Math.max(left.length, right.length);
+      const side = (list, cls) => list.map(l => {
+        const key = cls === "l" ? `o${l.o}` : `n${l.n}`;
+        const kind = l.k === "d" ? " del" : l.k === "a" ? " add" : "";
+        const sign = l.k === "d" ? "−" : l.k === "a" ? "+" : " ";
+        return rowHtml(cls + kind + commented(key), [cls === "l" ? l.o : l.n], sign, paint(l.t, m.get(l), l.k === "d" ? "w-del" : "w-add"), key);
+      }).join("");
+      const mid = GUTTER / 2;
+      const bands = blocks(ls).map(b => {
+        const y1 = b.left * row, y2 = (b.left + b.del) * row, y3 = b.right * row, y4 = (b.right + b.add) * row;
+        const kind = b.del === 0 ? "add" : b.add === 0 ? "del" : "chg";
+        return `<path class="band ${kind}" d="M0 ${y1} C${mid} ${y1} ${mid} ${y3} ${GUTTER} ${y3} L${GUTTER} ${y4} C${mid} ${y4} ${mid} ${y2} 0 ${y2} Z"/>` +
+          `<path class="edge ${kind}" d="M0 ${y1} C${mid} ${y1} ${mid} ${y3} ${GUTTER} ${y3}"/><path class="edge ${kind}" d="M${GUTTER} ${y4} C${mid} ${y4} ${mid} ${y2} 0 ${y2}"/>`;
+      }).join("");
+      const original = blocks(OPS.map(([k], i) => ({ k, h: HUNK_OF[i] })).filter(l => l.h === h))[0];
+      const at = original ? Math.max(0, Math.min(Math.min(original.left, original.right) * row, tall * row - 22)) : 0;
+      const svg = `<svg width="${GUTTER}" height="${tall * row}" style="width:${GUTTER}px;height:${tall * row}px" viewBox="0 0 ${GUTTER} ${tall * row}" aria-hidden="true">${bands}</svg>`;
+      const notes = ls.map(l => (l.k !== "a" ? box(`o${l.o}`) : "") + (l.k !== "d" ? box(`n${l.n}`) : "")).join("");
+      return `<div class="hunk-cols"><div class="col">${side(left, "l")}</div><div class="gutter" style="height:${tall * row}px">${svg}` +
+        `<div class="gutter-keep" style="top:${at}px">${keep(h)}</div></div><div class="col">${side(right, "r")}</div></div>${notes}`;
+    }
+
+    function rowHeight() {
+      const v = parseFloat(getComputedStyle(diff).getPropertyValue("--row"));
+      return Number.isFinite(v) && v > 0 ? v : 20;
+    }
+
+    function renderDiff() {
+      const all = lines();
+      const split = state.layout === "split";
+      const row = rowHeight();
+      let html = "";
+      for (const p of pieces(all)) {
+        if (p.hunk !== undefined) {
+          html += header(p.hunk, p.lines) + (split ? ribbonRows(p.hunk, p.lines, row) : unifiedRows(p.lines));
         } else {
-          newLn++;
-          const kn = `n${newLn}`;
-          keys = [kn];
-          left = pad;
-          right = rowHtml("r add" + commented(kn), [newLn], "+", paint(NEW[r.n], null), kn);
+          const f = folded(p);
+          const draw = split ? alignedRows : unifiedRows;
+          html += draw(f.top) + f.row + draw(f.bottom);
         }
-        html += `<div class="srow">${left}${right}</div>` + keys.map(box).join("");
-      });
-      diff.innerHTML = `<div class="split"><div class="split-labels"><span>Before</span><span>After</span></div>${html}</div>`;
-    }
-
-    function renderUnified() {
-      let html = "", newLn = 0;
-      const firstOf = {};
-      ROWS.forEach((r, i) => { if (r.h >= 0 && firstOf[r.h] === undefined) firstOf[r.h] = i; });
-      ROWS.forEach((r, i) => {
-        const on = r.h < 0 || state.kept[r.h];
-        if (r.h >= 0 && firstOf[r.h] === i) html += header(r.h, newLn);
-        if (r.type === "ctx" || !on) {
-          if (r.o === null) return;
-          newLn++;
-          const key = `n${newLn}`;
-          html += rowHtml(commented(key).trim(), [r.o + 1, newLn], " ", paint(OLD[r.o], null), key) + box(key);
-          return;
-        }
-        if (r.type === "chg") {
-          const [mo, mn] = changed(OLD[r.o], NEW[r.n]);
-          const ko = `o${r.o}`;
-          html += rowHtml("del" + commented(ko), [r.o + 1, null], "−", paint(OLD[r.o], mo, "w-del"), ko) + box(ko);
-          newLn++;
-          const kn = `n${newLn}`;
-          html += rowHtml("add" + commented(kn), [null, newLn], "+", paint(NEW[r.n], mn, "w-add"), kn) + box(kn);
-        } else if (r.type === "add") {
-          newLn++;
-          const kn = `n${newLn}`;
-          html += rowHtml("add" + commented(kn), [null, newLn], "+", paint(NEW[r.n], null), kn) + box(kn);
-        }
-      });
-      diff.innerHTML = `<div class="unified">${html}</div>`;
+      }
+      diff.innerHTML = split
+        ? `<div class="split"><div class="split-labels"><span>Before</span><span></span><span>After</span></div>${html}</div>`
+        : `<div class="unified">${html}</div>`;
     }
 
     function counts() {
@@ -226,10 +300,7 @@
       for (let h = 0; h < HUNKS; h++) {
         if (!state.kept[h]) continue;
         kept++;
-        for (const r of ROWS) if (r.h === h) {
-          if (r.type === "chg") { add++; del++; }
-          if (r.type === "add") add++;
-        }
+        OPS.forEach(([k], i) => { if (HUNK_OF[i] === h) { if (k === "a") add++; if (k === "d") del++; } });
       }
       $(".js-hunks", review).textContent = `${kept} of ${HUNKS} hunks`;
       $(".js-add", review).textContent = `+${add}`;
@@ -240,7 +311,7 @@
     }
 
     function render(focusKey) {
-      if (state.layout === "split") renderSplit(); else renderUnified();
+      renderDiff();
       $$("[data-layout]", review).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.layout === state.layout)));
       counts();
       const input = $(".comment-box input", diff);
@@ -250,7 +321,19 @@
 
     review.addEventListener("click", e => {
       const layout = e.target.closest("[data-layout]");
-      if (layout) { state.layout = layout.dataset.layout; state.open = null; render(); return; }
+      if (layout) { state.layout = state.chosen = layout.dataset.layout; state.open = null; render(); return; }
+      const unfold = e.target.closest("[data-unfold]");
+      if (unfold) {
+        const g = unfold.dataset.unfold, u = state.unfolded[g] || { top: 0, bottom: 0 };
+        if (unfold.dataset.dir === "up") u.bottom += STEP;
+        else if (unfold.dataset.dir === "down") u.top += STEP;
+        else { u.top = 1e6; u.bottom = 0; }
+        state.unfolded[g] = u;
+        render();
+        const next = $(`[data-unfold="${g}"][data-dir="${unfold.dataset.dir}"]`, diff) || $(`[data-unfold="${g}"]`, diff);
+        if (next) next.focus(); else diff.focus();
+        return;
+      }
       const act = e.target.closest("[data-act]");
       if (act) {
         const boxEl = act.closest(".comment-box");
@@ -280,10 +363,9 @@
       }
     });
     review.addEventListener("change", e => {
-      const t = e.target;
-      const h = t.dataset.keep;
+      const h = e.target.dataset.keep;
       if (h === undefined) return;
-      state.kept[+h] = t.checked;
+      state.kept[+h] = e.target.checked;
       state.open = null;
       render();
       const again = $(`[data-keep="${h}"]`, diff);
@@ -296,7 +378,8 @@
         if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); $('[data-act="add"]', box).click(); }
         return;
       }
-      const rows = $$(state.layout === "split" ? ".row.r" : ".row:not(.pad)", diff);
+      if (e.target.closest("button, input")) return;
+      const rows = $$(state.layout === "split" ? ".row.r" : ".row", diff);
       const at = rows.indexOf(e.target.closest(".row"));
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -313,7 +396,10 @@
       review.dataset.ed = b.dataset.themePick;
       $$("[data-theme-pick]", demo).forEach(x => x.setAttribute("aria-pressed", String(x === b)));
     }));
-    narrow.addEventListener("change", () => { state.layout = narrow.matches ? "unified" : "split"; render(); });
+    narrow.addEventListener("change", () => {
+      const next = narrow.matches ? "unified" : state.chosen;
+      if (next !== state.layout) { state.layout = next; render(); }
+    });
     render();
   }
 
