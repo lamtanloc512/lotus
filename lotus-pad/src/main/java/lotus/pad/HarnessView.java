@@ -40,7 +40,7 @@ final class HarnessView {
         var header = ui.row(section(k, "Projects"), ui.spacer(), k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.of(0, t.space(2), 0, t.space(3)));
         var list = ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-        var botsHeader = ui.row(section(k, "Bots"), ui.spacer(), k.iconButton(Icons.PLUS, new Crews.NewBot(), Kit.Size.XS))
+        var botsHeader = ui.row(section(k, "Bots"), ui.spacer(), k.iconButton(Icons.PLUS, new Crews.NewBot(), Kit.Size.XS, "New bot"))
                 .align(Align.CENTER).height(t.space(9)).padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
         var bots = ui.column(Crews.panel(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
         return ui.column(header, ui.column(list, botsHeader, bots).grow(1).scrollY()).width(m.prefs().sidebar());
@@ -973,7 +973,11 @@ final class HarnessView {
         }
         var list = GitPanel.changed(m);
         if (list.isEmpty()) {
-            return k.text("No changes: the working tree matches HEAD", Type.XS).color(t.mutedForeground());
+            int made = m.harness().session().changes().size();
+            return k.text(made == 0 ? "No changes: the working tree matches HEAD"
+                            : "No uncommitted changes. The session's " + (made == 1 ? "file was" : made + " files were")
+                                    + " committed or put back; the chips under its replies still open what it changed.", Type.XS)
+                    .color(t.mutedForeground());
         }
         return ui.column(ui.each(list, c -> c.path() + (c.staged() ? ":staged" : ""), c -> gitRow(k, c)))
                 .gap(t.space(0.25f));
@@ -1159,9 +1163,9 @@ final class HarnessView {
     private static Node.Box<Pad.Msg> fileChip(Kit<Pad.Msg> k, String path, Pad.Msg opens) {
         var t = k.theme();
         var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
-        return k.item(Kit.Size.XS, false, List.of(PadView.fileGlyph(k, name, 12),
-                        k.text(name, Type.XS).color(t.foreground()).noWrap()))
-                .border(1, t.border()).onPress(opens);
+        return k.item(Kit.Size.SM, false, List.of(PadView.fileGlyph(k, name, 14),
+                        k.text(name, Type.SM).color(t.foreground()).noWrap()))
+                .border(1, t.border()).onPress(opens).tooltip(path);
     }
 
     /** The tools that change a file. */
