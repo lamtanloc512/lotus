@@ -48,3 +48,15 @@ Monochrome by intent: colour comes from the screenshots and the diff, not the ch
 
 Real Lotuspad screenshots only, taken on macOS, with personal details (host names, spending) painted out. Icons are
 inline Lucide paths, as in the app.
+
+## Analytics
+
+Umami, self-hosted in the same Railway project (`umami` service, Postgres beside it), at
+https://umami-production-d92de200.up.railway.app. It sets no cookies and keeps no personal data, so the page needs no
+consent banner. The script in `<head>` counts page views only on the hosts in its `data-domains` (add a custom domain
+there when one is attached), so local previews count nothing. Events:
+
+- `download`: a press on any link to a release file (`/releases/download/`), with `file`, `build` (the target's id)
+  and `from` (the section). These count presses on this page; GitHub's own `download_count` per asset counts every
+  download, wherever the link was found.
+- `view-source` and `github`: the buttons that lead to the repository.

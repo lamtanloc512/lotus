@@ -454,6 +454,14 @@
     { id: "windows-x64", os: "Windows", name: "Windows x64 · preview", suffix: "-windows-x64.zip", tab: "tab-win" }
   ];
 
+  document.addEventListener("click", e => {
+    const link = e.target.closest('a[href*="/releases/download/"]');
+    if (!link || typeof window.umami?.track !== "function") return;
+    const file = decodeURIComponent(link.pathname.split("/").pop());
+    const build = TARGETS.find(t => file.endsWith(t.suffix));
+    window.umami.track("download", { file, build: build ? build.id : file, from: link.closest("section")?.id || "page" });
+  });
+
   async function detect() {
     const ua = navigator.userAgent;
     const uad = navigator.userAgentData;
