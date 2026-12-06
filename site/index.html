@@ -27,6 +27,7 @@
     <nav aria-label="Main">
       <ul class="nav-links">
         <li><a href="#review">Review</a></li>
+        <li><a href="#sessions">Sessions</a></li>
         <li><a href="#features">Features</a></li>
         <li><a href="#lotus">Framework</a></li>
         <li><a href="https://github.com/lamtanloc512/lotus-ui/tree/main/docs/guide">Docs</a></li>
@@ -137,6 +138,100 @@
       <li><h3>Hunk by hunk</h3><p>Accept or reject each hunk the agent wrote. Rejected hunks go back on disk, the rest stay.</p></li>
       <li><h3>Checkpoints and rewind</h3><p>Every request gets a checkpoint. Rewind to it, and your own edits since are kept by a three-way merge.</p></li>
       <li><h3>Approvals you set</h3><p>Plan, Ask, Edits or Auto, with "always allow" rules per command, file glob, host or MCP tool.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" id="sessions" aria-labelledby="sessions-h">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="kicker">Sessions, not sub-agents</p>
+      <h2 id="sessions-h">Hand a task to a whole session.</h2>
+      <p class="sub">The agent can start a new session with one of your bots. It gets its own tab, its own model and effort,
+        and its own git worktree if you want one. You watch it, answer it and steer it. The agent that started it checks
+        back on it. Open the tabs below.</p>
+    </div>
+
+    <div class="crew">
+      <div class="crew-tabs" role="tablist" aria-label="Session tabs">
+        <button type="button" role="tab" id="crew-tab-main" aria-controls="crew-main" aria-selected="true">
+          <span class="crew-dot is-working" aria-hidden="true"></span><span class="crew-tab-name">Scrollbar drag</span>
+        </button>
+        <button type="button" role="tab" id="crew-tab-review" aria-controls="crew-review" aria-selected="false" tabindex="-1">
+          <span class="crew-dot is-working" aria-hidden="true"></span><span class="crew-tab-name">Review: scrollbar drag</span><span class="crew-tab-bot">Reviewer</span>
+        </button>
+        <button type="button" role="tab" id="crew-tab-logs" aria-controls="crew-logs" aria-selected="false" tabindex="-1">
+          <span class="crew-dot is-done" aria-hidden="true"></span><span class="crew-tab-name">Read the CI logs</span><span class="crew-tab-bot">Log reader</span>
+        </button>
+      </div>
+
+      <div class="crew-pane" role="tabpanel" id="crew-main" aria-labelledby="crew-tab-main" tabindex="0">
+        <p class="crew-you">Make the scrollbars draggable. Have the reviewer look at it, and get someone to read why CI failed.</p>
+        <div class="crew-card">
+          <div class="crew-card-head"><code>spawn_session</code><span>Reviewer</span></div>
+          <p>Started <b>Review: scrollbar drag</b> in its own tab and worktree.</p>
+          <button type="button" class="crew-link" data-crew-open="crew-tab-review">Open</button>
+        </div>
+        <div class="crew-card">
+          <div class="crew-card-head"><code>spawn_session</code><span>Log reader</span></div>
+          <p>Started <b>Read the CI logs</b> in its own tab.</p>
+          <button type="button" class="crew-link" data-crew-open="crew-tab-logs">Open</button>
+        </div>
+        <div class="crew-card">
+          <div class="crew-card-head"><code>session_status</code><span>Read the CI logs</span></div>
+          <p><span class="crew-badge is-done">Done</span> Two failures, both in <code>HotExitTest</code>: the runner has no UTF-8 locale.</p>
+        </div>
+        <p class="crew-agent">CI only needs <code>LANG=C.UTF-8</code>; I'll add it to the workflow. The review is still running, so I'll
+          check back with <code>session_status</code> before I commit.</p>
+      </div>
+
+      <div class="crew-pane" role="tabpanel" id="crew-review" aria-labelledby="crew-tab-review" tabindex="0" hidden>
+        <div class="crew-who">
+          <span>Started by <b>Scrollbar drag</b></span>
+          <ul class="crew-chips" aria-label="Bot settings">
+            <li>Reviewer</li><li>Codex</li><li>High effort</li><li>Ask</li><li>Own worktree</li>
+          </ul>
+        </div>
+        <div class="crew-brief">
+          <p class="crew-brief-label">Instructions from the bot, then the task</p>
+          <p>Review the diff against main. Name real bugs only, with the file and line. Change nothing.</p>
+          <p>Review the scrollbar drag in <code>Interaction.java</code> and its tests.</p>
+        </div>
+        <ul class="crew-steps">
+          <li>Ran <code>git diff main --stat</code></li>
+          <li>Read <code>Interaction.java</code></li>
+        </ul>
+        <p class="crew-agent"><span class="crew-badge is-working">Working</span> Reading <code>ScrollbarDragTest.java</code>…</p>
+        <div class="crew-composer" aria-hidden="true">Reply, or steer it while it works</div>
+      </div>
+
+      <div class="crew-pane" role="tabpanel" id="crew-logs" aria-labelledby="crew-tab-logs" tabindex="0" hidden>
+        <div class="crew-who">
+          <span>Started by <b>Scrollbar drag</b></span>
+          <ul class="crew-chips" aria-label="Bot settings">
+            <li>Log reader</li><li>Groq</li><li>Low effort</li><li>Auto</li>
+          </ul>
+        </div>
+        <div class="crew-brief">
+          <p class="crew-brief-label">Instructions from the bot, then the task</p>
+          <p>Read logs and say what failed and why, in three lines at most.</p>
+          <p>Read the last CI run on this branch.</p>
+        </div>
+        <p class="crew-agent"><span class="crew-badge is-done">Done</span> Two failures, both in <code>HotExitTest</code>: the runner has no
+          UTF-8 locale, so file names with accents come back mangled.</p>
+        <div class="crew-composer" aria-hidden="true">Reply</div>
+      </div>
+    </div>
+    <p class="demo-caption">A demo built in HTML from Lotuspad's session tabs. Bots live in a panel under Projects; an
+      agent may propose one, and nothing is kept until you press Save.</p>
+
+    <ul class="points">
+      <li><h3>A sub-agent stays inside</h3><p>It runs on the session's backend, shows as a card in the conversation, and
+        reports back. You cannot talk to it.</p></li>
+      <li><h3>A session stands on its own</h3><p>Its own tab, the bot's model, effort and mode. You answer its questions and
+        steer it like any session you started.</p></li>
+      <li><h3>Only its starter reads it</h3><p>The agent checks progress with <code>session_status</code> and sends more
+        with <code>message_session</code>. A session a bot runs starts none of its own.</p></li>
     </ul>
   </div>
 </section>

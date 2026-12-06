@@ -413,9 +413,8 @@
   }
 
   /* Tabs */
-  const tabs = $$('[role="tab"]');
   function select(tab, focus) {
-    tabs.forEach(t => {
+    $$('[role="tab"]', tab.closest('[role="tablist"]')).forEach(t => {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
@@ -423,15 +422,19 @@
     });
     if (focus) tab.focus();
   }
-  tabs.forEach((t, i) => {
-    t.addEventListener("click", () => select(t));
-    t.addEventListener("keydown", e => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (step) { e.preventDefault(); select(tabs[(i + step + tabs.length) % tabs.length], true); }
-      if (e.key === "Home") { e.preventDefault(); select(tabs[0], true); }
-      if (e.key === "End") { e.preventDefault(); select(tabs[tabs.length - 1], true); }
+  $$('[role="tablist"]').forEach(list => {
+    const tabs = $$('[role="tab"]', list);
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => select(t));
+      t.addEventListener("keydown", e => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); select(tabs[(i + step + tabs.length) % tabs.length], true); }
+        if (e.key === "Home") { e.preventDefault(); select(tabs[0], true); }
+        if (e.key === "End") { e.preventDefault(); select(tabs[tabs.length - 1], true); }
+      });
     });
   });
+  $$("[data-crew-open]").forEach(b => b.addEventListener("click", () => select($("#" + b.dataset.crewOpen), true)));
 
   /* Copy buttons */
   $$(".copy").forEach(b => b.addEventListener("click", async () => {
