@@ -4,7 +4,8 @@
 
 - **Ngày:** 2026-12-05
 - **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06), bước 4
-  đã làm (2026-12-06; còn phải kiểm tay bước 3 và 4 trên Mac); bước 5 và 6 làm sau.
+  đã làm (2026-12-06), bước 5 đã làm (2026-12-06; còn phải kiểm tay bước 3 và 4 trên Mac và bước 5 trên Windows);
+  bước 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -163,7 +164,8 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`. **Đã làm.**
 3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac. **Đã làm; còn phải kiểm tay.**
 4. Chữ trong editor, ô nhập và terminal. **Đã làm; còn phải kiểm tay.**
-5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm dưới Xvfb với một session bus và `pyatspi` trong CI.
+5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm với một session bus và `pyatspi` trong CI.
+   **Đã làm; Linux đã kiểm trong CI, còn phải kiểm tay trên Windows.**
 6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi.
 
 **Đóng gói thư viện**
@@ -346,6 +348,60 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
   `LongBench` không đổi. Có trình đọc thì cây đọc tối đa `TEXT_LIMIT` ký tự mỗi box, các hàng đang hiện của editor,
   và chỉ dựng lại khi frame, cuộn, focus hoặc trạng thái editor đổi.
 
+## Bước 5 đã làm thế nào
+
+- **Một cầu nối, ba adapter.** `AccessBridge.open(Target, …)` nhận một `Target`: `Mac(nsWindow)`, `Windows(hwnd)`
+  hoặc `Unix()`. Phía sau là một `Adapter` (tạo, cập nhật, focus, vị trí, giải phóng) gọi các hàm của từng nền tảng,
+  mà `AccessKit.macos()`, `windows()` và `unix()` tìm trong thư viện; thư viện thiếu hàm hệ này cần thì cửa sổ để
+  nguyên như cũ và báo một lần.
+  - **Windows:** `accesskit_windows_subclassing_adapter_new` trên `HWND` của cửa sổ, tạo trên thread UI trước khi
+    cửa sổ hiện. `update_if_active` trả lại các sự kiện xếp hàng, `accesskit_windows_queued_events_raise` gửi chúng
+    đi. UI Automation tự theo dõi focus của cửa sổ nên không có lời gọi focus.
+  - **Linux:** `accesskit_unix_adapter_new` trên bus accessibility (AT-SPI), kèm callback tắt. `Host` báo cho nó
+    vị trí cửa sổ trên màn hình (`set_root_window_bounds`, khung và vùng nội dung theo pixel màn hình) khi tạo, đổi
+    cỡ hoặc di chuyển, vì AT-SPI trên X11 không tự thấy được; focus cửa sổ đi vào `update_window_focus_state`.
+- **HWND.** Thư viện Windows của JWM không có getter. Ngay sau khi tạo cửa sổ, `Win32.newWindow()` liệt kê các cửa
+  sổ của thread UI qua `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`) và lấy cửa sổ ẩn duy nhất
+  thuộc class `JWM_WINDOW` của JWM; không có hoặc có nhiều thì không trả lời chứ không trả lời sai, và tắt
+  accessibility cho cửa sổ đó (`accessibility: off, the window's HWND was not found`). Việc chọn là hàm thuần
+  `Win32.pick`.
+- **Thread.** AT-SPI gọi mọi callback trên thread riêng của nó. Cầu nối không bao giờ dựng cây ở đó:
+  - Kích hoạt ngoài thread UI thì không trả cây nào, và xếp `begin` lên thread UI (`App.runOnUIThread`): nó quên
+    những gì đã gửi rồi gọi `update`; adapter thấy chưa có cây thì hỏi lại factory từ thread UI, nơi dựng cả cây.
+  - Callback tắt xếp hàng việc quên những gì đã gửi, nên lần kích hoạt sau lại nhận cả cây.
+  - Cây gửi gần nhất nằm trong một field `volatile`; một action đọc nó một lần rồi xếp `Interaction.Read` của nó.
+  - macOS (AppKit) và Windows gọi kích hoạt trên thread UI, nên cây được dựng ngay như bước 3.
+- **Đóng gói.** `app-image.sh` build thư viện vào `lib` của runtime trong bản Linux và Windows (AppImage và zip),
+  nơi `AccessKit.places` tìm; không có `cargo` thì gói được làm không kèm nó và báo ra.
+- **AccessKit 0.23 trên Linux chưa hỗ trợ:** gõ chữ qua `EditableText` của AT-SPI ("editing operation is not
+  supported"). Orca đọc, di caret và chọn chữ được (`Text.setSelection` chạy); gõ chữ vẫn đi từ bàn phím.
+- **Test.**
+  - `AtSpiBridgeTest` (AT-SPI thật): mở cầu nối trên một app headless có hai nút và một ô nhập, rồi một script
+    Python đọc nó qua `pyatspi` như Orca: tìm app theo tiêu đề cửa sổ, đi qua cây (`frame "Lotus test"`,
+    `push button "Save"`, `push button "Open"`, `entry "Name"` kèm chữ của nó), bấm Save qua interface `Action`, và
+    chọn năm ký tự đầu của ô qua interface `Text`. State của app ghi nhận lần bấm, và vùng chọn của ô là 0 đến 5.
+    Test bỏ qua khi không có thư viện, session bus, hoặc một Python import được `pyatspi`. CI cài `at-spi2-core`,
+    `python3-pyatspi` và `gir1.2-atspi-2.0`, rồi chạy `mvn verify` dưới `dbus-run-session`.
+  - `AccessBridgeTest`: adapter hỏi từ thread riêng thì không nhận cây ở đó, mà nhận cả cây từ thread UI; sau khi
+    tắt, lần kích hoạt sau lại nhận cả cây.
+  - `Win32LawsTest`: cửa sổ được chọn là cửa sổ JWM ẩn duy nhất của thread, hoặc không có.
+- **Chưa kiểm trên Windows.** Mới build và test trên Linux: adapter Windows, cách tìm HWND, và tọa độ dưới Narrator.
+  Để kiểm trên Windows:
+  1. `mvn -q install -DskipTests`, rồi `lotus-pad/packaging/windows/build-windows.sh target/dist` trong Git Bash có
+     cài Rust, hoặc chạy từ bản build với `-Dlotus.accesskit=<accesskit.dll>`.
+  2. Bật Narrator (Ctrl+Win+Enter). Đi bằng Caps Lock+→ qua các tab trên thanh tiêu đề, cây thư mục, editor và
+     thanh trạng thái: mỗi thứ đọc role và tên, và khung của Narrator nằm trên đúng chỗ được vẽ (ở tỉ lệ 100% và
+     150%).
+  3. Caps Lock+Enter trên một nút thì bấm nút; trên một hàng của cây thì mở file.
+  4. Trong editor, Narrator đọc theo ký tự, từ và dòng (Caps Lock+←/→, kèm Ctrl), và đi theo caret.
+  5. Accessibility Insights for Windows: cây UIA của cửa sổ khớp với `Headless.access().dump()`.
+  6. Log không có dòng `accessibility:`.
+- **Linux bằng tay (tùy chọn, ngoài CI):** chạy Lotuspad trong một phiên desktop có bật Orca (`orca`, hoặc
+  Super+Alt+S trên GNOME); Orca đọc các tab, cây, nút và các dòng của editor, và Accerciser hiện cùng cây đó.
+- **Đo.** Không đường frame nào đổi: host Windows và Linux làm như host macOS ở bước 3, một lời gọi native mỗi frame
+  vẽ ra khi không có trình đọc nghe, nên `LongBench` không đổi. Di chuyển hay đổi cỡ cửa sổ trên X11 thêm một lời gọi
+  native.
+
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 
 - **Có tên:**
@@ -382,6 +438,5 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 ## Câu hỏi còn mở
 
-- Lấy HWND mà thư viện Windows của JWM tạo ra bằng cách nào: qua `user32` theo thread của cửa sổ, hay thêm một getter nhỏ vào `lotus-jwm` cho cả Windows.
 - Bước 4 chỉ gửi các hàng đang hiện của editor. VoiceOver đi theo dòng có cần một vùng rộng hơn quanh chúng không
   (tới mép nó xin cuộn, mà `SCROLL_INTO_VIEW` không lo cho chữ) sẽ quyết trên Mac.
