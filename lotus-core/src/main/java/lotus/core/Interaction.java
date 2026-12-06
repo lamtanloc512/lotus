@@ -747,16 +747,16 @@ public final class Interaction {
         var out = new ArrayList<Effect<M>>();
         var measured = placed(state, laidOut);
         State<M> next = switch (event) {
-            case PointerInput(Pointer.Down(var at)) when thumbAt(state, laidOut, measured, at, platform).isPresent() ->
-                    grab(state, thumbAt(state, laidOut, measured, at, platform).get(), at, laidOut);
+            case PointerInput(Pointer.Down(var at)) when thumbAt(state, laidOut, measured, at, platform, text).isPresent() ->
+                    grab(state, thumbAt(state, laidOut, measured, at, platform, text).get(), at, laidOut);
             case PointerInput(Pointer.Move(var at)) when state.pointer() instanceof Pointer.Thumbing<M> held ->
-                    thumbed(state, held, at, laidOut, measured, platform).withHover(Optional.of(at));
+                    thumbed(state, held, at, laidOut, measured, platform, text).withHover(Optional.of(at));
             case PointerInput(var e) -> {
                 var keys = new ArrayList<String>();
                 var start = state.pointer() instanceof Pointer.Panning<M> p && e instanceof Pointer.Move(var at)
                         ? panned(state, p.target(), at.x() - p.last().x(), at.y() - p.last().y(), laidOut) : state;
                 if (e instanceof Pointer.Move(var at) && start.pointer() instanceof Pointer.Idle<M>) {
-                    start = nearThumb(start, at, laidOut, measured, platform);
+                    start = nearThumb(start, at, laidOut, measured, platform, text);
                 }
                 var after = pointer(start, held(start, e, measured), measured, text, platform, out, keys);
                 for (var k : keys) { // a menu item's Cut, Copy or Paste, for the focused field
@@ -3311,9 +3311,14 @@ public final class Interaction {
     /**
      * The scrollbar of one scrolling box whose content overflows: the box {@code id}, sideways ({@code across}) or not,
      * its thumb {@code bar} at {@code alpha}, the {@code strip} along the box's edge a press grabs it in, and the
-     * {@code track} the thumb's start moves along from {@code start}, over which the offset goes from 0 to {@code max}.
+     * {@code track} the thumb's start moves along from {@code start}, over which the offset goes from 0 to {@code max};
+     * {@code editor} is the editor it scrolls, when the box is one (an editor without a minimap).
      */
-    record Thumb(NodeId id, boolean across, Rect bar, float alpha, Rect strip, float start, float track, float max) {
+    record Thumb(NodeId id, boolean across, Rect bar, float alpha, Rect strip, float start, float track, float max,
+                 Optional<Node.Editor<?>> editor) {
+        Thumb(NodeId id, boolean across, Rect bar, float alpha, Rect strip, float start, float track, float max) {
+            this(id, across, bar, alpha, strip, start, track, max, Optional.empty());
+        }
     }
 
     /** The extra width, beside a thumb's own, of the strip a press grabs it in. */
@@ -3321,9 +3326,11 @@ public final class Interaction {
 
     /**
      * Every scrollbar of {@code laidOut} placed as {@code measured}, not covered by a box drawn over it, with the opacity
-     * it shows at (0 for one hidden on macOS until the box scrolls). Pure.
+     * it shows at (0 for one hidden on macOS until the box scrolls), then, with {@code editors}, those of the editors
+     * that have no minimap, shown on macOS while the pointer is over the editor. Pure.
      */
-    static <M> List<Thumb> thumbs(State<M> state, Measured<M> laidOut, Measured<M> measured, Platform platform) {
+    static <M> List<Thumb> thumbs(State<M> state, Measured<M> laidOut, Measured<M> measured, Platform platform,
+                                  TextMeasurer text, boolean editors) {
         double now = state.now();
         var out = new ArrayList<Thumb>();
         Scrolling.boxes(laidOut).forEach((id, box) -> {
@@ -3357,7 +3364,55 @@ public final class Interaction {
                 }
             }
         });
+        if (editors) {
+            for (var target : FocusTree.focusables(measured)) {
+                if (target.editor().isPresent()) {
+                    editorThumbs(state, target, target.editor().get(), measured, platform, text, out);
+                }
+            }
+        }
         return out;
+    }
+
+    /** The thumbs of {@code ed}, an editor without a minimap whose text overflows it, added to {@code out}. */
+    private static <M> void editorThumbs(State<M> state, FocusTree.Target<M> target, Node.Editor<M> ed,
+                                         Measured<M> measured, Platform platform, TextMeasurer text, List<Thumb> out) {
+        var b = measured.screen(target);
+        if (Editors.miniArea(ed, b).isPresent() || b.height() <= 2 * SCROLLBAR || b.width() <= 2 * SCROLLBAR) {
+            return;
+        }
+        boolean held = state.pointer() instanceof Pointer.Thumbing<M> t && t.box().equals(target.id());
+        float alpha = platform != Platform.MAC || held || state.hover().filter(b::contains).isPresent() ? 1 : 0;
+        var area = areaFor(state, target.id(), ed);
+        var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
+        var map = Editors.map(area, m, b);
+        float max = Editors.maxY(map, m, b);
+        float maxX = Editors.maxX(map, m, b);
+        var path = target.path();
+        Optional<Node.Editor<?>> editor = Optional.of(ed);
+        if (max > 0) {
+            float track = b.height() - 4 - (maxX > 0 ? SCROLLBAR + 2 : 0);
+            float length = Math.max(2 * SCROLLBAR, track * b.height() / (b.height() + max));
+            float top = b.y() + 2 + (track - length) * Math.clamp(area.scrollY() / max, 0, 1);
+            var bar = new Rect(b.right() - SCROLLBAR - 2, top, SCROLLBAR, length);
+            if (!covered(path, bar)) {
+                out.add(new Thumb(target.id(), false, bar, alpha,
+                        new Rect(b.right() - SCROLLBAR - 2 - GRIP, b.y(), SCROLLBAR + 2 + GRIP, b.height()),
+                        b.y() + 2, track - length, max, editor));
+            }
+        }
+        if (maxX > 0) {
+            float track = b.width() - 4 - (max > 0 ? SCROLLBAR + 2 : 0);
+            float length = Math.max(2 * SCROLLBAR, track * b.width() / (b.width() + maxX));
+            float left = b.x() + 2 + (track - length) * Math.clamp(area.scrollX() / maxX, 0, 1);
+            var bar = new Rect(left, b.bottom() - SCROLLBAR - 2, length, SCROLLBAR);
+            if (!covered(path, bar)) {
+                out.add(new Thumb(target.id(), true, bar, alpha,
+                        new Rect(b.x(), b.bottom() - SCROLLBAR - 2 - GRIP, b.width() - (max > 0 ? SCROLLBAR + 2 + GRIP : 0),
+                                SCROLLBAR + 2 + GRIP),
+                        b.x() + 2, track - length, maxX, editor));
+            }
+        }
     }
 
     /** How opaque an auto-hiding scrollbar is when its box last scrolled as {@code at} says. */
@@ -3371,9 +3426,9 @@ public final class Interaction {
      * once the pointer came near it.
      */
     static <M> Optional<Thumb> thumbAt(State<M> state, Measured<M> laidOut, Measured<M> measured, Point at,
-                                       Platform platform) {
+                                       Platform platform, TextMeasurer text) {
         Thumb best = null;
-        for (var thumb : thumbs(state, laidOut, measured, platform)) {
+        for (var thumb : thumbs(state, laidOut, measured, platform, text, true)) {
             if (thumb.alpha() > 0 && thumb.strip().contains(at)
                     && (best == null || thumb.id().steps().size() > best.id().steps().size())) {
                 best = thumb;
@@ -3403,6 +3458,14 @@ public final class Interaction {
 
     /** {@code s} with {@code thumb}'s box scrolled so its thumb starts at {@code edge}, at once. */
     private static <M> State<M> thumbTo(State<M> s, Thumb thumb, float edge, Measured<M> laidOut) {
+        if (thumb.editor().isPresent()) {
+            float to = thumb.track() <= 0 ? 0 : Math.clamp((edge - thumb.start()) / thumb.track(), 0, 1) * thumb.max();
+            var was = s.areas().get(thumb.id());
+            var area = was != null ? was : Area.of(thumb.editor().get().text(), s.now());
+            var areas = new HashMap<>(s.areas());
+            areas.put(thumb.id(), thumb.across() ? area.scrolled(to, area.scrollY()) : area.scrolled(area.scrollX(), to));
+            return s.withAreas(areas);
+        }
         var box = Scrolling.boxes(laidOut).get(thumb.id());
         if (box == null) {
             return s;
@@ -3418,8 +3481,8 @@ public final class Interaction {
 
     /** The thumb held as {@code held} says, the pointer now at {@code at}: its box scrolled to follow. */
     private static <M> State<M> thumbed(State<M> s, Pointer.Thumbing<M> held, Point at, Measured<M> laidOut,
-                                        Measured<M> measured, Platform platform) {
-        for (var thumb : thumbs(s, laidOut, measured, platform)) {
+                                        Measured<M> measured, Platform platform, TextMeasurer text) {
+        for (var thumb : thumbs(s, laidOut, measured, platform, text, true)) {
             if (thumb.id().equals(held.box()) && thumb.across() == held.across()) {
                 return thumbTo(s, thumb, (held.across() ? at.x() : at.y()) - held.grip(), laidOut);
             }
@@ -3432,12 +3495,12 @@ public final class Interaction {
      * when the pointer comes to them, so it can be grabbed.
      */
     private static <M> State<M> nearThumb(State<M> s, Point at, Measured<M> laidOut, Measured<M> measured,
-                                          Platform platform) {
+                                          Platform platform, TextMeasurer text) {
         if (platform != Platform.MAC) {
             return s;
         }
         Map<NodeId, Scroll> scroll = null;
-        for (var thumb : thumbs(s, laidOut, measured, platform)) {
+        for (var thumb : thumbs(s, laidOut, measured, platform, text, false)) {
             if (!thumb.strip().contains(at)) {
                 continue;
             }
@@ -3471,7 +3534,7 @@ public final class Interaction {
         var measured = placed(state, laidOut);
         double now = state.now();
         var bars = new ArrayList<Scrollbar>();
-        for (var thumb : thumbs(state, laidOut, measured, platform)) {
+        for (var thumb : thumbs(state, laidOut, measured, platform, text, true)) {
             if (thumb.alpha() > 0) {
                 bars.add(new Scrollbar(thumb.bar(), thumb.alpha()));
             }

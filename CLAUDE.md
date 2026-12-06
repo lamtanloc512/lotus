@@ -53,7 +53,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0013 Minimap](docs/adr/0013-minimap.md): grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale`.
 - [0014 Pictures](docs/adr/0014-pictures.md): `Node.Picture` of an `Image` read from its header; decoded once by the renderer.
 - [0015 Windows](docs/adr/0015-windows.md): JWM and Skia on the GPU in `lotus.desktop`; headless and windowed hosts share `Loop`.
-- [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`).
+- [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`), an editor without a minimap has them too.
 - [0017 Keyboard](docs/adr/0017-keyboard.md): bindings as data on boxes, focus in the runtime, controlled text inputs.
 - [0018 Git](docs/adr/0018-git.md): the git command line with porcelain v2 behind `GitPort`; gutter bars, tints, the Git page (list or tree, groups, history, sync), blame, review.
 - [0019 Processes](docs/adr/0019-processes.md): ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`. The task picker can start a task in a background terminal tab.

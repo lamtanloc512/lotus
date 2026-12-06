@@ -135,4 +135,46 @@ class ScrollbarDragTest {
         assertThat(step.state()).isEqualTo(held);
         assertThat(step.effects()).isEqualTo(List.of());
     }
+
+    /** An editor of 200 lines filling a window 300 by 200, without a minimap. */
+    private static Headless<String, Update<String>> editor(Platform platform) {
+        var text = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            text.append("line ").append(i).append('\n');
+        }
+        var program = Program.<String>simple(text.toString(), (t, ui) ->
+                ui.column(ui.editor(t, next -> s -> next).autofocus(true).grow(1).minimap(false)));
+        return Headless.start(program, Size.of(300, 200), TextMeasurer.monospace(), platform).settle();
+    }
+
+    private static float editorScroll(Headless<String, Update<String>> app) {
+        return app.interaction().area().orElseThrow().scrollY();
+    }
+
+    @Example
+    void anEditorWithoutAMinimapHasAThumbThatDrags() {
+        var app = editor(Platform.LINUX);
+        assertThat(app.overlay().scrollbars()).hasSize(1);
+        var bar = app.overlay().scrollbars().getFirst().bounds();
+        float x = bar.center().x();
+        float y = bar.center().y();
+        app.down(x, y).hover(x, y + 50);
+        float moved = editorScroll(app);
+        assertThat(moved).isPositive();
+        assertThat(app.overlay().scrollbars().getFirst().bounds().center().y()).isCloseTo(y + 50, within(0.5f));
+        app.hover(x, 5000);
+        float end = editorScroll(app);
+        app.hover(x, 5100).up(x, 5100).hover(x, 100);
+        assertThat(editorScroll(app)).as("clamped at the end, and still once released").isEqualTo(end);
+        assertThat(app.interaction().area().orElseThrow().edit().caret()).as("the caret stays").isZero();
+    }
+
+    @Example
+    void onMacAnEditorsThumbShowsWhileThePointerIsOverIt() {
+        var app = editor(Platform.MAC);
+        app.hover(-10, -10);
+        assertThat(app.overlay().scrollbars()).isEmpty();
+        app.hover(150, 100);
+        assertThat(app.overlay().scrollbars()).hasSize(1);
+    }
 }
