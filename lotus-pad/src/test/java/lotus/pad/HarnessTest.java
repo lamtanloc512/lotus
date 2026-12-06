@@ -1350,4 +1350,22 @@ class HarnessTest {
         assertThat(card.apply("{\"url\":\"" + "x".repeat(100) + "\"}")).hasSize("Fetched ".length() + 61);
         assertThat(HarnessView.arg("{\"url\":\"a\\u0026b\\\\n\"}", "url")).isEqualTo("a&b\\n");
     }
+
+    /** The shown session's turn is said when it ends, at once when it failed; one the user stopped says nothing. */
+    @Example
+    void theShownSessionsTurnIsSaidWhenItEnds() {
+        var app = harness(new Scripted());
+        var id = app.state().harness().session().id();
+        app.type("first").key("enter").settle();
+        app.send(new Harness.Event(id, new AgentEvent.Finished("", false))).settle();
+        assertThat(app.access().dump()).contains("status \"The agent finished.\" live=polite");
+        app.type("second").key("enter").settle();
+        app.send(new Harness.Event(id, new AgentEvent.Finished("the model is overloaded", false))).settle();
+        assertThat(app.access().dump())
+                .contains("status \"The agent stopped: the model is overloaded\" live=assertive");
+        app.type("third").key("enter").settle();
+        var before = app.access().node(lotus.core.AccessTree.ANNOUNCER);
+        app.send(new Harness.Event(id, new AgentEvent.Finished("", true))).settle();
+        assertThat(app.access().node(lotus.core.AccessTree.ANNOUNCER)).isEqualTo(before);
+    }
 }

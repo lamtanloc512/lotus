@@ -1508,6 +1508,7 @@ final class Harness {
                 next = AgentFiles.refresh(next, m, id, event, env); // the folder panel and quick open see what it made
                 next = Previews.refresh(next, m, id, event); // and the files the panel shows
                 next = told(next, id, event);
+                next = said(next, id, event);
                 // a turn that ended or paused is worth keeping; the text streaming in is not
                 yield event instanceof AgentEvent.Finished || event instanceof AgentEvent.Approval
                         ? keep(next, id, env) : next;
@@ -1539,7 +1540,8 @@ final class Harness {
                     var error = outcome.fold(v -> "", e -> e);
                     return m.harness(ended(h, s, new AgentEvent.Finished(error, false)));
                 });
-                var next = ended.map(n -> keep(Next.of(n), id, env)).orElse(Next.of(m));
+                var next = ended.map(n -> said(keep(Next.of(n), id, env), id,
+                        new AgentEvent.Finished(outcome.fold(v -> "", e -> e), false))).orElse(Next.of(m));
                 yield h.byId(id).isEmpty() ? next : Next.of(next.state(), Cmd.batch(next.cmd(), follow(id, env)));
             }
             case Woke(var id) -> {
@@ -2653,6 +2655,27 @@ final class Harness {
             default -> null;
         };
         return told == null ? next : Next.of(told.state(), Cmd.batch(next.cmd(), told.cmd()));
+    }
+
+    /**
+     * {@code next} with what a screen reader hears of the shown session {@code id} when {@code event} ends its turn
+     * or asks the user: no notification shows for it ({@link #told} tells of the others), so the window says that the
+     * agent finished, at once when it failed, or that it waits for an answer. A turn the user stopped says nothing.
+     */
+    static Next<Pad.Model, Pad.Msg> said(Next<Pad.Model, Pad.Msg> next, String id, AgentEvent event) {
+        var h = next.state().harness();
+        if (!h.session().id().equals(id)) {
+            return next;
+        }
+        var say = switch (event) {
+            case AgentEvent.Finished(var error, var stopped) when !stopped -> error.isBlank()
+                    ? Cmd.<Pad.Msg>announce("The agent finished.")
+                    : Cmd.<Pad.Msg>announce("The agent stopped: " + error.strip(), lotus.api.Access.Politeness.ASSERTIVE);
+            case AgentEvent.Approval _ when h.session().phase() == Session.Phase.ASKING ->
+                    Cmd.<Pad.Msg>announce("The agent needs an answer.");
+            default -> Cmd.<Pad.Msg>none();
+        };
+        return say.leaves().isEmpty() ? next : Next.of(next.state(), next.cmd().combine(say));
     }
 
     /**

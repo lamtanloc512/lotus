@@ -193,4 +193,22 @@ class TasksTest {
         assertThat(port.launches).hasSize(1);
         assertThat(port.launches.getFirst().command().getLast()).isEqualTo("mvn test");
     }
+
+    @Example
+    void aTaskThatFailsIsSaidAtOnceAndOneThatEndsWellPolitely() throws IOException {
+        Files.writeString(root.resolve("Makefile"), "build:\n\tcc\ntest: build\n\t./t\n");
+        var app = pad();
+        app.send(new Tasks.Show()).settle().type("build").settle().key("enter").settle();
+        int build = app.state().terminals().tabs().getFirst().id();
+        var process = Terminals.Tab.pid(build);
+        port.emit(process, new lotus.process.ProcessEvent.Ended(process, new lotus.process.Exit.Exited(2)));
+        app.settle();
+        assertThat(app.access().dump()).contains("status \"make: build, exited with code 2\" live=assertive");
+        app.send(new Tasks.RerunLast()).settle();
+        int again = app.state().terminals().tabs().getLast().id();
+        var second = Terminals.Tab.pid(again);
+        port.emit(second, new lotus.process.ProcessEvent.Ended(second, new lotus.process.Exit.Exited(0)));
+        app.settle();
+        assertThat(app.access().dump()).contains("status \"make: build, done\" live=polite");
+    }
 }
