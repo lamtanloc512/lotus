@@ -614,7 +614,7 @@ final class PadView {
         var t = k.theme();
         var h = m.harness();
         var pills = new ArrayList<Node.Keyed<Msg>>();
-        for (var id : h.layout().tabs()) {
+        for (var id : Harness.shownTabs(m)) {
             int index = -1;
             for (int i = 0; i < h.sessions().size(); i++) {
                 if (h.sessions().get(i).id().equals(id)) {

@@ -1805,11 +1805,16 @@ final class Harness {
             }
             case CloseTab(var id) -> {
                 var tabs = h.layout().closed(id);
+                var mine = shownTabs(m);
+                var left = mine.stream().filter(t -> !t.equals(id)).toList();
                 if (!h.session().id().equals(id) || tabs.tabs().isEmpty()) {
                     yield Next.of(m.harness(h.layout(tabs.tabs().isEmpty() ? h.layout() : tabs)));
                 }
-                int at = h.layout().tabs().indexOf(id);
-                var next = tabs.tabs().get(Math.min(at, tabs.tabs().size() - 1)); // the tab beside it
+                if (left.isEmpty()) { // the project's last tab: a new session takes its place
+                    yield Next.of(m.harness(h.layout(tabs).fresh(m.prefs().defaultMode())));
+                }
+                int at = Math.max(0, mine.indexOf(id));
+                var next = left.get(Math.min(at, left.size() - 1)); // the tab beside it
                 int index = 0;
                 for (int i = 0; i < h.sessions().size(); i++) {
                     if (h.sessions().get(i).id().equals(next)) {
@@ -2043,6 +2048,44 @@ final class Harness {
                 yield submit(m, lotus.agent.Skills.expand(custom.get().template(), arguments), env);
             }
         };
+    }
+
+    /** The project the window works in: the open folder's, or the open folder when no project holds it. */
+    static java.nio.file.Path workingProject(Pad.Model m) {
+        return m.projects().owner(m.root()).orElse(m.root());
+    }
+
+    /**
+     * Whether session {@code id} belongs to the working project: its working folder is the project or one of its
+     * worktrees. A session nothing was asked in has no folder yet and belongs to every project.
+     */
+    static boolean belongs(Pad.Model m, String id) {
+        var root = m.harness().layout().root(id, m.root()).toAbsolutePath().normalize();
+        return m.projects().owner(root).orElse(root).equals(workingProject(m));
+    }
+
+    /** The session tabs of the working project, in their order: the only ones the window shows. */
+    static List<String> shownTabs(Pad.Model m) {
+        return m.harness().layout().tabs().stream().filter(id -> belongs(m, id)).toList();
+    }
+
+    /**
+     * {@code m} showing a session of the working project: the shown one when it belongs, else the first of the
+     * project's tabs, else a new session. A session never moves the window to another project by itself.
+     */
+    static Pad.Model ofWorkingProject(Pad.Model m) {
+        var h = m.harness();
+        if (h.sessions().isEmpty() || belongs(m, h.session().id())) {
+            return m;
+        }
+        for (var id : shownTabs(m)) {
+            var s = h.byId(id);
+            if (s.isPresent()) {
+                return m.harness(h.current(h.sessions().indexOf(s.get())));
+            }
+        }
+        var fresh = h.fresh(m.prefs().defaultMode());
+        return m.harness(fresh.layout(fresh.layout().right(h.layout().right())));
     }
 
     /** Show a session with its working folder: the editor's tabs become that folder's, the panels stay. */

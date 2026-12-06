@@ -1066,7 +1066,7 @@ public final class Pad {
     /** Refresh the new folder and remember it as the window's project. */
     static Next<Model, Msg> folderOpened(Next<Model, Msg> next, Env env) {
         var root = next.state().root();
-        return Projects.joined(Next.of(next.state().notice(""), Cmd.batch(next.cmd(), start(root), Cmd.perform(() -> {
+        return Projects.joined(Next.of(Harness.ofWorkingProject(next.state().notice("")), Cmd.batch(next.cmd(), start(root), Cmd.perform(() -> {
             env.remember().accept(root);
             return root;
         }, r -> new Remembered()))), root, env);

@@ -53,7 +53,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0013 Minimap](docs/adr/0013-minimap.md): grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale`.
 - [0014 Pictures](docs/adr/0014-pictures.md): `Node.Picture` of an `Image` read from its header; decoded once by the renderer.
 - [0015 Windows](docs/adr/0015-windows.md): JWM and Skia on the GPU in `lotus.desktop`; headless and windowed hosts share `Loop`.
-- [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`), an editor without a minimap has them too.
+- [0016 Scrolling](docs/adr/0016-scrolling.md): offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`), an editor without a minimap has them too; a box that pans goes past its ends by half its size (`Scrolling.slack`).
 - [0017 Keyboard](docs/adr/0017-keyboard.md): bindings as data on boxes, focus in the runtime, controlled text inputs.
 - [0018 Git](docs/adr/0018-git.md): the git command line with porcelain v2 behind `GitPort`; gutter bars, tints, the Git page (list or tree, groups, history, sync), blame, review.
 - [0019 Processes](docs/adr/0019-processes.md): ptys through the FFM API (`PtyProcesses`), `TermFeed` off the UI thread, `Node.Grid`, `Terminals`, `Tasks`. The task picker can start a task in a background terminal tab.
@@ -83,7 +83,7 @@ Each decision is an ADR in [`docs/adr/`](docs/adr/README.md): its date, its cont
 - [0043 Folder panel and editor panes](docs/adr/0043-folder-panel-and-editor-panes.md): Zed's row picking (`Picked`, `onPressHeld`), asking the agent about rows, the Editor view's panes, drag to split (`Panes.Zone`); every project as a row of its own (`PadView.folders`), an eye button for hidden files.
 - [0044 Closing and selections](docs/adr/0044-closing-and-selections.md): closing an edited tab asks (`Unsaved.Ask`); a selection marks its other occurrences (`Occurrences`).
 - [0045 Markdown preview and Mermaid](docs/adr/0045-markdown-preview-and-mermaid.md): `Pad.Preview` tab drawn by `MarkdownView`; Mermaid flowcharts, sequence, class and state diagrams, Gantt and pie charts as `Node.Drawing`, groups laid out as compound graphs.
-- [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals, and the project following the selected session. Supports `--fresh`.
+- [0046 Workspace restore](docs/adr/0046-workspace-restore.md): a `Workspace` value per folder: tabs, panes, carets, scroll, folds, sessions, terminals, and the session tabs of the working project only (`Harness.shownTabs`); sessions never move the window to another project. Supports `--fresh`.
 - [0047 History menu](docs/adr/0047-history-menu.md): sessions by day (`SessionList`); a file that cannot be read is a quiet row.
 - [0048 Status bar](docs/adr/0048-status-bar.md): Zed's quiet line (`StatusBar`): the Projects toggle, problems, server activity, caret; give-up ranks.
 - [0049 Inline diff hunks](docs/adr/0049-inline-diff-hunks.md): `InlineBlock` rows in the editor; a gutter bar opens its change (`Hunks`): stage, restore.

@@ -850,7 +850,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (h.layout().pick(h.session().id()).isPresent()) {
             h = h.model(own.model(), own.effort());
         }
-        model = model.harness(h).sidebar(w.sidebar());
+        model = Harness.ofWorkingProject(model.harness(h).sidebar(w.sidebar()));
         model = page(model, w.page(), w.git());
         Cmd<Pad.Msg> all = started.cmd();
         for (var c : cmds) {

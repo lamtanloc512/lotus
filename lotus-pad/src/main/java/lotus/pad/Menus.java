@@ -860,7 +860,8 @@ final class Menus {
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
             }
             case Project(var folder, var root) -> {
-                out.add(item("Open", new Projects.Open(folder)).icon(Icons.FOLDER_OPEN));
+                out.add(item(root ? "Set as Working Project" : "Open", new Projects.Open(folder))
+                        .icon(root ? Icons.CHECK : Icons.FOLDER_OPEN).enabled(!folder.equals(m.root())));
                 out.add(item("Reveal in Finder", new Reveal(folder)));
                 out.add(item("Open in Terminal", new OpenTerminal(folder)).icon(Icons.TERMINAL));
                 out.add(item("Copy Path", new Copy(folder.toString())));

@@ -581,39 +581,42 @@ class WorkspaceTest {
         }
     }
 
+    /** The working project shows only its own session tabs; choosing another project shows one of its sessions. */
     @Example
-    void choosingSessionTabsFollowsTheirProjectsInTheCurrentWindow() throws IOException {
+    void theWorkingProjectShowsItsOwnSessions() throws IOException {
         var home = root;
         var other = Files.createDirectory(root.resolve("other-project"));
         var otherFile = Files.writeString(other.resolve("other.txt"), "other");
         var app = launch();
         app.type("Home request").key("enter").settle();
+        var homeSession = app.state().harness().session().id();
         app.send(new Pad.Open(home.resolve("a.txt"))).settle();
-        app.send(new Projects.Open(other)).settle();
-        app.send(new Harness.NewSession()).settle();
-        app.type("Other request").key("enter").settle();
-        var tabs = app.state().harness().layout().tabs();
-        var savedWindow = new Workspace(false, false, Workspace.Page.FILES, false, List.of(), -1,
+        var savedWindow = new Workspace(true, false, Workspace.Page.FILES, false, List.of(), -1,
                 List.of(new Workspace.FileTab(otherFile, false, false, 0, 0, lotus.api.Viewport.START)), 0,
                 Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
-
-        app.press("Home request").settle();
-        assertThat(app.state().root()).isEqualTo(home);
-        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getFirst());
-        assertThat(names(app)).as("home's tabs come back with it").containsExactly("a.txt");
         store.kept.put(other, Workspace.encode(savedWindow));
 
-        app.press("Other request").settle();
+        app.send(new Projects.Open(other)).settle();
         assertThat(app.state().root()).isEqualTo(other);
-        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getLast());
-        assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
-        assertThat(app.state().harness().layout().tabs()).containsExactlyElementsOf(tabs);
+        assertThat(app.state().harness().session().id()).as("a new session for a project with none")
+                .isNotEqualTo(homeSession);
+        assertThat(Harness.shownTabs(app.state())).doesNotContain(homeSession);
         assertThat(names(app)).as("the editor's tabs follow the folder").containsExactly("other.txt");
-        assertThat(app.state().index()).containsExactly(otherFile);
+        app.type("Other request").key("enter").settle();
+        var otherSession = app.state().harness().session().id();
+        assertThat(Harness.shownTabs(app.state())).containsExactly(otherSession);
 
-        app.send(new Harness.CloseTab(tabs.getLast())).settle();
+        app.send(new Projects.Open(home)).settle();
         assertThat(app.state().root()).isEqualTo(home);
-        assertThat(app.state().harness().session().id()).isEqualTo(tabs.getFirst());
+        assertThat(app.state().harness().session().id()).isEqualTo(homeSession);
+        assertThat(Harness.shownTabs(app.state())).containsExactly(homeSession);
+        assertThat(app.state().harness().layout().tabs()).as("the other project's tab is kept, not shown")
+                .contains(otherSession);
+        assertThat(names(app)).as("home's tabs come back with it").containsExactly("a.txt");
+
+        app.send(new Harness.CloseTab(homeSession)).settle();
+        assertThat(app.state().root()).as("closing the project's last tab stays in the project").isEqualTo(home);
+        assertThat(app.state().harness().session().id()).isNotIn(homeSession, otherSession);
     }
 
     @Example

@@ -55,7 +55,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0013 Minimap](docs/adr/0013-minimap.vi.md): nắm băng, hoặc nhấn để tới dòng dưới con trỏ, rồi kéo cả ra ngoài dải; `MiniScale`.
 - [0014 Ảnh](docs/adr/0014-pictures.vi.md): `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần.
 - [0015 Cửa sổ](docs/adr/0015-windows.vi.md): JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop`.
-- [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục); kéo được thanh cuộn (`Pointer.Thumbing`), editor không có minimap cũng có.
+- [0016 Cuộn](docs/adr/0016-scrolling.vi.md): độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục); kéo được thanh cuộn (`Pointer.Thumbing`), editor không có minimap cũng có; box kéo được đi vượt hai đầu một nửa kích thước của nó (`Scrolling.slack`).
 - [0017 Bàn phím](docs/adr/0017-keyboard.vi.md): phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển.
 - [0018 Git](docs/adr/0018-git.vi.md): git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git (danh sách hoặc cây, nhóm, lịch sử, đồng bộ), blame, review.
 - [0019 Tiến trình](docs/adr/0019-processes.vi.md): pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`. Bộ chọn task có thể chạy task trong tab terminal nền.
@@ -85,7 +85,7 @@ Mỗi quyết định là một ADR trong [`docs/adr/`](docs/adr/README.vi.md): 
 - [0043 Panel thư mục và các pane của trình soạn thảo](docs/adr/0043-folder-panel-and-editor-panes.vi.md): chọn hàng như Zed (`Picked`, `onPressHeld`), hỏi agent về các hàng, các pane của chế độ Editor, kéo để chia (`Panes.Zone`); mỗi project là một hàng riêng (`PadView.folders`), nút con mắt để hiện file ẩn.
 - [0044 Đóng tab và vùng chọn](docs/adr/0044-closing-and-selections.vi.md): đóng tab đã sửa thì hỏi (`Unsaved.Ask`); vùng chọn đánh dấu các chỗ trùng (`Occurrences`).
 - [0045 Xem trước Markdown và Mermaid](docs/adr/0045-markdown-preview-and-mermaid.vi.md): tab `Pad.Preview` vẽ bằng `MarkdownView`; flowchart, sequence, class, state diagram, Gantt và pie chart Mermaid thành `Node.Drawing`, nhóm xếp như đồ thị lồng.
-- [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal và dự án đi theo phiên đang chọn. Hỗ trợ `--fresh`.
+- [0046 Khôi phục không gian làm việc](docs/adr/0046-workspace-restore.vi.md): giá trị `Workspace` theo thư mục: tab, pane, caret, cuộn, fold, phiên, terminal và chỉ các tab phiên của working project (`Harness.shownTabs`); phiên không bao giờ đưa cửa sổ sang project khác. Hỗ trợ `--fresh`.
 - [0047 Menu History](docs/adr/0047-history-menu.vi.md): phiên theo ngày (`SessionList`); file không đọc được là một hàng lặng.
 - [0048 Thanh trạng thái](docs/adr/0048-status-bar.vi.md): dòng lặng của Zed (`StatusBar`): nút Projects, lỗi, hoạt động của server, caret; hạng nhường.
 - [0049 Hunk diff tại chỗ](docs/adr/0049-inline-diff-hunks.vi.md): hàng `InlineBlock` trong editor; vạch ở lề mở thay đổi của nó (`Hunks`): stage, restore.
