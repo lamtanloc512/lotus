@@ -71,4 +71,31 @@ class RateLimitsLawsTest {
         assertThat(s.usage().spent()).isEqualTo(0.75);
         assertThat(s.items()).hasSize(1);
     }
+
+    @Provide
+    Arbitrary<java.util.Map<String, RateLimits>> kept() {
+        var text = Arbitraries.strings().withCharRange(' ', '~').withChars('\t', '\n', '\\', 'é').ofMinLength(1).ofMaxLength(12);
+        var window = Combinators.combine(text, Arbitraries.strings().withCharRange(' ', '~').withChars('\t').ofMaxLength(8),
+                Arbitraries.doubles().between(0, 1), Arbitraries.longs().between(0, 4_000_000_000L)).as(RateLimits.Window::new);
+        var limits = window.list().ofMinSize(1).ofMaxSize(3).map(RateLimits::new);
+        return Arbitraries.maps(text, limits).ofMaxSize(3);
+    }
+
+    @Property
+    void whatAFileKeepsReadsBack(@ForAll("kept") java.util.Map<String, RateLimits> kept) {
+        assertThat(RateLimits.parse(RateLimits.render(kept))).isEqualTo(kept);
+    }
+
+    @Property
+    void aWindowThatStartedAgainIsNoLongerCurrent(@ForAll("limits") RateLimits limits,
+                                                  @ForAll @net.jqwik.api.constraints.LongRange(min = 0, max = 4) long now) {
+        assertThat(limits.current(now).windows())
+                .containsExactlyElementsOf(limits.windows().stream().filter(w -> w.resetsAt() == 0 || w.resetsAt() > now).toList());
+    }
+
+    @Example
+    void aLineCutShortIsPassedOver() {
+        assertThat(RateLimits.parse("CODEX\tprimary\t5h\t0.4\t0\nCODEX\tsecond\tWeek\t0.")).isEqualTo(java.util.Map.of(
+                "CODEX", new RateLimits(List.of(new RateLimits.Window("primary", "5h", 0.4, 0)))));
+    }
 }

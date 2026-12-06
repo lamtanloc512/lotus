@@ -397,6 +397,53 @@ final class ScopeAgents implements AgentPort {
         };
     }
 
+    /** When each backend's limits were last asked for, so a launch and a switch of sessions ask once a minute. */
+    private final Map<String, Long> limitsAsked = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public lotus.agent.RateLimits readLimits(String backend) throws IOException {
+        long now = System.nanoTime();
+        var last = limitsAsked.get(backend);
+        if (!backend.equals(Codex.NAME) || last != null && now - last < java.util.concurrent.TimeUnit.MINUTES.toNanos(1)) {
+            return lotus.agent.RateLimits.NONE;
+        }
+        limitsAsked.put(backend, now);
+        var c = codex();
+        return c.isEmpty() ? lotus.agent.RateLimits.NONE : c.get().limits();
+    }
+
+    @Override
+    public Map<String, lotus.agent.RateLimits> savedLimits() {
+        try {
+            var now = java.time.Instant.now().getEpochSecond();
+            var out = new java.util.LinkedHashMap<String, lotus.agent.RateLimits>();
+            lotus.agent.RateLimits.parse(java.nio.file.Files.readString(limitsFile())).forEach((backend, limits) -> {
+                var current = limits.current(now);
+                if (!current.isEmpty()) {
+                    out.put(backend, current);
+                }
+            });
+            return out;
+        } catch (IOException | RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    @Override
+    public void saveLimits(Map<String, lotus.agent.RateLimits> limits) throws IOException {
+        var file = limitsFile();
+        java.nio.file.Files.createDirectories(file.getParent());
+        var temp = file.resolveSibling(file.getFileName() + ".tmp");
+        java.nio.file.Files.writeString(temp, lotus.agent.RateLimits.render(limits));
+        java.nio.file.Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** Where the limits are kept between launches: {@code limits.tsv} in Lotuspad's agent folder. */
+    private static Path limitsFile() {
+        return Agents.settingsFolder().resolve("limits.tsv");
+    }
+
     @Override
     public java.util.Optional<Path> sandboxSettings(String backend) {
         return switch (backend) {

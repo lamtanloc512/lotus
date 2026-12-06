@@ -167,6 +167,24 @@ public interface AgentPort {
         throw new IOException("This agent runs its commands without a sandbox");
     }
 
+    /**
+     * What backend {@code backend}'s account has used of its limits, asked of the backend now, off the UI thread; none
+     * when the backend cannot say without a turn (Claude Code), has no limits (Lotuspad's own agent), or was asked
+     * less than a minute ago.
+     */
+    default lotus.agent.RateLimits readLimits(String backend) throws IOException {
+        return lotus.agent.RateLimits.NONE;
+    }
+
+    /** The limits each backend last reported, as kept between launches ({@link #saveLimits}); none at first. */
+    default Map<String, lotus.agent.RateLimits> savedLimits() {
+        return Map.of();
+    }
+
+    /** Keeps {@code limits}, by backend, for the next launch. */
+    default void saveLimits(Map<String, lotus.agent.RateLimits> limits) throws IOException {
+    }
+
     /** Whether OpenAI's Codex command line is installed, so the agent can run on it. */
     default boolean canUseCodex() {
         return false;

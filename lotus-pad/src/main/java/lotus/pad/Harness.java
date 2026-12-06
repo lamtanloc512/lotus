@@ -579,6 +579,9 @@ final class Harness {
 
         /** These limits with backend {@code backend}'s report {@code report} laid over what it said before. */
         Layout limits(String backend, lotus.agent.RateLimits report) {
+            if (report.isEmpty()) {
+                return this;
+            }
             var merged = limits(backend).merge(report);
             if (merged.equals(limits.get(backend))) {
                 return this;
@@ -822,6 +825,17 @@ final class Harness {
 
     /** Something the agent reported in session {@code session}. */
     record Event(String session, AgentEvent event) implements Msg {
+    }
+
+    /** The limits each backend reported in the last run, as kept on disk ({@link AgentPort#savedLimits}). */
+    record LimitsKept(Map<String, lotus.agent.RateLimits> limits) implements Msg {
+        LimitsKept {
+            limits = Map.copyOf(limits);
+        }
+    }
+
+    /** What backend {@code backend} said its account has used of its limits when asked, or why it could not. */
+    record LimitsRead(String backend, Result<lotus.agent.RateLimits> limits) implements Msg {
     }
 
     /** Let session {@code session}'s backend write its repository's {@code .git}, as it asks ({@link #askGit}), or not. */
@@ -1361,9 +1375,17 @@ final class Harness {
                 }, r -> new Done()), allowed.cmd()));
             }
             case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
-            case Event(var id, AgentEvent.Limits(var backend, var report)) -> Next.of(m.harness(h.layout(h.layout().limits(backend, report))));
+            case Event(var id, AgentEvent.Limits(var backend, var report)) -> limited(m, backend, report, env);
             case Event(var id, AgentEvent.Within(var agent, AgentEvent.Limits(var backend, var report))) ->
-                    Next.of(m.harness(h.layout(h.layout().limits(backend, report))));
+                    limited(m, backend, report, env);
+            case LimitsRead(var backend, var read) -> read.fold(r -> limited(m, backend, r, env), e -> Next.of(m));
+            case LimitsKept(var kept) -> {
+                var layout = h.layout();
+                for (var e : kept.entrySet()) { // what this run heard already stands over what the last one kept
+                    layout = layout.limits(e.getKey(), e.getValue().merge(layout.limits(e.getKey())));
+                }
+                yield Next.of(m.harness(h.layout(layout)));
+            }
             case Event(var id, AgentEvent.Status(var text)) ->
                     Next.of(h.byId(id).filter(Session::busy).isPresent() ? m.harness(h.layout(h.layout().status(id, text))) : m);
             case Event(var id, var event) -> {
@@ -1745,12 +1767,12 @@ final class Harness {
             case FetchModels(var again) -> ModelMenu.fetch(Next.of(m), port, port.settings(), ModelMenu.backends(port),
                     again);
             case OpenChatLink(var target, var label, var editor) when !editor && h.view() == View.AGENT
-                    && Previews.place(h.layout().root(h.session().id(), m.root()), target).isPresent() -> {
-                var place = Previews.place(h.layout().root(h.session().id(), m.root()), target).orElseThrow();
+                    && Previews.place(h.layout().root(h.session().id(), m.root()), found(m, target)).isPresent() -> {
+                var place = Previews.place(h.layout().root(h.session().id(), m.root()), found(m, target)).orElseThrow();
                 yield Previews.open(m, place.path(), FilePreview.Mode.FILE, place.line());
             }
             case OpenChatLink(var target, var label, var editor) -> {
-                var address = chatLink(h.layout().root(h.session().id(), m.root()), target);
+                var address = chatLink(h.layout().root(h.session().id(), m.root()), found(m, target));
                 var place = filePlace(address);
                 if (place.isEmpty()) { // a web page, or what is no file
                     yield Code.update(m, new Code.OpenLink(address), env);
@@ -2452,12 +2474,44 @@ final class Harness {
             return next;
         }
         var s = settingsOf(h, env.agent());
+        var asked = Cmd.batch(next.cmd(), readLimits(env.agent().backend(s), env)); // its backend's limits, kept fresh
         var model = s.model().isBlank() && h.layout().pick(h.session().id()).isEmpty() ? env.agent().model() : s.model();
         if (model.equals(h.model()) && s.effort() == h.effort()) {
-            return next;
+            return Next.of(next.state(), asked);
         }
         var shown = h.model(model, s.effort()).layout(h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(s))));
-        return Next.of(next.state().harness(shown), next.cmd());
+        return Next.of(next.state().harness(shown), asked);
+    }
+
+    /**
+     * Asks backend {@code backend} for its account's limits in the background ({@link AgentPort#readLimits}); what it
+     * says comes as {@link LimitsRead}, and nothing when it cannot say.
+     */
+    static Cmd<Pad.Msg> readLimits(String backend, Pad.Env env) {
+        return Cmd.perform(() -> env.agent().readLimits(backend), r -> new LimitsRead(backend, r));
+    }
+
+    /** At launch: the limits kept from the last run at once, then the configured backend's asked again. */
+    static Cmd<Pad.Msg> startLimits(Pad.Env env) {
+        var port = env.agent();
+        return Cmd.batch(Cmd.perform(port::savedLimits, r -> new LimitsKept(r.fold(kept -> kept, e -> Map.of()))), readLimits(port.backend(), env));
+    }
+
+    /**
+     * {@code m} with backend {@code backend}'s report {@code report} laid over the limits it knows, and the limits kept
+     * for the next launch when they changed.
+     */
+    static Next<Pad.Model, Pad.Msg> limited(Pad.Model m, String backend, lotus.agent.RateLimits report, Pad.Env env) {
+        var h = m.harness();
+        var layout = h.layout().limits(backend, report);
+        if (layout == h.layout()) {
+            return Next.of(m);
+        }
+        var all = layout.limits();
+        return Next.of(m.harness(h.layout(layout)), Cmd.perform(() -> {
+            env.agent().saveLimits(all);
+            return true;
+        }, r -> new Done()));
     }
 
     /**
@@ -2496,7 +2550,17 @@ final class Harness {
      * {@code root}) as a {@code file:} address, its {@code :12} or {@code #L12} as the line. Pure.
      */
     static String chatLink(Path root, String target) {
+        return chatLink(root, Path.of(System.getProperty("user.home")), target);
+    }
+
+    /**
+     * {@link #chatLink(Path, String)} with {@code ~/} read as {@code home}, as a shell reads it. Pure.
+     */
+    static String chatLink(Path root, Path home, String target) {
         var text = target.strip();
+        if (text.equals("~") || text.startsWith("~/")) {
+            text = home + text.substring(1);
+        }
         var line = LINE_END.matcher(text);
         // a name with a line ("Chat.java:12") is a path, though "Chat.java" is also what a scheme looks like
         var bare = line.find() ? text.substring(0, line.start()) : text;
@@ -2515,6 +2579,50 @@ final class Harness {
         } catch (RuntimeException e) {
             return text;
         }
+    }
+
+    private static final java.util.regex.Pattern BARE = java.util.regex.Pattern.compile(
+            "[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?|#L\\d+)?");
+
+    /**
+     * Whether a code span's {@code text} reads as a file a command-press may open: a path ({@code src/A.java},
+     * {@code ~/.lotuspad/limits.tsv}, {@code ./run.sh}), or a file's name with its extension ({@code Harness.java:12});
+     * not a command, a flag or an address. Pure.
+     */
+    static boolean pathLike(String text) {
+        if (text.isEmpty() || text.length() > 260 || text.startsWith("-") || text.chars().anyMatch(c ->
+                Character.isWhitespace(c) || "()[]{}<>|;$*?\"'`=,&!".indexOf(c) >= 0)) {
+            return false;
+        }
+        if (text.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) {
+            return false;
+        }
+        return text.contains("/") || text.startsWith("~") || BARE.matcher(text).matches();
+    }
+
+    /**
+     * {@code target}, a link's or a code span's, as the file it means: a name with no folder ({@code Deep.java:3}) that
+     * is not in the session's folder is the project's file of that name, as its index has it; anything else as it is.
+     */
+    private static String found(Pad.Model m, String target) {
+        var text = target.strip();
+        var bare = LINE_END.matcher(text).replaceFirst("");
+        if (!BARE.matcher(text).matches() || bare.contains("/")) {
+            return target;
+        }
+        var root = m.harness().layout().root(m.harness().session().id(), m.root());
+        return named(Workbench.index(m), root, bare).filter(f -> !f.equals(root.resolve(bare).normalize()))
+                .map(f -> f + text.substring(bare.length())).orElse(target);
+    }
+
+    /**
+     * The file in {@code index} (the project's, relative to {@code root} or not) named {@code name}, the one nearest
+     * the root when several are; none when none is. Pure.
+     */
+    static Optional<Path> named(List<Path> index, Path root, String name) {
+        return index.stream().map(p -> p.isAbsolute() ? p : root.resolve(p))
+                .filter(p -> p.getFileName() != null && p.getFileName().toString().equals(name))
+                .min(java.util.Comparator.<Path>comparingInt(Path::getNameCount).thenComparing(Path::toString));
     }
 
     /** The file and the line (from 0; -1 for none) of a {@code file:} address with {@code #L12}, as {@link #chatLink} writes it. */

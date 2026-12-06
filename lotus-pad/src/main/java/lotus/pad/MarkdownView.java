@@ -241,6 +241,15 @@ final class MarkdownView {
                 node = body.length() == piece.text().length() ? tinted
                         : ui.row(tinted, text(piece.text().substring(body.length()), size, look, k).noWrap());
             }
+            if (style.code() && style.link().isEmpty() && look.held().isPresent()
+                    && Harness.pathLike(piece.text().strip())) { // a path in a code span opens as a link to it does
+                var path = piece.text().strip();
+                node = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(path))
+                        .onPressHeld("mod", look.held().get().apply(path, "")).cursor(lotus.api.Cursor.HAND)
+                        .hover(Style.empty().background(k.hover())).transition(Kit.COLORS)
+                        .tooltip("Show beside \u00b7 " + (lotus.api.Platform.current() == lotus.api.Platform.MAC
+                                ? "\u2318" : "Ctrl") + "-click to open in the editor");
+            }
             if (style.link().isPresent()) {
                 var address = style.link().get();
                 var box = ui.row(node).radius(t.radiusSm()).onPress(look.link().apply(address))

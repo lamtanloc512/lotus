@@ -63,6 +63,70 @@ public record RateLimits(List<Window> windows) {
         return new RateLimits(new ArrayList<>(byKey.values()));
     }
 
+    /**
+     * These limits as they stand at {@code now} (seconds since the epoch): a window that has started again since it was
+     * reported is left out, since its share is no longer what was said.
+     */
+    public RateLimits current(long now) {
+        return new RateLimits(windows.stream().filter(w -> w.resetsAt() == 0 || w.resetsAt() > now).toList());
+    }
+
+    /**
+     * The limits of each backend as a file keeps them: a line a window, {@code backend  key  label  used  resetsAt}
+     * separated by tabs, a backend's windows in their order. Law ({@code RateLimitsLawsTest}): {@link #parse} of it
+     * gives back every backend that has a window.
+     */
+    public static String render(java.util.Map<String, RateLimits> byBackend) {
+        var out = new StringBuilder();
+        byBackend.forEach((backend, limits) -> limits.windows.forEach(w -> out.append(field(backend)).append('\t')
+                .append(field(w.key())).append('\t').append(field(w.label())).append('\t').append(w.used()).append('\t')
+                .append(w.resetsAt()).append('\n')));
+        return out.toString();
+    }
+
+    /** The limits a file {@link #render}ed holds; a line it cannot read is passed over. */
+    public static java.util.Map<String, RateLimits> parse(String text) {
+        var windows = new LinkedHashMap<String, List<Window>>();
+        for (var line : text.split("\n")) {
+            var f = line.split("\t", -1);
+            if (f.length != 5) {
+                continue;
+            }
+            try {
+                windows.computeIfAbsent(unfield(f[0]), b -> new ArrayList<>())
+                        .add(new Window(unfield(f[1]), unfield(f[2]), Double.parseDouble(f[3]), Long.parseLong(f[4])));
+            } catch (NumberFormatException e) {
+                // a line cut short or edited by hand
+            }
+        }
+        var out = new LinkedHashMap<String, RateLimits>();
+        windows.forEach((b, list) -> out.put(b, new RateLimits(list)));
+        return out;
+    }
+
+    private static String field(String s) {
+        return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private static String unfield(String s) {
+        var b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) {
+                char e = s.charAt(++i);
+                b.append(switch (e) {
+                    case 't' -> '\t';
+                    case 'n' -> '\n';
+                    case 'r' -> '\r';
+                    default -> e;
+                });
+            } else {
+                b.append(c);
+            }
+        }
+        return b.toString();
+    }
+
     /** What a window of {@code minutes} is called: {@code 5h}, {@code Week}, {@code 3d}; {@code ""} for none. */
     public static String label(long minutes) {
         if (minutes <= 0) {

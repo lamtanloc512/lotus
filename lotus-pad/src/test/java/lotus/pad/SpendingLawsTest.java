@@ -110,4 +110,48 @@ class SpendingLawsTest {
                 new RateLimits.Window("primary", "5h", 0.9, 0)))))).settle();
         assertThat(app.dump()).as("another backend's limits are its own").contains("5h 58% left");
     }
+
+    /** A port that kept Claude Code's limits from the last run and reads Codex's when asked. */
+    static final class Remembering extends WorkingStatusTest.IdleAgent {
+        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<java.util.Map<String, RateLimits>> saved = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public java.util.Map<String, RateLimits> savedLimits() {
+            return java.util.Map.of(ClaudeCode.NAME, new RateLimits(List.of(new RateLimits.Window("five_hour", "5h", 0.3, 0))));
+        }
+
+        @Override
+        public RateLimits readLimits(String backend) {
+            asked.add(backend);
+            return RateLimits.NONE;
+        }
+
+        @Override
+        public void saveLimits(java.util.Map<String, RateLimits> limits) {
+            saved.add(limits);
+        }
+    }
+
+    @Example
+    void theLimitsKeptShowAtLaunchAndANewReportIsKept() {
+        var agent = new Remembering();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
+        var start = base.init();
+        var h = start.harness();
+        var claude = new ModelMenu.Backend("Claude Code", lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE, "");
+        var shown = start.harness(h.layout(h.layout().chat(h.layout().chat().running(claude))));
+        var app = Headless.start(new Program<>(shown, base.initCmd(), base.view(), base.update()), Size.of(1300, 820),
+                TextMeasurer.monospace(), Platform.MAC, true).settle();
+        assertThat(app.dump()).as("before any turn").contains("5h 70% left");
+        assertThat(agent.asked).as("the configured backend is asked at launch").containsExactly(agent.backend());
+        assertThat(agent.saved).as("nothing new to keep").isEmpty();
+        var id = app.state().harness().session().id();
+        app.send(new Harness.Event(id, new AgentEvent.Limits(ClaudeCode.NAME, new RateLimits(List.of(
+                new RateLimits.Window("five_hour", "5h", 0.5, 0)))))).settle();
+        assertThat(app.dump()).contains("5h 50% left");
+        assertThat(agent.saved).last().isEqualTo(java.util.Map.of(ClaudeCode.NAME,
+                new RateLimits(List.of(new RateLimits.Window("five_hour", "5h", 0.5, 0)))));
+    }
 }

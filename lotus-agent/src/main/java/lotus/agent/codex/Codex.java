@@ -162,6 +162,20 @@ public final class Codex {
                 + (plan.isEmpty() ? "" : ", " + plan + " plan");
     }
 
+    /**
+     * What the signed-in account has used of its limits, as a short-lived app server reads them
+     * ({@code account/rateLimits/read}); none for an account without limits, such as an API key's.
+     */
+    public lotus.agent.RateLimits limits() throws IOException {
+        var events = AppServerEvents.limits(appServer("account/rateLimits/read").get("account/rateLimits/read")
+                .path("rateLimits"));
+        return events.stream().<lotus.agent.RateLimits>mapMulti((e, out) -> {
+            if (e instanceof AppServerEvents.Agent(lotus.agent.AgentEvent.Limits(var backend, var limits))) {
+                out.accept(limits);
+            }
+        }).findFirst().orElse(lotus.agent.RateLimits.NONE);
+    }
+
     /** The answers of a short-lived {@code codex app-server} to {@code methods} (no parameters), by method. */
     private Map<String, com.fasterxml.jackson.databind.JsonNode> appServer(String... methods) throws IOException {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();

@@ -567,4 +567,57 @@ class FilePreviewTest {
         assertThat(editor(app).text().lineCount()).isGreaterThan(200_000);
         assertThat(app.dump().lines().count()).isLessThan(2_000); // the editor is one node, whatever its size
     }
+
+    /**
+     * A path in a code span is a link to its file: a press shows it beside, a command-click opens it in the editor, in
+     * the folder or by its name alone.
+     */
+    @Example
+    void aCommandClickOnAPathInACodeSpanOpensIt() throws IOException {
+        Files.createDirectories(root.resolve("src/deep"));
+        Files.writeString(root.resolve("src/deep/Deep.java"), "class Deep {\n}\n");
+        var app = asked("See `Greeting.java:2`, then `Deep.java`; run `mvn -q test`.");
+        app.click(at(app, "Greeting.java:2").x(), at(app, "Greeting.java:2").y()).settle();
+        assertThat(app.state().harness().view()).as("a plain press shows it beside").isEqualTo(Harness.View.AGENT);
+        assertThat(preview(app).tabs()).extracting(FilePreview.Tab::path).contains("Greeting.java");
+        var greeting = at(app, "Greeting.java:2");
+        app.holdCommand().click(greeting.x(), greeting.y()).release().settle();
+        assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+        assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Greeting.java");
+        app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        var deep = at(app, "Deep.java");
+        app.click(deep.x(), deep.y()).settle();
+        assertThat(preview(app).tabs()).extracting(FilePreview.Tab::path).contains("src/deep/Deep.java");
+        deep = at(app, "Deep.java");
+        app.holdCommand().click(deep.x(), deep.y()).release().settle();
+        assertThat(app.state().doc().orElseThrow().path()).contains(root.resolve("src/deep/Deep.java"));
+    }
+
+    /** The centre of the text {@code label} shows, wherever it is laid out. */
+    private static lotus.core.Point at(Headless<Pad.Model, Pad.Msg> app, String label) {
+        var found = new ArrayList<lotus.core.Rect>();
+        find(app.measured().root(), label, found);
+        return found.getFirst().center();
+    }
+
+    private static void find(lotus.core.LayoutBox<?> box, String label, List<lotus.core.Rect> found) {
+        if (box.content() instanceof Node.Text<?> t && t.content().equals(label)) {
+            found.add(box.bounds());
+        }
+        for (var c : box.children()) {
+            find(c, label, found);
+        }
+    }
+
+    @Example
+    void whatReadsAsAPath() {
+        assertThat(List.of("~/.lotuspad/limits.tsv", "src/A.java", "./run.sh", "Harness.java:12", "README.md#L3", ".gitignore"))
+                .allMatch(Harness::pathLike);
+        assertThat(List.of("mvn -q test", "--fresh", "https://example.com/a", "a=b", "Session", "x()", ""))
+                .noneMatch(Harness::pathLike);
+        assertThat(Harness.chatLink(Path.of("/work"), Path.of("/home/me"), "~/.lotuspad/limits.tsv"))
+                .isEqualTo(Path.of("/home/me/.lotuspad/limits.tsv").toUri().toString());
+        assertThat(Harness.named(List.of(Path.of("/w/a/b/X.java"), Path.of("/w/c/X.java"), Path.of("/w/Y.java")),
+                Path.of("/w"), "X.java")).contains(Path.of("/w/c/X.java"));
+    }
 }
