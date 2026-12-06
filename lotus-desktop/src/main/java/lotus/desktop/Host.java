@@ -141,30 +141,65 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     }
 
     /**
-     * Makes the screen reader bridge on macOS, before the window's layer and anything else can observe its content
-     * view; a failure leaves the window as it is, said once. A view already observed would make the adapter abort
-     * the process, so it is checked first.
+     * Makes the screen reader bridge for the window, before its layer is set and before it is shown: on macOS on the
+     * content view (a view already observed would make the adapter abort the process, so that is checked first), on
+     * Windows on the window's {@code HWND}, on Linux on the accessibility bus. A failure leaves the window as it is,
+     * said once.
      */
     private void openAccess() {
-        if (!(window instanceof io.github.humbleui.jwm.WindowMac mac) || "off".equals(System.getProperty("lotus.access"))) {
+        if ("off".equals(System.getProperty("lotus.access"))) {
             return;
         }
         try {
-            long nsWindow = mac.getNSWindow();
-            var view = Objc.send(java.lang.foreign.MemorySegment.ofAddress(nsWindow), "contentView");
-            if (nsWindow == 0 || view.equals(java.lang.foreign.MemorySegment.NULL) || !Objc.reportsItsOwnClass(view)) {
-                Report.line("accessibility: off, the window's content view is missing or already observed");
+            var target = accessTarget();
+            if (target.isEmpty()) {
                 return;
             }
-            access = AccessBridge.open(nsWindow, this::accessTree, read -> {
+            access = AccessBridge.open(target.get(), this::accessTree, read -> {
                 if (!closed) {
                     feed(read);
                 }
             }, App::runOnUIThread, () -> scale, options.title()).orElse(null);
-        } catch (RuntimeException | LinkageError e) { // an older JWM library without the getter, or a bad library
+            placeAccess();
+        } catch (RuntimeException | LinkageError e) {
             Report.line("accessibility: off, " + e);
             access = null;
         }
+    }
+
+    /** What the bridge is made on for this window; empty, said, when the window cannot take one. */
+    private java.util.Optional<AccessBridge.Target> accessTarget() {
+        return switch (window) {
+            case io.github.humbleui.jwm.WindowMac mac -> {
+                long nsWindow = mac.getNSWindow();
+                var view = nsWindow == 0 ? java.lang.foreign.MemorySegment.NULL
+                        : Objc.send(java.lang.foreign.MemorySegment.ofAddress(nsWindow), "contentView");
+                if (view.equals(java.lang.foreign.MemorySegment.NULL) || !Objc.reportsItsOwnClass(view)) {
+                    Report.line("accessibility: off, the window's content view is missing or already observed");
+                    yield java.util.Optional.empty();
+                }
+                yield java.util.Optional.of(new AccessBridge.Target.Mac(nsWindow));
+            }
+            case io.github.humbleui.jwm.WindowWin32 _ -> {
+                var hwnd = Win32.newWindow();
+                if (hwnd.isEmpty()) {
+                    Report.line("accessibility: off, the window's HWND was not found");
+                }
+                yield hwnd.map(AccessBridge.Target.Windows::new);
+            }
+            default -> java.util.Optional.of(new AccessBridge.Target.Unix());
+        };
+    }
+
+    /** Tells the bridge where the window is on screen, for the adapter that cannot see it (AT-SPI on X11). */
+    private void placeAccess() {
+        if (access == null || !(window instanceof io.github.humbleui.jwm.WindowX11)) {
+            return;
+        }
+        var outer = window.getWindowRect();
+        var inner = window.getContentRectAbsolute();
+        access.bounds(new double[] {outer.getLeft(), outer.getTop(), outer.getRight(), outer.getBottom()},
+                new double[] {inner.getLeft(), inner.getTop(), inner.getRight(), inner.getBottom()});
     }
 
     /** What a screen reader is told now, keeping {@code previous}'s ids and equal nodes. */
@@ -303,7 +338,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         switch (event) {
             case EventFrameSkija f -> paint(f.getSurface().getCanvas());
             case EventFrame _ when metal != null -> frame();
-            case EventWindowResize r -> resize(r.getContentWidth(), r.getContentHeight());
+            case EventWindowResize r -> {
+                resize(r.getContentWidth(), r.getContentHeight());
+                placeAccess();
+            }
+            case io.github.humbleui.jwm.EventWindowMove _ -> placeAccess();
             case EventWindowScreenChange _ -> {
                 scale = window.getScreen().getScale();
                 var content = window.getContentRect();

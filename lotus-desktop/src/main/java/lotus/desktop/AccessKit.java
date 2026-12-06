@@ -17,7 +17,9 @@ import lotus.core.AccessAction;
 
 /**
  * AccessKit's C library (0.23.2) through the FFM API: writes an {@link AccessUpdate} into the library's tree update,
- * reads an action request, and on macOS makes and drives the adapter that answers VoiceOver for a window.
+ * reads an action request, and makes and drives the platform's adapter: on macOS the one that answers VoiceOver for a
+ * window, on Windows the one that answers UI Automation (Narrator) for a window, on Linux the one that answers AT-SPI
+ * (Orca) for the application.
  *
  * <p>Engine (OOP): holds the library's function handles for the life of the process; a value of this class is
  * shared by every window and keeps no other state. Where the library is looked for: the file the
@@ -57,9 +59,13 @@ final class AccessKit {
     static final int DATA_VALUE = 1;
     static final int DATA_SET_TEXT_SELECTION = 7;
 
-    /** The callback types: a factory and an activation handler return an update, an action handler takes one. */
+    /**
+     * The callback types: a factory and an activation handler return an update, an action handler takes a request, a
+     * deactivation handler takes nothing but its user data.
+     */
     static final FunctionDescriptor FACTORY = FunctionDescriptor.of(PTR, PTR);
     static final FunctionDescriptor ACTION_HANDLER = FunctionDescriptor.ofVoid(PTR, PTR);
+    static final FunctionDescriptor DEACTIVATION_HANDLER = FunctionDescriptor.ofVoid(PTR);
 
     private final SymbolLookup lib;
     private final Path file;
@@ -353,6 +359,163 @@ final class AccessKit {
     /** The macOS adapter's functions, when this library was built for macOS. */
     Optional<Mac> mac() {
         return Mac.of(this);
+    }
+
+    /** The Linux (AT-SPI) adapter's functions, when this library was built for Linux or a BSD. */
+    Optional<Unix> unix() {
+        return Unix.of(this);
+    }
+
+    /** The Windows (UI Automation) subclassing adapter's functions, when this library was built for Windows. */
+    Optional<Windows> windows() {
+        return Windows.of(this);
+    }
+
+    /**
+     * AccessKit's adapter for AT-SPI: it needs no window, registers the application on the accessibility bus, and calls
+     * every handler on a thread of its own. Its functions may be called from any thread.
+     */
+    static final class Unix {
+        private final MethodHandle make;
+        private final MethodHandle free;
+        private final MethodHandle update;
+        private final MethodHandle focus;
+        private final MethodHandle bounds;
+
+        private Unix(MethodHandle make, MethodHandle free, MethodHandle update, MethodHandle focus,
+                     MethodHandle bounds) {
+            this.make = make;
+            this.free = free;
+            this.update = update;
+            this.focus = focus;
+            this.bounds = bounds;
+        }
+
+        private static Optional<Unix> of(AccessKit kit) {
+            var make = kit.maybe("accesskit_unix_adapter_new", FunctionDescriptor.of(PTR, PTR, PTR, PTR, PTR, PTR, PTR));
+            var free = kit.maybe("accesskit_unix_adapter_free", FunctionDescriptor.ofVoid(PTR));
+            var update = kit.maybe("accesskit_unix_adapter_update_if_active", FunctionDescriptor.ofVoid(PTR, PTR, PTR));
+            var focus = kit.maybe("accesskit_unix_adapter_update_window_focus_state",
+                    FunctionDescriptor.ofVoid(PTR, BOOL));
+            var bounds = kit.maybe("accesskit_unix_adapter_set_root_window_bounds",
+                    FunctionDescriptor.ofVoid(PTR, RECT, RECT));
+            if (make.isEmpty() || free.isEmpty() || update.isEmpty() || focus.isEmpty() || bounds.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Unix(make.get(), free.get(), update.get(), focus.get(), bounds.get()));
+        }
+
+        /** An adapter calling {@code activation}, {@code action} and {@code deactivation} back. */
+        MemorySegment adapter(MemorySegment activation, MemorySegment action, MemorySegment deactivation) {
+            try {
+                return (MemorySegment) make.invokeExact(activation, MemorySegment.NULL, action, MemorySegment.NULL,
+                        deactivation, MemorySegment.NULL);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /** Asks {@code factory} for an update if a reader listens, or for the first tree after an activation. */
+        void update(MemorySegment adapter, MemorySegment factory) {
+            try {
+                update.invokeExact(adapter, factory, MemorySegment.NULL);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /** Tells the adapter whether the window has the keyboard. */
+        void focused(MemorySegment adapter, boolean on) {
+            try {
+                focus.invokeExact(adapter, on);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /**
+         * The window's place on screen in physical pixels, as x0, y0, x1, y1: {@code outer} with its frame,
+         * {@code inner} its content, where the nodes' coordinates begin.
+         */
+        void bounds(MemorySegment adapter, double[] outer, double[] inner) {
+            try (var arena = Arena.ofConfined()) {
+                bounds.invokeExact(adapter, arena.allocateFrom(DOUBLE, outer), arena.allocateFrom(DOUBLE, inner));
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /** Frees {@code adapter}, which leaves the accessibility bus. */
+        void free(MemorySegment adapter) {
+            try {
+                free.invokeExact(adapter);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+    }
+
+    /**
+     * AccessKit's subclassing adapter for a window's {@code HWND}: made on the window's thread before the window is
+     * shown, it answers {@code WM_GETOBJECT} itself and calls the activation handler on that thread, the action handler
+     * on any. UI thread only.
+     */
+    static final class Windows {
+        private final MethodHandle make;
+        private final MethodHandle free;
+        private final MethodHandle update;
+        private final MethodHandle raise;
+
+        private Windows(MethodHandle make, MethodHandle free, MethodHandle update, MethodHandle raise) {
+            this.make = make;
+            this.free = free;
+            this.update = update;
+            this.raise = raise;
+        }
+
+        private static Optional<Windows> of(AccessKit kit) {
+            var make = kit.maybe("accesskit_windows_subclassing_adapter_new",
+                    FunctionDescriptor.of(PTR, PTR, PTR, PTR, PTR, PTR));
+            var free = kit.maybe("accesskit_windows_subclassing_adapter_free", FunctionDescriptor.ofVoid(PTR));
+            var update = kit.maybe("accesskit_windows_subclassing_adapter_update_if_active",
+                    FunctionDescriptor.of(PTR, PTR, PTR, PTR));
+            var raise = kit.maybe("accesskit_windows_queued_events_raise", FunctionDescriptor.ofVoid(PTR));
+            if (make.isEmpty() || free.isEmpty() || update.isEmpty() || raise.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Windows(make.get(), free.get(), update.get(), raise.get()));
+        }
+
+        /** An adapter on {@code hwnd}, calling {@code activation} and {@code action} back. */
+        MemorySegment adapter(long hwnd, MemorySegment activation, MemorySegment action) {
+            try {
+                return (MemorySegment) make.invokeExact(MemorySegment.ofAddress(hwnd), activation, MemorySegment.NULL,
+                        action, MemorySegment.NULL);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /** Asks {@code factory} for an update if a reader listens, and raises the events that come of it. */
+        void update(MemorySegment adapter, MemorySegment factory) {
+            try {
+                var events = (MemorySegment) update.invokeExact(adapter, factory, MemorySegment.NULL);
+                if (!events.equals(MemorySegment.NULL)) {
+                    raise.invokeExact(events);
+                }
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
+
+        /** Frees {@code adapter}, which puts the window's procedure back. */
+        void free(MemorySegment adapter) {
+            try {
+                free.invokeExact(adapter);
+            } catch (Throwable t) {
+                throw failed(t);
+            }
+        }
     }
 
     /** AccessKit's subclassing adapter for an {@code NSWindow}'s content view. UI thread only. */

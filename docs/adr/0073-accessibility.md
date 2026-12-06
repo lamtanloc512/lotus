@@ -4,7 +4,8 @@
 
 - **Date:** 2026-12-05
 - **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06), step 3 built (2026-12-06), step 4 built
-  (2026-12-06; the checks by hand on a Mac for steps 3 and 4 are still to do); steps 5 and 6 to come.
+  (2026-12-06), step 5 built (2026-12-06), step 6 built (2026-12-06); the checks by hand on a Mac for steps 3 and 4, on
+  Windows for step 5, and with a reader for step 6 are still to do.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -164,8 +165,10 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac. **Built; the check by hand
    is still to do.**
 4. Text in editors, inputs and the terminal. **Built; the check by hand is still to do.**
-5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked under Xvfb with a session bus and `pyatspi` in CI.
-6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task.
+5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked with a session bus and `pyatspi` in CI.
+   **Built; Linux checked in CI, the Windows check by hand is still to do.**
+6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task. **Built; the check with a reader is still
+   to do.**
 
 **Shipping the library**
 
@@ -357,6 +360,89 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
   the visible rows of an editor, and is rebuilt only when the frame, the scrolls, the focus or an editor's state
   changed.
 
+## Step 5 as built
+
+- **One bridge, three adapters.** `AccessBridge.open(Target, …)` takes a `Target`: `Mac(nsWindow)`, `Windows(hwnd)`
+  or `Unix()`. Behind it an `Adapter` (make, update, focus, bounds, free) drives the platform's functions, which
+  `AccessKit.macos()`, `windows()` and `unix()` find in the library; a library without the one this system needs
+  leaves the window as before and says so once.
+  - **Windows:** `accesskit_windows_subclassing_adapter_new` on the window's `HWND`, made on the UI thread before
+    the window is shown. `update_if_active` gives back queued events, which `accesskit_windows_queued_events_raise`
+    sends. UI Automation tracks the window's focus itself, so there is no focus call.
+  - **Linux:** `accesskit_unix_adapter_new` on the accessibility bus (AT-SPI), with a deactivation callback.
+    `Host` tells it where the window is on screen (`set_root_window_bounds`, the frame and the content in screen
+    pixels) when it is made, resized or moved, since AT-SPI on X11 cannot see that itself; window focus goes to
+    `update_window_focus_state`.
+- **The HWND.** JWM's Windows library offers no getter. `Win32.newWindow()` lists the UI thread's windows through
+  `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`) right after the window is made, and takes the
+  one hidden window of JWM's class `JWM_WINDOW`; none or several gives no answer rather than a wrong one, and turns
+  accessibility off for that window (`accessibility: off, the window's HWND was not found`). The choice is the pure
+  `Win32.pick`.
+- **Threads.** AT-SPI calls every callback on a thread of its own. The bridge never builds a tree there:
+  - Activation off the UI thread answers no tree and queues `begin` on the UI thread (`App.runOnUIThread`), which
+    forgets what was sent and calls `update`; the adapter, finding no tree yet, asks the factory again from the UI
+    thread, which builds the whole tree.
+  - Deactivation queues forgetting what was sent, so the next activation gets the whole tree again.
+  - The last tree sent is kept in a `volatile` field; an action reads it once, then queues its `Interaction.Read`.
+  - macOS (AppKit) and Windows call activation on the UI thread, which builds the tree at once as in step 3.
+- **Shipping.** `app-image.sh` builds the library into the runtime's `lib` of the Linux and Windows images (the
+  AppImage and the zip), where `AccessKit.places` looks; without `cargo` the image is made without it and says so.
+- **Not supported by AccessKit 0.23 on Linux:** typing through AT-SPI's `EditableText` ("editing operation is not
+  supported"). Orca reads, moves the caret and selects (`Text.setSelection` works); typing still comes from the
+  keyboard.
+- **Tests.**
+  - `AtSpiBridgeTest` (real AT-SPI): opens a bridge on a headless app with two buttons and a text field, then a
+    Python script reads it through `pyatspi` as Orca would: it finds the app by the window's title, walks the tree
+    (`frame "Lotus test"`, `push button "Save"`, `push button "Open"`, `entry "Name"` with its text), presses Save
+    through the `Action` interface, and selects the field's first five characters through the `Text` interface. The
+    app's state shows the press, and the field's selection is 0 to 5. It skips without the library, a session bus
+    or a Python that imports `pyatspi`. The CI installs `at-spi2-core`, `python3-pyatspi` and `gir1.2-atspi-2.0` and
+    runs `mvn verify` under `dbus-run-session`.
+  - `AccessBridgeTest`: an adapter that asks from its own thread gets no tree there and the whole tree from the UI
+    thread; after a deactivation the next activation gets the whole tree again.
+  - `Win32LawsTest`: the window picked is the one hidden JWM window of the thread, or none.
+- **Not checked on Windows yet.** Built and tested on Linux only: the Windows adapter, the HWND lookup, and
+  coordinates under Narrator. To check on Windows:
+  1. `mvn -q install -DskipTests`, then `lotus-pad/packaging/windows/build-windows.sh target/dist` in Git Bash with
+     Rust installed, or run from the build with `-Dlotus.accesskit=<accesskit.dll>`.
+  2. Turn Narrator on (Ctrl+Win+Enter). Move with Caps Lock+→ through the title bar's tabs, the folder tree, the
+     editor and the status bar: each says its role and name, and Narrator's box sits on what is drawn (at 100% and
+     at 150% scale).
+  3. Caps Lock+Enter on a button presses it; on a tree row it opens the file.
+  4. In an editor, Narrator reads by character, word and line (Caps Lock+←/→, Ctrl variants), and follows the caret.
+  5. Accessibility Insights for Windows: the window's UIA tree matches `Headless.access().dump()`.
+  6. No `accessibility:` line in the log.
+- **Linux by hand (optional, beyond CI):** run Lotuspad in a desktop session with Orca on (`orca`, or Super+Alt+S on
+  GNOME); Orca reads the tabs, the tree, buttons and the editor's lines, and Accerciser shows the same tree.
+- **Measured.** No frame path changed: the Windows and Linux hosts do what macOS's did in step 3, one native call per
+  painted frame while no reader listens, so `LongBench` is unchanged. Moving or resizing a window on X11 adds one
+  native call.
+
+## Step 6 as built
+
+- **Toasts** (`Toasts.said`): every notification is said as it shows (`show`, `pin`, and a `replace` that ends a pinned
+  one): its title, then its message, joined by a full stop unless the title ends in punctuation. An error is
+  `ASSERTIVE`, every other tone `POLITE`. A pinned notification's updates in place (a download's progress) say
+  nothing, and closing one says nothing. The card stays a `STATUS` or `ALERT` without `live`, so nothing is read
+  twice.
+- **The agent** (`Harness.said`): a session that is not shown already tells of its end through a notification
+  (`Harness.told`, Settings' Notify), which is said. The shown session shows none, so its window says "The agent
+  finished.", "The agent stopped: …" at once when the turn failed (in the run or outside it), or "The agent needs an
+  answer." when it stops to ask. A turn the user stopped says nothing.
+- **Commands** (`Terminals.said`): a command's tab (a task, a run button's command, an install line) says its name
+  and how it ended as it ends, "make: build, exited with code 2". A failure or a command that could not start is
+  `ASSERTIVE`; one that ended well or was stopped is `POLITE`. A shell's tab says nothing.
+- **One live region.** All of them go through `Cmd.announce` and the window's announcer (step 1). Two in one update
+  leave the last, and saying the same words again is read again.
+- **Tests.** `AnnounceLawsTest`: a notification says its title then its message, an error at once; showing, pinning
+  and ending say the notification and a pinned update says nothing; a command that ends says its name and how, at
+  once when it failed. `TasksTest.aTaskThatFailsIsSaidAtOnceAndOneThatEndsWellPolitely` and
+  `HarnessTest.theShownSessionsTurnIsSaidWhenItEnds` read the announcer in `Headless.access()`.
+- **Not checked with a reader yet.** On a Mac with VoiceOver, on Windows with Narrator and on Linux with Orca: a toast
+  is read without moving the focus, an error cuts in, the end of a turn and of a task are read once.
+- **Measured.** No frame path changed: an announcement is a leaf the `Loop` keeps, and the announcer is one node,
+  rebuilt only when something is said. `LongBench` is unchanged.
+
 ## Laws (each a jqwik property, headless)
 
 - **Named:**
@@ -393,6 +479,5 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 ## Open questions
 
-- How to reach the HWND that JWM's published Windows library makes: through `user32` by the window's thread, or a small getter added to `lotus-jwm` for Windows too.
 - Step 4 sends an editor's visible rows only. Whether VoiceOver's line navigation needs a larger window around them
   (it asks to scroll at the edge, which `SCROLL_INTO_VIEW` does not cover for text) is decided on a Mac.

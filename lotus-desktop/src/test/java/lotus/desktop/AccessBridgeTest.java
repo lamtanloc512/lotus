@@ -26,6 +26,8 @@ class AccessBridgeTest {
             .downcallHandle(AccessKit.FACTORY);
     private static final java.lang.invoke.MethodHandle CALL_ACTION = Linker.nativeLinker()
             .downcallHandle(AccessKit.ACTION_HANDLER);
+    private static final java.lang.invoke.MethodHandle CALL_DEACTIVATION = Linker.nativeLinker()
+            .downcallHandle(AccessKit.DEACTIVATION_HANDLER);
 
     /** Records what the bridge asks of an adapter, and calls its callbacks as a reader would. */
     private static final class Recorder implements AccessBridge.Adapter {
@@ -34,6 +36,8 @@ class AccessBridgeTest {
         final List<Boolean> focus = new ArrayList<>();
         MemorySegment activation;
         MemorySegment action;
+        MemorySegment deactivation;
+        boolean onUiThread = true;
         boolean listening;
         boolean freed;
         int requestsFreed;
@@ -43,15 +47,58 @@ class AccessBridgeTest {
         }
 
         @Override
-        public MemorySegment make(MemorySegment activation, MemorySegment action) {
+        public MemorySegment make(MemorySegment activation, MemorySegment action, MemorySegment deactivation) {
             this.activation = activation;
             this.action = action;
+            this.deactivation = deactivation;
             return MemorySegment.ofAddress(1);
+        }
+
+        @Override
+        public boolean activatesOnUiThread() {
+            return onUiThread;
         }
 
         void activate() throws Throwable {
             take((MemorySegment) CALL_FACTORY.invokeExact(activation, MemorySegment.NULL));
             listening = true;
+        }
+
+        /** A reader starts and stops as AT-SPI says so: from a thread of the adapter's own. */
+        MemorySegment activateElsewhere() throws Throwable {
+            MemorySegment[] answer = new MemorySegment[1];
+            Throwable[] failed = new Throwable[1];
+            var thread = new Thread(() -> {
+                try {
+                    answer[0] = (MemorySegment) CALL_FACTORY.invokeExact(activation, MemorySegment.NULL);
+                } catch (Throwable t) {
+                    failed[0] = t;
+                }
+            });
+            thread.start();
+            thread.join();
+            if (failed[0] != null) {
+                throw failed[0];
+            }
+            listening = true;
+            return answer[0];
+        }
+
+        void deactivateElsewhere() throws Throwable {
+            Throwable[] failed = new Throwable[1];
+            var thread = new Thread(() -> {
+                try {
+                    CALL_DEACTIVATION.invokeExact(deactivation, MemorySegment.NULL);
+                } catch (Throwable t) {
+                    failed[0] = t;
+                }
+            });
+            thread.start();
+            thread.join();
+            if (failed[0] != null) {
+                throw failed[0];
+            }
+            listening = false;
         }
 
         @Override
@@ -191,6 +238,53 @@ class AccessBridgeTest {
             assertThat(app.settle().state()).isEqualTo("first line\nnext line");
             bridge.update();
             assertThat(recorder.updates.getLast()).contains("next line").doesNotContain("first line");
+        } finally {
+            bridge.close();
+        }
+    }
+
+    @Test
+    void anAdapterAskingFromItsOwnThreadGetsTheWholeTreeFromTheUiThreadAndAgainAfterAStop() throws Throwable {
+        var kit = AccessKit.load();
+        assumeTrue(kit.isPresent(), () -> AccessKit.why().orElse("no library"));
+        Ui<String> ui = Ui.of();
+        var app = AccessUpdateLawsTest.app(ui.column(ui.button("Save", "save")).grow(1));
+        var recorder = new Recorder(kit.get());
+        recorder.onUiThread = false;
+        var queue = new java.util.ArrayDeque<Runnable>();
+        var bridge = new AccessBridge(kit.get(), recorder, previous -> app.access(), read -> { }, task -> {
+            synchronized (queue) {
+                queue.add(task);
+            }
+        }, () -> 1, "w");
+        Runnable drain = () -> {
+            while (true) {
+                Runnable task;
+                synchronized (queue) {
+                    task = queue.poll();
+                }
+                if (task == null) {
+                    return;
+                }
+                task.run();
+            }
+        };
+        try {
+            assertThat(recorder.activateElsewhere()).isEqualTo(MemorySegment.NULL);
+            assertThat(recorder.updates).isEmpty();
+            drain.run();
+            assertThat(recorder.updates).hasSize(1);
+            assertThat(recorder.updates.getLast()).contains("TreeInfo").contains("\"Save\"");
+            bridge.update();
+            assertThat(recorder.updates.getLast()).doesNotContain("TreeInfo").contains("nodes: []");
+            recorder.deactivateElsewhere();
+            drain.run();
+            bridge.update();
+            assertThat(recorder.updates).hasSize(2);
+            recorder.activateElsewhere();
+            drain.run();
+            assertThat(recorder.updates).hasSize(3);
+            assertThat(recorder.updates.getLast()).contains("TreeInfo").contains("\"Save\"");
         } finally {
             bridge.close();
         }

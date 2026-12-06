@@ -53,6 +53,17 @@ rm -rf -- "${DEST:?}/Lotuspad"
   --icon "$(native "$ICON")" --dest "$(native "$DEST")"
 cp "$REPO/LICENSE" "$REPO/NOTICE" "$DEST/Lotuspad/"
 
+# AccessKit's library for the screen reader bridge (ADR 0073), in the runtime's lib where lotus.desktop looks;
+# without Rust the image is made without it and Narrator or Orca sees an empty window
+if [ "$OS" = windows ]; then RUNTIME="$DEST/Lotuspad/runtime" ACCESSKIT=accesskit.dll
+else RUNTIME="$DEST/Lotuspad/lib/runtime" ACCESSKIT=libaccesskit.so; fi
+if command -v cargo >/dev/null; then
+  ACCESSKIT_WORK="$WORK/accesskit" "$REPO/lotus-desktop/native/build-accesskit.sh" "$RUNTIME/lib/$ACCESSKIT"
+  rm -f -- "$RUNTIME/lib/$ACCESSKIT".*
+else
+  echo "app-image: no cargo, so no AccessKit library: the image is made without screen reader support" >&2
+fi
+
 if [ "$OS" = windows ]; then APPDIR="$DEST/Lotuspad/app" LAUNCHER="$DEST/Lotuspad/Lotuspad.exe"
 else APPDIR="$DEST/Lotuspad/lib/app" LAUNCHER="$DEST/Lotuspad/bin/Lotuspad"; fi
 if [ "${NO_AOT-}" != 1 ] && "$HERE/train-aot.sh" "$APPDIR/Lotuspad.aot" "$REPO" "$LAUNCHER"; then
