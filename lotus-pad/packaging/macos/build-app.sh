@@ -127,15 +127,15 @@ if [ "${NO_AOT-}" != 1 ] && [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$PL
     -XX:+UseZGC -Xmx4g -XX:SoftMaxHeapSize=768m -XX:ZUncommitDelay=30 --enable-native-access=ALL-UNNAMED -cp "$CP" lotus.pad.Lotuspad || true
 fi
 
-cp "$HERE/README-mac.txt" "$WORK/ĐỌC-TRƯỚC.txt"
+cp "$HERE/README-mac.txt" "$WORK/README.txt"
 mkdir -p "$OUT"
 ZIP="$(cd "$OUT" && pwd)/Lotuspad-$VERSION-macos-$ARCH.zip"
 rm -f -- "$ZIP"
 if [ -n "${SIGN-}" ]; then
   WHO=(); [ "$SIGN" = 1 ] || WHO=("$SIGN")
   "$HERE/sign-app.sh" "$WORK/Lotuspad.app" "${WHO[@]+"${WHO[@]}"}"
-  (cd "$WORK" && mkdir pack && mv Lotuspad.app "ĐỌC-TRƯỚC.txt" pack/ && ditto -c -k --sequesterRsrc pack "$ZIP")
+  (cd "$WORK" && mkdir pack && mv Lotuspad.app "README.txt" pack/ && ditto -c -k --sequesterRsrc pack "$ZIP")
 else
-  (cd "$WORK" && zip -qry "$ZIP" Lotuspad.app "ĐỌC-TRƯỚC.txt")
+  (cd "$WORK" && zip -qry "$ZIP" Lotuspad.app "README.txt")
 fi
 echo "$ZIP"

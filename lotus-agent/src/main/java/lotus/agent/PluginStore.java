@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The plugins and marketplaces the user added, kept in a folder ({@code ~/.lotuspad/plugins}): {@value
@@ -42,48 +41,25 @@ public final class PluginStore {
          */
         void fetch(String url, String ref, String sha, Path into) throws IOException;
 
+        /** How long one git command may take. */
+        Duration LIMIT = Duration.ofMinutes(3);
+
         /** The {@code git} command line: a shallow clone, asking nothing in the terminal. */
         Git CLI = (url, ref, sha, into) -> {
-            var clone = new ArrayList<>(List.of("git", "clone", "--quiet", "--depth", "1"));
+            var clone = new ArrayList<>(List.of("git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "clone", "--quiet", "--depth", "1"));
             if (!ref.isEmpty()) {
                 clone.addAll(List.of("--branch", ref));
             }
             clone.addAll(List.of("--", url, into.toString()));
             run(clone, null);
             if (!sha.isEmpty()) {
-                run(List.of("git", "fetch", "--quiet", "--depth", "1", "origin", sha), into);
+                run(List.of("git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--depth", "1", "origin", sha), into);
                 run(List.of("git", "checkout", "--quiet", "FETCH_HEAD"), into);
             }
         };
 
         private static void run(List<String> command, Path dir) throws IOException {
-            var builder = new ProcessBuilder(command).redirectErrorStream(true);
-            if (dir != null) {
-                builder.directory(dir.toFile());
-            }
-            builder.environment().put("GIT_TERMINAL_PROMPT", "0");
-            builder.environment().put("GIT_ASKPASS", "echo");
-            var process = builder.start();
-            var said = new byte[4096];
-            int n;
-            try (var out = process.getInputStream()) {
-                n = out.readNBytes(said, 0, said.length);
-                out.transferTo(java.io.OutputStream.nullOutputStream());
-            }
-            try {
-                if (!process.waitFor(Duration.ofMinutes(3).toMillis(), TimeUnit.MILLISECONDS)) {
-                    process.destroyForcibly();
-                    throw new IOException("git took too long");
-                }
-            } catch (InterruptedException e) {
-                process.destroyForcibly();
-                Thread.currentThread().interrupt();
-                throw new IOException("stopped");
-            }
-            if (process.exitValue() != 0) {
-                throw new IOException("git " + command.get(1) + " failed: "
-                        + new String(said, 0, Math.max(n, 0), StandardCharsets.UTF_8).strip());
-            }
+            GitProcess.run(command, dir, LIMIT);
         }
     }
 

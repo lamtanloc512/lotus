@@ -232,7 +232,7 @@ Mỗi tài liệu có bản tiếng Anh và bản tiếng Việt (`*.vi.md`) n�
 ## Đóng góp
 
 Chào đón issue và pull request. [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md) hướng dẫn cách build, chạy test và gửi
-thay đổi.
+thay đổi. Để báo lỗ hổng bảo mật và biết agent được làm gì trên máy bạn, xem [SECURITY.vi.md](SECURITY.vi.md).
 
 ## Cảm hứng
 

@@ -1,0 +1,48 @@
+# Bảo mật
+
+## Báo lỗi bảo mật
+
+Hãy báo lỗ hổng một cách riêng tư, không đăng trong issue công khai: mở
+[lamtanloc512/lotus-ui](https://github.com/lamtanloc512/lotus-ui), chọn **Security › Report a vulnerability**
+(báo cáo lỗ hổng riêng tư của GitHub). Nêu rõ bạn thấy gì, phiên bản nào và cách tái hiện. Người bảo trì sẽ đọc báo
+cáo và trả lời khi có bản sửa hoặc câu hỏi; đây là dự án beta do một người làm nên không hứa thời gian phản hồi.
+
+## Phiên bản được hỗ trợ
+
+Chỉ bản beta mới nhất được sửa lỗi (xem [releases](https://github.com/lamtanloc512/lotus-ui/releases)). Hãy cập nhật
+trước khi báo lỗi chỉ xảy ra ở bản cũ.
+
+## Lotuspad làm gì: mô hình an toàn
+
+Lotuspad là trình soạn code có agent lập trình, có thể đọc file, sửa file và chạy lệnh trên máy bạn. Việc nó hỏi trước
+hay không tùy chế độ của phiên và backend chạy agent.
+
+| Chế độ | Agent riêng (AgentScope) | Backend Claude Code | Backend Codex |
+|---|---|---|---|
+| Plan | chỉ đọc; không đổi gì | chế độ `plan` của Claude Code | sandbox `read-only` |
+| Ask | đọc tự do; hỏi trước mọi lần sửa và chạy lệnh | `default`: hỏi trước khi sửa, chạy lệnh, tải | sandbox `read-only` |
+| Edits | sửa file trong thư mục không hỏi; lệnh thì hỏi | `acceptEdits`: sửa file trong thư mục không hỏi, còn lại hỏi | sandbox `workspace-write` |
+| Auto | chạy mọi thứ **không hỏi và không có sandbox** | `auto`: bộ phân loại của Claude Code cho việc an toàn chạy và hỏi phần còn lại | sandbox `workspace-write`, có mạng |
+
+- Lệnh của agent riêng chạy qua `/bin/bash` (`cmd` trên Windows) với quyền của bạn, môi trường và file của bạn. Ở chế
+  độ Auto, không có gì chắn giữa lỗi của mô hình (hoặc lời chèn vào qua file hay trang web nó đọc) và máy của bạn. Hãy
+  dùng Ask hoặc Edits cho dự án bạn không tin, và chỉ dùng Auto cho thư mục có thể mất.
+- Quy tắc bạn cho phép trong Cài đặt (`Permissions`) cho các lệnh khớp chạy không hỏi ở mọi chế độ trừ Plan.
+- Backend Claude Code và Codex chạy như chính các chương trình đó: sandbox, quyền và hook của chúng áp dụng
+  (`~/.claude`, `.claude`, `~/.codex`); Lotuspad không nới rộng trừ khi bạn nhấn Allow trên một thẻ (ví dụ cho sandbox
+  ghi `.git`).
+- Plugin, máy chủ MCP và skill bạn thêm là code và chỉ dẫn bạn chọn tin; máy chủ MCP hay hook của plugin chạy với quyền
+  của bạn.
+
+## Bí mật được lưu ở đâu
+
+Khóa API bạn nhập trong Cài đặt được lưu dạng văn bản thường trong `~/.lotuspad` (`agent.properties`), file chỉ bạn
+đọc được (quyền 600 nơi hệ thống hỗ trợ). Chúng không được mã hóa. Khóa cũng có thể lấy từ biến môi trường
+`ANTHROPIC_API_KEY` hoặc `OPENAI_API_KEY`. Codex và Claude Code giữ đăng nhập của riêng chúng; Lotuspad không giữ
+thông tin đăng nhập của các tài khoản đó. Các cuộc hội thoại cũng nằm trên đĩa trong `~/.lotuspad` và có thể chứa những
+gì agent đã đọc, kể cả bí mật trong file của bạn.
+
+## Bản phát hành
+
+Bản macOS và Windows chưa được ký (xem README trong mỗi gói tải). Hãy đối chiếu file `SHA256SUMS` của bản phát hành với
+file bạn đã tải.

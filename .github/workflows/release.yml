@@ -5,6 +5,7 @@
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
 # launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
 # A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
+# Every build waits for the tests (the verify job, the same as CI's Linux job).
 # Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
 name: Release
 
@@ -17,7 +18,34 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Skia's system libraries and the fonts the text tests measure
+        run: >-
+          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji
+          dbus at-spi2-core python3-pyatspi gir1.2-atspi-2.0
+          && fc-cache -f
+      - name: AccessKit's library, for the screen reader bridge's tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lotus-accesskit
+          key: accesskit-${{ runner.os }}-${{ hashFiles('lotus-desktop/native/build-accesskit.sh') }}
+      - run: lotus-desktop/native/build-accesskit.sh ~/.cache/lotus-accesskit/libaccesskit.so
+      - name: Build and test
+        run: >-
+          LOTUS_ACCESSKIT=~/.cache/lotus-accesskit/libaccesskit.so
+          dbus-run-session -- mvn -B -e verify -Dlotus.skipRealServers=true
+
   build:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:

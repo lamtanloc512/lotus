@@ -232,7 +232,7 @@ Every document has a Vietnamese copy beside it (`*.vi.md`).
 ## Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a
-change.
+change. To report a vulnerability, and for what the agent may do on your computer, see [SECURITY.md](SECURITY.md).
 
 ## Inspiration
 
