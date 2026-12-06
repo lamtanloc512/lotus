@@ -404,10 +404,12 @@ final class Outline {
                     ? k.iconButton(r.open() ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, new Fold(r.key()), Kit.Size.XS)
                     : ui.row().width(k.metrics(Kit.Size.XS).height());
             var icon = k.icon(Symbols.icon(sym.kind()), 14).color(Symbols.color(sym.kind(), t));
+            var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(sym.depth() + 1);
             var item = k.sidebarItem(ui.row(guides, mark, icon).gap(t.space(1.5f)).align(Align.CENTER),
-                    sym.name(), "", sym == here, new Go(sym));
+                    sym.name(), "", sym == here, new Go(sym)).access(r.parent() ? said.expanded(r.open()) : said);
             return r.parent() ? item.onDoublePress(new Fold(r.key())) : item;
-        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY();
+        })).padding(Insets.symmetric(t.space(1), t.space(2))).grow(1).scrollY()
+                .access(lotus.api.Access.of(lotus.api.Role.TREE).label("Outline of " + name));
         return ui.column(header, list).grow(1);
     }
 

@@ -47,7 +47,7 @@ final class ActivityBar {
         rows.add(ui.spacer().key("space"));
         rows.add(button(k, Icons.SETTINGS, false, new Settings.Show(Settings.Section.MODEL), 0).key("Settings"));
         return ui.column(rows).gap(t.space(1)).align(Align.CENTER).width(WIDTH)
-                .padding(Insets.of(t.space(1), 0, t.space(2), 0));
+                .padding(Insets.of(t.space(1), 0, t.space(2), 0)).access(lotus.api.Access.of(lotus.api.Role.TOOLBAR).label("Activity bar"));
     }
 
     /** How many files the git page lists: what its icon's badge says. */

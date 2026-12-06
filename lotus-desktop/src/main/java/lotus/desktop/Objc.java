@@ -34,6 +34,7 @@ final class Objc {
             FunctionDescriptor.of(ValueLayout.JAVA_BYTE, PTR, PTR, PTR, PTR));
     private static final MethodHandle REGISTER_CLASS = function("objc_registerClassPair",
             FunctionDescriptor.ofVoid(PTR));
+    private static final MethodHandle CLASS_OF = function("object_getClass", FunctionDescriptor.of(PTR, PTR));
 
     // objc_msgSend with the argument types each message takes (it must be called with the exact prototype)
     private static final MethodHandle SEND = send(FunctionDescriptor.of(PTR, PTR, PTR));
@@ -147,6 +148,18 @@ final class Objc {
         try (var arena = Arena.ofConfined()) {
             var alloc = send(cls("NSString"), "alloc");
             return send(alloc, "initWithUTF8String:", arena.allocateFrom(s));
+        }
+    }
+
+    /**
+     * Whether {@code object}'s class is the one it reports: not so once key-value observing has swapped in a class of
+     * its own, which a later subclass swapped in on top would break.
+     */
+    static boolean reportsItsOwnClass(MemorySegment object) {
+        try {
+            return ((MemorySegment) CLASS_OF.invokeExact(object)).equals(send(object, "class"));
+        } catch (Throwable t) {
+            throw wrap(t);
         }
     }
 

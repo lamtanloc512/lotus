@@ -1,5 +1,6 @@
 # Builds lotus-ui and runs every test (unit, property and headless UI tests) on each push and pull request.
 # Tests that start real language servers are skipped (-Dlotus.skipRealServers=true); Skia draws on the CPU.
+# AccessKit's library is built from its pinned release so the screen reader bridge is tested against it.
 name: CI
 
 on:
@@ -25,5 +26,11 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
           fonts-inter fonts-jetbrains-mono fonts-dejavu-core fonts-dejavu-mono fonts-liberation fonts-noto-color-emoji
           && fc-cache -f
+      - name: AccessKit's library, for the screen reader bridge's tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lotus-accesskit
+          key: accesskit-${{ runner.os }}-${{ hashFiles('lotus-desktop/native/build-accesskit.sh') }}
+      - run: lotus-desktop/native/build-accesskit.sh ~/.cache/lotus-accesskit/libaccesskit.so
       - name: Build and test
-        run: mvn -B -e verify -Dlotus.skipRealServers=true
+        run: LOTUS_ACCESSKIT=~/.cache/lotus-accesskit/libaccesskit.so mvn -B -e verify -Dlotus.skipRealServers=true

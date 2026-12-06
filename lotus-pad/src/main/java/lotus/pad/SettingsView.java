@@ -143,18 +143,20 @@ final class SettingsView {
         var t = k.theme();
         return switch (s.control()) {
             case Setting.Toggle x -> k.toggle(Boolean.parseBoolean(value), new Settings.Set(s.key(),
-                    String.valueOf(!Boolean.parseBoolean(value))));
+                    String.valueOf(!Boolean.parseBoolean(value))), s.title());
             case Setting.Choice c when c.options().size() <= 4 -> k.segmented(c.options().stream()
                     .map(o -> k.segment(o.label(), o.value().equals(value), new Settings.Set(s.key(), o.value()), Kit.Size.SM))
-                    .toList());
+                    .toList()).label(s.title());
             case Setting.Choice c -> {
                 int i = Math.max(0, c.options().stream().map(Setting.Option::value).toList().indexOf(value));
                 var prev = c.options().get((i + c.options().size() - 1) % c.options().size());
                 var next = c.options().get((i + 1) % c.options().size());
-                yield ui.row(k.iconButton(Icons.ARROW_LEFT, new Settings.Set(s.key(), prev.value()), Kit.Size.SM),
+                yield ui.row(k.iconButton(Icons.ARROW_LEFT, new Settings.Set(s.key(), prev.value()), Kit.Size.SM)
+                                        .label(s.title() + ": " + prev.label()),
                                 ui.row(k.text(c.options().get(i).label(), Type.SM).color(t.foreground()).noWrap())
                                         .width(150).align(Align.CENTER),
-                                k.iconButton(Icons.ARROW_RIGHT, new Settings.Set(s.key(), next.value()), Kit.Size.SM))
+                                k.iconButton(Icons.ARROW_RIGHT, new Settings.Set(s.key(), next.value()), Kit.Size.SM)
+                                        .label(s.title() + ": " + next.label()))
                         .gap(t.space(1)).align(Align.CENTER);
             }
             case Setting.Number n -> stepper(s, value, typed, String.valueOf(Integer.parseInt(value) - n.step()),
@@ -212,16 +214,18 @@ final class SettingsView {
 
     private static Node.Box<Pad.Msg> field(Setting s, String value, String typed, String hint, Kit.Size size,
                                            Kit<Pad.Msg> k) {
-        return k.input(typed == null ? value : typed, hint, v -> new Settings.Typed(s.key(), v), size)
+        return k.input(typed == null ? value : typed, hint, v -> new Settings.Typed(s.key(), v), size, s.title())
                 .onKey("enter", new Settings.Commit(s.key()));
     }
 
     private static Node<Pad.Msg> stepper(Setting s, String value, String typed, String less, String more, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
-        return ui.row(k.iconButton(Icons.MINUS, new Settings.Set(s.key(), less), Kit.Size.SM),
+        return ui.row(k.iconButton(Icons.MINUS, new Settings.Set(s.key(), less), Kit.Size.SM)
+                                .label("Decrease " + s.title()),
                         field(s, value, typed, s.fallback(), Kit.Size.SM, k).width(76),
-                        k.iconButton(Icons.PLUS, new Settings.Set(s.key(), more), Kit.Size.SM))
+                        k.iconButton(Icons.PLUS, new Settings.Set(s.key(), more), Kit.Size.SM)
+                                .label("Increase " + s.title()))
                 .gap(t.space(1)).align(Align.CENTER);
     }
 
@@ -974,7 +978,8 @@ final class SettingsView {
         out.add(row(k, "Install built-in servers automatically", "Java, Scala and Kotlin work with nothing installed:"
                 + " when one of their files opens and no server is found, Lotuspad downloads one into"
                 + " ~/.lotuspad/servers and starts it with its own Java.",
-                k.toggle(servers.inventory().autoInstall(), new Servers.SetAuto(!servers.inventory().autoInstall()))));
+                k.toggle(servers.inventory().autoInstall(), new Servers.SetAuto(!servers.inventory().autoInstall()),
+                        "Install built-in servers automatically")));
         var rows = Servers.rows(servers, lotus.api.Platform.current());
         if (rows.isEmpty()) {
             out.add(k.text("Looking at what is installed…", Type.SM).color(k.theme().mutedForeground()));

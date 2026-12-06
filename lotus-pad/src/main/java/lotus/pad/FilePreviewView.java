@@ -60,7 +60,9 @@ final class FilePreviewView {
         var reload = k.iconButton(Icons.REFRESH, new Customize.Read(), Kit.Size.XS,
                 "Read the plugins, servers, skills and commands from disk again");
         // tabs keep their names and wrap onto another line when there are many: the strip never clips the shown one
-        return ui.row(ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).grow(1).key("tabs"), reload.key("reload"))
+        return ui.row(ui.row(pills).wraps().gap(t.space(1)).align(Align.CENTER).grow(1)
+                                .access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Agent files")).key("tabs"),
+                        reload.key("reload"))
                 .gap(t.space(1)).align(Align.CENTER).padding(Insets.symmetric(t.space(2), t.space(2)));
     }
 
@@ -180,7 +182,7 @@ final class FilePreviewView {
             }
         }
         var name = tab.name();
-        var editor = ui.editor(rope, c -> (Pad.Msg) new Harness.Done()).grow(1).style(style).gutter(gutter)
+        var editor = ui.editor(rope, c -> (Pad.Msg) new Harness.Done()).label(name).grow(1).style(style).gutter(gutter)
                 .lineNumbers(m.prefs().lineNumbers())
                 .highlight(EditorLook.highlighter(Languages.highlighter(Languages.of(name), syntax),
                         Languages.of(name).syntax(true), m.prefs(), t))

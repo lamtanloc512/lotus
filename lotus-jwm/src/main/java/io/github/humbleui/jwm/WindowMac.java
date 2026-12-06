@@ -332,6 +332,15 @@ public class WindowMac extends Window {
     }
 
     /**
+     * The window's {@code NSWindow}, unretained, for code that talks to AppKit about this window itself
+     * (accessibility). Valid until the window is closed.
+     */
+    public long getNSWindow() {
+        assert _onUIThread() : "Should be run on UI thread";
+        return _nGetNSWindow();
+    }
+
+    /**
      * Returns the value of the macOS-wide "ApplePressAndHoldEnabled" setting
      */
     public static boolean isPressAndHoldEnabledGlobally() {
@@ -368,6 +377,7 @@ public class WindowMac extends Window {
     @ApiStatus.Internal public native void _nSetFullScreen(boolean value);
     @ApiStatus.Internal public native boolean _nIsFullScreen();
     @ApiStatus.Internal public native void _nFocus();
+    @ApiStatus.Internal public native long _nGetNSWindow();
     @ApiStatus.Internal public native int _nGetZOrder();
     @ApiStatus.Internal public native void _nSetZOrder(int zOrder);
     @ApiStatus.Internal public native void _nSetProgressBar(float value);

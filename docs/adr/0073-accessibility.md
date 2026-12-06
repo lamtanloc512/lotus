@@ -3,7 +3,8 @@
 > Vietnamese reader copy: [0073-accessibility.vi.md](0073-accessibility.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-05
-- **Status:** Accepted. Step 1 built (2026-12-05); steps 2 to 6 to come.
+- **Status:** Accepted. Step 1 built (2026-12-05), step 2 built (2026-12-06), step 3 built (2026-12-06; the check by
+  hand on a Mac is still to do); steps 4 to 6 to come.
 - **Context:** No screen reader can read a lotus-ui window today:
   - A box has no role, name or state.
   - The runtime gives the operating system no tree.
@@ -159,8 +160,9 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 1. `Access`, `Role`, inferred roles, `AccessTree`, `Interaction.Read`, `Cmd.announce`, the dump and the laws below. All
    headless, done on any machine. **Built.**
-2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen.
-3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac.
+2. Roles in the kit and Lotuspad, with the "named" law run over every `Showcase` screen. **Built.**
+3. The macOS bridge. Checked by hand with VoiceOver and Accessibility Inspector on a Mac. **Built; the check by hand
+   is still to do.**
 4. Text in editors, inputs and the terminal.
 5. The Windows and Linux bridges. Windows checked with Narrator. Linux checked under Xvfb with a session bus and `pyatspi` in CI.
 6. Announcements in Lotuspad: toasts, a finished agent turn, a failed task.
@@ -191,6 +193,113 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 - Headless: `Headless.access()` and `Headless.read(action, id)`.
 - Laws: `AccessLawsTest` (`lotus-api`, the monoid, and `Style`'s monoid with `access` set through `Gen`) and
   `AccessTreeLawsTest` (`lotus-core`, every law below that needs no text runs or kit).
+
+## Step 2 as built
+
+- **Naming rules** in `AccessTree`:
+  - A box inside a role named by its content that says a role other than `TEXT` is a node of its own and is left out
+    of the name. A tab's spinner is a `PROGRESS` "Loading" beside the tab, not part of the tab's name.
+  - A `DIALOG` with no label is named by its first `HEADING`.
+  - A pressable box that says `Role.NONE` is no control: a scrim, or a popover's layer that closes on a press outside
+    its panel. The layer still hides what it covers.
+- **The kit:**
+  - `segment` is a `RADIO` with `checked`, and `segmented` a `RADIO_GROUP`.
+  - `toggle` is a `SWITCH` with `checked`; `toggle(on, msg, label)` names it.
+  - `tab` is a `TAB` with `selected`, and `sidebarItem` carries `selected`.
+  - `spinner` is a `PROGRESS` named "Loading", and `shimmer` a `PROGRESS` named by what it shows.
+  - `menu` is a `MENU`. Its items are `MENU_ITEM`s with their label, detail, disabled and checked. Its headers are
+    `HEADING`s.
+  - `popover`'s layer is `NONE`.
+  - `modal` is one `DIALOG`: its scrim and inner stack are `NONE`.
+  - `toast` is a `STATUS`, or an `ALERT` for an error. Its close button is "Dismiss".
+  - `heading` is a `HEADING`.
+  - `input(value, hint, onChange, size, label)` names the field itself.
+  - `Node.Editor.label` names an editor.
+- **Lotuspad:**
+  - The folder panel's windowed column is a `TREE` named by the folder. Its rows are `TREE_ITEM`s with a level from 1
+    and `expanded` on folders. The windowed column gives each row its place among all the rows.
+  - The Outline is a `TREE` of `TREE_ITEM`s in the same way.
+  - The editor's tabs ("Open files"), the session tabs ("Sessions") and the agent's file tabs ("Agent files") are
+    `TAB_LIST`s.
+  - The activity bar is a `TOOLBAR`.
+  - The status bar is a `REGION` named "Status bar", not a `STATUS`. It holds the caret's place, and a live region
+    would read it at every key.
+  - Every editor is named: by its file, else "Message", "Commit message", "Comment", "New name", "Command" or its
+    language's code.
+  - Settings name their switches, fields and steppers by the setting's title ("Increase Tab Size").
+  - The command palette and the theme picker are `DIALOG`s named by what they are, with a `NONE` scrim.
+- **Laws:**
+  - `AccessTreeLawsTest` generates `NONE` boxes and leaves them out of the controls it expects.
+  - It adds `aDialogIsNamedByItsLabelElseItsFirstHeading` and `aNameLeavesOutWhatIsANodeOfItsOwn`.
+  - `NamedLawTest` (`lotus-pad`) runs the named law over the README's screens (`Showcase.agent` and `Showcase.editor`,
+    light and dark), the editor with its panels, the git and search pages, the find bar, quick open, a menu, the
+    palette and three Settings pages. `aReaderWalksTheEditorAsItIsDrawn` checks the tree, the tab list, the bars and
+    the editor's name. `aMenuIsAMenuAndADialogIsOneDialog` checks menus, a single dialog, switches and radios.
+
+## Step 3 as built
+
+- **The library.** `lotus-desktop/native/build-accesskit.sh <file> [rust target]` builds AccessKit C from the tag
+  `0.23.2`, checked against its commit, with `cargo build --release --locked`, stripped (about 2 MB). The release's
+  binaries are not taken: building from the pinned tag needs only Rust, gives the same source on every runner, and
+  makes one file per CPU.
+  - `build-app.sh` builds it for the app's CPU into `Contents/lib/libaccesskit.dylib`. Without `cargo` the app is
+    built without it and says so.
+  - The CI builds the Linux `.so` (cached by the script's hash) and runs the bridge's tests against it.
+- **Where it is looked for** (`AccessKit.places`): `-Dlotus.accesskit` or `LOTUS_ACCESSKIT`, `java.library.path`, the
+  running Java's `lib` (the Mac app), the folder above it (a jpackage app's `lib`), `~/.lotuspad/native`. A missing
+  library, one without the macOS adapter, or `-Dlotus.access=off` leaves the window as before; `Report` says why once
+  (`accessibility: off, …`).
+- **`AccessUpdate`** (pure): an `AccessTree` as the nodes AccessKit is told, with the C enums' codes.
+  - A full update (every node and the tree's info, toolkit "Lotus") when a reader starts; after it, the nodes of
+    `AccessTree.changes` and the focus.
+  - The root is a `WINDOW` named by the window's title.
+  - Coordinates: AccessKit wants physical pixels, top-down from the window's top left, and a node's transform applies
+    to its own bounds and to all below. The root's transform scales by the screen's scale. A scrolled node's transform
+    moves its content by its offsets, and its own bounds are moved the other way first. So a scroll is one node in an
+    update, and every node lands where `AccessTree.screen` says, times the scale.
+- **`AccessKit`** (FFM engine, one per process): writes an `AccessUpdate` into an `accesskit_tree_update`, reads an
+  `accesskit_action_request` (action at byte 0, node at byte 24 of 80), and drives the macOS subclassing adapter
+  (`accesskit_macos_subclassing_adapter_for_window`, `…_update_if_active`, `…_update_view_focus_state`,
+  `accesskit_macos_queued_events_raise`, `…_free`).
+- **`AccessBridge`** (one per window, `AutoCloseable`): the adapter on the window's content view and three native
+  stubs.
+  - The activation callback builds the whole tree; after every painted frame `Host` calls `update`, which costs one
+    native call that returns at once while no reader listens.
+  - `Host` builds a new tree only when the laid-out frame instance, the scrolls, the focus or the announcement
+    changed, or a scroll is still moving.
+  - The action callback reads the request, frees it, and queues `Interaction.Read` of the node it names on the UI
+    thread (`App.runOnUIThread`). An action no node offers, or a node gone, does nothing.
+  - A callback that throws is reported and answers the last focus, never into the library.
+  - Window focus in and out goes to `update_view_focus_state`; `Host.close` frees the adapter.
+  - `Host` makes it right after the window, before the layer: the adapter swaps the content view's class, and aborts
+    the process if something already observes the view (key-value observing). `Objc.reportsItsOwnClass` checks that
+    first, and a view already observed turns accessibility off instead.
+- **JWM:** `WindowMac.getNSWindow()` (a native added to `lotus-jwm`'s `WindowMac.mm`). A JWM library built before it
+  throws `UnsatisfiedLinkError`, which turns accessibility off for that run.
+- **Laws and tests** (`lotus-desktop`):
+  - `AccessUpdateLawsTest`: every role has its own code and none is `WINDOW`; action codes come back as their
+    actions; a full update has every node once with children the tree has; an unchanged tree sends nothing and a
+    scroll only scroll views; every node, composed through its ancestors' transforms, stands where the tree places it
+    in physical pixels (any scale from 1 to 3, after scrolls); states, sets and live regions are carried.
+  - `AccessKitNativeTest` (against the real library): the update the library holds names every node, role, state,
+    action and the root's scale; a request is read as its action and node.
+  - `AccessBridgeTest`: the callbacks called through their native stubs, as an adapter calls them: nothing before a
+    reader, the whole tree on activation, then empty updates; a click request presses the button once; other actions
+    and unknown nodes do nothing; every request is freed; closing twice is safe.
+  - Both skip where no library is found.
+- **Not checked on a Mac yet.** Built and tested on Linux only: the macOS adapter, the coordinates VoiceOver
+  highlights, and JWM's new native. To check on a Mac:
+  1. `mvn -q install -DskipTests`, then `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (Rust installed), or
+     run from the build with `-Dlotus.accesskit=<the dylib>`.
+  2. Turn VoiceOver on (⌘F5). Move with VO-→ through the title bar's tabs, the folder tree, the editor and the status
+     bar: each says its role and name, and the cursor's box sits on what is drawn (Retina and not).
+  3. VO-Space on a button presses it, and on a tree row opens the file; VO-⇧M on a row should open its menu.
+  4. Scroll the folder panel: the boxes follow.
+  5. Accessibility Inspector: the window's children, roles and frames match `Headless.access().dump()`.
+  6. `~/Library/Logs/Lotuspad.log` has no `accessibility:` line.
+- **Measured.** Nothing in `lotus-core` or the views changed, so `LongBench` is unchanged. With no reader, a frame
+  costs one native call; with a reader, one tree build per changed frame and an update the size of what changed.
+  Measuring with a reader on waits for a Mac.
 
 ## Laws (each a jqwik property, headless)
 
@@ -228,6 +337,5 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
 
 ## Open questions
 
-- Which binaries the pinned AccessKit C release publishes: shared or static, and for which CPUs. The answer decides between taking them and building them in CI.
 - How to reach the HWND that JWM's published Windows library makes: through `user32` by the window's thread, or a small getter added to `lotus-jwm` for Windows too.
 - Whether to send the editor's visible lines only, or a larger window around them. VoiceOver's line navigation decides, tried on a Mac.

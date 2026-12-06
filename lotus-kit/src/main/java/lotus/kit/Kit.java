@@ -11,6 +11,8 @@ import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Access;
+import lotus.api.Role;
 import lotus.api.Shadow;
 import lotus.api.Style;
 import lotus.api.Ui;
@@ -135,7 +137,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     /** A headline in the display face, semibold, tracked tight. */
     public Node.Text<M> heading(String content, Type type) {
         return text(content, type).fontFamily(theme.fonts().display()).fontWeight(FontWeight.SEMI_BOLD)
-                .letterSpacing(-0.025f * theme.size(type));
+                .letterSpacing(-0.025f * theme.size(type)).style(Style.empty().role(Role.HEADING));
     }
 
     /** Code in the mono face at {@link Type#SM}. */
@@ -353,6 +355,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         // keeps its raised look under the pointer
         var area = ui.row(chosen ? pill.background(theme.background()).shadow(shadowXs()) : pill)
                 .padding(Insets.all(inset)).height(m.height()).radius(m.radius()).onPress(onPress);
+        area = area.access(Access.of(Role.RADIO).checked(chosen));
         return chosen ? area.hover(Style.empty())
                 : area.hover(Style.empty().background(hover())).active(Style.empty().background(pressed()))
                         .transition(COLORS);
@@ -380,10 +383,14 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
             list.add(Objects.requireNonNull(segment, "segment"));
         }
         return box(Axis.ROW, list).radius(metrics(Size.DEFAULT).radius()) // every size has the one radius
-                .background(theme.muted()).border(1, theme.border());
+                .background(theme.muted()).border(1, theme.border()).role(Role.RADIO_GROUP);
     }
 
-    /** A switch: on, a primary track with the knob right; off, the input colour with the knob left. */
+    /**
+     * A switch: on, a primary track with the knob right; off, the input colour with the knob left. A reader hears it
+     * as a {@link Role#SWITCH}; name it with {@link #toggle(boolean, Object, String)} unless a label beside it is its
+     * name.
+     */
     public Node.Box<M> toggle(boolean on, M onPress) {
         float h = metrics(Size.XS).height();
         float inset = h / 9;
@@ -393,7 +400,12 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         var rest = on ? theme.primary() : theme.input();
         return track.align(Align.CENTER).width(h * 9 / 5).height(h).padding(Insets.all(inset)).radius(h)
                 .background(rest).hover(Style.empty().background(Colors.over(pressed(), rest)))
-                .transition(COLORS).onPress(onPress);
+                .transition(COLORS).onPress(onPress).access(Access.of(Role.SWITCH).checked(on));
+    }
+
+    /** {@link #toggle(boolean, Object)} named {@code label} for screen readers: what it turns on and off. */
+    public Node.Box<M> toggle(boolean on, M onPress, String label) {
+        return toggle(on, onPress).label(label);
     }
 
     /** A control's label: the text of {@code m}, in the foreground colour. */
@@ -438,7 +450,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
      */
     public Node.Box<M> spinner(float size, Color color) {
         return ui.row(ui.icon(Icons.LOADER_CIRCLE).size(size).color(color)).align(Align.CENTER).size(size, size)
-                .cycle(new lotus.api.Cycle.Spin(Motion.SPIN));
+                .cycle(new lotus.api.Cycle.Spin(Motion.SPIN)).access(Access.of(Role.PROGRESS).label("Loading"));
     }
 
     /**
@@ -447,7 +459,8 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
      */
     public Node.Box<M> shimmer(Node<M> content) {
         return ui.row(content).align(Align.CENTER)
-                .cycle(new lotus.api.Cycle.Shimmer(theme.foreground(), Motion.SHIMMER_BAND, Motion.SHIMMER));
+                .cycle(new lotus.api.Cycle.Shimmer(theme.foreground(), Motion.SHIMMER_BAND, Motion.SHIMMER))
+                .role(Role.PROGRESS);
     }
 
     /**
@@ -477,7 +490,8 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 .align(Align.CENTER).height(m.height())
                 .padding(Insets.of(0, (m.height() - metrics(Size.XS).height()) / 2, 0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(shown ? hoverShown() : hover()))
-                .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
+                .active(Style.empty().background(shown ? pressedShown() : pressed())).transition(COLORS).onPress(onPress)
+                .access(Access.of(Role.TAB).selected(shown));
         return shown ? pill.background(theme.selected()) : pill;
     }
 
@@ -568,6 +582,12 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return frame(field(value, placeholder, onChange, size).autofocus(autofocus).grow(1), size);
     }
 
+    /** An input of {@code size} named {@code label} for screen readers: the setting or question it answers. */
+    public Node.Box<M> input(String value, String placeholder, Function<? super String, ? extends M> onChange,
+                             Size size, String label) {
+        return frame(field(value, placeholder, onChange, size).style(Style.empty().label(label)).grow(1), size);
+    }
+
     /**
      * {@code editor} set in the text of a control of {@code size}, one line tall and growing: what a bar needs of
      * an editor that takes a selection request and key captures, where an input cannot. Put it in {@link #framed}.
@@ -650,7 +670,8 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         var row = box(Axis.ROW, parts).gap(m.gap()).align(Align.CENTER).height(m.height())
                 .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
                 .hover(Style.empty().background(current ? hoverShown() : hover()))
-                .active(Style.empty().background(current ? pressedShown() : pressed())).transition(COLORS).onPress(onPress);
+                .active(Style.empty().background(current ? pressedShown() : pressed())).transition(COLORS).onPress(onPress)
+                .access(Access.empty().selected(current));
         return current ? row.background(theme.selected()) : row;
     }
 
@@ -672,7 +693,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
             rows.add(menuRow(e).key(i++));
         }
         return ui.column(rows).width(width).padding(Insets.all(MENU_PADDING)).radius(theme.radiusLg())
-                .border(1, theme.border()).background(theme.card()).shadow(shadowLg()).clip();
+                .border(1, theme.border()).background(theme.card()).shadow(shadowLg()).clip().role(Role.MENU);
     }
 
     /** How tall {@link #menu} of {@code entries} is. */
@@ -723,12 +744,15 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
             card = card.height(place.height()); // the panel scrolls inside the room there is
         }
         return ui.column(card.enter(grow).exit(Motion.leave(grow)))
-                .padding(Insets.of(place.top(), 0, 0, place.left())).onPress(close).onContextMenu(a -> close);
+                .padding(Insets.of(place.top(), 0, 0, place.left())).onPress(close).onContextMenu(a -> close)
+                .role(Role.NONE);
     }
 
     /**
      * A dialog as a layer for {@link Ui#stack}: {@code scrim} (the dimmed page, which may close it) fading in and out,
-     * and {@code panel} in the middle, coming in as {@link Motion#dialog} and leaving the same way, quicker.
+     * and {@code panel} in the middle, coming in as {@link Motion#dialog} and leaving the same way, quicker. A reader
+     * hears one {@link Role#DIALOG}, named by the panel's label or else its first {@link #heading}; the scrim is no
+     * control of its own.
      */
     public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel) {
         return modal(scrim, panel, Align.CENTER);
@@ -736,9 +760,9 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
 
     /** A modal with a panel aligned inside the window margins. Use {@link Align#STRETCH} to fill the available space. */
     public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel, Align align) {
-        return ui.stack(scrim.enter(lotus.api.Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
+        return ui.stack(scrim.enter(lotus.api.Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()).role(Role.NONE),
                 ui.stack(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog()))).align(align)
-                        .padding(Insets.all(theme.space(6))));
+                        .padding(Insets.all(theme.space(6))).role(Role.NONE)).role(Role.DIALOG);
     }
 
     private static final float MENU_PADDING = 4;
@@ -760,7 +784,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
             case MenuEntry.Separator<M> _ -> ui.column(separator()).padding(Insets.symmetric(MENU_PADDING, 0));
             case MenuEntry.Header<M>(var label) -> ui.row(text(label, Type.XS).fontWeight(FontWeight.MEDIUM)
                     .color(theme.mutedForeground())).align(Align.CENTER).height(metrics(Size.SM).height())
-                    .padding(Insets.symmetric(0, metrics(Size.SM).padding()));
+                    .padding(Insets.symmetric(0, metrics(Size.SM).padding())).role(Role.HEADING);
             case MenuEntry.Item<M> item -> {
                 var m = metrics(MENU_SIZE);
                 var tone = !item.enabled() ? theme.mutedForeground()
@@ -777,9 +801,12 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 if (item.checked()) {
                     parts.add(icon(Icons.CHECK, m.icon()).color(theme.foreground()));
                 }
+                var said = Access.of(Role.MENU_ITEM).label(item.label()).description(item.detail())
+                        .disabled(!item.enabled());
                 var row = box(Axis.ROW, parts).gap(m.gap()).align(Align.CENTER)
                         .height(itemHeight(!item.detail().isEmpty()))
-                        .padding(Insets.symmetric(0, m.padding())).radius(m.radius());
+                        .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
+                        .access(item.checked() ? said.checked(true) : said);
                 if (!item.enabled()) {
                     yield row;
                 }
@@ -836,11 +863,13 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                         // from no width: a word longer than the card (a path) breaks inside it instead of pushing the
                         // close button out of the card
                         box(Axis.COLUMN, text).gap(theme.space(1)).width(0).grow(1),
-                        iconButton(Icons.X, close, Size.XS))
+                        iconButton(Icons.X, close, Size.XS).label("Dismiss"))
                 .gap(theme.space(3)).width(TOAST_WIDTH).padding(Insets.of(theme.space(3), theme.space(2), theme.space(3),
                         theme.space(3.5f))).radius(theme.radiusLg()).border(1, theme.border()).background(theme.card())
                 .shadow(shadowLg()).passThrough(false) // the card itself takes the pointer
-                .enter(Motion.slide()).exit(Motion.leave(Motion.slide()));
+                .enter(Motion.slide()).exit(Motion.leave(Motion.slide()))
+                .access(Access.of(tone == Tone.ERROR ? Role.ALERT : Role.STATUS).label(title)
+                        .description(message));
     }
 
     /**
