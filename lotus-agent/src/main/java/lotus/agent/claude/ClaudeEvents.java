@@ -232,12 +232,13 @@ public final class ClaudeEvents {
     }
 
     private static Listed listed(JsonNode e) {
-        var servers = new java.util.ArrayList<String>();
+        var servers = new java.util.LinkedHashMap<String, String>();
         for (var server : e.path("mcp_servers")) {
+            var name = server.path("name").asText("");
             var status = server.path("status").asText("");
-            servers.add(server.path("name").asText("") + (status.isEmpty() ? "" : ": " + status));
+            servers.putIfAbsent(name, name + (status.isEmpty() ? "" : ": " + status));
         }
-        return new Listed(names(e.path("tools")), servers, names(e.path("slash_commands")), names(e.path("agents")),
+        return new Listed(names(e.path("tools")), List.copyOf(servers.values()), names(e.path("slash_commands")), names(e.path("agents")),
                 names(e.path("skills")), names(e.path("plugins")));
     }
 
@@ -246,7 +247,7 @@ public final class ClaudeEvents {
         var out = new java.util.ArrayList<String>();
         for (var n : array) {
             var name = n.isTextual() ? n.asText() : n.path("name").asText("");
-            if (!name.isEmpty()) {
+            if (!name.isEmpty() && !out.contains(name)) {
                 out.add(name);
             }
         }

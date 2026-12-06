@@ -55,6 +55,18 @@ class ProjectionLawsTest {
         assertThat(c.key()).isNotEqualTo(a.key());
     }
 
+    /** Claude Code names a plugin's servers by the plugin's name alone, so one name is linked once. */
+    @Example
+    void aPluginFromTwoMarketplacesIsLinkedOnce() {
+        var first = new Effective.Entry(Item.plugin("acme@one"), Origin.CLAUDE_CODE, "",
+                new Effective.Payload.Folder(Path.of("/p/one/acme")));
+        var second = new Effective.Entry(Item.plugin("acme@two"), Origin.CODEX, "",
+                new Effective.Payload.Folder(Path.of("/p/two/acme")));
+        var files = Projection.claude(new Projection.Claude(List.of(first, second), Path.of("/w"), true,
+                Optional.empty(), ""));
+        assertThat(files.files()).containsKey("plugins/acme@one").doesNotContainKey("plugins/acme@two");
+    }
+
     @Example
     void aTrustedProjectGetsBareNamesAndAnotherALotuspadPlugin() {
         var skill = new Effective.Entry(Item.skill("review"), Origin.LOTUS, "", new Effective.Payload.Folder(Path.of("/l/review")));

@@ -105,9 +105,13 @@ public final class Projection {
         files.put("mcp.json", new File.Text(McpServers.render(servers(c.effective()))));
         var claudeDir = c.root().toAbsolutePath().normalize().resolve(".claude");
         var names = new HashSet<String>();
+        var pluginNames = new HashSet<String>();
         for (var e : c.effective()) {
             if (e.item().kind() == Item.Kind.PLUGIN && e.payload() instanceof Effective.Payload.Folder(var folder)) {
-                files.put("plugins/" + safe(e.item().name()), new File.Link(folder));
+                var name = e.item().name();
+                if (pluginNames.add(name.contains("@") ? name.substring(0, name.indexOf('@')) : name)) {
+                    files.put("plugins/" + safe(name), new File.Link(folder));
+                }
                 continue;
             }
             if (e.inPlugin() || e.item().kind() == Item.Kind.MCP || !names.add(e.item().key())) {

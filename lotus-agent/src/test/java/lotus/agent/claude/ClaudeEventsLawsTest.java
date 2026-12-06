@@ -98,6 +98,17 @@ class ClaudeEventsLawsTest {
                 List.of("general-purpose", "Explore"), List.of("pdf"), List.of("design")));
     }
 
+    /** A plugin loaded twice names its server twice; the list names it once, so no two rows share a key. */
+    @Example
+    void aNameTheStartGivesTwiceIsListedOnce() {
+        var line = """
+                {"type":"system","subtype":"init","session_id":"s","model":"m","tools":["Bash","Bash"],
+                 "mcp_servers":[{"name":"plugin:a:dev","status":"needs-auth"},{"name":"plugin:a:dev","status":"failed"}],
+                 "skills":["a:x","a:x"],"plugins":[{"name":"a","path":"/p"},{"name":"a","path":"/q"}]}""".replace("\n", "");
+        assertThat(parse(line)).contains(new ClaudeEvents.Listed(List.of("Bash"), List.of("plugin:a:dev: needs-auth"),
+                List.of(), List.of(), List.of("a:x"), List.of("a")));
+    }
+
     @Example
     void hooksAndOtherSystemLinesMeanNothing() {
         assertThat(parse(HOOK)).isEmpty();
