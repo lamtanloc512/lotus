@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -209,8 +210,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     /** The servers Lotuspad downloaded itself: used when none is on the search path, or when the user chose them. */
     private final ManagedServers managed;
     /** Each {@code servers.json} read, with its time of change: read again when it changes. */
-    private final Map<Path, Map.Entry<java.nio.file.attribute.FileTime, ServerConfig>> configs =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Path, Kept> configs = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The user's {@link Trust} record as last read, with its time of change; empty until read. */
+    private volatile Optional<Map.Entry<java.nio.file.attribute.FileTime, Trust>> trusted = Optional.empty();
+    /** The project files the user was asked about while these servers run: each is asked about once per text. */
+    private final Set<Trust.Source> asked = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final LibraryStore library;
     private final BlockingQueue<Lsp.Event> events = new LinkedBlockingQueue<>();
     /** Compound changes are guarded by this; the map is concurrent so {@link #running} reads it without the lock. */
@@ -618,57 +622,88 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
     /**
      * How the servers are set up for a project in {@code folder}: the user's {@code servers.json}, then the one in
-     * the nearest {@code .lotuspad} folder at or above it (the home's own is the user's).
+     * the nearest {@code .lotuspad} folder at or above it (the home's own is the user's), whose commands count only
+     * while the user trusts it as it is ({@link Trust#servers}); an untrusted one with commands is said once
+     * ({@link Lsp.Untrusted}).
      */
     ServerConfig config(Path folder) {
-        var config = read(home.resolve(".lotuspad").resolve(ServerConfig.FILE));
+        var user = read(home.resolve(".lotuspad").resolve(ServerConfig.FILE)).config();
         for (var dir = folder.toAbsolutePath().normalize(); dir != null; dir = dir.getParent()) {
             if (dir.equals(home)) {
                 break;
             }
             var file = dir.resolve(".lotuspad").resolve(ServerConfig.FILE);
             if (Files.isRegularFile(file)) {
-                return config.then(read(file));
+                var project = read(file);
+                var source = new Trust.Source(file, project.hash());
+                var trust = trust();
+                var programs = project.config().programs();
+                if (!programs.isEmpty() && !trust.trusts(source) && asked.add(source)) {
+                    events.add(new Lsp.Untrusted(new Trust.Question(source, programs)));
+                }
+                return trust.servers(user, project.config(), source);
             }
         }
-        return config;
+        return user;
+    }
+
+    /** A {@code servers.json} as read: its time of change, what it sets, and the hash of its text. */
+    private record Kept(java.nio.file.attribute.FileTime time, ServerConfig config, String hash) {
+    }
+
+    /** The user's {@link Trust} record, read again only when it changed. */
+    private Trust trust() {
+        var file = TrustFile.of(home);
+        java.nio.file.attribute.FileTime time;
+        try {
+            time = Files.getLastModifiedTime(file);
+        } catch (java.io.IOException none) {
+            trusted = Optional.empty();
+            return Trust.NONE;
+        }
+        var kept = trusted;
+        if (kept.isPresent() && kept.get().getKey().equals(time)) {
+            return kept.get().getValue();
+        }
+        var read = TrustFile.read(home);
+        trusted = Optional.of(Map.entry(time, read));
+        return read;
     }
 
     /** {@code file}'s configuration, read again only when it changed; a file that cannot be read sets nothing. */
-    private ServerConfig read(Path file) {
+    private Kept read(Path file) {
         java.nio.file.attribute.FileTime time;
         try {
             time = Files.getLastModifiedTime(file);
         } catch (java.io.IOException e) {
             configs.remove(file);
-            return ServerConfig.EMPTY;
+            return new Kept(java.nio.file.attribute.FileTime.fromMillis(0), ServerConfig.EMPTY, Trust.hash(""));
         }
         var kept = configs.get(file);
-        if (kept != null && kept.getKey().equals(time)) {
-            return kept.getValue();
+        if (kept != null && kept.time().equals(time)) {
+            return kept;
         }
         ServerConfig config;
+        String hash;
         try {
-            var read = ServerConfig.parse(Files.readString(file));
+            var text = Files.readString(file);
+            hash = Trust.hash(text);
+            var read = ServerConfig.parse(text);
             config = read.config();
             if (!read.problems().isEmpty()) {
                 events.add(new Lsp.Notice("Language server settings", file + ": " + String.join("; ", read.problems())));
             }
         } catch (java.io.IOException | RuntimeException e) {
             config = ServerConfig.EMPTY;
+            hash = Trust.hash("");
         }
-        configs.put(file, Map.entry(time, config));
-        return config;
+        var out = new Kept(time, config, hash);
+        configs.put(file, out);
+        return out;
     }
 
     private Optional<Path> find(String program) {
-        for (var dir : path) {
-            var p = dir.resolve(program);
-            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-                return Optional.of(p);
-            }
-        }
-        return Optional.empty();
+        return lotus.process.Programs.find(path, program);
     }
 
     // ---- documents ---------------------------------------------------------------------------------
@@ -2465,6 +2500,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             published.clear();
         }
         configs.clear();
+        trusted = Optional.empty();
+        asked.clear();
         stops.clear();
     }
 
@@ -2625,7 +2662,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
     @Override
     public Inventory scan() {
-        var config = read(userFile());
+        var config = read(userFile()).config();
         var order = new java.util.LinkedHashSet<String>(ServerSources.BUILT_IN);
         ServerSources.ALL.forEach(x -> order.add(x.id()));
         SPECS.forEach(x -> order.add(x.id()));

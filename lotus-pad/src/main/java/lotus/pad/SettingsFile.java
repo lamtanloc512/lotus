@@ -284,8 +284,11 @@ final class SettingsFile {
     record Ready(Result<Path> file) implements Msg {
     }
 
-    /** The project's settings file was read at {@code root}: {@code text}, or empty when there is none. */
-    record ProjectRead(Path root, Result<String> text) implements Msg {
+    /**
+     * The project's settings file was read at {@code root}: {@code text}, or empty when there is none, with the user's
+     * {@link Trust} record as it was then.
+     */
+    record ProjectRead(Path root, Result<String> text, Trust trust) implements Msg {
     }
 
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -302,6 +305,8 @@ final class SettingsFile {
                     return file;
                 }, Ready::new));
             }
+            case EditProject() when m.welcome() -> Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Open a folder first",
+                    "A project's settings belong to its folder: choose one with Open Folder.");
             case EditProject() -> {
                 var file = project(m.root());
                 yield Next.of(m, Cmd.perform(() -> {
@@ -325,22 +330,40 @@ final class SettingsFile {
             case Ready(var file) -> file.fold(f -> Pad.update(m.harness(m.harness().dialog(java.util.Optional.empty())),
                     new Pad.Open(f, true), env), e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR,
                     "Could not open the settings file", e));
-            case ProjectRead(var root, var text) -> !root.equals(m.root()) ? Next.of(m)
-                    : Next.of(m.prefs(m.prefs().options(m.prefs().options().project(
-                    projectValues(read(text.fold(t -> t, e -> "")))))));
+            case ProjectRead(var root, var text, var trust) -> !root.equals(m.root()) ? Next.of(m)
+                    : projectRead(m, project(root), text.fold(t -> t, e -> ""), trust);
         };
     }
 
-    /** Reads {@code root}'s project settings, for when a folder opens. */
+    /**
+     * {@code m} with the project settings {@code text} of {@code file} in use: those that run a program only while
+     * {@code trust} trusts the file as it is ({@link Trust#settings}); when it does not and they name one, the user is
+     * asked ({@link Trusting#ask}).
+     */
+    static Next<Pad.Model, Pad.Msg> projectRead(Pad.Model m, Path file, String text, Trust trust) {
+        var values = projectValues(read(text));
+        var source = Trust.Source.of(file, text);
+        var applied = m.prefs(m.prefs().options(m.prefs().options().project(trust.settings(values, source))));
+        var programs = Trust.programs(values);
+        return programs.isEmpty() || trust.trusts(source) ? Next.of(applied)
+                : Trusting.ask(applied, new Trust.Question(source, programs));
+    }
+
+    /** Reads {@code root}'s project settings and the user's {@link Trust} record, for when a folder opens or the file is saved. */
     static Cmd<Pad.Msg> readProject(Path root) {
         var file = project(root);
-        return Cmd.perform(() -> java.nio.file.Files.exists(file) ? java.nio.file.Files.readString(file) : "",
-                r -> new ProjectRead(root, r));
+        var home = Path.of(System.getProperty("user.home"));
+        return Cmd.perform(() -> {
+            var text = java.nio.file.Files.exists(file) ? java.nio.file.Files.readString(file) : "";
+            return Map.entry(text, TrustFile.read(home));
+        }, r -> r.fold(read -> new ProjectRead(root, Result.ok(read.getKey()), read.getValue()),
+                e -> new ProjectRead(root, Result.err(e), Trust.NONE)));
     }
 
     /**
      * After a save of {@code file} with {@code text}: the user's settings file sets every setting (one it leaves out
-     * goes back to its default) and the settings are kept; a project's sets its project values. Other files: nothing.
+     * goes back to its default) and the settings are kept; a project's sets its project values at once but those that
+     * run a program, which wait for the file to be read again with the user's {@link Trust} record. Other files: nothing.
      */
     static Next<Pad.Model, Pad.Msg> saved(Next<Pad.Model, Pad.Msg> next, Path file, CharSequence text, Pad.Env env) {
         var m = next.state();
@@ -352,11 +375,13 @@ final class SettingsFile {
             return next;
         }
         var r = read(text.toString());
-        var prefs = mine ? apply(m.prefs(), r) : m.prefs().options(m.prefs().options().project(projectValues(r)));
+        var prefs = mine ? apply(m.prefs(), r)
+                : m.prefs().options(m.prefs().options().project(Trust.NONE.settings(projectValues(r),
+                Trust.Source.of(file, text.toString()))));
         var kept = mine ? Next.<Pad.Model, Pad.Msg>of(m.prefs(prefs), Cmd.perform(() -> {
             env.savePrefs().accept(prefs);
             return "";
-        }, Settings.Saved::new)) : Next.<Pad.Model, Pad.Msg>of(m.prefs(prefs));
+        }, Settings.Saved::new)) : Next.<Pad.Model, Pad.Msg>of(m.prefs(prefs), readProject(m.root()));
         var shown = r.problems().isEmpty()
                 ? Toasts.show(kept.state(), lotus.kit.Kit.Tone.SUCCESS, "Settings applied", mine
                         ? "Your settings.json is in use." : "This project's settings are in use.")

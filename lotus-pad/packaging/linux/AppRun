@@ -20,6 +20,12 @@ if [[ " ${ARGS[*]-} " != *" --syntax "* ]]; then
 fi
 if [ ! -t 2 ]; then # started from a desktop menu: keep messages for when something goes wrong
   LOGS="${XDG_STATE_HOME:-$HOME/.local/state}/lotuspad"
-  mkdir -p "$LOGS" && exec >>"$LOGS/lotuspad.log" 2>&1
+  mkdir -p "$LOGS"
+  # over 5 MB: keep it as .1 and the old .1 as .2
+  if [ -f "$LOGS/lotuspad.log" ] && [ "$(wc -c <"$LOGS/lotuspad.log")" -gt 5242880 ]; then
+    [ -f "$LOGS/lotuspad.log.1" ] && mv -f "$LOGS/lotuspad.log.1" "$LOGS/lotuspad.log.2"
+    mv -f "$LOGS/lotuspad.log" "$LOGS/lotuspad.log.1"
+  fi
+  exec >>"$LOGS/lotuspad.log" 2>&1
 fi
 exec "$HERE/usr/lib/lotuspad/bin/Lotuspad" "${ARGS[@]+"${ARGS[@]}"}"

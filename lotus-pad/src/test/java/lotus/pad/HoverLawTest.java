@@ -259,6 +259,21 @@ class HoverLawTest {
         everyStateWasClean();
     }
 
+    /** The welcome screen with no folder open, a recent folder listed, in every bundled look, and Settings over it. */
+    @Example
+    void theWelcomeScreenInEveryBundledLook() {
+        for (var look : lotus.kit.Look.bundled()) {
+            var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id())).projects(List.of(root.resolve("src")));
+            var app = Headless.start(Lotuspad.welcome(root, Theme.light(), java.util.Optional.empty(),
+                    Pad.Env.quitting(() -> { }), PadView.Chrome.PLAIN, prefs, UserKeys.NONE), WINDOW,
+                    TextMeasurer.monospace(), Platform.MAC).settle();
+            assertNoBare(look.name() + ": the welcome screen", app);
+            app.clickOn("AI Settings").settle();
+            assertNoBare(look.name() + ": Settings over the welcome screen", app);
+        }
+        everyStateWasClean();
+    }
+
     @Example
     void theSidebarPagesAndTheProjectsPanel() {
         var app = start(Theme.light());

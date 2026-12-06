@@ -138,6 +138,19 @@ class NamedLawTest {
     }
 
     @Example
+    void theWelcomeScreen() {
+        for (boolean dark : new boolean[] {false, true}) {
+            var prefs = Prefs.DEFAULT.projects(List.of(root.resolve("src")));
+            var app = Headless.start(Lotuspad.welcome(root, dark ? Theme.dark() : Theme.light(),
+                    java.util.Optional.empty(), Pad.Env.quitting(() -> { }), PadView.Chrome.PLAIN, prefs,
+                    UserKeys.NONE), WINDOW, TextMeasurer.monospace(), Platform.MAC).settle();
+            check((dark ? "dark" : "light") + ": the welcome screen", app);
+            assertThat(app.access().nodes()).anyMatch(n -> n.name().equals("Open src"));
+        }
+        everyStateNamesItsControls();
+    }
+
+    @Example
     void theAgentView() {
         check("agent view with the projects panel", start());
         everyStateNamesItsControls();

@@ -23,7 +23,7 @@ import lotus.render.Snapshot;
 
 /**
  * Renders the README's pictures of Lotuspad headlessly: a small project, a scripted agent session with a plan, tool
- * cards, sub-agents and a diff, then the editor on the file it changed. Not a test: {@code mvn verify} never runs it.
+ * cards, sub-agents and a diff, then the editor on the file it changed, and the welcome screen of a first launch. Not a test: {@code mvn verify} never runs it.
  *
  * <p>Run from the repository's root:
  * <pre>
@@ -54,6 +54,8 @@ final class Showcase {
                 Files.write(out.resolve("lotuspad-agent" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
                 editor(app, root);
                 Files.write(out.resolve("lotuspad-editor" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
+                var first = welcome(theme, look, skia);
+                Files.write(out.resolve("lotuspad-welcome" + suffix + ".png"), Snapshot.png(first.overlay(), skia, options));
             }
         }
     }
@@ -67,6 +69,21 @@ final class Showcase {
         app.type("Add retries with exponential backoff to HttpClient, and cover them with property tests")
                 .key("enter").settle().advance(Duration.ofSeconds(2)).idle();
         return app;
+    }
+
+    /**
+     * The first launch: no folder open, so the welcome screen, with three folders kept as recent ones under a new
+     * temporary home folder.
+     */
+    static Headless<Pad.Model, Pad.Msg> welcome(lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text)
+            throws IOException {
+        var home = Files.createTempDirectory("showcase-home");
+        var recent = List.of(Files.createDirectories(home.resolve("code/acme-http")),
+                Files.createDirectories(home.resolve("code/lotus-ui")),
+                Files.createDirectories(home.resolve("Documents/notes")));
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Scripted());
+        return Headless.start(Lotuspad.welcome(home, theme, Optional.of(look.syntax()), env, PadView.Chrome.PLAIN,
+                Prefs.DEFAULT.projects(recent), UserKeys.NONE), WINDOW, text, Platform.MAC).settle();
     }
 
     /** The editor screen: the folders down to {@code Retry.java} open and the file shown. */

@@ -2403,6 +2403,9 @@ final class HarnessView {
         if (d instanceof Unsaved.Ask a) {
             return Unsaved.dialog(m, a, k, theme);
         }
+        if (d instanceof Trusting.Ask a) {
+            return Trusting.dialog(m, a, k, theme);
+        }
         if (d instanceof Harness.RenameView r) {
             return renameDialog(r, k);
         }
@@ -2431,6 +2434,7 @@ final class HarnessView {
             case GitPanel.Diff _ -> throw new IllegalStateException("drawn by GitPanel");
             case Review.Open _ -> throw new IllegalStateException("drawn by Review");
             case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
+            case Trusting.Ask _ -> throw new IllegalStateException("drawn by Trusting");
             case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
             case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
             case Customize.Form _, Customize.Removing _ -> throw new IllegalStateException("drawn by Customize");

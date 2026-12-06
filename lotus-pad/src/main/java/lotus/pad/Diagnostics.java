@@ -21,9 +21,30 @@ final class Diagnostics {
     private Diagnostics() {
     }
 
-    /** Where the packaged app's standard error goes (see {@code packaging/macos/build-app.sh}). */
+    /** Where this machine's packaged app writes its log. */
     static Path log() {
-        return Path.of(System.getProperty("user.home"), "Library", "Logs", "Lotuspad.log");
+        return log(lotus.api.Platform.current(), System.getenv(), Path.of(System.getProperty("user.home")));
+    }
+
+    /**
+     * Where the packaged app's standard error goes: macOS {@code ~/Library/Logs/Lotuspad.log} (the launcher in
+     * {@code packaging/macos/build-app.sh}), Windows {@code %LOCALAPPDATA%\Lotuspad\lotuspad.log} (the app itself,
+     * {@link LogFile}), else {@code $XDG_STATE_HOME/lotuspad/lotuspad.log} (the launcher {@code AppRun}). A variable
+     * that is unset or blank falls back to its default under {@code home}. Pure.
+     */
+    static Path log(lotus.api.Platform platform, java.util.Map<String, String> env, Path home) {
+        return switch (platform) {
+            case MAC -> home.resolve("Library").resolve("Logs").resolve("Lotuspad.log");
+            case WINDOWS -> folder(env, "LOCALAPPDATA", home.resolve("AppData").resolve("Local")).resolve("Lotuspad")
+                    .resolve("lotuspad.log");
+            case LINUX -> folder(env, "XDG_STATE_HOME", home.resolve(".local").resolve("state")).resolve("lotuspad")
+                    .resolve("lotuspad.log");
+        };
+    }
+
+    private static Path folder(java.util.Map<String, String> env, String name, Path otherwise) {
+        var value = env.get(name);
+        return value == null || value.isBlank() ? otherwise : Path.of(value);
     }
 
     sealed interface Msg extends Pad.Msg permits Faulted, OpenLog, CopyAll, Done {

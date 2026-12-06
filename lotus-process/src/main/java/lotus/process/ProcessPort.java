@@ -53,6 +53,44 @@ public interface ProcessPort {
     List<Running> running();
 
     /**
+     * Ends every running process and everything each started, for good: hangs them up, waits up to {@code grace}
+     * for their runs to end, then kills what is left (the processes and the descendants seen before the hang-up).
+     * On return no process this port ran is alive unless the system refused to end it. Callable from any thread and
+     * more than once; blocks the caller for {@code grace} at most plus the kills.
+     */
+    default void stopAll(java.time.Duration grace) {
+        var family = new java.util.ArrayList<ProcessHandle>();
+        var snapshot = running();
+        for (var r : snapshot) {
+            ProcessHandle.of(r.pid()).ifPresent(h -> {
+                h.descendants().forEach(family::add);
+                family.add(h);
+            });
+        }
+        snapshot.forEach(r -> stop(r.id()));
+        long until = System.nanoTime() + grace.toNanos();
+        while (!running().isEmpty() && System.nanoTime() < until) {
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        family.forEach(ProcessHandle::destroyForcibly);
+        until = System.nanoTime() + grace.toNanos();
+        for (var h : family) {
+            try {
+                h.onExit().get(Math.max(1, until - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException keptBySystem) {
+            }
+        }
+    }
+
+    /**
      * A process in the registry. Value.
      *
      * @param id     the caller's name for it

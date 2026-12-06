@@ -50,6 +50,9 @@ final class PadView {
         var look = m.look(system);
         var t = look.theme(); // VS Code's Modern as the system is, unless the user chose a look
         var k = new Kit<>(ui, t).tips(msg -> Tips.of(m, msg));
+        if (m.welcome()) {
+            return welcome(m, k, system, chrome, look);
+        }
         boolean agent = m.harness().view() == Harness.View.AGENT;
         // the inline assist's bar is always there, empty when unused, so the editor below keeps its place
         var assist = InlineEdit.view(m, k).orElse(ui.row());
@@ -109,6 +112,21 @@ final class PadView {
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
+    }
+
+    /**
+     * The window with no folder open: the {@link Welcome} page, and over it only what needs no folder (a dialog such as
+     * Settings, notifications, a menu); only the keys of {@link Welcome#COMMANDS} are bound.
+     */
+    private static Node<Msg> welcome(Model m, Kit<Msg> k, Theme system, Chrome chrome, lotus.kit.Look look) {
+        var terminal = Terminals.view(m, k, look.terminal()).map(n -> n instanceof Node.Box<Msg> b
+                ? (Node<Msg>) contextKeys(b, m, ZedKeys.TERMINAL) : n);
+        var layers = new ArrayList<Node.Keyed<Msg>>();
+        layers.add(Welcome.page(m, k, chrome, terminal).key("welcome"));
+        m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
+        Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
+        Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
+        return Welcome.keys(stacked(layers), m);
     }
 
     /** {@code panel} drawn as the content is: on the background, rounded, with a border and a faint shadow. */

@@ -72,10 +72,14 @@ final class Projects {
      * @param changes  what git says of the open folder and the open files ({@link Changes}), kept here with the rest
      *                 of what Lotuspad knows of git
      * @param picked   the rows picked in the folder panel ({@link Picked})
+     * @param declined the projects' configuration files the user answered "Not now" about in this run, as they were
+     *                 then ({@link Trusting}): not asked about again until they change
      */
     record State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes,
-                 GitPanel.State panel, ProjectSearch.State search, Picked picked, Outline.State outline) {
+                 GitPanel.State panel, ProjectSearch.State search, Picked picked, Outline.State outline,
+                 Set<Trust.Source> declined) {
         State {
+            declined = Set.copyOf(declined);
             Objects.requireNonNull(search, "search");
             Objects.requireNonNull(outline, "outline");
             Objects.requireNonNull(picked, "picked");
@@ -88,7 +92,7 @@ final class Projects {
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
             this(roots, git, expanded, changes, GitPanel.State.EMPTY, ProjectSearch.State.EMPTY, Picked.NONE,
-                    Outline.State.EMPTY);
+                    Outline.State.EMPTY, Set.of());
         }
 
         State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -96,22 +100,29 @@ final class Projects {
         }
 
         State panel(GitPanel.State p) {
-            return new State(roots, git, expanded, changes, p, search, picked, outline);
+            return new State(roots, git, expanded, changes, p, search, picked, outline, declined);
         }
 
         /** The sidebar's search page. */
         State search(ProjectSearch.State s) {
-            return new State(roots, git, expanded, changes, panel, s, picked, outline);
+            return new State(roots, git, expanded, changes, panel, s, picked, outline, declined);
         }
 
         /** The sidebar's outline page. */
         State outline(Outline.State o) {
-            return new State(roots, git, expanded, changes, panel, search, picked, o);
+            return new State(roots, git, expanded, changes, panel, search, picked, o, declined);
+        }
+
+        /** These projects with the configuration file {@code source} answered "Not now" about. */
+        State declined(Trust.Source source) {
+            var out = new java.util.HashSet<>(declined);
+            out.add(source);
+            return new State(roots, git, expanded, changes, panel, search, picked, outline, out);
         }
 
         /** What the folder panel has picked. */
         State picked(Picked p) {
-            return new State(roots, git, expanded, changes, panel, search, p, outline);
+            return new State(roots, git, expanded, changes, panel, search, p, outline, declined);
         }
 
         static State of(List<Path> roots) {
@@ -119,7 +130,7 @@ final class Projects {
         }
 
         State changes(Changes.State c) {
-            return new State(roots, git, expanded, c, panel, search, picked, outline);
+            return new State(roots, git, expanded, c, panel, search, picked, outline, declined);
         }
 
         /** These projects with {@code root} among them (at the end, if new). */
@@ -129,7 +140,7 @@ final class Projects {
             }
             var list = new ArrayList<>(roots);
             list.add(root);
-            return new State(list, git, expanded, changes, panel, search, picked, outline);
+            return new State(list, git, expanded, changes, panel, search, picked, outline, declined);
         }
 
         /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -287,7 +298,7 @@ final class Projects {
                     }
                 }
                 yield Harness.branchesMoved(kept(m, new State(roots, map, expanded, s.changes(), s.panel(), s.search(),
-                        s.picked(), s.outline()), env, Cmd.none()), env);
+                        s.picked(), s.outline(), s.declined()), env, Cmd.none()), env);
             }
             case Open(var folder) -> Pad.update(m, new Pad.FolderChosen(Result.ok(Optional.of(folder))), env);
             case Add() -> Next.of(m, Cmd.perform(() -> env.chooseFolder().call(),
@@ -298,7 +309,7 @@ final class Projects {
                 list.remove(root);
                 var expanded = new HashSet<>(s.expanded());
                 expanded.remove(root);
-                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline()), env, Cmd.none());
+                yield kept(m, new State(list, s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline(), s.declined()), env, Cmd.none());
             }
             case Toggle(var root) -> {
                 var expanded = new HashSet<>(s.expanded());
@@ -306,7 +317,7 @@ final class Projects {
                 if (opens) {
                     expanded.add(root);
                 }
-                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline())),
+                yield Next.of(m.projects(new State(s.roots(), s.git(), expanded, s.changes(), s.panel(), s.search(), s.picked(), s.outline(), s.declined())),
                         opens ? read(root, env) : Cmd.none());
             }
         };

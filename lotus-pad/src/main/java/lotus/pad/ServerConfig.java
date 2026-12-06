@@ -17,7 +17,8 @@ import java.util.TreeMap;
  * How the language servers are set up, by language: the command that starts one, whether it is off, the
  * settings it is sent ({@code workspace/configuration} and {@code workspace/didChangeConfiguration}) and its
  * initialization options. Read from the user's {@code ~/.lotuspad/servers.json}, then the project's
- * {@code .lotuspad/servers.json}, which wins field by field. {@code "source"} says where a server comes from:
+ * {@code .lotuspad/servers.json}, which wins field by field (its commands only once the user trusts it, {@link Trust}).
+ * {@code "source"} says where a server comes from:
  * {@code "auto"} (the one on the {@code PATH}, else the one Lotuspad manages), {@code "path"} or {@code "managed"} (the
  * one Lotuspad downloaded, see {@code ManagedServers}); {@code "autoInstall": false} stops Lotuspad fetching built-in
  * servers when a file opens.
@@ -167,6 +168,25 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
     /** {@code language}'s entry, {@link Entry#NONE} if none. */
     Entry of(String language) {
         return entries.getOrDefault(language, Entry.NONE);
+    }
+
+    /**
+     * This configuration without the commands, the one part that names a program to run: what an untrusted project's
+     * file may set ({@link Trust}). Laws: it names no program, and it is this configuration when that names none.
+     */
+    ServerConfig safe() {
+        var out = new LinkedHashMap<String, Entry>();
+        entries.forEach((k, e) -> out.put(k, new Entry(Optional.empty(), e.disabled(), e.settings(), e.init(),
+                e.source())));
+        return new ServerConfig(out, autoInstall);
+    }
+
+    /** The programs this configuration names, one per language that has a command, as {@code "java server"} and its words. */
+    List<Trust.Program> programs() {
+        var out = new ArrayList<Trust.Program>();
+        entries.forEach((k, e) -> e.command().ifPresent(c -> out.add(new Trust.Program(k + " server",
+                String.join(" ", c)))));
+        return out;
     }
 
     /** This configuration with {@code later}'s on top, field by field. */

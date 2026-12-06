@@ -88,13 +88,7 @@ public final class Codex {
 
     /** The {@code codex} program in one of {@code dirs}, if it is installed. */
     public static Optional<Path> find(List<Path> dirs) {
-        for (var d : dirs) {
-            var p = d.resolve("codex");
-            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-                return Optional.of(p);
-            }
-        }
-        return Optional.empty();
+        return lotus.process.Programs.find(dirs, "codex");
     }
 
     /** Whether Codex is signed in ({@code codex login status}). */
@@ -407,6 +401,17 @@ public final class Codex {
         var p = running.remove(session);
         if (p != null) {
             p.destroy();
+        }
+    }
+
+    /** Ends every session's run and what each started. Idempotent; any thread. */
+    public void close() {
+        for (var session : java.util.List.copyOf(running.keySet())) {
+            var p = running.remove(session);
+            if (p != null) {
+                p.descendants().forEach(ProcessHandle::destroyForcibly);
+                p.destroyForcibly();
+            }
         }
     }
 

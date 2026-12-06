@@ -1201,7 +1201,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
      */
     static Next<Pad.Model, Pad.Msg> follow(Next<Pad.Model, Pad.Msg> next, Pad.Env env) {
         var m = next.state();
-        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring()) {
+        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring() || m.welcome()) {
             return next;
         }
         var now = of(m, env.sessions());
@@ -1263,7 +1263,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
      * while the previous one is still being read, or when workspaces are not kept here.
      */
     static void keep(Pad.Model m, Pad.Env env) {
-        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring()) {
+        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring() || m.welcome()) {
             return;
         }
         try {
@@ -1290,7 +1290,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /** The model's workspace written now, in a command, before another folder replaces it. */
     static Cmd<Pad.Msg> keeping(Pad.Model m, Pad.Env env) {
-        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring()) {
+        if (env.workspaces() == HotExit.Backups.NONE || m.live().restoring() || m.welcome()) {
             return Cmd.none();
         }
         var text = encode(of(m, env.sessions()));

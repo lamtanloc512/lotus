@@ -37,7 +37,7 @@ final class Harness {
     /** A window over the conversation. */
     sealed interface Dialog permits FileView, DiffView, CommitView, HeadView, RewindView, AgentView, ContextView,
             RenameView, CommandView, Settings.Open, GitPanel.Diff, Review.Open, Unsaved.Ask, Customize.Form,
-            Customize.Removing, Crews.Editing {
+            Customize.Removing, Crews.Editing, Trusting.Ask {
     }
 
     /** The session being renamed and its unsubmitted title. */
@@ -1610,7 +1610,9 @@ final class Harness {
                 return keep(Next.of(m.harness(h.put(next))), id, env);
             }, error -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Could not stop " + name, error));
             case OpenCommand(var session, var call) -> Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
-            case CloseDialog() -> Crews.discarded(Next.of(m.harness(h.dialog(Optional.empty()))), h.dialog());
+            case CloseDialog() -> h.dialog().filter(Trusting.Ask.class::isInstance).map(Trusting.Ask.class::cast)
+                    .map(a -> Trusting.update(m, new Trusting.NotNow(a.questions()), env))
+                    .orElseGet(() -> Crews.discarded(Next.of(m.harness(h.dialog(Optional.empty()))), h.dialog()));
             case AcceptHunk(var id, var path, var hunk) -> {
                 var s = h.byId(id).filter(x -> !x.busy() && x.changes().containsKey(path));
                 if (s.isEmpty()) {

@@ -179,13 +179,7 @@ public final class ClaudeCode implements AutoCloseable {
 
     /** The {@code claude} program in one of {@code dirs}, if it is installed. */
     public static Optional<Path> find(List<Path> dirs) {
-        for (var d : dirs) {
-            var p = d.resolve("claude");
-            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-                return Optional.of(p);
-            }
-        }
-        return Optional.empty();
+        return lotus.process.Programs.find(dirs, "claude");
     }
 
     /** The command that signs Claude Code in, for a terminal: the browser opens on Claude's sign-in. */

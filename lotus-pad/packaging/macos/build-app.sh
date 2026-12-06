@@ -70,7 +70,14 @@ if [[ " ${ARGS[*]-} " != *" --syntax "* ]]; then
   done
 fi
 if [ ! -t 2 ]; then # started from Finder: keep messages for when something goes wrong
-  mkdir -p "$HOME/Library/Logs" && exec >>"$HOME/Library/Logs/Lotuspad.log" 2>&1
+  LOG="$HOME/Library/Logs/Lotuspad.log"
+  mkdir -p "$HOME/Library/Logs"
+  # over 5 MB: keep it as .1 and the old .1 as .2
+  if [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 5242880 ]; then
+    [ -f "$LOG.1" ] && mv -f "$LOG.1" "$LOG.2"
+    mv -f "$LOG" "$LOG.1"
+  fi
+  exec >>"$LOG" 2>&1
 fi
 # the class path is spelled out in one order, the order the AOT cache was made with
 CP=""

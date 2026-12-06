@@ -31,6 +31,21 @@ class BackgroundToolsTest {
     }
 
     @Example
+    void closingKillsACommandLeftRunningAndItsChildren() throws Exception {
+        var root = Files.createTempDirectory("background");
+        var tools = new BackgroundTools(root, new lotus.process.PipeProcesses());
+        tools.start("sleep 30 & echo started; wait", "sleeper");
+        var pids = ProcessHandle.current().descendants().filter(h -> h.info().command().orElse("").endsWith("sleep")).toList();
+        assertThat(pids).isNotEmpty();
+        tools.close();
+        tools.close();
+        for (var h : pids) {
+            h.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(h.isAlive()).isFalse();
+        }
+    }
+
+    @Example
     void aRunningCommandMovedToTheBackgroundAnswersAndGoesOn() throws Exception {
         var root = Files.createTempDirectory("background");
         var ctx = io.agentscope.core.agent.RuntimeContext.builder().userId("u").sessionId("s1").build();

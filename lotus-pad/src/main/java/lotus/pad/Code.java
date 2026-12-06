@@ -850,6 +850,7 @@ final class Code {
                 yield text.contains("failed") ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text) : Next.of(next);
             }
             case Event(Lsp.Notice(var title, var text)) -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, title, text);
+            case Event(Lsp.Untrusted(var question)) -> Trusting.ask(m, question);
             case Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> {
                 var asked = snapshot(m); // the texts the server had win: it made its edit for those
                 asked.putAll(sent);

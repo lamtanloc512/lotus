@@ -228,8 +228,10 @@ class LspResilienceTest {
         var other = Files.createTempDirectory(home, "other").toRealPath();
         var otherLog = home.resolve("other.log");
         Files.createDirectories(other.resolve(".lotuspad"));
-        Files.writeString(other.resolve(".lotuspad").resolve(ServerConfig.FILE), "{\"languageServers\": {\"python\": "
+        var settings = other.resolve(".lotuspad").resolve(ServerConfig.FILE);
+        Files.writeString(settings, "{\"languageServers\": {\"python\": "
                 + "{\"command\": " + new com.google.gson.Gson().toJson(ScriptedServer.command(otherLog)) + "}}}");
+        TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
         var here = file("main.py", "import os\n");
         var there = other.resolve("lib.py");
         Files.writeString(there, "import sys\n");

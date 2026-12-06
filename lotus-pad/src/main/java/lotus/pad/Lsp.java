@@ -144,7 +144,7 @@ final class Lsp {
     }
 
     /** What a server reports on its own. */
-    sealed interface Event permits Diagnostics, Status, ApplyEdit, Notice {
+    sealed interface Event permits Diagnostics, Status, ApplyEdit, Notice, Untrusted {
     }
 
     /** The problems in {@code file} now (an empty list clears them). */
@@ -152,6 +152,16 @@ final class Lsp {
         Diagnostics {
             Objects.requireNonNull(file, "file");
             diagnostics = List.copyOf(diagnostics);
+        }
+    }
+
+    /**
+     * A project's {@code servers.json} names programs to run and the user has not trusted it as it is: its commands are
+     * left out until the user trusts it ({@link Trust}). Said once per file and text while the servers run.
+     */
+    record Untrusted(Trust.Question question) implements Event {
+        Untrusted {
+            Objects.requireNonNull(question, "question");
         }
     }
 

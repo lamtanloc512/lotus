@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  * this object's lock: an agent is made (its MCP servers connected, up to a minute each) under a lock of its own
  * folder, and the agents a change or an eviction drops are closed after the lock is let go.
  */
-final class ScopeAgents implements AgentPort {
+final class ScopeAgents implements AgentPort, AutoCloseable {
 
     private volatile AgentSettings settings;
     /** {@code ~/.lotuspad}: the user's hooks, MCP servers and instructions, and what the agent remembers. */
@@ -357,7 +357,7 @@ final class ScopeAgents implements AgentPort {
                     }
                 }
                 synchronized (this) {
-                    if (options == opts) {
+                    if (options == opts && !closed) {
                         failures.put(dir, Map.copyOf(why));
                         mcpProblems = java.util.List.copyOf(problems);
                         agents.put(key, made);
@@ -365,6 +365,41 @@ final class ScopeAgents implements AgentPort {
                     }
                 }
                 made.close(); // the options changed while it was made: make it again with them
+            }
+        }
+    }
+
+    private boolean closed; // under this
+
+    /**
+     * Ends everything this started: every agent with its background commands, Claude Code's and Codex's processes,
+     * Codex's app server and the crew's server. Idempotent; any thread (the app calls it from its shutdown hook);
+     * blocks for a few seconds at most while processes end. Nothing is made after it.
+     */
+    @Override
+    public void close() {
+        var all = new java.util.ArrayList<Agents>();
+        synchronized (this) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            all.addAll(agents.values());
+            all.addAll(retired);
+            agents.clear();
+            retired.clear();
+        }
+        all.forEach(Agents::close);
+        claude.ifPresent(ClaudeCode::close);
+        synchronized (this) {
+            server.ifPresent(lotus.agent.codex.CodexServer::close);
+            server = java.util.Optional.empty();
+        }
+        codex.ifPresent(Codex::close);
+        synchronized (crewLock) {
+            if (crewServer != null) {
+                crewServer.close();
+                crewServer = null;
             }
         }
     }

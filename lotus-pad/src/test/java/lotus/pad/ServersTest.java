@@ -211,6 +211,7 @@ class ServersTest {
             var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
             Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": [\"my-gopls\", \"-v\"],"
                     + " \"settings\": {\"gopls\": {\"staticcheck\": true}}}}}");
+            TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
             var entry = clients.config(root).of("go");
             assertThat(clients.command(go, entry)).contains(List.of(bin.resolve("my-gopls").toString(), "-v"));
             assertThat(clients.config(root.resolve("sub")).section("go", "gopls.staticcheck"))
@@ -239,7 +240,72 @@ class ServersTest {
             // a command the user names and lacks has no install line: Lotuspad does not know how to get it
             var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
             Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": \"/opt/x/my-gopls\"}}}");
+            assertThat(clients.missing(file)).as("until the project's file is trusted, its command is not used")
+                    .contains(new LanguagePort.Missing("go", "gopls", Optional.of("go install golang.org/x/tools/gopls@latest")));
+            TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
             assertThat(clients.missing(file)).contains(new LanguagePort.Missing("go", "my-gopls", Optional.empty()));
+        }
+    }
+
+    /** The events {@code clients} has said so far. */
+    private static List<Lsp.Event> said(LspClients clients) throws InterruptedException {
+        var said = Collections.synchronizedList(new ArrayList<Lsp.Event>());
+        var t = Thread.ofVirtual().start(() -> {
+            try {
+                clients.events(said::add);
+            } catch (Exception e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Thread.sleep(200);
+        t.interrupt();
+        t.join();
+        return List.copyOf(said);
+    }
+
+    @Example
+    void aProjectsCommandRunsOnlyOnceTheUserTrustsTheFileAsItIs() throws Exception {
+        var bin = Files.createDirectory(home.resolve("bin"));
+        program(bin, "gopls");
+        program(bin, "planted");
+        try (var clients = new LspClients(List.of(bin), home)) {
+            var go = LspClients.spec(Path.of("a.go")).orElseThrow();
+            var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
+            Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": [\"planted\", \"x\"],"
+                    + " \"settings\": {\"gopls\": {\"staticcheck\": true}}}}}");
+
+            // untrusted: the built-in command serves, with the project's settings; asked once
+            for (int i = 0; i < 3; i++) {
+                assertThat(clients.command(go, clients.config(root).of("go")).orElseThrow())
+                        .containsExactly(bin.resolve("gopls").toString());
+            }
+            assertThat(clients.config(root).section("go", "gopls.staticcheck"))
+                    .contains(new com.google.gson.JsonPrimitive(true));
+            var asked = said(clients).stream().filter(Lsp.Untrusted.class::isInstance).map(Lsp.Untrusted.class::cast)
+                    .toList();
+            assertThat(asked).hasSize(1);
+            var question = asked.getFirst().question();
+            assertThat(question.source()).isEqualTo(Trust.Source.of(settings, Files.readString(settings)));
+            assertThat(question.programs()).containsExactly(new Trust.Program("go server", "planted x"));
+
+            // trusted as it is: its command serves
+            TrustFile.grant(home, List.of(question.source()));
+            assertThat(clients.command(go, clients.config(root).of("go")).orElseThrow())
+                    .containsExactly(bin.resolve("planted").toString(), "x");
+
+            // changed: untrusted again, and asked again
+            Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": [\"planted\", \"y\"]}}}");
+            Files.setLastModifiedTime(settings, java.nio.file.attribute.FileTime.fromMillis(
+                    System.currentTimeMillis() + 5000));
+            assertThat(clients.command(go, clients.config(root).of("go")).orElseThrow())
+                    .containsExactly(bin.resolve("gopls").toString());
+            assertThat(said(clients)).filteredOn(Lsp.Untrusted.class::isInstance).hasSize(1);
+
+            // the user's own file is the user's: its command needs no trust
+            var user = Files.createDirectories(home.resolve(".lotuspad")).resolve(ServerConfig.FILE);
+            Files.writeString(user, "{\"languageServers\": {\"go\": {\"command\": [\"planted\", \"mine\"]}}}");
+            assertThat(clients.command(go, clients.config(root).of("go")).orElseThrow())
+                    .containsExactly(bin.resolve("planted").toString(), "mine");
         }
     }
 

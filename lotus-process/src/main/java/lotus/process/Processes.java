@@ -12,7 +12,7 @@ import java.util.function.Consumer;
  *
  * <p>Engine (OOP): holds the two ports; thread-safe as they are.
  */
-public final class Processes implements ProcessPort {
+public final class Processes implements ProcessPort, AutoCloseable {
 
     private final ProcessPort terminals;
     private final ProcessPort pipes;
@@ -58,6 +58,18 @@ public final class Processes implements ProcessPort {
     @Override
     public void stop(ProcessId id) {
         owner(id).stop(id);
+    }
+
+    /** How long {@link #close} waits for processes to end after hanging them up. */
+    static final java.time.Duration CLOSE_GRACE = java.time.Duration.ofSeconds(3);
+
+    /**
+     * Ends every process on either port with its descendants ({@link ProcessPort#stopAll}). Idempotent; any thread;
+     * blocks for {@link #CLOSE_GRACE} at most; the app calls it once, as it quits.
+     */
+    @Override
+    public void close() {
+        stopAll(CLOSE_GRACE);
     }
 
     @Override

@@ -39,13 +39,7 @@ public final class ConsoleLogin implements Supplier<String> {
 
     /** The {@code ant} program in one of {@code dirs}, if it is installed. */
     public static Optional<Path> find(List<Path> dirs) {
-        for (var d : dirs) {
-            var p = d.resolve("ant");
-            if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-                return Optional.of(p);
-            }
-        }
-        return Optional.empty();
+        return lotus.process.Programs.find(dirs, "ant");
     }
 
     /** The program this signs in with. */

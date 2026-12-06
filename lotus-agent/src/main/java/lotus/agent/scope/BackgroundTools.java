@@ -167,12 +167,10 @@ public final class BackgroundTools implements AutoCloseable {
 
     @Override
     public void close() {
-        for (var r : port.running()) {
-            port.stop(r.id());
-        }
         for (var a : adopted.values()) {
             a.process().descendants().forEach(ProcessHandle::destroyForcibly);
             a.process().destroyForcibly();
         }
+        port.stopAll(java.time.Duration.ofSeconds(3));
     }
 }

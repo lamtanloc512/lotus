@@ -16,8 +16,9 @@ import lotus.render.SkiaText;
 /**
  * Lotuspad, a Notepad++-style text editor:
  * {@code java --enable-native-access=ALL-UNNAMED -cp ... lotus.pad.Lotuspad [folder] [--dark] [--syntax theme] [--fresh]}.
- * It opens {@code folder} (default: the current directory) in its folder panel; {@code --syntax} colours code
- * with a TextMate {@code .tmTheme} or a VS Code theme {@code .json} (⌘⇧T does the same for the theme file
+ * It opens {@code folder} (default: the one open last time, unless that is the home folder; with neither, the
+ * {@link Welcome welcome screen}, which opens nothing until a folder is chosen) in its folder panel;
+ * {@code --syntax} colours code with a TextMate {@code .tmTheme} or a VS Code theme {@code .json} (⌘⇧T does the same for the theme file
  * open in the current tab). It brings back the folder's last window (session tabs, open files with their carets and
  * scroll, panes, panels) unless {@code --fresh} is given or Settings turn that off.
  */
@@ -75,30 +76,69 @@ public final class Lotuspad {
                                                Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys,
                                                boolean fresh) {
         var dir = root.toAbsolutePath().normalize();
-        var start = Pad.initial(dir, syntax).prefs(prefs).keys(keys)
-                .harness(start(env.agent(), prefs));
+        var opened = opened(launching(Pad.initial(dir, syntax), env, prefs, keys, java.util.Optional.of(dir)), dir, env, fresh);
+        return program(opened.state(), services(env, prefs).combine(opened.cmd()), theme, env, chrome);
+    }
+
+    /**
+     * The editor with no folder open: the {@link Welcome welcome screen}, the projects kept in {@code prefs} as its
+     * recent folders. Only what belongs to no folder starts (the agent's models and limits, the look, the sessions'
+     * list); a folder chosen there opens as {@link #opened a launch opens it}.
+     */
+    static Program<Pad.Model, Pad.Msg> welcome(Path home, Theme theme, java.util.Optional<lotus.kit.SyntaxTheme> syntax,
+                                               Pad.Env env, PadView.Chrome chrome, Prefs prefs, UserKeys keys) {
+        var dir = home.toAbsolutePath().normalize();
+        var start = launching(Pad.initial(dir, syntax), env, prefs, keys, java.util.Optional.empty()).welcome(true);
+        return program(start, services(env, prefs), theme, env, chrome);
+    }
+
+    private static Program<Pad.Model, Pad.Msg> program(Pad.Model start, lotus.api.Cmd<Pad.Msg> begin, Theme theme,
+                                                       Pad.Env env, PadView.Chrome chrome) {
+        return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
+                (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env)).withFaults(Diagnostics.Faulted::new);
+    }
+
+    /**
+     * The model at launch: the user's settings, keys and agent, and the projects kept in {@code prefs} that still
+     * exist. The home folder is left out unless it is the folder {@code asked} for: it is never a project by itself.
+     */
+    private static Pad.Model launching(Pad.Model initial, Pad.Env env, Prefs prefs, UserKeys keys,
+                                       java.util.Optional<Path> asked) {
+        var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
         var kept = new java.util.ArrayList<Path>();
         for (var p : prefs.projects()) {
-            if (Files.isDirectory(p)) { // a project deleted since: not shown, and dropped at the next save
+            if (Files.isDirectory(p) && (!p.equals(home) || asked.equals(java.util.Optional.of(p)))) { // a project deleted since: not shown, and dropped at the next save
                 kept.add(p);
             }
         }
-        var projects = Projects.State.of(kept);
+        return initial.prefs(prefs).keys(keys).harness(start(env.agent(), prefs)).projects(Projects.State.of(kept));
+    }
+
+    /** What every launch starts, a folder open or not: the agent's models, bots and limits, the look, the sessions kept. */
+    private static lotus.api.Cmd<Pad.Msg> services(Pad.Env env, Prefs prefs) {
+        var agent = env.agent();
+        lotus.api.Cmd<Pad.Msg> models = lotus.api.Cmd.perform(agent::keptModels, Harness.ModelsKept::new);
+        return models.combine(Crews.start(env)).combine(Harness.startLimits(env)).combine(Settings.loadTheme(prefs, env))
+                .combine(Harness.listStored(env));
+    }
+
+    /**
+     * {@code m} opened on the folder {@code dir} as a launch opens it: listed and indexed, followed on disk, its git,
+     * projects, agent setup, language servers' events and unsaved files read, and its last window brought back unless
+     * {@code fresh} or the setting says not to. Used at launch and when the welcome screen opens a folder.
+     */
+    static lotus.api.Next<Pad.Model, Pad.Msg> opened(Pad.Model m, Path dir, Pad.Env env, boolean fresh) {
+        var projects = m.projects();
         if (projects.owner(dir).isEmpty()) {
             projects = projects.with(dir);
         }
-        start = start.projects(projects);
-        boolean restoring = !fresh && Workspace.restores(env, prefs);
+        var start = m.projects(projects);
+        boolean restoring = !fresh && Workspace.restores(env, start.prefs());
         start = Workspace.starting(start, env, restoring);
         var status = Changes.started(start, env);
         start = status.state();
         var begin = env.watcher() == Pad.Watcher.NONE ? Pad.start(dir) : Pad.start(dir).combine(Pad.watch(env, dir));
-        var agent = env.agent();
-        begin = begin.combine(lotus.api.Cmd.perform(agent::keptModels, Harness.ModelsKept::new));
-        begin = begin.combine(Crews.start(env));
-        begin = begin.combine(Harness.startLimits(env));
-        begin = begin.combine(Settings.loadTheme(prefs, env)).combine(Projects.readAll(projects, env)).combine(Harness.listStored(env)).combine(status.cmd())
-                .combine(Customize.read(start, env));
+        begin = begin.combine(Projects.readAll(projects, env)).combine(status.cmd()).combine(Customize.read(start, env));
         if (env.languages() != LanguagePort.NONE) {
             begin = begin.combine(Code.events(env));
         }
@@ -110,11 +150,20 @@ public final class Lotuspad {
         } else {
             begin = begin.combine(Terminals.startOpen(start, env));
         }
-        return Program.of(start, begin, (m, ui) -> PadView.view(m, ui, theme, chrome),
-                (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env)).withFaults(Diagnostics.Faulted::new);
+        return lotus.api.Next.of(start, begin);
+    }
+
+    /**
+     * The folder a launch opens: the one {@code given} on the command line, whatever it is, else the one open
+     * {@code last} time unless it is the home folder, else none: the welcome screen. Never a question at launch.
+     */
+    static java.util.Optional<Path> launchFolder(java.util.Optional<Path> given, java.util.Optional<Path> last, Path home) {
+        var h = home.toAbsolutePath().normalize();
+        return given.or(() -> last.filter(p -> !p.toAbsolutePath().normalize().equals(h)));
     }
 
     public static void main(String[] args) {
+        LogFile.attachIfPackaged();
         lotus.core.Startup.mark("main");
         lotus.core.Report.catchUncaught();
         lotus.core.Report.line("Lotuspad starts: Java " + Runtime.version() + ", " + System.getProperty("os.name") + " "
@@ -139,14 +188,14 @@ public final class Lotuspad {
             }
         }
         var themeFile = at >= 0 && at + 1 < flags.size() ? flags.get(at + 1) : null;
-        // the folder given, else the one open last time, else the home folder: never a question at launch
-        var folder = flags.stream().filter(a -> !a.startsWith("--") && !a.equals(themeFile)).findFirst().map(Path::of)
-                .or(Lotuspad::lastFolder).orElse(Path.of(System.getProperty("user.home")));
-        if (!Files.isDirectory(folder)) {
-            System.err.println("lotuspad: " + folder + " is not a folder");
+        var home = Path.of(System.getProperty("user.home"));
+        var folder = launchFolder(flags.stream().filter(a -> !a.startsWith("--") && !a.equals(themeFile)).findFirst()
+                .map(Path::of), lastFolder(), home);
+        if (folder.isPresent() && !Files.isDirectory(folder.get())) {
+            System.err.println("lotuspad: " + folder.get() + " is not a folder");
             System.exit(2);
         }
-        remember(folder.toAbsolutePath().normalize());
+        folder.ifPresent(f -> remember(f.toAbsolutePath().normalize()));
         boolean fresh = flags.contains("--fresh");
         // the system's appearance, unless told: --dark or --light, else the desktop's own setting
         boolean dark = flags.contains("--dark")
@@ -182,6 +231,10 @@ public final class Lotuspad {
         agents.languages(languages); // the agent hears the servers' problems after its edits
         agents.mcpEnvironment(java.util.Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
         var processes = lotus.process.Processes.local();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            agents.close();
+            processes.close();
+        }, "lotuspad-processes-shutdown"));
         var env = new Pad.Env(Desktop::quit, Lotuspad::chooseFolder, Lotuspad::remember, agents,
                 Lotuspad::savePrefs, watcher, new DesktopShell(lotus.api.Platform.current()), Lotuspad::chooseFiles,
                 languages, SessionFiles.home(), git(path), processes, HotExit.FileBackups.home(),
@@ -194,7 +247,9 @@ public final class Lotuspad {
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = fonts.join()) {
             lotus.core.Startup.mark("fonts open");
-            Desktop.run(program(folder, theme, syntax, env, mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN, prefs, keys, fresh),
+            var chrome = mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN;
+            Desktop.run(folder.isPresent() ? program(folder.get(), theme, syntax, env, chrome, prefs, keys, fresh)
+                            : welcome(home, theme, syntax, env, chrome, prefs, keys),
                     options,
                     text, new Pad.Quit());
         }
@@ -207,16 +262,7 @@ public final class Lotuspad {
      * {@link lotus.git.GitPort#NONE}: Lotuspad then shows nothing of git. Asked once, at launch.
      */
     static lotus.git.GitPort git(List<Path> dirs) {
-        lotus.git.GitCli found = null;
-        for (var d : dirs) {
-            for (var name : List.of("git", "git.exe")) {
-                var p = d.resolve(name);
-                if (found == null && Files.isRegularFile(p) && Files.isExecutable(p)) {
-                    found = lotus.git.GitCli.at(p);
-                }
-            }
-        }
-        var cli = found != null ? found : lotus.git.GitCli.onPath();
+        var cli = lotus.process.Programs.find(dirs, "git").map(lotus.git.GitCli::at).orElseGet(lotus.git.GitCli::onPath);
         return cli.available() ? cli : lotus.git.GitPort.NONE;
     }
 

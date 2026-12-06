@@ -562,6 +562,9 @@ public final class Pad {
      * @param live       what the model keeps for {@link Workspace restoring the window}: where each file is scrolled, what
      *                   is waiting to be put back, and when the window was last written
      * @param quick      the row chosen in Go to File ({@link QuickOpen})
+     * @param welcome    no folder is open yet: the window shows the {@link Welcome welcome screen}, and {@code root} is
+     *                   only the home folder held as a place, which nothing lists, indexes, follows, runs git in or
+     *                   writes a workspace for
      */
     public record Model(Path root, Map<Path, List<Entry>> listings, Set<Path> expanded, List<Path> index, List<Tab> docs,
                         int active, Panel panel, Search.Find find, String replace, String query, String saveAs,
@@ -570,7 +573,7 @@ public final class Pad {
                         Harness.State harness, Prefs prefs, Optional<Menus.Menu> menu, Code.State code,
                         Toasts.State toasts, Optional<Path> nameFor, Projects.State projects,
                         Terminals.State terminals, UserKeys keys, Panes panes, Optional<lotus.kit.Look> imported,
-                        Workspace.Live live, int quick) {
+                        Workspace.Live live, int quick, boolean welcome) {
 
         public Model {
             java.util.Objects.requireNonNull(keys, "keys");
@@ -585,31 +588,40 @@ public final class Pad {
             closing = Set.copyOf(closing);
         }
 
-        /** The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. */
+        /**
+         * The same tabs over the folder {@code folder}: its panel starts closed but for the top, listed afresh. A model
+         * on a folder is no longer {@link #welcome}.
+         */
         Model rooted(Path folder) {
             var search = projects.search();
             var there = projects.picked(Picked.NONE).search(search.asked(search.query(), search.options()));
             var shown = panel == Panel.TASKS ? Panel.NONE : panel;
             return new Model(folder, Map.of(), Set.of(folder), List.of(), docs, active, shown, find, replace, query,
-                    saveAs, found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, there, terminals.tasks(List.of()), keys, panes, imported, live, quick);
+                    saveAs, found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, there, terminals.tasks(List.of()), keys, panes, imported, live, quick, false);
+        }
+
+        /** The model showing the welcome screen when {@code on}, with no folder open. */
+        Model welcome(boolean on) {
+            return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, on);
         }
 
         /** The model with row {@code row} chosen in Go to File. */
         Model quick(int row) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, row);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, row, welcome);
         }
 
         /** The model with {@code l} as what it keeps for the workspace. */
         Model live(Workspace.Live l) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, l, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, l, quick, welcome);
         }
 
         /** The model whose next tab gets id {@code id}, at least. */
         Model nextId(int id) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, Math.max(nextId, id), closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, Math.max(nextId, id), closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         /** The look in use: the user's choice at {@code system}'s appearance, fonts and size. */
@@ -628,53 +640,53 @@ public final class Pad {
         Model imported(Optional<lotus.kit.Look> look) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
                     token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts,
-                    nameFor, projects, terminals, keys, panes, look, live, quick);
+                    nameFor, projects, terminals, keys, panes, look, live, quick, welcome);
         }
 
         Model terminals(Terminals.State t) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
                     token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts,
-                    nameFor, projects, t, keys, panes, imported, live, quick);
+                    nameFor, projects, t, keys, panes, imported, live, quick, welcome);
         }
 
         Model prefs(Prefs p) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, p, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, p, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model projects(Projects.State p) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, p, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, p, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model harness(Harness.State h) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, h, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, h, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, colours, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, colours, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model nameFor(Optional<Path> p) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, p, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, p, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model toasts(Toasts.State t) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, t, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, t, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model code(Code.State c) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, c, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, c, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model menu(Optional<Menus.Menu> open) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, open, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, open, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         /** Tab {@code i} replaced by {@code d}, which is shown. */
@@ -683,7 +695,7 @@ public final class Pad {
             list.set(i, d);
             return new Model(root, listings, expanded, index, list, i, panel, find, replace, query, saveAs,
                     Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), closing, quitArmed, syntax,
-                    harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         /** The shown tab, if any. */
@@ -708,26 +720,26 @@ public final class Pad {
 
         Model docs(List<Tab> docs, int active) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    Optional.empty(), token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    Optional.empty(), token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model doc(Doc d) {
             var list = new ArrayList<>(docs);
             list.set(active, d);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         /** The model with the user's key map {@code k}. */
         Model keys(UserKeys k) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, k, panes, imported, live, quick);
+                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, k, panes, imported, live, quick, welcome);
         }
 
         /** The model with the panes {@code p}. */
         Model panes(Panes p) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, p, imported, live, quick);
+                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, p, imported, live, quick, welcome);
         }
 
         /** The default keys with the user's laid over them. */
@@ -740,7 +752,7 @@ public final class Pad {
             var list = new ArrayList<>(docs);
             list.replaceAll(x -> x.id() == t.id() ? t : x);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         /** The model with the tab of {@code d}'s id holding {@code d}, active or not; nothing else changes. */
@@ -748,59 +760,59 @@ public final class Pad {
             var list = new ArrayList<>(docs);
             list.replaceAll(t -> t.id() == d.id() ? d : t);
             return new Model(root, listings, expanded, index, list, active, panel, find, replace, query, saveAs,
-                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    found, token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model panel(Panel p) {
             return new Model(root, listings, expanded, index, docs, active, p, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model notice(String n) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, n, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, n, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model found(Optional<TextRange> f) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, f,
-                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    f.isPresent() ? token + 1 : token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model texts(Search.Find find, String replace, String query, String saveAs) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model tree(Map<Path, List<Entry>> listings, Set<Path> expanded) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model index(List<Path> index) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model sidebar(boolean on) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, on, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, on, nextId, closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model closing(Set<Integer> ids) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, ids, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, ids, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model quit(boolean armed) {
             return new Model(root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
-                    token, notice, sidebar, nextId, closing, armed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    token, notice, sidebar, nextId, closing, armed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
 
         Model added(Tab d) {
             var list = new ArrayList<>(docs);
             list.add(d);
             return new Model(root, listings, expanded, index, list, list.size() - 1, panel, find, replace, query,
-                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick);
+                    saveAs, Optional.empty(), token, notice, sidebar, Math.max(nextId, d.id() + 1), closing, quitArmed, syntax, harness, prefs, menu, code, toasts, nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
         }
     }
 
@@ -811,7 +823,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
+            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1051,7 +1063,7 @@ public final class Pad {
     static Model initial(Path root) {
         return new Model(root, Map.of(), Set.of(root), List.of(), List.of(), -1, Panel.NONE, Search.Find.EMPTY, "", "", "",
                 Optional.empty(), 0, "", true, 1, Set.of(), false, Optional.empty(), Harness.State.initial(false, ""), Prefs.DEFAULT,
-                Optional.empty(), Code.State.EMPTY, Toasts.State.EMPTY, Optional.empty(), Projects.State.of(List.of(root)), Terminals.State.EMPTY, UserKeys.NONE, Panes.ONE, Optional.empty(), Workspace.Live.NONE, 0);
+                Optional.empty(), Code.State.EMPTY, Toasts.State.EMPTY, Optional.empty(), Projects.State.of(List.of(root)), Terminals.State.EMPTY, UserKeys.NONE, Panes.ONE, Optional.empty(), Workspace.Live.NONE, 0, false);
     }
 
     /** List the root and index it. */
@@ -1397,7 +1409,8 @@ public final class Pad {
         var next = Terminals.follow(m, msg, Workbench.reveal(m, Decor.follow(Outline.follow(Blame.follow(Changes.follow(m, msg,
                 Code.follow(m, msg, react(m, msg, env), env), env), env), env), env)), env);
         var folders = watched(next.state());
-        if (env.watcher() == Watcher.NONE || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
+        if (env.watcher() == Watcher.NONE || next.state().welcome()
+                || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
             return next;
         }
         return Next.of(next.state(), Cmd.batch(next.cmd(), Cmd.perform(() -> {
@@ -1465,6 +1478,9 @@ public final class Pad {
                 var choose = env.chooseFolder();
                 yield Next.of(m, Cmd.perform(() -> choose.call().filter(java.nio.file.Files::isDirectory), FolderChosen::new)); // the stat here: on a slow mount it must not stall the window
             }
+            case FolderChosen(var chosen) when m.welcome() -> chosen.fold(
+                    folder -> folder.map(f -> Welcome.open(m, f.toAbsolutePath().normalize(), env)).orElse(Next.of(m)),
+                    err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the folder", err));
             case FolderChosen(var chosen) -> chosen.fold(
                     folder -> folder.map(f -> folderOpened(Workspace.switched(m, f.toAbsolutePath().normalize(), env),
                             env)).orElse(Next.of(m)),
@@ -1504,6 +1520,8 @@ public final class Pad {
             }
             case Indexed(var root, var files) -> Next.of(root.equals(m.root())
                     ? files.fold(m::index, err -> m.notice("Cannot index the folder: " + err)) : m);
+            case Open(var file, var asked) when m.welcome() -> Toasts.show(m, lotus.kit.Kit.Tone.INFO,
+                    "Open a folder first", file.getFileName() + " opens in a folder's window: choose one with Open Folder.");
             case Open(var file, var asked) -> {
                 boolean keep = Workbench.keeps(m, asked);
                 for (int i = 0; i < m.docs().size(); i++) {
@@ -1622,6 +1640,7 @@ public final class Pad {
             case Toasts.Act(var id, var message) -> update(Toasts.update(m, new Toasts.Close(id)).state(), message, env);
             case Toasts.Msg t -> Toasts.update(m, t);
             case Unsaved.Msg u -> Unsaved.update(m, u, env);
+            case Trusting.Msg t -> Trusting.update(m, t, env);
             case MdPreview.Msg u -> MdPreview.update(m, u, env);
             case Workbench.Msg u -> Workbench.update(m, u);
             case Edit(var change) -> {
@@ -1685,6 +1704,8 @@ public final class Pad {
             case FindBar.Msg f -> FindBar.update(m, f);
             case PanelClose() when m.menu().isPresent() -> Next.of(m.menu(Optional.empty()));
             case PanelClose() when m.code().popup().isPresent() -> Next.of(m.code(m.code().popup(Optional.empty())));
+            case PanelClose() when m.harness().dialog().filter(Trusting.Ask.class::isInstance).isPresent() ->
+                    Harness.update(m, new Harness.CloseDialog(), env);
             case PanelClose() -> m.harness().dialog().isPresent()
                     ? Next.of(m.harness(m.harness().dialog(Optional.empty())))
                     : Next.of(m.panel(Panel.NONE).found(Optional.empty()).notice("").closing(m.panel() != Panel.SAVE_AS
