@@ -99,6 +99,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     private final java.util.Optional<M> closeRequest;
 
+    /** The screen reader bridge (macOS, with the AccessKit library), else null. */
+    private AccessBridge access;
+    /** What the last tree handed to {@link #access} was built from; the same again builds nothing. */
+    private AccessSeen accessSeen;
+
     private Host(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
                  java.util.Optional<M> closeRequest) {
         this.closeRequest = closeRequest;
@@ -131,7 +136,63 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
         feed(new Interaction.Refresh());
         lotus.core.Startup.mark("first layout");
+        openAccess();
         window.setVisible(true);
+    }
+
+    /** Makes the screen reader bridge on macOS; a failure leaves the window as it is, said once. */
+    private void openAccess() {
+        if (!(window instanceof io.github.humbleui.jwm.WindowMac mac)) {
+            return;
+        }
+        try {
+            access = AccessBridge.open(mac.getNSWindow(), this::accessTree, read -> {
+                if (!closed) {
+                    feed(read);
+                }
+            }, App::runOnUIThread, () -> scale, options.title()).orElse(null);
+        } catch (RuntimeException | LinkageError e) { // an older JWM library without the getter, or a bad library
+            Report.line("accessibility: off, " + e);
+            access = null;
+        }
+    }
+
+    /** What a screen reader is told now, keeping {@code previous}'s ids and equal nodes. */
+    private lotus.core.AccessTree accessTree(lotus.core.AccessTree previous) {
+        var seen = new AccessSeen(loop.measured(), input.scroll(), input.focus().map(Interaction.Focus::id),
+                loop.announcement());
+        if (seen.equals(accessSeen) && !scrolling() && previous != lotus.core.AccessTree.EMPTY) {
+            return previous;
+        }
+        accessSeen = seen;
+        return lotus.core.AccessTree.of(Interaction.placed(input, loop.measured()),
+                input.focus().map(Interaction.Focus::id), loop.announcement(), previous);
+    }
+
+    /** Whether a scroll is still moving, so the places in the tree change with time. */
+    private boolean scrolling() {
+        double now = input.now();
+        for (var scroll : input.scroll().values()) {
+            if (!scroll.track().settled(now, 0.1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What a tree is built from: the same frame instance, scrolls, focus and announcement build the same tree. */
+    private record AccessSeen(lotus.core.Measured<?> frame, java.util.Map<lotus.core.NodeId, Interaction.Scroll> scroll,
+                              java.util.Optional<lotus.core.NodeId> focus, lotus.core.Announcement said) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof AccessSeen other && frame == other.frame && scroll.equals(other.scroll)
+                    && focus.equals(other.focus) && said.equals(other.said);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(frame);
+        }
     }
 
     /** Puts the app's menus in the menu bar (macOS) and keeps them there; a failure leaves the window without them. */
@@ -275,8 +336,20 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             case EventTextInputMarked t -> feed(new Interaction.Compose(t.getText(), t.getSelectionEnd(),
                     t.getReplacementStart(), t.getReplacementEnd()));
             case EventMouseScroll w -> feed(JwmInput.wheel(w, scale));
-            case EventWindowFocusOut _ -> pointer(new Pointer.Leave());
-            case io.github.humbleui.jwm.EventWindowFocusIn _ when OPEN.getFirst() == this -> ensureMenus();
+            case EventWindowFocusOut _ -> {
+                pointer(new Pointer.Leave());
+                if (access != null) {
+                    access.focused(false);
+                }
+            }
+            case io.github.humbleui.jwm.EventWindowFocusIn _ -> {
+                if (OPEN.getFirst() == this) {
+                    ensureMenus();
+                }
+                if (access != null) {
+                    access.focused(true);
+                }
+            }
             case EventWindowCloseRequest _ -> requestClose();
             default -> {
             }
@@ -397,6 +470,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             scheduleNextFrame();
         } catch (RuntimeException | Error e) {
             survive(Fault.of(Fault.Phase.DRAW, "nextFrameAt", e));
+        }
+        if (access != null) {
+            try {
+                access.update();
+            } catch (RuntimeException | Error e) {
+                survive(Fault.of(Fault.Phase.DRAW, "access", e));
+            }
         }
         if (!shown) {
             lotus.core.Startup.mark("first frame");
@@ -573,6 +653,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             dog.close();
         }
         loop.close();
+        if (access != null) {
+            try {
+                access.close();
+            } catch (RuntimeException e) {
+                Report.line("accessibility: could not free the adapter: " + e);
+            }
+            access = null;
+        }
         window.close();
         recorder.close();
         App.terminate();

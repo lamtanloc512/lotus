@@ -3,7 +3,8 @@
 > Bản đọc tiếng Việt của [0073-accessibility.md](0073-accessibility.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-05
-- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06); bước 3 đến 6 làm sau.
+- **Trạng thái:** Chấp nhận. Bước 1 đã làm (2026-12-05), bước 2 đã làm (2026-12-06), bước 3 đã làm (2026-12-06; còn
+  phải kiểm tay trên Mac); bước 4 đến 6 làm sau.
 - **Bối cảnh:** Hiện không trình đọc màn hình nào đọc được một cửa sổ lotus-ui:
   - Box không có role, tên hay trạng thái.
   - Runtime không đưa cây nào cho hệ điều hành.
@@ -160,7 +161,7 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 1. `Access`, `Role`, role suy ra, `AccessTree`, `Interaction.Read`, `Cmd.announce`, dump và các luật bên dưới. Tất cả
    chạy headless, làm được trên mọi máy. **Đã làm.**
 2. Role trong kit và Lotuspad, kèm luật "có tên" chạy qua mọi màn hình của `Showcase`. **Đã làm.**
-3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac.
+3. Cầu nối macOS. Kiểm tay bằng VoiceOver và Accessibility Inspector trên Mac. **Đã làm; còn phải kiểm tay.**
 4. Chữ trong editor, ô nhập và terminal.
 5. Cầu nối Windows và Linux. Windows kiểm bằng Narrator. Linux kiểm dưới Xvfb với một session bus và `pyatspi` trong CI.
 6. Thông báo trong Lotuspad: toast, một lượt agent vừa xong, một task lỗi.
@@ -232,6 +233,66 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
     trang Settings. `aReaderWalksTheEditorAsItIsDrawn` kiểm cây thư mục, danh sách tab, các thanh và tên editor.
     `aMenuIsAMenuAndADialogIsOneDialog` kiểm menu, một dialog duy nhất, switch và radio.
 
+## Bước 3 đã làm thế nào
+
+- **Thư viện.** `lotus-desktop/native/build-accesskit.sh <file> [rust target]` build AccessKit C từ tag `0.23.2`, có
+  kiểm commit của tag, bằng `cargo build --release --locked`, đã strip (khoảng 2 MB). Không lấy file binary của bản
+  phát hành: build từ tag đã ghim chỉ cần Rust, cho cùng một mã nguồn trên mọi runner, và ra một file cho mỗi CPU.
+  - `build-app.sh` build nó cho CPU của app vào `Contents/lib/libaccesskit.dylib`. Không có `cargo` thì app được
+    build không có nó, và script nói ra điều đó.
+  - CI build file `.so` cho Linux (cache theo hash của script) và chạy test của cầu nối với nó.
+- **Chỗ tìm thư viện** (`AccessKit.places`): `-Dlotus.accesskit` hoặc `LOTUS_ACCESSKIT`, `java.library.path`, thư mục
+  `lib` của Java đang chạy (app Mac), thư mục bên trên nó (`lib` của app jpackage), `~/.lotuspad/native`. Thiếu thư
+  viện, thư viện không có adapter macOS, hoặc `-Dlotus.access=off` thì cửa sổ vẫn như trước; `Report` nói lý do một
+  lần (`accessibility: off, …`).
+- **`AccessUpdate`** (thuần): một `AccessTree` thành các node báo cho AccessKit, với mã của các enum C.
+  - Một update đầy đủ (mọi node và thông tin của cây, toolkit "Lotus") khi trình đọc bắt đầu nghe; sau đó là các node
+    của `AccessTree.changes` và focus.
+  - Gốc là một `WINDOW` lấy tên từ tiêu đề cửa sổ.
+  - Toạ độ: AccessKit cần pixel vật lý, tính từ góc trên bên trái cửa sổ xuống dưới, và transform của một node áp cho
+    chính bounds của nó và mọi thứ bên dưới. Transform của gốc nhân theo scale của màn hình. Transform của một node
+    đã cuộn dời nội dung theo offset của nó, và bounds của chính nó được dời ngược lại trước. Nhờ vậy một lần cuộn là
+    một node trong update, và mọi node nằm đúng chỗ `AccessTree.screen` nói, nhân với scale.
+- **`AccessKit`** (engine FFM, một cho cả tiến trình): ghi một `AccessUpdate` vào một `accesskit_tree_update`, đọc một
+  `accesskit_action_request` (action ở byte 0, node ở byte 24 trong 80), và điều khiển subclassing adapter của macOS
+  (`accesskit_macos_subclassing_adapter_for_window`, `…_update_if_active`, `…_update_view_focus_state`,
+  `accesskit_macos_queued_events_raise`, `…_free`).
+- **`AccessBridge`** (một cho mỗi cửa sổ, `AutoCloseable`): adapter trên content view của cửa sổ và ba native stub.
+  - Callback kích hoạt dựng cả cây; sau mỗi frame đã vẽ `Host` gọi `update`, tốn một lời gọi native trả về ngay khi
+    chưa có trình đọc nghe.
+  - `Host` chỉ dựng cây mới khi instance frame đã layout, các vị trí cuộn, focus hay lời thông báo đổi, hoặc khi còn
+    một lần cuộn đang chạy.
+  - Callback action đọc request, giải phóng nó, rồi xếp `Interaction.Read` của node nó nêu vào UI thread
+    (`App.runOnUIThread`). Một action không node nào có, hay một node đã mất, không làm gì.
+  - Một callback ném lỗi thì được báo và trả về focus cuối, không bao giờ ném vào thư viện.
+  - Cửa sổ được hay mất focus thì báo cho `update_view_focus_state`; `Host.close` giải phóng adapter.
+- **JWM:** `WindowMac.getNSWindow()` (một native thêm vào `WindowMac.mm` của `lotus-jwm`). Thư viện JWM build trước
+  thay đổi này ném `UnsatisfiedLinkError`, và accessibility tắt trong lần chạy đó.
+- **Luật và test** (`lotus-desktop`):
+  - `AccessUpdateLawsTest`: mỗi role có mã riêng và không role nào là `WINDOW`; mã action quay về đúng action; update
+    đầy đủ có mỗi node một lần, với con là node có trong cây; cây không đổi thì không gửi gì, và một lần cuộn chỉ gửi
+    scroll view; mọi node, đi qua transform của các tổ tiên, nằm đúng chỗ cây đặt nó tính bằng pixel vật lý (mọi scale
+    từ 1 đến 3, sau các lần cuộn); trạng thái, vị trí trong tập và live region được mang theo.
+  - `AccessKitNativeTest` (với thư viện thật): update thư viện giữ nêu mọi node, role, trạng thái, action và scale của
+    gốc; một request được đọc ra đúng action và node.
+  - `AccessBridgeTest`: các callback được gọi qua native stub như adapter gọi: không có gì trước khi có trình đọc, cả
+    cây khi kích hoạt, rồi các update rỗng; một request click nhấn nút một lần; action khác và node lạ không làm gì;
+    mọi request được giải phóng; đóng hai lần vẫn an toàn.
+  - Cả hai bỏ qua khi không tìm thấy thư viện.
+- **Chưa kiểm trên Mac.** Mới build và test trên Linux: adapter macOS, toạ độ VoiceOver tô, và native mới của JWM. Để
+  kiểm trên Mac:
+  1. `mvn -q install -DskipTests`, rồi `lotus-pad/packaging/macos/build-app.sh arm64 target/dist` (đã cài Rust), hoặc
+     chạy từ bản build với `-Dlotus.accesskit=<file dylib>`.
+  2. Bật VoiceOver (⌘F5). Đi bằng VO-→ qua các tab trên thanh tiêu đề, cây thư mục, editor và thanh trạng thái: mỗi
+     thứ nói role và tên của nó, và khung của con trỏ VoiceOver nằm đúng lên thứ được vẽ (Retina và không Retina).
+  3. VO-Space trên một nút thì nhấn nó, trên một dòng của cây thì mở file; VO-⇧M trên một dòng nên mở menu của nó.
+  4. Cuộn panel thư mục: các khung đi theo.
+  5. Accessibility Inspector: các con của cửa sổ, role và khung khớp với `Headless.access().dump()`.
+  6. `~/Library/Logs/Lotuspad.log` không có dòng `accessibility:` nào.
+- **Đo.** Không có gì trong `lotus-core` hay các view thay đổi, nên `LongBench` không đổi. Không có trình đọc thì một
+  frame tốn một lời gọi native; có trình đọc thì mỗi frame thay đổi dựng cây một lần và gửi update cỡ phần đã đổi. Đo
+  khi có trình đọc phải chờ có Mac.
+
 ## Luật (mỗi luật là một property jqwik, chạy headless)
 
 - **Có tên:**
@@ -268,6 +329,5 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
 
 ## Câu hỏi còn mở
 
-- Bản AccessKit C đã ghim phát hành những file binary nào: dùng chung hay tĩnh, cho CPU nào. Câu trả lời quyết định việc lấy sẵn hay tự build trong CI.
 - Lấy HWND mà thư viện Windows của JWM tạo ra bằng cách nào: qua `user32` theo thread của cửa sổ, hay thêm một getter nhỏ vào `lotus-jwm` cho cả Windows.
 - Chỉ gửi các dòng đang hiện của editor, hay một vùng rộng hơn quanh chúng. Cách VoiceOver đi theo dòng sẽ quyết định, thử trên Mac.
