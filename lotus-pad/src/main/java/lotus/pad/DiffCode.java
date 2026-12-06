@@ -16,8 +16,9 @@ import lotus.kit.Type;
 /**
  * The editor's syntax colours for diff rows, with separate lexer state on the old and new sides of each hunk, and for
  * the numbered lines of a file a tool read, in the given code font layered over the theme's small monospace style.
+ * A {@code row} above zero draws every diff row exactly that many pixels tall, with no padding above or below.
  */
-record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
+record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font, float row) {
 
     /** Which line numbers and syntax state to draw for a diff row. */
     enum Layout {
@@ -34,7 +35,19 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
     }
 
     static DiffCode of(String path, SyntaxTheme syntax, Style font) {
-        return new DiffCode(syntax, Languages.highlighter(Languages.of(path), syntax), font);
+        return new DiffCode(syntax, Languages.highlighter(Languages.of(path), syntax), font, 0);
+    }
+
+    /** Dense rows for a review at the code size {@code size} (12 when unset): {@link #rowHeight} pixels each. */
+    static DiffCode dense(String path, SyntaxTheme syntax, float size) {
+        float at = size > 0 ? size : 12;
+        return new DiffCode(syntax, Languages.highlighter(Languages.of(path), syntax),
+                Style.empty().fontSize(at).lineHeight(1.3f), rowHeight(at));
+    }
+
+    /** The height of a dense row at the code size {@code size}. */
+    static float rowHeight(float size) {
+        return Math.round(size * 1.42f);
     }
 
     Color page(Kit<Pad.Msg> k) {
@@ -67,7 +80,8 @@ record DiffCode(SyntaxTheme syntax, Highlighter lexer, Style font) {
             if (line.kind() != Diff.Kind.REMOVED && layout != Layout.BEFORE) {
                 after = tokens.end();
             }
-            rows.add(HarnessView.diffLine(line, code(source, tokens.tokens(), ink, k), layout, font, k));
+            var drawn = HarnessView.diffLine(line, code(source, tokens.tokens(), ink, k), layout, font, k);
+            rows.add(row > 0 ? drawn.height(row).padding(Insets.symmetric(0, k.theme().space(3))) : drawn);
         }
         return List.copyOf(rows);
     }
