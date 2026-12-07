@@ -1,5 +1,5 @@
 ; Lotuspad's Windows installer: a setup wizard made by Inno Setup 6 from the jpackage app image. build-windows.sh runs
-;   ISCC /DAppVersion=0.1.4 /DSourceDir=<app image>\Lotuspad /DRepoDir=<repository> /DOutputDir=<dist> Lotuspad.iss
+;   ISCC /DAppVersion=0.1.5 /DSourceDir=<app image>\Lotuspad /DRepoDir=<repository> /DOutputDir=<dist> Lotuspad.iss
 ; It installs into Program Files for every user, or into %LOCALAPPDATA%\Programs for the current user alone when the
 ; user picks that (no administrator needed). A newer version installs over an older one: the same AppId, and the old
 ; runtime and app folders are removed first. The uninstaller leaves the user's ~/.lotuspad alone.

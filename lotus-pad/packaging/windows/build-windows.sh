@@ -10,7 +10,7 @@ set -euo pipefail
 OUT=${1:-target/dist}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-VERSION=0.1.4
+VERSION=0.1.5
 JAVA_BIN="${JAVA_HOME:+$(cygpath -u "$JAVA_HOME")/bin/}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
