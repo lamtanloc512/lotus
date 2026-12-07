@@ -2047,9 +2047,9 @@ final class HarnessView {
     }
 
     /** The composer text and chips, with the image references to keep when the text is edited. */
-    private record ComposerAttachments(List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
+    private record ComposerAttachments(String session, List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
         Harness.Draft edit(String edited) {
-            return new Harness.Draft(images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
+            return new Harness.Draft(session, images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
         }
     }
 
@@ -2092,7 +2092,7 @@ final class HarnessView {
             var without = image.isPresent() ? withoutImage(draft, mention) : Mentions.without(draft, mention);
             chips.add(ui.row(lead,
                             k.text(mention.label(), Type.XS).color(t.foreground()).maxLines(1).maxWidth(180),
-                            k.iconButton(Icons.X, new Harness.Draft(without), Kit.Size.XS))
+                            k.iconButton(Icons.X, new Harness.Draft(m.harness().session().id(), without), Kit.Size.XS))
                     .gap(t.space(1.5f)).align(Align.CENTER).padding(t.space(1))
                     .radius(t.radiusMd()).border(1, t.border()).background(t.card())
                     .onPress(new Harness.OpenFile(path.toString()))
@@ -2102,7 +2102,7 @@ final class HarnessView {
         for (var mention : hidden.reversed()) {
             text = withoutImage(text, mention);
         }
-        return new ComposerAttachments(chips, text, images.toString());
+        return new ComposerAttachments(m.harness().session().id(), chips, text, images.toString());
     }
 
     /** Where a mention's path leads: itself when absolute, else in the project's folder. */
@@ -2133,11 +2133,11 @@ final class HarnessView {
                 .onPasteFiles(Harness.PasteFiles::new);
         var keys = new java.util.HashMap<String, Pad.Msg>();
         if (modifierSends) { // Return breaks the line, the command key sends
-            keys.put("mod-enter", new Harness.Send());
-            keys.put("mod-shift-enter", new Harness.Queue());
+            keys.put("mod-enter", new Harness.Send(s.id()));
+            keys.put("mod-shift-enter", new Harness.Queue(s.id()));
         } else {
-            keys.put("mod-enter", new Harness.Queue());
-            editor = editor.onSubmit(new Harness.Send());
+            keys.put("mod-enter", new Harness.Queue(s.id()));
+            editor = editor.onSubmit(new Harness.Send(s.id()));
         }
         var history = Recall.history(s);
         var suggest = h.suggest();
@@ -2164,7 +2164,7 @@ final class HarnessView {
         if (suggest.at() >= 0) {
             editor = editor.select(new lotus.api.TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
         }
-        editor = editor.autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
+        editor = editor.document(s.id()).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
                 .maxHeight(MAX_LINES * TEXT * LINE + 4));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes

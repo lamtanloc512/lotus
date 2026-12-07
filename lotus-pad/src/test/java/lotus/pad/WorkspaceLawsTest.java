@@ -51,8 +51,10 @@ class WorkspaceLawsTest {
                 Arbitraries.of("", "http://localhost:11434/v1", "https://opencode.ai/zen/v1"),
                 Arbitraries.of("claude-opus-4-5", "gpt-6.1 terra", "qwen/qwen3:8b"),
                 Arbitraries.of(lotus.agent.scope.AgentSettings.Effort.values())).as(Workspace.Model::new).optional(0.5);
-        var session = Combinators.combine(Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6), model)
-                .as(Workspace.SessionTab::new);
+        var draft = Arbitraries.oneOf(Arbitraries.of("", "", "fix it", "two\nlines\r\n", " lead and trail ", "a \\n b\\",
+                "ünï 😀"), Arbitraries.strings().ofMaxLength(12));
+        var session = Combinators.combine(Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6), model,
+                draft).as((file, m, d) -> new Workspace.SessionTab(file, m, java.util.Map.of(), Optional.empty(), d));
         var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
         var git = Combinators.combine(Arbitraries.of(GitPanel.Listing.values()), Arbitraries.of(GitPanel.Grouping.values()))
                 .as(Workspace.GitLook::new);
@@ -80,6 +82,14 @@ class WorkspaceLawsTest {
     @Property
     void aWorkspaceReadsBackAsWritten(@ForAll("workspaces") Workspace w) {
         assertThat(Workspace.decode(Workspace.encode(w))).isEqualTo(Result.ok(w));
+    }
+
+    /** Law: a draft's text kept on one line reads back as it was, and holds no line break. */
+    @Property
+    void aDraftKeptOnOneLineReadsBack(@ForAll String text) {
+        var line = Workspace.escaped(text);
+        assertThat(line).doesNotContain("\n", "\r");
+        assertThat(Workspace.unescaped(line)).isEqualTo(text);
     }
 
     /** Law: encoding what was decoded gives the same text (the text is canonical). */

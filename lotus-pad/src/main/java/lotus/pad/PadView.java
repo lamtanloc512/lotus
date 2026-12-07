@@ -656,6 +656,7 @@ final class PadView {
         var t = k.theme();
         var h = m.harness();
         var pills = new ArrayList<Node.Keyed<Msg>>();
+        var drop = h.drop();
         for (var id : Harness.shownTabs(m)) {
             int index = -1;
             for (int i = 0; i < h.sessions().size(); i++) {
@@ -681,10 +682,36 @@ final class PadView {
                             new Harness.PickSession(index))
                     .onMiddlePress(new Harness.CloseTab(id))
                     .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a))
+                    .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
                     .tooltip(fullTitle);
-            pills.add(whole && shown ? pill.revealed().key(id + ":shown") : pill.key(id));
+            if (drop.filter(d -> d.id().equals(id)).isPresent()) {
+                pill = pill.opacity(0.45f);
+            }
+            var keyed = whole && shown ? pill.revealed().key(sessionKey(id) + ":shown") : pill.key(sessionKey(id));
+            if (drop.flatMap(Harness.TabDrop::onto).filter(id::equals).isEmpty()) {
+                pills.add(keyed);
+                continue;
+            }
+            var tabs = h.layout().tabs();
+            boolean after = tabs.indexOf(drop.get().id()) < tabs.indexOf(id);
+            pills.add((after ? ui.row(keyed, dropBar(k)) : ui.row(dropBar(k), keyed)).gap(t.space(0.5f))
+                    .align(Align.CENTER).key("drop-" + sessionKey(id)));
         }
         return ui.row(pills).gap(t.space(1)).align(Align.CENTER).access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Sessions"));
+    }
+
+    /** The key of session {@code id}'s pill in the session tabs: what a dragged session tab lands on. */
+    static String sessionKey(String id) {
+        return "session-tab-" + id;
+    }
+
+    /** The session whose pill has the key {@code key} ({@link #sessionKey}), if it is one. Pure. */
+    static Optional<String> sessionOf(Object key) {
+        if (!(key instanceof String k) || !k.startsWith("session-tab-")) {
+            return Optional.empty();
+        }
+        var id = k.substring("session-tab-".length());
+        return Optional.of(id.endsWith(":shown") ? id.substring(0, id.length() - ":shown".length()) : id);
     }
 
     // ---- the bar above the editor ----------------------------------------------------------------

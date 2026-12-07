@@ -412,7 +412,7 @@ final class Crews {
         made = made.put(made.session().titled(title));
         for (int i = 0; i < made.sessions().size(); i++) {
             if (made.sessions().get(i).id().equals(shown)) {
-                made = made.current(i); // the agent's own session stays shown
+                made = made.current(i).suggest(h.suggest()); // the agent's own session stays shown
             }
         }
         var root = h.layout().root(parent, m.root());

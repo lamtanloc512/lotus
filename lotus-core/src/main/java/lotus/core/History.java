@@ -21,8 +21,10 @@ import lotus.api.Delta;
  * @param undo    steps to undo, the latest last
  * @param redo    steps undone, the latest undone last
  * @param typedAt when typing last added to the latest step, in seconds
+ * @param document the document the steps were made in ({@link lotus.api.Node.Editor#document}), if the editor names
+ *                 one: an editor showing another document starts a new history
  */
-public record History(List<Step> undo, List<Step> redo, double typedAt) {
+public record History(List<Step> undo, List<Step> redo, double typedAt, Optional<Object> document) {
 
     /** How close typing must follow typing, in seconds, to join its step. */
     public static final double JOIN = 1.0;
@@ -31,11 +33,17 @@ public record History(List<Step> undo, List<Step> redo, double typedAt) {
     public static final int LIMIT = 1000;
 
     /** Nothing to undo or redo. */
-    public static final History EMPTY = new History(List.of(), List.of(), Double.NEGATIVE_INFINITY);
+    public static final History EMPTY = new History(List.of(), List.of(), Double.NEGATIVE_INFINITY, Optional.empty());
 
     public History {
         undo = List.copyOf(undo);
         redo = List.copyOf(redo);
+        Objects.requireNonNull(document, "document");
+    }
+
+    /** Nothing to undo or redo in {@code document}. */
+    public static History of(Optional<Object> document) {
+        return document.isEmpty() ? EMPTY : new History(List.of(), List.of(), Double.NEGATIVE_INFINITY, document);
     }
 
     /**
@@ -98,7 +106,7 @@ public record History(List<Step> undo, List<Step> redo, double typedAt) {
         if (steps.size() > LIMIT) {
             steps.removeFirst();
         }
-        return new History(steps, List.of(), typing ? now : Double.NEGATIVE_INFINITY);
+        return new History(steps, List.of(), typing ? now : Double.NEGATIVE_INFINITY, document);
     }
 
     /**
@@ -117,7 +125,7 @@ public record History(List<Step> undo, List<Step> redo, double typedAt) {
         var redone = new ArrayList<>(redo);
         redone.add(step);
         var edit = at(current, change, step.anchorBefore(), step.caretBefore());
-        return Optional.of(new Moved(new History(undo.subList(0, undo.size() - 1), redone, Double.NEGATIVE_INFINITY),
+        return Optional.of(new Moved(new History(undo.subList(0, undo.size() - 1), redone, Double.NEGATIVE_INFINITY, document),
                 edit, change));
     }
 
@@ -134,7 +142,7 @@ public record History(List<Step> undo, List<Step> redo, double typedAt) {
         var undone = new ArrayList<>(undo);
         undone.add(step);
         var edit = at(current, change, step.anchorAfter(), step.caretAfter());
-        return Optional.of(new Moved(new History(undone, redo.subList(0, redo.size() - 1), Double.NEGATIVE_INFINITY),
+        return Optional.of(new Moved(new History(undone, redo.subList(0, redo.size() - 1), Double.NEGATIVE_INFINITY, document),
                 edit, change));
     }
 

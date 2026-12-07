@@ -317,6 +317,43 @@ class WorkspaceTest {
     }
 
     @Example
+    void sessionTabsDraggedToAnotherOrderComeBackInIt() {
+        var app = worked();
+        var before = app.state().harness().layout().tabs();
+        var over = List.<Object>of(PadView.sessionKey(before.get(0)));
+        app.send(new Harness.DragSession(before.get(1), new lotus.api.Drag(lotus.api.Drag.Phase.END, -40, 0, 10, 5,
+                lotus.api.Drag.Room.NONE, over))).settle();
+        var title = (java.util.function.Function<lotus.pad.Harness.State, List<String>>) h -> h.layout().tabs().stream()
+                .map(id -> h.byId(id).orElseThrow().title()).toList();
+        var order = title.apply(app.state().harness());
+        assertThat(app.state().harness().layout().tabs()).containsExactly(before.get(1), before.get(0));
+        var shown = app.state().harness().session().title();
+        app.send(new Pad.Quit()).settle();
+
+        var h = launch().state().harness();
+        assertThat(title.apply(h)).isEqualTo(order);
+        assertThat(h.session().title()).isEqualTo(shown);
+    }
+
+    @Example
+    void whatIsTypedAndNotSentComesBackWithEachSession() {
+        var app = launch();
+        app.type("first request").key("enter").settle();
+        app.type("not sent yet, second part").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.type("in a blank one").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.send(new Harness.PickSession(0)).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var h = launch().state().harness();
+        assertThat(h.layout().tabs()).as("a blank tab with a draft is kept, the empty one is not").hasSize(2);
+        assertThat(h.draft()).isEqualTo("not sent yet, second part");
+        var other = h.layout().tabs().stream().filter(id -> !id.equals(h.session().id())).findFirst().orElseThrow();
+        assertThat(h.drafts()).containsEntry(other, "in a blank one");
+    }
+
+    @Example
     void aFileThatIsGoneIsSkippedAndOneThatChangedOpensAsItIsNow() throws IOException {
         var app = worked();
         app.send(new Pad.Quit()).settle();
@@ -489,6 +526,30 @@ class WorkspaceTest {
         port = again;
         launch();
         assertThat(again.launches).isEmpty();
+    }
+
+    @Example
+    void anotherFoldersDraftNeverWritesOverABlankSessionsOwn() throws IOException {
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        try {
+            var app = launch();
+            app.type("mine, not sent").settle();
+            var mine = app.state().harness().session().id();
+            chosen = Optional.of(other);
+            var seeded = new Workspace(true, true, Workspace.Page.FILES, false, List.of(new Workspace.SessionTab(
+                    Optional.empty(), Optional.empty(), Map.of(), Optional.empty(), "theirs, not sent")), 0, List.of(), -1,
+                    Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
+            store.kept.put(other, Workspace.encode(seeded));
+            app.key("mod-o").settle();
+            assertThat(app.state().root()).isEqualTo(other);
+            var drafts = app.state().harness().drafts();
+            assertThat(drafts).containsEntry(mine, "mine, not sent");
+            assertThat(drafts.values()).contains("theirs, not sent");
+        } finally {
+            try (var walk = Files.walk(other.getParent())) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
     }
 
     @Example

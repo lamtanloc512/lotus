@@ -118,7 +118,7 @@ class ComposerAttachmentsTest {
 
         var remove = find(app.measured().root(), b -> b.content() instanceof Node.Box<Pad.Msg> box
                 && box.handlers().stream().anyMatch(handler -> handler instanceof Handler.OnPress<?> press
-                && press.message().equals(new Harness.Draft("Compare this image")))).getFirst().bounds().center();
+                && press.message().equals(new Harness.Draft(app.state().harness().session().id(), "Compare this image")))).getFirst().bounds().center();
         app.click(remove.x(), remove.y()).settle();
         assertThat(thumbnails(app)).isZero();
         assertThat(app.state().harness().draft()).isEqualTo("Compare this image");
@@ -126,7 +126,7 @@ class ComposerAttachmentsTest {
 
     private static String composerText(Headless<Pad.Model, Pad.Msg> app) {
         var box = find(app.measured().root(), b -> b.node() instanceof Node.Keyed<Pad.Msg> keyed
-                && keyed.key().value().equals("composer-text")).getFirst();
+                && keyed.key().value().toString().startsWith("composer-text")).getFirst();
         return ((Node.Editor<Pad.Msg>) box.content()).text().toString();
     }
 }

@@ -31,7 +31,7 @@ import lotus.api.Viewport;
  * {@link HotExit.Backups}. Laws: {@code decode(encode(w))} is {@code w}; lines a reader does not know are ignored, so
  * an older Lotuspad reads a newer file; decoding any text returns a {@link Result}, never throws.
  *
- * <p>Not kept: dialogs (diffs, results, Settings), the composer's draft, a terminal's process or text, a session's
+ * <p>Not kept: dialogs (diffs, results, Settings), a terminal's process or text, a session's
  * conversation beyond its own file ({@link SessionStore}), the right panel's folds.
  *
  * @param agent    the main area shows the conversation, not the editor
@@ -106,13 +106,14 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
     }
 
     /**
-     * A session tab: the file its conversation is kept in, empty while nothing was asked in it, and the model it runs
-     * on when it has its own ({@link Harness.Layout#picks}).
+     * A session tab: the file its conversation is kept in, empty while nothing was asked in it, the model it runs
+     * on when it has its own ({@link Harness.Layout#picks}), and the request written in its composer and not sent.
      */
     record SessionTab(Optional<String> file, Optional<Model> model, Map<String, Bots.Override> bots,
-                      Optional<By> by) {
+                      Optional<By> by, String draft) {
         SessionTab {
             Objects.requireNonNull(file, "file");
+            Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(model, "model");
             Objects.requireNonNull(by, "by");
             file.ifPresent(f -> line(f, "a session file"));
@@ -122,6 +123,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     throw new IllegalArgumentException("not a bot's id: " + b);
                 }
             });
+        }
+
+        /** With nothing written in its composer. */
+        SessionTab(Optional<String> file, Optional<Model> model, Map<String, Bots.Override> bots, Optional<By> by) {
+            this(file, model, bots, by, "");
         }
 
         /** With no bots of its own. */
@@ -317,7 +323,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             var by = Optional.ofNullable(crew.spawned().get(id)).filter(x -> placeOf.containsKey(x.parent()))
                     .map(x -> new By(placeOf.get(x.parent()), x.bot()));
             sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty(), model,
-                    crew.overrides().getOrDefault(id, Map.of()), by));
+                    crew.overrides().getOrDefault(id, Map.of()), by, h.drafts().getOrDefault(id, "")));
         }
         var terminals = m.terminals();
         var shells = new ArrayList<Path>();
@@ -457,6 +463,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 out.append("session-by ").append(i).append(' ').append(by.get().parent()).append(' ')
                         .append(by.get().bot()).append('\n');
             }
+            var draft = w.sessions().get(i).draft();
+            if (!draft.isEmpty()) {
+                out.append("session-draft ").append(i).append(' ').append(escaped(draft)).append('\n');
+            }
         }
         out.append("file-shown ").append(w.active()).append('\n');
         for (var f : w.files()) {
@@ -482,6 +492,26 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (!w.docked().isEmpty()) {
             out.append("dock ").append(w.dockShown()).append(' ')
                     .append(String.join(",", w.docked().stream().map(String::valueOf).toList())).append('\n');
+        }
+        return out.toString();
+    }
+
+    /** {@code text} on one line: a backslash, a line feed and a carriage return written as two characters each. */
+    static String escaped(String text) {
+        return text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    /** The text {@link #escaped} wrote: {@code unescaped(escaped(t))} is {@code t}. */
+    static String unescaped(String line) {
+        var out = new StringBuilder(line.length());
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c != '\\' || i + 1 == line.length()) {
+                out.append(c);
+                continue;
+            }
+            char next = line.charAt(++i);
+            out.append(next == 'n' ? '\n' : next == 'r' ? '\r' : next);
         }
         return out.toString();
     }
@@ -531,6 +561,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var models = new HashMap<Integer, Model>();
         var botsOf = new HashMap<Integer, Map<String, Bots.Override>>();
         var byOf = new HashMap<Integer, By>();
+        var draftOf = new HashMap<Integer, String>();
         var panes = new ArrayList<String>();
         var docked = new ArrayList<Integer>();
         int dockShown = -1;
@@ -582,6 +613,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         var words = rest.split(" ", 3);
                         byOf.put(Integer.parseInt(words[0]), new By(Integer.parseInt(words[1]), words[2]));
                     }
+                    case "session-draft" -> {
+                        var words = rest.split(" ", 2);
+                        draftOf.put(Integer.parseInt(words[0]), unescaped(words.length > 1 ? words[1] : ""));
+                    }
                     case "session-model" -> {
                         var words = rest.split(" ", 5);
                         var provider = lotus.agent.scope.AgentSettings.Provider.valueOf(words[1]);
@@ -603,7 +638,7 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             for (int i = 0; i < sessions.size(); i++) {
                 var by = Optional.ofNullable(byOf.get(i)).filter(b -> b.parent() < sessions.size());
                 sessions.set(i, new SessionTab(sessions.get(i).file(), Optional.ofNullable(models.get(i)),
-                        botsOf.getOrDefault(i, Map.of()), by));
+                        botsOf.getOrDefault(i, Map.of()), by, draftOf.getOrDefault(i, "")));
             }
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
@@ -1104,10 +1139,11 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             } else if (l.saved().isPresent()) {
                 id = h.library().files().entrySet().stream().filter(e -> e.getValue().equals(l.tab().file().get()))
                         .map(Map.Entry::getKey).findFirst().orElse("");
-            } else if (l.tab().file().isEmpty() && !taken.isEmpty()) {
+            } else if (l.tab().file().isEmpty() && !taken.isEmpty() && l.tab().draft().isEmpty()) {
                 id = taken.iterator().next(); // one blank tab is enough: more hold nothing
-            } else if (l.tab().file().isEmpty() && !blank.isEmpty()) {
-                id = blank.poll();
+            } else if (l.tab().file().isEmpty() && free(blank, h, l.tab().draft()).isPresent()) {
+                id = free(blank, h, l.tab().draft()).get();
+                blank.remove(id);
                 taken.add(id);
             } else if (l.tab().file().isEmpty()) {
                 h = h.fresh(m.prefs().defaultMode());
@@ -1118,6 +1154,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
             if (place == w.session() && !id.isEmpty()) {
                 target = id;
+            }
+            if (!id.isEmpty() && !l.tab().draft().isEmpty()) {
+                h = h.draft(id, l.tab().draft());
             }
             if (!id.isEmpty() && l.tab().model().isPresent()) {
                 h = h.layout(h.layout().pick(id, l.tab().model().get().settings(now)));
@@ -1138,6 +1177,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (untouched && !taken.contains(first.id())) {
             h = h.without(0, m.prefs().defaultMode());
         }
+        int order = 0;
+        for (var id : ids.stream().filter(x -> !x.isEmpty()).distinct().toList()) {
+            h = h.layout(h.layout().moved(id, order++));
+        }
         if (target.isEmpty() && w.session() >= 0) { // the shown one is gone: the last that came back
             target = h.sessions().getLast().id();
         }
@@ -1147,6 +1190,14 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
         }
         return m.harness(h);
+    }
+
+    /**
+     * The first of the open sessions nothing was asked in, {@code blank}, a tab bringing back {@code draft} can take:
+     * any, when it brings none; else one with nothing written, so no draft is written over.
+     */
+    private static Optional<String> free(java.util.Deque<String> blank, Harness.State h, String draft) {
+        return blank.stream().filter(id -> draft.isEmpty() || h.drafts().getOrDefault(id, "").isEmpty()).findFirst();
     }
 
     /** The shells started ({@code ids}: a place in the workspace's shells to the terminal's id) and their commands. */
