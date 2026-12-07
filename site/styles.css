@@ -403,7 +403,6 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .dl-warn svg { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2;
   stroke-linecap: round; stroke-linejoin: round; }
 .dl-warn a { color: var(--fg); text-decoration: underline; }
-.pane .dl-warn { margin: 0 0 14px; color: var(--fg); }
 .dl-notice { margin-top: 16px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--muted); font-size: 14px; }
 .table-wrap { overflow-x: auto; }
 .dl-table { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -416,22 +415,6 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table-foot { margin-top: 14px; font-size: 14px; }
 
-.first-run { margin-top: 56px; max-width: 860px; }
-.first-run h3 { font-size: 20px; margin-bottom: 14px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
-.tabs button { border: 0; background: none; padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--fg-muted); cursor: pointer; font-size: 15px; white-space: nowrap; border-radius: var(--r-md) var(--r-md) 0 0; }
-.tabs button:hover { color: var(--fg); }
-.tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--fg); }
-.pane { padding: 20px 0 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.pane[hidden] { display: none; }
-.pane > p { color: var(--fg-muted); font-size: 16px; }
-.pane b { color: var(--fg); font-weight: 600; }
-.pane .small { font-size: 14px; }
-.pane code { font-size: 14px; }
-.cmd { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: var(--r-lg); background: var(--muted); border: 1px solid var(--border); }
-.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 13.5px; }
-.copy { height: 30px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--input); background: var(--card); font-size: 13px; cursor: pointer; }
-.copy:hover { background: var(--bg); }
 
 /* Footer */
 .footer { margin-top: var(--section); padding: 32px 0 40px; border-top: 1px solid var(--border); }

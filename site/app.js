@@ -436,23 +436,15 @@
   });
   $$("[data-crew-open]").forEach(b => b.addEventListener("click", () => select($("#" + b.dataset.crewOpen), true)));
 
-  /* Copy buttons */
-  $$(".copy").forEach(b => b.addEventListener("click", async () => {
-    const text = b.previousElementSibling.textContent;
-    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
-    catch { b.textContent = "Select and copy"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 1600);
-  }));
-
   /* Downloads */
   const REPO = "lamtanloc512/lotus-ui";
   const TARGETS = [
-    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip", tab: "tab-mac" },
-    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip", tab: "tab-mac" },
-    { id: "linux-x86_64", os: "Linux", name: "Linux · x86_64", suffix: "-linux-x86_64.AppImage", tab: "tab-linux", preview: true },
-    { id: "linux-aarch64", os: "Linux", name: "Linux · aarch64", suffix: "-linux-aarch64.AppImage", tab: "tab-linux", preview: true },
-    { id: "windows-x64", os: "Windows", name: "Windows x64 · installer", suffix: "-windows-x64-setup.exe", fallback: "-windows-x64.zip", tab: "tab-win", preview: true },
-    { id: "windows-x64-zip", os: "Windows", name: "Windows x64 · zip", suffix: "-windows-x64.zip", tab: "tab-win", preview: true }
+    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip" },
+    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip" },
+    { id: "linux-x86_64", os: "Linux", name: "Linux · x86_64", suffix: "-linux-x86_64.AppImage", preview: true },
+    { id: "linux-aarch64", os: "Linux", name: "Linux · aarch64", suffix: "-linux-aarch64.AppImage", preview: true },
+    { id: "windows-x64", os: "Windows", name: "Windows x64 · installer", suffix: "-windows-x64-setup.exe", fallback: "-windows-x64.zip", preview: true },
+    { id: "windows-x64-zip", os: "Windows", name: "Windows x64 · zip", suffix: "-windows-x64.zip", preview: true }
   ];
 
   document.addEventListener("click", e => {
@@ -499,8 +491,6 @@
     if (target) {
       $(".js-dl-for").textContent = `Detected: ${target.name}`;
       if (target.preview) $(".js-preview").hidden = false;
-      const tab = $("#" + target.tab);
-      if (tab) select(tab);
     }
     let rel;
     try { rel = await release(); } catch { return; }
@@ -512,7 +502,6 @@
       $$(".js-dl-label").forEach(s => { s.textContent = "Get Lotuspad"; });
       $(".js-dl-meta").textContent = "No release published yet.";
       $(".js-dl-note").textContent = "Free and Apache-2.0. The first release is on its way.";
-      select($("#tab-src"));
       rows.querySelectorAll("td.num").forEach(td => { td.textContent = "soon"; });
       return;
     }
