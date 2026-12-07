@@ -21,7 +21,8 @@ import lotus.kit.Type;
  *
  * <p>The rows run through every question in order: its options, then its own-words row ({@link Questions.Question#other}).
  * Laws ({@code QuestionCardLawsTest}): the row stays on a row; a step never picks more than one option of a single
- * choice; a number picks that option of the question the row is in; moving down then up comes back.
+ * choice; moving down then up comes back. The row is the composer's cursor ({@link #composerKeys}); on the card
+ * itself the focused row is the cursor: Space and Return press it, and 1 to 9 choose that option of its question.
  *
  * @param picks what the user picked, by question ({@link Questions#pick} reads a missing one as nothing)
  * @param row   the row the keys are on
@@ -54,11 +55,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     record Move(int by) implements Step {
     }
 
-    /** Number key {@code n}: option {@code n} (from 1) of the question the row is in. */
-    record Number(int n) implements Step {
-    }
-
-    /** Space: the row's option. */
+    /** Return in the composer: the highlighted row's option. */
     record Here() implements Step {
     }
 
@@ -99,10 +96,6 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                     : c.with(i, Questions.pick(c.picks, i).typed(text, q.questions().get(i)))
                             .at(row(q, i, q.questions().get(i).other()), q);
             case Move(var by) -> c.at(c.row + by, q);
-            case Number(var n) -> {
-                int i = at(q, c.row)[0];
-                yield n < 1 || n > q.questions().get(i).options().size() ? c : step(c, q, new Toggle(i, n - 1));
-            }
             case Here() -> {
                 var here = at(q, c.row);
                 yield step(c, q, new Toggle(here[0], here[1]));
@@ -162,20 +155,6 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     }
 
     /**
-     * The keys of the card for call {@code call}'s questions: the arrows move, space and the numbers choose the row's
-     * option or that option of its question, the command key with Return submits.
-     */
-    static java.util.Map<String, Pad.Msg> keys(String call) {
-        var keys = new java.util.HashMap<>(composerKeys(call));
-        keys.remove("enter"); // Return presses the focused button
-        keys.put("space", new Harness.Asking(call, new Here()));
-        for (int d = 1; d <= 9; d++) {
-            keys.put(Integer.toString(d), new Harness.Asking(call, new Number(d)));
-        }
-        return java.util.Map.copyOf(keys);
-    }
-
-    /**
      * The keys an empty composer hands the card: the arrows, Return for the row's option and the command key with
      * Return. None of them types, so what the user types still goes into the composer.
      */
@@ -219,11 +198,9 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         var ui = k.ui();
         var t = k.theme();
         var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();
-        Optional<Asked> keyed = Optional.empty();
         for (var a : asked) {
             var call = a.tool().call();
             var card = chat.ask(call);
-            keyed = keyed.or(() -> Optional.of(a));
             for (int i = 0; i < a.questions().questions().size(); i++) {
                 blocks.add(question(a, i, card, k).key(call + ":" + i));
             }
@@ -231,8 +208,9 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         boolean done = complete(asked, chat);
         var submit = done ? k.button(SUBMIT, new Harness.Answer(true))
                 : k.button(SUBMIT, new Harness.Answer(true), Kit.Variant.OUTLINE).opacity(0.5f);
-        var buttons = ui.row(submit, k.button(SKIP, new Harness.Answer(false), Kit.Variant.GHOST), ui.spacer(),
-                        k.text(HINT, Type.XS).color(t.mutedForeground()).maxLines(1))
+        var buttons = ui.row(List.of(submit.key("submit"),
+                        k.button(SKIP, new Harness.Answer(false), Kit.Variant.GHOST).key("skip"), ui.spacer().key("gap"),
+                        k.text(HINT, Type.XS).color(t.mutedForeground()).maxLines(1).key("hint")))
                 .gap(t.space(2)).align(Align.CENTER);
         int n = asked.stream().mapToInt(a -> a.questions().questions().size()).sum();
         var box = ui.column(ui.row(k.icon(Icons.MESSAGE_SQUARE, 15).color(t.info()),
@@ -241,10 +219,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                         .gap(t.space(2)).align(Align.CENTER),
                         ui.column(blocks).gap(t.space(4)), buttons)
                 .gap(t.space(3)).padding(Insets.all(t.space(4))).radius(t.radiusLg()).border(1, t.info())
-                .background(t.info().withAlpha(0.06)).onKey("escape", new Harness.Answer(false));
-        for (var e : keyed.map(a -> keys(a.tool().call())).orElse(java.util.Map.of()).entrySet()) {
-            box = box.onKey(e.getKey(), e.getValue());
-        }
+                .background(t.info().withAlpha(0.06));
         return box;
     }
 
@@ -278,8 +253,12 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                 Kit.Size.SM, q.text()).grow(1);
         rows.add(option(q.multi(), pick.chosen().contains(q.other()), card.row() == row(a.questions(), i, q.other()),
                 other, 0, new Harness.Asking(call, new Toggle(i, q.other())), k).key("other"));
-        return ui.column(ui.row(head).gap(t.space(2)).align(Align.CENTER), ui.column(rows).gap(t.space(0.5f)))
+        var block = ui.column(ui.row(head).gap(t.space(2)).align(Align.CENTER), ui.column(rows).gap(t.space(0.5f)))
                 .gap(t.space(2));
+        for (int o = 0; o < Math.min(q.options().size(), 9); o++) {
+            block = block.onKey(Integer.toString(o + 1), new Harness.Asking(call, new Toggle(i, o)));
+        }
+        return block;
     }
 
     private static Node.Box<Pad.Msg> option(boolean multi, boolean on, boolean here, Node<Pad.Msg> body, int number,

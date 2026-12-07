@@ -30,7 +30,6 @@ class QuestionCardLawsTest {
                 Combinators.combine(n, n).as(QuestionCard.Toggle::new),
                 Combinators.combine(n, Arbitraries.of("", " ", "mine")).as(QuestionCard.Typed::new),
                 Arbitraries.integers().between(-3, 3).map(QuestionCard.Move::new),
-                Arbitraries.integers().between(0, 10).map(QuestionCard.Number::new),
                 Arbitraries.just(new QuestionCard.Here()));
         return step.list().ofMaxSize(20);
     }
@@ -56,14 +55,16 @@ class QuestionCardLawsTest {
     }
 
     @Property
-    void aNumberPicksThatOptionOfTheRowsQuestion(@ForAll("questions") Questions q,
-                                                 @ForAll("steps") List<QuestionCard.Step> steps) {
+    void aToggleOfAMultipleChoiceTwiceGivesThePickBack(@ForAll("questions") Questions q,
+                                                      @ForAll("steps") List<QuestionCard.Step> steps) {
         var c = run(q, steps);
-        int i = QuestionCard.at(q, c.row())[0];
-        var question = q.questions().get(i);
-        var before = Questions.pick(c.picks(), i);
-        var after = Questions.pick(QuestionCard.step(c, q, new QuestionCard.Number(1)).picks(), i);
-        assertThat(after.chosen().contains(0)).isEqualTo(!question.multi() || !before.chosen().contains(0));
+        for (int i = 0; i < q.questions().size(); i++) {
+            if (q.questions().get(i).multi()) {
+                var twice = QuestionCard.step(QuestionCard.step(c, q, new QuestionCard.Toggle(i, 0)), q,
+                        new QuestionCard.Toggle(i, 0));
+                assertThat(Questions.pick(twice.picks(), i)).isEqualTo(Questions.pick(c.picks(), i));
+            }
+        }
     }
 
     @Property

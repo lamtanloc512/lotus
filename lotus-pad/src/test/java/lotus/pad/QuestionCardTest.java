@@ -176,20 +176,52 @@ class QuestionCardTest {
                 .containsExactly(Map.entry("Which database?", "Redis"), Map.entry("Which features?", "Search, Billing"));
     }
 
+    /** Clicks into the first "Other…" field, so the keys go to the card. */
+    private static void intoTheCard(Headless<Pad.Model, Pad.Msg> app) {
+        var field = app.dump().lines().filter(l -> l.contains("placeholder=\"Other…\"")).findFirst().orElseThrow();
+        var box = field.substring(field.indexOf('[') + 1, field.indexOf(']')).split("[ ,x]");
+        app.click(Float.parseFloat(box[0]) + 5, Float.parseFloat(box[1]) + 5).settle();
+    }
+
     @Example
-    void theNumbersAndSpaceChooseOnceTheCardHasFocus() {
+    void theFocusedRowIsTheOneCursorOnTheCard() {
         var agent = new Asker();
         var app = harness(root, agent);
         app.type("Set it up").key("enter").settle();
-        var field = app.dump().lines().filter(l -> l.contains("placeholder=\"Other…\"")).findFirst().orElseThrow();
-        var box = field.substring(field.indexOf('[') + 1, field.indexOf(']')).split("[ ,x]");
-        app.click(Float.parseFloat(box[0]) + 5, Float.parseFloat(box[1]) + 5).settle().key("tab").settle(); // into the card: its first field, then the row after it
+        intoTheCard(app);
+        app.key("tab").settle(); // the first row of the second question
         assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("key:q1:1");
-        app.key("2").settle().key("down").key("down").key("down").key("space").settle();
-        assertThat(app.state().harness().draft()).isEmpty();
+        app.key("2").settle().key("space").settle();
         var card = app.state().harness().layout().chat().ask("q1");
-        assertThat(Questions.pick(card.picks(), 0).chosen()).containsExactly(1);
-        assertThat(Questions.pick(card.picks(), 1).chosen()).containsExactly(1);
+        assertThat(Questions.pick(card.picks(), 0).chosen()).isEmpty();
+        assertThat(Questions.pick(card.picks(), 1).chosen()).containsExactlyInAnyOrder(0, 1);
+    }
+
+    @Example
+    void spaceOnSubmitPressesSubmitAndTicksNothing() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        intoTheCard(app);
+        for (int i = 0; i < 12 && app.dump().lines().filter(l -> l.startsWith("focus ")).noneMatch(l -> l.contains("submit")); i++) {
+            app.key("tab").settle();
+        }
+        assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("submit");
+        app.key("space").settle().key("2").settle();
+        assertThat(app.state().harness().layout().chat().ask("q1").picks()).allMatch(p -> p.chosen().isEmpty());
+        assertThat(agent.allowed).isEmpty();
+    }
+
+    @Example
+    void escapeInTheOwnWordsFieldDismissesNothing() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        intoTheCard(app);
+        app.type("SQLite").settle().key("escape").settle();
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+        assertThat(agent.allowed).isEmpty();
+        assertThat(Questions.pick(app.state().harness().layout().chat().ask("q1").picks(), 0).other()).isEqualTo("SQLite");
     }
 
     @Example
