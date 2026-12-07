@@ -1,7 +1,9 @@
 package lotus.agent;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -89,9 +91,7 @@ public final class Permissions {
           && rules.stream()
               .filter(r -> r.startsWith("fetch:"))
               .anyMatch(r ->
-                  glob(
-                          r.substring("fetch:".length()).strip().toLowerCase(java.util.Locale.ROOT),
-                          '.')
+                  glob(r.substring("fetch:".length()).strip().toLowerCase(Locale.ROOT), '.')
                       .matcher(host.get())
                       .matches());
     }
@@ -130,7 +130,7 @@ public final class Permissions {
     if (p.isEmpty() || p.startsWith("/") || p.matches("^[A-Za-z]:.*")) {
       return Optional.empty();
     }
-    var out = new java.util.ArrayList<String>();
+    var out = new ArrayList<String>();
     for (var part : p.split("/")) {
       if (part.isEmpty() || part.equals(".")) {
         continue;
@@ -150,9 +150,7 @@ public final class Permissions {
   private static Optional<String> host(String url) {
     try {
       var h = URI.create(url.strip()).getHost();
-      return h == null || h.isEmpty()
-          ? Optional.empty()
-          : Optional.of(h.toLowerCase(java.util.Locale.ROOT));
+      return h == null || h.isEmpty() ? Optional.empty() : Optional.of(h.toLowerCase(Locale.ROOT));
     } catch (IllegalArgumentException e) {
       return Optional.empty();
     }

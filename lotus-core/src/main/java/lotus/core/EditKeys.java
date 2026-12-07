@@ -9,6 +9,7 @@ import static lotus.core.TextEdit.Unit.WORD;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
@@ -191,7 +192,7 @@ public final class EditKeys {
     var m =
         k.modifiers().stream()
             .filter(x -> x != Modifier.SHIFT)
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            .collect(Collectors.toUnmodifiableSet());
     boolean none = m.isEmpty();
     boolean cmd = m.equals(Set.of(platform.command()));
     boolean mac = platform == Platform.MAC;
@@ -281,7 +282,7 @@ public final class EditKeys {
     var others =
         keystroke.modifiers().stream()
             .filter(m -> m != Modifier.SHIFT)
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+            .collect(Collectors.toUnmodifiableSet());
     var key = keystroke.key();
     return Optional.ofNullable(
         platform == Platform.MAC ? mac(key, shift, others) : pc(key, shift, others));

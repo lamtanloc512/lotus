@@ -3,7 +3,9 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -44,7 +46,7 @@ class JdkSourcesLawsTest {
       start += segments.get(j).length() + 1;
     }
     int s = start;
-    return java.util.stream.IntStream.range(s, s + segments.get(i).length()).boxed().toList();
+    return IntStream.range(s, s + segments.get(i).length()).boxed().toList();
   }
 
   @Property(tries = 300)
@@ -66,7 +68,7 @@ class JdkSourcesLawsTest {
       @ForAll("types") String type,
       @ForAll boolean statics) {
     var head = "import " + (statics ? "static " : "");
-    var all = new java.util.ArrayList<>(segments);
+    var all = new ArrayList<>(segments);
     all.add(type);
     if (statics) {
       all.add("member");

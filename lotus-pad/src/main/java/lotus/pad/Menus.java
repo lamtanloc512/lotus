@@ -1,19 +1,35 @@
 package lotus.pad;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.IntPredicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lotus.agent.CompactAt;
+import lotus.agent.SessionCodec;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
 import lotus.api.Anchor;
+import lotus.api.Axis;
 import lotus.api.Cmd;
+import lotus.api.Color;
+import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Next;
+import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -70,10 +86,10 @@ final class Menus {
           Pick {}
 
   /** A choice among {@code choices}, under {@code header}: a select's menu. */
-  record Pick(String header, java.util.List<Choice> choices) implements Target {
+  record Pick(String header, List<Choice> choices) implements Target {
     public Pick {
       Objects.requireNonNull(header, "header");
-      choices = java.util.List.copyOf(choices);
+      choices = List.copyOf(choices);
     }
   }
 
@@ -187,7 +203,7 @@ final class Menus {
   record GitOptions() implements Target {}
 
   /** The git panel's branch menu: the branches to switch to, read when it opened. */
-  record Branches(List<lotus.git.Git.Branch> branches) implements Target {
+  record Branches(List<Git.Branch> branches) implements Target {
     public Branches {
       branches = List.copyOf(branches);
     }
@@ -207,10 +223,9 @@ final class Menus {
   }
 
   /** The efforts the running model takes, beside the model's chip. */
-  record EffortPick(java.util.List<lotus.agent.scope.AgentSettings.Effort> options)
-      implements Target {
+  record EffortPick(List<AgentSettings.Effort> options) implements Target {
     public EffortPick {
-      options = java.util.List.copyOf(options);
+      options = List.copyOf(options);
     }
   }
 
@@ -450,7 +465,7 @@ final class Menus {
             Next.of(
                 after,
                 run(() -> shell.trash(path), "Move " + path.getFileName() + " to the Trash")),
-            lotus.kit.Kit.Tone.SUCCESS,
+            Kit.Tone.SUCCESS,
             "Moved to the Trash",
             path.getFileName().toString());
       }
@@ -466,16 +481,13 @@ final class Menus {
         long n = trimmed.lines().count();
         yield Toasts.also(
             Next.of(m, run(() -> shell.copy(trimmed), "Copy")),
-            lotus.kit.Kit.Tone.SUCCESS,
+            Kit.Tone.SUCCESS,
             "Copied",
             n + (n == 1 ? " line" : " lines") + " without their indentation");
       }
       case Copy(var text) ->
           Toasts.also(
-              Next.of(m, run(() -> shell.copy(text), "Copy")),
-              lotus.kit.Kit.Tone.SUCCESS,
-              "Copied",
-              text);
+              Next.of(m, run(() -> shell.copy(text), "Copy")), Kit.Tone.SUCCESS, "Copied", text);
       case CloseOthers(var keep) -> closeAsking(m, i -> i != keep && !m.docs().get(i).pinned());
       case CloseRight(var from) -> closeAsking(m, i -> i > from && !m.docs().get(i).pinned());
       case CloseSaved() -> Next.of(closeWhere(m, i -> !m.docs().get(i).pinned()));
@@ -540,7 +552,7 @@ final class Menus {
                 if (what.startsWith(
                     "Rename")) { // tabs of the renamed file (or of files in the renamed folder)
                   // follow
-                  var docs = new java.util.ArrayList<Pad.Tab>();
+                  var docs = new ArrayList<Pad.Tab>();
                   for (var d : m.docs()) {
                     docs.add(
                         d.path()
@@ -551,26 +563,23 @@ final class Menus {
                   }
                   return Next.<Pad.Model, Pad.Msg>of(m.docs(docs, m.active()));
                 }
-                if (what.startsWith("Create") && java.nio.file.Files.isRegularFile(made)) {
+                if (what.startsWith("Create") && Files.isRegularFile(made)) {
                   return Pad.update(m, new Pad.Open(made, true), env);
                 }
                 if (what.startsWith("Add ")) {
                   return Toasts.show(
-                      m,
-                      lotus.kit.Kit.Tone.SUCCESS,
-                      "Added to .gitignore",
-                      from.getFileName().toString());
+                      m, Kit.Tone.SUCCESS, "Added to .gitignore", from.getFileName().toString());
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m);
               },
-              err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, what + " failed", err));
       case CloseLeft(var from) -> closeAsking(m, i -> i < from && !m.docs().get(i).pinned());
       case CloseAll() -> closeAsking(m, i -> !m.docs().get(i).pinned());
       case Pin(var i, var on) -> {
         if (i < 0 || i >= m.docs().size()) {
           yield Next.of(m);
         }
-        var docs = new java.util.ArrayList<>(m.docs());
+        var docs = new ArrayList<>(m.docs());
         var d = docs.remove(i).pinned(on);
         int at = 0;
         while (at < docs.size() && docs.get(at).pinned()) {
@@ -586,7 +595,7 @@ final class Menus {
           yield Next.of(m);
         }
         var base = jdk.orElse(m.root());
-        var expanded = new java.util.HashSet<>(m.expanded());
+        var expanded = new HashSet<>(m.expanded());
         Cmd<Pad.Msg> lists = Cmd.none();
         for (var p = open ? path : path.getParent();
             p != null && p.startsWith(base);
@@ -639,10 +648,7 @@ final class Menus {
         }
         if (h.sessions().get(i).busy()) {
           yield Toasts.show(
-              m,
-              lotus.kit.Kit.Tone.WARNING,
-              "The session is working",
-              "Stop it before deleting it.");
+              m, Kit.Tone.WARNING, "The session is working", "Stop it before deleting it.");
         }
         var file = Harness.file(h, h.sessions().get(i).id(), env.sessions());
         var gone = h.without(i, m.prefs().defaultMode());
@@ -659,7 +665,7 @@ final class Menus {
       case Done(var what, var result) ->
           result.fold(
               ok -> Next.<Pad.Model, Pad.Msg>of(m),
-              err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, what + " failed", err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, what + " failed", err));
     };
   }
 
@@ -667,7 +673,7 @@ final class Menus {
    * {@code m} with the tabs {@code which} picks closed, asking first about those with unsaved
    * changes.
    */
-  static Next<Pad.Model, Pad.Msg> closeAsking(Pad.Model m, java.util.function.IntPredicate which) {
+  static Next<Pad.Model, Pad.Msg> closeAsking(Pad.Model m, IntPredicate which) {
     var dirty = new ArrayList<Integer>();
     for (int i = 0; i < m.docs().size(); i++) {
       if (which.test(i) && m.docs().get(i).dirty()) {
@@ -678,7 +684,7 @@ final class Menus {
   }
 
   /** {@code m} with the tabs {@code which} picks closed, but for those with unsaved changes. */
-  static Pad.Model closeWhere(Pad.Model m, java.util.function.IntPredicate which) {
+  static Pad.Model closeWhere(Pad.Model m, IntPredicate which) {
     var docs = new ArrayList<Pad.Tab>();
     int active = -1;
     for (int i = 0; i < m.docs().size(); i++) {
@@ -736,9 +742,7 @@ final class Menus {
 
   /** What revealing a file is called: the system's file manager. */
   static String finder() {
-    return lotus.api.Platform.current() == lotus.api.Platform.MAC
-        ? "Reveal in Finder"
-        : "Show in Folder";
+    return Platform.current() == Platform.MAC ? "Reveal in Finder" : "Show in Folder";
   }
 
   /** The menu over several picked rows of the folder panel: what applies to all of them at once. */
@@ -765,39 +769,27 @@ final class Menus {
     switch (menu.target()) {
       case Layout() -> {
         out.add(
-            command(m, "view.split-right", "Split Right", new Panes.SplitPane(lotus.api.Axis.ROW))
+            command(m, "view.split-right", "Split Right", new Panes.SplitPane(Axis.ROW))
                 .icon(Icons.COLUMNS_2)
                 .enabled(m.tab().isPresent()));
         out.add(
-            command(m, "view.split-down", "Split Down", new Panes.SplitPane(lotus.api.Axis.COLUMN))
+            command(m, "view.split-down", "Split Down", new Panes.SplitPane(Axis.COLUMN))
                 .icon(Icons.ROWS_2)
                 .enabled(m.tab().isPresent()));
         out.add(MenuEntry.separator());
         out.add(
-            command(m, "view.layout-single", "Single Pane", new Panes.Layout(1, lotus.api.Axis.ROW))
+            command(m, "view.layout-single", "Single Pane", new Panes.Layout(1, Axis.ROW))
                 .icon(Icons.SQUARE));
         out.add(
-            command(
-                    m,
-                    "view.layout-two-columns",
-                    "Two Columns",
-                    new Panes.Layout(2, lotus.api.Axis.ROW))
+            command(m, "view.layout-two-columns", "Two Columns", new Panes.Layout(2, Axis.ROW))
                 .icon(Icons.COLUMNS_2)
                 .enabled(m.tab().isPresent()));
         out.add(
-            command(
-                    m,
-                    "view.layout-three-columns",
-                    "Three Columns",
-                    new Panes.Layout(3, lotus.api.Axis.ROW))
+            command(m, "view.layout-three-columns", "Three Columns", new Panes.Layout(3, Axis.ROW))
                 .icon(Icons.COLUMNS_3)
                 .enabled(m.tab().isPresent()));
         out.add(
-            command(
-                    m,
-                    "view.layout-two-rows",
-                    "Two Rows",
-                    new Panes.Layout(2, lotus.api.Axis.COLUMN))
+            command(m, "view.layout-two-rows", "Two Rows", new Panes.Layout(2, Axis.COLUMN))
                 .icon(Icons.ROWS_2)
                 .enabled(m.tab().isPresent()));
       }
@@ -1041,7 +1033,7 @@ final class Menus {
         if (!earlier.isEmpty()) {
           var store = m.harness().library();
           long now = store.listedAt() > 0 ? store.listedAt() : SessionList.when(earlier.getFirst());
-          var zone = java.time.ZoneId.systemDefault();
+          var zone = ZoneId.systemDefault();
           int shown = 0;
           for (var group : SessionList.days(earlier, now, zone)) {
             if (shown >= EARLIER_SHOWN) {
@@ -1053,13 +1045,11 @@ final class Menus {
               if (shown++ >= EARLIER_SHOWN) {
                 break;
               }
-              if (e.summary()
-                  instanceof lotus.api.Result.Ok<lotus.agent.SessionCodec.Summary>(var x)) {
+              if (e.summary() instanceof Result.Ok<SessionCodec.Summary>(var x)) {
                 out.add(
                     item(x.title(), new Harness.Reopen(e.file()))
                         .detail(SessionList.detail(x, now, zone)));
-              } else if (e.summary()
-                  instanceof lotus.api.Result.Err<lotus.agent.SessionCodec.Summary>(var why)) {
+              } else if (e.summary() instanceof Result.Err<SessionCodec.Summary>(var why)) {
                 out.add(
                     item(SessionList.unreadable(e, zone), new Reveal(e.path()))
                         .icon(Icons.FOLDER_OPEN)
@@ -1139,8 +1129,7 @@ final class Menus {
       case GitFolder(var path, var unstaged, var staged, var stagedSide) -> {
         var top = m.projects().changes().repo().map(Changes.Repo::top).orElse(m.root());
         var folder = top.resolve(path).normalize();
-        var all =
-            java.util.stream.Stream.concat(unstaged.stream(), staged.stream()).distinct().toList();
+        var all = Stream.concat(unstaged.stream(), staged.stream()).distinct().toList();
         if (!unstaged.isEmpty() && !stagedSide) {
           out.add(item("Stage Folder", new GitPanel.Stage(unstaged)).icon(Icons.PLUS));
         }
@@ -1251,23 +1240,17 @@ final class Menus {
                 .enabled(idle && remote && tracking));
         var entries =
             repo.map(r -> r.status().entries()).orElse(List.of()).stream()
-                .filter(e ->
-                    !(e instanceof lotus.git.Git.Ignored) && !(e instanceof lotus.git.Git.Unmerged))
+                .filter(e -> !(e instanceof Git.Ignored) && !(e instanceof Git.Unmerged))
                 .toList();
-        var unstaged =
-            entries.stream().filter(lotus.git.Git.Entry::unstaged).map(GitPanel::pathOf).toList();
-        var staged =
-            entries.stream().filter(lotus.git.Git.Entry::staged).map(GitPanel::pathOf).toList();
+        var unstaged = entries.stream().filter(Git.Entry::unstaged).map(GitPanel::pathOf).toList();
+        var staged = entries.stream().filter(Git.Entry::staged).map(GitPanel::pathOf).toList();
         var tracked =
             entries.stream()
-                .filter(e -> e.unstaged() && !(e instanceof lotus.git.Git.Untracked))
+                .filter(e -> e.unstaged() && !(e instanceof Git.Untracked))
                 .map(GitPanel::pathOf)
                 .toList();
         var untracked =
-            entries.stream()
-                .filter(e -> e instanceof lotus.git.Git.Untracked)
-                .map(GitPanel::pathOf)
-                .toList();
+            entries.stream().filter(e -> e instanceof Git.Untracked).map(GitPanel::pathOf).toList();
         boolean born = head.filter(h -> !h.oid().isEmpty()).isPresent();
         out.add(MenuEntry.separator());
         out.add(MenuEntry.header("Changes"));
@@ -1312,10 +1295,7 @@ final class Menus {
       }
       case Branches(var branches) -> {
         var local = branches.stream().filter(b -> !b.remote()).toList();
-        var names =
-            local.stream()
-                .map(lotus.git.Git.Branch::name)
-                .collect(java.util.stream.Collectors.toSet());
+        var names = local.stream().map(Git.Branch::name).collect(Collectors.toSet());
         out.add(MenuEntry.header("Switch to"));
         for (var b : local) {
           var sync =
@@ -1415,9 +1395,7 @@ final class Menus {
   private static MenuEntry.Item<Pad.Msg> command(
       Pad.Model m, String id, String label, Pad.Msg message) {
     var row = item(label, message);
-    return PadCommands.keyLabel(id, m.keymap(), lotus.api.Platform.current())
-        .map(row::shortcut)
-        .orElse(row);
+    return PadCommands.keyLabel(id, m.keymap(), Platform.current()).map(row::shortcut).orElse(row);
   }
 
   /**
@@ -1435,7 +1413,7 @@ final class Menus {
     return switch (c.action()) {
       case Command.Press<Pad.Model, Pad.Msg> press ->
           press
-              .on(lotus.api.Platform.current())
+              .on(Platform.current())
               .map(keys -> command(m, id, label, new CloseMenu()).presses(keys))
               .orElseGet(() -> command(m, id, label, new CloseMenu()).enabled(false));
       case Command.Send<Pad.Model, Pad.Msg> _ -> {
@@ -1540,7 +1518,7 @@ final class Menus {
   }
 
   /** The open menu as a layer over everything, if one is open. */
-  static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
+  static Optional<Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
     return m.menu()
         .map(menu ->
             switch (menu.target()) {
@@ -1557,7 +1535,7 @@ final class Menus {
    * {@code entries} as a context menu {@code width} wide; one with less room than it needs scrolls
    * inside the room it has.
    */
-  private static lotus.api.Node<Pad.Msg> fitted(
+  private static Node<Pad.Msg> fitted(
       Anchor at, List<MenuEntry<Pad.Msg>> entries, Kit<Pad.Msg> k, float width) {
     return k.contextMenu(at, new CloseMenu(), entries, width);
   }
@@ -1566,7 +1544,7 @@ final class Menus {
    * The colour of a context bar at {@code level}: calm, then the warning, then the danger of the
    * theme.
    */
-  static lotus.api.Color levelColor(ContextUse.Level level, lotus.kit.Theme t) {
+  static Color levelColor(ContextUse.Level level, Theme t) {
     return switch (level) {
       case NORMAL -> t.mutedForeground();
       case WARNING -> t.warning();
@@ -1624,7 +1602,7 @@ final class Menus {
         + " Summed up at "
         + at.percent(h.model())
         + "%"
-        + (lotus.agent.CompactAt.strong(h.model()) ? " for a strong model" : "")
+        + (CompactAt.strong(h.model()) ? " for a strong model" : "")
         + ", in the background.";
   }
 
@@ -1634,7 +1612,7 @@ final class Menus {
    * ways out (sum the conversation up, or start afresh), as quiet buttons one under another. The
    * panel's height is the sum of its rows, so it opens where it fits.
    */
-  private static lotus.api.Node<Pad.Msg> usage(Pad.Model m, Anchor at, Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> usage(Pad.Model m, Anchor at, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var h = m.harness();
@@ -1645,18 +1623,18 @@ final class Menus {
     float gap = t.space(2);
     float line = 16;
     var color = levelColor(use.level(), t);
-    var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     float height = 0;
 
     rows.add(
         ui.row(
                 k.text("Context window", Type.SM)
-                    .fontWeight(lotus.api.FontWeight.SEMI_BOLD)
+                    .fontWeight(FontWeight.SEMI_BOLD)
                     .color(t.foreground())
                     .grow(1)
                     .maxLines(1),
                 k.text(use.known() && use.counted() ? use.percent() + "%" : "", Type.SM)
-                    .fontWeight(lotus.api.FontWeight.SEMI_BOLD)
+                    .fontWeight(FontWeight.SEMI_BOLD)
                     .color(use.level() == ContextUse.Level.NORMAL ? t.foreground() : color)
                     .noWrap())
             .align(Align.CENTER)
@@ -1689,7 +1667,7 @@ final class Menus {
     rows.add(k.separator().key("rule"));
     height += 1;
 
-    var facts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var facts = new ArrayList<Node.Keyed<Pad.Msg>>();
     if (use.counted() && used.cached() > 0) {
       facts.add(
           fact(
@@ -1710,9 +1688,7 @@ final class Menus {
       var said =
           Spending.percent(w.used())
               + " used"
-              + Spending.resets(w, java.time.ZoneId.systemDefault())
-                  .map(r -> " · resets " + r)
-                  .orElse("");
+              + Spending.resets(w, ZoneId.systemDefault()).map(r -> " · resets " + r).orElse("");
       facts.add(
           fact(k, (w.label().isEmpty() ? w.key() : w.label()) + " limit", said)
               .key("limit-" + w.key()));
@@ -1726,7 +1702,7 @@ final class Menus {
             .key("hint"));
     height += 3 * line;
 
-    var actions = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var actions = new ArrayList<Node.Keyed<Pad.Msg>>();
     boolean canCompact =
         !h.session().busy()
             && !h.layout().gone(h.session().id())
@@ -1760,7 +1736,7 @@ final class Menus {
   }
 
   /** A label on the left, its value on the right. */
-  private static lotus.api.Node.Box<Pad.Msg> fact(Kit<Pad.Msg> k, String label, String value) {
+  private static Node.Box<Pad.Msg> fact(Kit<Pad.Msg> k, String label, String value) {
     var t = k.theme();
     return k.ui()
         .row(

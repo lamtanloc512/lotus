@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URI;
@@ -13,18 +14,31 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.Catalog;
+import lotus.api.Platform;
+import lotus.process.Programs;
 
 /**
  * OpenCode as a backend (ADR 0083): one {@code opencode serve} on loopback, started when first
@@ -42,7 +56,7 @@ public final class OpenCode implements AutoCloseable {
   public static final String NAME = "OpenCode";
 
   /** The line that installs OpenCode on this machine, for messages and to copy. */
-  public static final String INSTALL = install(lotus.api.Platform.current());
+  public static final String INSTALL = install(Platform.current());
 
   /** How long {@code opencode serve} may take to print its address and password. */
   static final Duration STARTUP = Duration.ofSeconds(30);
@@ -53,7 +67,7 @@ public final class OpenCode implements AutoCloseable {
    * default policy blocks {@code npm.ps1}). OpenCode 1's script and its npm package {@code
    * opencode-ai} are not it. Pure.
    */
-  public static String install(lotus.api.Platform platform) {
+  public static String install(Platform platform) {
     return switch (platform) {
       case MAC, LINUX -> "curl -fsSL https://opencode.ai/v2/install | bash";
       case WINDOWS -> "npm.cmd install -g @opencode/cli";
@@ -109,7 +123,7 @@ public final class OpenCode implements AutoCloseable {
   public static Optional<Path> find(List<Path> dirs) {
     var all = new ArrayList<>(dirs);
     all.add(Path.of(System.getProperty("user.home"), ".opencode", "bin"));
-    return lotus.process.Programs.find(all, "opencode");
+    return Programs.find(all, "opencode");
   }
 
   /**
@@ -176,19 +190,19 @@ public final class OpenCode implements AutoCloseable {
     if (own != null) {
       dirs.add(own);
     }
-    pb.environment().put("PATH", String.join(java.io.File.pathSeparator, dirs));
+    pb.environment().put("PATH", String.join(File.pathSeparator, dirs));
     pb.redirectErrorStream(true);
     var process = pb.start();
     var in =
         new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-    var ready = new java.util.concurrent.CompletableFuture<Started>();
+    var ready = new CompletableFuture<Started>();
     Thread.ofVirtual()
         .name("opencode-out")
         .start(() -> read(in, ready)); // a full pipe would stop the server
     Started started;
     try {
-      started = ready.get(startup.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
-    } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+      started = ready.get(startup.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (TimeoutException | ExecutionException e) {
       process.destroyForcibly();
       throw new IOException(
           "OpenCode's server did not say where it listens within "
@@ -218,7 +232,7 @@ public final class OpenCode implements AutoCloseable {
 
   static Started started(String line) {
     var s = line.strip();
-    var lower = s.toLowerCase(java.util.Locale.ROOT);
+    var lower = s.toLowerCase(Locale.ROOT);
     if (lower.startsWith("server listening on ")) {
       var url = s.substring("server listening on ".length()).strip();
       return new Started(
@@ -237,8 +251,7 @@ public final class OpenCode implements AutoCloseable {
    * once both are printed, then drains the log, which is not shown; fails it when the output ends
    * first.
    */
-  private static void read(
-      BufferedReader in, java.util.concurrent.CompletableFuture<Started> ready) {
+  private static void read(BufferedReader in, CompletableFuture<Started> ready) {
     Optional<String> url = Optional.empty();
     Optional<String> password = Optional.empty();
     try (in) {
@@ -302,14 +315,14 @@ public final class OpenCode implements AutoCloseable {
    * file before.
    */
   private static final class Turn {
-    final java.util.stream.Stream<String> lines;
-    final java.util.Iterator<String> it;
+    final Stream<String> lines;
+    final Iterator<String> it;
     final Path root;
     OpenCodeEvents.Reader reader;
     final Map<String, Map.Entry<String, String>> before =
-        new java.util.HashMap<>(); // call → its file and text
+        new HashMap<>(); // call → its file and text
 
-    Turn(java.util.stream.Stream<String> lines, Path root, OpenCodeEvents.Reader reader) {
+    Turn(Stream<String> lines, Path root, OpenCodeEvents.Reader reader) {
       this.lines = lines;
       this.it = lines.iterator();
       this.root = root;
@@ -345,7 +358,7 @@ public final class OpenCode implements AutoCloseable {
               .header("Accept", "text/event-stream")
               .GET()
               .build();
-      HttpResponse<java.util.stream.Stream<String>> stream;
+      HttpResponse<Stream<String>> stream;
       try {
         stream = http.send(events, HttpResponse.BodyHandlers.ofLines());
       } catch (InterruptedException e) {
@@ -436,8 +449,8 @@ public final class OpenCode implements AutoCloseable {
   private static String text(Path root, String path) {
     try {
       var file = root.resolve(path);
-      return java.nio.file.Files.isRegularFile(file) && java.nio.file.Files.size(file) < 2_000_000
-          ? java.nio.file.Files.readString(file)
+      return Files.isRegularFile(file) && Files.size(file) < 2_000_000
+          ? Files.readString(file)
           : "";
     } catch (IOException | RuntimeException e) {
       return "";
@@ -515,7 +528,7 @@ public final class OpenCode implements AutoCloseable {
       return;
     }
     var order = new ArrayList<>(waiting.keySet());
-    order.sort(java.util.Comparator.comparing(c -> !said.get(c)));
+    order.sort(Comparator.comparing(c -> !said.get(c)));
     for (var call : order) {
       boolean yes = said.get(call);
       var body = JSON.createObjectNode().put("decision", yes ? "once" : "reject");
@@ -589,7 +602,7 @@ public final class OpenCode implements AutoCloseable {
   }
 
   /** The models OpenCode offers, as {@code provider/model}. */
-  public List<lotus.agent.scope.Catalog.Entry> models() throws IOException {
+  public List<Catalog.Entry> models() throws IOException {
     return OpenCodeEvents.models(call("GET", "/api/model", null));
   }
 

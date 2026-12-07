@@ -3,14 +3,22 @@ package lotus.pad;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Properties;
+import lotus.agent.CompactAt;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
 import lotus.api.Indent;
+import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.Theme;
 
@@ -66,7 +74,7 @@ record Prefs(
     int uiSize,
     UiFont uiFont,
     int panel,
-    List<java.nio.file.Path> projects,
+    List<Path> projects,
     boolean predict,
     boolean blame,
     Saving saving,
@@ -93,7 +101,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -145,7 +153,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -229,7 +237,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -277,7 +285,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -352,7 +360,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -396,7 +404,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -438,7 +446,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving) {
@@ -506,7 +514,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame,
       Saving saving,
@@ -632,7 +640,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict,
       boolean blame) {
     this(
@@ -705,7 +713,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects,
+      List<Path> projects,
       boolean predict) {
     this(
         appearance,
@@ -768,7 +776,7 @@ record Prefs(
       int uiSize,
       UiFont uiFont,
       int panel,
-      List<java.nio.file.Path> projects) {
+      List<Path> projects) {
     this(
         appearance,
         codeSize,
@@ -846,7 +854,7 @@ record Prefs(
   }
 
   /** These prefs with {@code list} as the projects. */
-  Prefs projects(List<java.nio.file.Path> list) {
+  Prefs projects(List<Path> list) {
     return new Prefs(
         appearance,
         codeSize,
@@ -964,10 +972,10 @@ record Prefs(
    * at {@code min}, so a panel snaps shut rather than shrinking to nothing, and opens again if the
    * same drag comes back.
    */
-  static java.util.OptionalInt fit(float wanted, int min, int max) {
+  static OptionalInt fit(float wanted, int min, int max) {
     return wanted < min * CLOSE_BELOW
-        ? java.util.OptionalInt.empty()
-        : java.util.OptionalInt.of(Math.clamp(Math.round(wanted), min, max));
+        ? OptionalInt.empty()
+        : OptionalInt.of(Math.clamp(Math.round(wanted), min, max));
   }
 
   /** With the sidebar's default width. */
@@ -1484,7 +1492,7 @@ record Prefs(
    * The fonts are {@code system}'s unless the user chose the Auvyx faces, and the type scale is the
    * workbench font size.
    */
-  Look look(Theme system, java.util.Optional<Look> imported) {
+  Look look(Theme system, Optional<Look> imported) {
     boolean dark =
         switch (appearance) {
           case SYSTEM -> system.darkMode();
@@ -1506,28 +1514,28 @@ record Prefs(
    * faces, {@code system} the system's), else the Auvyx faces or {@code system}'s as {@link
    * #uiFont} says. Code keeps its own.
    */
-  lotus.kit.Fonts uiFonts(lotus.kit.Fonts system) {
+  Fonts uiFonts(Fonts system) {
     var family = options.text("ui_font_family").strip();
     if (family.isEmpty()) {
-      return uiFont == UiFont.AUVYX ? lotus.kit.Fonts.auvyx() : system;
+      return uiFont == UiFont.AUVYX ? Fonts.auvyx() : system;
     }
-    return switch (family.toLowerCase(java.util.Locale.ROOT)) {
-      case "auvyx" -> lotus.kit.Fonts.auvyx();
+    return switch (family.toLowerCase(Locale.ROOT)) {
+      case "auvyx" -> Fonts.auvyx();
       case "system" -> system;
-      default -> new lotus.kit.Fonts(family, system.mono(), family);
+      default -> new Fonts(family, system.mono(), family);
     };
   }
 
   /** The settings file's text. */
   String print() {
     var p = new Properties();
-    p.setProperty("appearance", appearance.name().toLowerCase(java.util.Locale.ROOT));
+    p.setProperty("appearance", appearance.name().toLowerCase(Locale.ROOT));
     p.setProperty("codeSize", String.valueOf(codeSize));
     p.setProperty("indent", indent.tabs() ? "tabs" : String.valueOf(indent.unit().length()));
     p.setProperty("lineNumbers", String.valueOf(lineNumbers));
     p.setProperty("guides", String.valueOf(guides));
     p.setProperty("autoClose", String.valueOf(autoClose));
-    p.setProperty("defaultMode", defaultMode.name().toLowerCase(java.util.Locale.ROOT));
+    p.setProperty("defaultMode", defaultMode.name().toLowerCase(Locale.ROOT));
     p.setProperty("agent.maxSteps", String.valueOf(agent.maxSteps()));
     p.setProperty("agent.allowedCommands", String.join("\n", agent.allowedCommands()));
     p.setProperty("agent.readAgentsMd", String.valueOf(agent.readAgentsMd()));
@@ -1535,7 +1543,7 @@ record Prefs(
     p.setProperty("agent.compactOther", String.valueOf(agent.compactAt().other()));
     p.setProperty("sidebar", String.valueOf(sidebar));
     p.setProperty("uiSize", String.valueOf(uiSize));
-    p.setProperty("uiFont", uiFont.name().toLowerCase(java.util.Locale.ROOT));
+    p.setProperty("uiFont", uiFont.name().toLowerCase(Locale.ROOT));
     p.setProperty("theme", theme.print());
     p.setProperty("panel", String.valueOf(panel));
     p.setProperty("panel.editor", String.valueOf(beside));
@@ -1555,15 +1563,13 @@ record Prefs(
     p.setProperty("terminal.scrollback", String.valueOf(terminal.scrollback()));
     p.setProperty("terminal.optionAsMeta", String.valueOf(terminal.optionAsMeta()));
     p.setProperty("terminal.clipboard", String.valueOf(terminal.clipboard()));
-    p.setProperty(
-        "projects",
-        String.join("\n", projects.stream().map(java.nio.file.Path::toString).toList()));
+    p.setProperty("projects", String.join("\n", projects.stream().map(Path::toString).toList()));
     options.user().forEach((k, v) -> p.setProperty(OPTION + k, v));
     var out = new StringWriter();
     try {
       p.store(out, "Lotuspad settings");
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e); // a StringWriter does not fail
+      throw new UncheckedIOException(e); // a StringWriter does not fail
     }
     return out.toString();
   }
@@ -1594,7 +1600,7 @@ record Prefs(
             .toList();
     int steps = Math.max(1, integer(p.getProperty("agent.maxSteps"), d.agent().maxSteps()));
     var compact =
-        new lotus.agent.CompactAt(
+        new CompactAt(
             integer(p.getProperty("agent.compactStrong"), d.agent().compactAt().strong()),
             integer(p.getProperty("agent.compactOther"), d.agent().compactAt().other()));
     var agent =
@@ -1620,7 +1626,7 @@ record Prefs(
         Arrays.stream(p.getProperty("projects", "").split("\n"))
             .map(String::strip)
             .filter(x -> !x.isEmpty())
-            .map(java.nio.file.Path::of)
+            .map(Path::of)
             .toList(),
         bool(p.getProperty("predict"), d.predict()),
         bool(p.getProperty("blame"), d.blame()),
@@ -1652,7 +1658,7 @@ record Prefs(
   static final String OPTION = "o.";
 
   private static Map<String, String> options(Properties p) {
-    var out = new java.util.HashMap<String, String>();
+    var out = new HashMap<String, String>();
     for (var name : p.stringPropertyNames()) {
       if (name.startsWith(OPTION)) {
         out.put(name.substring(OPTION.length()), p.getProperty(name));

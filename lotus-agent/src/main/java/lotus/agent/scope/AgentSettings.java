@@ -1,11 +1,20 @@
 package lotus.agent.scope;
 
 import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.function.Function;
+import lotus.agent.AtomicFile;
 
 /**
  * Which model the agent talks to: the provider, its API key, the model and an optional address (for
@@ -30,12 +39,12 @@ public record AgentSettings(
     String baseUrl,
     Effort effort,
     Auth auth,
-    java.util.Map<String, String> keys) {
+    Map<String, String> keys) {
 
   /** Without other services' keys. */
   public AgentSettings(
       Provider provider, String apiKey, String model, String baseUrl, Effort effort, Auth auth) {
-    this(provider, apiKey, model, baseUrl, effort, auth, java.util.Map.of());
+    this(provider, apiKey, model, baseUrl, effort, auth, Map.of());
   }
 
   /**
@@ -94,8 +103,8 @@ public record AgentSettings(
      * The effort a command line calls {@code name} ({@code xhigh}, {@code max}…); empty for a name
      * it does not take.
      */
-    public static java.util.Optional<Effort> named(String name) {
-      return java.util.Arrays.stream(values()).filter(e -> e.claude.equals(name)).findFirst();
+    public static Optional<Effort> named(String name) {
+      return Arrays.stream(values()).filter(e -> e.claude.equals(name)).findFirst();
     }
   }
 
@@ -111,8 +120,8 @@ public record AgentSettings(
   }
 
   /** The Claude models offered in the composer, best first. */
-  public static final java.util.List<String> CLAUDE_MODELS =
-      java.util.List.of("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5");
+  public static final List<String> CLAUDE_MODELS =
+      List.of("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5");
 
   /** How many tokens the model can read at once. */
   public int contextWindow() {
@@ -190,7 +199,7 @@ public record AgentSettings(
     Objects.requireNonNull(baseUrl, "baseUrl");
     Objects.requireNonNull(effort, "effort");
     Objects.requireNonNull(auth, "auth");
-    keys = java.util.Map.copyOf(keys);
+    keys = Map.copyOf(keys);
   }
 
   /** The host a provider's own service is at, when no address is set. */
@@ -214,7 +223,7 @@ public record AgentSettings(
       return defaultHost(p);
     }
     u = u.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "");
-    var lower = u.toLowerCase(java.util.Locale.ROOT);
+    var lower = u.toLowerCase(Locale.ROOT);
     if (lower.startsWith(OPENCODE + "/inference/go") || lower.startsWith(OPENCODE + "/zen/go")) {
       return OPENCODE_GO; // OpenCode Go is a service of its own on OpenCode's host, with its own
       // key slot
@@ -227,7 +236,7 @@ public record AgentSettings(
     if (at >= 0) {
       u = u.substring(at + 1);
     }
-    u = u.toLowerCase(java.util.Locale.ROOT);
+    u = u.toLowerCase(Locale.ROOT);
     return u.isEmpty() ? defaultHost(p) : u;
   }
 
@@ -259,7 +268,7 @@ public record AgentSettings(
    * The Console account applies to Anthropic's own service only.
    */
   public AgentSettings withAddress(Provider next, String address) {
-    var map = new java.util.HashMap<>(keys);
+    var map = new HashMap<>(keys);
     if (!apiKey.isBlank()) {
       map.put(host(), apiKey);
     }
@@ -337,7 +346,7 @@ public record AgentSettings(
    * variable's value, or {@code null}). Pure; {@code read(render(s, env), env)} is {@code s}
    * whenever {@code s} has a key and no kept key for its own host.
    */
-  static AgentSettings read(Properties p, java.util.function.Function<String, String> env) {
+  static AgentSettings read(Properties p, Function<String, String> env) {
     var named = p.getProperty("provider", "").strip();
     var provider = Provider.ANTHROPIC;
     for (var v : Provider.values()) {
@@ -366,7 +375,7 @@ public record AgentSettings(
     }
     var auth =
         "console".equalsIgnoreCase(p.getProperty("auth", "").strip()) ? Auth.CONSOLE : Auth.KEY;
-    var keys = new java.util.HashMap<String, String>();
+    var keys = new HashMap<String, String>();
     for (var e : ENV_KEYS.entrySet()) {
       var v = env.apply(e.getValue());
       if (v != null && !v.isBlank()) {
@@ -389,8 +398,8 @@ public record AgentSettings(
   }
 
   /** The environment variables services' keys are read from when none is saved, by host. */
-  static final java.util.Map<String, String> ENV_KEYS =
-      java.util.Map.of(
+  static final Map<String, String> ENV_KEYS =
+      Map.of(
           "api.anthropic.com",
           "ANTHROPIC_API_KEY",
           "api.openai.com",
@@ -409,14 +418,14 @@ public record AgentSettings(
   /**
    * These settings as the file keeps them; a key {@code env} holds for its host stays there. Pure.
    */
-  Properties render(java.util.function.Function<String, String> env) {
+  Properties render(Function<String, String> env) {
     var p = new Properties();
-    p.setProperty("provider", provider.name().toLowerCase(java.util.Locale.ROOT));
+    p.setProperty("provider", provider.name().toLowerCase(Locale.ROOT));
     p.setProperty("apiKey", apiKey);
     p.setProperty("model", model);
     p.setProperty("baseUrl", baseUrl);
-    p.setProperty("effort", effort.name().toLowerCase(java.util.Locale.ROOT));
-    p.setProperty("auth", auth.name().toLowerCase(java.util.Locale.ROOT));
+    p.setProperty("effort", effort.name().toLowerCase(Locale.ROOT));
+    p.setProperty("auth", auth.name().toLowerCase(Locale.ROOT));
     for (var e : keys.entrySet()) {
       var fromEnv = Optional.ofNullable(ENV_KEYS.get(e.getKey())).map(env).orElse("");
       if (!e.getValue().equals(fromEnv.strip())) { // a key from the environment stays there
@@ -429,11 +438,11 @@ public record AgentSettings(
   /** Writes the settings to {@link #file()}, readable by this user only where the system allows. */
   public void save() throws IOException {
     var p = render(System::getenv);
-    lotus.agent.AtomicFile.privateFolders(file().getParent());
-    lotus.agent.AtomicFile.writePrivate(
+    AtomicFile.privateFolders(file().getParent());
+    AtomicFile.writePrivate(
         file(),
         out -> {
-          var writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
+          var writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
           p.store(writer, "Lotuspad agent settings");
           writer.flush();
         });

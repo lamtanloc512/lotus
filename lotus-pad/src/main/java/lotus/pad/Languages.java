@@ -1,11 +1,18 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import lotus.api.Color;
 import lotus.api.Highlighter;
 import lotus.api.Style;
 import lotus.api.Syntax;
@@ -55,7 +62,7 @@ final class Languages {
   /** How each kind of token looks in a language, from a syntax theme. */
   record Palette(Map<Kind, Style> styles) {
     static Palette of(SyntaxTheme syntax, String root) {
-      var styles = new java.util.EnumMap<Kind, Style>(Kind.class);
+      var styles = new EnumMap<Kind, Style>(Kind.class);
       for (var k : Kind.values()) {
         styles.put(
             k, syntax.style(root, k.scope + "." + root.substring(root.lastIndexOf('.') + 1)));
@@ -270,8 +277,8 @@ final class Languages {
     }
 
     /** How its family writes comments and strings, when the generic lexer reads it. */
-    java.util.Optional<LanguageCatalog.Lex> family() {
-      return java.util.Optional.ofNullable(LanguageCatalog.FAMILIES.get(lexer));
+    Optional<LanguageCatalog.Lex> family() {
+      return Optional.ofNullable(LanguageCatalog.FAMILIES.get(lexer));
     }
 
     /** What opens a block at the end of a line: a colon too in Python and YAML. */
@@ -479,18 +486,17 @@ final class Languages {
    */
   private static final Palette KINDS =
       new Palette(
-          java.util.Arrays.stream(Kind.values())
+          Arrays.stream(Kind.values())
               .collect(
-                  java.util.stream.Collectors.toUnmodifiableMap(
-                      k -> k,
-                      k -> Style.empty().color(lotus.api.Color.rgb(k.ordinal() + 1, 0, 0)))));
+                  Collectors.toUnmodifiableMap(
+                      k -> k, k -> Style.empty().color(Color.rgb(k.ordinal() + 1, 0, 0)))));
 
   /**
    * The kinds of token the language's lexer finds are not names: words, strings, numbers, comments,
    * markup.
    */
   private static final Set<Kind> NAMES =
-      java.util.EnumSet.of(Kind.TYPE, Kind.ANNOTATION, Kind.TAG, Kind.ATTRIBUTE);
+      EnumSet.of(Kind.TYPE, Kind.ANNOTATION, Kind.TAG, Kind.ATTRIBUTE);
 
   /**
    * Whether the character at {@code index} of {@code text} is part of a name that something can be
@@ -515,7 +521,7 @@ final class Languages {
       if (index <= lineEnd) {
         for (var t : line.tokens()) {
           if (t.start() + lineStart <= index && index < t.end() + lineStart) {
-            int ordinal = t.style().color().map(lotus.api.Color::red).orElse(0) - 1;
+            int ordinal = t.style().color().map(Color::red).orElse(0) - 1;
             return ordinal >= 0 && NAMES.contains(Kind.values()[ordinal]);
           }
         }
@@ -844,7 +850,7 @@ final class Languages {
         lex.noCase()
             ? keywords.stream()
                 .map(w -> w.toLowerCase(Locale.ROOT))
-                .collect(java.util.stream.Collectors.toUnmodifiableSet())
+                .collect(Collectors.toUnmodifiableSet())
             : keywords;
     return (line, state) -> {
       var out = new ArrayList<Highlighter.Token>();
@@ -1003,7 +1009,7 @@ final class Languages {
 
   private static List<Highlighter.Token> sorted(List<Highlighter.Token> tokens) {
     var out = new ArrayList<>(tokens);
-    out.sort(java.util.Comparator.comparingInt(Highlighter.Token::start));
+    out.sort(Comparator.comparingInt(Highlighter.Token::start));
     var clean = new ArrayList<Highlighter.Token>();
     int at = 0;
     for (var t : out) {

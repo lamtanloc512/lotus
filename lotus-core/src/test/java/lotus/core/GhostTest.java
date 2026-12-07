@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Optional;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Ghost;
 import lotus.api.Next;
@@ -27,7 +28,7 @@ class GhostTest {
     Program<String, Object> program =
         Program.of(
             text,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) -> UI.column(UI.editor(t, x -> x).ghost(ghost).grow(1)).grow(1),
             (t, msg) -> Next.of((String) msg));
     return Headless.start(program, Size.of(600, 200), Trees.TEXT, Platform.MAC).settle();

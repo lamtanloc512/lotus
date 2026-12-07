@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import lotus.agent.codex.ProjectConfig;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -28,9 +31,9 @@ class CodexTrustLawsTest {
     var config = Arbitraries.of(SERVER, "# nothing\n", "", "model = \"o3\"");
     var hooks = Arbitraries.of(HOOK, "not json", "{}");
     var rules = Arbitraries.of(RULE, "# no rules\n");
-    return net.jqwik.api.Combinators.combine(config.optional(), hooks.optional(), rules.optional())
+    return Combinators.combine(config.optional(), hooks.optional(), rules.optional())
         .as((c, h, r) -> {
-          var out = new java.util.LinkedHashMap<String, String>();
+          var out = new LinkedHashMap<String, String>();
           c.ifPresent(t -> out.put(ProjectConfig.CONFIG, t));
           h.ifPresent(t -> out.put(ProjectConfig.HOOKS, t));
           r.ifPresent(t -> out.put(ProjectConfig.RULES + "/default.rules", t));
@@ -93,7 +96,7 @@ class CodexTrustLawsTest {
       assertThat(CodexTrust.trusted(root.resolve("home"), home)).isTrue();
     } finally {
       try (var files = Files.walk(root)) {
-        for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
           Files.delete(f);
         }
       }

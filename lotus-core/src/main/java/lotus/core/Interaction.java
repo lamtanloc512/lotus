@@ -1,19 +1,45 @@
 package lotus.core;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import lotus.api.Anchor;
+import lotus.api.Border;
 import lotus.api.Cells;
+import lotus.api.Change;
+import lotus.api.Color;
+import lotus.api.Cursor;
+import lotus.api.Delta;
+import lotus.api.EditorOptions;
+import lotus.api.Handler;
+import lotus.api.Highlighter;
+import lotus.api.Icon;
+import lotus.api.InlineBlock;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.api.ScrollAnchor;
 import lotus.api.Style;
+import lotus.api.Syntax;
+import lotus.api.Viewport;
 import lotus.motion.Spring;
 import lotus.motion.Track;
 
@@ -90,7 +116,7 @@ public final class Interaction {
       Optional<Point> hover,
       Motion motion,
       Map<NodeId, Area> areas,
-      java.util.Set<NodeId> seen,
+      Set<NodeId> seen,
       Clicks clicks,
       Rest rest,
       Reach reach,
@@ -103,7 +129,7 @@ public final class Interaction {
       Objects.requireNonNull(hover, "hover");
       Objects.requireNonNull(motion, "motion");
       areas = Map.copyOf(areas);
-      seen = java.util.Set.copyOf(seen);
+      seen = Set.copyOf(seen);
       Objects.requireNonNull(clicks, "clicks");
       Objects.requireNonNull(rest, "rest");
       Objects.requireNonNull(reach, "reach");
@@ -264,24 +290,19 @@ public final class Interaction {
    *     Chords})
    */
   public record Reach(
-      java.util.Set<Modifier> held,
+      Set<Modifier> held,
       Optional<Click> press,
       Optional<Over> over,
       boolean link,
-      lotus.api.Cursor shown,
+      Cursor shown,
       Optional<Chords.Pending> chord) {
     /** No key held, nothing pressed or reported, the arrow shown, no chord waiting. */
     public static final Reach NONE =
         new Reach(
-            java.util.Set.of(),
-            Optional.empty(),
-            Optional.empty(),
-            false,
-            lotus.api.Cursor.ARROW,
-            Optional.empty());
+            Set.of(), Optional.empty(), Optional.empty(), false, Cursor.ARROW, Optional.empty());
 
     public Reach {
-      held = java.util.Set.copyOf(held);
+      held = Set.copyOf(held);
       Objects.requireNonNull(press, "press");
       Objects.requireNonNull(over, "over");
       Objects.requireNonNull(shown, "shown");
@@ -290,10 +311,10 @@ public final class Interaction {
 
     /** The command key alone is held: Command on macOS, Control elsewhere. */
     boolean command(Platform platform) {
-      return held.equals(java.util.Set.of(platform.command()));
+      return held.equals(Set.of(platform.command()));
     }
 
-    Reach held(java.util.Set<Modifier> held) {
+    Reach held(Set<Modifier> held) {
       return new Reach(held, press, over, link, shown, chord);
     }
 
@@ -301,7 +322,7 @@ public final class Interaction {
       return new Reach(held, press, over, link, shown, chord);
     }
 
-    Reach shown(lotus.api.Cursor shown) {
+    Reach shown(Cursor shown) {
       return new Reach(held, press, over, link, shown, chord);
     }
 
@@ -403,7 +424,7 @@ public final class Interaction {
     }
     var oldest =
         areas.entrySet().stream()
-            .sorted(java.util.Comparator.comparingDouble(e -> e.getValue().usedAt()))
+            .sorted(Comparator.comparingDouble(e -> e.getValue().usedAt()))
             .toList();
     int size = areas.size();
     for (var e : oldest) {
@@ -454,7 +475,7 @@ public final class Interaction {
       List<Selections.Range> extra,
       Optional<Integer> box,
       List<DisplayMap.Fold> folds,
-      Optional<lotus.api.Anchor> told) {
+      Optional<Anchor> told) {
     public Area {
       Objects.requireNonNull(told, "told");
       folds = List.copyOf(folds);
@@ -495,7 +516,7 @@ public final class Interaction {
     }
 
     /** With the caret told at {@code told}. */
-    Area told(Optional<lotus.api.Anchor> told) {
+    Area told(Optional<Anchor> told) {
       return new Area(
           edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
     }
@@ -587,12 +608,12 @@ public final class Interaction {
     }
 
     /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
-    static Area of(lotus.api.Rope text, double now) {
+    static Area of(Rope text, double now) {
       return of(text, now, Optional.empty());
     }
 
     /** A fresh editor on {@code text} of {@code document}: caret at the start, nothing to undo. */
-    static Area of(lotus.api.Rope text, double now, Optional<Object> document) {
+    static Area of(Rope text, double now, Optional<Object> document) {
       return new Area(
           TextEdit.multiline(text), History.of(document), -1, 0, 0, Optional.empty(), now);
     }
@@ -602,7 +623,7 @@ public final class Interaction {
      * no composition, no column kept for ↑ and ↓; the frame that adopts it scrolls the caret into
      * view.
      */
-    static Area opened(lotus.api.Rope text, double now, Optional<Object> document) {
+    static Area opened(Rope text, double now, Optional<Object> document) {
       var edit = TextEdit.multiline(text);
       return new Area(
           edit.select(text.length(), text.length()),
@@ -726,9 +747,9 @@ public final class Interaction {
    * keys) and with each key event, modifier keys alone included. A key released while the window is
    * not in front is never seen, so a host sends an empty set when the window loses focus.
    */
-  public record Held(java.util.Set<Modifier> modifiers) implements Event {
+  public record Held(Set<Modifier> modifiers) implements Event {
     public Held {
-      modifiers = java.util.Set.copyOf(modifiers);
+      modifiers = Set.copyOf(modifiers);
     }
   }
 
@@ -819,7 +840,7 @@ public final class Interaction {
    * The clipboard, answering a {@link RequestPaste}: its text, and the files it holds (copied in
    * the file manager, or a picture the host wrote to a file of its own).
    */
-  public record Paste(String text, List<java.nio.file.Path> files) implements Event {
+  public record Paste(String text, List<Path> files) implements Event {
     public Paste {
       Objects.requireNonNull(text, "text");
       files = List.copyOf(files);
@@ -862,7 +883,7 @@ public final class Interaction {
   public record Send<M>(M message) implements Effect<M> {}
 
   /** Show {@code cursor}. */
-  public record SetCursor<M>(lotus.api.Cursor cursor) implements Effect<M> {}
+  public record SetCursor<M>(Cursor cursor) implements Effect<M> {}
 
   /** Put {@code text} on the clipboard. */
   public record Copy<M>(String text) implements Effect<M> {}
@@ -916,7 +937,7 @@ public final class Interaction {
         Optional.empty(),
         new Motion(0, Map.of(), 0, reduceMotion),
         Map.of(),
-        java.util.Set.of(),
+        Set.of(),
         Clicks.NONE,
         Rest.NONE,
         Reach.NONE,
@@ -1067,8 +1088,7 @@ public final class Interaction {
             var pasted =
                 files.isEmpty()
                     ? t
-                    : shellWords(
-                        files.stream().map(java.nio.file.Path::toString).toList(), platform);
+                    : shellWords(files.stream().map(Path::toString).toList(), platform);
             focusedGrid(state, measured)
                 .get()
                 .on()
@@ -1155,7 +1175,7 @@ public final class Interaction {
       FocusTree.Target<M> target,
       Point at,
       TextMeasurer text,
-      java.util.function.BiFunction<Integer, Integer, Cells.Mouse> make,
+      BiFunction<Integer, Integer, Cells.Mouse> make,
       List<Effect<M>> out) {
     var g = target.grid().orElseThrow();
     if (g.on().mouse().isEmpty()) {
@@ -1208,8 +1228,8 @@ public final class Interaction {
         .flatMap(FocusTree.Target::editor)
         .map(ed -> ed.assist().options().hideMouse())
         .filter(h ->
-            h == lotus.api.EditorOptions.HideMouse.ON_TYPING_AND_ACTION
-                || h == lotus.api.EditorOptions.HideMouse.ON_TYPING && !action)
+            h == EditorOptions.HideMouse.ON_TYPING_AND_ACTION
+                || h == EditorOptions.HideMouse.ON_TYPING && !action)
         .isPresent();
   }
 
@@ -1283,7 +1303,7 @@ public final class Interaction {
    * Where the pointer is over an editor's text: the index under it and the place of its line, for a
    * hover message.
    */
-  private record Spot(int index, lotus.api.Anchor anchor) {}
+  private record Spot(int index, Anchor anchor) {}
 
   /**
    * The {@link Spot} under {@code at} in the editor {@code target}, unless it is over the line
@@ -1318,8 +1338,7 @@ public final class Interaction {
     var found =
         exact
             ? Editors.charAt(Editors.map(area, m, box), area, m, box, at, text)
-            : java.util.OptionalInt.of(
-                Editors.indexAt(Editors.map(area, m, box), area, m, box, at, text));
+            : OptionalInt.of(Editors.indexAt(Editors.map(area, m, box), area, m, box, at, text));
     if (found.isEmpty()) {
       return Optional.empty();
     }
@@ -1329,12 +1348,11 @@ public final class Interaction {
     float top = box.y() + Editors.top(map, map.rowOf(index), m) - area.scrollY();
     return Optional.of(
         new Spot(
-            index,
-            new lotus.api.Anchor(at.x(), top, window.width(), window.height(), 0, m.lineHeight())));
+            index, new Anchor(at.x(), top, window.width(), window.height(), 0, m.lineHeight())));
   }
 
   /** A box with a {@link lotus.api.Handler.OnHoverChange} handler, and the handler. */
-  private record Watcher<M>(LayoutBox<M> box, lotus.api.Handler.OnHoverChange<M> handler) {}
+  private record Watcher<M>(LayoutBox<M> box, Handler.OnHoverChange<M> handler) {}
 
   /**
    * The boxes under {@code at}, outermost first, that want to know when the pointer enters or
@@ -1345,7 +1363,7 @@ public final class Interaction {
     for (var box : at.map(p -> HitTest.path(measured, p)).orElse(List.of())) {
       if (box.content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnHoverChange<M> change) {
+          if (h instanceof Handler.OnHoverChange<M> change) {
             out.add(new Watcher<>(box, change));
           }
         }
@@ -1498,14 +1516,14 @@ public final class Interaction {
           var areas = new HashMap<>(s.areas());
           var options = editor.get().assist().options();
           if (count == 1
-              && held.equals(java.util.Set.of(options.addsCaret(platform)))
+              && held.equals(Set.of(options.addsCaret(platform)))
               && s.focus().map(f -> f.id().equals(target.id())).orElse(false)) {
             // Option-click: one more caret (task 1.6)
             var all =
                 Multi.selections(area.edit(), area.extra()).add(Selections.Range.caret(index));
             var r = Multi.split(area.edit().text(), all, true);
             areas.put(target.id(), area.selections(r.primary(), r.extra()));
-          } else if (count == 1 && held.equals(java.util.Set.of(Modifier.ALT, Modifier.SHIFT))) {
+          } else if (count == 1 && held.equals(Set.of(Modifier.ALT, Modifier.SHIFT))) {
             // Shift-Option press: a column selection, dragged from here
             areas.put(
                 target.id(),
@@ -1526,7 +1544,7 @@ public final class Interaction {
           selecting = count == 1;
           blurred = false;
           if (count == 1
-              && held.equals(java.util.Set.of(options.followsLinks(platform)))
+              && held.equals(Set.of(options.followsLinks(platform)))
               && editor.get().assist().links().onClick().isPresent()) {
             reach =
                 reach.press(
@@ -1571,7 +1589,7 @@ public final class Interaction {
                   .anyMatch(b ->
                       b.content() instanceof Node.Box<M> box
                           && box.handlers().stream()
-                              .anyMatch(h -> h instanceof lotus.api.Handler.DragWindow<M>));
+                              .anyMatch(h -> h instanceof Handler.DragWindow<M>));
           if (drags) { // a title bar: the window moves, focus stays where it was
             out.add(new MoveWindow<>(count));
           } else {
@@ -1785,7 +1803,7 @@ public final class Interaction {
                             e instanceof Pointer.Move || e instanceof Pointer.Leave
                                 ? Node.Editor.Assist.HOVER_LEFT
                                 : Node.Editor.Assist.HOVER_ENDED,
-                            new lotus.api.Anchor(0, 0, w.width(), w.height())),
+                            new Anchor(0, 0, w.width(), w.height())),
                         "onHover returned null")));
           });
     }
@@ -1955,8 +1973,7 @@ public final class Interaction {
                     && reach
                         .held()
                         .equals(
-                            java.util.Set.of(
-                                t.editor().get().assist().options().followsLinks(platform))));
+                            Set.of(t.editor().get().assist().options().followsLinks(platform))));
     var spot = target.flatMap(t -> spotAt(s, placed, text, t, at.get(), true));
     var over = spot.map(sp -> new Over(target.get().id(), sp.index()));
     if (!over.equals(reach.over())) {
@@ -1974,7 +1991,7 @@ public final class Interaction {
                             Objects.requireNonNull(
                                 f.apply(
                                     Node.Editor.Links.LINK_OFF,
-                                    new lotus.api.Anchor(0, 0, w.width(), w.height())),
+                                    new Anchor(0, 0, w.width(), w.height())),
                                 "onOver returned null")));
                   }));
       spot.flatMap(sp ->
@@ -2016,18 +2033,18 @@ public final class Interaction {
    * @param placed the frame as it stands on screen ({@link #placed})
    * @param text measures text, to tell an editor's text from its line numbers
    */
-  public static <M> lotus.api.Cursor cursor(State<M> s, Measured<M> placed, TextMeasurer text) {
+  public static <M> Cursor cursor(State<M> s, Measured<M> placed, TextMeasurer text) {
     if (s.pointer() instanceof Pointer.Dragging<M> d) {
       return Pointer.shape(d);
     }
     if (s.selecting() || s.sweep() instanceof Sweep.Sweeping) {
-      return lotus.api.Cursor.TEXT;
+      return Cursor.TEXT;
     }
     if (s.hover().isEmpty()) {
-      return lotus.api.Cursor.ARROW;
+      return Cursor.ARROW;
     }
     if (s.reach().link() || onMark(s, placed, text, s.hover().get())) {
-      return lotus.api.Cursor.HAND;
+      return Cursor.HAND;
     }
     return Cursors.at(placed, s.hover().get(), at -> onText(s, placed, text, at));
   }
@@ -2216,13 +2233,12 @@ public final class Interaction {
           && ed.submit().isPresent()
           && (k.modifiers().isEmpty()
               || k.modifiers()
-                  .equals(
-                      java.util.Set.of(platform.command())))) { // a chat box: Enter or ⌘Enter sends
+                  .equals(Set.of(platform.command())))) { // a chat box: Enter or ⌘Enter sends
         out.add(new Send<>(ed.submit().get()));
         return state;
       }
       if (enter
-          && k.modifiers().equals(java.util.Set.of(lotus.api.Modifier.SHIFT))
+          && k.modifiers().equals(Set.of(Modifier.SHIFT))
           && (ed.submit().isPresent() || ed.lists())) { // Shift+Enter breaks the line
         return applyArea(state, new EditKeys.Newline(), area.get(), ed, target.get(), text, out);
       }
@@ -2276,8 +2292,7 @@ public final class Interaction {
     if (k.key() == KeyCode.ESCAPE && mods.isEmpty() && state.textSelection().isPresent()) {
       return state.withSweep(Sweep.NONE);
     }
-    if (k.key() == KeyCode.TAB
-        && (mods.isEmpty() || mods.equals(java.util.Set.of(Modifier.SHIFT)))) {
+    if (k.key() == KeyCode.TAB && (mods.isEmpty() || mods.equals(Set.of(Modifier.SHIFT)))) {
       return traverse(state, laidOut, measured, !k.has(Modifier.SHIFT));
     }
     if ((k.key() == KeyCode.ENTER || k.key() == KeyCode.SPACE)
@@ -2422,8 +2437,7 @@ public final class Interaction {
     }
     return switch (command) {
       case EditKeys.GoToBracket _ -> !ed.syntax().brackets().isEmpty();
-      case EditKeys.ToggleComment _ ->
-          !(ed.syntax().comment() instanceof lotus.api.Syntax.Comment.None);
+      case EditKeys.ToggleComment _ -> !(ed.syntax().comment() instanceof Syntax.Comment.None);
       case EditKeys.Fold _ -> ed.assist().folding() && ed.lineNumbers();
       default -> true;
     };
@@ -2604,11 +2618,11 @@ public final class Interaction {
           var at = measured.screen(target);
           var window = measured.root().bounds();
           for (var h : b.handlers()) {
-            if (h instanceof lotus.api.Handler.OnContextMenu<M> menu) {
+            if (h instanceof Handler.OnContextMenu<M> menu) {
               out.add(
                   new Send<>(
                       menu.message(
-                          new lotus.api.Anchor(
+                          new Anchor(
                               at.x() + at.width() / 2,
                               at.y() + at.height() / 2,
                               window.width(),
@@ -2691,7 +2705,7 @@ public final class Interaction {
       TextMeasurer text,
       List<Effect<M>> out,
       boolean typing,
-      java.util.function.UnaryOperator<TextEdit> change) {
+      UnaryOperator<TextEdit> change) {
     return edit(s, measured, text, out, typing, change, (e, _) -> change.apply(e));
   }
 
@@ -2704,8 +2718,8 @@ public final class Interaction {
       TextMeasurer text,
       List<Effect<M>> out,
       boolean typing,
-      java.util.function.UnaryOperator<TextEdit> change,
-      java.util.function.BiFunction<TextEdit, Node.Editor<M>, TextEdit> inEditor) {
+      UnaryOperator<TextEdit> change,
+      BiFunction<TextEdit, Node.Editor<M>, TextEdit> inEditor) {
     var area = s.area();
     var editor = s.focus().flatMap(f -> FocusTree.find(measured, f.id()));
     if (area.isPresent() && editor.isPresent() && editor.get().editor().isPresent()) {
@@ -2836,17 +2850,13 @@ public final class Interaction {
   }
 
   /** What the focused editor makes of pasted files, when it takes them. */
-  private static <M> Optional<java.util.function.Function<List<java.nio.file.Path>, M>> pasteFiles(
+  private static <M> Optional<Function<List<Path>, M>> pasteFiles(
       State<M> s, Measured<M> measured) {
     return s.focus()
         .flatMap(f -> FocusTree.find(measured, f.id()))
         .flatMap(FocusTree.Target::editor)
         .flatMap(e ->
-            e.assist()
-                .onPasteFiles()
-                .map(f ->
-                    (java.util.function.Function<List<java.nio.file.Path>, M>)
-                        files -> f.apply(files)));
+            e.assist().onPasteFiles().map(f -> (Function<List<Path>, M>) files -> f.apply(files)));
   }
 
   /** Whether the focused node is an editor that refuses edits. */
@@ -2884,8 +2894,8 @@ public final class Interaction {
   // ---- editors ----------------------------------------------------------------------------
 
   /** The edit that turned {@code before} into {@code after}, as one replacement. */
-  private static lotus.api.Change changed(lotus.api.Rope before, lotus.api.Rope after) {
-    return lotus.api.Change.of(before, lotus.api.Delta.diff(before, after));
+  private static Change changed(Rope before, Rope after) {
+    return Change.of(before, Delta.diff(before, after));
   }
 
   /** The state of editor {@code ed} at {@code id}: kept, or fresh on its text. */
@@ -2945,7 +2955,7 @@ public final class Interaction {
           if (f.isEmpty() || area.folds().contains(f.get())) {
             return s;
           }
-          folds = new java.util.ArrayList<>(area.folds());
+          folds = new ArrayList<>(area.folds());
           folds.add(f.get());
         } else {
           folds = Folds.open(area.folds(), line);
@@ -3168,13 +3178,13 @@ public final class Interaction {
       return Optional.empty();
     }
     if (closed.isPresent()) {
-      var folds = new java.util.ArrayList<>(area.folds());
+      var folds = new ArrayList<>(area.folds());
       folds.remove(closed.get());
       return Optional.of(area.folded(folds));
     }
     return Folds.at(lines, r.line())
         .map(f -> {
-          var folds = new java.util.ArrayList<>(area.folds());
+          var folds = new ArrayList<>(area.folds());
           folds.add(f);
           return foldedTo(area.single(), folds);
         });
@@ -3190,7 +3200,7 @@ public final class Interaction {
     var outer =
         folds.stream()
             .filter(f -> line > f.header() && line <= f.last())
-            .min(java.util.Comparator.comparingInt(DisplayMap.Fold::header));
+            .min(Comparator.comparingInt(DisplayMap.Fold::header));
     var edit =
         outer.map(f -> area.edit().placeCaret(rope.lineEnd(f.header()), false)).orElse(area.edit());
     return area.with(edit).folded(folds);
@@ -3241,7 +3251,7 @@ public final class Interaction {
       List<Effect<M>> out) {
     var edit = area.edit();
     var box = target.box().bounds();
-    java.util.function.UnaryOperator<TextEdit> op =
+    UnaryOperator<TextEdit> op =
         switch (command) {
           case EditKeys.Move(var direction, var unit, var extend) ->
               e -> e.move(direction, unit, extend);
@@ -3391,14 +3401,13 @@ public final class Interaction {
       if (!(moved || gotFocus || shifted)) {
         continue;
       }
-      Optional<lotus.api.Anchor> at =
+      Optional<Anchor> at =
           ed.assist()
               .onCaretAt()
               .map(f -> {
                 var r = onScreen(placed, t, Editors.caretRect(t.box(), ed, now, text));
                 var window = placed.root().bounds();
-                return new lotus.api.Anchor(
-                    r.x(), r.y(), window.width(), window.height(), 0, r.height());
+                return new Anchor(r.x(), r.y(), window.width(), window.height(), 0, r.height());
               });
       if (!(moved || gotFocus) && at.equals(now.told())) {
         continue;
@@ -3472,9 +3481,7 @@ public final class Interaction {
     var seenBefore = s.seen();
     var appeared = autofocus.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
     var seen =
-        autofocus.stream()
-            .map(FocusTree.Target::id)
-            .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
+        autofocus.stream().map(FocusTree.Target::id).collect(Collectors.toCollection(HashSet::new));
     var revealing = FocusTree.revealing(measured);
     revealing.forEach(t -> seen.add(t.id()));
     if (appeared.isPresent() && !(s.seen().isEmpty() && focus.isPresent())) {
@@ -3511,7 +3518,7 @@ public final class Interaction {
             area.history()
                 .record(
                     area.edit(),
-                    lotus.api.Delta.diff(area.edit().text(), adopted.text()),
+                    Delta.diff(area.edit().text(), adopted.text()),
                     adopted,
                     false,
                     s.now());
@@ -3528,7 +3535,7 @@ public final class Interaction {
                     Folds.map(
                         area.folds(),
                         area.edit().text(),
-                        lotus.api.Delta.diff(area.edit().text(), adopted.text()),
+                        Delta.diff(area.edit().text(), adopted.text()),
                         adopted.text()))
                 .told(area.told());
       } else {
@@ -3614,14 +3621,9 @@ public final class Interaction {
    * the text goes.
    */
   private static Area restored(
-      Area area,
-      TextEdit selected,
-      lotus.api.Viewport view,
-      Editors.Metrics m,
-      Rect box,
-      TextMeasurer text) {
+      Area area, TextEdit selected, Viewport view, Editors.Metrics m, Rect box, TextMeasurer text) {
     var lines = Lines.of(selected.shown());
-    var folds = new java.util.ArrayList<DisplayMap.Fold>();
+    var folds = new ArrayList<DisplayMap.Fold>();
     for (int header : view.folds()) {
       if (header < lines.count()) {
         Folds.at(lines, header).ifPresent(folds::add);
@@ -3667,12 +3669,11 @@ public final class Interaction {
     }
   }
 
-  private static lotus.api.Viewport viewport(
-      Area area, Node.Editor<?> ed, Rect box, TextMeasurer text) {
+  private static Viewport viewport(Area area, Node.Editor<?> ed, Rect box, TextMeasurer text) {
     var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
     var map = Editors.map(area, m, box);
     int row = map.atOrBelow((int) Math.floor(area.scrollY() / m.lineHeight()));
-    return new lotus.api.Viewport(
+    return new Viewport(
         map.row(row).line(),
         m.folding() ? area.folds().stream().map(DisplayMap.Fold::header).toList() : List.of());
   }
@@ -3813,9 +3814,7 @@ public final class Interaction {
                     .assist()
                     .onHover()
                     .orElseThrow()
-                    .apply(
-                        Node.Editor.Assist.HOVER_ENDED,
-                        new lotus.api.Anchor(0, 0, w.width(), w.height())),
+                    .apply(Node.Editor.Assist.HOVER_ENDED, new Anchor(0, 0, w.width(), w.height())),
                 "onHover returned null")));
     return new State<>(
         s.pointer(),
@@ -3979,7 +3978,7 @@ public final class Interaction {
             .or(() ->
                 boxes.entrySet().stream()
                     .filter(e -> Scrolling.maxOffset(e.getValue()) > 0)
-                    .map(java.util.Map.Entry::getKey)
+                    .map(Map.Entry::getKey)
                     .findFirst());
     if (id.isEmpty()) {
       return s;
@@ -4126,16 +4125,16 @@ public final class Interaction {
       Objects.requireNonNull(ring, "ring");
       Objects.requireNonNull(field, "field");
       scrollbars = List.copyOf(scrollbars);
-      styles = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(styles));
-      editors = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(editors));
-      layers = java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(layers));
-      var copied = new java.util.IdentityHashMap<LayoutBox<?>, List<Stage.Shade>>();
+      styles = Collections.unmodifiableMap(new IdentityHashMap<>(styles));
+      editors = Collections.unmodifiableMap(new IdentityHashMap<>(editors));
+      layers = Collections.unmodifiableMap(new IdentityHashMap<>(layers));
+      var copied = new IdentityHashMap<LayoutBox<?>, List<Stage.Shade>>();
       shades.forEach((box, list) -> copied.put(box, List.copyOf(list)));
-      shades = java.util.Collections.unmodifiableMap(copied);
+      shades = Collections.unmodifiableMap(copied);
       if (!selected.isEmpty()) {
-        var lit = new java.util.IdentityHashMap<LayoutBox<?>, List<Rect>>();
+        var lit = new IdentityHashMap<LayoutBox<?>, List<Rect>>();
         selected.forEach((box, list) -> lit.put(box, List.copyOf(list)));
-        selected = java.util.Collections.unmodifiableMap(lit);
+        selected = Collections.unmodifiableMap(lit);
       } else {
         selected = Map.of();
       }
@@ -4345,7 +4344,7 @@ public final class Interaction {
       List<Rect> spaces,
       List<Rect> tabs,
       List<Rect> rulers,
-      lotus.api.EditorOptions.Caret caret,
+      EditorOptions.Caret caret,
       List<GhostText> notes) {
     public Decorations {
       notes = List.copyOf(notes);
@@ -4386,8 +4385,7 @@ public final class Interaction {
    * A {@link lotus.api.GutterButton} as drawn: the cell over its line's number, its icon and colour
    * (the numbers' when empty), and whether the pointer is on it.
    */
-  public record GutterIcon(
-      Rect cell, lotus.api.Icon icon, Optional<lotus.api.Color> color, boolean hot) {
+  public record GutterIcon(Rect cell, Icon icon, Optional<Color> color, boolean hot) {
     public GutterIcon {
       Objects.requireNonNull(cell, "cell");
       Objects.requireNonNull(icon, "icon");
@@ -4421,7 +4419,7 @@ public final class Interaction {
    * @param hot the pointer is on it and a press on it does something: drawn a little wider, or the
    *     triangle brighter
    */
-  public record Bar(Rect rect, lotus.api.Color color, boolean point, boolean hot) {}
+  public record Bar(Rect rect, Color color, boolean point, boolean hot) {}
 
   /**
    * A strip of an editor on a background of its own: a block's row, or a tinted line.
@@ -4429,7 +4427,7 @@ public final class Interaction {
    * @param rect where, in window coordinates
    * @param color its colour
    */
-  public record Band(Rect rect, lotus.api.Color color) {}
+  public record Band(Rect rect, Color color) {}
 
   /**
    * A row of an {@link lotus.api.InlineBlock} as drawn.
@@ -4442,11 +4440,7 @@ public final class Interaction {
    *     else nowhere
    */
   public record BlockRow(
-      float y,
-      String text,
-      List<lotus.api.Highlighter.Token> runs,
-      Optional<lotus.api.Color> color,
-      float stop) {
+      float y, String text, List<Highlighter.Token> runs, Optional<Color> color, float stop) {
     public BlockRow {
       runs = List.copyOf(runs);
     }
@@ -4462,11 +4456,7 @@ public final class Interaction {
    * @param block the block they are of
    */
   public record Toolbar(
-      Rect rect,
-      lotus.api.Style look,
-      TextSpec spec,
-      List<Button> buttons,
-      lotus.api.InlineBlock<?> block) {
+      Rect rect, Style look, TextSpec spec, List<Button> buttons, InlineBlock<?> block) {
     public Toolbar {
       buttons = List.copyOf(buttons);
     }
@@ -4480,7 +4470,7 @@ public final class Interaction {
    * @param label its label
    * @param hot the pointer is on it
    */
-  public record Button(Rect rect, Optional<lotus.api.Icon> icon, String label, boolean hot) {}
+  public record Button(Rect rect, Optional<Icon> icon, String label, boolean hot) {}
 
   /**
    * A {@link lotus.api.Ghost} as drawn: its text from {@code x} on the line whose top is {@code y}.
@@ -4490,7 +4480,7 @@ public final class Interaction {
    * @param text what is shown
    * @param color its colour
    */
-  public record GhostText(float x, float y, String text, lotus.api.Color color) {
+  public record GhostText(float x, float y, String text, Color color) {
     public GhostText {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(color, "color");
@@ -4498,7 +4488,7 @@ public final class Interaction {
   }
 
   /** One run of characters in a minimap, and its colour when its syntax has one. */
-  public record Block(Rect rect, Optional<lotus.api.Color> color) {}
+  public record Block(Rect rect, Optional<Color> color) {}
 
   /**
    * A wavy underline: the span it runs under, one per line, and its colour.
@@ -4506,7 +4496,7 @@ public final class Interaction {
    * @param span the underlined span of one line
    * @param color its colour
    */
-  public record Wave(Rect span, lotus.api.Color color) {}
+  public record Wave(Rect span, Color color) {}
 
   /**
    * One visible row of an editor: a line, or part of one when lines wrap.
@@ -4524,7 +4514,7 @@ public final class Interaction {
       int number,
       String text,
       float y,
-      List<lotus.api.Highlighter.Token> runs,
+      List<Highlighter.Token> runs,
       boolean continued,
       FoldMark fold,
       float x) {
@@ -4534,7 +4524,7 @@ public final class Interaction {
     }
 
     /** A line's only row, with no fold marker. */
-    public Row(int number, String text, float y, List<lotus.api.Highlighter.Token> runs) {
+    public Row(int number, String text, float y, List<Highlighter.Token> runs) {
       this(number, text, y, runs, false, FoldMark.NONE, 0);
     }
   }
@@ -4956,7 +4946,7 @@ public final class Interaction {
     var styles = styles(state, measured);
     boolean blinkOn =
         Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
-    var editors = new java.util.IdentityHashMap<LayoutBox<?>, EditorView>();
+    var editors = new IdentityHashMap<LayoutBox<?>, EditorView>();
     var window = measured.root().bounds();
     for (var t : FocusTree.focusables(measured)) {
       if (t.editor().isEmpty()) {
@@ -5211,11 +5201,11 @@ public final class Interaction {
    * the instant its page turns; else the next caret blink or scrollbar fade; empty when nothing
    * will change until the next event. Hosts draw a frame then, and sleep until then otherwise.
    */
-  public static <M> java.util.OptionalDouble nextFrameAt(
+  public static <M> OptionalDouble nextFrameAt(
       State<M> state, Measured<M> laidOut, Platform platform) {
     double now = state.now();
     if (moving(state, laidOut, platform)) {
-      return java.util.OptionalDouble.of(now);
+      return OptionalDouble.of(now);
     }
     var cycle = Stage.nextCycle(placed(state, laidOut), now, state.motion().reduce());
     if (cycle.isPresent() && cycle.getAsDouble() <= now) {
@@ -5258,9 +5248,7 @@ public final class Interaction {
       double since = now - state.motion().caretSince();
       next = Math.min(next, state.motion().caretSince() + BLINK * (Math.floor(since / BLINK) + 1));
     }
-    return Double.isInfinite(next)
-        ? java.util.OptionalDouble.empty()
-        : java.util.OptionalDouble.of(next);
+    return Double.isInfinite(next) ? OptionalDouble.empty() : OptionalDouble.of(next);
   }
 
   /**
@@ -5436,8 +5424,8 @@ public final class Interaction {
   static volatile boolean syncMemo = true;
 
   /** The ids of the boxes under the pointer. */
-  private static <M> java.util.Set<NodeId> hovered(State<M> state, Measured<M> placed) {
-    var out = new java.util.HashSet<NodeId>();
+  private static <M> Set<NodeId> hovered(State<M> state, Measured<M> placed) {
+    var out = new HashSet<NodeId>();
     state
         .hover()
         .flatMap(p -> FocusTree.at(placed, p))
@@ -5464,18 +5452,17 @@ public final class Interaction {
         && p.target().content() == box.content();
   }
 
-  private static lotus.api.Color color(Style style, Part part) {
+  private static Color color(Style style, Part part) {
     return switch (part) {
-      case BACKGROUND -> style.background().orElse(lotus.api.Color.TRANSPARENT);
-      case BORDER ->
-          style.border().map(lotus.api.Border::color).orElse(lotus.api.Color.TRANSPARENT);
+      case BACKGROUND -> style.background().orElse(Color.TRANSPARENT);
+      case BORDER -> style.border().map(Border::color).orElse(Color.TRANSPARENT);
     };
   }
 
   /** What the runtime puts over each box's style this frame: hover, and colours mid-transition. */
   private static <M> Map<LayoutBox<?>, Style> styles(State<M> state, Measured<M> placed) {
     var hovered = hovered(state, placed);
-    var out = new java.util.IdentityHashMap<LayoutBox<?>, Style>();
+    var out = new IdentityHashMap<LayoutBox<?>, Style>();
     double now = state.now();
     for (var spot : placed.index().styled()) {
       var id = spot.id();
@@ -5502,9 +5489,9 @@ public final class Interaction {
         extra = extra.background(bg.value(now));
       }
       var border = state.motion().colors().get(new PaintKey(id, Part.BORDER));
-      var width = presented(own, hover, down).border().map(lotus.api.Border::width).orElse(0f);
+      var width = presented(own, hover, down).border().map(Border::width).orElse(0f);
       if (border != null && width > 0) {
-        extra = extra.border(lotus.api.Border.of(width, border.value(now)));
+        extra = extra.border(Border.of(width, border.value(now)));
       }
       if (!extra.equals(Style.empty())) {
         out.put(box, extra);

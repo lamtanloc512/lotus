@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import lotus.agent.Json;
 
 /**
@@ -119,7 +120,7 @@ public record Switches(Map<Item, Map<Target, Boolean>> map) {
   }
 
   /** This without any switch for an item {@code keep} rejects: what a deleted item leaves. */
-  public Switches only(java.util.function.Predicate<Item> keep) {
+  public Switches only(Predicate<Item> keep) {
     var out = new LinkedHashMap<Item, Map<Target, Boolean>>();
     map.forEach((item, targets) -> {
       if (keep.test(item)) {

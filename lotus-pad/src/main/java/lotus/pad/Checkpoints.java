@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import lotus.agent.AtomicFile;
 import lotus.agent.Merge;
 import lotus.agent.Session;
 
@@ -80,6 +81,6 @@ final class Checkpoints {
       return;
     }
     Files.createDirectories(file.getParent());
-    lotus.agent.AtomicFile.writeString(file, text);
+    AtomicFile.writeString(file, text);
   }
 }

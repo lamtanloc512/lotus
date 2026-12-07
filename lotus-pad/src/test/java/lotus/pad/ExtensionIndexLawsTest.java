@@ -2,6 +2,7 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Comparator;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -54,8 +55,7 @@ class ExtensionIndexLawsTest {
       @ForAll("indexes") ExtensionIndex i, @ForAll("entries") ExtensionIndex.Entry e) {
     var after = i.with(e);
     assertThat(after.entries()).filteredOn(x -> x.id().equals(e.id())).containsExactly(e);
-    assertThat(after.entries())
-        .isSortedAccordingTo(java.util.Comparator.comparing(ExtensionIndex.Entry::id));
+    assertThat(after.entries()).isSortedAccordingTo(Comparator.comparing(ExtensionIndex.Entry::id));
   }
 
   @Property

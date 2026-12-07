@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,7 +71,7 @@ final class FolderWatcher implements Pad.Watcher, AutoCloseable {
           changed.accept(Set.copyOf(batch));
         }
       }
-    } catch (java.nio.file.ClosedWatchServiceException e) {
+    } catch (ClosedWatchServiceException e) {
       // closed: the app is quitting
     }
   }

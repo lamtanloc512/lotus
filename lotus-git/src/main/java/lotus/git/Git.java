@@ -7,6 +7,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
  * Git as values: a working tree's status and how it tints the folder tree, branches, worktrees and
@@ -273,7 +276,7 @@ public final class Git {
     public static final List<String> UNCOMMIT = List.of("reset", "--soft", "HEAD~1");
 
     /** Adds a locked worktree at {@code at} on a new branch {@code branch} from {@code base}. */
-    public static List<String> addWorktree(java.nio.file.Path at, String branch, String base) {
+    public static List<String> addWorktree(Path at, String branch, String base) {
       return List.of(
           "worktree",
           "add",
@@ -286,7 +289,7 @@ public final class Git {
     }
 
     /** Removes the worktree at {@code at}; with {@code force}, even locked or with changes. */
-    public static List<String> removeWorktree(java.nio.file.Path at, boolean force) {
+    public static List<String> removeWorktree(Path at, boolean force) {
       return force
           ? List.of("worktree", "remove", "--force", "--force", "--", at.toString())
           : List.of("worktree", "remove", "--", at.toString());
@@ -992,7 +995,7 @@ public final class Git {
    */
   public static List<Commit> blame(String porcelain) {
     var known = new HashMap<String, Map<String, String>>();
-    var byLine = new java.util.TreeMap<Integer, String>();
+    var byLine = new TreeMap<Integer, String>();
     String current = null;
     for (var line : porcelain.split("\n")) {
       if (line.isEmpty()) {
@@ -1106,8 +1109,7 @@ public final class Git {
     }
   }
 
-  private static final java.util.regex.Pattern REMOTE_LINE =
-      java.util.regex.Pattern.compile("([^\\s]+)\t(.*) \\((fetch|push)\\)");
+  private static final Pattern REMOTE_LINE = Pattern.compile("([^\\s]+)\t(.*) \\((fetch|push)\\)");
 
   /**
    * Reads what {@link Args#REMOTES} prints: each remote once, by the address it fetches from, in
@@ -1144,7 +1146,7 @@ public final class Git {
   }
 
   /** The remote named {@code origin}, else the first one, else nothing. */
-  public static java.util.Optional<Remote> origin(List<Remote> remotes) {
+  public static Optional<Remote> origin(List<Remote> remotes) {
     return remotes.stream()
         .filter(r -> r.name().equals("origin"))
         .findFirst()

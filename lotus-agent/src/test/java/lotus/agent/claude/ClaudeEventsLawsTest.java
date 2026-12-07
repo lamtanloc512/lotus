@@ -3,9 +3,15 @@ package lotus.agent.claude;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import lotus.agent.AgentEvent;
+import lotus.agent.Json;
+import lotus.agent.Permissions;
+import lotus.agent.RateLimits;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 import net.jqwik.api.Arbitraries;
@@ -189,8 +195,7 @@ class ClaudeEventsLawsTest {
     assertThat(call.call()).isEqualTo("toolu_1");
     assertThat(call.name()).isEqualTo("execute");
     assertThat(call.path()).isEmpty();
-    assertThat(lotus.agent.Permissions.Call.of(call.name(), call.input()).command())
-        .isEqualTo("ls -la");
+    assertThat(Permissions.Call.of(call.name(), call.input()).command()).isEqualTo("ls -la");
   }
 
   @Example
@@ -198,10 +203,9 @@ class ClaudeEventsLawsTest {
     var call = (AgentEvent.ToolCall) ((ClaudeEvents.Agent) parse(EDIT).getFirst()).event();
     assertThat(call.name()).isEqualTo("edit_file");
     assertThat(call.path()).isEqualTo("src/A.java");
-    var rule = lotus.agent.Permissions.Call.of(call.name(), call.input());
+    var rule = Permissions.Call.of(call.name(), call.input());
     assertThat(rule.path()).isEqualTo("src/A.java");
-    assertThat(lotus.agent.Json.object(call.input()).flatMap(o -> o.text("old_string")))
-        .contains("a");
+    assertThat(Json.object(call.input()).flatMap(o -> o.text("old_string"))).contains("a");
   }
 
   @Example
@@ -210,8 +214,7 @@ class ClaudeEventsLawsTest {
     var call = (AgentEvent.ToolCall) ((ClaudeEvents.Agent) parse(line).getFirst()).event();
     assertThat(call.path()).isEqualTo("/etc/hosts");
     assertThat(
-            lotus.agent.Permissions.allowed(
-                List.of("edit:**"), lotus.agent.Permissions.Call.of(call.name(), call.input())))
+            Permissions.allowed(List.of("edit:**"), Permissions.Call.of(call.name(), call.input())))
         .isFalse();
   }
 
@@ -332,7 +335,7 @@ class ClaudeEventsLawsTest {
   void aPictureInAResultIsKeptBeforeTheResult(
       @ForAll @StringLength(min = 1, max = 300) String bytes,
       @ForAll @AlphaChars @StringLength(max = 40) String text) {
-    var picture = bytes.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var picture = bytes.getBytes(StandardCharsets.UTF_8);
     var line = new ObjectMapper().createObjectNode().put("type", "user");
     var block =
         line.putObject("message")
@@ -347,7 +350,7 @@ class ClaudeEventsLawsTest {
         .putObject("source")
         .put("type", "base64")
         .put("media_type", "image/png")
-        .put("data", java.util.Base64.getEncoder().encodeToString(picture));
+        .put("data", Base64.getEncoder().encodeToString(picture));
     content.addObject().put("type", "text").put("text", text);
     var events = parse(line.toString());
     assertThat(events).hasSize(2);
@@ -431,7 +434,7 @@ class ClaudeEventsLawsTest {
   @Property
   void aFieldOfAnotherShapeNeverThrows(@ForAll("lines") String line, @ForAll("values") String value)
       throws Exception {
-    var tree = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(line);
+    var tree = (ObjectNode) JSON.readTree(line);
     for (var name :
         List.of(
             "message", "content", "usage", "request", "response", "tool_use_result", "subtype")) {
@@ -616,13 +619,11 @@ class ClaudeEventsLawsTest {
             new ClaudeEvents.Agent(
                 new AgentEvent.Limits(
                     ClaudeCode.NAME,
-                    new lotus.agent.RateLimits(
+                    new RateLimits(
                         List.of(
-                            new lotus.agent.RateLimits.Window("five_hour", "5h", 0.42, 1796900000),
-                            new lotus.agent.RateLimits.Window(
-                                "seven_day", "Week", 0.36, 1796914800),
-                            new lotus.agent.RateLimits.Window(
-                                "seven_day_opus", "Week · Opus", 0.1, 0))))));
+                            new RateLimits.Window("five_hour", "5h", 0.42, 1796900000),
+                            new RateLimits.Window("seven_day", "Week", 0.36, 1796914800),
+                            new RateLimits.Window("seven_day_opus", "Week · Opus", 0.1, 0))))));
   }
 
   @Example

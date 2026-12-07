@@ -3,10 +3,24 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.TimeoutException;
+import lotus.api.Platform;
+import lotus.api.Position;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -81,7 +95,7 @@ class JdtlsLibraryTest {
               .flatMap(text -> text.link().stream())
               .findFirst()
               .orElseThrow(() -> new AssertionError("Missing Object.toString link in " + docs));
-      var target = java.net.URI.create(address);
+      var target = URI.create(address);
       assertThat(target.getScheme()).isEqualTo("jdt");
       var object =
           clients.librarySource(main, target.getScheme() + ":" + target.getRawSchemeSpecificPart());
@@ -122,7 +136,7 @@ class JdtlsLibraryTest {
     Files.writeString(root.resolve("Main.java"), MAIN);
     var quiet =
         (LanguagePort)
-            java.lang.reflect.Proxy.newProxyInstance(
+            Proxy.newProxyInstance(
                 getClass().getClassLoader(),
                 new Class<?>[] {LanguagePort.class},
                 (proxy, method, args) -> {
@@ -132,14 +146,14 @@ class JdtlsLibraryTest {
                   }
                   try {
                     return method.invoke(clients, args);
-                  } catch (java.lang.reflect.InvocationTargetException e) {
+                  } catch (InvocationTargetException e) {
                     throw e.getCause();
                   }
                 });
     var env =
         new Pad.Env(
             () -> {},
-            java.util.Optional::empty,
+            Optional::empty,
             p -> {},
             AgentPort.NONE,
             p -> {},
@@ -149,22 +163,18 @@ class JdtlsLibraryTest {
             quiet);
     try {
       var app =
-          lotus.core.Headless.start(
+          Headless.start(
                   Lotuspad.program(
-                      root,
-                      lotus.kit.Theme.light(),
-                      java.util.Optional.empty(),
-                      env,
-                      PadView.Chrome.PLAIN),
-                  lotus.core.Size.of(1200, 800),
-                  lotus.core.TextMeasurer.monospace(),
-                  lotus.api.Platform.MAC)
+                      root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                  Size.of(1200, 800),
+                  TextMeasurer.monospace(),
+                  Platform.MAC)
               .send(new Harness.ShowView(Harness.View.EDITOR))
               .settle()
               .doubleClick("Main.java")
               .settle();
       var index = MAIN.indexOf("String");
-      app.send(new Pad.Caret(new lotus.api.Position(2, 5, index, 0, index))).settle();
+      app.send(new Pad.Caret(new Position(2, 5, index, 0, index))).settle();
       long until = System.nanoTime() + Duration.ofMinutes(2).toNanos();
       while (!app.state().doc().orElseThrow().name().equals("String.java")
           && System.nanoTime() < until) {
@@ -194,8 +204,8 @@ class JdtlsLibraryTest {
   private static void scrub(Path... dirs) {
     for (var dir : dirs) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-      } catch (java.io.IOException | java.io.UncheckedIOException e) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      } catch (IOException | UncheckedIOException e) {
         // a temporary folder: the system cleans it up
       }
     }
@@ -216,7 +226,7 @@ class JdtlsLibraryTest {
     while (System.nanoTime() < until) {
       try {
         found = clients.definition(file, at);
-      } catch (java.util.concurrent.TimeoutException e) {
+      } catch (TimeoutException e) {
         found = List.of();
       }
       if (!found.isEmpty()) {

@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import lotus.api.Platform;
@@ -27,9 +28,7 @@ final class DesktopShell implements Pad.Shell {
           case MAC -> List.of("open", "-R", file.toString());
           case WINDOWS -> List.of("explorer", "/select," + file);
           default ->
-              List.of(
-                  "xdg-open",
-                  (java.nio.file.Files.isDirectory(file) ? file : file.getParent()).toString());
+              List.of("xdg-open", (Files.isDirectory(file) ? file : file.getParent()).toString());
         },
         null);
   }

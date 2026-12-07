@@ -2,14 +2,18 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cells;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Insets;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
+import lotus.api.Modifier;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -19,6 +23,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.junit.jupiter.api.Assumptions;
 
 /**
  * A grid of cells (a terminal's screen): its size from its box, keys, text, paste and the mouse in
@@ -36,7 +41,7 @@ class GridTest {
     Program<Term, String> program =
         Program.of(
             new Term(Cells.blank(10, 2), List.of()),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) -> {
               var grid =
                   UI.grid(t.cells())
@@ -48,7 +53,7 @@ class GridTest {
                     grid.onFocus(on -> "focus " + on)
                         .onCompose(c -> "compose " + c)
                         .onKey(k ->
-                            k.key() == KeyCode.ENTER || k.has(lotus.api.Modifier.CONTROL)
+                            k.key() == KeyCode.ENTER || k.has(Modifier.CONTROL)
                                 ? Optional.of("key " + k)
                                 : Optional.empty())
                         .onText(s -> "text " + s)
@@ -130,15 +135,11 @@ class GridTest {
 
   @Example
   void filesOrAPicturePastedIntoTheGridArriveAsTheirPathsAsAShellReadsThem() {
-    org.junit.jupiter.api.Assumptions.assumeFalse(
-        java.io.File.separatorChar == '\\', "Unix paths on a Unix host");
+    Assumptions.assumeFalse(File.separatorChar == '\\', "Unix paths on a Unix host");
     var app = start(700, 400, Platform.MAC, true);
     app.click(10, 10)
         .clipboard("My Shot.png")
-        .clipboardFiles(
-            List.of(
-                java.nio.file.Path.of("/tmp/lotus-paste/My Shot.png"),
-                java.nio.file.Path.of("/tmp/a(1).txt")));
+        .clipboardFiles(List.of(Path.of("/tmp/lotus-paste/My Shot.png"), Path.of("/tmp/a(1).txt")));
     app.key("cmd-v").settle();
     assertThat(heard(app)).contains("paste /tmp/lotus-paste/My\\ Shot.png /tmp/a\\(1\\).txt");
   }
@@ -148,10 +149,7 @@ class GridTest {
     var app = start(700, 400, Platform.WINDOWS, true);
     app.click(10, 10)
         .clipboard("My Shot.png")
-        .clipboardFiles(
-            List.of(
-                java.nio.file.Path.of("C:\\Users\\me\\My Shot.png"),
-                java.nio.file.Path.of("C:\\tmp\\a.txt")));
+        .clipboardFiles(List.of(Path.of("C:\\Users\\me\\My Shot.png"), Path.of("C:\\tmp\\a.txt")));
     app.key("ctrl-v").settle();
     assertThat(heard(app)).contains("paste \"C:\\Users\\me\\My Shot.png\" C:\\tmp\\a.txt");
   }
@@ -161,7 +159,7 @@ class GridTest {
     Program<Term, String> program =
         Program.of(
             new Term(Cells.blank(10, 2), List.of()),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) ->
                 UI.column(
                         UI.grid(t.cells()).onKey(k -> Optional.of("key " + k.key())).grow(1),
@@ -210,7 +208,7 @@ class GridTest {
     Program<Cells, String> program =
         Program.of(
             cells,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (c, ui) -> UI.column(UI.grid(c).onText(s -> s)),
             (c, m) -> Next.of(c));
     var dump =

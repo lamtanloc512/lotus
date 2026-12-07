@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.GutterMark;
 import lotus.api.Next;
@@ -39,7 +40,7 @@ class GutterMarksTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor(text, t -> t)

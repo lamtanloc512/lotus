@@ -9,11 +9,13 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import lotus.git.Git.Change;
@@ -25,6 +27,7 @@ import lotus.git.Git.Renamed;
 import lotus.git.Git.Rev;
 import lotus.git.Git.Unmerged;
 import lotus.git.Git.Untracked;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,7 +73,7 @@ class GitCliTest {
     assertThat(engine.branches(repo)).isEmpty();
     assertThat(engine.worktrees(repo))
         .extracting(Git.Worktree::branch, Git.Worktree::bare)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple("main", false));
+        .containsExactly(Tuple.tuple("main", false));
     assertThat(engine.show(repo, Rev.HEAD, "staged.txt")).isEmpty();
     assertThat(engine.show(repo, Rev.INDEX, "staged.txt")).contains("s\n");
     assertThat(engine.show(repo, Rev.INDEX, "new.txt")).isEmpty();
@@ -202,7 +205,7 @@ class GitCliTest {
     assertThat(engine.status(repo).head()).isEqualTo(new Git.Head(first, "", "", 0, 0));
     assertThat(engine.worktrees(repo))
         .extracting(Git.Worktree::branch, Git.Worktree::oid)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple("", first));
+        .containsExactly(Tuple.tuple("", first));
     assertThat(engine.branches(repo)).extracting(Git.Branch::current).containsExactly(false);
     assertThat(engine.show(repo, Rev.HEAD, "a.txt")).contains("1\n");
   }
@@ -226,9 +229,7 @@ class GitCliTest {
     assertThat(engine.status(repo).entries()).isEmpty();
     assertThat(engine.branches(linked))
         .extracting(Git.Branch::name, Git.Branch::current)
-        .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple("main", false),
-            org.assertj.core.groups.Tuple.tuple("side", true));
+        .containsExactlyInAnyOrder(Tuple.tuple("main", false), Tuple.tuple("side", true));
   }
 
   @Test
@@ -555,8 +556,8 @@ class GitCliTest {
             .isEqualTo(
                 switch (k % 3) {
                   case 0 -> expected;
-                  case 1 -> java.util.Optional.of("2\n");
-                  default -> java.util.Optional.of("1\n");
+                  case 1 -> Optional.of("2\n");
+                  default -> Optional.of("1\n");
                 });
       }
     }
@@ -824,9 +825,7 @@ class GitCliTest {
     var repo = Repos.init(tmp.resolve("repo"));
     commit(repo, "u.txt", "héllo 漢字 😀\n");
     assertThat(engine.show(repo, Rev.HEAD, "u.txt")).contains("héllo 漢字 😀\n");
-    write(
-        repo.resolve("latin.txt"),
-        "caf\u00e9\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+    write(repo.resolve("latin.txt"), "caf\u00e9\n".getBytes(StandardCharsets.ISO_8859_1));
     Repos.commitAll(repo, "latin1");
     assertThat(engine.show(repo, Rev.HEAD, "latin.txt")).contains("caf\uFFFD\n");
   }

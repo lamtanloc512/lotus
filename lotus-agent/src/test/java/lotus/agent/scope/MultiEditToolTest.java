@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import lotus.agent.AgentEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -36,7 +38,7 @@ class MultiEditToolTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -110,15 +112,15 @@ class MultiEditToolTest {
             .findFirst()
             .orElseThrow();
     @SuppressWarnings("unchecked")
-    var props = (java.util.Map<String, Object>) schema.getParameters().get("properties");
+    var props = (Map<String, Object>) schema.getParameters().get("properties");
     @SuppressWarnings("unchecked")
-    var edits = (java.util.Map<String, Object>) props.get("edits");
+    var edits = (Map<String, Object>) props.get("edits");
     assertThat(edits.get("type")).isEqualTo("array");
     @SuppressWarnings("unchecked")
-    var items = (java.util.Map<String, Object>) edits.get("items");
+    var items = (Map<String, Object>) edits.get("items");
     assertThat(items.get("type")).isEqualTo("object");
     @SuppressWarnings("unchecked")
-    var itemProps = (java.util.Map<String, Object>) items.get("properties");
+    var itemProps = (Map<String, Object>) items.get("properties");
     assertThat(itemProps).containsKeys("old_string", "new_string", "replace_all");
   }
 }

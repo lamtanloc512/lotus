@@ -1,16 +1,25 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import org.eclipse.lsp4j.CompletionItem;
+import org.eclipse.lsp4j.CompletionList;
+import org.eclipse.lsp4j.CompletionOptions;
+import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DefinitionParams;
+import org.eclipse.lsp4j.DidChangeConfigurationParams;
 import org.eclipse.lsp4j.DidChangeTextDocumentParams;
+import org.eclipse.lsp4j.DidChangeWatchedFilesParams;
 import org.eclipse.lsp4j.DidCloseTextDocumentParams;
 import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DidSaveTextDocumentParams;
@@ -22,9 +31,13 @@ import org.eclipse.lsp4j.InitializedParams;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.LocationLink;
 import org.eclipse.lsp4j.MarkupContent;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ReferenceParams;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
+import org.eclipse.lsp4j.TextEdit;
+import org.eclipse.lsp4j.jsonrpc.RemoteEndpoint;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.launch.LSPLauncher;
 import org.eclipse.lsp4j.services.LanguageClient;
@@ -58,7 +71,7 @@ public final class ScriptedServer implements LanguageServer {
   private final Path log;
   private final Set<String> flags;
   private LanguageClient client;
-  private org.eclipse.lsp4j.jsonrpc.RemoteEndpoint endpoint;
+  private RemoteEndpoint endpoint;
 
   private ScriptedServer(Path log, Set<String> flags) {
     this.log = log;
@@ -69,7 +82,7 @@ public final class ScriptedServer implements LanguageServer {
   static List<String> command(Path log, String... flags) {
     var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     var out =
-        new java.util.ArrayList<>(
+        new ArrayList<>(
             List.of(
                 java,
                 "-cp",
@@ -85,12 +98,12 @@ public final class ScriptedServer implements LanguageServer {
     try {
       return Files.exists(log) ? Files.readAllLines(log) : List.of();
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      throw new UncheckedIOException(e);
     }
   }
 
   public static void main(String[] args) throws Exception {
-    var server = new ScriptedServer(Path.of(args[0]), new java.util.HashSet<>(List.of(args)));
+    var server = new ScriptedServer(Path.of(args[0]), new HashSet<>(List.of(args)));
     var launcher =
         new LSPLauncher.Builder<LanguageClient>()
             .setLocalService(server)
@@ -113,7 +126,7 @@ public final class ScriptedServer implements LanguageServer {
           StandardOpenOption.CREATE,
           StandardOpenOption.APPEND);
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -134,7 +147,7 @@ public final class ScriptedServer implements LanguageServer {
         var child = new ProcessBuilder("/bin/sleep", "600").start();
         say("child " + child.pid());
       } catch (IOException e) {
-        throw new java.io.UncheckedIOException(e);
+        throw new UncheckedIOException(e);
       }
     }
     var caps = new ServerCapabilities();
@@ -142,7 +155,7 @@ public final class ScriptedServer implements LanguageServer {
     caps.setHoverProvider(true);
     caps.setDefinitionProvider(true);
     caps.setReferencesProvider(true);
-    caps.setCompletionProvider(new org.eclipse.lsp4j.CompletionOptions(true, List.of(".")));
+    caps.setCompletionProvider(new CompletionOptions(true, List.of(".")));
     return CompletableFuture.completedFuture(new InitializeResult(caps));
   }
 
@@ -222,7 +235,7 @@ public final class ScriptedServer implements LanguageServer {
           try {
             Files.createFile(Path.of(log + ".died"));
           } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
+            throw new UncheckedIOException(e);
           }
           say("dying");
           Runtime.getRuntime().halt(3);
@@ -249,34 +262,29 @@ public final class ScriptedServer implements LanguageServer {
                 List.of(
                     new Location(
                         params.getTextDocument().getUri(),
-                        new org.eclipse.lsp4j.Range(
-                            new org.eclipse.lsp4j.Position(0, 0),
-                            new org.eclipse.lsp4j.Position(0, 1))))));
+                        new Range(new Position(0, 0), new Position(0, 1))))));
       }
 
       @Override
-      public CompletableFuture<
-              Either<List<org.eclipse.lsp4j.CompletionItem>, org.eclipse.lsp4j.CompletionList>>
-          completion(org.eclipse.lsp4j.CompletionParams params) {
+      public CompletableFuture<Either<List<CompletionItem>, CompletionList>> completion(
+          CompletionParams params) {
         say("completion");
-        var list = new org.eclipse.lsp4j.CompletionItem("List");
+        var list = new CompletionItem("List");
         list.setData(Map.of("fqn", "java.util.List"));
         return CompletableFuture.completedFuture(
-            Either.forLeft(List.of(list, new org.eclipse.lsp4j.CompletionItem("LinkedList"))));
+            Either.forLeft(List.of(list, new CompletionItem("LinkedList"))));
       }
 
       @Override
-      public CompletableFuture<org.eclipse.lsp4j.CompletionItem> resolveCompletionItem(
-          org.eclipse.lsp4j.CompletionItem item) {
+      public CompletableFuture<CompletionItem> resolveCompletionItem(CompletionItem item) {
         say("resolve " + item.getLabel() + " " + item.getData());
-        var done = new org.eclipse.lsp4j.CompletionItem(item.getLabel());
+        var done = new CompletionItem(item.getLabel());
         done.setDetail("interface java.util.List<E>");
         done.setDocumentation(new MarkupContent("markdown", "An ordered collection."));
         done.setAdditionalTextEdits(
             List.of(
-                new org.eclipse.lsp4j.TextEdit(
-                    new org.eclipse.lsp4j.Range(
-                        new org.eclipse.lsp4j.Position(0, 0), new org.eclipse.lsp4j.Position(0, 0)),
+                new TextEdit(
+                    new Range(new Position(0, 0), new Position(0, 0)),
                     "import java.util.List;\n")));
         return CompletableFuture.completedFuture(done);
       }
@@ -302,10 +310,10 @@ public final class ScriptedServer implements LanguageServer {
   public WorkspaceService getWorkspaceService() {
     return new WorkspaceService() {
       @Override
-      public void didChangeConfiguration(org.eclipse.lsp4j.DidChangeConfigurationParams params) {}
+      public void didChangeConfiguration(DidChangeConfigurationParams params) {}
 
       @Override
-      public void didChangeWatchedFiles(org.eclipse.lsp4j.DidChangeWatchedFilesParams params) {}
+      public void didChangeWatchedFiles(DidChangeWatchedFilesParams params) {}
     };
   }
 }

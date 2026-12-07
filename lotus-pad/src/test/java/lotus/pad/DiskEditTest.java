@@ -13,6 +13,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.assertj.core.api.Assertions;
 
 /**
  * A file that is not open is changed byte for byte: only the edited ranges differ, whatever its
@@ -72,7 +73,7 @@ class DiskEditTest {
     try {
       var bytes = new byte[] {'a', (byte) 0xFF, 'b'};
       Files.write(file, bytes);
-      org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+      Assertions.assertThatThrownBy(() ->
               Disk.edit(
                   file,
                   List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "x"))))

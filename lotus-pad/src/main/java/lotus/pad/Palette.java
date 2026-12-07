@@ -5,12 +5,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Role;
 import lotus.kit.Kit;
+import lotus.kit.Motion;
 import lotus.kit.Type;
 
 /**
@@ -297,17 +300,16 @@ final class Palette {
             .shadow(k.shadowLg())
             .clip()
             .passThrough(false)
-            .enter(lotus.kit.Motion.pop())
-            .exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
+            .enter(Motion.pop())
+            .exit(Motion.leave(Motion.pop()));
     var placed =
         ui.column(ui.row(card))
             .align(Align.CENTER)
             .padding(Insets.of(t.space(16), 0, 0, 0))
             .passThrough(true);
-    var scrim = ui.row().onPress(new Close()).role(lotus.api.Role.NONE);
+    var scrim = ui.row().onPress(new Close()).role(Role.NONE);
     return Optional.of(
-        ui.stack(scrim, placed)
-            .access(lotus.api.Access.of(lotus.api.Role.DIALOG).label("Command palette")));
+        ui.stack(scrim, placed).access(Access.of(Role.DIALOG).label("Command palette")));
   }
 
   private static Node<Pad.Msg> row(

@@ -5,13 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import lotus.api.Color;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.Git;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -24,7 +28,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
 class GutterBarsTest {
 
   private static final Theme THEME =
-      lotus.kit.Look.modern(false).theme(); // what a light system gets by default
+      Look.modern(false).theme(); // what a light system gets by default
   private static final String BASE = "one\ntwo\nthree\nfour\n";
 
   private Path root;
@@ -47,11 +51,11 @@ class GutterBarsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
-  static String hex(lotus.api.Color c) {
+  static String hex(Color c) {
     return String.format("#%08X", c.argb());
   }
 
@@ -94,7 +98,7 @@ class GutterBarsTest {
     return dump.substring(at + " gutterMarks=".length(), end < 0 ? dump.length() : end);
   }
 
-  private static String mark(int from, int to, lotus.api.Color color) {
+  private static String mark(int from, int to, Color color) {
     return from + ".." + to + "=" + hex(color);
   }
 
@@ -238,7 +242,7 @@ class GutterBarsTest {
     var app = open("a.txt");
     assertThat(marks(app)).isEmpty();
     assertThat(app.state().toasts().shown()).isEmpty();
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle().key("cmd-down").type("x").frame();
+    app.send(new Pad.Changed(Set.of(root))).settle().key("cmd-down").type("x").frame();
     assertThat(marks(app)).isEmpty();
     assertThat(app.state().toasts().shown()).isEmpty();
   }
@@ -277,7 +281,7 @@ class GutterBarsTest {
     Files.writeString(root.resolve("a.txt"), "one\nTWO\nthree\nfour\nfive\n");
     git.head.put("a.txt", "one\nTWO\nthree\nfour\nfive\n"); // committed
     git.commit("2222222222222222222222222222222222222222");
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(git.showReads).isEqualTo(2);
     assertThat(marks(app)).isEmpty();
   }
@@ -285,7 +289,7 @@ class GutterBarsTest {
   @Example
   void aStatusThatKeepsHeadDoesNotFetchBases() {
     var app = open("a.txt");
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(git.statusReads).isEqualTo(2);
     assertThat(git.showReads).isEqualTo(1);
   }
@@ -294,7 +298,7 @@ class GutterBarsTest {
   void gitsOwnFoldersAreFollowedSoACommitIsSeen() throws IOException {
     Files.createDirectories(root.resolve(".git/refs/heads"));
     var app = open("a.txt");
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(Pad.watched(app.state()))
         .contains(root.resolve(".git"), root.resolve(".git/refs/heads"));
   }

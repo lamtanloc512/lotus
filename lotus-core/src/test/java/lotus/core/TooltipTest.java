@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import lotus.api.Cmd;
+import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -30,13 +33,13 @@ class TooltipTest {
     Program<List<String>, String> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.row(
                                 UI.row().width(60).height(30).onPress("press").tooltip("Save  ⌘S"),
                                 UI.row().width(60).height(30))
-                            .padding(lotus.api.Insets.all(20))
+                            .padding(Insets.all(20))
                             .tooltip("Toolbar"),
                         UI.row().grow(1))
                     .grow(1),
@@ -98,8 +101,6 @@ class TooltipTest {
     boolean onRow = x < 400 && y < 70;
     assertThat(app.overlay().tip().map(Interaction.Tip::text))
         .isEqualTo(
-            onButton
-                ? java.util.Optional.of("Save  ⌘S")
-                : onRow ? java.util.Optional.of("Toolbar") : java.util.Optional.empty());
+            onButton ? Optional.of("Save  ⌘S") : onRow ? Optional.of("Toolbar") : Optional.empty());
   }
 }

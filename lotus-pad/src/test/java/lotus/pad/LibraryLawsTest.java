@@ -7,10 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Library sources on disk: the place a URI gets is stable, one per URI, always inside the sources
@@ -105,7 +108,7 @@ class LibraryLawsTest {
    */
   @Property(tries = 300)
   void differentUrisGetDifferentFolders(@ForAll("uris") String a, @ForAll("uris") String b) {
-    net.jqwik.api.Assume.that(!a.equals(b));
+    Assume.that(!a.equals(b));
     assertThat(Library.folderOf(SOURCES, "java", a))
         .isNotEqualTo(Library.folderOf(SOURCES, "java", b));
   }
@@ -140,9 +143,9 @@ class LibraryLawsTest {
     assertThat(Library.decode("%zz%4")).isEqualTo("%zz%4");
   }
 
-  @org.junit.jupiter.api.Test
-  void aCopyMapsBackToItsUriAlsoInAnotherStoreOnTheSameFolder(
-      @org.junit.jupiter.api.io.TempDir Path home) throws IOException {
+  @Test
+  void aCopyMapsBackToItsUriAlsoInAnotherStoreOnTheSameFolder(@TempDir Path home)
+      throws IOException {
     var store = new LibraryStore(home);
     var file = store.keep("java", STRING, "package java.lang;\nclass String {}\n");
     assertThat(file.startsWith(home.resolve(".lotuspad").resolve("sources"))).isTrue();
@@ -158,9 +161,9 @@ class LibraryLawsTest {
         .isEmpty();
   }
 
-  @org.junit.jupiter.api.Test
-  void aChangedSourceIsWrittenAgainAndNothingIsLeftHalfWritten(
-      @org.junit.jupiter.api.io.TempDir Path home) throws IOException {
+  @Test
+  void aChangedSourceIsWrittenAgainAndNothingIsLeftHalfWritten(@TempDir Path home)
+      throws IOException {
     var store = new LibraryStore(home);
     var file = store.keep("java", STRING, "one");
     store.keep("java", STRING, "two");

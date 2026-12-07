@@ -1,14 +1,21 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Align;
+import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.FontWeight;
@@ -84,7 +91,7 @@ final class Crews {
   record DeleteBot(String id) implements Msg {}
 
   /** Open a select's menu at {@code at}: its header and choices. */
-  record Choose(lotus.api.Anchor at, Menus.Pick pick) implements Msg {}
+  record Choose(Anchor at, Menus.Pick pick) implements Msg {}
 
   /** Turn bot {@code bot} off, or back on, in session {@code session}. */
   record Toggle(String session, String bot) implements Msg {}
@@ -398,8 +405,7 @@ final class Crews {
   static String providers(Pad.Model m, Pad.Env env) {
     var out = new StringBuilder("Providers a bot can run on (save_bot):");
     for (var be : backends(env)) {
-      var models =
-          models(m, be).stream().map(lotus.agent.scope.Catalog.Entry::id).limit(20).toList();
+      var models = models(m, be).stream().map(Catalog.Entry::id).limit(20).toList();
       out.append("\n- ")
           .append(be.name())
           .append(models.isEmpty() ? " (its default model)" : ": " + String.join(", ", models));
@@ -438,14 +444,14 @@ final class Crews {
     }
     var all = backends(env);
     if (f.containsKey("provider")) {
-      var wanted = f.get("provider").strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+      var wanted = f.get("provider").strip().toLowerCase(Locale.ROOT).replace('_', ' ');
       var be =
           all.stream()
               .filter(x ->
-                  x.name().toLowerCase(java.util.Locale.ROOT).equals(wanted)
+                  x.name().toLowerCase(Locale.ROOT).equals(wanted)
                       || x.provider()
                           .name()
-                          .toLowerCase(java.util.Locale.ROOT)
+                          .toLowerCase(Locale.ROOT)
                           .replace('_', ' ')
                           .equals(wanted))
               .findFirst();
@@ -496,7 +502,7 @@ final class Crews {
   }
 
   static Optional<AgentSettings.Effort> effort(String text) {
-    return switch (text.strip().toLowerCase(java.util.Locale.ROOT)) {
+    return switch (text.strip().toLowerCase(Locale.ROOT)) {
       case "low" -> Optional.of(AgentSettings.Effort.LOW);
       case "medium" -> Optional.of(AgentSettings.Effort.MEDIUM);
       case "high" -> Optional.of(AgentSettings.Effort.HIGH);
@@ -506,7 +512,7 @@ final class Crews {
   }
 
   static Optional<Session.Mode> mode(String text) {
-    return switch (text.strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')) {
+    return switch (text.strip().toLowerCase(Locale.ROOT).replace('_', ' ')) {
       case "ask" -> Optional.of(Session.Mode.ASK);
       case "edits", "accept edits", "edit" -> Optional.of(Session.Mode.ACCEPT_EDITS);
       case "plan" -> Optional.of(Session.Mode.PLAN);
@@ -577,15 +583,14 @@ final class Crews {
           Cmd.perform(
               () -> {
                 var stamp =
-                    java.time.LocalDateTime.now()
-                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                    LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
                         + "-"
                         + child;
                 var place = Harness.worktree(root, stamp);
                 shell
                     .git(root, "worktree", "add", "-b", place.getValue(), place.getKey().toString())
                     .orElseThrow(() ->
-                        new java.io.IOException(
+                        new IOException(
                             "git could not make a worktree: the folder must be"
                                 + " a git repository with a commit"));
                 return place.getKey();
@@ -839,7 +844,7 @@ final class Crews {
   }
 
   /** The models of backend {@code b} the window has a list of; empty when it has none. */
-  static List<lotus.agent.scope.Catalog.Entry> models(Pad.Model m, ModelMenu.Backend b) {
+  static List<Catalog.Entry> models(Pad.Model m, ModelMenu.Backend b) {
     return m.harness().layout().chat().listed().getOrDefault(b.host(), List.of());
   }
 
@@ -863,7 +868,7 @@ final class Crews {
    * to} given it.
    */
   static Menus.Pick modelPick(
-      Pad.Model m, Bots.Bot bot, String current, java.util.function.Function<String, Pad.Msg> to) {
+      Pad.Model m, Bots.Bot bot, String current, Function<String, Pad.Msg> to) {
     var b = new ModelMenu.Backend(providerName(bot.provider()), bot.provider(), bot.address());
     var choices = new ArrayList<Menus.Choice>();
     choices.add(new Menus.Choice("Default", "the provider's", to.apply(""), current.isBlank()));
@@ -883,9 +888,7 @@ final class Crews {
 
   /** The efforts {@code bot}'s provider takes, {@code to} given the one chosen. */
   static Menus.Pick effortPick(
-      Bots.Bot bot,
-      AgentSettings.Effort current,
-      java.util.function.Function<AgentSettings.Effort, Pad.Msg> to) {
+      Bots.Bot bot, AgentSettings.Effort current, Function<AgentSettings.Effort, Pad.Msg> to) {
     return new Menus.Pick(
         "Effort",
         ModelMenu.efforts(bot.provider()).stream()

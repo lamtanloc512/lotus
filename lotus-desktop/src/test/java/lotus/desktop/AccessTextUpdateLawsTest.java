@@ -3,6 +3,7 @@ package lotus.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -19,6 +20,7 @@ import lotus.core.AccessTree;
 import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Size;
+import lotus.core.TextEdit;
 import lotus.core.TextMeasurer;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -142,7 +144,7 @@ class AccessTextUpdateLawsTest {
     var before = app.access();
     app.read(AccessAction.REPLACE_SELECTED_TEXT, id, new Interaction.Read.Replace("q")).settle();
     var after = app.access();
-    int c = lotus.core.TextEdit.multiline(text).select(at, at).caret();
+    int c = TextEdit.multiline(text).select(at, at).caret();
     assertThat(app.state()).isEqualTo(text.substring(0, c) + "q" + text.substring(c));
     var pushed = byId(AccessUpdate.changes(before, after, 1, "w"));
     assertThat(pushed).containsKey(id);
@@ -171,7 +173,7 @@ class AccessTextUpdateLawsTest {
     var tree = app.access();
     long id = only(tree, Role.TEXT_AREA).id();
     var node = tree.node(id).orElseThrow();
-    var places = new java.util.ArrayList<AccessTree.RunPlace>();
+    var places = new ArrayList<AccessTree.RunPlace>();
     for (long runId : node.runs()) {
       var run = tree.run(runId).orElseThrow().run();
       for (int c = 0; c <= run.characters(); c++) {
@@ -199,7 +201,7 @@ class AccessTextUpdateLawsTest {
     var sel = (Interaction.Read.Select) read.data();
     app.read(read.action(), id, read.data());
     var shown = app.access().node(id).orElseThrow().text().orElseThrow();
-    var expected = lotus.core.TextEdit.multiline(text).select(sel.anchor(), sel.focus());
+    var expected = TextEdit.multiline(text).select(sel.anchor(), sel.focus());
     assertThat(shown.anchor()).isEqualTo(expected.anchor());
     assertThat(shown.focus()).isEqualTo(expected.caret());
   }

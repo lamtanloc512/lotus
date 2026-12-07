@@ -1,6 +1,7 @@
 package lotus.agent.setup;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,7 @@ final class Toml {
     /** An inline table, keys in order. */
     record Table(Map<String, Value> fields) implements Value {
       public Table {
-        fields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fields));
+        fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
       }
     }
 

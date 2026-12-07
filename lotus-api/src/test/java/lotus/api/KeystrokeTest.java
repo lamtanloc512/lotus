@@ -3,6 +3,7 @@ package lotus.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.HashSet;
 import java.util.Set;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -67,7 +68,7 @@ class KeystrokeTest {
 
   @Example
   void modifiersAreACopy() {
-    var mods = new java.util.HashSet<>(Set.of(Modifier.SHIFT));
+    var mods = new HashSet<>(Set.of(Modifier.SHIFT));
     var k = new Keystroke(KeyCode.A, mods);
     mods.add(Modifier.ALT);
     assertThat(k.modifiers()).containsExactly(Modifier.SHIFT);

@@ -8,12 +8,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lotus.api.Border;
 import lotus.api.Cmd;
 import lotus.api.InlineBlock;
 import lotus.api.LineTint;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.api.Style;
 import lotus.git.GitPort;
 import lotus.git.Gutter;
@@ -103,7 +105,7 @@ final class Hunks {
    * The base lines {@code mark} stands for, without their breaks; read from the rope, so a frame
    * reads only them.
    */
-  static List<String> removed(lotus.api.Rope base, Gutter.Mark mark) {
+  static List<String> removed(Rope base, Gutter.Mark mark) {
     var out = new ArrayList<String>();
     for (int i = mark.baseFrom(); i < Math.min(mark.baseTo(), base.lineCount()); i++) {
       out.add(base.slice(base.lineStart(i), base.lineEnd(i)).toString());
@@ -491,12 +493,12 @@ final class Hunks {
     var based =
         c.files().get(file) instanceof Changes.Based b
             ? Optional.of(b.base())
-            : Optional.<lotus.api.Rope>empty();
+            : Optional.<Rope>empty();
     var removedLook = Style.empty().background(t.destructive().withAlpha(VEIL));
     var buttons =
         Style.empty()
             .background(t.card())
-            .border(lotus.api.Border.of(1, t.border()))
+            .border(Border.of(1, t.border()))
             .color(t.cardForeground())
             .fontFamily(t.fonts().sans())
             .fontSize(Type.XS.size() * t.textScale())

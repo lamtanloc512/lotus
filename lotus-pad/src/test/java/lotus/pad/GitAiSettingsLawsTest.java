@@ -4,10 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import lotus.agent.Session;
+import lotus.api.Indent;
 import lotus.api.Syntax;
 import lotus.git.Git;
+import lotus.kit.Spinners;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -43,7 +50,7 @@ class GitAiSettingsLawsTest {
   @Property
   void columnsCountTabsToTheirStop(
       @ForAll("line") String line, @ForAll @IntRange(min = 1, max = 8) int unit) {
-    var indent = lotus.api.Indent.spaces(unit);
+    var indent = Indent.spaces(unit);
     int cols = Blame.columns(line, indent);
     if (line.indexOf('\t') < 0) {
       assertThat(cols).isEqualTo(line.length());
@@ -71,9 +78,7 @@ class GitAiSettingsLawsTest {
       assertThat(ago).isEqualTo("just now");
       return;
     }
-    var m =
-        java.util.regex.Pattern.compile("(\\d+) (year|month|week|day|hour|minute)s? ago")
-            .matcher(ago);
+    var m = Pattern.compile("(\\d+) (year|month|week|day|hour|minute)s? ago").matcher(ago);
     assertThat(m.matches()).as(ago).isTrue();
     long n = Long.parseLong(m.group(1));
     long unit =
@@ -110,12 +115,11 @@ class GitAiSettingsLawsTest {
    */
   @Property
   void theSummaryIsAllTheSettingTakesAway(@ForAll("commit") Git.Commit c) {
-    assertThat(Blame.label(c, true, java.util.Optional.empty())).isEqualTo(Blame.label(c));
-    assertThat(Blame.label(c, false, java.util.Optional.empty()))
+    assertThat(Blame.label(c, true, Optional.empty())).isEqualTo(Blame.label(c));
+    assertThat(Blame.label(c, false, Optional.empty()))
         .isEqualTo(c.author() + ", " + FileGit.date(c.time()));
     var now = c.time().plusSeconds(3 * 86_400);
-    assertThat(Blame.label(c, false, java.util.Optional.of(now)))
-        .isEqualTo(c.author() + ", 3 days ago");
+    assertThat(Blame.label(c, false, Optional.of(now))).isEqualTo(c.author() + ", 3 days ago");
   }
 
   // ---- edit prediction
@@ -308,10 +312,9 @@ class GitAiSettingsLawsTest {
   }
 
   @Property
-  void theWaitingIconIsTheKindNamedOrTheRing(@ForAll lotus.kit.Spinners.Kind kind) {
+  void theWaitingIconIsTheKindNamedOrTheRing(@ForAll Spinners.Kind kind) {
     var s = Session.start("s", Session.Mode.ASK).ask("go");
-    assertThat(GitAiSettings.spinner(kind.name().toLowerCase(java.util.Locale.ROOT), s))
-        .hasValue(kind);
+    assertThat(GitAiSettings.spinner(kind.name().toLowerCase(Locale.ROOT), s)).hasValue(kind);
     assertThat(GitAiSettings.spinner(GitAiSettings.RING, s)).isEmpty();
     assertThat(GitAiSettings.spinner("no such icon", s)).isEmpty();
   }
@@ -326,7 +329,7 @@ class GitAiSettingsLawsTest {
     }
     var first = GitAiSettings.spinner(GitAiSettings.RANDOM, s);
     assertThat(first).isPresent();
-    var items = new java.util.ArrayList<>(s.items());
+    var items = new ArrayList<>(s.items());
     for (int i = 0; i < steps; i++) {
       items.add(new Session.Reply("b" + i, "word"));
       var later =
@@ -346,7 +349,7 @@ class GitAiSettingsLawsTest {
 
   @Example
   void randomWaitingIconsChangeBetweenTurnsAndSessions() {
-    var seen = new java.util.HashSet<lotus.kit.Spinners.Kind>();
+    var seen = new HashSet<Spinners.Kind>();
     for (int i = 0; i < 60; i++) {
       var s = Session.start("session-" + i, Session.Mode.ASK).ask("one").ask("two");
       GitAiSettings.spinner(GitAiSettings.RANDOM, s).ifPresent(seen::add);

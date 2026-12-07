@@ -1,9 +1,14 @@
 package lotus.core.vt;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lotus.api.Cells;
 
 /**
@@ -275,8 +280,8 @@ public final class TermCells {
     private Palette palette;
     private boolean reverse;
     private int cols;
-    private java.util.IdentityHashMap<Line, Cells.Line> now = new java.util.IdentityHashMap<>();
-    private java.util.IdentityHashMap<Line, Cells.Line> before = new java.util.IdentityHashMap<>();
+    private IdentityHashMap<Line, Cells.Line> now = new IdentityHashMap<>();
+    private IdentityHashMap<Line, Cells.Line> before = new IdentityHashMap<>();
 
     void begin(Palette p, boolean r, int c) {
       if (!p.equals(palette) || r != reverse || c != cols) {
@@ -537,7 +542,7 @@ public final class TermCells {
       }
     }
     runs.addAll(pieces);
-    runs.sort(java.util.Comparator.comparingInt(Cells.Run::column));
+    runs.sort(Comparator.comparingInt(Cells.Run::column));
     lines.set(c.row(), new Cells.Line(runs));
     var cursor = new Cells.Cursor(c.row(), Math.min(to, cells.columns() - 1), c.shape(), c.color());
     return new Cells(cells.columns(), cells.rows(), lines, Optional.of(cursor));
@@ -564,7 +569,7 @@ public final class TermCells {
       return cells;
     }
     var lines = new ArrayList<>(cells.lines());
-    var byRow = new java.util.TreeMap<Integer, List<Mark>>();
+    var byRow = new TreeMap<Integer, List<Mark>>();
     for (var mark : marks) {
       if (mark.row() >= 0
           && mark.row() < cells.rows()
@@ -601,7 +606,7 @@ public final class TermCells {
           }
         }
       }
-      runs.sort(java.util.Comparator.comparingInt(Cells.Run::column));
+      runs.sort(Comparator.comparingInt(Cells.Run::column));
       lines.set(row, new Cells.Line(runs));
     }
     return new Cells(cells.columns(), cells.rows(), lines, cells.cursor());
@@ -631,7 +636,7 @@ public final class TermCells {
               onMark(run.look(), touching.getFirst(), palette)));
       return;
     }
-    var edges = new java.util.TreeSet<Integer>();
+    var edges = new TreeSet<Integer>();
     edges.add(run.column());
     edges.add(run.end());
     for (var m : touching) {
@@ -874,10 +879,9 @@ public final class TermCells {
     return new Selection(new Spot(at.row(), from), new Spot(at.row(), to));
   }
 
-  private static final java.util.regex.Pattern URL =
-      java.util.regex.Pattern.compile("(?:https?|file)://[^\\s\"'<>`]+");
-  private static final java.util.regex.Pattern PATH =
-      java.util.regex.Pattern.compile(
+  private static final Pattern URL = Pattern.compile("(?:https?|file)://[^\\s\"'<>`]+");
+  private static final Pattern PATH =
+      Pattern.compile(
           "(?:[~.]{0,2}/)?(?:[\\w@+.\\-]+/)*[\\w@+\\-]*\\.\\w+(?::\\d+){1,2}"
               + "|(?:[~.]{0,2}/)?(?:[\\w@+.\\-]+/)+[\\w@+.\\-]+\\.\\w+");
 

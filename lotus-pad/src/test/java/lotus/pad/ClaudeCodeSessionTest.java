@@ -3,9 +3,12 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.agent.Session;
@@ -86,11 +89,11 @@ class ClaudeCodeSessionTest {
     long deadline = System.nanoTime() + 5_000_000_000L;
     while (true) {
       try (var files = Files.walk(dir)) {
-        for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
           Files.deleteIfExists(f);
         }
         return;
-      } catch (java.nio.file.DirectoryNotEmptyException | java.nio.file.NoSuchFileException e) {
+      } catch (DirectoryNotEmptyException | NoSuchFileException e) {
         if (System.nanoTime() > deadline) {
           throw e;
         }

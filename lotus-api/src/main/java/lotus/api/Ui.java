@@ -3,7 +3,10 @@ package lotus.api;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * The factory views build nodes with. It fixes the message type {@code M} once, so chained calls
@@ -34,8 +37,7 @@ public final class Ui<M> {
    * place changes ({@link Node.Bind}).
    */
   @SuppressWarnings("unchecked") // render only ever receives the value it was given with
-  public <T> Node.Bind<M> bind(
-      T value, java.util.function.Function<? super T, ? extends Node<M>> render) {
+  public <T> Node.Bind<M> bind(T value, Function<? super T, ? extends Node<M>> render) {
     Objects.requireNonNull(render, "render");
     return new Node.Bind<>(value, v -> render.apply((T) v));
   }
@@ -51,8 +53,8 @@ public final class Ui<M> {
       List<? extends T> items,
       Function<? super T, ?> key,
       C context,
-      java.util.function.Predicate<? super T> redraws,
-      java.util.function.BiFunction<? super T, ? super C, ? extends Node<M>> render) {
+      Predicate<? super T> redraws,
+      BiFunction<? super T, ? super C, ? extends Node<M>> render) {
     Objects.requireNonNull(key, "key");
     Objects.requireNonNull(redraws, "redraws");
     Objects.requireNonNull(render, "render");
@@ -149,16 +151,16 @@ public final class Ui<M> {
         Style.empty(),
         Style.empty(),
         onChange,
-        java.util.Optional.empty(),
+        Optional.empty(),
         List.of(),
         Style.empty(),
         Style.empty(),
-        java.util.Optional.empty(),
+        Optional.empty(),
         true,
         false,
         Highlighter.NONE,
         Indent.TABS,
-        java.util.Optional.empty(),
+        Optional.empty(),
         false,
         Node.Editor.Assist.none(),
         Syntax.NONE);

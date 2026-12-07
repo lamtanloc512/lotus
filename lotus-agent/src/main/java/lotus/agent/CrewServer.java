@@ -12,8 +12,10 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 
@@ -164,7 +166,7 @@ public final class CrewServer implements AutoCloseable {
               case Crew.MESSAGE ->
                   crew.message(session, a.path("session").asText(""), a.path("text").asText(""));
               case Crew.SAVE_BOT -> {
-                var fields = new java.util.LinkedHashMap<String, String>();
+                var fields = new LinkedHashMap<String, String>();
                 for (var f : Crew.BOT_FIELDS) {
                   var v = a.path(f);
                   if (!v.isMissingNode() && !v.isNull() && !v.asText("").isBlank()) {
@@ -254,7 +256,7 @@ public final class CrewServer implements AutoCloseable {
   }
 
   private static boolean constantEquals(String a, String b) {
-    return java.security.MessageDigest.isEqual(
+    return MessageDigest.isEqual(
         a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
   }
 }

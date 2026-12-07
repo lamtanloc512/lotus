@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -28,7 +29,7 @@ class TextDeltaLawsTest {
   /** {@code text} with some of its lines dropped, changed or added, as a file's next version is. */
   private static String edited(List<String> lines, long seed) {
     var out = new ArrayList<String>();
-    var r = new java.util.Random(seed);
+    var r = new Random(seed);
     for (var l : lines) {
       switch (r.nextInt(8)) {
         case 0 -> {}

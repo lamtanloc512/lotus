@@ -2,8 +2,12 @@ package lotus.core;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import lotus.api.Inlay;
 
 /**
  * The display map (task 1.7), a value: which part of the text each row on screen shows, for soft
@@ -15,10 +19,10 @@ import java.util.Objects;
  * rows. A wrapped line is cut into rows of at most {@code wrap} display columns (tabs counted as
  * {@link Lines} counts them), after the last space that fits, or where the row is full when no
  * space does (the spaces that indent a line are no place to cut it); a character is never split,
- * nor a row left empty. A caret at the place a line is cut
- * is on the row that begins there. A wrapped line's later rows hang under its first: each is
- * indented by the line's own indentation ({@link #hang}, at most half the wrap), which counts
- * against its width, so a wrapped statement stays inside its block.
+ * nor a row left empty. A caret at the place a line is cut is on the row that begins there. A
+ * wrapped line's later rows hang under its first: each is indented by the line's own indentation
+ * ({@link #hang}, at most half the wrap), which counts against its width, so a wrapped statement
+ * stays inside its block.
  *
  * <p>Rows that are not text ({@link Space}: an {@link lotus.api.InlineBlock}'s) can stand above a
  * line. They are counted apart: {@link #rows()} and everything about a row are the text's rows
@@ -38,10 +42,10 @@ import java.util.Objects;
  * wider than {@code wrap}, its {@link #indent} counted, unless it holds one character; a line's
  * first row has no indent and its later rows the line's {@link #hang}; {@code rowOf} of a row's
  * start is that row, and rows go down as offsets go up; {@code offset(rowOf(o), column(o))} is
- * {@code o}. With
- * spaces ({@code SpacesLawsTest}): the text rows are the same as without; each stands on its own
- * screen row, in order; a screen row is a text row's or a space's, never both; the screen rows are
- * the text rows and the shown spaces' rows; with no spaces a row's top is the row.
+ * {@code o}. With spaces ({@code SpacesLawsTest}): the text rows are the same as without; each
+ * stands on its own screen row, in order; a screen row is a text row's or a space's, never both;
+ * the screen rows are the text rows and the shown spaces' rows; with no spaces a row's top is the
+ * row.
  */
 public final class DisplayMap {
 
@@ -117,7 +121,7 @@ public final class DisplayMap {
   private final int wrap;
   private final Widths widths;
   private final List<Space> spaces;
-  private final List<lotus.api.Inlay> inlays;
+  private final List<Inlay> inlays;
 
   /**
    * Each text row's screen row, and the screen row count last, when spaces are shown; null when
@@ -140,7 +144,7 @@ public final class DisplayMap {
       List<Fold> folds,
       int wrap,
       List<Space> spaces,
-      List<lotus.api.Inlay> inlays,
+      List<Inlay> inlays,
       Widths widths) {
     this.lines = lines;
     this.folds = folds;
@@ -248,7 +252,7 @@ public final class DisplayMap {
    * lines.
    */
   public static DisplayMap of(
-      Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
+      Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<Inlay> inlays) {
     return of(lines, folds, wrap, spaces, inlays, CELLS);
   }
 
@@ -260,14 +264,14 @@ public final class DisplayMap {
       List<Fold> folds,
       int wrap,
       List<Space> spaces,
-      List<lotus.api.Inlay> inlays,
+      List<Inlay> inlays,
       Widths widths) {
     Objects.requireNonNull(lines, "lines");
     Objects.requireNonNull(widths, "widths");
     var kept =
         folds.stream()
             .filter(f -> f.header() < lines.count() - 1)
-            .sorted(java.util.Comparator.comparingInt(Fold::header))
+            .sorted(Comparator.comparingInt(Fold::header))
             .toList();
     int length = lines.text().length();
     var shown =
@@ -281,10 +285,10 @@ public final class DisplayMap {
    * The maps made last, by text (the same instance), folds and wrap: making one that wraps reads
    * every line.
    */
-  private static final java.util.Map<Object, DisplayMap> MADE =
-      new java.util.LinkedHashMap<>(16, 0.75f, true) {
+  private static final Map<Object, DisplayMap> MADE =
+      new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<Object, DisplayMap> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Object, DisplayMap> eldest) {
           return size() > 8;
         }
       };
@@ -294,7 +298,7 @@ public final class DisplayMap {
       List<Fold> folds,
       int wrap,
       List<Space> spaces,
-      List<lotus.api.Inlay> inlays,
+      List<Inlay> inlays,
       Widths widths) {
     @Override
     public boolean equals(Object o) {
@@ -327,7 +331,7 @@ public final class DisplayMap {
 
   /** As {@link #of(Lines, List, int, List, List)}, remembering the last few made. */
   static DisplayMap cached(
-      Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<lotus.api.Inlay> inlays) {
+      Lines lines, List<Fold> folds, int wrap, List<Space> spaces, List<Inlay> inlays) {
     return cached(lines, folds, wrap, spaces, inlays, CELLS);
   }
 
@@ -337,7 +341,7 @@ public final class DisplayMap {
       List<Fold> folds,
       int wrap,
       List<Space> spaces,
-      List<lotus.api.Inlay> inlays,
+      List<Inlay> inlays,
       Widths widths) {
     if (folds.isEmpty() && wrap <= 0 && spaces.isEmpty() && inlays.isEmpty()) {
       return of(lines);
@@ -507,7 +511,7 @@ public final class DisplayMap {
   }
 
   /** The inlays, sorted by index, none past the text. */
-  public List<lotus.api.Inlay> inlays() {
+  public List<Inlay> inlays() {
     return inlays;
   }
 
@@ -515,7 +519,7 @@ public final class DisplayMap {
    * The inlays drawn on row {@code row}: those before its characters, and at its end when it is its
    * line's last row (an inlay at a cut stands before the next row's first character).
    */
-  public List<lotus.api.Inlay> inlays(Row row) {
+  public List<Inlay> inlays(Row row) {
     if (inlays.isEmpty()) {
       return List.of();
     }

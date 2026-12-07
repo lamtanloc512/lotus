@@ -6,16 +6,27 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.Skills;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -43,7 +54,7 @@ class MentionPopupTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -53,11 +64,7 @@ class MentionPopupTest {
 
     @Override
     public void run(
-        Path folder,
-        String session,
-        String request,
-        Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       requests.add(request);
       emit.accept(new AgentEvent.Finished("", false));
     }
@@ -75,9 +82,8 @@ class MentionPopupTest {
         .settle();
   }
 
-  private static lotus.core.LayoutBox<Pad.Msg> find(lotus.core.LayoutBox<Pad.Msg> box, String key) {
-    if (box.node() instanceof lotus.api.Node.Keyed<Pad.Msg> keyed
-        && keyed.key().value().equals(key)) {
+  private static LayoutBox<Pad.Msg> find(LayoutBox<Pad.Msg> box, String key) {
+    if (box.node() instanceof Node.Keyed<Pad.Msg> keyed && keyed.key().value().equals(key)) {
       return box;
     }
     for (var c : box.children()) {
@@ -227,14 +233,12 @@ class MentionPopupTest {
         .startsWith("mode", "model");
   }
 
-  @net.jqwik.api.Property(tries = 300)
+  @Property(tries = 300)
   void everyCommandOfferedHoldsWhatIsTypedAndTheOneNamedWholeLeads(
-      @net.jqwik.api.ForAll("commandNames") java.util.List<String> names,
-      @net.jqwik.api.ForAll("typed") String typed) {
-    var all =
-        names.stream().distinct().map(n -> new lotus.agent.Skills.Command(n, "", "")).toList();
+      @ForAll("commandNames") List<String> names, @ForAll("typed") String typed) {
+    var all = names.stream().distinct().map(n -> new Skills.Command(n, "", "")).toList();
     var offered = HarnessView.matching(all, typed, HarnessView.SLASH_ROWS);
-    var q = typed.toLowerCase(java.util.Locale.ROOT);
+    var q = typed.toLowerCase(Locale.ROOT);
     assertThat(offered)
         .hasSizeLessThanOrEqualTo(HarnessView.SLASH_ROWS)
         .allMatch(c -> c.name().contains(q));
@@ -249,9 +253,9 @@ class MentionPopupTest {
         .ifPresent(whole -> assertThat(offered.getFirst()).isEqualTo(whole));
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<java.util.List<String>> commandNames() {
-    return net.jqwik.api.Arbitraries.of(
+  @Provide
+  Arbitrary<List<String>> commandNames() {
+    return Arbitraries.of(
             "tdd",
             "pstack:tdd",
             "review",
@@ -266,20 +270,17 @@ class MentionPopupTest {
         .ofMaxSize(12);
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> typed() {
-    return net.jqwik.api.Arbitraries.of(
-        "", "t", "td", "tdd", "re", "review", "mod", "slop", "pstack:", "x");
+  @Provide
+  Arbitrary<String> typed() {
+    return Arbitraries.of("", "t", "td", "tdd", "re", "review", "mod", "slop", "pstack:", "x");
   }
 
   @Example
   void aPluginsSkillIsFoundByItsOwnName() {
     var all =
-        java.util.List.of(
-            new lotus.agent.Skills.Command("tdd-lite", "", ""),
-            new lotus.agent.Skills.Command("pstack:tdd", "", ""));
+        List.of(new Skills.Command("tdd-lite", "", ""), new Skills.Command("pstack:tdd", "", ""));
     assertThat(HarnessView.matching(all, "tdd", 8))
-        .extracting(lotus.agent.Skills.Command::name)
+        .extracting(Skills.Command::name)
         .containsExactly("pstack:tdd", "tdd-lite");
   }
 }

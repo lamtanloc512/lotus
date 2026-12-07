@@ -13,9 +13,11 @@ import io.github.humbleui.skija.PixelGeometry;
 import io.github.humbleui.skija.Surface;
 import io.github.humbleui.skija.SurfaceOrigin;
 import io.github.humbleui.skija.SurfaceProps;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import lotus.core.Report;
 
 /**
  * A window's Metal layer that draws on a render thread: the UI thread records a frame as a {@link
@@ -276,7 +278,7 @@ final class MetalLayer extends LayerMetal {
         long end = System.nanoTime();
         log(
             String.format(
-                java.util.Locale.ROOT,
+                Locale.ROOT,
                 "frame %d %s %dx%d record %.2f queued %.2f lock %.2f"
                     + " drawable %.2f draw+flush %.2f present %.2f total %.2f ms dropped %d",
                 frame.number,
@@ -302,7 +304,7 @@ final class MetalLayer extends LayerMetal {
   }
 
   private static void log(String text) {
-    lotus.core.Report.line("render: " + text);
+    Report.line("render: " + text);
   }
 
   @Override

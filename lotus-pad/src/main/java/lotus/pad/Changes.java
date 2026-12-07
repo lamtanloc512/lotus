@@ -10,11 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lotus.agent.Diff;
 import lotus.api.Cmd;
+import lotus.api.Color;
 import lotus.api.GutterMark;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.git.Gutter;
@@ -181,7 +184,7 @@ final class Changes {
    * Its text in HEAD, and where the buffer differs. The marks follow each edit and are exact again
    * after a pause.
    */
-  record Based(lotus.api.Rope base, List<Gutter.Mark> marks) implements File {
+  record Based(Rope base, List<Gutter.Mark> marks) implements File {
     public Based {
       Objects.requireNonNull(base, "base");
       marks = List.copyOf(marks);
@@ -214,7 +217,7 @@ final class Changes {
       Run run,
       Map<Path, File> files,
       Map<Path, Blame.Entry> blame,
-      Map<Path, java.util.Set<Integer>> open,
+      Map<Path, Set<Integer>> open,
       AutoFetch fetch,
       Optional<Blame.Pause> pause) {
     State {
@@ -249,7 +252,7 @@ final class Changes {
       return new State(repo, run, files, b, open, fetch, pause);
     }
 
-    State open(Map<Path, java.util.Set<Integer>> o) {
+    State open(Map<Path, Set<Integer>> o) {
       return new State(repo, run, files, blame, o, fetch, pause);
     }
 
@@ -279,13 +282,13 @@ final class Changes {
   record StatusRead(Path folder, Result<Optional<Repo>> result) implements Msg {}
 
   /** What git said of {@code file}'s base, asked when its text was {@code text}. */
-  record Fetched(Path file, lotus.api.Rope text, Result<Answer> answer) implements Msg {}
+  record Fetched(Path file, Rope text, Result<Answer> answer) implements Msg {}
 
   /** What {@link #fetch} found. */
   sealed interface Answer permits Found, Absent, Unfit {}
 
   /** The base text, and the marks of the text it was asked with. */
-  record Found(lotus.api.Rope base, List<Gutter.Mark> marks) implements Answer {}
+  record Found(Rope base, List<Gutter.Mark> marks) implements Answer {}
 
   /** Not in HEAD. */
   record Absent() implements Answer {}
@@ -294,7 +297,7 @@ final class Changes {
   record Unfit() implements Answer {}
 
   /** Typing paused on {@code text} of {@code file}: time to make its marks exact. */
-  record Settled(Path file, lotus.api.Rope text) implements Msg {}
+  record Settled(Path file, Rope text) implements Msg {}
 
   /** Time for timer {@code chain}'s fetch. */
   record FetchDue(int chain) implements Msg {}
@@ -303,7 +306,7 @@ final class Changes {
   record AutoFetched(int chain, Result<Boolean> result) implements Msg {}
 
   /** The exact marks of {@code text}. */
-  record Compared(Path file, lotus.api.Rope text, List<Gutter.Mark> marks) implements Msg {}
+  record Compared(Path file, Rope text, List<Gutter.Mark> marks) implements Msg {}
 
   // ---- start ----------------------------------------------------------------------------------
 
@@ -527,7 +530,7 @@ final class Changes {
    * line, not a changed one.
    */
   static Gutter.Edit edit(CharSequence before, CharSequence after) {
-    if (before instanceof lotus.api.Rope a && after instanceof lotus.api.Rope b) {
+    if (before instanceof Rope a && after instanceof Rope b) {
       return between(withoutFinalBreak(a), withoutFinalBreak(b));
     }
     return Gutter.Edit.between(
@@ -538,7 +541,7 @@ final class Changes {
    * {@link Gutter.Edit#between} for two versions of a rope, read from their common start and end:
    * the lines both begin and end with, without reading the text the two share.
    */
-  private static Gutter.Edit between(lotus.api.Rope a, lotus.api.Rope b) {
+  private static Gutter.Edit between(Rope a, Rope b) {
     int la = a.length();
     int lb = b.length();
     int p = Math.min(a.commonPrefix(b), Math.min(la, lb));
@@ -559,7 +562,7 @@ final class Changes {
     return text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
   }
 
-  private static lotus.api.Rope withoutFinalBreak(lotus.api.Rope text) {
+  private static Rope withoutFinalBreak(Rope text) {
     int n = text.length();
     return n > 0 && text.charAt(n - 1) == '\n' ? text.slice(0, n - 1) : text;
   }
@@ -574,7 +577,7 @@ final class Changes {
    * {@code file}'s text in HEAD and the marks of {@code text} against it. Reads git: run it in a
    * command.
    */
-  static Answer fetch(GitPort git, Path file, lotus.api.Rope text) throws IOException {
+  static Answer fetch(GitPort git, Path file, Rope text) throws IOException {
     if (text.length() > MAX_CHARS) {
       return new Unfit();
     }
@@ -596,7 +599,7 @@ final class Changes {
       return new Unfit();
     }
     var normal = base.get().replace("\r\n", "\n").replace('\r', '\n');
-    return new Found(lotus.api.Rope.of(normal), marks(normal, text));
+    return new Found(Rope.of(normal), marks(normal, text));
   }
 
   /** The marks of {@code text} against {@code base}, exact. Pure. */
@@ -801,7 +804,7 @@ final class Changes {
   }
 
   /** How a name looks in the panel for {@code tint}: the theme's colour for it. */
-  static lotus.api.Color color(Git.Tint tint, Theme t) {
+  static Color color(Git.Tint tint, Theme t) {
     return switch (tint) {
       case CLEAN -> t.foreground();
       case IGNORED -> t.mutedForeground().withAlpha(0.7);

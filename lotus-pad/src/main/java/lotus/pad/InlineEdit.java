@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.Diff;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Insets;
@@ -164,7 +165,7 @@ final class InlineEdit {
         if (d.isEmpty() || d.get().path().isEmpty()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "Save the file first",
               "Inline assist works on a file with a name.");
         }
@@ -214,7 +215,7 @@ final class InlineEdit {
         if (text instanceof Result.Err<String>(var e)) {
           yield Toasts.show(
               m.code(code.inline(Optional.of(p.phase(Phase.TYPING, "")))),
-              lotus.kit.Kit.Tone.ERROR,
+              Kit.Tone.ERROR,
               "The model did not answer",
               e);
         }
@@ -233,7 +234,7 @@ final class InlineEdit {
             || !Chars.substring(d.get().text(), p.start(), p.end()).equals(p.original())) {
           yield Toasts.show(
               closed,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Not applied",
               "The lines changed while the model was answering.");
         }
@@ -302,7 +303,7 @@ final class InlineEdit {
                           .align(Align.CENTER),
                       ui.column(
                               HarnessView.diffPreview(
-                                  lotus.agent.Diff.lines(p.original(), p.proposal()), k, 18))
+                                  Diff.lines(p.original(), p.proposal()), k, 18))
                           .grow(1))
                   .gap(t.space(2))
                   .onKey("mod-enter", new Accept())

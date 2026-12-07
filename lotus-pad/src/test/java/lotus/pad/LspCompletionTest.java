@@ -3,8 +3,10 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import com.google.gson.Gson;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import lotus.api.Platform;
 import org.junit.jupiter.api.AfterEach;
@@ -30,7 +32,7 @@ class LspCompletionTest {
     home = Files.createTempDirectory("lsp-home").toRealPath();
     root = Files.createTempDirectory("lsp-root").toRealPath();
     log = home.resolve("server.log");
-    var json = new com.google.gson.Gson().toJson(ScriptedServer.command(log));
+    var json = new Gson().toJson(ScriptedServer.command(log));
     Files.createDirectories(home.resolve(".lotuspad"));
     Files.writeString(
         home.resolve(".lotuspad").resolve(ServerConfig.FILE),
@@ -48,7 +50,7 @@ class LspCompletionTest {
         continue;
       }
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

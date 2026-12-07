@@ -3,8 +3,13 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalDouble;
+import lotus.api.Axis;
 import lotus.api.Color;
 import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Offstage;
@@ -17,6 +22,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.data.Offset;
 
 /**
  * Boxes entering and leaving on the virtual clock, cycles drawing frames only while seen, opacity
@@ -76,13 +82,12 @@ class StageTest {
                 .height(100)
                 .scrollY()
                 .key("list"));
-    var layers = new java.util.ArrayList<Node.Keyed<Msg>>();
+    var layers = new ArrayList<Node.Keyed<Msg>>();
     layers.add(page.key("page"));
     if (m.covered()) {
       layers.add(ui.column().background(Color.hex(0xFFFFFF)).key("cover"));
     }
-    return new Node.Box<>(
-        lotus.api.Axis.STACK, java.util.List.copyOf(layers), Style.empty(), java.util.List.of());
+    return new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of());
   }
 
   static Next<Model, Msg> update(Model m, Msg msg) {
@@ -109,7 +114,7 @@ class StageTest {
     return app(new Model(false, false, false, false, 0), reduce);
   }
 
-  static <S, M> java.util.OptionalDouble next(Headless<S, M> app) {
+  static <S, M> OptionalDouble next(Headless<S, M> app) {
     return Interaction.nextFrameAt(app.interaction(), app.laidOut(), Platform.LINUX);
   }
 
@@ -182,7 +187,7 @@ class StageTest {
     assertThat(app.interaction().motion().stage().ghosts()).isEmpty();
     var card = app.overlay().placed().root().children().getFirst().children().get(1);
     assertThat((double) app.overlay().layerOf(card).opacity())
-        .isCloseTo(leaving, org.assertj.core.data.Offset.offset(0.02));
+        .isCloseTo(leaving, Offset.offset(0.02));
   }
 
   @Example
@@ -210,11 +215,11 @@ class StageTest {
   static Headless<Boolean, Boolean> flipbook(boolean reduce) {
     var book =
         new Cycle.Frames(
-            java.util.List.of(
-                new lotus.api.Drawing(16, 16, java.util.List.of()),
-                new lotus.api.Drawing(16, 16, java.util.List.of()),
-                new lotus.api.Drawing(16, 16, java.util.List.of()),
-                new lotus.api.Drawing(16, 16, java.util.List.of())),
+            List.of(
+                new Drawing(16, 16, List.of()),
+                new Drawing(16, 16, List.of()),
+                new Drawing(16, 16, List.of()),
+                new Drawing(16, 16, List.of())),
             1);
     return Headless.start(
         Program.<Boolean, Boolean>of(

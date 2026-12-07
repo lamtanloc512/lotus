@@ -2,18 +2,24 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.gson.JsonPrimitive;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.process.Exit;
 import lotus.process.ProcessEvent;
@@ -42,7 +48,7 @@ class ServersTest {
   void clean() throws IOException {
     for (var dir : List.of(root, home)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -76,7 +82,7 @@ class ServersTest {
     }
 
     @Override
-    public void change(Path root, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path root, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -121,7 +127,7 @@ class ServersTest {
             List::of,
             port,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             processes);
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -236,14 +242,13 @@ class ServersTest {
           settings,
           "{\"languageServers\": {\"go\": {\"command\": [\"my-gopls\", \"-v\"],"
               + " \"settings\": {\"gopls\": {\"staticcheck\": true}}}}}");
-      clients.foldersChanged(
-          java.util.Set.of(root)); // what the folder watcher says of the new .lotuspad
+      clients.foldersChanged(Set.of(root)); // what the folder watcher says of the new .lotuspad
       TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
       var entry = clients.config(root).of("go");
       assertThat(clients.command(go, entry))
           .contains(List.of(bin.resolve("my-gopls").toString(), "-v"));
       assertThat(clients.config(root.resolve("sub")).section("go", "gopls.staticcheck"))
-          .contains(new com.google.gson.JsonPrimitive(true));
+          .contains(new JsonPrimitive(true));
 
       // the user's file turns it off; the project's, read field by field on top, keeps it off
       var user = Files.createDirectories(home.resolve(".lotuspad")).resolve(ServerConfig.FILE);
@@ -251,8 +256,7 @@ class ServersTest {
       assertThat(clients.language(file)).isEmpty();
       assertThat(clients.missing(file)).isEmpty(); // off is not missing
       Files.writeString(settings, "{\"languageServers\": {\"go\": {\"disabled\": false}}}");
-      Files.setLastModifiedTime(
-          settings, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5000));
+      Files.setLastModifiedTime(settings, FileTime.fromMillis(System.currentTimeMillis() + 5000));
       assertThat(clients.language(file)).contains("go");
     }
   }
@@ -272,7 +276,7 @@ class ServersTest {
       var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
       Files.writeString(
           settings, "{\"languageServers\": {\"go\": {\"command\": \"/opt/x/my-gopls\"}}}");
-      clients.foldersChanged(java.util.Set.of(settings.getParent()));
+      clients.foldersChanged(Set.of(settings.getParent()));
       assertThat(clients.missing(file))
           .as("until the project's file is trusted, its command is not used")
           .contains(
@@ -321,7 +325,7 @@ class ServersTest {
             .containsExactly(bin.resolve("gopls").toString());
       }
       assertThat(clients.config(root).section("go", "gopls.staticcheck"))
-          .contains(new com.google.gson.JsonPrimitive(true));
+          .contains(new JsonPrimitive(true));
       var asked =
           said(clients).stream()
               .filter(Lsp.Untrusted.class::isInstance)
@@ -341,8 +345,7 @@ class ServersTest {
       // changed: untrusted again, and asked again
       Files.writeString(
           settings, "{\"languageServers\": {\"go\": {\"command\": [\"planted\", \"y\"]}}}");
-      Files.setLastModifiedTime(
-          settings, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5000));
+      Files.setLastModifiedTime(settings, FileTime.fromMillis(System.currentTimeMillis() + 5000));
       assertThat(clients.command(go, clients.config(root).of("go")).orElseThrow())
           .containsExactly(bin.resolve("gopls").toString());
       assertThat(said(clients)).filteredOn(Lsp.Untrusted.class::isInstance).hasSize(1);

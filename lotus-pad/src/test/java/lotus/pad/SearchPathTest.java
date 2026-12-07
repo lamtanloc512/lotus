@@ -3,9 +3,13 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
+import lotus.api.Platform;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * Reading the shell's {@code PATH} out of what an interactive shell prints, and where managers put
@@ -23,7 +27,7 @@ class SearchPathTest {
     var m = SearchPath.MARK;
     var marked = before + m + path + m;
     int first = before.length();
-    net.jqwik.api.Assume.that(
+    Assume.that(
         marked.indexOf(m) == first
             && marked.indexOf(m, first + m.length()) == first + m.length() + path.length());
     assertThat(SearchPath.between(before + m + path + m + after)).contains(path);
@@ -40,8 +44,8 @@ class SearchPathTest {
   void nvmVersionsComeNewestFirst() {
     var dirs =
         SearchPath.known(
-            lotus.api.Platform.MAC,
-            java.util.Map.of(),
+            Platform.MAC,
+            Map.of(),
             "/Users/me",
             List.of("v9.11.2", "v22.1.0", "v18.20.4", ".cache"));
     var nvm = dirs.stream().filter(d -> d.contains("/.nvm/")).toList();
@@ -63,8 +67,8 @@ class SearchPathTest {
   void windowsSearchesWhereTheAgentInstallersPutTheirPrograms() {
     var dirs =
         SearchPath.known(
-            lotus.api.Platform.WINDOWS,
-            java.util.Map.of(
+            Platform.WINDOWS,
+            Map.of(
                 "LOCALAPPDATA",
                 "C:\\Users\\me\\AppData\\Local",
                 "APPDATA",
@@ -83,16 +87,14 @@ class SearchPathTest {
   /** A variable Windows lacks names no folder; macOS and Linux never get Windows folders. */
   @Example
   void aMissingVariableNamesNoFolderAndUnixGetsNoWindowsFolder() {
-    var dirs =
-        SearchPath.known(
-            lotus.api.Platform.WINDOWS, java.util.Map.of(), "C:\\Users\\me", List.of());
+    var dirs = SearchPath.known(Platform.WINDOWS, Map.of(), "C:\\Users\\me", List.of());
     assertThat(dirs)
         .noneMatch(d -> d.contains("Codex") || d.endsWith("\\npm") || d.startsWith("null"));
-    for (var platform : List.of(lotus.api.Platform.MAC, lotus.api.Platform.LINUX)) {
+    for (var platform : List.of(Platform.MAC, Platform.LINUX)) {
       assertThat(
               SearchPath.known(
                   platform,
-                  java.util.Map.of("LOCALAPPDATA", "C:\\L", "APPDATA", "C:\\R"),
+                  Map.of("LOCALAPPDATA", "C:\\L", "APPDATA", "C:\\R"),
                   "/home/me",
                   List.of()))
           .noneMatch(d -> d.contains("\\"));
@@ -102,9 +104,9 @@ class SearchPathTest {
   /** A higher version always sorts higher. */
   @Property
   void versionsOrderByNumber(
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 998) int a,
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 999) int b,
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 999) int c) {
+      @ForAll @IntRange(max = 998) int a,
+      @ForAll @IntRange(max = 999) int b,
+      @ForAll @IntRange(max = 999) int c) {
     assertThat(SearchPath.version("v" + (a + 1) + ".0.0"))
         .isGreaterThan(SearchPath.version("v" + a + "." + b + "." + c));
     assertThat(SearchPath.version("v" + a + "." + b + "." + c))

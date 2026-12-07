@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Indent;
 import lotus.api.Rope;
+import lotus.api.Syntax;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -56,12 +58,12 @@ class MultiLawsTest {
   }
 
   static TextEdit op(String name, TextEdit e) {
-    var indent = lotus.api.Indent.TABS;
+    var indent = Indent.TABS;
     return switch (name) {
       case "left" -> e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.CHARACTER, false);
       case "right" -> e.move(TextEdit.Direction.FORWARD, TextEdit.Unit.CHARACTER, false);
       case "word-left" -> e.move(TextEdit.Direction.BACKWARD, TextEdit.Unit.WORD, true);
-      case "backspace" -> e.backspace(indent, lotus.api.Syntax.NONE);
+      case "backspace" -> e.backspace(indent, Syntax.NONE);
       case "delete" -> e.delete(TextEdit.Direction.FORWARD, TextEdit.Unit.CHARACTER);
       case "newline" -> e.newline(indent);
       case "indent" -> e.indent(indent);
@@ -137,9 +139,7 @@ class MultiLawsTest {
     var e = new TextEdit(Rope.of("aab"), 2, 2, Optional.empty(), true);
     var result =
         Multi.apply(
-            e,
-            List.of(Selections.Range.caret(1)),
-            x -> x.backspace(lotus.api.Indent.TABS, lotus.api.Syntax.NONE));
+            e, List.of(Selections.Range.caret(1)), x -> x.backspace(Indent.TABS, Syntax.NONE));
     assertThat(result.primary().text().toString()).isEqualTo("b");
     assertThat(Multi.selections(result.primary(), result.extra()).ranges())
         .containsExactly(Selections.Range.caret(0));
@@ -148,8 +148,7 @@ class MultiLawsTest {
   @Example
   void twoSelectionsOnOneLineOutdentItOnce() {
     var e = new TextEdit(Rope.of("\tabcd\n"), 3, 4, Optional.empty(), true);
-    var result =
-        Multi.apply(e, List.of(new Selections.Range(1, 2)), x -> x.outdent(lotus.api.Indent.TABS));
+    var result = Multi.apply(e, List.of(new Selections.Range(1, 2)), x -> x.outdent(Indent.TABS));
     assertThat(result.primary().text().toString()).isEqualTo("abcd\n");
     assertThat(Multi.selections(result.primary(), result.extra()).ranges())
         .containsExactly(new Selections.Range(0, 4)); // each selects its whole line, as alone

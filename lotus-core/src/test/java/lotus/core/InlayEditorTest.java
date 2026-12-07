@@ -3,7 +3,9 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Color;
+import lotus.api.Highlighter;
 import lotus.api.Inlay;
 import lotus.api.Next;
 import lotus.api.Paints;
@@ -12,6 +14,7 @@ import lotus.api.Program;
 import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
+import org.assertj.core.data.Offset;
 
 /**
  * An editor with inlays and paints: the row shows the inlay's text in its look, a press on the
@@ -29,7 +32,7 @@ class InlayEditorTest {
     Program<String, Object> program =
         Program.of(
             text,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) ->
                 UI.column(
                         UI.editor(t, x -> x).autofocus(true).inlays(inlays).paints(paints).grow(1))
@@ -40,11 +43,11 @@ class InlayEditorTest {
   }
 
   private static Headless<String, Object> highlighted(
-      String text, List<Inlay> inlays, lotus.api.Highlighter h) {
+      String text, List<Inlay> inlays, Highlighter h) {
     Program<String, Object> program =
         Program.of(
             text,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) ->
                 UI.column(UI.editor(t, x -> x).autofocus(true).inlays(inlays).highlight(h).grow(1))
                     .grow(1),
@@ -101,7 +104,7 @@ class InlayEditorTest {
         .frame();
     float cell = TextMeasurer.monospace().caretX("0", v.spec(), 1);
     assertThat(view(app).caret().orElseThrow().x())
-        .isCloseTo(v.left() + 5 * cell, org.assertj.core.data.Offset.offset(0.5f));
+        .isCloseTo(v.left() + 5 * cell, Offset.offset(0.5f));
   }
 
   @Example
@@ -113,12 +116,11 @@ class InlayEditorTest {
 
   @Example
   void theHighlightersColoursStayOnTheirCharactersAfterAnInlay() {
-    lotus.api.Highlighter keyword =
+    Highlighter keyword =
         (line, state) -> {
           int at = line.indexOf("new");
-          return new lotus.api.Highlighter.Line(
-              at < 0 ? List.of() : List.of(new lotus.api.Highlighter.Token(at, at + 3, NAME)),
-              state);
+          return new Highlighter.Line(
+              at < 0 ? List.of() : List.of(new Highlighter.Token(at, at + 3, NAME)), state);
         };
     var app =
         highlighted("var g = new G();", List.of(new Inlay(5, ": G", HINT, false, false)), keyword);

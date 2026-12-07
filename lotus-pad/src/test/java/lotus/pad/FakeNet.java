@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -60,7 +61,7 @@ final class FakeNet implements ManagedServers.Transport {
       }
     }
     if (cutAfter >= 0) {
-      Files.write(to, java.util.Arrays.copyOf(bytes, Math.min(cutAfter, bytes.length)));
+      Files.write(to, Arrays.copyOf(bytes, Math.min(cutAfter, bytes.length)));
       throw new IOException(
           "the download ended early: " + cutAfter + " of " + bytes.length + " bytes");
     }

@@ -6,16 +6,21 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lotus.api.Cmd;
+import lotus.api.Color;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.Git;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -28,7 +33,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
 class GitTintsTest {
 
   private static final Theme THEME =
-      lotus.kit.Look.modern(false).theme(); // what a light system gets by default
+      Look.modern(false).theme(); // what a light system gets by default
 
   private Path root;
   private ScriptedGit git;
@@ -68,7 +73,7 @@ class GitTintsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -107,7 +112,7 @@ class GitTintsTest {
     return m.find() ? m.group(1) : "";
   }
 
-  private static String hex(lotus.api.Color c) {
+  private static String hex(Color c) {
     return GutterBarsTest.hex(c);
   }
 
@@ -211,9 +216,9 @@ class GitTintsTest {
 
   private static <T> Pad.Msg perform(Cmd.Perform<T, Pad.Msg> p) {
     try {
-      return p.toMessage().apply(lotus.api.Result.ok(p.work().call()));
+      return p.toMessage().apply(Result.ok(p.work().call()));
     } catch (Exception e) {
-      return p.toMessage().apply(lotus.api.Result.err(String.valueOf(e.getMessage())));
+      return p.toMessage().apply(Result.err(String.valueOf(e.getMessage())));
     }
   }
 
@@ -260,12 +265,7 @@ class GitTintsTest {
   void aFailedSaveDoesNotReadTheStatus() {
     var app = pad().doubleClick("fresh.txt").settle();
     int before = git.statusReads;
-    app.send(
-            new Pad.Saved(
-                1,
-                root.resolve("fresh.txt"),
-                lotus.api.Rope.of("x"),
-                lotus.api.Result.err("disk full")))
+    app.send(new Pad.Saved(1, root.resolve("fresh.txt"), Rope.of("x"), Result.err("disk full")))
         .settle();
     assertThat(git.statusReads).isEqualTo(before);
   }
@@ -274,7 +274,7 @@ class GitTintsTest {
   void openingAnotherFolderStartsOverForThatFolder() throws IOException {
     var app = pad();
     var other = Files.createDirectories(root.resolve("src"));
-    app.send(new Pad.FolderChosen(lotus.api.Result.ok(Optional.of(other)))).settle();
+    app.send(new Pad.FolderChosen(Result.ok(Optional.of(other)))).settle();
     assertThat(app.state().root()).isEqualTo(other);
     assertThat(git.statusReads).isEqualTo(2);
     assertThat(app.state().projects().changes().repo().orElseThrow().top())

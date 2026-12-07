@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -45,7 +46,7 @@ class ClaudeCodeFaultsTest {
   void clean() throws IOException {
     claude.close();
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(f);
       }
     }

@@ -2,11 +2,16 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.agentscope.core.agent.RuntimeContext;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.AgentEvent;
+import lotus.agent.Hooks;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -28,7 +33,7 @@ class ChecksTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -39,25 +44,23 @@ class ChecksTest {
   void aHookRunsAfterAnEdit() throws Exception {
     var tools = new ProjectTools(root);
     tools.hooks(
-        List.of(
-            new lotus.agent.Hooks.Hook(
-                "*.py", "sed -i.bak 's/  */ /g' {file} && rm -f {file}.bak")));
-    var events = new java.util.ArrayList<lotus.agent.AgentEvent>();
+        List.of(new Hooks.Hook("*.py", "sed -i.bak 's/  */ /g' {file} && rm -f {file}.bak")));
+    var events = new ArrayList<AgentEvent>();
     tools.listen("s", events::add);
-    var ctx = io.agentscope.core.agent.RuntimeContext.builder().userId("u").sessionId("s").build();
+    var ctx = RuntimeContext.builder().userId("u").sessionId("s").build();
     var out = tools.editFile(ctx, "a.py", "x = 1", "y   =   2", false);
     assertThat(out).contains("Ran the hook sed");
     assertThat(Files.readString(root.resolve("a.py"))).isEqualTo("y = 2\n");
     assertThat(events)
         .containsExactly(
-            new lotus.agent.AgentEvent.FileChanged("a.py", "x = 1\n", "y   =   2\n"),
-            new lotus.agent.AgentEvent.FileChanged("a.py", "y   =   2\n", "y = 2\n"));
+            new AgentEvent.FileChanged("a.py", "x = 1\n", "y   =   2\n"),
+            new AgentEvent.FileChanged("a.py", "y   =   2\n", "y = 2\n"));
   }
 
   @Example
   void editsCarryTheServersProblems() throws Exception {
     var tools = new ProjectTools(root);
-    var launched = new java.util.ArrayList<Boolean>();
+    var launched = new ArrayList<Boolean>();
     tools.checks((file, text, launch) -> {
       launched.add(launch);
       return file.getFileName().toString().endsWith(".py")
@@ -65,7 +68,7 @@ class ChecksTest {
               text.contains("bad") ? List.of("2:5 error: bad is not defined (pyright)") : List.of())
           : Optional.empty();
     });
-    var ctx = io.agentscope.core.agent.RuntimeContext.builder().userId("u").sessionId("s").build();
+    var ctx = RuntimeContext.builder().userId("u").sessionId("s").build();
     assertThat(tools.editFile(ctx, "a.py", "x = 1", "x = 1\ny = bad", false))
         .contains("The language server reports:\n2:5 error: bad is not defined (pyright)");
     assertThat(tools.writeFile(ctx, "b.py", "ok = 1\n")).isEqualTo("Created b.py");

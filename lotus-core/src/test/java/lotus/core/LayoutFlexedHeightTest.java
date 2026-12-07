@@ -5,14 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
+import net.jqwik.api.From;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
+import org.assertj.core.data.Offset;
 
 /**
  * A row's children that grow from a set width (equal columns, CSS {@code width: 0; flex-grow: 1}).
@@ -27,7 +30,7 @@ class LayoutFlexedHeightTest {
    */
   @Property
   void equalColumnsAreAsTallAsTheirTextAtTheirShare(
-      @ForAll @Size(min = 1, max = 4) List<@net.jqwik.api.From("texts") String> texts,
+      @ForAll @Size(min = 1, max = 4) List<@From("texts") String> texts,
       @ForAll @IntRange(min = 80, max = 900) int width) {
     var cells = new ArrayList<Node.Keyed<String>>();
     for (var t : texts) {
@@ -42,10 +45,10 @@ class LayoutFlexedHeightTest {
       var cell = placed.children().get(i);
       float expected =
           Trees.TEXT
-              .measure(texts.get(i), TextSpec.of(lotus.api.Style.empty()), cell.bounds().width())
+              .measure(texts.get(i), TextSpec.of(Style.empty()), cell.bounds().width())
               .height();
       assertThat(cell.bounds().width())
-          .isEqualTo((float) width / texts.size(), org.assertj.core.data.Offset.offset(0.01f));
+          .isEqualTo((float) width / texts.size(), Offset.offset(0.01f));
       assertThat(cell.children().getFirst().bounds().height()).isEqualTo(expected);
       tallest = Math.max(tallest, expected);
     }

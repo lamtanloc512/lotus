@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -52,7 +53,7 @@ public final class Projection {
    */
   public record Files(Map<String, File> files) {
     public Files {
-      files = java.util.Collections.unmodifiableMap(new TreeMap<>(files));
+      files = Collections.unmodifiableMap(new TreeMap<>(files));
     }
 
     /** A name for these files: the same files give the same name. */

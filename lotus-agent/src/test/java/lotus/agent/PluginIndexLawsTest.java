@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -52,9 +53,7 @@ class PluginIndexLawsTest {
             .ofMaxSize(6)
             .map(l ->
                 l.stream()
-                    .collect(
-                        java.util.stream.Collectors.toMap(
-                            PluginIndex.Plugin::id, p -> p, (a, b) -> a))
+                    .collect(Collectors.toMap(PluginIndex.Plugin::id, p -> p, (a, b) -> a))
                     .values()
                     .stream()
                     .toList());
@@ -64,9 +63,7 @@ class PluginIndexLawsTest {
             .ofMaxSize(4)
             .map(l ->
                 l.stream()
-                    .collect(
-                        java.util.stream.Collectors.toMap(
-                            PluginIndex.Market::name, m -> m, (a, b) -> a))
+                    .collect(Collectors.toMap(PluginIndex.Market::name, m -> m, (a, b) -> a))
                     .values()
                     .stream()
                     .toList());

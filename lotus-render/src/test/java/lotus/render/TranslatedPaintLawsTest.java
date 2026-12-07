@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
 import lotus.api.Color;
+import lotus.api.Key;
 import lotus.api.Node;
 import lotus.api.Ui;
 import lotus.core.Layout;
@@ -23,6 +24,7 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.lifecycle.AfterContainer;
 
 /**
  * Law: a frame drawn with its scrolling as a translation looks like the copied tree with screen
@@ -35,7 +37,7 @@ class TranslatedPaintLawsTest {
   private static final RenderOptions OPTIONS =
       new RenderOptions(Color.hex(0xFFFFFF), Color.BLACK, 1);
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
@@ -56,7 +58,7 @@ class TranslatedPaintLawsTest {
       int shade = shades.get((from + i) % shades.size());
       rows.add(
           new Node.Keyed<>(
-              lotus.api.Key.of(i),
+              Key.of(i),
               UI.row(UI.text("row " + (from + i)).fontSize(13))
                   .height(24)
                   .background(Color.hex(shade))

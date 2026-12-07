@@ -2,6 +2,8 @@ package lotus.agent.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -90,8 +92,8 @@ class ImportLawsTest {
   }
 
   private static Set<Target> had(Ledger ledger, Item item) {
-    var out = java.util.EnumSet.noneOf(Target.class);
-    var sources = new java.util.HashMap<>(ledger.imported());
+    var out = EnumSet.noneOf(Target.class);
+    var sources = new HashMap<>(ledger.imported());
     sources.putAll(ledger.passed());
     sources.forEach((source, i) -> {
       if (i.equals(item)) {

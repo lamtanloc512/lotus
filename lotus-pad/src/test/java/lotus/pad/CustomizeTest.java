@@ -5,18 +5,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import lotus.agent.Json;
 import lotus.agent.PluginStore;
+import lotus.agent.Plugins;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +55,7 @@ class CustomizeTest {
             dir.resolve("home"));
     var acme = dir.resolve("acme");
     write(
-        acme.resolve(lotus.agent.Plugins.MANIFEST),
+        acme.resolve(Plugins.MANIFEST),
         """
         {"name": "acme", "version": "1.0.0", "description": "Acme tools", "hooks": "./hooks.json"}\
         """);
@@ -100,7 +106,7 @@ class CustomizeTest {
     }
   }
 
-  private final List<Path> trashed = new java.util.ArrayList<>();
+  private final List<Path> trashed = new ArrayList<>();
 
   private final Pad.Shell shell =
       new Pad.Shell() {
@@ -129,7 +135,7 @@ class CustomizeTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE);
+            GitPort.NONE);
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
             Size.of(1500, 1000),
@@ -206,8 +212,8 @@ class CustomizeTest {
     assertThat(setup.servers())
         .extracting(AgentSetup.Server::shortName, AgentSetup.Server::state)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("docs", AgentSetup.State.CONNECTED),
-            org.assertj.core.groups.Tuple.tuple("db", AgentSetup.State.FAILED));
+            Tuple.tuple("docs", AgentSetup.State.CONNECTED),
+            Tuple.tuple("db", AgentSetup.State.FAILED));
     assertThat(setup.servers().get(1).origin().label()).isEqualTo("acme");
     var app = start();
     assertThat(app.dump())
@@ -267,13 +273,11 @@ class CustomizeTest {
     app.send(new Customize.Submit()).settle();
     assertThat(app.state().harness().dialog()).isEmpty();
     assertThat(reloads.get()).isEqualTo(1);
-    var file =
-        lotus.agent.Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
+    var file = Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
     assertThat(file.text("theme")).contains("x");
-    var servers = (lotus.agent.Json.Obj) file.get("mcpServers").orElseThrow();
+    var servers = (Json.Obj) file.get("mcpServers").orElseThrow();
     assertThat(servers.fields().keySet()).containsExactly("docs", "github");
-    assertThat(((lotus.agent.Json.Obj) servers.fields().get("docs")).text("disabled"))
-        .contains("false");
+    assertThat(((Json.Obj) servers.fields().get("docs")).text("disabled")).contains("false");
     assertThat(app.dump()).contains("text \"github\"");
   }
 
@@ -304,7 +308,7 @@ class CustomizeTest {
   void aMarketplaceListsItsPluginsToInstall() throws IOException {
     var market = dir.resolve("market");
     write(
-        market.resolve(lotus.agent.Plugins.MARKETPLACE),
+        market.resolve(Plugins.MARKETPLACE),
         """
         {"name": "tools", "owner": {"name": "T"}, "plugins": [
           {"name": "lint", "source": "./lint", "description": "Lints the code"},
@@ -329,7 +333,7 @@ class CustomizeTest {
     assertThat(form(app).error()).contains("owner/repo");
   }
 
-  private static final lotus.api.Anchor AT = new lotus.api.Anchor(1200, 100, 1500, 1000, 20, 20);
+  private static final Anchor AT = new Anchor(1200, 100, 1500, 1000, 20, 20);
 
   private static Customize.Removing removing(Headless<Pad.Model, Pad.Msg> app) {
     return (Customize.Removing) app.state().harness().dialog().orElseThrow();
@@ -367,10 +371,9 @@ class CustomizeTest {
     app.send(new Customize.Ask(new Customize.Row.ServerRow("docs", AgentSetup.Whose.USER)))
         .send(new Customize.Remove())
         .settle();
-    var file =
-        lotus.agent.Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
+    var file = Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
     assertThat(file.text("theme")).contains("x");
-    assertThat(((lotus.agent.Json.Obj) file.get("mcpServers").orElseThrow()).fields().keySet())
+    assertThat(((Json.Obj) file.get("mcpServers").orElseThrow()).fields().keySet())
         .containsExactly("git");
     assertThat(app.dump()).contains("Removed docs").contains("text \"git\"");
   }
@@ -424,7 +427,7 @@ class CustomizeTest {
   void aMarketplaceIsListedBrowsedUpdatedAndRemoved() throws IOException {
     var market = dir.resolve("market");
     write(
-        market.resolve(lotus.agent.Plugins.MARKETPLACE),
+        market.resolve(Plugins.MARKETPLACE),
         """
         {"name": "tools", "owner": {"name": "T"}, "plugins": [
           {"name": "lint", "source": "./lint"}, {"name": "fmt", "source": "./fmt"}]}\

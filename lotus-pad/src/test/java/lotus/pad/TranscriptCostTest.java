@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.util.Optional;
 import lotus.agent.Diff;
 import lotus.api.Platform;
+import lotus.core.Binds;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -32,13 +33,12 @@ class TranscriptCostTest {
         Headless.start(program, Size.of(1200, 800), TextMeasurer.monospace(), Platform.MAC)
             .settle();
     var state = app.state().harness(app.state().harness().put(FrameBench.heavy(300)));
-    var binds =
-        lotus.core.Binds.resolve(program.render(state), lotus.core.Binds.Table.EMPTY).table();
+    var binds = Binds.resolve(program.render(state), Binds.Table.EMPTY).table();
     int diffs = Diffs.computed;
     int parses = Diffs.parsed;
     int searches = AgentFiles.searched;
     for (int frame = 0; frame < 3; frame++) {
-      binds = lotus.core.Binds.resolve(program.render(state), binds).table();
+      binds = Binds.resolve(program.render(state), binds).table();
     }
     assertThat(Diffs.computed - diffs).as("diffs worked out again").isZero();
     assertThat(Diffs.parsed - parses).as("inputs read again").isZero();

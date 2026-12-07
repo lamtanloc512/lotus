@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -227,9 +228,7 @@ public final class WebTools {
    */
   static Body readCapped(InputStream in, int cap) throws IOException {
     var bytes = in.readNBytes(cap + 1);
-    return bytes.length > cap
-        ? new Body(java.util.Arrays.copyOf(bytes, cap), true)
-        : new Body(bytes, false);
+    return bytes.length > cap ? new Body(Arrays.copyOf(bytes, cap), true) : new Body(bytes, false);
   }
 
   /**

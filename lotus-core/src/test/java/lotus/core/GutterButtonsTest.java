@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Cmd;
 import lotus.api.Cursor;
 import lotus.api.GutterButton;
 import lotus.api.Icon;
@@ -39,7 +40,7 @@ class GutterButtonsTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor(lines(40), t -> t)

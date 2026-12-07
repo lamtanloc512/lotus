@@ -3,6 +3,7 @@ package lotus.api;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * What a {@link Node.Grid} shows: a grid of character cells, each row a list of styled runs placed
@@ -217,10 +218,9 @@ public record Cells(int columns, int rows, List<Line> lines, Optional<Cursor> cu
      * @param clicks 1, or 2 and 3 for a double and a triple click
      * @param modifiers the keys held
      */
-    record Press(int row, int column, int clicks, java.util.Set<Modifier> modifiers)
-        implements Mouse {
+    record Press(int row, int column, int clicks, Set<Modifier> modifiers) implements Mouse {
       public Press {
-        modifiers = java.util.Set.copyOf(modifiers);
+        modifiers = Set.copyOf(modifiers);
       }
     }
 

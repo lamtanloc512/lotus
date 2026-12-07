@@ -8,9 +8,11 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
@@ -56,7 +58,7 @@ class CodexServerFaultsTest {
   void clean() throws IOException {
     server.close();
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.delete(f);
       }
     }
@@ -84,7 +86,7 @@ class CodexServerFaultsTest {
    */
   @Test
   void aThreadIsHandedTheFoldersTrustAndLoadedAgainWhenItChanges() throws IOException {
-    var trusted = new java.util.concurrent.atomic.AtomicBoolean();
+    var trusted = new AtomicBoolean();
     cli.trustProjects(d -> trusted.get());
     assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
     assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));

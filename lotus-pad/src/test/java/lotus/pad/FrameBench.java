@@ -10,23 +10,36 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.ToLongFunction;
 import lotus.agent.AgentEvent;
+import lotus.agent.FileChange;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Drag;
+import lotus.api.Handler;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Result;
+import lotus.core.Binds;
 import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Layout;
+import lotus.core.LayoutBox;
 import lotus.core.Measured;
 import lotus.core.Point;
+import lotus.core.Pointer;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.core.TextSpec;
+import lotus.core.Windows;
 import lotus.kit.Theme;
 import lotus.render.Painter;
 import lotus.render.RenderOptions;
@@ -200,7 +213,7 @@ final class FrameBench {
     compact.print();
   }
 
-  private static int countNodes(lotus.core.LayoutBox<?> box) {
+  private static int countNodes(LayoutBox<?> box) {
     int n = 1;
     for (var c : box.children()) {
       n += countNodes(c);
@@ -335,8 +348,7 @@ final class FrameBench {
                 tokens.add(new Lsp.Token(line, 10, 4, "method", List.of()));
               }
               h.send(
-                  new Decor.Answered(
-                      d.id(), d.text(), lotus.api.Result.ok(new Decor.Answer(hints, tokens))));
+                  new Decor.Answered(d.id(), d.text(), Result.ok(new Decor.Answer(hints, tokens))));
             });
     var d = rig.state.doc().orElseThrow();
     int lines = d.text().lineCount();
@@ -447,8 +459,8 @@ final class FrameBench {
         splitter(rig.measured.root(), splitter)
             .orElseThrow(() -> new IllegalStateException("no " + name));
     var at = Point.of(grip.bounds().x() + grip.bounds().width() / 2, 300);
-    rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Move(at)));
-    rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Down(at)));
+    rig.feed(new Interaction.PointerInput(new Pointer.Move(at)));
+    rig.feed(new Interaction.PointerInput(new Pointer.Down(at)));
     rig.frame();
     var stats = new Stats(name);
     int views = rig.views;
@@ -457,8 +469,7 @@ final class FrameBench {
     for (int i = 1; i <= moves; i++) {
       rig.now += VSYNC;
       float dx = (i < 60 ? i : 120 - i) * (splitter == Pad.ResizeSidebar.class ? 2 : -2);
-      rig.feed(
-          new Interaction.PointerInput(new lotus.core.Pointer.Move(Point.of(at.x() + dx, at.y()))));
+      rig.feed(new Interaction.PointerInput(new Pointer.Move(Point.of(at.x() + dx, at.y()))));
       stats.add(rig.frame());
     }
     stats.print();
@@ -468,19 +479,15 @@ final class FrameBench {
         (rig.views - views) / (double) moves,
         (rig.commands - commands) / (double) moves,
         stats.measuresPerLayout());
-    rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Up(at)));
+    rig.feed(new Interaction.PointerInput(new Pointer.Up(at)));
     rig.frame();
   }
 
-  private static Optional<lotus.core.LayoutBox<Pad.Msg>> splitter(
-      lotus.core.LayoutBox<Pad.Msg> box, Class<?> msg) {
+  private static Optional<LayoutBox<Pad.Msg>> splitter(LayoutBox<Pad.Msg> box, Class<?> msg) {
     for (var h :
-        box.content() instanceof lotus.api.Node.Box<Pad.Msg> b
-            ? b.handlers()
-            : List.<lotus.api.Handler<Pad.Msg>>of()) {
-      if (h instanceof lotus.api.Handler.OnDrag<Pad.Msg> d
-          && msg.isInstance(
-              d.toMessage().apply(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 0, 0)))) {
+        box.content() instanceof Node.Box<Pad.Msg> b ? b.handlers() : List.<Handler<Pad.Msg>>of()) {
+      if (h instanceof Handler.OnDrag<Pad.Msg> d
+          && msg.isInstance(d.toMessage().apply(new Drag(Drag.Phase.MOVE, 0, 0, 0, 0)))) {
         return Optional.of(box);
       }
     }
@@ -512,8 +519,8 @@ final class FrameBench {
       blink.add(rig.frame());
     }
     blink.print();
-    rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Down(Point.of(600, 300))));
-    rig.feed(new Interaction.PointerInput(new lotus.core.Pointer.Up(Point.of(600, 300))));
+    rig.feed(new Interaction.PointerInput(new Pointer.Down(Point.of(600, 300))));
+    rig.feed(new Interaction.PointerInput(new Pointer.Up(Point.of(600, 300))));
     rig.frame();
     System.out.printf(
         Locale.ROOT,
@@ -533,7 +540,7 @@ final class FrameBench {
 
   /** One frame that opens {@code file}: its contents read beforehand, as the command would. */
   private static Sample open(Rig rig, Path file) throws IOException {
-    rig.queue.add(new Pad.Opened(file, lotus.api.Result.ok(Disk.read(file)), true));
+    rig.queue.add(new Pad.Opened(file, Result.ok(Disk.read(file)), true));
     rig.now += VSYNC;
     return rig.frame();
   }
@@ -720,7 +727,7 @@ final class FrameBench {
   /** The review dialog over a session that changed 80 files of 400 lines each. */
   private static void review(Theme theme, SkiaText skia) throws IOException {
     var root = Files.createTempDirectory("bench-review");
-    var changes = new java.util.LinkedHashMap<String, lotus.agent.FileChange>();
+    var changes = new LinkedHashMap<String, FileChange>();
     for (int f = 0; f < 80; f++) {
       var before = java(400);
       var after =
@@ -728,7 +735,7 @@ final class FrameBench {
               .replace("fallback;", "fallback; // checked")
               .replace("static int value1", "int v1");
       var path = "src/pkg" + f / 10 + "/File" + f + ".java";
-      changes.put(path, new lotus.agent.FileChange(path, before, after, before));
+      changes.put(path, new FileChange(path, before, after, before));
     }
     var rig = Rig.start(root, theme, skia, h -> {});
     var s = transcript(40, Session.Phase.IDLE);
@@ -939,9 +946,9 @@ final class FrameBench {
     final ArrayDeque<Pad.Msg> queue = new ArrayDeque<>();
     Pad.Model state;
     Measured<Pad.Msg> measured;
-    lotus.api.Node<Pad.Msg> tree;
-    lotus.core.Binds.Table binds = lotus.core.Binds.Table.EMPTY;
-    lotus.core.Windows windows = lotus.core.Windows.NONE;
+    Node<Pad.Msg> tree;
+    Binds.Table binds = Binds.Table.EMPTY;
+    Windows windows = Windows.NONE;
 
     /** How often the tree was laid out again because the windows moved past what it placed. */
     int windowings;
@@ -1035,8 +1042,8 @@ final class FrameBench {
     }
 
     /** The view of the current state with its binds replaced, as {@code Loop} draws it. */
-    lotus.api.Node<Pad.Msg> render() {
-      var resolved = lotus.core.Binds.resolve(program.render(state), binds);
+    Node<Pad.Msg> render() {
+      var resolved = Binds.resolve(program.render(state), binds);
       binds = resolved.table();
       return resolved.tree();
     }
@@ -1191,7 +1198,7 @@ final class FrameBench {
           n(s -> s.work().shapes()));
     }
 
-    private String q(java.util.function.ToLongFunction<Sample> f) {
+    private String q(ToLongFunction<Sample> f) {
       long[] v = samples.stream().mapToLong(f).sorted().toArray();
       return String.format(
           Locale.ROOT,
@@ -1201,7 +1208,7 @@ final class FrameBench {
     }
 
     /** Median and largest of a count. */
-    private String n(java.util.function.ToLongFunction<Sample> f) {
+    private String n(ToLongFunction<Sample> f) {
       long[] v = samples.stream().mapToLong(f).sorted().toArray();
       return v[v.length / 2] + "/" + v[v.length - 1];
     }
@@ -1210,9 +1217,8 @@ final class FrameBench {
   /** An agent that is set up and does nothing: the transcript comes from the bench. */
   static final class ReadyAgent implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override

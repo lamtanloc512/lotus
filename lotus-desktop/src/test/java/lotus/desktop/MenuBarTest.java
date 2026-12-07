@@ -3,13 +3,16 @@ package lotus.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.stream.Stream;
 import lotus.api.Keystroke;
 import lotus.api.Menu;
 import lotus.api.Platform;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.AlphaChars;
 import net.jqwik.api.constraints.Size;
+import net.jqwik.api.constraints.StringLength;
 
 class MenuBarTest {
 
@@ -66,19 +69,12 @@ class MenuBarTest {
 
   @Property
   void everyProgramMenuAppearsInOrderBetweenTheApplicationAndWindowMenus(
-      @ForAll @Size(max = 6)
-          List<
-                  @net.jqwik.api.constraints.AlphaChars
-                  @net.jqwik.api.constraints.StringLength(min = 1, max = 8) String>
-              names) {
+      @ForAll @Size(max = 6) List<@AlphaChars @StringLength(min = 1, max = 8) String> names) {
     var menus = names.stream().map(n -> Menu.of(n, Menu.item("Go", "mod-g"))).toList();
     var bar = MenuBar.of("App", menus);
     assertThat(bar.stream().map(MenuBar.Submenu::title).toList())
         .isEqualTo(
-            java.util.stream.Stream.concat(
-                    java.util.stream.Stream.concat(
-                        java.util.stream.Stream.of("App"), names.stream()),
-                    java.util.stream.Stream.of("Window"))
+            Stream.concat(Stream.concat(Stream.of("App"), names.stream()), Stream.of("Window"))
                 .toList());
   }
 }

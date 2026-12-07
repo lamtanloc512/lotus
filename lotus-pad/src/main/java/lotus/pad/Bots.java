@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -341,9 +342,7 @@ final class Bots {
       return spawned.entrySet().stream()
           .filter(e -> e.getValue().parent().equals(parent))
           .map(Map.Entry::getKey)
-          .sorted(
-              java.util.Comparator.comparingInt(Bots::number)
-                  .thenComparing(java.util.Comparator.naturalOrder()))
+          .sorted(Comparator.comparingInt(Bots::number).thenComparing(Comparator.naturalOrder()))
           .toList();
     }
   }

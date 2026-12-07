@@ -1,9 +1,12 @@
 package lotus.agent.cli;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.Session;
 import lotus.agent.Todo;
 
 /**
@@ -37,7 +40,7 @@ public final class Wire {
           o.put("type", "tool_result")
               .put("id", call)
               .put("output", output)
-              .put("outcome", outcome.name().toLowerCase(java.util.Locale.ROOT));
+              .put("outcome", outcome.name().toLowerCase(Locale.ROOT));
       case AgentEvent.Approval(var reply, var calls) -> {
         o.put("type", "approval").put("reply", reply);
         calls.forEach(o.putArray("calls")::add);
@@ -59,7 +62,7 @@ public final class Wire {
         todos.forEach(t ->
             a.addObject()
                 .put("text", t.text())
-                .put("state", t.state().name().toLowerCase(java.util.Locale.ROOT)));
+                .put("state", t.state().name().toLowerCase(Locale.ROOT)));
       }
       case AgentEvent.Finished(var error, var stopped) ->
           o.put("type", "finished").put("error", error).put("stopped", stopped);
@@ -77,7 +80,7 @@ public final class Wire {
               .put("role", role)
               .put("task", task)
               .put("model", model)
-              .put("state", state.name().toLowerCase(java.util.Locale.ROOT))
+              .put("state", state.name().toLowerCase(Locale.ROOT))
               .put("error", error);
       case AgentEvent.Within(var agent, var inner) -> {
         o.put("type", "within").put("agent", agent);
@@ -116,7 +119,7 @@ public final class Wire {
               ? Optional.empty()
               : Optional.of(
                   "  "
-                      + outcome.name().toLowerCase(java.util.Locale.ROOT)
+                      + outcome.name().toLowerCase(Locale.ROOT)
                       + ": "
                       + output.strip().lines().findFirst().orElse("")
                       + "\n");
@@ -130,7 +133,7 @@ public final class Wire {
               var model,
               var state,
               var error) ->
-          state == lotus.agent.Session.AgentState.RUNNING && !task.isEmpty()
+          state == Session.AgentState.RUNNING && !task.isEmpty()
               ? Optional.of(
                   "\n▸ subagent "
                       + (name.isEmpty() ? role : name)
@@ -186,7 +189,7 @@ public final class Wire {
         }
         try {
           o.set("rawInput", JSON.readTree(input.isBlank() ? "{}" : input));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+        } catch (JsonProcessingException ex) {
           o.putObject("rawInput").put("text", input);
         }
       }

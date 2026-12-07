@@ -19,6 +19,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /** Reading what language servers send as hover text. */
 class MarkdownTest {
@@ -227,7 +228,7 @@ class MarkdownTest {
   void tableRowsAreAsWideAsTheHeader(
       @ForAll("plain") String a,
       @ForAll("plain") String b,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 4) int cells) {
+      @ForAll @IntRange(min = 0, max = 4) int cells) {
     var row = "|" + (" " + b + " |").repeat(cells);
     var table =
         (Markdown.Table) Markdown.read("| " + a + " | " + b + " |\n|---|---|\n" + row).getFirst();

@@ -13,6 +13,8 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.data.Offset;
 
 /**
  * A fixed width with {@code shrinkTo} gives width back down to its floor when the row overflows,
@@ -110,8 +112,7 @@ class LayoutShrinkToTest {
     } else {
       assertThat(total)
           .as("the floors do not fit: every child is at its floor")
-          .isCloseTo(
-              sum(children, true), org.assertj.core.data.Offset.offset(EPS * children.size()));
+          .isCloseTo(sum(children, true), Offset.offset(EPS * children.size()));
     }
   }
 
@@ -136,7 +137,7 @@ class LayoutShrinkToTest {
         .as("the grower is rigid at its width")
         .isEqualTo(320f);
     assertThat(tight.get(0).bounds().width() + tight.get(2).bounds().width())
-        .isCloseTo(480f, org.assertj.core.data.Offset.offset(0.1f));
+        .isCloseTo(480f, Offset.offset(0.1f));
   }
 
   /**
@@ -146,8 +147,8 @@ class LayoutShrinkToTest {
   @Property
   void aColumnSqueezesAPanelOnlyAfterItsGrowers(
       @ForAll("windows") int window,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 120, max = 900) int panel,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 200) int fixed) {
+      @ForAll @IntRange(min = 120, max = 900) int panel,
+      @ForAll @IntRange(min = 0, max = 200) int fixed) {
     var tree =
         ui.column(
             ui.row().height(fixed).key(0),

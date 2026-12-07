@@ -13,12 +13,14 @@ import lotus.api.Keystroke;
 import lotus.api.Modifier;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.StringLength;
+import org.assertj.core.groups.Tuple;
 
 /**
  * A terminal's screen drawn as cells, and what keys, pastes and the mouse send: laws and examples.
@@ -62,7 +64,7 @@ class TermLawsTest {
             "\\e[4m",
             "\\e[9m",
             "\\e[2m");
-    var piece = net.jqwik.api.Combinators.combine(styles, words).as((s, w) -> s + w);
+    var piece = Combinators.combine(styles, words).as((s, w) -> s + w);
     return piece.list().ofMaxSize(8).map(l -> String.join("\r\n", l));
   }
 
@@ -339,10 +341,7 @@ class TermLawsTest {
     var runs = TermCells.of(screen, PALETTE, 0, Optional.empty(), true).lines().getFirst().runs();
     assertThat(runs)
         .extracting(Cells.Run::column, Cells.Run::text, Cells.Run::width)
-        .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(0, "a", 1),
-            org.assertj.core.groups.Tuple.tuple(1, "日本", 4),
-            org.assertj.core.groups.Tuple.tuple(5, "b", 1));
+        .containsExactly(Tuple.tuple(0, "a", 1), Tuple.tuple(1, "日本", 4), Tuple.tuple(5, "b", 1));
   }
 
   @Example

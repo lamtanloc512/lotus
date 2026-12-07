@@ -4,11 +4,15 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import lotus.process.Exit;
 import lotus.process.Launch;
+import lotus.process.ProcessEvent;
 import lotus.process.ProcessId;
 import lotus.process.ProcessPort;
 import lotus.process.ProcessState;
@@ -81,7 +85,7 @@ public final class BackgroundTools implements AutoCloseable {
                 key,
                 (k, s) ->
                     s.step(
-                        new lotus.process.ProcessEvent.Ended(
+                        new ProcessEvent.Ended(
                             id, new Exit.NotStarted(String.valueOf(e.getMessage())))));
           }
         });
@@ -143,7 +147,7 @@ public final class BackgroundTools implements AutoCloseable {
     }
     var s = states.get(key);
     if (s == null) {
-      var names = new java.util.TreeSet<>(states.keySet());
+      var names = new TreeSet<>(states.keySet());
       names.addAll(adopted.keySet());
       return names.isEmpty()
           ? "Nothing runs in the background."
@@ -167,7 +171,7 @@ public final class BackgroundTools implements AutoCloseable {
       }
       a.process().descendants().forEach(ProcessHandle::destroyForcibly);
       a.process().destroyForcibly();
-      a.process().waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+      a.process().waitFor(3, TimeUnit.SECONDS);
       return describe(key, a);
     }
     var s = states.get(key);
@@ -215,6 +219,6 @@ public final class BackgroundTools implements AutoCloseable {
       a.process().descendants().forEach(ProcessHandle::destroyForcibly);
       a.process().destroyForcibly();
     }
-    port.stopAll(java.time.Duration.ofSeconds(3));
+    port.stopAll(Duration.ofSeconds(3));
   }
 }

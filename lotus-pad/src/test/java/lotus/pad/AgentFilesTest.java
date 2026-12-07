@@ -2,15 +2,22 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -29,14 +36,11 @@ class AgentFilesTest {
 
   private static byte[] png() {
     try {
-      var out = new java.io.ByteArrayOutputStream();
-      javax.imageio.ImageIO.write(
-          new java.awt.image.BufferedImage(3, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
-          "png",
-          out);
+      var out = new ByteArrayOutputStream();
+      ImageIO.write(new BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB), "png", out);
       return out.toByteArray();
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -52,16 +56,15 @@ class AgentFilesTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
   /** Creates src/app/Fresh.java, edits Greeting.java and writes a picture with a command. */
   static final class Making implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     /** How the model names the file it writes: as it is, with ./ in front, or absolute. */
@@ -107,13 +110,13 @@ class AgentFilesTest {
         emit.accept(new AgentEvent.FileChanged("Greeting.java", before, after));
         emit.accept(new AgentEvent.ToolResult("c2", "Edited", AgentEvent.Outcome.DONE));
       } catch (IOException e) {
-        throw new java.io.UncheckedIOException(e);
+        throw new UncheckedIOException(e);
       }
       if (command) {
         try {
           Files.write(folder.resolve("logo.png"), PNG);
         } catch (IOException e) {
-          throw new java.io.UncheckedIOException(e);
+          throw new UncheckedIOException(e);
         }
         emit.accept(new AgentEvent.ToolCall("c3", "execute", "{\"command\":\"make logo\"}", ""));
         emit.accept(

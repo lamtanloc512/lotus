@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -110,7 +112,7 @@ class ConsoleLoginTest {
    */
   @Example
   void theConsoleModelIsLazy() {
-    var asked = new java.util.concurrent.atomic.AtomicInteger();
+    var asked = new AtomicInteger();
     var s =
         new AgentSettings(AgentSettings.Provider.ANTHROPIC, "", "claude-opus-5-5", "")
             .withAuth(AgentSettings.Auth.CONSOLE);
@@ -127,7 +129,7 @@ class ConsoleLoginTest {
    */
   @Example
   void effortsNameClaudesLevels() {
-    assertThat(java.util.Arrays.stream(AgentSettings.Effort.values()).map(e -> e.claude))
+    assertThat(Arrays.stream(AgentSettings.Effort.values()).map(e -> e.claude))
         .containsExactly("low", "medium", "high", "xhigh", "max", "ultra");
   }
 }

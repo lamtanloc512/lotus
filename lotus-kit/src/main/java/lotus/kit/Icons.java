@@ -1,5 +1,6 @@
 package lotus.kit;
 
+import java.util.Locale;
 import lotus.api.Icon;
 
 /**
@@ -498,8 +499,7 @@ public final class Icons {
     double x = 12 + 9 * Math.sin(a);
     double y = 12 - 9 * Math.cos(a);
     return Icon.lucide(
-        "ring",
-        String.format(java.util.Locale.ROOT, "M12 3A9 9 0 %d 1 %.3f %.3f", f > 0.5 ? 1 : 0, x, y));
+        "ring", String.format(Locale.ROOT, "M12 3A9 9 0 %d 1 %.3f %.3f", f > 0.5 ? 1 : 0, x, y));
   }
 
   /** Lucide {@code panel-right}: the right-hand panel. */

@@ -1,20 +1,68 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import lotus.a2ui.Data;
+import lotus.a2ui.Json;
+import lotus.a2ui.Signal;
 import lotus.agent.AgentEvent;
+import lotus.agent.AtomicFile;
+import lotus.agent.Attachments;
+import lotus.agent.Context;
+import lotus.agent.FileChange;
+import lotus.agent.Merge;
+import lotus.agent.Outgoing;
+import lotus.agent.Permissions;
+import lotus.agent.Questions;
+import lotus.agent.RateLimits;
+import lotus.agent.Replay;
+import lotus.agent.SandboxWrites;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.Skills;
+import lotus.agent.claude.ClaudeCode;
+import lotus.agent.codex.Codex;
+import lotus.agent.opencode.OpenCode;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Agents;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.ConsoleLogin;
+import lotus.agent.scope.Services;
+import lotus.agent.scope.SkillFiles;
+import lotus.api.Access;
+import lotus.api.Anchor;
+import lotus.api.Axis;
 import lotus.api.Cmd;
+import lotus.api.Drag;
+import lotus.api.Image;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.Viewport;
+import lotus.git.Git;
+import lotus.kit.Kit;
 
 /**
  * Lotuspad as a coding-agent harness: its sessions with the agent, the request being written, the
@@ -60,12 +108,11 @@ final class Harness {
    * What a request of session {@code session} carries: the backend's parts once read ({@code
    * context}), the reason they could not be ({@code error}), or neither while they are read.
    */
-  record ContextView(String session, Optional<lotus.agent.Context> context, String error)
-      implements Dialog {
+  record ContextView(String session, Optional<Context> context, String error) implements Dialog {
     public ContextView {
-      java.util.Objects.requireNonNull(session, "session");
-      java.util.Objects.requireNonNull(context, "context");
-      java.util.Objects.requireNonNull(error, "error");
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(context, "context");
+      Objects.requireNonNull(error, "error");
     }
   }
 
@@ -97,10 +144,10 @@ final class Harness {
    * What one commit did to a file, read-only: the same view as {@link DiffView}, from the file as
    * the commit's parent had it to the file as the commit has it.
    */
-  record CommitView(lotus.git.Git.Commit commit, lotus.agent.FileChange change) implements Dialog {}
+  record CommitView(Git.Commit commit, FileChange change) implements Dialog {}
 
   /** The buffer of a file against its text in HEAD, commit {@code head} (task 4.5). */
-  record HeadView(lotus.agent.FileChange change, String head) implements Dialog {}
+  record HeadView(FileChange change, String head) implements Dialog {}
 
   /**
    * The harness's part of the editor's state.
@@ -133,7 +180,7 @@ final class Harness {
       String keyDraft,
       String model,
       int made,
-      lotus.agent.scope.AgentSettings.Effort effort,
+      AgentSettings.Effort effort,
       Layout layout,
       Library library,
       Suggestions.State suggest,
@@ -172,7 +219,7 @@ final class Harness {
           "",
           model,
           1,
-          lotus.agent.scope.AgentSettings.Effort.MEDIUM,
+          AgentSettings.Effort.MEDIUM,
           new Layout(List.of("s1"), false, Chat.EMPTY, 0),
           Library.EMPTY,
           Suggestions.State.NONE,
@@ -180,7 +227,7 @@ final class Harness {
     }
 
     /** Thinking at {@code e}, on the model {@code m}. */
-    State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
+    State model(String m, AgentSettings.Effort e) {
       return new State(
           view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library,
           suggest, drop);
@@ -430,7 +477,7 @@ final class Harness {
       Map<String, String> files,
       Set<String> reopened,
       List<SessionStore.Entry> stored,
-      List<lotus.agent.Skills.Command> commands,
+      List<Skills.Command> commands,
       long listedAt,
       long revision,
       Map<String, Integer> readBack) {
@@ -449,7 +496,7 @@ final class Harness {
     static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
 
     /** With the user's and the project's custom commands {@code list}. */
-    Library commands(List<lotus.agent.Skills.Command> list) {
+    Library commands(List<Skills.Command> list) {
       return new Library(files, reopened, stored, list, listedAt, revision, readBack);
     }
 
@@ -457,7 +504,7 @@ final class Harness {
     Library reopened(String id, String file) {
       var map = new HashMap<>(files);
       map.put(id, file);
-      var set = new java.util.HashSet<>(reopened);
+      var set = new HashSet<>(reopened);
       set.add(id);
       return new Library(map, set, stored, commands, listedAt, revision, readBack);
     }
@@ -484,7 +531,7 @@ final class Harness {
      * With the model given session {@code id}'s conversation again: it remembers it from now on.
      */
     Library remembered(String id) {
-      var set = new java.util.HashSet<>(reopened);
+      var set = new HashSet<>(reopened);
       set.remove(id);
       return new Library(files, set, stored, commands, listedAt, revision, readBack);
     }
@@ -568,7 +615,7 @@ final class Harness {
       boolean right,
       Chat chat,
       int base,
-      Map<String, java.nio.file.Path> roots,
+      Map<String, Path> roots,
       Map<String, List<String>> queued,
       Map<String, Integer> elapsed,
       Map<String, String> status,
@@ -576,10 +623,10 @@ final class Harness {
       Map<String, Compaction.State> summaries,
       Map<String, List<String>> steers,
       boolean otherRight,
-      Map<String, lotus.agent.scope.AgentSettings> picks,
+      Map<String, AgentSettings> picks,
       Map<String, Long> runs,
       Map<String, Boolean> gitAsks,
-      Map<String, lotus.agent.RateLimits> limits,
+      Map<String, RateLimits> limits,
       Map<String, Branch> branches,
       Bots.State bots,
       TabGroups.State groups,
@@ -721,7 +768,7 @@ final class Harness {
       if (missing == gone.contains(id)) {
         return this;
       }
-      var set = new java.util.HashSet<>(gone);
+      var set = new HashSet<>(gone);
       if (missing) {
         set.add(id);
       } else {
@@ -789,7 +836,7 @@ final class Harness {
     }
 
     /** The model settings session {@code id} runs on, if it chose or ran on any. */
-    Optional<lotus.agent.scope.AgentSettings> pick(String id) {
+    Optional<AgentSettings> pick(String id) {
       return Optional.ofNullable(picks.get(id));
     }
 
@@ -797,7 +844,7 @@ final class Harness {
      * Session {@code id} running on {@code settings} from its next request on, whatever the others
      * choose.
      */
-    Layout pick(String id, lotus.agent.scope.AgentSettings settings) {
+    Layout pick(String id, AgentSettings settings) {
       if (settings.equals(picks.get(id))) {
         return this;
       }
@@ -975,16 +1022,16 @@ final class Harness {
      * The folder session {@code id} works in: the one it started in, or {@code fallback} before it
      * starts.
      */
-    java.nio.file.Path root(String id, java.nio.file.Path fallback) {
+    Path root(String id, Path fallback) {
       return roots.getOrDefault(id, fallback);
     }
 
     /** Session {@code id} working in {@code root} from now on (the first request decides). */
-    Layout rooted(String id, java.nio.file.Path root) {
+    Layout rooted(String id, Path root) {
       if (roots.containsKey(id)) {
         return this;
       }
-      var map = new java.util.HashMap<>(roots);
+      var map = new HashMap<>(roots);
       map.put(id, root);
       return new Layout(
           tabs,
@@ -1014,11 +1061,11 @@ final class Harness {
      * session a bot starts in a worktree is placed in its parent's folder, then moved into the
      * worktree once git has made it.
      */
-    Layout moved(String id, java.nio.file.Path root) {
+    Layout moved(String id, Path root) {
       if (root.equals(roots.get(id))) {
         return this;
       }
-      var map = new java.util.HashMap<>(roots);
+      var map = new HashMap<>(roots);
       map.put(id, root);
       return new Layout(
           tabs,
@@ -1143,7 +1190,7 @@ final class Harness {
     Layout arranged(List<String> order) {
       if (order.equals(tabs)
           || order.size() != tabs.size()
-          || !new java.util.HashSet<>(order).containsAll(tabs)) {
+          || !new HashSet<>(order).containsAll(tabs)) {
         return this;
       }
       return new Layout(
@@ -1391,15 +1438,15 @@ final class Harness {
      * What backend {@code backend}'s account has used of its limits, as last reported; none when
      * never.
      */
-    lotus.agent.RateLimits limits(String backend) {
-      return limits.getOrDefault(backend, lotus.agent.RateLimits.NONE);
+    RateLimits limits(String backend) {
+      return limits.getOrDefault(backend, RateLimits.NONE);
     }
 
     /**
      * These limits with backend {@code backend}'s report {@code report} laid over what it said
      * before.
      */
-    Layout limits(String backend, lotus.agent.RateLimits report) {
+    Layout limits(String backend, RateLimits report) {
       if (report.isEmpty()) {
         return this;
       }
@@ -1495,7 +1542,7 @@ final class Harness {
    * Session tab {@code id} dragged along the tab row: dropped on another session's pill ({@link
    * PadView#sessionKey} among the keys under the pointer) it takes that pill's place.
    */
-  record DragSession(String id, lotus.api.Drag drag) implements Msg {}
+  record DragSession(String id, Drag drag) implements Msg {}
 
   /** Open sub-agent {@code agent} of session {@code session} in its dialog. */
   record OpenAgent(String session, String agent) implements Msg {}
@@ -1515,22 +1562,19 @@ final class Harness {
   record AnswerAlways() implements Msg {}
 
   /** The custom commands were read again (when a {@code /} is typed), or could not be. */
-  record CommandsListed(Result<List<lotus.agent.Skills.Command>> commands) implements Msg {}
+  record CommandsListed(Result<List<Skills.Command>> commands) implements Msg {}
 
   /** The names {@link #slash} answers itself, whatever the backend offers under them. */
-  static final java.util.Set<String> ANSWERED =
-      java.util.Set.of("compact", "new", "clear", "mode", "model", "help");
+  static final Set<String> ANSWERED = Set.of("compact", "new", "clear", "mode", "model", "help");
 
   /** The commands Lotuspad itself answers, with what each does. */
-  static final List<lotus.agent.Skills.Command> BUILT_IN =
+  static final List<Skills.Command> BUILT_IN =
       List.of(
-          new lotus.agent.Skills.Command(
-              "compact", "Sum up the conversation so far, to free the context", ""),
-          new lotus.agent.Skills.Command("new", "Start a new session", ""),
-          new lotus.agent.Skills.Command(
-              "mode", "Ask, edits, plan or auto: what the agent may do unasked", ""),
-          new lotus.agent.Skills.Command("model", "Talk to another model, by name", ""),
-          new lotus.agent.Skills.Command("help", "List the commands", ""));
+          new Skills.Command("compact", "Sum up the conversation so far, to free the context", ""),
+          new Skills.Command("new", "Start a new session", ""),
+          new Skills.Command("mode", "Ask, edits, plan or auto: what the agent may do unasked", ""),
+          new Skills.Command("model", "Talk to another model, by name", ""),
+          new Skills.Command("help", "List the commands", ""));
 
   /**
    * Start a session in a new git worktree beside the shown session's folder, on a branch of its
@@ -1692,11 +1736,10 @@ final class Harness {
   record StopDue(String session, Optional<Long> run) implements Msg {}
 
   /** How long a stopped run has to end by itself before the window ends it. */
-  static final java.time.Duration STOP_GRACE = java.time.Duration.ofSeconds(2);
+  static final Duration STOP_GRACE = Duration.ofSeconds(2);
 
   /** Numbers the runs, so a stopped one's late events are told from the next one's. */
-  private static final java.util.concurrent.atomic.AtomicLong RUNS =
-      new java.util.concurrent.atomic.AtomicLong();
+  private static final AtomicLong RUNS = new AtomicLong();
 
   /** The stop call returned. A turn paused for approval has no stream left to report its end. */
   record StopReturned(String session, List<Session.Tool> asking, Result<Boolean> result)
@@ -1747,7 +1790,7 @@ final class Harness {
   record Second(String id, int seconds) implements Msg {}
 
   /** How often a working session's clock ticks. */
-  static final java.time.Duration SECOND = java.time.Duration.ofSeconds(1);
+  static final Duration SECOND = Duration.ofSeconds(1);
 
   /** Start a new session. */
   record NewSession() implements Msg {}
@@ -1781,7 +1824,7 @@ final class Harness {
   /**
    * The chip of the group headed by {@code root} dragged along the tab row: the whole group moves.
    */
-  record DragGroup(String root, lotus.api.Drag drag) implements Msg {}
+  record DragGroup(String root, Drag drag) implements Msg {}
 
   /** Open the title editor for a session, even when another tab is selected. */
   record RenameSession(String session) implements Msg {}
@@ -1822,7 +1865,7 @@ final class Harness {
    * The limits each backend reported in the last run, as kept on disk ({@link
    * AgentPort#savedLimits}).
    */
-  record LimitsKept(Map<String, lotus.agent.RateLimits> limits) implements Msg {
+  record LimitsKept(Map<String, RateLimits> limits) implements Msg {
     LimitsKept {
       limits = Map.copyOf(limits);
     }
@@ -1832,7 +1875,7 @@ final class Harness {
    * What backend {@code backend} said its account has used of its limits when asked, or why it
    * could not.
    */
-  record LimitsRead(String backend, Result<lotus.agent.RateLimits> limits) implements Msg {}
+  record LimitsRead(String backend, Result<RateLimits> limits) implements Msg {}
 
   /**
    * Let session {@code session}'s backend write its repository's {@code .git}, as it asks ({@link
@@ -1862,7 +1905,7 @@ final class Harness {
   record Follow(String session) implements Msg {}
 
   /** How long an idle session's agent goes between looks at what it said by itself. */
-  static final java.time.Duration FOLLOW_EVERY = java.time.Duration.ofSeconds(1);
+  static final Duration FOLLOW_EVERY = Duration.ofSeconds(1);
 
   /**
    * Looks at what session {@code id}'s agent said since its last turn, so a sub-agent's report or a
@@ -1871,7 +1914,7 @@ final class Harness {
    * itself.
    */
   static Cmd<Pad.Msg> follow(String id, Pad.Env env) {
-    var woke = new java.util.concurrent.atomic.AtomicBoolean();
+    var woke = new AtomicBoolean();
     return Cmd.stream(
         emit ->
             woke.set(
@@ -1990,20 +2033,19 @@ final class Harness {
   record Fold(Chat.Section section) implements Msg {}
 
   /** The divider above the panel's Changes section is dragged. */
-  record SplitPanel(lotus.api.Drag drag) implements Msg {}
+  record SplitPanel(Drag drag) implements Msg {}
 
   /**
    * Open the composer's model menu at {@code at}; it lists what was asked for before ({@link
    * ModelMenu#open}).
    */
-  record ShowModels(lotus.api.Anchor at) implements Msg {}
+  record ShowModels(Anchor at) implements Msg {}
 
   /**
    * The model lists kept from earlier launches were read: they are shown, and the providers never
    * listed asked.
    */
-  record ModelsKept(Result<java.util.Map<String, List<lotus.agent.scope.Catalog.Entry>>> lists)
-      implements Msg {}
+  record ModelsKept(Result<Map<String, List<Catalog.Entry>>> lists) implements Msg {}
 
   /**
    * Ask the providers for their models again: every one with {@code again}, else those not listed
@@ -2012,26 +2054,25 @@ final class Harness {
   record FetchModels(boolean again) implements Msg {}
 
   /** The models {@code host} lists, or why not. */
-  record ModelsListed(String host, Result<List<lotus.agent.scope.Catalog.Entry>> models)
-      implements Msg {}
+  record ModelsListed(String host, Result<List<Catalog.Entry>> models) implements Msg {}
 
   /**
    * The user did {@code signal} on the generated surface {@code key} ({@link GenUi}), whose
    * agent-written model is {@code base}.
    */
-  record UiSignal(String key, lotus.a2ui.Signal signal, lotus.a2ui.Json base) implements Msg {}
+  record UiSignal(String key, Signal signal, Json base) implements Msg {}
 
   /**
    * What the user entered on generated surfaces in earlier runs, as kept on disk ({@link
    * AgentPort#savedForms}).
    */
-  record FormsKept(Map<String, lotus.a2ui.Json> forms) implements Msg {}
+  record FormsKept(Map<String, Json> forms) implements Msg {}
 
   /**
    * The picture a generated surface shows from {@code address} was fetched, or why not ({@link
    * GenUi#fetch}).
    */
-  record PictureFetched(String address, Result<lotus.api.Image> picture) implements Msg {}
+  record PictureFetched(String address, Result<Image> picture) implements Msg {}
 
   /**
    * Open what a link in the conversation points to: a web page in the browser, a file (a path in
@@ -2050,15 +2091,13 @@ final class Harness {
    * What a link's path is was asked of the disk: a {@code folder} shows in the folder panel,
    * opened; anything else is read for {@code line} and {@code label} ({@link ChatPlaceRead}).
    */
-  record ChatPlaceKind(java.nio.file.Path file, int line, String label, boolean folder)
-      implements Msg {}
+  record ChatPlaceKind(Path file, int line, String label, boolean folder) implements Msg {}
 
   /**
    * The text of {@code file} was read for a link that leads to {@code line} (from 0; -1 for none)
    * and names {@code label}.
    */
-  record ChatPlaceRead(
-      java.nio.file.Path file, int line, String label, Result<Disk.Contents> contents)
+  record ChatPlaceRead(Path file, int line, String label, Result<Disk.Contents> contents)
       implements Msg {}
 
   /**
@@ -2089,7 +2128,7 @@ final class Harness {
   record PreviewBlur() implements Msg {}
 
   /** The viewer of {@code path} was scrolled to {@code view}. */
-  record PreviewViewed(String path, lotus.api.Viewport view) implements Msg {}
+  record PreviewViewed(String path, Viewport view) implements Msg {}
 
   /**
    * Take the mark off the line of {@code path} in session {@code session}, asked for the {@code
@@ -2101,13 +2140,13 @@ final class Harness {
   record PreviewEditor(String path, int line) implements Msg {}
 
   /** The splitter left of the right-hand panel is dragged. */
-  record ResizeRight(lotus.api.Drag drag) implements Msg {}
+  record ResizeRight(Drag drag) implements Msg {}
 
   /** Talk to model {@code model} from the next request on. */
   record PickModel(String model) implements Msg {}
 
   /** The model or effort was saved, or not. */
-  record Configured(Result<lotus.agent.scope.AgentSettings> settings) implements Msg {}
+  record Configured(Result<AgentSettings> settings) implements Msg {}
 
   /** Ask for files (or, with {@code folder}, a folder) to mention to the agent. */
   record Attach(boolean folder) implements Msg {}
@@ -2161,8 +2200,7 @@ final class Harness {
   record RejectHunk(String session, String path, int hunk) implements Msg {}
 
   /** A rejected hunk was taken out of the file on disk, giving {@code change}, or could not be. */
-  record Rejected(String session, lotus.agent.FileChange change, Result<Boolean> outcome)
-      implements Msg {}
+  record Rejected(String session, FileChange change, Result<Boolean> outcome) implements Msg {}
 
   /**
    * Sum the shown conversation up: the model does it in the background, the session going on
@@ -2201,7 +2239,7 @@ final class Harness {
   record ShowContext() implements Msg {}
 
   /** What the backend said a request of session {@code session} carries, or why it could not. */
-  record ContextRead(String session, Result<lotus.agent.Context> context) implements Msg {}
+  record ContextRead(String session, Result<Context> context) implements Msg {}
 
   /** Show or hide the text of session {@code session}'s waiting summary in its card. */
   record ShowSummary(String session) implements Msg {}
@@ -2273,7 +2311,7 @@ final class Harness {
         if (request.isEmpty()) {
           yield Next.of(m);
         }
-        var slash = lotus.agent.Skills.slash(request);
+        var slash = Skills.slash(request);
         if (slash.isPresent()) {
           yield slash(m.harness(h.draft("")), slash.get().getKey(), slash.get().getValue(), env);
         }
@@ -2281,9 +2319,7 @@ final class Harness {
       }
       case Queue _ -> {
         var request = request(h.draft());
-        if (request.isEmpty()
-            || !h.session().busy()
-            || lotus.agent.Skills.slash(request).isPresent()) {
+        if (request.isEmpty() || !h.session().busy() || Skills.slash(request).isPresent()) {
           yield update(m, new Send(), env);
         }
         yield Next.of(
@@ -2370,7 +2406,7 @@ final class Harness {
         var provider = provider(h, id);
         yield Toasts.show(
             m,
-            lotus.kit.Kit.Tone.WARNING,
+            Kit.Tone.WARNING,
             "Could not move it to the background",
             switch (provider) {
               case CODEX -> "Codex runs its commands itself and cannot move one.";
@@ -2413,7 +2449,7 @@ final class Harness {
                       .filter(s -> s.phase() == Session.Phase.ASKING && s.asking().equals(asking))
                       .map(s -> update(m, new Event(id, new AgentEvent.Finished("", true)), env))
                       .orElseGet(() -> Next.of(m)),
-              error -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not stop the agent", error));
+              error -> Toasts.show(m, Kit.Tone.ERROR, "Could not stop the agent", error));
       case NewSession() -> Next.of(m.harness(h.fresh(m.prefs().defaultMode())));
       case NewWorktreeSession() -> {
         var repo = h.layout().root(h.session().id(), m.root());
@@ -2423,8 +2459,7 @@ final class Harness {
             Cmd.perform(
                 () -> {
                   var stamp =
-                      java.time.LocalDateTime.now()
-                          .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+                      LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
                   var place = worktree(repo, stamp);
                   shell
                       .git(
@@ -2435,7 +2470,7 @@ final class Harness {
                           place.getValue(),
                           place.getKey().toString())
                       .orElseThrow(() ->
-                          new java.io.IOException(
+                          new IOException(
                               "git could not make a worktree here: the folder"
                                   + " must be a git repository with a commit"));
                   return place.getKey();
@@ -2452,7 +2487,7 @@ final class Harness {
                 var shown =
                     Toasts.show(
                         next.state(),
-                        lotus.kit.Kit.Tone.SUCCESS,
+                        Kit.Tone.SUCCESS,
                         "New worktree",
                         "This session works in "
                             + path
@@ -2460,9 +2495,7 @@ final class Harness {
                 return Next.of(
                     shown.state(), Cmd.batch(next.cmd(), shown.cmd(), Projects.read(owner, env)));
               },
-              e ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not start a worktree session", e));
       case DragSession(var id, var drag) -> {
         var n = dropping(h, id, drag);
         yield Next.of(n == h ? m : m.harness(n));
@@ -2584,9 +2617,7 @@ final class Harness {
               !own
                   ? next
                   : Session.apply(
-                      next,
-                      new AgentEvent.ToolCall(
-                          e.getKey(), lotus.agent.Questions.TOOL, e.getValue(), ""));
+                      next, new AgentEvent.ToolCall(e.getKey(), Questions.TOOL, e.getValue(), ""));
         }
         yield Next.of(
             m.harness(h.put(next).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
@@ -2642,11 +2673,10 @@ final class Harness {
         }
         var rules = new ArrayList<String>();
         for (var t : s.asking()) {
-          if (t.name().equals(lotus.agent.Questions.TOOL)) {
+          if (t.name().equals(Questions.TOOL)) {
             continue;
           }
-          lotus.agent.Permissions.ruleFor(lotus.agent.Permissions.Call.of(t.name(), t.input()))
-              .ifPresent(rules::add);
+          Permissions.ruleFor(Permissions.Call.of(t.name(), t.input())).ifPresent(rules::add);
         }
         var options = m.prefs().agent().allow(rules);
         var prefs = m.prefs().agent(options);
@@ -2772,9 +2802,7 @@ final class Harness {
                 var retry = told.layout(queued(told.layout(), id, List.of(RETRY_GIT), true));
                 return keep(drain(Next.of(m.harness(retry)), id, env), id, env);
               },
-              e ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Could not let the agent write .git", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not let the agent write .git", e));
       case Ended(var id, var outcome) -> {
         var ended =
             h.byId(id)
@@ -2818,7 +2846,7 @@ final class Harness {
               list ->
                   Next.<Pad.Model, Pad.Msg>of(
                       m.harness(h.library(h.library().stored(list.entries(), list.now())))),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list earlier sessions", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not list earlier sessions", e));
       case Reopen(var file) -> {
         var open =
             h.library().files().entrySet().stream()
@@ -2836,13 +2864,11 @@ final class Harness {
       case Reopened(var file, var session) ->
           session.fold(
               saved -> showSession(m, h.reopen(saved, file), env),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the session", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not open the session", e));
       case Kept(var outcome) ->
           outcome.fold(
               ok -> Next.<Pad.Model, Pad.Msg>of(m),
-              e ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Could not update the saved sessions", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not update the saved sessions", e));
       case OpenFile(var path) when h.view() == View.AGENT ->
           Previews.open(m, path, FilePreview.Mode.FILE, 0);
       case OpenDiff(var path) when h.view() == View.AGENT ->
@@ -2892,7 +2918,7 @@ final class Harness {
                 () ->
                     port.stopBackground(root, id, name)
                         .orElseThrow(() ->
-                            new java.io.IOException(
+                            new IOException(
                                 "The agent did not answer in time, or it runs its commands"
                                     + " itself (Codex).")),
                 r -> new BackgroundStopped(id, name, r)));
@@ -2917,7 +2943,7 @@ final class Harness {
                         new AgentEvent.ToolResult(call, report, AgentEvent.Outcome.DONE));
                 return keep(Next.of(m.harness(h.put(next))), id, env);
               },
-              error -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Could not stop " + name, error));
+              error -> Toasts.show(m, Kit.Tone.WARNING, "Could not stop " + name, error));
       case OpenCommand(var session, var call) ->
           Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
       case CloseDialog() ->
@@ -2949,9 +2975,9 @@ final class Harness {
                 () -> {
                   var now = Files.isRegularFile(file) ? Files.readString(file) : "";
                   var text =
-                      lotus.agent.Merge.three(change.after(), now, next.after())
+                      Merge.three(change.after(), now, next.after())
                           .orElseThrow(() ->
-                              new java.io.IOException(
+                              new IOException(
                                   path
                                       + " changed there since the agent's edit;"
                                       + " it was left as it is"));
@@ -2959,7 +2985,7 @@ final class Harness {
                     Files.deleteIfExists(file); // rejected back to no file
                   } else {
                     Files.createDirectories(file.getParent());
-                    lotus.agent.AtomicFile.writeString(file, text);
+                    AtomicFile.writeString(file, text);
                   }
                   return true;
                 },
@@ -2967,7 +2993,7 @@ final class Harness {
       }
       case Rejected(var id, var change, var outcome) -> {
         if (outcome instanceof Result.Err<Boolean>(var e)) {
-          yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not reject the change", e);
+          yield Toasts.show(m, Kit.Tone.ERROR, "Could not reject the change", e);
         }
         var s = h.byId(id);
         if (s.isEmpty()) {
@@ -3014,7 +3040,7 @@ final class Harness {
           yield Next.of(m);
         }
         if (report instanceof Result.Err<Checkpoints.Report>(var e)) {
-          yield Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not rewind", e);
+          yield Toasts.show(m, Kit.Tone.ERROR, "Could not rewind", e);
         }
         var r = report.fold(x -> x, e -> null);
         var rewind = s.get().rewind(index);
@@ -3028,10 +3054,10 @@ final class Harness {
         var back = rewind.session();
         var toast =
             r.conflicts().isEmpty()
-                ? Toasts.show(m.harness(next), lotus.kit.Kit.Tone.SUCCESS, "Rewound", rewound(r))
+                ? Toasts.show(m.harness(next), Kit.Tone.SUCCESS, "Rewound", rewound(r))
                 : Toasts.show(
                     m.harness(next),
-                    lotus.kit.Kit.Tone.WARNING,
+                    Kit.Tone.WARNING,
                     "Rewound, but some files were kept",
                     rewound(r)
                         + " Your later changes to "
@@ -3068,19 +3094,17 @@ final class Harness {
         if (!port.canSignIn()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Install the Anthropic command line",
               "Signing in uses Anthropic's ant command. Install it with: "
-                  + lotus.agent.scope.ConsoleLogin.INSTALL
+                  + ConsoleLogin.INSTALL
                   + ", then sign in again.",
-              Optional.of(
-                  new Toasts.Action(
-                      "Copy command", new Menus.Copy(lotus.agent.scope.ConsoleLogin.INSTALL))));
+              Optional.of(new Toasts.Action("Copy command", new Menus.Copy(ConsoleLogin.INSTALL))));
         }
         var waiting =
             Toasts.show(
                 m,
-                lotus.kit.Kit.Tone.INFO,
+                Kit.Tone.INFO,
                 "Finish signing in in your browser",
                 "Choose the organization and workspace whose API usage the agent bills to.");
         yield Next.of(
@@ -3091,32 +3115,28 @@ final class Harness {
               name ->
                   listAfterSignIn(
                       Toasts.show(
-                          Settings.console(
-                              m.harness(h.setUp(name)),
-                              lotus.agent.scope.AgentSettings.Auth.CONSOLE),
-                          lotus.kit.Kit.Tone.SUCCESS,
+                          Settings.console(m.harness(h.setUp(name)), AgentSettings.Auth.CONSOLE),
+                          Kit.Tone.SUCCESS,
                           "Signed in",
                           "The agent uses your Anthropic Console account."),
                       port),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not sign in", e));
       case SignInCodex() -> {
         if (!port.canUseCodex()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Install Codex",
               "Lotuspad runs OpenAI's Codex command line, which signs in with your ChatGPT account,"
                   + " and looks for it where your terminal does. Install it with: "
-                  + lotus.agent.codex.Codex.INSTALL
+                  + Codex.INSTALL
                   + ", then try again.",
-              Optional.of(
-                  new Toasts.Action(
-                      "Copy command", new Menus.Copy(lotus.agent.codex.Codex.INSTALL))));
+              Optional.of(new Toasts.Action("Copy command", new Menus.Copy(Codex.INSTALL))));
         }
         var waiting =
             Toasts.show(
                 m,
-                lotus.kit.Kit.Tone.INFO,
+                Kit.Tone.INFO,
                 "Signing in to Codex",
                 "If your browser opens, sign in with your ChatGPT account there.");
         yield Next.of(
@@ -3127,15 +3147,13 @@ final class Harness {
         if (!port.canUseOpenCode()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Install OpenCode",
               "Lotuspad runs OpenCode's own server, which signs in with your OpenCode account."
                   + " Install it with: "
-                  + lotus.agent.opencode.OpenCode.INSTALL
+                  + OpenCode.INSTALL
                   + ", then try again.",
-              Optional.of(
-                  new Toasts.Action(
-                      "Copy command", new Menus.Copy(lotus.agent.opencode.OpenCode.INSTALL))));
+              Optional.of(new Toasts.Action("Copy command", new Menus.Copy(OpenCode.INSTALL))));
         }
         yield Next.of(m, Cmd.perform(port::startOpenCodeSignIn, OpenCodeAttempt::new));
       }
@@ -3145,7 +3163,7 @@ final class Harness {
                 var shown =
                     Toasts.show(
                         m,
-                        lotus.kit.Kit.Tone.INFO,
+                        Kit.Tone.INFO,
                         "Signing in to OpenCode",
                         "Finish in your browser"
                             + (a.instructions().isBlank() ? "." : ": " + a.instructions()),
@@ -3159,7 +3177,7 @@ final class Harness {
                         .combine(
                             Cmd.perform(() -> port.finishOpenCodeSignIn(a), OpenCodeReady::new)));
               },
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
       case OpenCodeReady(var status) ->
           status.fold(
               s ->
@@ -3178,35 +3196,34 @@ final class Harness {
                                                             .running(
                                                                 ModelMenu.Backend.of(
                                                                     port.settings()))))),
-                                    lotus.agent.scope.AgentSettings.Provider.OPENCODE),
-                                lotus.kit.Kit.Tone.SUCCESS,
+                                    AgentSettings.Provider.OPENCODE),
+                                Kit.Tone.SUCCESS,
                                 "OpenCode is ready",
                                 "The agent runs on OpenCode with your OpenCode account."),
                             port);
                     case EXPIRED ->
                         Toasts.show(
                             m,
-                            lotus.kit.Kit.Tone.WARNING,
+                            Kit.Tone.WARNING,
                             "The OpenCode sign-in expired",
                             "Sign in again to get a new page.");
                     case FAILED, PENDING ->
                         Toasts.show(
                             m,
-                            lotus.kit.Kit.Tone.ERROR,
+                            Kit.Tone.ERROR,
                             "Could not sign in to OpenCode",
                             "OpenCode said the sign-in failed.");
                   },
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not sign in to OpenCode", e));
       case CodexReady(var model) ->
           model.fold(
               name ->
                   Toasts.show(
-                      Settings.provider(
-                          m.harness(h.setUp(name)), lotus.agent.scope.AgentSettings.Provider.CODEX),
-                      lotus.kit.Kit.Tone.SUCCESS,
+                      Settings.provider(m.harness(h.setUp(name)), AgentSettings.Provider.CODEX),
+                      Kit.Tone.SUCCESS,
                       "Codex is ready",
                       "The agent runs on Codex with your ChatGPT account."),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not use Codex", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not use Codex", e));
       case SignOut() ->
           Next.of(
               m,
@@ -3238,25 +3255,21 @@ final class Harness {
                             h.suggest(),
                             h.drop());
                 return Toasts.show(
-                    Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
-                    lotus.kit.Kit.Tone.INFO,
+                    Settings.console(m.harness(after), AgentSettings.Auth.KEY),
+                    Kit.Tone.INFO,
                     "Signed out",
                     port.ready()
                         ? "The agent uses your API key again."
                         : "Paste a key or sign in again.");
               },
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not sign out", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not sign out", e));
       case KeySaved(var model) ->
           model.fold(
               name ->
                   listAfterSignIn(
-                      Toasts.show(
-                          m.harness(h.setUp(name)),
-                          lotus.kit.Kit.Tone.SUCCESS,
-                          "Model ready",
-                          name),
+                      Toasts.show(m.harness(h.setUp(name)), Kit.Tone.SUCCESS, "Model ready", name),
                       port),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not save the key", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not save the key", e));
       case Done() -> Next.of(m);
       case PickModel(var model) ->
           configure(m, port, settingsOf(h, port).withModel(model).withEffort(h.effort()));
@@ -3270,7 +3283,7 @@ final class Harness {
                                   h.layout()
                                       .chat(h.layout().chat().running(ModelMenu.Backend.of(s))))))
                       : Next.<Pad.Model, Pad.Msg>of(m),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not change the model", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not change the model", e));
       case Attach(var folder) ->
           Next.of(
               m,
@@ -3282,7 +3295,7 @@ final class Harness {
                   r -> new Attached(h.session().id(), r)));
       case PasteFiles(var files) -> {
         var root = m.root();
-        var into = lotus.agent.Attachments.pasted();
+        var into = Attachments.pasted();
         var session = h.session().id();
         yield Next.of(m, Cmd.perform(() -> kept(files, root, into), r -> new Attached(session, r)));
       }
@@ -3302,7 +3315,7 @@ final class Harness {
                 }
                 return Next.<Pad.Model, Pad.Msg>of(m.harness(h.draft(session, draft)));
               },
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not add files", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not add files", e));
       case MentionOpenFile() ->
           Next.of(
               m.tab()
@@ -3315,7 +3328,7 @@ final class Harness {
         if (found.isEmpty()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "No problems here",
               "The language server reports none for this file.");
         }
@@ -3327,10 +3340,7 @@ final class Harness {
         var d = m.doc();
         if (d.isEmpty() || d.get().path().isEmpty()) {
           yield Toasts.show(
-              m,
-              lotus.kit.Kit.Tone.INFO,
-              "Save the file first",
-              "The agent reads files from disk.");
+              m, Kit.Tone.INFO, "Save the file first", "The agent reads files from disk.");
         }
         var doc = d.get();
         var lines = SelectedLines.of(doc.text(), doc.caret().start(), doc.caret().end());
@@ -3384,9 +3394,9 @@ final class Harness {
                   h.layout(h.layout().right(true).chat(h.layout().chat().overview(overview)))));
       case UiSignal(var key, var signal, var base) ->
           switch (signal) {
-            case lotus.a2ui.Signal.Changed c -> {
+            case Signal.Changed c -> {
               var chat = h.layout().chat();
-              var model = lotus.a2ui.Data.set(chat.form(key).orElse(base), c.path(), c.value());
+              var model = Data.set(chat.form(key).orElse(base), c.path(), c.value());
               var next = chat.form(key, model);
               yield Next.of(
                   m.harness(h.layout(h.layout().chat(next))),
@@ -3397,12 +3407,12 @@ final class Harness {
                       },
                       r -> new Done()));
             }
-            case lotus.a2ui.Signal.Acted a -> {
-              var sent = submit(m, GenUi.request(a, java.time.Instant.now().toString()), env);
+            case Signal.Acted a -> {
+              var sent = submit(m, GenUi.request(a, Instant.now().toString()), env);
               yield Next.of(
                   sent.state().harness(sent.state().harness().draft(h.draft())), sent.cmd());
             }
-            case lotus.a2ui.Signal.Opened o -> update(m, new OpenChatLink(o.url()), env);
+            case Signal.Opened o -> update(m, new OpenChatLink(o.url()), env);
           };
       case FormsKept(var kept) -> {
         var chat = h.layout().chat();
@@ -3434,9 +3444,7 @@ final class Harness {
       case SplitPanel(var drag) ->
           Next.of(
               m.harness(
-                  h.layout(
-                      h.layout()
-                          .chat(h.layout().chat().split(drag.fraction(lotus.api.Axis.COLUMN))))));
+                  h.layout(h.layout().chat(h.layout().chat().split(drag.fraction(Axis.COLUMN))))));
       case ShowModels(var at) -> ModelMenu.open(m, at, env);
       case ModelsListed(var host, var models) -> {
         var chat = h.layout().chat();
@@ -3465,12 +3473,7 @@ final class Harness {
       }
       case ModelsKept(var lists) -> {
         var chat = h.layout().chat();
-        for (var e :
-            lists
-                .fold(
-                    x -> x,
-                    err -> java.util.Map.<String, List<lotus.agent.scope.Catalog.Entry>>of())
-                .entrySet()) {
+        for (var e : lists.fold(x -> x, err -> Map.<String, List<Catalog.Entry>>of()).entrySet()) {
           if (chat.models(e.getKey()).entries().isEmpty()) {
             chat = chat.models(new Settings.Models(e.getKey(), false, e.getValue(), ""));
           }
@@ -3512,7 +3515,7 @@ final class Harness {
         yield Next.of(
             shown,
             Cmd.perform(
-                () -> java.nio.file.Files.isDirectory(file),
+                () -> Files.isDirectory(file),
                 d -> new ChatPlaceKind(file, line, label, d.fold(x -> x, e -> false))));
       }
       case ChatPlaceKind(var file, var line, var label, var folder) when folder ->
@@ -3533,13 +3536,11 @@ final class Harness {
                       file,
                       line,
                       label,
-                      c instanceof Disk.Text t ? t.text() : lotus.api.Rope.empty(),
+                      c instanceof Disk.Text t ? t.text() : Rope.empty(),
                       env),
-              e ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not open " + file.getFileName(), e));
       case ResizeRight(var drag) -> {
-        if (drag.phase() == lotus.api.Drag.Phase.START) {
+        if (drag.phase() == Drag.Phase.START) {
           yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel(h.view())))));
         }
         // narrower than the least width the panel closes; the same drag can open it again. One
@@ -3558,7 +3559,7 @@ final class Harness {
                 : m.prefs(m.prefs().panel(h.view(), fit.getAsInt()))
                     .harness(h.layout(h.layout().right(true)));
         var prefs = next.prefs();
-        yield drag.phase() == lotus.api.Drag.Phase.END
+        yield drag.phase() == Drag.Phase.END
             ? Next.of(
                 next,
                 Cmd.perform(
@@ -3615,7 +3616,7 @@ final class Harness {
         if (summary instanceof Result.Err<String>(var e)) {
           yield Toasts.show(
               m.harness(h.layout(h.layout().summary(id, Compaction.IDLE))),
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Could not sum up the conversation",
               e);
         }
@@ -3696,14 +3697,14 @@ final class Harness {
     var h = m.harness();
     var root = h.layout().root(h.session().id(), m.root());
     var provider = provider(h, h.session().id());
-    var home = lotus.agent.scope.AgentSettings.file().getParent();
+    var home = AgentSettings.file().getParent();
     var agent = env.agent();
     return Cmd.perform(
         () -> {
-          var files = new lotus.agent.scope.SkillFiles(home, root);
-          return lotus.agent.Skills.withNative(
+          var files = new SkillFiles(home, root);
+          return Skills.withNative(
               agent.commands(root, provider),
-              lotus.agent.Skills.invocable(files.commands(), files.skills()),
+              Skills.invocable(files.commands(), files.skills()),
               ANSWERED);
         },
         CommandsListed::new);
@@ -3720,7 +3721,7 @@ final class Harness {
       case "new", "clear" -> update(m, new NewSession(), env);
       case "mode" -> {
         var mode =
-            switch (arguments.strip().toLowerCase(java.util.Locale.ROOT)) {
+            switch (arguments.strip().toLowerCase(Locale.ROOT)) {
               case "ask" -> Optional.of(Session.Mode.ASK);
               case "edits", "edit", "accept" -> Optional.of(Session.Mode.ACCEPT_EDITS);
               case "plan" -> Optional.of(Session.Mode.PLAN);
@@ -3731,26 +3732,23 @@ final class Harness {
             .orElseGet(() ->
                 Toasts.show(
                     m,
-                    lotus.kit.Kit.Tone.WARNING,
+                    Kit.Tone.WARNING,
                     "Which mode?",
                     "Write /mode ask, /mode edits, /mode plan or /mode auto."));
       }
       case "model" ->
           arguments.isBlank()
               ? Toasts.show(
-                  m,
-                  lotus.kit.Kit.Tone.WARNING,
-                  "Which model?",
-                  "Write /model and the model's name.")
+                  m, Kit.Tone.WARNING, "Which model?", "Write /model and the model's name.")
               : update(m, new PickModel(arguments.strip()), env);
       case "help" ->
           Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "Commands",
               String.join(
                   "  ·  ",
-                  java.util.stream.Stream.concat(BUILT_IN.stream(), h.library().commands().stream())
+                  Stream.concat(BUILT_IN.stream(), h.library().commands().stream())
                       .map(c -> "/" + c.name())
                       .toList()));
       default -> {
@@ -3758,12 +3756,12 @@ final class Harness {
         if (custom.isEmpty()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "No command /" + name,
               "Commands are Markdown files in ~/.lotuspad/commands or the project's"
                   + " .lotuspad/commands. /help lists them.");
         }
-        yield submit(m, lotus.agent.Skills.expand(custom.get().template(), arguments), env);
+        yield submit(m, Skills.expand(custom.get().template(), arguments), env);
       }
     };
   }
@@ -3772,7 +3770,7 @@ final class Harness {
    * The project the window works in: the open folder's, or the open folder when no project holds
    * it.
    */
-  static java.nio.file.Path workingProject(Pad.Model m) {
+  static Path workingProject(Pad.Model m) {
     return m.projects().owner(m.root()).orElse(m.root());
   }
 
@@ -3903,7 +3901,7 @@ final class Harness {
   private static Next<Pad.Model, Pad.Msg> refused(Pad.Model m, String id) {
     return Toasts.show(
         m,
-        lotus.kit.Kit.Tone.WARNING,
+        Kit.Tone.WARNING,
         "This session is read-only",
         goneLine(m.harness().layout().root(id, m.root())));
   }
@@ -3913,7 +3911,7 @@ final class Harness {
    * under the pointer it would land beside; once let go, the whole group beside it ({@link
    * TabGroups#movedGroup}). Pure.
    */
-  static State droppingGroup(State h, String root, lotus.api.Drag drag) {
+  static State droppingGroup(State h, String root, Drag drag) {
     var tabs = h.layout().tabs();
     var layout = h.layout();
     var members =
@@ -3930,7 +3928,7 @@ final class Harness {
             .filter(tabs::contains)
             .findFirst()
             .filter(x -> !members.contains(x));
-    if (drag.phase() != lotus.api.Drag.Phase.END) {
+    if (drag.phase() != Drag.Phase.END) {
       return h.drop(Optional.of(new TabDrop(root, onto, true)));
     }
     var dropped = h.drop(Optional.empty());
@@ -3977,7 +3975,7 @@ final class Harness {
    * would take the place of ({@link State#drop}); once let go, in that pill's place, or where it
    * was when it is over no other pill. The shown session stays shown. Pure.
    */
-  static State dropping(State h, String id, lotus.api.Drag drag) {
+  static State dropping(State h, String id, Drag drag) {
     var tabs = h.layout().tabs();
     var onto =
         drag.over().stream()
@@ -3986,7 +3984,7 @@ final class Harness {
             .filter(tabs::contains)
             .findFirst()
             .filter(x -> !x.equals(id));
-    if (drag.phase() != lotus.api.Drag.Phase.END) {
+    if (drag.phase() != Drag.Phase.END) {
       return h.drop(Optional.of(new TabDrop(id, onto)));
     }
     var dropped = h.drop(Optional.empty());
@@ -4013,7 +4011,7 @@ final class Harness {
     if (!h.ready()) {
       return Toasts.show(
           m,
-          lotus.kit.Kit.Tone.WARNING,
+          Kit.Tone.WARNING,
           "Set up a model first",
           "Paste an API key in Settings to let the agent work.",
           Optional.of(
@@ -4085,10 +4083,10 @@ final class Harness {
     // carried on from the conversation's id at it, and reads the replay only if that id is gone
     var elsewhere = s.ranElsewhere(by);
     var forgot = elsewhere || h.library().reopened().contains(id);
-    var replay = forgot ? lotus.agent.Replay.message(s, request) : "";
+    var replay = forgot ? Replay.message(s, request) : "";
     var backend =
         s.backend().known() && s.backend().name().equals(by) ? s.backend() : Session.Backend.NONE;
-    var out = new lotus.agent.Outgoing(request, replay, backend);
+    var out = new Outgoing(request, replay, backend);
     var library = forgot ? h.library().remembered(id) : h.library();
     var memory = file(h, id, env.sessions());
     long run = RUNS.incrementAndGet();
@@ -4139,10 +4137,10 @@ final class Harness {
    */
   private static Cmd<Pad.Msg> projectTrust(String by, Path root) {
     var home = Path.of(System.getProperty("user.home"));
-    if (by.equals(lotus.agent.claude.ClaudeCode.NAME)) {
+    if (by.equals(ClaudeCode.NAME)) {
       return Cmd.perform(() -> ClaudeTrust.asked(root, home), Trusting.Found::new);
     }
-    if (by.equals(lotus.agent.codex.Codex.NAME)) {
+    if (by.equals(Codex.NAME)) {
       return Cmd.perform(() -> CodexTrust.asked(root, home), Trusting.Found::new);
     }
     return Cmd.none();
@@ -4188,10 +4186,10 @@ final class Harness {
    * The provider session {@code id} runs on: its own model's, else the one the composer shows
    * running.
    */
-  static lotus.agent.scope.AgentSettings.Provider provider(State h, String id) {
+  static AgentSettings.Provider provider(State h, String id) {
     return h.layout()
         .pick(id)
-        .map(lotus.agent.scope.AgentSettings::provider)
+        .map(AgentSettings::provider)
         .orElse(h.layout().chat().running().provider());
   }
 
@@ -4231,7 +4229,7 @@ final class Harness {
     var root = h.layout().root(id, m.root());
     // Claude Code moves a sub-agent it waits for to the background (its Ctrl+B): the agent reads
     // the steer now
-    boolean claude = provider(h, id) == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE;
+    boolean claude = provider(h, id) == AgentSettings.Provider.CLAUDE_CODE;
     var waited = claude ? h.byId(id).map(Harness::foreground).orElse(List.of()) : List.<String>of();
     return Next.of(
         m.harness(h.layout(h.layout().sending(id, Optional.of(steer.id())))),
@@ -4258,7 +4256,7 @@ final class Harness {
     var unread = new ArrayList<>(over.requests());
     unread.addAll(h.layout().steers(id));
     var layout = h.layout().status(id, "").sending(id, Optional.empty()).steers(id, List.of());
-    layout = layout.chat(layout.chat().settled(id, java.util.Set.of()));
+    layout = layout.chat(layout.chat().settled(id, Set.of()));
     var next = h.put(over.session());
     if (end.stopped() && h.session().id().equals(id) && !unread.isEmpty()) {
       return next.layout(layout).draft(given(unread, h.draft()));
@@ -4457,7 +4455,7 @@ final class Harness {
                   s,
                   m.harness().layout().root(s.id(), m.root()),
                   Long.MAX_VALUE);
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
           System.err.println(
               "lotuspad: could not keep session " + s.title() + ": " + e.getMessage());
         }
@@ -4499,13 +4497,13 @@ final class Harness {
               .owner(there)
               .flatMap(a -> m.projects().owner(m.root()).map(a::equals))
               .orElse(false);
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return false;
     }
   }
 
-  private static final java.util.regex.Pattern EMPTY_ITEM =
-      java.util.regex.Pattern.compile("(?m)(\\n\\s*([-*\u2022]|\\d+[.)])\\s*)+\\z");
+  private static final Pattern EMPTY_ITEM =
+      Pattern.compile("(?m)(\\n\\s*([-*\u2022]|\\d+[.)])\\s*)+\\z");
 
   /** What a draft asks: without the empty list item a last line break left, and trimmed. */
   static String request(String draft) {
@@ -4527,7 +4525,7 @@ final class Harness {
           .append(':')
           .append(d.span().start().character() + 1)
           .append(' ')
-          .append(d.severity().name().toLowerCase(java.util.Locale.ROOT))
+          .append(d.severity().name().toLowerCase(Locale.ROOT))
           .append(": ")
           .append(d.message().strip().replace('\n', ' '))
           .append(d.source().isEmpty() ? "" : " (" + d.source() + ")")
@@ -4551,26 +4549,26 @@ final class Harness {
    * {@code into}, where the agent may send it from and a temporary file would not last (a name
    * taken gets a number); the rest as they are.
    */
-  static List<Path> kept(List<Path> files, Path root, Path into) throws java.io.IOException {
-    var out = new java.util.ArrayList<Path>();
+  static List<Path> kept(List<Path> files, Path root, Path into) throws IOException {
+    var out = new ArrayList<Path>();
     var dir = root.toAbsolutePath().normalize();
     for (var f : files) {
       var file = f.toAbsolutePath().normalize();
       var name = file.getFileName() == null ? "" : file.getFileName().toString();
       if (file.startsWith(dir)
           || file.startsWith(into.toAbsolutePath().normalize())
-          || lotus.agent.Attachments.mediaType(name).isEmpty()
-          || !java.nio.file.Files.isRegularFile(file)) {
+          || Attachments.mediaType(name).isEmpty()
+          || !Files.isRegularFile(file)) {
         out.add(file);
         continue;
       }
-      java.nio.file.Files.createDirectories(into);
+      Files.createDirectories(into);
       int dot = name.lastIndexOf('.');
       var target = into.resolve(name);
-      for (int n = 2; java.nio.file.Files.exists(target); n++) {
+      for (int n = 2; Files.exists(target); n++) {
         target = into.resolve(name.substring(0, dot) + " " + n + name.substring(dot));
       }
-      out.add(java.nio.file.Files.copy(file, target));
+      out.add(Files.copy(file, target));
     }
     return out;
   }
@@ -4787,7 +4785,7 @@ final class Harness {
     if (!(inner instanceof AgentEvent.ToolResult(var call, var output, var outcome))
         || outcome != AgentEvent.Outcome.FAILED
         || h.layout().gitAsks().containsKey(id)
-        || !lotus.agent.SandboxWrites.deniedGit(output)) {
+        || !SandboxWrites.deniedGit(output)) {
       return next;
     }
     var port = env.agent();
@@ -4822,17 +4820,11 @@ final class Harness {
         switch (event) {
           case AgentEvent.Finished(var error, var stopped) when !stopped ->
               error.isEmpty()
-                  ? Toasts.show(
-                      m, lotus.kit.Kit.Tone.SUCCESS, "Session finished", name + " is done.", show)
-                  : Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Session stopped", name + ": " + error, show);
+                  ? Toasts.show(m, Kit.Tone.SUCCESS, "Session finished", name + " is done.", show)
+                  : Toasts.show(m, Kit.Tone.ERROR, "Session stopped", name + ": " + error, show);
           case AgentEvent.Approval _ when s.get().phase() == Session.Phase.ASKING ->
               Toasts.show(
-                  m,
-                  lotus.kit.Kit.Tone.WARNING,
-                  "A session needs an answer",
-                  name + " waits for you.",
-                  show);
+                  m, Kit.Tone.WARNING, "A session needs an answer", name + " waits for you.", show);
           default -> null;
         };
     return told == null ? next : Next.of(told.state(), Cmd.batch(next.cmd(), told.cmd()));
@@ -4855,7 +4847,7 @@ final class Harness {
               error.isBlank()
                   ? Cmd.<Pad.Msg>announce("The agent finished.")
                   : Cmd.<Pad.Msg>announce(
-                      "The agent stopped: " + error.strip(), lotus.api.Access.Politeness.ASSERTIVE);
+                      "The agent stopped: " + error.strip(), Access.Politeness.ASSERTIVE);
           case AgentEvent.Approval _ when h.session().phase() == Session.Phase.ASKING ->
               Cmd.<Pad.Msg>announce("The agent needs an answer.");
           default -> Cmd.<Pad.Msg>none();
@@ -4867,8 +4859,7 @@ final class Harness {
    * The shown session runs on {@code next} from its next request on, and new sessions start on it;
    * the other sessions keep theirs ({@link Layout#picks}), a run going on included.
    */
-  static Next<Pad.Model, Pad.Msg> configure(
-      Pad.Model m, AgentPort port, lotus.agent.scope.AgentSettings next) {
+  static Next<Pad.Model, Pad.Msg> configure(Pad.Model m, AgentPort port, AgentSettings next) {
     var options = GitAiSettings.agent(m.prefs());
     var h = m.harness();
     var id = h.session().id();
@@ -4884,7 +4875,7 @@ final class Harness {
   }
 
   /** The model settings the shown session runs on: its own, or the port's when it has none yet. */
-  static lotus.agent.scope.AgentSettings settingsOf(State h, AgentPort port) {
+  static AgentSettings settingsOf(State h, AgentPort port) {
     var now =
         port.settings(); // its keys: those of the picks are the ones in use when they were made
     return h.layout().pick(h.session().id()).map(now::sendingAs).orElse(now);
@@ -4946,7 +4937,7 @@ final class Harness {
    * and the limits kept for the next launch when they changed.
    */
   static Next<Pad.Model, Pad.Msg> limited(
-      Pad.Model m, String backend, lotus.agent.RateLimits report, Pad.Env env) {
+      Pad.Model m, String backend, RateLimits report, Pad.Env env) {
     var h = m.harness();
     var layout = h.layout().limits(backend, report);
     if (layout == h.layout()) {
@@ -4976,12 +4967,12 @@ final class Harness {
    * The name the backend that runs {@code provider}'s models goes by in its events ({@link
    * AgentEvent.Limits}).
    */
-  static String engine(lotus.agent.scope.AgentSettings.Provider provider) {
+  static String engine(AgentSettings.Provider provider) {
     return switch (provider) {
-      case CODEX -> lotus.agent.codex.Codex.NAME;
-      case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.NAME;
-      case OPENCODE -> lotus.agent.opencode.OpenCode.NAME;
-      case ANTHROPIC, OPENAI -> lotus.agent.scope.Agents.NAME;
+      case CODEX -> Codex.NAME;
+      case CLAUDE_CODE -> ClaudeCode.NAME;
+      case OPENCODE -> OpenCode.NAME;
+      case ANTHROPIC, OPENAI -> Agents.NAME;
     };
   }
 
@@ -4989,23 +4980,20 @@ final class Harness {
    * What runs the model of {@code s}, as the panel names it: the service's name, Codex, Claude
    * Code, or the host.
    */
-  static String backend(lotus.agent.scope.AgentSettings s) {
-    if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CODEX) {
+  static String backend(AgentSettings s) {
+    if (s.provider() == AgentSettings.Provider.CODEX) {
       return "Codex";
     }
-    if (s.provider() == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE) {
+    if (s.provider() == AgentSettings.Provider.CLAUDE_CODE) {
       return "Claude Code";
     }
-    if (s.provider() == lotus.agent.scope.AgentSettings.Provider.OPENCODE) {
+    if (s.provider() == AgentSettings.Provider.OPENCODE) {
       return "OpenCode";
     }
-    return lotus.agent.scope.Services.of(s)
-        .map(lotus.agent.scope.Services.Service::name)
-        .orElse(s.host());
+    return Services.of(s).map(Services.Service::name).orElse(s.host());
   }
 
-  private static final java.util.regex.Pattern LINE_END =
-      java.util.regex.Pattern.compile("(?::(\\d+)(?::\\d+)?|#L(\\d+))$");
+  private static final Pattern LINE_END = Pattern.compile("(?::(\\d+)(?::\\d+)?|#L(\\d+))$");
 
   /**
    * Where a link the agent wrote leads: an address with a scheme as it is, a path (absolute, or in
@@ -5045,8 +5033,8 @@ final class Harness {
     }
   }
 
-  private static final java.util.regex.Pattern BARE =
-      java.util.regex.Pattern.compile("[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?|#L\\d+)?");
+  private static final Pattern BARE =
+      Pattern.compile("[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?|#L\\d+)?");
 
   /**
    * Whether a code span's {@code text} reads as a file a command-press may open: a path ({@code
@@ -5093,27 +5081,25 @@ final class Harness {
     return index.stream()
         .map(p -> p.isAbsolute() ? p : root.resolve(p))
         .filter(p -> p.getFileName() != null && p.getFileName().toString().equals(name))
-        .min(
-            java.util.Comparator.<Path>comparingInt(Path::getNameCount)
-                .thenComparing(Path::toString));
+        .min(Comparator.<Path>comparingInt(Path::getNameCount).thenComparing(Path::toString));
   }
 
   /**
    * The file and the line (from 0; -1 for none) of a {@code file:} address with {@code #L12}, as
    * {@link #chatLink} writes it.
    */
-  static Optional<java.util.Map.Entry<Path, Integer>> filePlace(String address) {
+  static Optional<Map.Entry<Path, Integer>> filePlace(String address) {
     try {
-      var uri = new java.net.URI(address);
+      var uri = new URI(address);
       if (!"file".equalsIgnoreCase(uri.getScheme())) {
         return Optional.empty();
       }
-      var file = Path.of(new java.net.URI("file", uri.getAuthority(), uri.getPath(), null));
+      var file = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
       var fragment = uri.getFragment() == null ? "" : uri.getFragment();
-      var m = java.util.regex.Pattern.compile("^L?(\\d{1,9})").matcher(fragment);
+      var m = Pattern.compile("^L?(\\d{1,9})").matcher(fragment);
       return Optional.of(
-          java.util.Map.entry(file, m.find() ? Math.max(0, Integer.parseInt(m.group(1)) - 1) : -1));
-    } catch (java.net.URISyntaxException | RuntimeException e) {
+          Map.entry(file, m.find() ? Math.max(0, Integer.parseInt(m.group(1)) - 1) : -1));
+    } catch (URISyntaxException | RuntimeException e) {
       return Optional.empty();
     }
   }
@@ -5123,7 +5109,7 @@ final class Harness {
    * ({@link ChatPlace}).
    */
   private static Next<Pad.Model, Pad.Msg> goToElement(
-      Pad.Model m, Path file, int line, String label, lotus.api.Rope text, Pad.Env env) {
+      Pad.Model m, Path file, int line, String label, Rope text, Pad.Env env) {
     var name = file.getFileName() == null ? "" : file.getFileName().toString();
     var at =
         ChatPlace.element(text, line, label, name)
@@ -5133,7 +5119,7 @@ final class Harness {
   }
 
   /** The changed files of the shown session, as the sidebar lists them. */
-  static List<lotus.agent.FileChange> changes(State h) {
+  static List<FileChange> changes(State h) {
     return h.session().changes().values().stream().filter(c -> !c.reviewed()).toList();
   }
 

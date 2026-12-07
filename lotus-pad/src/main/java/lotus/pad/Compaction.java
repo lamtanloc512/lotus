@@ -1,7 +1,9 @@
 package lotus.pad;
 
 import java.util.Objects;
+import java.util.Optional;
 import lotus.agent.CompactAt;
+import lotus.agent.Replay;
 import lotus.agent.Session;
 
 /**
@@ -86,13 +88,13 @@ final class Compaction {
    *
    * @param kept the summary left unused, still there to be taken in if the user changes their mind
    */
-  record Declined(int context, java.util.Optional<Ready> kept) implements State {
+  record Declined(int context, Optional<Ready> kept) implements State {
     public Declined {
       Objects.requireNonNull(kept, "kept");
     }
 
     Declined(int context) {
-      this(context, java.util.Optional.empty());
+      this(context, Optional.empty());
     }
   }
 
@@ -135,11 +137,11 @@ final class Compaction {
    * A summary of {@code session} as it stands, for {@code reason}: of every item but the steers not
    * read yet, which the model has still to see; empty when nothing was said since the last summary.
    */
-  static java.util.Optional<Running> start(Session session, Reason reason) {
+  static Optional<Running> start(Session session, Reason reason) {
     int upTo = session.items().size() - session.waiting().size();
     return said(session, upTo)
-        ? java.util.Optional.of(new Running(upTo, session.items().get(upTo - 1), reason))
-        : java.util.Optional.empty();
+        ? Optional.of(new Running(upTo, session.items().get(upTo - 1), reason))
+        : Optional.empty();
   }
 
   /** Whether the first {@code upTo} items hold a request after the last summary among them. */
@@ -161,7 +163,7 @@ final class Compaction {
 
   /** What the model is asked to sum up for {@code r}: the conversation of the items it covers. */
   static String request(Session session, Running r) {
-    return lotus.agent.Replay.summaryRequest(session.first(r.upTo()));
+    return Replay.summaryRequest(session.first(r.upTo()));
   }
 
   /** Whether the items a summary covers are still the first of {@code session}. */
@@ -196,13 +198,13 @@ final class Compaction {
    * The summary that waits for the user in {@code s}: one offered, or one the user kept aside,
    * while the conversation it sums up is still the first of {@code session}.
    */
-  static java.util.Optional<Ready> waiting(State s, Session session) {
+  static Optional<Ready> waiting(State s, Session session) {
     var r =
         switch (s) {
-          case Ready x -> java.util.Optional.of(x);
+          case Ready x -> Optional.of(x);
           case Declined d -> d.kept();
-          case Idle i -> java.util.Optional.<Ready>empty();
-          case Running x -> java.util.Optional.<Ready>empty();
+          case Idle i -> Optional.<Ready>empty();
+          case Running x -> Optional.<Ready>empty();
         };
     return r.filter(x -> fits(x.upTo(), x.last(), session));
   }
@@ -211,17 +213,17 @@ final class Compaction {
    * The summary at {@code at} in {@code session} taken out, when it is the last summary and
    * something comes before it: what the model reads from then on is the whole conversation again.
    */
-  static java.util.Optional<Undone> undo(Session session, int at) {
+  static Optional<Undone> undo(Session session, int at) {
     var items = session.items();
     if (at < 1
         || at >= items.size()
         || !(items.get(at) instanceof Session.Summary summary)
         || items.subList(at + 1, items.size()).stream()
             .anyMatch(i -> i instanceof Session.Summary)) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
     var back = session.withoutSummary(at);
-    return java.util.Optional.of(
+    return Optional.of(
         new Undone(
             back, new Ready(at, back.items().get(at - 1), Reason.FULL, summary.text(), false)));
   }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Cursor;
 import lotus.api.Keystroke;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -252,7 +253,7 @@ class InteractionTest {
             app.measured(),
             Trees.TEXT,
             MAC);
-    assertThat(step.effects()).containsExactly(new Interaction.SetCursor<>(lotus.api.Cursor.TEXT));
+    assertThat(step.effects()).containsExactly(new Interaction.SetCursor<>(Cursor.TEXT));
   }
 
   @Example

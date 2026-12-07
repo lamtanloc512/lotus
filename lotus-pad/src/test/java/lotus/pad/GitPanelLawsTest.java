@@ -3,9 +3,11 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.Diff;
 import lotus.git.Git;
 import lotus.git.Patch;
 import net.jqwik.api.Arbitraries;
@@ -166,9 +168,7 @@ class GitPanelLawsTest {
       @ForAll String message,
       @ForAll boolean amend,
       @ForAll boolean busy) {
-    var repo =
-        Optional.of(
-            Changes.Repo.of(java.nio.file.Path.of("/r"), status, List.of(), Optional.empty()));
+    var repo = Optional.of(Changes.Repo.of(Path.of("/r"), status, List.of(), Optional.empty()));
     var s = GitPanel.State.EMPTY.shown(true).message(message).amend(amend).busy(busy);
     boolean ok = GitPanel.canCommit(s, repo);
     if (ok) {
@@ -187,7 +187,7 @@ class GitPanelLawsTest {
   void oneHunkIsThatHunk(@ForAll("lines") List<String> lines, @ForAll("lines") List<String> other) {
     var a = String.join("\n", lines) + "\n";
     var b = String.join("\n", other) + "\n";
-    var script = lotus.agent.Diff.lines(a, b);
+    var script = Diff.lines(a, b);
     var patchLines =
         script.stream()
             .map(l ->

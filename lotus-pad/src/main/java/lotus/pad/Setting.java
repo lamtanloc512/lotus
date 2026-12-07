@@ -1,6 +1,8 @@
 package lotus.pad;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -147,10 +149,7 @@ record Setting(
       }
       return String.join(
           ", ",
-          java.util.Arrays.stream(line.split(","))
-              .map(String::strip)
-              .filter(x -> !x.isEmpty())
-              .toList());
+          Arrays.stream(line.split(",")).map(String::strip).filter(x -> !x.isEmpty()).toList());
     }
   }
 
@@ -186,9 +185,8 @@ record Setting(
    */
   boolean matches(String query) {
     var hay =
-        (title + " " + about + " " + key + " " + group + " " + page.title)
-            .toLowerCase(java.util.Locale.ROOT);
-    for (var word : query.toLowerCase(java.util.Locale.ROOT).strip().split("\\s+")) {
+        (title + " " + about + " " + key + " " + group + " " + page.title).toLowerCase(Locale.ROOT);
+    for (var word : query.toLowerCase(Locale.ROOT).strip().split("\\s+")) {
       if (!word.isEmpty() && !hay.contains(word.replace('_', ' ')) && !hay.contains(word)) {
         return false;
       }

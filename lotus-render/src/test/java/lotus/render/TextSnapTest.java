@@ -2,8 +2,15 @@ package lotus.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.humbleui.skija.Font;
+import io.github.humbleui.skija.FontHinting;
+import io.github.humbleui.skija.FontMgr;
+import io.github.humbleui.skija.FontStyle;
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.Surface;
+import io.github.humbleui.types.Rect;
+import java.util.Locale;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
@@ -14,23 +21,16 @@ import net.jqwik.api.constraints.FloatRange;
  */
 class TextSnapTest {
 
-  @net.jqwik.api.Example
+  @Example
   void onMacGlyphsAreSmoothedAndKeepTheirAdvances() {
-    boolean mac =
-        System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac");
-    assertThat(SkiaText.DRAWN)
-        .isEqualTo(
-            mac
-                ? io.github.humbleui.skija.FontHinting.SLIGHT
-                : io.github.humbleui.skija.FontHinting.NONE);
-    var face =
-        io.github.humbleui.skija.FontMgr.getDefault()
-            .matchFamilyStyle(null, io.github.humbleui.skija.FontStyle.NORMAL);
-    try (var plain = new io.github.humbleui.skija.Font(face, 13);
-        var smooth = new io.github.humbleui.skija.Font(face, 13)) {
+    boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("mac");
+    assertThat(SkiaText.DRAWN).isEqualTo(mac ? FontHinting.SLIGHT : FontHinting.NONE);
+    var face = FontMgr.getDefault().matchFamilyStyle(null, FontStyle.NORMAL);
+    try (var plain = new Font(face, 13);
+        var smooth = new Font(face, 13)) {
       plain.setSubpixel(true);
       smooth.setSubpixel(true);
-      plain.setHinting(io.github.humbleui.skija.FontHinting.NONE);
+      plain.setHinting(FontHinting.NONE);
       smooth.setHinting(SkiaText.DRAWN);
       var line = "public sealed interface AgentEvent { 0123456789 }";
       assertThat(smooth.measureTextWidth(line)).isEqualTo(plain.measureTextWidth(line));
@@ -71,7 +71,7 @@ class TextSnapTest {
     try (var surface = Surface.makeRaster(ImageInfo.makeN32Premul(8, 8))) {
       var canvas = surface.getCanvas();
       canvas.scale(scale, scale);
-      var r = Painter.onPixels(canvas, io.github.humbleui.types.Rect.makeXYWH(x, y, side, side));
+      var r = Painter.onPixels(canvas, Rect.makeXYWH(x, y, side, side));
       for (double edge : new double[] {r.getLeft(), r.getTop(), r.getRight(), r.getBottom()}) {
         assertThat(Math.abs(scale * edge - Math.rint(scale * edge))).isLessThan(2e-3);
       }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import net.jqwik.api.Example;
@@ -37,7 +38,7 @@ class NoColourLiteralsTest {
 
   @Example
   void viewsAndTheKitNameNoColours() throws IOException {
-    var offenders = new java.util.ArrayList<String>();
+    var offenders = new ArrayList<String>();
     for (var module : List.of("lotus-kit", "lotus-pad")) {
       for (var file : sources(module)) {
         if (ALLOWED.contains(file.getFileName().toString())) {

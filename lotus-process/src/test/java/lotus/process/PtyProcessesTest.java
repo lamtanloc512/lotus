@@ -3,13 +3,16 @@ package lotus.process;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import net.jqwik.api.Example;
 
 /**
@@ -23,7 +26,7 @@ class PtyProcessesTest {
   private static final Path TMP = Path.of(System.getProperty("java.io.tmpdir"));
 
   private static String output(List<ProcessEvent> events) {
-    var out = new java.io.ByteArrayOutputStream();
+    var out = new ByteArrayOutputStream();
     for (var e : List.copyOf(events)) {
       if (e instanceof ProcessEvent.Output o) {
         out.writeBytes(o.bytes());
@@ -74,7 +77,7 @@ class PtyProcessesTest {
         start(
             id,
             Launch.terminal(List.of("/bin/sh"), TMP, new WindowSize(100, 30))
-                .withEnvironment(java.util.Map.of("PS1", "$ ", "LOTUS_MARK", "here")),
+                .withEnvironment(Map.of("PS1", "$ ", "LOTUS_MARK", "here")),
             events,
             listed);
     port.write(id, "tty; stty size; echo $LOTUS_MARK-ok\n".getBytes(StandardCharsets.UTF_8));
@@ -108,7 +111,7 @@ class PtyProcessesTest {
   @Example
   void theTerminalControlsTheProgramSoResizesAndCtrlCReachIt() throws Exception {
     var shell =
-        java.util.stream.Stream.of("/bin/zsh", "/bin/dash", "/bin/sh")
+        Stream.of("/bin/zsh", "/bin/dash", "/bin/sh")
             .map(Path::of)
             .filter(Files::isExecutable)
             .findFirst();

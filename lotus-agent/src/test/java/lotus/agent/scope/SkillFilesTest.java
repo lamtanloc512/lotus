@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import lotus.agent.Skills;
 import net.jqwik.api.Example;
 
@@ -44,7 +45,7 @@ class SkillFilesTest {
     } finally {
       for (var dir : new Path[] {home, root}) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
       }
     }

@@ -12,32 +12,65 @@ import io.github.humbleui.jwm.EventMouseMove;
 import io.github.humbleui.jwm.EventMouseScroll;
 import io.github.humbleui.jwm.EventTextInput;
 import io.github.humbleui.jwm.EventTextInputMarked;
+import io.github.humbleui.jwm.EventTouchCancel;
+import io.github.humbleui.jwm.EventTouchEnd;
+import io.github.humbleui.jwm.EventTouchMove;
+import io.github.humbleui.jwm.EventTouchStart;
 import io.github.humbleui.jwm.EventWindowCloseRequest;
+import io.github.humbleui.jwm.EventWindowFocusIn;
 import io.github.humbleui.jwm.EventWindowFocusOut;
+import io.github.humbleui.jwm.EventWindowMaximize;
+import io.github.humbleui.jwm.EventWindowMove;
 import io.github.humbleui.jwm.EventWindowResize;
+import io.github.humbleui.jwm.EventWindowRestore;
 import io.github.humbleui.jwm.EventWindowScreenChange;
+import io.github.humbleui.jwm.KeyModifier;
 import io.github.humbleui.jwm.Layer;
 import io.github.humbleui.jwm.MouseButton;
 import io.github.humbleui.jwm.TextInputClient;
 import io.github.humbleui.jwm.Window;
+import io.github.humbleui.jwm.WindowMac;
+import io.github.humbleui.jwm.WindowWin32;
+import io.github.humbleui.jwm.WindowX11;
 import io.github.humbleui.jwm.skija.EventFrameSkija;
 import io.github.humbleui.jwm.skija.LayerD3D12Skija;
 import io.github.humbleui.jwm.skija.LayerGLSkija;
 import io.github.humbleui.jwm.skija.LayerMetalSkija;
 import io.github.humbleui.jwm.skija.LayerRasterSkija;
+import io.github.humbleui.skija.Canvas;
+import io.github.humbleui.skija.PictureRecorder;
 import io.github.humbleui.types.IRange;
 import io.github.humbleui.types.IRect;
+import io.github.humbleui.types.Rect;
+import java.lang.foreign.MemorySegment;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import lotus.api.Fault;
+import lotus.api.Keystroke;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Rope;
+import lotus.api.Ui;
+import lotus.core.AccessTree;
+import lotus.core.Announcement;
 import lotus.core.Interaction;
+import lotus.core.Layout;
 import lotus.core.Loop;
+import lotus.core.Measured;
+import lotus.core.NodeId;
 import lotus.core.Point;
 import lotus.core.Pointer;
 import lotus.core.Probe;
 import lotus.core.Report;
 import lotus.core.Size;
+import lotus.core.Startup;
+import lotus.core.TextEdit;
 import lotus.core.Watchdog;
 import lotus.render.Painter;
 import lotus.render.RenderOptions;
@@ -84,8 +117,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   /** The window's layer when it draws on a render thread ({@link MetalLayer}), else null. */
   private final MetalLayer metal;
 
-  private final io.github.humbleui.skija.PictureRecorder recorder =
-      new io.github.humbleui.skija.PictureRecorder();
+  private final PictureRecorder recorder = new PictureRecorder();
 
   /**
    * Whether the next frame was asked for because the picture may have changed; else it shows the
@@ -105,7 +137,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
    * is at its full rate when the next change comes. Off with {@code -Dlotus.keepAlive=false}, and
    * on layers drawn on the UI thread.
    */
-  static final java.time.Duration KEEP_ALIVE = java.time.Duration.ofSeconds(1);
+  static final Duration KEEP_ALIVE = Duration.ofSeconds(1);
 
   /** With the render log on, a frame whose recording takes this long says where its time went. */
   private static final long SLOW_RECORD_NANOS = 16_000_000;
@@ -113,8 +145,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   private static final boolean KEEPS_ALIVE = !"false".equals(System.getProperty("lotus.keepAlive"));
 
   /** The open windows, for {@link Desktop#quit()}. */
-  private static final java.util.List<Host<?, ?>> OPEN =
-      new java.util.concurrent.CopyOnWriteArrayList<>();
+  private static final List<Host<?, ?>> OPEN = new CopyOnWriteArrayList<>();
 
   /**
    * Whether a window is open: a command that asks for the window does nothing headless, where there
@@ -130,7 +161,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
    */
   private static volatile Host<?, ?> active;
 
-  private final java.util.Optional<M> closeRequest;
+  private final Optional<M> closeRequest;
 
   /** The screen reader bridge (macOS, with the AccessKit library), else null. */
   private AccessBridge access;
@@ -152,17 +183,17 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       WindowOptions options,
       SkiaText text,
       Backend backend,
-      java.util.Optional<M> closeRequest) {
+      Optional<M> closeRequest) {
     this.closeRequest = closeRequest;
     OPEN.add(this);
     this.text = text;
     this.options = options;
-    lotus.core.Startup.mark("toolkit up");
+    Startup.mark("toolkit up");
     this.window = App.makeWindow();
     this.scale = window.getScreen().getScale();
-    lotus.core.Startup.mark("window made");
+    Startup.mark("window made");
     this.loop = Loop.background(program, options.size(), text, this::wake);
-    lotus.core.Startup.mark("program started");
+    Startup.mark("program started");
     this.watchdog = Watchdog.start();
     this.trace = MetalLayer.LOG ? new FrameTrace(watchdog) : null;
     this.probe = trace != null ? trace : watchdog;
@@ -173,7 +204,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     WindowsFrame made = null;
     switch (WindowFrame.of(platform, options.titlebar())) {
       case FULL_SIZE_CONTENT -> {
-        if (window instanceof io.github.humbleui.jwm.WindowMac mac) {
+        if (window instanceof WindowMac mac) {
           mac.setFullSizeContentView(true);
           mac.setTitleVisible(false);
           mac.setTrafficLightPosition(
@@ -190,7 +221,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         }
       }
       case FULL_FRAME -> {
-        if (window instanceof io.github.humbleui.jwm.WindowWin32) {
+        if (window instanceof WindowWin32) {
           window.setTitlebarVisible(true);
         }
       }
@@ -216,7 +247,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       window.setContentSize(width, height);
     }
     feed(new Interaction.Refresh());
-    lotus.core.Startup.mark("first layout");
+    Startup.mark("first layout");
     window.setVisible(true);
   }
 
@@ -256,29 +287,29 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   }
 
   /** What the bridge is made on for this window; empty, said, when the window cannot take one. */
-  private java.util.Optional<AccessBridge.Target> accessTarget() {
+  private Optional<AccessBridge.Target> accessTarget() {
     return switch (window) {
-      case io.github.humbleui.jwm.WindowMac mac -> {
+      case WindowMac mac -> {
         long nsWindow = mac.getNSWindow();
         var view =
             nsWindow == 0
-                ? java.lang.foreign.MemorySegment.NULL
-                : Objc.send(java.lang.foreign.MemorySegment.ofAddress(nsWindow), "contentView");
-        if (view.equals(java.lang.foreign.MemorySegment.NULL) || !Objc.reportsItsOwnClass(view)) {
+                ? MemorySegment.NULL
+                : Objc.send(MemorySegment.ofAddress(nsWindow), "contentView");
+        if (view.equals(MemorySegment.NULL) || !Objc.reportsItsOwnClass(view)) {
           Report.line(
               "accessibility: off, the window's content view is missing or already observed");
-          yield java.util.Optional.empty();
+          yield Optional.empty();
         }
-        yield java.util.Optional.of(new AccessBridge.Target.Mac(nsWindow));
+        yield Optional.of(new AccessBridge.Target.Mac(nsWindow));
       }
-      case io.github.humbleui.jwm.WindowWin32 _ -> {
+      case WindowWin32 _ -> {
         var hwnd = Win32.windowOf(window);
         if (hwnd.isEmpty()) {
           Report.line("accessibility: off, the window's HWND was not found");
         }
         yield hwnd.map(AccessBridge.Target.Windows::new);
       }
-      default -> java.util.Optional.of(new AccessBridge.Target.Unix());
+      default -> Optional.of(new AccessBridge.Target.Unix());
     };
   }
 
@@ -287,7 +318,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
    * X11).
    */
   private void placeAccess() {
-    if (access == null || !(window instanceof io.github.humbleui.jwm.WindowX11)) {
+    if (access == null || !(window instanceof WindowX11)) {
       return;
     }
     var outer = window.getWindowRect();
@@ -298,15 +329,15 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   }
 
   /** What a screen reader is told now, keeping {@code previous}'s ids and equal nodes. */
-  private lotus.core.AccessTree accessTree(lotus.core.AccessTree previous) {
+  private AccessTree accessTree(AccessTree previous) {
     var seen =
         new AccessSeen(
             loop.measured(), input.scroll(), input.focus(), input.areas(), loop.announcement());
-    if (seen.equals(accessSeen) && !scrolling() && previous != lotus.core.AccessTree.EMPTY) {
+    if (seen.equals(accessSeen) && !scrolling() && previous != AccessTree.EMPTY) {
       return previous;
     }
     accessSeen = seen;
-    return lotus.core.AccessTree.of(
+    return AccessTree.of(
         Interaction.placed(input, loop.measured()),
         input.focus().map(Interaction.Focus::id),
         loop.announcement(),
@@ -330,11 +361,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
    * editors' states (by identity) and announcement build the same tree.
    */
   private record AccessSeen(
-      lotus.core.Measured<?> frame,
-      java.util.Map<lotus.core.NodeId, Interaction.Scroll> scroll,
-      java.util.Optional<Interaction.Focus> focus,
-      java.util.Map<lotus.core.NodeId, Interaction.Area> areas,
-      lotus.core.Announcement said) {
+      Measured<?> frame,
+      Map<NodeId, Interaction.Scroll> scroll,
+      Optional<Interaction.Focus> focus,
+      Map<NodeId, Interaction.Area> areas,
+      Announcement said) {
     @Override
     public boolean equals(Object o) {
       return o instanceof AccessSeen other
@@ -378,12 +409,12 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       WindowOptions options,
       SkiaText text,
       Backend backend,
-      java.util.Optional<M> closeRequest) {
+      Optional<M> closeRequest) {
     return new Host<>(program, options, text, backend, closeRequest);
   }
 
   /** A menu command: as if {@code keystroke} were pressed in this window. UI thread only. */
-  private void press(lotus.api.Keystroke keystroke) {
+  private void press(Keystroke keystroke) {
     if (closed) {
       return;
     }
@@ -463,7 +494,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         resize(r.getContentWidth(), r.getContentHeight());
         placeAccess();
       }
-      case io.github.humbleui.jwm.EventWindowMove _ -> placeAccess();
+      case EventWindowMove _ -> placeAccess();
       case EventWindowScreenChange _ -> {
         scale = window.getScreen().getScale();
         var content = window.getContentRect();
@@ -473,14 +504,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         pointerAt = logical(m.getX(), m.getY());
         pointer(new Pointer.Move(pointerAt));
       }
-      case io.github.humbleui.jwm.EventTouchStart t ->
+      case EventTouchStart t ->
           pinches.start(t._id, t._fracX, t._fracY, t._deviceWidth, t._deviceHeight);
-      case io.github.humbleui.jwm.EventTouchMove t ->
+      case EventTouchMove t ->
           pinches
               .move(t._id, t._fracX, t._fracY)
               .ifPresent(f -> feed(new Interaction.Pinch(pointerAt, f)));
-      case io.github.humbleui.jwm.EventTouchEnd t -> pinches.end(t._id);
-      case io.github.humbleui.jwm.EventTouchCancel t -> pinches.end(t._id);
+      case EventTouchEnd t -> pinches.end(t._id);
+      case EventTouchCancel t -> pinches.end(t._id);
       case EventMouseButton b when b.getButton() == MouseButton.SECONDARY -> {
         if (b.isPressed()) {
           pointer(new Pointer.SecondaryDown(logical(b.getX(), b.getY())));
@@ -493,9 +524,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       }
       case EventMouseButton b when b.getButton() == MouseButton.PRIMARY -> {
         var at = logical(b.getX(), b.getY());
-        if (b.isPressed()
-            && platform == Platform.MAC
-            && b.isModifierDown(io.github.humbleui.jwm.KeyModifier.CONTROL)) {
+        if (b.isPressed() && platform == Platform.MAC && b.isModifierDown(KeyModifier.CONTROL)) {
           controlClick = true; // Control-click is the Mac's right click
           pointer(new Pointer.SecondaryDown(at));
         } else if (!b.isPressed() && controlClick) {
@@ -507,7 +536,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       case EventKey k
           when k.isPressed()
               && platform == Platform.MAC
-              && JwmInput.keystroke(k.getKey(), k._modifiers).equals(java.util.Optional.of(QUIT)) ->
+              && JwmInput.keystroke(k.getKey(), k._modifiers).equals(Optional.of(QUIT)) ->
           requestClose();
       case EventKey k when k.isPressed() ->
           JwmInput.keystroke(k.getKey(), k._modifiers)
@@ -530,9 +559,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
           access.focused(false);
         }
       }
-      case io.github.humbleui.jwm.EventWindowMaximize _ -> maximized = true;
-      case io.github.humbleui.jwm.EventWindowRestore _ -> maximized = false;
-      case io.github.humbleui.jwm.EventWindowFocusIn _ -> {
+      case EventWindowMaximize _ -> maximized = true;
+      case EventWindowRestore _ -> maximized = false;
+      case EventWindowFocusIn _ -> {
         active = this;
         if (OPEN.getFirst() == this) {
           ensureMenus();
@@ -593,7 +622,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     if (trace != null) {
       trace.take();
     }
-    var canvas = recorder.beginRecording(io.github.humbleui.types.Rect.makeWH(width, height));
+    var canvas = recorder.beginRecording(Rect.makeWH(width, height));
     try {
       paint(canvas);
     } finally {
@@ -603,10 +632,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       if (trace != null && nanos >= SLOW_RECORD_NANOS) {
         Report.line(
             String.format(
-                java.util.Locale.ROOT,
-                "render: slow record %.1f ms: %s",
-                nanos / 1e6,
-                trace.take()));
+                Locale.ROOT, "render: slow record %.1f ms: %s", nanos / 1e6, trace.take()));
       }
     }
   }
@@ -620,7 +646,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     });
   }
 
-  private void paint(io.github.humbleui.skija.Canvas canvas) {
+  private void paint(Canvas canvas) {
     if (loop.frame()) {
       feed(new Interaction.Refresh());
     }
@@ -679,8 +705,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
       }
     }
     if (!shown) {
-      lotus.core.Startup.mark("first frame");
-      if (lotus.core.Startup.exitAfterFirstFrame()) {
+      Startup.mark("first frame");
+      if (Startup.exitAfterFirstFrame()) {
         // the JVM's own exit, not AppKit's: an AOT training run writes what it recorded only then
         Thread.ofVirtual().start(() -> System.exit(0));
       }
@@ -693,8 +719,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   }
 
   /** Paints {@code overlay}, or the error surface when there is none. */
-  private void paint(
-      io.github.humbleui.skija.Canvas canvas, Interaction.Overlay overlay, RenderOptions render) {
+  private void paint(Canvas canvas, Interaction.Overlay overlay, RenderOptions render) {
     if (overlay != null) {
       Painter.paint(overlay, canvas, text, render);
     } else {
@@ -707,8 +732,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
    * A line along the bottom saying the window shows an older state, because the newest one could
    * not be drawn.
    */
-  private void stale(io.github.humbleui.skija.Canvas canvas, Fault fault, RenderOptions render) {
-    lotus.api.Ui<M> ui = lotus.api.Ui.of();
+  private void stale(Canvas canvas, Fault fault, RenderOptions render) {
+    Ui<M> ui = Ui.of();
     var line =
         ui.row(
                 ui.text(
@@ -719,7 +744,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             .padding(6)
             .background(options.text());
     var size = loop.viewport();
-    var measured = lotus.core.Layout.measure(line, Size.of(size.width(), 200), text);
+    var measured = Layout.measure(line, Size.of(size.width(), 200), text);
     float height = measured.root().bounds().height();
     int at = canvas.save();
     try {
@@ -771,7 +796,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     Thread.ofVirtual()
         .start(() -> {
           try {
-            Thread.sleep(java.time.Duration.ofNanos((long) (wait * 1e9)));
+            Thread.sleep(Duration.ofNanos((long) (wait * 1e9)));
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
@@ -828,7 +853,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         case Interaction.Copy<M>(var copied) -> Clipboard.set(ClipboardEntry.makePlainText(copied));
         case Interaction.RequestPaste<M>(var wantFiles) -> {
           var entry = Clipboard.get(ClipboardFormat.TEXT);
-          var files = wantFiles ? Pasteboard.files() : java.util.List.<java.nio.file.Path>of();
+          var files = wantFiles ? Pasteboard.files() : List.<Path>of();
           if (entry != null || !files.isEmpty()) {
             feed(new Interaction.Paste(entry == null ? "" : entry.getString(), files));
           }
@@ -910,7 +935,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   /**
    * ⌘Q: macOS apps quit with it from their menu; JWM windows have no menu, so the window takes it.
    */
-  private static final lotus.api.Keystroke QUIT = lotus.api.Keystroke.parse("cmd-q", Platform.MAC);
+  private static final Keystroke QUIT = Keystroke.parse("cmd-q", Platform.MAC);
 
   private void close() {
     if (closed) {
@@ -955,7 +980,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   }
 
   /** The focused field's or editor's editing state, which input methods ask about. */
-  private java.util.Optional<lotus.core.TextEdit> editing() {
+  private Optional<TextEdit> editing() {
     return input
         .focus()
         .flatMap(Interaction.Focus::edit)
@@ -972,14 +997,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
   @Override
   public IRange getMarkedRange() {
     return editing()
-        .flatMap(lotus.core.TextEdit::composition)
+        .flatMap(TextEdit::composition)
         .map(c -> new IRange(c.start(), c.start() + c.text().length()))
         .orElse(new IRange(-1, -1));
   }
 
   @Override
   public String getSubstring(int start, int end) {
-    var shown = editing().map(lotus.core.TextEdit::shown).orElse(lotus.api.Rope.empty());
+    var shown = editing().map(TextEdit::shown).orElse(Rope.empty());
     int from = Math.clamp(start, 0, shown.length());
     return shown.slice(from, Math.clamp(end, from, shown.length())).toString();
   }

@@ -5,13 +5,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Replay;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Anchor;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -39,7 +47,7 @@ class SessionKeepTest {
   void clean() throws IOException {
     for (var dir : List.of(root, kept.getParent())) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -47,12 +55,11 @@ class SessionKeepTest {
   /** Pauses for approval on the first request, then reports an edit and finishes once answered. */
   private static final class Scripted implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
-    final List<String> requests = new java.util.ArrayList<>();
+    final List<String> requests = new ArrayList<>();
 
     @Override
     public void run(
@@ -99,7 +106,7 @@ class SessionKeepTest {
 
   /** A run of Lotuspad on {@code folder}: its own launch, over the shared sessions folder. */
   private Headless<Pad.Model, Pad.Msg> launch(Path folder, long now) {
-    return launch(folder, now, new java.util.ArrayList<>());
+    return launch(folder, now, new ArrayList<>());
   }
 
   /** A run whose Reveal in Finder adds the file to {@code revealed}. */
@@ -139,9 +146,7 @@ class SessionKeepTest {
   }
 
   private static void history(Headless<Pad.Model, Pad.Msg> app) {
-    app.send(
-            new Menus.ShowMenu(
-                new Menus.History(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28)))
+    app.send(new Menus.ShowMenu(new Menus.History(), new Anchor(500, 10, 1300, 820, 28, 28)))
         .settle();
   }
 
@@ -210,7 +215,7 @@ class SessionKeepTest {
     second.press("Say hello").settle().type("And again").key("enter").settle();
     assertThat(agent.requests).hasSize(1);
     assertThat(agent.requests.getFirst())
-        .startsWith(lotus.agent.Replay.HEAD.strip().substring(0, 30))
+        .startsWith(Replay.HEAD.strip().substring(0, 30))
         .contains("User: Say hello")
         .contains("Agent: Done.")
         .endsWith("And again");
@@ -313,7 +318,7 @@ class SessionKeepTest {
   void aDamagedFileIsAQuietRowWithItsReasonAndRevealsItself() throws IOException {
     Files.createDirectories(kept);
     Files.writeString(kept.resolve("20261203-103111-d3ba-s1.session"), "lotus-session\t9\n");
-    var revealed = new java.util.ArrayList<Path>();
+    var revealed = new ArrayList<Path>();
     var app = launch(root, 1_700_000_000_000L, revealed);
     history(app);
     assertThat(app.dump())
@@ -324,8 +329,8 @@ class SessionKeepTest {
         .doesNotContain("Unreadable");
     var row =
         SessionList.unreadable(
-            new SessionStore.Entry("20261203-103111-d3ba-s1", lotus.api.Result.err("x"), kept),
-            java.time.ZoneId.systemDefault());
+            new SessionStore.Entry("20261203-103111-d3ba-s1", Result.err("x"), kept),
+            ZoneId.systemDefault());
     app.press(row).settle();
     assertThat(revealed).containsExactly(kept.resolve("20261203-103111-d3ba-s1.session"));
     assertThat(app.dump()).doesNotContain("Could not open the session");

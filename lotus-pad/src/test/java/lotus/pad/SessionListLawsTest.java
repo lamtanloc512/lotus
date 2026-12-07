@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 import lotus.agent.SessionCodec;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
@@ -33,8 +37,8 @@ class SessionListLawsTest {
                 when, Arbitraries.of(true, false), Arbitraries.integers().between(0, 9999))
             .as((at, ok, n) -> {
               var stamp =
-                  java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
-                      .withZone(java.time.ZoneOffset.UTC)
+                  DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+                      .withZone(ZoneOffset.UTC)
                       .format(Instant.ofEpochMilli(at));
               var file = stamp + "-" + n + "-s1";
               Result<SessionCodec.Summary> summary =
@@ -48,9 +52,7 @@ class SessionListLawsTest {
         .ofMaxSize(30)
         .map(l ->
             l.stream()
-                .collect(
-                    java.util.stream.Collectors.toMap(
-                        SessionStore.Entry::file, e -> e, (a, b) -> a))
+                .collect(Collectors.toMap(SessionStore.Entry::file, e -> e, (a, b) -> a))
                 .values()
                 .stream()
                 .toList());
@@ -63,7 +65,7 @@ class SessionListLawsTest {
     var flat = groups.stream().flatMap(g -> g.entries().stream()).toList();
     assertThat(flat).containsExactlyInAnyOrderElementsOf(entries);
     assertThat(flat.stream().map(SessionList::when).toList())
-        .isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        .isSortedAccordingTo(Comparator.reverseOrder());
   }
 
   /** Law: a day's heading is used once, and every entry in a group is of that day. */

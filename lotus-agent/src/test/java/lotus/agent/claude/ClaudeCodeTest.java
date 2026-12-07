@@ -2,14 +2,20 @@ package lotus.agent.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
@@ -17,6 +23,7 @@ import lotus.agent.Permissions;
 import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.Todo;
+import lotus.agent.scope.Catalog;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -61,7 +68,7 @@ class ClaudeCodeTest {
   void clean() throws IOException {
     claude.close();
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(f);
       }
     }
@@ -86,7 +93,7 @@ class ClaudeCodeTest {
   }
 
   private List<List<String>> commandLines() throws IOException {
-    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+    var json = new ObjectMapper();
     var out = new ArrayList<List<String>>();
     for (var line : Files.readAllLines(log)) {
       out.add(List.of(json.readValue(line, String[].class)));
@@ -130,7 +137,7 @@ class ClaudeCodeTest {
    */
   @Example
   void aSteerReachesTheModelAtItsNextStep() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("steer", events, e -> e instanceof AgentEvent.ToolCall);
     assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
     t.join(10_000);
@@ -155,8 +162,8 @@ class ClaudeCodeTest {
     assertThat(run("report later", Session.Mode.AUTO, c -> true))
         .last()
         .isEqualTo(new AgentEvent.Finished("", false));
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
-    var woke = new java.util.concurrent.atomic.AtomicInteger();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
+    var woke = new AtomicInteger();
     assertThat(claude.follow("s1", woke::incrementAndGet, events::add))
         .isFalse(); // nothing came yet
     assertThat(claude.follows("s1")).isTrue();
@@ -303,7 +310,7 @@ class ClaudeCodeTest {
    */
   @Example
   void aRunningCommandMovesToTheBackground() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("background", events, e -> e instanceof AgentEvent.ToolCall);
     assertThat(claude.background("s1", "toolu_1")).isFalse();
     assertThat(claude.background("s1", "toolu_9")).isTrue();
@@ -324,7 +331,7 @@ class ClaudeCodeTest {
    */
   @Example
   void aSteerTheTurnEndsBeforeRunsNextAndTheRunGoesOn() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("steer late", events, e -> e instanceof AgentEvent.Text);
     assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
     t.join(10_000);
@@ -343,7 +350,7 @@ class ClaudeCodeTest {
    */
   @Example
   void stoppingDropsTheSteersNotTakenIn() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("steer stop", events, e -> e instanceof AgentEvent.ToolCall);
     assertThat(claude.steer("s1", "steer-2", "add a test")).isTrue();
     claude.stop("s1");
@@ -711,13 +718,13 @@ class ClaudeCodeTest {
   void theModelsAreAskedOfClaudeCodeWithoutCallingOne() throws IOException {
     var models = claude.models();
     assertThat(models)
-        .extracting(lotus.agent.scope.Catalog.Entry::id)
+        .extracting(Catalog.Entry::id)
         .containsExactly("default", "sonnet", "claude-fable-5-1[1m]");
     assertThat(models)
-        .extracting(lotus.agent.scope.Catalog.Entry::name)
+        .extracting(Catalog.Entry::name)
         .containsExactly("Default (recommended)", "Sonnet", "Fable");
     assertThat(models)
-        .extracting(lotus.agent.scope.Catalog.Entry::context)
+        .extracting(Catalog.Entry::context)
         .as("the answer names no window: none is made up")
         .containsExactly(0, 0, 1_000_000);
     assertThat(commandLines().getFirst()).contains("--no-session-persistence");
@@ -760,7 +767,7 @@ class ClaudeCodeTest {
    */
   @Example
   void aProjectsOwnSettingsLoadOnlyOnceTrusted() throws IOException {
-    var trusted = new java.util.concurrent.atomic.AtomicBoolean(false);
+    var trusted = new AtomicBoolean(false);
     claude.trustProjects(d -> d.equals(root) && trusted.get());
     run("hello", Session.Mode.AUTO, c -> true);
     trusted.set(true);
@@ -778,7 +785,7 @@ class ClaudeCodeTest {
   @Example
   void whatLotuspadHandsOverIsWhatLoads() throws IOException {
     var given =
-        new java.util.concurrent.atomic.AtomicReference<>(
+        new AtomicReference<>(
             List.of(
                 "--setting-sources", "", "--strict-mcp-config", "--mcp-config", "/run/a/mcp.json"));
     claude.setup((dir, project) -> given.get());

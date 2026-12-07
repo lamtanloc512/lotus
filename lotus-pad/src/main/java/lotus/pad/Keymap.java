@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Platform;
@@ -135,7 +136,7 @@ record Keymap(List<Keymap.Rule> rules) {
     String label(Platform platform) {
       return resolve(platform).stream()
           .map(k -> k.label(platform))
-          .collect(java.util.stream.Collectors.joining(" "));
+          .collect(Collectors.joining(" "));
     }
 
     /** The strokes in normal form, joined by one space. */

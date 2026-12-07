@@ -6,9 +6,11 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import lotus.api.Rope;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -21,6 +23,7 @@ import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.services.LanguageServer;
+import org.eclipse.lsp4j.services.TextDocumentService;
 
 /**
  * What the server says of a file the agent wrote: shown to it for the question, or as the editor
@@ -40,7 +43,7 @@ class LspCheckTest {
     var text =
         Proxy.newProxyInstance(
             getClass().getClassLoader(),
-            new Class<?>[] {org.eclipse.lsp4j.services.TextDocumentService.class},
+            new Class<?>[] {TextDocumentService.class},
             (proxy, method, args) -> {
               String uri = null;
               String body = null;
@@ -105,7 +108,7 @@ class LspCheckTest {
   void stop() throws Exception {
     clients.close();
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -133,7 +136,7 @@ class LspCheckTest {
         .start(() -> {
           try {
             Thread.sleep(100); // the editor reloads what the agent wrote
-            clients.change(root, file, lotus.api.Rope.of("x = 1\ny = bad\n"), 2);
+            clients.change(root, file, Rope.of("x = 1\ny = bad\n"), 2);
           } catch (Exception e) {
             throw new IllegalStateException(e);
           }

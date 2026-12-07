@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
 
@@ -30,9 +31,7 @@ final class TermLog {
   static void output(Object id, byte[] bytes, int off, int len) {
     if (ON) {
       line(
-          id,
-          "out",
-          Base64.getEncoder().encodeToString(java.util.Arrays.copyOfRange(bytes, off, off + len)));
+          id, "out", Base64.getEncoder().encodeToString(Arrays.copyOfRange(bytes, off, off + len)));
     }
   }
 

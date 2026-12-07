@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.Surface;
+import java.text.BreakIterator;
 import lotus.api.FontWeight;
 import lotus.core.TextSpec;
 import net.jqwik.api.Example;
@@ -60,10 +61,10 @@ class EllipsisCostTest {
    */
   private static int walk(String text, float room) {
     float ellipsis = TEXT.advance("…", ONE_LINE);
-    var graphemes = java.text.BreakIterator.getCharacterInstance();
+    var graphemes = BreakIterator.getCharacterInstance();
     graphemes.setText(text);
     int best = 0;
-    for (int b = graphemes.next(); b != java.text.BreakIterator.DONE; b = graphemes.next()) {
+    for (int b = graphemes.next(); b != BreakIterator.DONE; b = graphemes.next()) {
       if (TEXT.advance(text.substring(0, b), ONE_LINE) + ellipsis > room) {
         break;
       }

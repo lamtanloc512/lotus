@@ -10,7 +10,9 @@ import java.nio.file.Path;
 import java.util.List;
 import javax.imageio.ImageIO;
 import lotus.api.Align;
+import lotus.api.Cmd;
 import lotus.api.Color;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Style;
@@ -24,6 +26,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.constraints.CharRange;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.StringLength;
+import net.jqwik.api.lifecycle.AfterContainer;
 
 /** Selected rendered text is lit behind its glyphs in the selection colour, on Skia's own lines. */
 class SelectionPaintTest {
@@ -35,7 +38,7 @@ class SelectionPaintTest {
   private static final String PARAGRAPH =
       "The quick brown fox jumps over the lazy dog and keeps running far away";
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
@@ -69,14 +72,14 @@ class SelectionPaintTest {
     Program<String, String> program =
         Program.of(
             "",
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (s, ui) ->
                 UI.column(
                         UI.row(UI.text("Hello "), UI.text("world")).wraps(),
                         UI.text(PARAGRAPH).style(Style.empty().width(180)))
                     .selectable()
                     .padding(10),
-            (s, msg) -> lotus.api.Next.of(s));
+            (s, msg) -> Next.of(s));
     return Headless.start(program, Size.of(300, 160), SKIA, Platform.MAC).settle();
   }
 
@@ -128,8 +131,7 @@ class SelectionPaintTest {
         UI.row(UI.text(output).width(0).grow(1), UI.button("Copy", "copy")).align(Align.START);
     var transcript = UI.column(row, UI.text("Next command")).selectable();
     var program =
-        Program.<String, String>of(
-            "", lotus.api.Cmd.none(), (s, ui) -> transcript, (s, msg) -> lotus.api.Next.of(s));
+        Program.<String, String>of("", Cmd.none(), (s, ui) -> transcript, (s, msg) -> Next.of(s));
     var app = Headless.start(program, Size.of(300, 160), SKIA, Platform.MAC).settle();
     var label = app.measured().root().children().getFirst().children().getFirst();
     var bounds = label.bounds();

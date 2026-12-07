@@ -3,6 +3,7 @@ package lotus.kit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import lotus.api.Color;
+import lotus.api.Node;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -98,8 +99,8 @@ class ButtonLawsTest {
     var fill = over(box.style().background().orElse(Color.TRANSPARENT), rgb(t.background()));
     var label =
         box.children().stream()
-            .filter(c -> c instanceof lotus.api.Node.Text<String>)
-            .map(c -> (lotus.api.Node.Text<String>) c)
+            .filter(c -> c instanceof Node.Text<String>)
+            .map(c -> (Node.Text<String>) c)
             .findFirst()
             .orElseThrow();
     var ink = over(label.style().color().orElseThrow(), fill);

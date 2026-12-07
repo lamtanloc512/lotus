@@ -2,16 +2,22 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Anchor;
+import lotus.api.Cmd;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -58,7 +64,7 @@ class LspPolicyLawsTest {
       @ForAll("steps") List<Step> steps) {
     var flights = LspPolicy.Flights.NONE;
     var asked = new ArrayList<Step>();
-    var open = new java.util.EnumMap<LspPolicy.Kind, Long>(LspPolicy.Kind.class);
+    var open = new EnumMap<LspPolicy.Kind, Long>(LspPolicy.Kind.class);
     long id = 0;
     for (var step : steps) {
       if (step.ask()) {
@@ -80,7 +86,7 @@ class LspPolicyLawsTest {
       }
       assertThat(flights.open()).isEqualTo(open);
       long passiveKinds =
-          java.util.Arrays.stream(LspPolicy.Kind.values()).filter(LspPolicy.Kind::passive).count();
+          Arrays.stream(LspPolicy.Kind.values()).filter(LspPolicy.Kind::passive).count();
       assertThat(flights.passive()).isLessThanOrEqualTo((int) passiveKinds);
       for (var e : flights.open().entrySet()) {
         assertThat(flights.holds(e.getKey(), e.getValue())).isTrue();
@@ -144,7 +150,7 @@ class LspPolicyLawsTest {
   void escapeCancelsOnlyWhileAQuestionTheUserAskedForShowsItsProgress(@ForAll String notice) {
     assertThat(LspPolicy.waiting(notice))
         .isEqualTo(
-            java.util.Arrays.stream(LspPolicy.Kind.values())
+            Arrays.stream(LspPolicy.Kind.values())
                 .anyMatch(k -> !k.progress().isEmpty() && k.progress().equals(notice)));
     for (var k : LspPolicy.Kind.values()) {
       assertThat(LspPolicy.waiting(k.progress())).isEqualTo(!k.progress().isEmpty());
@@ -198,7 +204,7 @@ class LspPolicyLawsTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -208,22 +214,22 @@ class LspPolicyLawsTest {
 
     @Override
     public List<Lsp.Completion> complete(Path file, Lsp.Pos at) throws Exception {
-      throw new java.io.IOException(failure);
+      throw new IOException(failure);
     }
 
     @Override
     public Optional<String> hover(Path file, Lsp.Pos at) throws Exception {
-      throw new java.io.IOException(failure);
+      throw new IOException(failure);
     }
 
     @Override
     public List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception {
-      throw new java.io.IOException(failure);
+      throw new IOException(failure);
     }
 
     @Override
     public List<Lsp.Location> references(Path file, Lsp.Pos at) throws Exception {
-      throw new java.io.IOException(failure);
+      throw new IOException(failure);
     }
 
     @Override
@@ -270,7 +276,7 @@ class LspPolicyLawsTest {
   @AfterContainer
   static void remove() throws Exception {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -314,7 +320,7 @@ class LspPolicyLawsTest {
     assertThat(next.cmd().leaves())
         .singleElement()
         .isInstanceOfSatisfying(
-            lotus.api.Cmd.Perform.class,
+            Cmd.Perform.class,
             p -> {
               try {
                 p.work().call();
@@ -330,7 +336,7 @@ class LspPolicyLawsTest {
             "reference",
             "References",
             "os",
-            java.nio.file.Path.of("a.py"),
+            Path.of("a.py"),
             new Lsp.Pos(0, 0));
     app.send(new References.Found(query, 0, false, Result.err("pyright did not answer in 60 s")))
         .settle();

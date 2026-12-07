@@ -6,14 +6,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Access;
 import lotus.api.Platform;
+import lotus.api.Role;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -50,7 +56,7 @@ class QuestionCardTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -60,7 +66,7 @@ class QuestionCardTest {
     final List<Map<String, String>> inputs = new ArrayList<>();
 
     @Override
-    public List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+    public List<Catalog.Entry> models(AgentSettings s) {
       return List.of();
     }
 
@@ -316,7 +322,7 @@ class QuestionCardTest {
   /** Asks, and on an answer reports nothing more for now: what the card leaves behind at once. */
   static final class Slow implements AgentPort {
     @Override
-    public List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+    public List<Catalog.Entry> models(AgentSettings s) {
       return List.of();
     }
 
@@ -420,9 +426,8 @@ class QuestionCardTest {
             QuestionCard.NONE, Questions.parse(INPUT).orElseThrow(), new QuestionCard.Toggle(0, 1));
     var chat = Chat.EMPTY.ask("s1", "q1", card).ask("s2", "q1", card);
     assertThat(chat.forgotten("s1").asks()).containsOnlyKeys(Chat.card("s2", "q1"));
-    assertThat(chat.settled("s2", java.util.Set.of()).asks())
-        .containsOnlyKeys(Chat.card("s1", "q1"));
-    assertThat(chat.settled("s2", java.util.Set.of("q1"))).isSameAs(chat);
+    assertThat(chat.settled("s2", Set.of()).asks()).containsOnlyKeys(Chat.card("s1", "q1"));
+    assertThat(chat.settled("s2", Set.of("q1"))).isSameAs(chat);
   }
 
   @Example
@@ -432,21 +437,21 @@ class QuestionCardTest {
     app.press("Redis").settle().press("Auth").settle();
     var nodes = app.access().nodes();
     assertThat(nodes)
-        .filteredOn(n -> n.role() == lotus.api.Role.RADIO && n.name().startsWith("Redis"))
+        .filteredOn(n -> n.role() == Role.RADIO && n.name().startsWith("Redis"))
         .singleElement()
         .satisfies(n -> {
           assertThat(n.name()).isEqualTo("Redis, In memory, fast");
-          assertThat(n.access().checked()).contains(lotus.api.Access.Checked.ON);
+          assertThat(n.access().checked()).contains(Access.Checked.ON);
         });
     assertThat(nodes)
-        .filteredOn(n -> n.role() == lotus.api.Role.RADIO && n.name().startsWith("Postgres"))
+        .filteredOn(n -> n.role() == Role.RADIO && n.name().startsWith("Postgres"))
         .singleElement()
-        .satisfies(n -> assertThat(n.access().checked()).contains(lotus.api.Access.Checked.OFF));
+        .satisfies(n -> assertThat(n.access().checked()).contains(Access.Checked.OFF));
     assertThat(nodes)
-        .filteredOn(n -> n.role() == lotus.api.Role.CHECKBOX && n.name().startsWith("Auth"))
+        .filteredOn(n -> n.role() == Role.CHECKBOX && n.name().startsWith("Auth"))
         .singleElement()
-        .satisfies(n -> assertThat(n.access().checked()).contains(lotus.api.Access.Checked.ON));
-    assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.CHECKBOX).hasSize(4);
+        .satisfies(n -> assertThat(n.access().checked()).contains(Access.Checked.ON));
+    assertThat(nodes).filteredOn(n -> n.role() == Role.CHECKBOX).hasSize(4);
   }
 
   @Example

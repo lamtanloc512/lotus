@@ -1,6 +1,12 @@
 package lotus.api;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * An input handler attached to a node. A handler never runs code: it names the message to send.
@@ -59,29 +65,28 @@ public sealed interface Handler<M> {
      * The keystrokes of this binding on {@code platform}: one for {@code mod-s}, several for a
      * sequence such as {@code mod-k mod-s}, typed one after another.
      */
-    public java.util.List<Keystroke> strokes(Platform platform) {
+    public List<Keystroke> strokes(Platform platform) {
       return strokes(keystroke, platform);
     }
 
-    private static final java.util.Map<String, java.util.List<Keystroke>> READ =
-        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, List<Keystroke>> READ = new ConcurrentHashMap<>();
 
     /**
      * The strokes {@code keystroke} spells on {@code platform}, read once: a key press looks at
      * every binding.
      */
-    private static java.util.List<Keystroke> strokes(String keystroke, Platform platform) {
+    private static List<Keystroke> strokes(String keystroke, Platform platform) {
       var key = platform.ordinal() + keystroke;
       var known = READ.get(key);
       if (known != null) {
         return known;
       }
       var words = keystroke.strip().split("\\s+");
-      var out = new java.util.ArrayList<Keystroke>(words.length);
+      var out = new ArrayList<Keystroke>(words.length);
       for (var word : words) {
         out.add(Keystroke.parse(word, platform));
       }
-      var read = java.util.List.copyOf(out);
+      var read = List.copyOf(out);
       if (READ.size() >= 4096) {
         READ.clear(); // bounded: a program binds a few hundred distinct keys
       }
@@ -100,16 +105,14 @@ public sealed interface Handler<M> {
    * @param toMessage the message for the waiting keystrokes, empty when nothing waits
    * @param <M> the message type
    */
-  record OnChord<M>(java.util.function.Function<java.util.List<Keystroke>, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnChord<M>(Function<List<Keystroke>, ? extends M> toMessage) implements Handler<M> {
     public OnChord {
       Objects.requireNonNull(toMessage, "toMessage");
     }
 
     /** The message for the waiting {@code typed} keystrokes. */
-    public M message(java.util.List<Keystroke> typed) {
-      return Objects.requireNonNull(
-          toMessage.apply(java.util.List.copyOf(typed)), "onChord returned null");
+    public M message(List<Keystroke> typed) {
+      return Objects.requireNonNull(toMessage.apply(List.copyOf(typed)), "onChord returned null");
     }
   }
 
@@ -134,8 +137,7 @@ public sealed interface Handler<M> {
    * @param toMessage the message for each step of the drag
    * @param <M> the message type
    */
-  record OnDrag<M>(Axis axis, java.util.function.Function<Drag, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnDrag<M>(Axis axis, Function<Drag, ? extends M> toMessage) implements Handler<M> {
     public OnDrag {
       Objects.requireNonNull(axis, "axis");
       Objects.requireNonNull(toMessage, "toMessage");
@@ -179,7 +181,7 @@ public sealed interface Handler<M> {
     }
 
     /** The modifiers that must be held on {@code platform}. */
-    public java.util.Set<Modifier> held(Platform platform) {
+    public Set<Modifier> held(Platform platform) {
       return Keystroke.parse(modifiers + "-a", platform).modifiers();
     }
   }
@@ -207,8 +209,7 @@ public sealed interface Handler<M> {
    * @param toMessage the message for the point the menu opens at
    * @param <M> the message type
    */
-  record OnContextMenu<M>(java.util.function.Function<Anchor, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnContextMenu<M>(Function<Anchor, ? extends M> toMessage) implements Handler<M> {
     public OnContextMenu {
       Objects.requireNonNull(toMessage, "toMessage");
     }
@@ -227,8 +228,7 @@ public sealed interface Handler<M> {
    * @param toMessage the message for the node's place
    * @param <M> the message type
    */
-  record OnPressAt<M>(java.util.function.Function<Anchor, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnPressAt<M>(Function<Anchor, ? extends M> toMessage) implements Handler<M> {
     public OnPressAt {
       Objects.requireNonNull(toMessage, "toMessage");
     }
@@ -265,8 +265,7 @@ public sealed interface Handler<M> {
    * @param toMessage the message for entering ({@code true}) and leaving ({@code false})
    * @param <M> the message type
    */
-  record OnHoverChange<M>(java.util.function.Function<Boolean, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnHoverChange<M>(Function<Boolean, ? extends M> toMessage) implements Handler<M> {
     public OnHoverChange {
       Objects.requireNonNull(toMessage, "toMessage");
     }
@@ -285,8 +284,7 @@ public sealed interface Handler<M> {
    * @param toMessage the message for a gesture's step
    * @param <M> the message type
    */
-  record OnZoom<M>(java.util.function.Function<Pinch, ? extends M> toMessage)
-      implements Handler<M> {
+  record OnZoom<M>(Function<Pinch, ? extends M> toMessage) implements Handler<M> {
     public OnZoom {
       Objects.requireNonNull(toMessage, "toMessage");
     }

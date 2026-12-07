@@ -12,6 +12,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -91,9 +92,8 @@ final class SubAgentShots {
    */
   static final class Orchestrator implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override

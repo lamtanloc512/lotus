@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import lotus.api.Role;
 import lotus.api.Ui;
 import lotus.core.AccessTree;
 import org.junit.jupiter.api.Test;
@@ -120,7 +121,7 @@ class AtSpiBridgeTest {
     assertThat(app.settle().state()).contains("save");
     var field =
         app.access().nodes().stream()
-            .filter(n -> n.role() == lotus.api.Role.TEXT_FIELD)
+            .filter(n -> n.role() == Role.TEXT_FIELD)
             .findFirst()
             .orElseThrow();
     assertThat(field.text().orElseThrow().anchor()).isZero();

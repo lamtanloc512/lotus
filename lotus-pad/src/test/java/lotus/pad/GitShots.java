@@ -3,10 +3,13 @@ package lotus.pad;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -93,7 +96,7 @@ final class GitShots {
         app.send(new GitPanel.SetGrouping(GitPanel.Grouping.NONE)).settle();
         Files.write(
             out.resolve("git-none" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
-        app.send(new GitPanel.ShowOptions(new lotus.api.Anchor(330, 50, 1200, 760))).settle();
+        app.send(new GitPanel.ShowOptions(new Anchor(330, 50, 1200, 760))).settle();
         Files.write(
             out.resolve("git-menu" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
         app.send(new Menus.CloseMenu()).settle();
@@ -120,10 +123,9 @@ final class GitShots {
     Files.writeString(root.resolve(file), text);
   }
 
-  private static void git(
-      GitCli engine, java.util.Map<String, String> env, Path root, String... args)
+  private static void git(GitCli engine, Map<String, String> env, Path root, String... args)
       throws IOException, InterruptedException {
-    var command = new java.util.ArrayList<String>();
+    var command = new ArrayList<String>();
     command.add(engine.program().toString());
     command.addAll(List.of(args));
     var b = new ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true);

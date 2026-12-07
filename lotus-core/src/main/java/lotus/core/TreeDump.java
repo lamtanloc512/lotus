@@ -4,9 +4,13 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 import lotus.api.Color;
+import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.Handler;
+import lotus.api.InlineBlock;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 
 /**
@@ -145,8 +149,7 @@ public final class TreeDump {
             out.append('[')
                 .append(
                     String.join(
-                        ",",
-                        block.actions().stream().map(lotus.api.InlineBlock.Action::label).toList()))
+                        ",", block.actions().stream().map(InlineBlock.Action::label).toList()))
                 .append(']');
           }
         }
@@ -196,8 +199,8 @@ public final class TreeDump {
         bounds(out, box.bounds());
         var labels =
             d.drawing().shapes().stream()
-                .filter(x -> x instanceof lotus.api.Drawing.Label)
-                .map(x -> '"' + ((lotus.api.Drawing.Label) x).text() + '"')
+                .filter(x -> x instanceof Drawing.Label)
+                .map(x -> '"' + ((Drawing.Label) x).text() + '"')
                 .toList();
         if (!labels.isEmpty()) {
           out.append(" labels=").append(String.join(",", labels));
@@ -270,9 +273,7 @@ public final class TreeDump {
     s.width().ifPresent(w -> out.append(" width=").append(num((float) w)));
     s.height().ifPresent(h -> out.append(" height=").append(num((float) h)));
     s.grow().ifPresent(g -> out.append(" grow=").append(num((float) g)));
-    s.scrollY()
-        .ifPresent(
-            a -> out.append(" scrollY").append(a == lotus.api.ScrollAnchor.END ? "=end" : ""));
+    s.scrollY().ifPresent(a -> out.append(" scrollY").append(a == ScrollAnchor.END ? "=end" : ""));
     s.maxWidth().ifPresent(w -> out.append(" maxWidth=").append(num((float) w)));
     s.wraps().filter(w -> w).ifPresent(w -> out.append(" wraps"));
     s.maxHeight().ifPresent(h -> out.append(" maxHeight=").append(num((float) h)));
@@ -305,10 +306,10 @@ public final class TreeDump {
         .ifPresent(c ->
             out.append(
                 switch (c) {
-                  case lotus.api.Cycle.Spin _ -> " spin";
-                  case lotus.api.Cycle.Pulse _ -> " pulse";
-                  case lotus.api.Cycle.Shimmer _ -> " shimmer";
-                  case lotus.api.Cycle.Frames f -> " frames=" + f.frames().size();
+                  case Cycle.Spin _ -> " spin";
+                  case Cycle.Pulse _ -> " pulse";
+                  case Cycle.Shimmer _ -> " shimmer";
+                  case Cycle.Frames f -> " frames=" + f.frames().size();
                 }));
   }
 

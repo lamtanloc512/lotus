@@ -8,6 +8,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -289,7 +290,7 @@ interface Extensions {
       var name =
           source.getFileName() == null
               ? ""
-              : source.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+              : source.getFileName().toString().toLowerCase(Locale.ROOT);
       if (Files.isDirectory(source)) {
         var copy = into.resolve("folder");
         copyTree(source.toRealPath(), copy);

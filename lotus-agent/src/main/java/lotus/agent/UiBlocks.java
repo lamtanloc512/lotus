@@ -47,13 +47,13 @@ public final class UiBlocks {
    * The row a backend's context shows for these instructions: sent with every request, or off in
    * Settings.
    */
-  public static lotus.agent.Context.Part part(boolean sent) {
-    return new lotus.agent.Context.Part(
-        lotus.agent.Context.Kind.SYSTEM,
+  public static Context.Part part(boolean sent) {
+    return new Context.Part(
+        Context.Kind.SYSTEM,
         "Generative UI",
         "Lotuspad",
         sent ? INSTRUCTIONS.length() : 0,
-        sent ? lotus.agent.Context.Sent.EVERY : lotus.agent.Context.Sent.NEVER,
+        sent ? Context.Sent.EVERY : Context.Sent.NEVER,
         sent ? "How to write a2ui blocks Lotuspad draws in the chat" : "Off in Settings");
   }
 

@@ -1,18 +1,24 @@
 package lotus.pad;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import lotus.core.vt.TermCells;
+import lotus.core.vt.TermFeed;
 import lotus.core.vt.Terminal;
 import lotus.kit.Theme;
 import lotus.process.Launch;
@@ -161,7 +167,7 @@ final class TermBench {
     private record Taken(Terminal term, long upTo) {}
 
     private final ConcurrentLinkedQueue<Taken> queue = new ConcurrentLinkedQueue<>();
-    final lotus.core.vt.TermFeed feed;
+    final TermFeed feed;
     private final byte mark;
     private volatile long markAt = -1;
     private final AtomicLong read = new AtomicLong();
@@ -172,9 +178,7 @@ final class TermBench {
     OffTheUiThread(int cols, int rows, byte mark) {
       this.mark = mark;
       term = Terminal.of(cols, rows);
-      feed =
-          lotus.core.vt.TermFeed.of(
-              term, Consoles.FRAME, f -> queue.add(new Taken(f.terminal(), read.get())));
+      feed = TermFeed.of(term, Consoles.FRAME, f -> queue.add(new Taken(f.terminal(), read.get())));
     }
 
     @Override
@@ -224,11 +228,7 @@ final class TermBench {
    * {@code interruptAt} seconds (if positive) types {@code echo} then Ctrl-C and measures until
    * each shows.
    */
-  static Numbers run(
-      String name,
-      String script,
-      double interruptAt,
-      java.util.function.Function<Byte, Pipeline> make)
+  static Numbers run(String name, String script, double interruptAt, Function<Byte, Pipeline> make)
       throws Exception {
     Files.createDirectories(HOME);
     var port = Processes.local();
@@ -236,7 +236,7 @@ final class TermBench {
     byte mark = 'Z';
     var pipe = make.apply(mark);
     var bytes = new AtomicLong();
-    var ended = new java.util.concurrent.atomic.AtomicBoolean();
+    var ended = new AtomicBoolean();
     var launch =
         Launch.terminal(List.of("/bin/sh", "-c", script), HOME, new WindowSize(80, 24))
             .withEnvironment(
@@ -325,11 +325,11 @@ final class TermBench {
     if (Files.exists(file) && Files.size(file) >= 50_000_000) {
       return file;
     }
-    var rnd = new java.util.Random(7);
+    var rnd = new Random(7);
     var words =
         "the terminal screen value lotus parser state machine of a cell grid and scrollback tiếng Việt"
             .split(" ");
-    try (var out = new java.io.BufferedWriter(Files.newBufferedWriter(file))) {
+    try (var out = new BufferedWriter(Files.newBufferedWriter(file))) {
       long size = 0;
       while (size < 50_000_000) {
         var line = new StringBuilder();
@@ -355,7 +355,7 @@ final class TermBench {
         Runtime.getRuntime().availableProcessors(),
         System.getProperty("java.version"));
     var file = bigFile();
-    var scripts = new java.util.LinkedHashMap<String, String>();
+    var scripts = new LinkedHashMap<String, String>();
     scripts.put("seq 1 2000000", "seq 1 2000000");
     scripts.put("yes | head -n 3000000", "yes | head -n 3000000");
     scripts.put("cat 50 MB", "cat " + file);
@@ -366,7 +366,7 @@ final class TermBench {
             + " ok\\n\", i%8, i, i}'");
     scripts.put("find / (10 s)", "find / 2>/dev/null & p=$!; sleep 10; kill $p");
     for (var kind : which) {
-      java.util.function.Function<Byte, Pipeline> make =
+      Function<Byte, Pipeline> make =
           switch (kind) {
             case "old" -> mark -> new OnTheUiThread(80, 24, mark);
             case "new" -> mark -> new OffTheUiThread(80, 24, mark);

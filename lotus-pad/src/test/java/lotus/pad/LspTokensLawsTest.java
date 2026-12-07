@@ -3,7 +3,9 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -35,7 +37,7 @@ class LspTokensLawsTest {
 
   @Property(tries = 200)
   void anUnknownTypeAndAShortTailAreLeftOut(@ForAll("data") int[] data) {
-    var longer = java.util.Arrays.copyOf(data, data.length + 3);
+    var longer = Arrays.copyOf(data, data.length + 3);
     assertThat(Lsp.tokens(longer, TYPES, MODIFIERS)).isEqualTo(Lsp.tokens(data, TYPES, MODIFIERS));
     if (data.length >= 5) {
       var unknown = data.clone();
@@ -76,7 +78,7 @@ class LspTokensLawsTest {
     return tokens().map(t -> Lsp.encodeTokens(t, TYPES, MODIFIERS));
   }
 
-  private static int bits(java.util.Set<String> mods) {
+  private static int bits(Set<String> mods) {
     int b = 0;
     for (var m : mods) {
       b |= 1 << MODIFIERS.indexOf(m);

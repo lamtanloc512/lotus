@@ -13,6 +13,8 @@ import lotus.api.Image;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.desktop.WindowOptions;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -113,14 +115,10 @@ final class Welcome {
     var t = k.theme();
     var bar =
         ui.row(
-                ui.row()
-                    .width(
-                        chrome == PadView.Chrome.MAC
-                            ? lotus.desktop.WindowOptions.Titlebar.INSET
-                            : 0),
+                ui.row().width(chrome == PadView.Chrome.MAC ? WindowOptions.Titlebar.INSET : 0),
                 ui.spacer(),
                 chrome == PadView.Chrome.WINDOWS ? PadView.captionRoom(ui) : ui.row())
-            .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
+            .height(WindowOptions.Titlebar.HEIGHT)
             .dragWindow();
     var middle =
         ui.column(ui.spacer(), ui.row(ui.spacer(), welcome(m, k), ui.spacer()), ui.spacer())
@@ -145,7 +143,7 @@ final class Welcome {
   private static Node.Box<Msg> welcome(Model m, Kit<Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    var platform = lotus.api.Platform.current();
+    var platform = Platform.current();
     var parts = new ArrayList<Node.Keyed<Msg>>();
     ICON.ifPresent(
         image -> parts.add(ui.picture(image).width(t.space(18)).height(t.space(18)).key("icon")));

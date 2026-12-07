@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -48,7 +49,7 @@ class SearchPathStartupTest {
               }
               return Optional.of("/from/the/shell/bin");
             },
-            java.time.Duration.ofMillis(100));
+            Duration.ofMillis(100));
     assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
     assertThat(asked.get())
         .isNotSameAs(Thread.currentThread()); // startup returned while the shell was still running
@@ -64,16 +65,14 @@ class SearchPathStartupTest {
   void theNextLaunchStartsFromWhatTheLastOneKept() throws Exception {
     var cache = Files.createTempDirectory("path").resolve("search-path");
     Files.writeString(cache, "/kept/one\n/kept/two\n");
-    var now = SearchPath.startup(cache, Optional::empty, java.time.Duration.ofSeconds(5));
+    var now = SearchPath.startup(cache, Optional::empty, Duration.ofSeconds(5));
     assertThat(now).containsExactly(Path.of("/kept/one"), Path.of("/kept/two"));
   }
 
   @Example
   void withNothingKeptAShellThatAnswersInTimeIsWhatThisLaunchUses() throws Exception {
     var cache = Files.createTempDirectory("path").resolve("search-path");
-    var now =
-        SearchPath.startup(
-            cache, () -> Optional.of("/fresh/bin"), java.time.Duration.ofSeconds(10));
+    var now = SearchPath.startup(cache, () -> Optional.of("/fresh/bin"), Duration.ofSeconds(10));
     assertThat(now).startsWith(Path.of("/fresh/bin"));
     assertThat(SearchPath.parse(Files.readString(cache))).startsWith(Path.of("/fresh/bin"));
   }
@@ -94,7 +93,7 @@ class SearchPathStartupTest {
               }
               return Optional.of("/fresh/bin");
             },
-            java.time.Duration.ofSeconds(10));
+            Duration.ofSeconds(10));
     assertThat(now).containsExactly(Path.of("/kept/one"));
     release.countDown();
     for (int i = 0; i < 200 && !Files.readString(cache).startsWith("/fresh/bin"); i++) {
@@ -114,7 +113,7 @@ class SearchPathStartupTest {
           done.countDown();
           return Optional.empty();
         },
-        java.time.Duration.ofSeconds(5));
+        Duration.ofSeconds(5));
     assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
     Thread.sleep(100);
     assertThat(Files.readString(cache)).isEqualTo("/kept/one\n");

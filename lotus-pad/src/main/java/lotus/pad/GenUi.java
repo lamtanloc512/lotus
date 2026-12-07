@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -7,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,7 @@ import lotus.a2ui.Signal;
 import lotus.a2ui.Surface;
 import lotus.a2ui.SurfaceView;
 import lotus.agent.Session;
+import lotus.api.Image;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Result;
@@ -69,7 +72,7 @@ final class GenUi {
     if (forms.isEmpty()) {
       return Map.of();
     }
-    var out = new java.util.HashMap<String, Json>();
+    var out = new HashMap<String, Json>();
     for (int at = first; at <= last; at++) {
       out.putAll(of(forms, prefix(session, at)));
     }
@@ -80,7 +83,7 @@ final class GenUi {
    * The forms of {@code forms} whose keys start with {@code prefix}: what one reply's blocks show.
    */
   static Map<String, Json> of(Map<String, Json> forms, String prefix) {
-    var out = new java.util.HashMap<String, Json>();
+    var out = new HashMap<String, Json>();
     forms.forEach((k, v) -> {
       if (k.startsWith(prefix)) {
         out.put(k, v);
@@ -93,7 +96,7 @@ final class GenUi {
    * What a block is drawn with besides its text: the surfaces earlier replies made, the pictures
    * fetched from the web, and the folder relative picture paths are read in.
    */
-  record Shows(Map<String, Surface> before, Map<String, lotus.api.Image> pictures, Path root) {
+  record Shows(Map<String, Surface> before, Map<String, Image> pictures, Path root) {
     static final Shows NONE = new Shows(Map.of(), Map.of(), Path.of("."));
 
     Shows {
@@ -102,7 +105,7 @@ final class GenUi {
     }
 
     /** The picture for {@code address}: fetched from the web, or read from a file. */
-    Optional<lotus.api.Image> picture(String address) {
+    Optional<Image> picture(String address) {
       if (address.startsWith("http://") || address.startsWith("https://")) {
         return Optional.ofNullable(pictures.get(address));
       }
@@ -257,7 +260,7 @@ final class GenUi {
   /**
    * The picture at {@code address}, fetched; an error when it cannot be had or is not a picture.
    */
-  static Result<lotus.api.Image> fetch(String address) {
+  static Result<Image> fetch(String address) {
     try {
       var request =
           HttpRequest.newBuilder(URI.create(address))
@@ -274,11 +277,11 @@ final class GenUi {
         if (bytes.length > MOST_BYTES) {
           return new Result.Err<>("The picture is larger than 8 MB");
         }
-        return lotus.api.Image.of(bytes)
-            .<Result<lotus.api.Image>>map(Result.Ok::new)
+        return Image.of(bytes)
+            .<Result<Image>>map(Result.Ok::new)
             .orElseGet(() -> new Result.Err<>("Not a picture"));
       }
-    } catch (java.io.IOException | IllegalArgumentException e) {
+    } catch (IOException | IllegalArgumentException e) {
       return new Result.Err<>(String.valueOf(e.getMessage()));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

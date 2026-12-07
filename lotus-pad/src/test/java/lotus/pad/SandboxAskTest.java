@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.api.Platform;
@@ -43,7 +45,7 @@ class SandboxAskTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -73,11 +75,7 @@ class SandboxAskTest {
 
     @Override
     public void run(
-        Path folder,
-        String session,
-        String request,
-        Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       requests.add(request);
     }
   }

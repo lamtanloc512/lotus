@@ -11,6 +11,7 @@ import io.agentscope.harness.agent.IsolationScope;
 import io.agentscope.harness.agent.filesystem.spec.LocalFilesystemSpec;
 import io.agentscope.harness.agent.memory.compaction.ToolResultEvictionConfig;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -111,7 +112,7 @@ final class Harness {
       Toolkit toolkit,
       PermissionContextState permissions,
       int maxSteps,
-      java.util.List<MiddlewareBase> middlewares,
+      List<MiddlewareBase> middlewares,
       Path workspace,
       Path project,
       AgentStateStore store,
@@ -121,7 +122,7 @@ final class Harness {
       Objects.requireNonNull(model, "model");
       Objects.requireNonNull(toolkit, "toolkit");
       Objects.requireNonNull(permissions, "permissions");
-      middlewares = java.util.List.copyOf(middlewares);
+      middlewares = List.copyOf(middlewares);
       Objects.requireNonNull(workspace, "workspace");
       Objects.requireNonNull(project, "project");
       Objects.requireNonNull(store, "store");

@@ -8,6 +8,7 @@ import java.util.Random;
 import lotus.api.Delta;
 import lotus.api.Rope;
 import lotus.api.TextRange;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -72,7 +73,7 @@ class TabstopsLawsTest {
     int from = r.nextInt(length + 1);
     int to = from + r.nextInt(length - from + 1);
     boolean touches = t.places().stream().anyMatch(p -> from <= p.end() && to >= p.start());
-    net.jqwik.api.Assume.that(!touches);
+    Assume.that(!touches);
     var typed = "z".repeat(r.nextInt(4));
     var after = t.through(Delta.replace(length, from, to, Rope.of(typed)));
     int by = typed.length() - (to - from);

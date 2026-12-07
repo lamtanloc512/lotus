@@ -1,6 +1,8 @@
 package lotus.pad;
 
+import java.util.List;
 import lotus.api.Platform;
+import lotus.core.vt.Screen;
 
 /**
  * The terminal panel's settings. Value type, kept in {@link Prefs}.
@@ -15,11 +17,10 @@ import lotus.api.Platform;
 record TermPrefs(int scrollback, boolean optionAsMeta, boolean clipboard) {
 
   /** The scrollback sizes Settings offers. */
-  static final java.util.List<Integer> SCROLLBACKS = java.util.List.of(1_000, 10_000, 100_000);
+  static final List<Integer> SCROLLBACKS = List.of(1_000, 10_000, 100_000);
 
   static final TermPrefs DEFAULT =
-      new TermPrefs(
-          lotus.core.vt.Screen.DEFAULT_SCROLLBACK, Platform.current() != Platform.MAC, false);
+      new TermPrefs(Screen.DEFAULT_SCROLLBACK, Platform.current() != Platform.MAC, false);
 
   TermPrefs {
     scrollback = Math.clamp(scrollback, 0, 1_000_000);

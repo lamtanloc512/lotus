@@ -1,9 +1,13 @@
 package lotus.agent.setup;
 
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import lotus.agent.McpServers;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -32,7 +36,7 @@ final class Gen {
     var one =
         Combinators.combine(
                 item(), Arbitraries.of(Target.class).optional(), Arbitraries.of(true, false))
-            .as((i, t, on) -> (java.util.function.UnaryOperator<Switches>) s -> s.set(i, t, on));
+            .as((i, t, on) -> (UnaryOperator<Switches>) s -> s.set(i, t, on));
     return one.list()
         .ofMaxSize(6)
         .map(ops -> {
@@ -67,10 +71,10 @@ final class Gen {
         .array(McpServers.Server[].class)
         .ofMaxSize(4)
         .map(l ->
-            java.util.Arrays.stream(l)
+            Arrays.stream(l)
                 .collect(
-                    java.util.stream.Collectors.toMap(
-                        McpServers.Server::name, s -> s, (a, b) -> a, java.util.LinkedHashMap::new))
+                    Collectors.toMap(
+                        McpServers.Server::name, s -> s, (a, b) -> a, LinkedHashMap::new))
                 .values()
                 .stream()
                 .toList());

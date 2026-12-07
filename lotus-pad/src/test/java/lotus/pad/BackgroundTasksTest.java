@@ -6,6 +6,7 @@ import java.util.List;
 import lotus.agent.Session;
 import lotus.pad.BackgroundTasks.State;
 import lotus.pad.BackgroundTasks.Task;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Test;
 
 class BackgroundTasksTest {
@@ -172,9 +173,9 @@ class BackgroundTasksTest {
     assertThat(BackgroundTasks.of(items, 2))
         .extracting(Task::name, Task::state)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("new1", State.RUNNING),
-            org.assertj.core.groups.Tuple.tuple("server", State.ENDED),
-            org.assertj.core.groups.Tuple.tuple("old1", State.ENDED));
+            Tuple.tuple("new1", State.RUNNING),
+            Tuple.tuple("server", State.ENDED),
+            Tuple.tuple("old1", State.ENDED));
     assertThat(BackgroundTasks.of(items, 0)).extracting(Task::state).containsOnly(State.RUNNING);
   }
 }

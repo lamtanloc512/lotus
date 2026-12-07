@@ -1,10 +1,13 @@
 package lotus.agent;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Skills and custom commands as text: a Markdown file that may open with a front matter block
@@ -29,7 +32,7 @@ public final class Skills {
    */
   public record Doc(Map<String, String> fields, String body) {
     public Doc {
-      fields = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(fields));
+      fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
       Objects.requireNonNull(body, "body");
     }
 
@@ -54,17 +57,17 @@ public final class Skills {
    * ""}: the session's own; its front matter's {@code model:}, stripped).
    */
   public record AgentDef(
-      String name, String description, java.util.Set<String> tools, String prompt, String model) {
+      String name, String description, Set<String> tools, String prompt, String model) {
     public AgentDef {
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(description, "description");
-      tools = java.util.Set.copyOf(tools);
+      tools = Set.copyOf(tools);
       Objects.requireNonNull(prompt, "prompt");
       model = Objects.requireNonNull(model, "model").strip();
     }
 
     /** A subagent on the session's own model. */
-    public AgentDef(String name, String description, java.util.Set<String> tools, String prompt) {
+    public AgentDef(String name, String description, Set<String> tools, String prompt) {
       this(name, description, tools, prompt, "");
     }
   }
@@ -74,14 +77,14 @@ public final class Skills {
       new AgentDef(
           "general",
           "A helper for a focused search, a review or a" + " self-contained change",
-          java.util.Set.of(),
+          Set.of(),
           "",
           "");
 
   /** The subagent {@code text} (a file {@code name.md}) describes. */
   public static AgentDef agent(String name, String text) {
     var doc = read(text);
-    var tools = new java.util.LinkedHashSet<String>();
+    var tools = new LinkedHashSet<String>();
     for (var t : doc.field("tools").orElse("").split("[,\\s]+")) {
       if (!t.isBlank()) {
         tools.add(t.strip());
@@ -140,7 +143,7 @@ public final class Skills {
    * {@code own} is offered; no two share a name.
    */
   public static List<Command> withNative(
-      List<String> nativeNames, List<Command> own, java.util.Set<String> reserved) {
+      List<String> nativeNames, List<Command> own, Set<String> reserved) {
     var described = new LinkedHashMap<String, String>();
     own.forEach(c -> described.putIfAbsent(c.name(), c.description()));
     var out = new LinkedHashMap<String, Command>();

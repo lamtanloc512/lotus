@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +18,9 @@ import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -141,7 +145,7 @@ class HotExitTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -160,8 +164,8 @@ class HotExitTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE,
+            GitPort.NONE,
+            ProcessPort.NONE,
             backups);
     return Headless.start(
             Lotuspad.program(
@@ -255,12 +259,12 @@ class HotExitTest {
     var app = pad(Prefs.Saving.NONE.autosave(true).trim(true));
     app.doubleClick("a.txt").settle();
     app.type("a ").settle();
-    app.advance(java.time.Duration.ofMillis(500)).settle();
+    app.advance(Duration.ofMillis(500)).settle();
     app.type("b ").settle();
-    app.advance(java.time.Duration.ofMillis(700)).settle();
+    app.advance(Duration.ofMillis(700)).settle();
     assertThat(Files.readString(root.resolve("a.txt")))
         .isEqualTo("alpha\n"); // typing has not rested yet
-    app.advance(java.time.Duration.ofMillis(400)).settle();
+    app.advance(Duration.ofMillis(400)).settle();
     assertThat(Files.readString(root.resolve("a.txt")))
         .isEqualTo("a b alpha\n"); // as it is: no trimming
     assertThat(app.state().texts().getFirst().dirty()).isFalse();
@@ -268,7 +272,7 @@ class HotExitTest {
     var off = pad(Prefs.Saving.NONE);
     off.doubleClick("a.txt").settle();
     off.type("z").settle();
-    off.advance(java.time.Duration.ofSeconds(3)).settle();
+    off.advance(Duration.ofSeconds(3)).settle();
     assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("a b alpha\n");
   }
 }

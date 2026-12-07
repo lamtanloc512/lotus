@@ -7,18 +7,26 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
+import lotus.agent.Permissions;
+import lotus.agent.RateLimits;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.api.Assertions;
 
 /**
  * Codex through its app server, which stops to ask: a stand-in server in Python answers the
@@ -48,14 +56,13 @@ class CodexServerTest {
   void clean() throws IOException {
     server.close();
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.delete(f);
       }
     }
   }
 
-  private List<AgentEvent> run(
-      String request, java.util.function.Predicate<lotus.agent.Permissions.Call> allowed) {
+  private List<AgentEvent> run(String request, Predicate<Permissions.Call> allowed) {
     var events = new ArrayList<AgentEvent>();
     server.run(root, "s1", Outgoing.of(request), Session.Mode.ASK, "", "low", allowed, events::add);
     return events;
@@ -112,7 +119,7 @@ class CodexServerTest {
    */
   @Example
   void aSteerReachesTheRunningTurn() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("steer me", events);
     var s = folded("steer me", List.of()).steer("add a test");
     var id = s.waiting().getFirst().id();
@@ -134,7 +141,7 @@ class CodexServerTest {
   /** A compact turn cannot be steered: the steer is refused and the turn goes on without it. */
   @Example
   void aTurnThatCannotBeSteeredRefusesTheSteer() throws Exception {
-    var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+    var events = new CopyOnWriteArrayList<AgentEvent>();
     var t = running("steer compact", events);
     assertThat(server.steer("s1", "steer-3", "add a test")).isFalse();
     t.join(10_000);
@@ -251,7 +258,7 @@ class CodexServerTest {
    */
   @Example
   void aSilentSubAgentIsAskedAboutOnceAllIsQuiet() {
-    var quick = new CodexServer(new Codex(dir.resolve("codex")), java.time.Duration.ofMillis(200));
+    var quick = new CodexServer(new Codex(dir.resolve("codex")), Duration.ofMillis(200));
     try {
       var events = new ArrayList<AgentEvent>();
       quick.run(
@@ -447,8 +454,7 @@ class CodexServerTest {
             new AppServerEvents.Agent(
                 new AgentEvent.Todos(
                     List.of(
-                        new lotus.agent.Todo("Read", lotus.agent.Todo.State.DONE),
-                        new lotus.agent.Todo("Write", lotus.agent.Todo.State.ACTIVE)))));
+                        new Todo("Read", Todo.State.DONE), new Todo("Write", Todo.State.ACTIVE)))));
     assertThat(
             AppServerEvents.read(
                 json.readTree(
@@ -458,24 +464,24 @@ class CodexServerTest {
         .containsExactly(new AppServerEvents.Failed("quota", false));
   }
 
-  @net.jqwik.api.Example
+  @Example
   void anAccountsRateLimitsAreReadAsLimits() throws Exception {
     var msg =
-        new com.fasterxml.jackson.databind.ObjectMapper()
+        new ObjectMapper()
             .readTree(
                 """
                 {"method":"account/rateLimits/updated","params":{"rateLimits":{
                 "primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1796900000},
                 "secondary":{"usedPercent":7,"windowDurationMins":10080,"resetsAt":null}}}}\
                 """);
-    org.assertj.core.api.Assertions.assertThat(AppServerEvents.read(msg, "th1"))
+    Assertions.assertThat(AppServerEvents.read(msg, "th1"))
         .containsExactly(
             new AppServerEvents.Agent(
-                new lotus.agent.AgentEvent.Limits(
+                new AgentEvent.Limits(
                     Codex.NAME,
-                    new lotus.agent.RateLimits(
-                        java.util.List.of(
-                            new lotus.agent.RateLimits.Window("primary", "5h", 0.42, 1796900000),
-                            new lotus.agent.RateLimits.Window("secondary", "Week", 0.07, 0))))));
+                    new RateLimits(
+                        List.of(
+                            new RateLimits.Window("primary", "5h", 0.42, 1796900000),
+                            new RateLimits.Window("secondary", "Week", 0.07, 0))))));
   }
 }

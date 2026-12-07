@@ -1,8 +1,10 @@
 package lotus.git;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -74,8 +76,8 @@ public final class Permalink {
       Pattern.compile(
           "([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?(\\[[^\\]]*\\]|[^/:@]+)(?::(\\d+))?(/.*)?");
   private static final Pattern SHORT = Pattern.compile("(?:[^@/:]+@)?([^/:@]+):(?!//)(.*)");
-  private static final java.util.Set<String> PUBLIC =
-      java.util.Set.of(
+  private static final Set<String> PUBLIC =
+      Set.of(
           "github.com",
           "www.github.com",
           "gitlab.com",
@@ -262,7 +264,7 @@ public final class Permalink {
    * {@code text} with its valid {@code %XX} escapes read as UTF-8 bytes; others stay as written.
    */
   private static String decode(String text) {
-    var bytes = new java.io.ByteArrayOutputStream();
+    var bytes = new ByteArrayOutputStream();
     for (int i = 0; i < text.length(); i++) {
       char c = text.charAt(i);
       if (c == '%'

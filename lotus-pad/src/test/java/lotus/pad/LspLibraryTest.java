@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -17,17 +18,24 @@ import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 import org.eclipse.lsp4j.DefinitionParams;
+import org.eclipse.lsp4j.DidCloseTextDocumentParams;
+import org.eclipse.lsp4j.DidOpenTextDocumentParams;
+import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.HoverParams;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.MarkupContent;
@@ -37,6 +45,7 @@ import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageServer;
+import org.eclipse.lsp4j.services.TextDocumentService;
 
 /**
  * Places a server names that are not files of the project: a class in the JDK or in a jar ({@code
@@ -72,7 +81,7 @@ class LspLibraryTest {
     clients.close();
     for (var dir : List.of(home, root)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -100,23 +109,19 @@ class LspLibraryTest {
     var text =
         Proxy.newProxyInstance(
             getClass().getClassLoader(),
-            new Class<?>[] {org.eclipse.lsp4j.services.TextDocumentService.class},
+            new Class<?>[] {TextDocumentService.class},
             (proxy, method, args) -> {
               switch (method.getName()) {
                 case "didOpen" ->
                     asked.add(
                         "didOpen "
-                            + ((org.eclipse.lsp4j.DidOpenTextDocumentParams) args[0])
-                                .getTextDocument()
-                                .getUri());
+                            + ((DidOpenTextDocumentParams) args[0]).getTextDocument().getUri());
                 case "didChange" -> asked.add("didChange");
                 case "didSave" -> asked.add("didSave");
                 case "didClose" ->
                     asked.add(
                         "didClose "
-                            + ((org.eclipse.lsp4j.DidCloseTextDocumentParams) args[0])
-                                .getTextDocument()
-                                .getUri());
+                            + ((DidCloseTextDocumentParams) args[0]).getTextDocument().getUri());
                 case "definition" -> {
                   asked.add(
                       "definition " + ((DefinitionParams) args[0]).getTextDocument().getUri());
@@ -126,7 +131,7 @@ class LspLibraryTest {
                 case "hover" -> {
                   asked.add("hover " + ((HoverParams) args[0]).getTextDocument().getUri());
                   return CompletableFuture.completedFuture(
-                      new org.eclipse.lsp4j.Hover(new MarkupContent("markdown", hoverText)));
+                      new Hover(new MarkupContent("markdown", hoverText)));
                 }
                 default -> {}
               }
@@ -224,7 +229,7 @@ class LspLibraryTest {
     clients.open(root, copy, SOURCE, 2);
     assertThat(clients.hover(copy, new Lsp.Pos(1, 21))).contains("a String");
     clients.definition(copy, new Lsp.Pos(1, 21));
-    clients.change(root, copy, lotus.api.Rope.of(SOURCE + " "), 3);
+    clients.change(root, copy, Rope.of(SOURCE + " "), 3);
     clients.save(copy, 4);
     clients.close(copy, 5);
     assertThat(asked)
@@ -338,9 +343,9 @@ class LspLibraryTest {
             }));
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<Optional<String>> settings() {
-    return net.jqwik.api.Arbitraries.of(
+  @Provide
+  Arbitrary<Optional<String>> settings() {
+    return Arbitraries.of(
         Optional.<String>empty(),
         Optional.of("{}"),
         Optional.of("{\"bundles\":[\"a.jar\"]}"),

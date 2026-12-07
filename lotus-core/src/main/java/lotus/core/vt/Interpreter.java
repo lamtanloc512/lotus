@@ -1,6 +1,9 @@
 package lotus.core.vt;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -230,7 +233,7 @@ final class Interpreter {
         pushScrollback(s.lines[from + i]);
       }
     }
-    var gone = n <= 8 ? java.util.Arrays.copyOfRange(s.lines, from, from + n) : null;
+    var gone = n <= 8 ? Arrays.copyOfRange(s.lines, from, from + n) : null;
     System.arraycopy(s.lines, from + n, s.lines, from, to - from + 1 - n);
     for (int i = to - n + 1; i <= to; i++) {
       var old = gone == null ? null : gone[i - (to - n + 1)];
@@ -448,10 +451,7 @@ final class Interpreter {
         String data = semi < 0 ? o.data() : o.data().substring(semi + 1);
         if (!data.equals("?")) {
           try {
-            s.clipboard =
-                new String(
-                    java.util.Base64.getMimeDecoder().decode(data),
-                    java.nio.charset.StandardCharsets.UTF_8);
+            s.clipboard = new String(Base64.getMimeDecoder().decode(data), StandardCharsets.UTF_8);
             s.clipboards++;
           } catch (IllegalArgumentException e) {
             // not base64: nothing to write
@@ -943,7 +943,7 @@ final class Interpreter {
         break;
       }
     }
-    var all = new java.util.ArrayList<Line>(oldRing + last + 1);
+    var all = new ArrayList<Line>(oldRing + last + 1);
     for (int i = 0; i < oldRing; i++) {
       all.add(s.ring[(s.ringHead + i) % s.ring.length]);
     }
@@ -968,7 +968,7 @@ final class Interpreter {
     for (int r = 0; r < rows; r++) {
       lines[r] = top + r < total ? out.get(top + r) : new Line(cols, token, 0);
     }
-    var tabs = java.util.Arrays.copyOf(s.tabs, cols);
+    var tabs = Arrays.copyOf(s.tabs, cols);
     Screen.defaultTabs(cols, Math.min(s.cols, cols), tabs);
     s.tabs = tabs;
     s.lines = lines;

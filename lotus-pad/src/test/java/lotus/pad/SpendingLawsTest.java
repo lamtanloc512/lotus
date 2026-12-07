@@ -6,11 +6,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import lotus.agent.AgentEvent;
 import lotus.agent.RateLimits;
 import lotus.agent.claude.ClaudeCode;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -24,6 +28,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.DoubleRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -44,8 +49,7 @@ class SpendingLawsTest {
 
   @Property
   void theLineNamesEveryWindowOnceThenTheCost(
-      @ForAll("limits") RateLimits limits,
-      @ForAll @net.jqwik.api.constraints.DoubleRange(min = 0, max = 500) double spent) {
+      @ForAll("limits") RateLimits limits, @ForAll @DoubleRange(min = 0, max = 500) double spent) {
     var line = Spending.line(limits, spent);
     var parts = line.isEmpty() ? List.<String>of() : List.of(line.split("  ·  "));
     assertThat(parts).hasSize(limits.windows().size() + (spent > 0 ? 1 : 0));
@@ -70,7 +74,7 @@ class SpendingLawsTest {
 
   @Property
   void aShareIsNeverShownFullBeforeItIsNorEmptyOnceUsed(
-      @ForAll @net.jqwik.api.constraints.DoubleRange(min = 0, max = 1) double used) {
+      @ForAll @DoubleRange(min = 0, max = 1) double used) {
     int shown = Integer.parseInt(Spending.percent(used).replace("%", ""));
     assertThat(shown == 100).isEqualTo(used >= 1);
     assertThat(shown == 0).isEqualTo(used == 0);
@@ -97,7 +101,7 @@ class SpendingLawsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -108,9 +112,7 @@ class SpendingLawsTest {
     var start = base.init();
     var h = start.harness();
     var layout = h.layout();
-    var claude =
-        new ModelMenu.Backend(
-            "Claude Code", lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE, "");
+    var claude = new ModelMenu.Backend("Claude Code", AgentSettings.Provider.CLAUDE_CODE, "");
     var shown =
         start.harness(
             h.put(h.session().ask("hi")).layout(layout.chat(layout.chat().running(claude))));
@@ -148,13 +150,12 @@ class SpendingLawsTest {
 
   /** A port that kept Claude Code's limits from the last run and reads Codex's when asked. */
   static final class Remembering extends WorkingStatusTest.IdleAgent {
-    final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
-    final List<java.util.Map<String, RateLimits>> saved =
-        new java.util.concurrent.CopyOnWriteArrayList<>();
+    final List<String> asked = new CopyOnWriteArrayList<>();
+    final List<Map<String, RateLimits>> saved = new CopyOnWriteArrayList<>();
 
     @Override
-    public java.util.Map<String, RateLimits> savedLimits() {
-      return java.util.Map.of(
+    public Map<String, RateLimits> savedLimits() {
+      return Map.of(
           ClaudeCode.NAME,
           new RateLimits(List.of(new RateLimits.Window("five_hour", "5h", 0.3, 0))));
     }
@@ -166,7 +167,7 @@ class SpendingLawsTest {
     }
 
     @Override
-    public void saveLimits(java.util.Map<String, RateLimits> limits) {
+    public void saveLimits(Map<String, RateLimits> limits) {
       saved.add(limits);
     }
   }
@@ -178,9 +179,7 @@ class SpendingLawsTest {
     var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
     var start = base.init();
     var h = start.harness();
-    var claude =
-        new ModelMenu.Backend(
-            "Claude Code", lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE, "");
+    var claude = new ModelMenu.Backend("Claude Code", AgentSettings.Provider.CLAUDE_CODE, "");
     var shown = start.harness(h.layout(h.layout().chat(h.layout().chat().running(claude))));
     var app =
         Headless.start(
@@ -207,7 +206,7 @@ class SpendingLawsTest {
     assertThat(agent.saved)
         .last()
         .isEqualTo(
-            java.util.Map.of(
+            Map.of(
                 ClaudeCode.NAME,
                 new RateLimits(List.of(new RateLimits.Window("five_hour", "5h", 0.5, 0)))));
   }

@@ -1,5 +1,6 @@
 package lotus.core;
 
+import lotus.api.Color;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Program;
@@ -42,7 +43,7 @@ final class Forms {
     return ui.column(
             ui.row(ui.input(m.name(), "Name", Name::new).autofocus(true).grow(1))
                 .padding(4)
-                .border(1, lotus.api.Color.BLACK)
+                .border(1, Color.BLACK)
                 .onKey("enter", new Submit())
                 .onKey("escape", new Escape()),
             ui.row(ui.input(m.filter(), "Filter", Filter::new).grow(1)).padding(4),

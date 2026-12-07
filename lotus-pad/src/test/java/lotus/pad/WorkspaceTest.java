@@ -7,21 +7,33 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Axis;
+import lotus.api.Drag;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Viewport;
 import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -58,9 +70,8 @@ class WorkspaceTest {
   /** Answers every request with a line and ends the turn, or stops to ask when {@code pause}. */
   private static final class Quick implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     final boolean pause;
@@ -113,7 +124,7 @@ class WorkspaceTest {
   private Memory store;
   private final AtomicInteger quits = new AtomicInteger();
   private long now = 1_700_000_000_000L;
-  private lotus.process.ProcessPort port = lotus.process.ProcessPort.NONE;
+  private ProcessPort port = ProcessPort.NONE;
   private Optional<Path> chosen = Optional.empty();
   private boolean pausing;
   private HotExit.Backups unsaved = HotExit.Backups.NONE;
@@ -137,7 +148,7 @@ class WorkspaceTest {
   void clean() throws IOException {
     for (var dir : List.of(root, sessions.getParent())) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -161,7 +172,7 @@ class WorkspaceTest {
             List::of,
             language,
             new SessionFiles(sessions, at, () -> at),
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port,
             unsaved,
             store);
@@ -204,7 +215,7 @@ class WorkspaceTest {
 
   private static List<Interaction.EditorView> editors(Headless<Pad.Model, Pad.Msg> app) {
     return app.overlay().editors().values().stream()
-        .sorted(java.util.Comparator.comparingDouble(v -> v.box().bounds().x()))
+        .sorted(Comparator.comparingDouble(v -> v.box().bounds().x()))
         .toList();
   }
 
@@ -383,12 +394,10 @@ class WorkspaceTest {
     var over = List.<Object>of(PadView.sessionKey(before.get(0)));
     app.send(
             new Harness.DragSession(
-                before.get(1),
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END, -40, 0, 10, 5, lotus.api.Drag.Room.NONE, over)))
+                before.get(1), new Drag(Drag.Phase.END, -40, 0, 10, 5, Drag.Room.NONE, over)))
         .settle();
     var title =
-        (java.util.function.Function<lotus.pad.Harness.State, List<String>>)
+        (Function<Harness.State, List<String>>)
             h -> h.layout().tabs().stream().map(id -> h.byId(id).orElseThrow().title()).toList();
     var order = title.apply(app.state().harness());
     assertThat(app.state().harness().layout().tabs()).containsExactly(before.get(1), before.get(0));
@@ -541,14 +550,12 @@ class WorkspaceTest {
     var app = launch();
     app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     app.send(new Pad.Open(root.resolve("a.txt"))).settle();
-    app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.SplitPane(Axis.ROW)).settle();
     app.send(new Terminals.NewShell(Optional.of(root))).settle();
     app.send(new Terminals.NewShell(Optional.of(sub))).settle();
     int moved = app.state().terminals().tabs().getLast().id();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500)))
-        .settle();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -100, 0, 400)))
-        .settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.START, 0, 0, 0, 500))).settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.END, 0, -100, 0, 400))).settle();
     float tall = app.state().terminals().height();
     app.send(new Terminals.ToEditor(moved)).settle();
     var before = app.state().panes();
@@ -669,7 +676,7 @@ class WorkspaceTest {
       assertThat(drafts.values()).contains("theirs, not sent");
     } finally {
       try (var walk = Files.walk(other.getParent())) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -697,7 +704,7 @@ class WorkspaceTest {
               -1,
               List.of(
                   new Workspace.FileTab(
-                      other.resolve("o.txt"), false, false, 2, 2, lotus.api.Viewport.START)),
+                      other.resolve("o.txt"), false, false, 2, 2, Viewport.START)),
               0,
               Optional.empty(),
               false,
@@ -720,7 +727,7 @@ class WorkspaceTest {
       assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
     } finally {
       try (var walk = Files.walk(other.getParent())) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -748,7 +755,7 @@ class WorkspaceTest {
       assertThat(tabs).isEqualTo(2);
     } finally {
       try (var walk = Files.walk(other.getParent())) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -790,9 +797,8 @@ class WorkspaceTest {
               List.of(),
               -1,
               List.of(
-                  new Workspace.FileTab(stray, false, false, 0, 0, lotus.api.Viewport.START),
-                  new Workspace.FileTab(
-                      home.resolve("b.txt"), false, false, 0, 0, lotus.api.Viewport.START)),
+                  new Workspace.FileTab(stray, false, false, 0, 0, Viewport.START),
+                  new Workspace.FileTab(home.resolve("b.txt"), false, false, 0, 0, Viewport.START)),
               1,
               Optional.empty(),
               false,
@@ -809,7 +815,7 @@ class WorkspaceTest {
     } finally {
       for (var dir : List.of(other.getParent(), stray.getParent())) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
       }
     }
@@ -836,7 +842,7 @@ class WorkspaceTest {
             false,
             List.of(),
             -1,
-            List.of(new Workspace.FileTab(otherFile, false, false, 0, 0, lotus.api.Viewport.START)),
+            List.of(new Workspace.FileTab(otherFile, false, false, 0, 0, Viewport.START)),
             0,
             Optional.empty(),
             false,
@@ -890,7 +896,7 @@ class WorkspaceTest {
 
   @Example
   void aWorkspaceOfManyEmptyTabsBringsBackOne() {
-    var blanks = java.util.Collections.nCopies(20, new Workspace.SessionTab(Optional.empty()));
+    var blanks = Collections.nCopies(20, new Workspace.SessionTab(Optional.empty()));
     store.kept.put(
         root,
         Workspace.encode(
@@ -935,7 +941,7 @@ class WorkspaceTest {
         source.resolve("String.java"), "package java.lang;\npublic final class String {}\n");
     Files.write(
         root.resolve("dot.png"),
-        java.util.Base64.getDecoder()
+        Base64.getDecoder()
             .decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
     var app = launch();
@@ -978,15 +984,11 @@ class WorkspaceTest {
     var main = app.state().harness().session().id();
     var request =
         new CrewDesk.Spawn(
-            main,
-            "reviewer",
-            "Review",
-            "Review the diff",
-            new java.util.concurrent.CompletableFuture<>());
+            main, "reviewer", "Review", "Review the diff", new CompletableFuture<>());
     app.send(new Crews.Asked(request)).settle();
     var child = app.state().harness().layout().tabs().getLast();
     var tree = Files.createDirectories(root.resolve("trees").resolve(child));
-    app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+    app.send(new Crews.TreeMade(request, child, "reviewer", Result.ok(tree))).settle();
     app.send(new Harness.NewSession()).settle();
     var h = app.state().harness();
     app.send(new Menus.DeleteSession(h.sessions().indexOf(h.byId(h.session().id()).orElseThrow())))

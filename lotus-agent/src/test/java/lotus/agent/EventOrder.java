@@ -1,8 +1,10 @@
 package lotus.agent;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,7 +38,7 @@ public final class EventOrder {
     Set<String> called = new LinkedHashSet<>();
     Set<String> open = new LinkedHashSet<>();
     int finished = -1;
-    var subCalls = new java.util.HashMap<String, Set<String>>();
+    var subCalls = new HashMap<String, Set<String>>();
     for (int i = 0; i < run.size(); i++) {
       var e = run.get(i);
       if (finished >= 0) {
@@ -112,13 +114,13 @@ public final class EventOrder {
   }
 
   /** The sub-agent a {@code Within} reaches at its depth, and its event there. */
-  private static java.util.Map.Entry<String, AgentEvent> innermost(AgentEvent.Within w) {
+  private static Map.Entry<String, AgentEvent> innermost(AgentEvent.Within w) {
     var agent = w.agent();
     AgentEvent e = w.event();
     while (e instanceof AgentEvent.Within(var a, var inner)) {
       agent = a;
       e = inner;
     }
-    return java.util.Map.entry(agent, e);
+    return Map.entry(agent, e);
   }
 }

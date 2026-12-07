@@ -1,6 +1,8 @@
 package lotus.agent.scope;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -11,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import lotus.api.Platform;
+import lotus.process.Programs;
 
 /**
  * Signing in to an Anthropic Console account through the official {@code ant} command line: {@code
@@ -23,14 +27,14 @@ import java.util.function.Supplier;
 public final class ConsoleLogin implements Supplier<String> {
 
   /** How the command line is installed on this machine, for messages and to copy. */
-  public static final String INSTALL = install(lotus.api.Platform.current());
+  public static final String INSTALL = install(Platform.current());
 
   /**
    * The line that installs {@code ant} on {@code platform}: Homebrew on macOS and Linux; on
    * Windows, which it has no package for, from its sources with Go (1.22 or later), into {@code go
    * env GOPATH}'s {@code bin}. Pure.
    */
-  public static String install(lotus.api.Platform platform) {
+  public static String install(Platform platform) {
     return switch (platform) {
       case MAC, LINUX -> "brew install anthropics/tap/ant";
       case WINDOWS -> "go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest";
@@ -51,7 +55,7 @@ public final class ConsoleLogin implements Supplier<String> {
 
   /** The {@code ant} program in one of {@code dirs}, if it is installed. */
   public static Optional<Path> find(List<Path> dirs) {
-    return lotus.process.Programs.find(dirs, "ant");
+    return Programs.find(dirs, "ant");
   }
 
   /** The program this signs in with. */
@@ -131,8 +135,8 @@ public final class ConsoleLogin implements Supplier<String> {
     var p = pb.start();
     try {
       p.getOutputStream().close();
-      var out = new java.io.ByteArrayOutputStream();
-      var err = new java.io.ByteArrayOutputStream();
+      var out = new ByteArrayOutputStream();
+      var err = new ByteArrayOutputStream();
       var reader = Thread.ofVirtual().start(() -> copy(p.getInputStream(), out));
       var errors = Thread.ofVirtual().start(() -> copy(p.getErrorStream(), err));
       if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -154,7 +158,7 @@ public final class ConsoleLogin implements Supplier<String> {
     }
   }
 
-  private static void copy(java.io.InputStream in, java.io.ByteArrayOutputStream out) {
+  private static void copy(InputStream in, ByteArrayOutputStream out) {
     try (in) {
       in.transferTo(out);
     } catch (IOException e) {

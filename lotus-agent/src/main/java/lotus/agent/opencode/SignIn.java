@@ -1,6 +1,7 @@
 package lotus.agent.opencode;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -79,7 +80,7 @@ public final class SignIn {
    * The labels of the accounts {@code integration} holds, in {@code GET /api/integration}'s answer.
    */
   public static List<String> accounts(JsonNode answer, String integration) {
-    var out = new java.util.ArrayList<String>();
+    var out = new ArrayList<String>();
     for (var i : answer.path("data")) {
       if (integration.equals(i.path("id").asText())) {
         for (var c : i.path("connections")) {

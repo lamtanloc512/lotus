@@ -2,6 +2,8 @@ package lotus.kit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,6 +19,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.api.Assertions;
 
 /**
  * Laws of the VS Code themes: the bundled six read, their includes merge, the mapping onto Lotus's
@@ -40,8 +43,8 @@ class VsThemeLawsTest {
                       .map(in -> {
                         try (in) {
                           return new String(in.readAllBytes());
-                        } catch (java.io.IOException e) {
-                          throw new java.io.UncheckedIOException(e);
+                        } catch (IOException e) {
+                          throw new UncheckedIOException(e);
                         }
                       }))
           .fold(
@@ -49,8 +52,8 @@ class VsThemeLawsTest {
               err -> {
                 throw new AssertionError(err);
               });
-    } catch (java.io.IOException e) {
-      throw new java.io.UncheckedIOException(e);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -291,8 +294,7 @@ class VsThemeLawsTest {
       @ForAll("colours") Color a, @ForAll("colours") Color b) {
     var x = Colors.over(a, Color.WHITE);
     var y = Colors.over(b, Color.WHITE);
-    assertThat(Colors.contrast(x, y))
-        .isCloseTo(Colors.contrast(y, x), org.assertj.core.api.Assertions.within(1e-9));
+    assertThat(Colors.contrast(x, y)).isCloseTo(Colors.contrast(y, x), Assertions.within(1e-9));
     assertThat(Colors.contrast(x, y)).isGreaterThanOrEqualTo(1.0);
   }
 

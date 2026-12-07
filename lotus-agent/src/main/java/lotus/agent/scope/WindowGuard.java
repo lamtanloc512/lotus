@@ -4,6 +4,7 @@ import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.ModelCallEndEvent;
+import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
@@ -162,7 +163,7 @@ final class WindowGuard implements MiddlewareBase {
     return n;
   }
 
-  private static long chars(io.agentscope.core.message.ContentBlock block) {
+  private static long chars(ContentBlock block) {
     return switch (block) {
       case TextBlock t -> t.getText() == null ? 0 : t.getText().length();
       case ToolUseBlock u ->

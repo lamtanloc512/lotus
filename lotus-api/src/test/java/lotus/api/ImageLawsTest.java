@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -38,7 +39,7 @@ class ImageLawsTest {
             ascii("RIFF\0\0\0\0WEBPVP8X"),
             bytes('B', 'M'),
             bytes('B', 'M', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0));
-    return net.jqwik.api.Combinators.combine(prefixes, tails).as(ImageLawsTest::concat);
+    return Combinators.combine(prefixes, tails).as(ImageLawsTest::concat);
   }
 
   @Property(tries = 5000)

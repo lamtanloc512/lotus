@@ -5,16 +5,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Axis;
 import lotus.api.Result;
 import lotus.api.Viewport;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
+import org.assertj.core.api.Assertions;
 
 /**
  * The window kept between launches: its text reads back as written, ignores what it does not know,
@@ -75,10 +80,10 @@ class WorkspaceLawsTest {
   Arbitrary<Workspace> workspaces() {
     var model =
         Combinators.combine(
-                Arbitraries.of(lotus.agent.scope.AgentSettings.Provider.values()),
+                Arbitraries.of(AgentSettings.Provider.values()),
                 Arbitraries.of("", "http://localhost:11434/v1", "https://opencode.ai/zen/v1"),
                 Arbitraries.of("claude-opus-4-5", "gpt-6.1 terra", "qwen/qwen3:8b"),
-                Arbitraries.of(lotus.agent.scope.AgentSettings.Effort.values()))
+                Arbitraries.of(AgentSettings.Effort.values()))
             .as(Workspace.Model::new)
             .optional(0.5);
     var draft =
@@ -94,8 +99,7 @@ class WorkspaceLawsTest {
                 Arbitraries.of(true, false, false),
                 Arbitraries.of(true, false, false))
             .as((file, m, d, collapsed, apart) ->
-                new Workspace.SessionTab(
-                    file, m, java.util.Map.of(), Optional.empty(), d, collapsed, apart));
+                new Workspace.SessionTab(file, m, Map.of(), Optional.empty(), d, collapsed, apart));
     var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
     var git =
         Combinators.combine(
@@ -108,14 +112,14 @@ class WorkspaceLawsTest {
                 folder.list().ofMaxSize(3),
                 Arbitraries.integers().between(-1, 3),
                 git)
-            .as(net.jqwik.api.Tuple::of);
+            .as(Tuple::of);
     var flags =
         Combinators.combine(
                 Arbitraries.of(true, false),
                 Arbitraries.of(true, false),
                 Arbitraries.of(Workspace.Page.values()),
                 Arbitraries.of(true, false))
-            .as(net.jqwik.api.Tuple::of);
+            .as(Tuple::of);
     return fileTab()
         .list()
         .ofMaxSize(5)
@@ -257,7 +261,7 @@ class WorkspaceLawsTest {
         .isBetween(w.shells().isEmpty() ? -1 : 0, Math.max(-1, w.shells().size() - 1));
   }
 
-  @net.jqwik.api.Example
+  @Example
   void aTextThatIsNotOneIsRefused() {
     assertThat(Workspace.decode("hello")).isInstanceOf(Result.Err.class);
     assertThat(Workspace.decode("")).isInstanceOf(Result.Err.class);
@@ -267,9 +271,9 @@ class WorkspaceLawsTest {
     assertThat(Workspace.decode("lotuspad-workspace 1\n")).isEqualTo(Result.ok(Workspace.EMPTY));
   }
 
-  @net.jqwik.api.Example
+  @Example
   void aPathWithALineBreakIsNotAFile() {
-    org.assertj.core.api.Assertions.assertThatThrownBy(
+    Assertions.assertThatThrownBy(
             () -> new Workspace.FileTab(Path.of("/p/a\nb"), false, false, 0, 0, Viewport.START))
         .isInstanceOf(IllegalArgumentException.class);
   }

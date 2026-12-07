@@ -6,11 +6,15 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lotus.agent.AtomicFile;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
@@ -68,7 +72,7 @@ public final class Importer {
       var have = have();
       var plan = Import.plan(store.ledger(), have, sources.stream().map(Source::found).toList());
       var copied = new ArrayList<String>();
-      var bySource = new java.util.HashMap<String, Source>();
+      var bySource = new HashMap<String, Source>();
       sources.forEach(s -> bySource.putIfAbsent(s.found().source(), s));
       for (var f : plan.copy()) {
         try {
@@ -319,7 +323,7 @@ public final class Importer {
       throw new IOException(to + " is there already");
     }
     var real = from.toRealPath();
-    var staging = to.resolveSibling("." + to.getFileName() + "." + java.util.UUID.randomUUID());
+    var staging = to.resolveSibling("." + to.getFileName() + "." + UUID.randomUUID());
     long bytes = SKILL_BYTES;
     try (var walk = Files.walk(real)) {
       for (var p : (Iterable<Path>) walk::iterator) {
@@ -343,7 +347,7 @@ public final class Importer {
     } finally {
       if (Files.exists(staging)) {
         try (var walk = Files.walk(staging)) {
-          for (var f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+          for (var f : walk.sorted(Comparator.reverseOrder()).toList()) {
             Files.deleteIfExists(f);
           }
         }
@@ -360,7 +364,7 @@ public final class Importer {
 
   /** The import as a map of counts by kind, for a summary: {@code {skill=12, mcp=3}}. */
   public static Map<Item.Kind, Integer> counts(List<String> sources) {
-    var out = new java.util.EnumMap<Item.Kind, Integer>(Item.Kind.class);
+    var out = new EnumMap<Item.Kind, Integer>(Item.Kind.class);
     for (var s : sources) {
       int colon = s.indexOf(':');
       Item.parse(colon < 0 ? s : s.substring(colon + 1))

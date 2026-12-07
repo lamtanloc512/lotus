@@ -1,8 +1,12 @@
 package lotus.pad;
 
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,7 +17,9 @@ import lotus.api.GutterButton;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 
 /**
  * What a file can run: its program's entry point and its tests, found in its text ({@link #find}),
@@ -202,7 +208,7 @@ final class Runnables {
     int depth = 0;
     boolean testNext = false;
     boolean comment = false;
-    var suites = new java.util.LinkedHashMap<String, Integer>();
+    var suites = new LinkedHashMap<String, Integer>();
     for (int i = 0; i < lines.length; i++) {
       var raw = lines[i];
       var code = code(raw, comment);
@@ -319,7 +325,7 @@ final class Runnables {
   }
 
   private static List<Runnable> sorted(List<Runnable> out) {
-    out.sort(java.util.Comparator.comparingInt(Runnable::line));
+    out.sort(Comparator.comparingInt(Runnable::line));
     return List.copyOf(out);
   }
 
@@ -398,7 +404,7 @@ final class Runnables {
   /**
    * The build around {@code file}, looked for from its folder up to {@code root}. Reads the disk.
    */
-  static Project project(Path root, Path file) throws java.io.IOException {
+  static Project project(Path root, Path file) throws IOException {
     Path mavenTop = null,
         mavenModule = null,
         gradleTop = null,
@@ -606,7 +612,7 @@ final class Runnables {
 
   /** {@code path} from {@code from}, with forward slashes; empty for the same folder. */
   static String rel(Path from, Path path) {
-    return from.relativize(path).toString().replace(java.io.File.separatorChar, '/');
+    return from.relativize(path).toString().replace(File.separatorChar, '/');
   }
 
   // ---- messages
@@ -689,7 +695,7 @@ final class Runnables {
    * Document {@code d}'s run buttons, in {@code color}: none for a file not on disk or with the
    * setting off.
    */
-  static List<GutterButton<Pad.Msg>> buttons(Pad.Model m, Pad.Doc d, lotus.kit.Theme theme) {
+  static List<GutterButton<Pad.Msg>> buttons(Pad.Model m, Pad.Doc d, Theme theme) {
     if (d.path().isEmpty() || !m.prefs().options().bool(SETTING)) {
       return List.of();
     }
@@ -713,15 +719,12 @@ final class Runnables {
                 .map(t ->
                     new GutterButton<Pad.Msg>(
                         r.line(),
-                        lotus.kit.Icons.SQUARE,
+                        Icons.SQUARE,
                         Optional.of(theme.destructive()),
                         new Terminals.Stop(t.id())))
                 .orElseGet(() ->
                     new GutterButton<>(
-                        r.line(),
-                        lotus.kit.Icons.PLAY,
-                        Optional.of(theme.success()),
-                        new Run(file, r))));
+                        r.line(), Icons.PLAY, Optional.of(theme.success()), new Run(file, r))));
         last = r.line();
       }
     }

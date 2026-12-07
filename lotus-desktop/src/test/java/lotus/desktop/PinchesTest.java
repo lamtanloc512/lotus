@@ -6,6 +6,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
+import org.assertj.core.data.Offset;
 
 /** Two fingers pinch when their gap changes, and scroll when it does not. */
 class PinchesTest {
@@ -52,7 +53,7 @@ class PinchesTest {
     assertThat(p.move(2, 0.9f, 0.2f)).isPresent();
   }
 
-  private static org.assertj.core.data.Offset<Float> within() {
-    return org.assertj.core.data.Offset.offset(0.001f);
+  private static Offset<Float> within() {
+    return Offset.offset(0.001f);
   }
 }

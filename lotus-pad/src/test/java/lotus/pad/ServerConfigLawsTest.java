@@ -2,12 +2,14 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -35,13 +37,12 @@ class ServerConfigLawsTest {
                 Arbitraries.oneOf(
                     words, Arbitraries.integers().between(-5, 5).map(String::valueOf)))
             .ofMaxSize(3)
-            .map(m -> new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson(m))
+            .map(m -> new GsonBuilder().disableHtmlEscaping().create().toJson(m))
             .optional();
     var source = Arbitraries.of(ServerConfig.Source.values()).optional();
     var entry =
-        net.jqwik.api.Combinators.combine(command, disabled, json, json, source)
-            .as(ServerConfig.Entry::new);
-    return net.jqwik.api.Combinators.combine(
+        Combinators.combine(command, disabled, json, json, source).as(ServerConfig.Entry::new);
+    return Combinators.combine(
             Arbitraries.maps(Arbitraries.of("python", "java", "go", "rust"), entry).ofMaxSize(4),
             Arbitraries.of(true, false).optional())
         .as(ServerConfig::new);
@@ -97,7 +98,7 @@ class ServerConfigLawsTest {
     assertThat(ServerConfig.parse(chosen.render()).config()).isEqualTo(chosen);
   }
 
-  @net.jqwik.api.Provide
+  @Provide
   Arbitrary<ServerConfig.Source> sources() {
     return Arbitraries.of(ServerConfig.Source.values());
   }

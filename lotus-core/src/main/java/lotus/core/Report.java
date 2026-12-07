@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Objects;
 import lotus.api.Fault;
 
 /**
@@ -76,7 +77,7 @@ public final class Report {
   /** Sends the log to {@code stream} instead of standard error (tests). */
   public static void to(PrintStream stream) {
     synchronized (LOCK) {
-      out = java.util.Objects.requireNonNull(stream, "stream");
+      out = Objects.requireNonNull(stream, "stream");
     }
   }
 

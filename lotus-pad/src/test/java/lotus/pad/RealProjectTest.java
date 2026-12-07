@@ -3,15 +3,24 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -61,12 +70,11 @@ class RealProjectTest {
     scrub(home.resolve(".lotuspad").resolve("jdtls")); // a cold import, as on a first launch
 
     var unsupported = new AtomicInteger();
-    var logger =
-        java.util.logging.Logger.getLogger("org.eclipse.lsp4j.jsonrpc.services.GenericEndpoint");
+    var logger = Logger.getLogger("org.eclipse.lsp4j.jsonrpc.services.GenericEndpoint");
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord r) {
+          public void publish(LogRecord r) {
             if (String.valueOf(r.getMessage()).startsWith("Unsupported notification")) {
               unsupported.incrementAndGet();
             }
@@ -107,7 +115,7 @@ class RealProjectTest {
     var answered = new AtomicInteger();
     var failures = new ConcurrentHashMap<String, AtomicInteger>();
     var slowest = new AtomicLong();
-    var pointer = new java.util.concurrent.atomic.AtomicBoolean(true);
+    var pointer = new AtomicBoolean(true);
     try {
       clients.open(root, file, text, 1);
       System.out.printf("RealProjectTest: open returned after %.1f s%n", seconds(began));
@@ -178,7 +186,7 @@ class RealProjectTest {
         clients.language(file);
         costs[i] = System.nanoTime() - t0;
       }
-      java.util.Arrays.sort(costs);
+      Arrays.sort(costs);
 
       System.out.println("RealProjectTest: statuses");
       synchronized (statuses) {
@@ -214,7 +222,7 @@ class RealProjectTest {
    * Asks {@code question} in a thread of its own, as a command does, counting what is in flight.
    */
   private static void passive(
-      java.util.concurrent.Callable<?> question,
+      Callable<?> question,
       AtomicInteger inFlight,
       AtomicInteger most,
       AtomicInteger asked,
@@ -249,9 +257,9 @@ class RealProjectTest {
       return;
     }
     try (var walk = Files.walk(dir)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-    } catch (java.io.IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 }

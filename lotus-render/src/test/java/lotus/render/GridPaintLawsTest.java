@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Random;
 import javax.imageio.ImageIO;
 import lotus.api.Cells;
 import lotus.api.Color;
@@ -112,7 +113,7 @@ class GridPaintLawsTest {
   };
 
   private static Cells generate(int columns, int rows, long seed, int cursorShape) {
-    var rnd = new java.util.Random(seed);
+    var rnd = new Random(seed);
     var lines = new ArrayList<Cells.Line>();
     int count = rnd.nextInt(rows + 1);
     for (int r = 0; r < count; r++) {
@@ -145,7 +146,7 @@ class GridPaintLawsTest {
     return new Cells(columns, rows, lines, cursor);
   }
 
-  private static Cells.Look look(java.util.Random rnd) {
+  private static Cells.Look look(Random rnd) {
     List<Color> colours =
         List.of(Color.hex(0xCD3131), Color.hex(0x0DBC79), Color.hex(0xE5E5E5).withAlpha(0.6));
     Optional<Color> background =

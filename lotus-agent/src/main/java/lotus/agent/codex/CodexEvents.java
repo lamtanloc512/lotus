@@ -1,5 +1,6 @@
 package lotus.agent.codex;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.Todo;
 
 /**
  * What one line of {@code codex exec --json} means for the session: Codex's thread and item events
@@ -92,7 +94,7 @@ public final class CodexEvents {
     JsonNode e;
     try {
       e = JSON.readTree(line);
-    } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+    } catch (JsonProcessingException ex) {
       return List.of();
     }
     if (e == null || !e.isObject()) {
@@ -194,17 +196,14 @@ public final class CodexEvents {
   }
 
   /** Codex's plan: each item's text, done or not; the first not done is the one in progress. */
-  private static List<lotus.agent.Todo> todos(JsonNode item) {
-    var out = new ArrayList<lotus.agent.Todo>();
+  private static List<Todo> todos(JsonNode item) {
+    var out = new ArrayList<Todo>();
     boolean active = false;
     for (var t : item.path("items")) {
       boolean done = t.path("completed").asBoolean(false);
-      var state =
-          done
-              ? lotus.agent.Todo.State.DONE
-              : active ? lotus.agent.Todo.State.PENDING : lotus.agent.Todo.State.ACTIVE;
+      var state = done ? Todo.State.DONE : active ? Todo.State.PENDING : Todo.State.ACTIVE;
       active |= !done;
-      var todo = new lotus.agent.Todo(t.path("text").asText(""), state);
+      var todo = new Todo(t.path("text").asText(""), state);
       if (!todo.text().isEmpty()) {
         out.add(todo);
       }

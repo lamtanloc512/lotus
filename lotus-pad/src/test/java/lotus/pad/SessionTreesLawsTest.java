@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
@@ -13,6 +16,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.assertj.core.groups.Tuple;
 
 /** The checkouts a session works in, as the Overview's Worktrees section lists them. */
 class SessionTreesLawsTest {
@@ -74,7 +78,7 @@ class SessionTreesLawsTest {
   void theRepositoryIsTheDeepestThatHoldsTheFolder(
       @ForAll boolean outerFirst, @ForAll("folders") String inside) {
     var outer = new Projects.Git(List.of(new Projects.Worktree(Path.of("/work"), "main", "")));
-    var map = new java.util.LinkedHashMap<Path, Projects.Git>();
+    var map = new LinkedHashMap<Path, Projects.Git>();
     if (outerFirst) {
       map.put(Path.of("/work"), outer);
     }
@@ -82,14 +86,14 @@ class SessionTreesLawsTest {
     if (!outerFirst) {
       map.put(Path.of("/work"), outer);
     }
-    var projects = new Projects.State(List.of(ROOT), map, java.util.Set.of());
+    var projects = new Projects.State(List.of(ROOT), map, Set.of());
     var folder = Path.of(inside);
     var repo = SessionTrees.repo(folder, projects).orElseThrow();
     boolean ours = GIT.worktrees().stream().anyMatch(w -> folder.startsWith(w.path()));
     assertThat(repo).isEqualTo(ours ? GIT : outer);
     assertThat(SessionTrees.home(folder, projects).orElseThrow().path().getNameCount())
         .isEqualTo(
-            java.util.stream.Stream.concat(GIT.worktrees().stream(), outer.worktrees().stream())
+            Stream.concat(GIT.worktrees().stream(), outer.worktrees().stream())
                 .filter(w -> folder.startsWith(w.path()))
                 .mapToInt(w -> w.path().getNameCount())
                 .max()
@@ -174,9 +178,7 @@ class SessionTreesLawsTest {
     assertThat(SessionTrees.of(s, ROOT, GIT))
         .extracting(t -> t.worktree().label(), SessionTrees.Tree::files)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("main", 0),
-            org.assertj.core.groups.Tuple.tuple("feat/hex-helper", 0),
-            org.assertj.core.groups.Tuple.tuple("9f8e7d6", 1));
+            Tuple.tuple("main", 0), Tuple.tuple("feat/hex-helper", 0), Tuple.tuple("9f8e7d6", 1));
   }
 
   @Example

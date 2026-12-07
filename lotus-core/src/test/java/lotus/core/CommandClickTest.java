@@ -2,9 +2,12 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Cmd;
+import lotus.api.Cursor;
 import lotus.api.Modifier;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -29,8 +32,7 @@ class CommandClickTest {
 
   private static final Ui<Object> UI = Ui.of();
   private static final float CHAR = 7f;
-  private static final java.time.Duration SLOW =
-      java.time.Duration.ofSeconds(1); // so clicks are not a double click
+  private static final Duration SLOW = Duration.ofSeconds(1); // so clicks are not a double click
 
   /**
    * What the program remembers: every message, and the link it shows (the last index it was told,
@@ -41,7 +43,7 @@ class CommandClickTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) -> {
               var ed = UI.editor(text, t -> "edit:" + t).lineNumbers(false).autofocus(true);
               if (asked) {
@@ -108,7 +110,7 @@ class CommandClickTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (state, ui) ->
                 UI.column(
                         UI.editor("a\nbcd", t -> "edit")
@@ -220,7 +222,7 @@ class CommandClickTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor("one two three", t -> "edit")
@@ -281,38 +283,38 @@ class CommandClickTest {
     plain.hover(at(plain, 5), 8).holdCommand().click(at(plain, 5), 8).frame();
     assertThat(plain.state()).isEmpty();
     assertThat(area(plain).edit().caret()).isEqualTo(5);
-    assertThat(plain.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(plain.cursor()).isEqualTo(Cursor.TEXT);
   }
 
   @Example
   void theLinkIsUnderlinedAndThePointerIsAHandWhileTheKeyIsHeldOverIt() {
     var app = editor("one two three", Platform.MAC, true);
     app.hover(at(app, 5), 8).frame();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
     assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
     app.holdCommand()
         .frame(); // the key reports the character, the program shows it, the next frame draws it
     var links = app.overlay().editors().values().iterator().next().links();
     assertThat(links).hasSize(1);
     assertThat(links.getFirst().x()).isEqualTo(left(app) + 5 * CHAR);
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     app.hover(at(app, 6), 8).frame();
     assertThat(app.overlay().editors().values().iterator().next().links().getFirst().x())
         .as("it follows the pointer")
         .isEqualTo(left(app) + 6 * CHAR);
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     app.release().frame();
     assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
-    assertThat(app.cursor()).as("the I-beam is back").isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).as("the I-beam is back").isEqualTo(Cursor.TEXT);
   }
 
   @Example
   void theHandGivesWayWhenThePointerLeavesTheLink() {
     var app = editor("one two three", Platform.MAC, true);
     app.holdCommand().hover(at(app, 5), 8).frame();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     app.hover(at(app, 5), 190).frame();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.ARROW);
+    assertThat(app.cursor()).isEqualTo(Cursor.ARROW);
   }
 
   // ---- laws ---------------------------------------------------------------------------------

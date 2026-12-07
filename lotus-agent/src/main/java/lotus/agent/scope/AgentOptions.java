@@ -1,5 +1,6 @@
 package lotus.agent.scope;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import lotus.agent.CompactAt;
@@ -72,7 +73,7 @@ public record AgentOptions(
 
   /** These options allowing {@code rules} too. */
   public AgentOptions allow(List<String> rules) {
-    var list = new java.util.ArrayList<>(allowedCommands);
+    var list = new ArrayList<>(allowedCommands);
     list.addAll(rules);
     return new AgentOptions(maxSteps, list, readAgentsMd, compactAt, planReminder, generativeUi);
   }

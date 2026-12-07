@@ -12,6 +12,8 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -519,8 +521,7 @@ public final class PtyProcesses implements ProcessPort {
         WindowSize size,
         ProcessId id,
         Consumer<? super ProcessEvent> emit) {
-      var launch =
-          new Launch(command, java.nio.file.Path.of(directory), environment, new Io.Terminal(size));
+      var launch = new Launch(command, Path.of(directory), environment, new Io.Terminal(size));
       int master = -1;
       try (var arena = Arena.ofConfined()) {
         var state = arena.allocate(STATE);
@@ -612,7 +613,7 @@ public final class PtyProcesses implements ProcessPort {
     }
 
     /** The shell that gives a program its controlling terminal on macOS before it runs. */
-    static final java.nio.file.Path BASH = java.nio.file.Path.of("/bin/bash");
+    static final Path BASH = Path.of("/bin/bash");
 
     /**
      * {@code command} as macOS must spawn it to have the terminal as its controlling terminal. A
@@ -625,8 +626,7 @@ public final class PtyProcesses implements ProcessPort {
      * on {@code PATH}, or a Mac without bash, is spawned as it is, so the spawn fails as before.
      */
     static List<String> controlling(List<String> command, Map<String, String> environment) {
-      if (!java.nio.file.Files.isExecutable(BASH)
-          || found(command.getFirst(), environment).isEmpty()) {
+      if (!Files.isExecutable(BASH) || found(command.getFirst(), environment).isEmpty()) {
         return command;
       }
       var argv =
@@ -638,23 +638,19 @@ public final class PtyProcesses implements ProcessPort {
     /**
      * {@code program} as {@code posix_spawnp} would find it: a path as it is, else on {@code PATH}.
      */
-    private static java.util.Optional<java.nio.file.Path> found(
-        String program, Map<String, String> environment) {
+    private static Optional<Path> found(String program, Map<String, String> environment) {
       if (program.contains("/")) {
-        var path = java.nio.file.Path.of(program);
-        return java.nio.file.Files.isExecutable(path)
-            ? java.util.Optional.of(path)
-            : java.util.Optional.empty();
+        var path = Path.of(program);
+        return Files.isExecutable(path) ? Optional.of(path) : Optional.empty();
       }
       var path = environment.getOrDefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
       for (var dir : path.split(":")) {
-        var candidate = java.nio.file.Path.of(dir.isEmpty() ? "." : dir, program);
-        if (java.nio.file.Files.isExecutable(candidate)
-            && !java.nio.file.Files.isDirectory(candidate)) {
-          return java.util.Optional.of(candidate);
+        var candidate = Path.of(dir.isEmpty() ? "." : dir, program);
+        if (Files.isExecutable(candidate) && !Files.isDirectory(candidate)) {
+          return Optional.of(candidate);
         }
       }
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
 
     private static MemorySegment strings(Arena arena, List<String> list) {

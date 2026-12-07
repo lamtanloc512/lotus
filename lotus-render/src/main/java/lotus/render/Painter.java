@@ -1,17 +1,43 @@
 package lotus.render;
 
+import io.github.humbleui.skija.BlendMode;
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.FilterBlurMode;
+import io.github.humbleui.skija.FilterMipmap;
+import io.github.humbleui.skija.FilterMode;
 import io.github.humbleui.skija.MaskFilter;
+import io.github.humbleui.skija.MipmapMode;
 import io.github.humbleui.skija.Paint;
 import io.github.humbleui.skija.PaintMode;
+import io.github.humbleui.skija.PaintStrokeCap;
+import io.github.humbleui.skija.PaintStrokeJoin;
+import io.github.humbleui.skija.Path;
+import io.github.humbleui.skija.PathBuilder;
+import io.github.humbleui.skija.PathEffect;
+import io.github.humbleui.skija.PathFillMode;
+import io.github.humbleui.skija.SamplingMode;
+import io.github.humbleui.skija.Shader;
 import io.github.humbleui.types.RRect;
+import java.text.Normalizer;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import lotus.api.Cells;
+import lotus.api.Color;
+import lotus.api.Drawing;
+import lotus.api.EditorOptions;
+import lotus.api.FontWeight;
+import lotus.api.Icon;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.core.Grids;
 import lotus.core.Interaction;
+import lotus.core.Layout;
 import lotus.core.LayoutBox;
+import lotus.core.Lines;
 import lotus.core.Measured;
 import lotus.core.Rect;
 import lotus.core.Stage;
@@ -112,7 +138,7 @@ public final class Painter {
     var r = tipAt(tip, size.width() + 2 * TIP_PAD_X, size.height() + 2 * TIP_PAD_Y);
     var shape = RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), TIP_RADIUS);
     try (var paint = new Paint().setAntiAlias(true)) {
-      paint.setColor(lotus.api.Color.rgba(0, 0, 0, 60).argb());
+      paint.setColor(Color.rgba(0, 0, 0, 60).argb());
       try (var blur = MaskFilter.makeBlur(FilterBlurMode.NORMAL, 4)) {
         paint.setMaskFilter(blur);
         canvas.drawRRect(
@@ -199,10 +225,7 @@ public final class Painter {
       canvas.saveLayer(room, null);
     }
     paintBoxAndChildren(box, visible, canvas, text, options, overlay, fill);
-    layer
-        .frame()
-        .ifPresent(
-            p -> shapes(p.drawing(), lotus.core.Layout.fit(p.drawing(), r), canvas, text, ""));
+    layer.frame().ifPresent(p -> shapes(p.drawing(), Layout.fit(p.drawing(), r), canvas, text, ""));
     layer.shimmer().ifPresent(sweep -> shimmer(sweep, r, canvas));
     canvas.restoreToCount(save);
   }
@@ -216,17 +239,14 @@ public final class Painter {
     int clear = light & 0x00FFFFFF;
     float half = sweep.band() / 2;
     try (var shader =
-            io.github.humbleui.skija.Shader.makeLinearGradient(
+            Shader.makeLinearGradient(
                 sweep.at() - half,
                 r.y(),
                 sweep.at() + half,
                 r.y(),
                 new int[] {clear, light, clear});
         var band =
-            new Paint()
-                .setAntiAlias(true)
-                .setShader(shader)
-                .setBlendMode(io.github.humbleui.skija.BlendMode.SRC_ATOP)) {
+            new Paint().setAntiAlias(true).setShader(shader).setBlendMode(BlendMode.SRC_ATOP)) {
       canvas.drawRect(
           io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height()), band);
     }
@@ -399,20 +419,19 @@ public final class Painter {
           canvas.drawRect(rect(r), fill);
         });
     if (view == null) { // a still picture without the runtime: the first lines, unscrolled
-      var spec = lotus.core.TextSpec.of(ed.style()).singleLine();
+      var spec = TextSpec.of(ed.style()).singleLine();
       float line = text.measure("X", spec, UNBOUNDED).height();
       var rope = ed.text();
       for (int i = 0; i < rope.lineCount() && i * line < r.height(); i++) {
         var row = rope.slice(rope.lineStart(i), rope.lineEnd(i)).toString();
-        text.draw(
-            canvas, lotus.core.Lines.expand(row), spec, ink, r.x(), r.y() + i * line, UNBOUNDED);
+        text.draw(canvas, Lines.expand(row), spec, ink, r.x(), r.y() + i * line, UNBOUNDED);
       }
       canvas.restoreToCount(save);
       return;
     }
     var decor = view.decorations();
     var opts = ed.assist().options();
-    var inkColor = new lotus.api.Color(ink);
+    var inkColor = new Color(ink);
     int lineBand = opts.colors().line().orElse(inkColor.withAlpha(0.05)).argb();
     if (view.gutter() > 0) {
       ed.gutter()
@@ -431,7 +450,7 @@ public final class Painter {
           });
       int numbers = ed.gutter().color().orElse(options.text().withAlpha(0.45)).argb();
       int active = opts.colors().activeNumber().orElse(inkColor).argb();
-      boolean lit = opts.currentLine() != lotus.api.EditorOptions.LineHighlight.NONE;
+      boolean lit = opts.currentLine() != EditorOptions.LineHighlight.NONE;
       var columns = view.gutterView();
       for (int i = 0; i < view.rows().size(); i++) {
         var row = view.rows().get(i);
@@ -446,7 +465,7 @@ public final class Painter {
               cell,
               row.fold() == Interaction.FoldMark.FOLDED,
               hot,
-              new lotus.api.Color(ed.gutter().color().orElse(options.text()).argb()),
+              new Color(ed.gutter().color().orElse(options.text()).argb()),
               fill);
         }
         var label =
@@ -469,13 +488,11 @@ public final class Painter {
       }
       for (var button : columns.buttons()) {
         var cell = button.cell();
-        int argb = button.color().map(lotus.api.Color::argb).orElse(numbers);
+        int argb = button.color().map(Color::argb).orElse(numbers);
         if (button.hot()) {
-          fill.setColor(new lotus.api.Color(argb).withAlpha(0.15).argb());
+          fill.setColor(new Color(argb).withAlpha(0.15).argb());
           canvas.drawRRect(
-              io.github.humbleui.types.RRect.makeXYWH(
-                  cell.x(), cell.y(), cell.width(), cell.height(), 3),
-              fill);
+              RRect.makeXYWH(cell.x(), cell.y(), cell.width(), cell.height(), 3), fill);
         }
         icon(button.icon(), view.lineHeight() * 0.7f, cell, argb, canvas);
       }
@@ -519,9 +536,7 @@ public final class Painter {
           fill.setColor(t.color().argb());
           for (var w : view.tints()) {
             canvas.drawRRect(
-                io.github.humbleui.types.RRect.makeXYWH(
-                    w.x() - 1, w.y() + 1, w.width() + 2, w.height() - 2, 3),
-                fill);
+                RRect.makeXYWH(w.x() - 1, w.y() + 1, w.width() + 2, w.height() - 2, 3), fill);
           }
         });
     fill.setColor(ed.matchStyle().background().orElse(options.accent().withAlpha(0.3)).argb());
@@ -532,7 +547,7 @@ public final class Painter {
     for (var sel : view.selection()) {
       if (opts.roundedSelection()) {
         canvas.drawRRect(
-            io.github.humbleui.types.RRect.makeXYWH(
+            RRect.makeXYWH(
                 sel.x(), sel.y(), sel.width(), sel.height(), Math.min(3, sel.height() / 4)),
             fill);
       } else {
@@ -547,9 +562,7 @@ public final class Painter {
       fill.setColor(pill.color().argb());
       var p = pill.rect();
       canvas.drawRRect(
-          io.github.humbleui.types.RRect.makeXYWH(
-              p.x(), p.y(), p.width(), p.height(), Math.min(4, p.height() / 3)),
-          fill);
+          RRect.makeXYWH(p.x(), p.y(), p.width(), p.height(), Math.min(4, p.height() / 3)), fill);
     }
     for (var row : view.rows()) {
       text.drawRuns(
@@ -566,19 +579,16 @@ public final class Painter {
           canvas,
           row.text(),
           view.spec(),
-          row.color().map(lotus.api.Color::argb).orElse(ink),
+          row.color().map(Color::argb).orElse(ink),
           row.runs(),
           view.left(),
           row.y());
       canvas.restoreToCount(clip);
     }
     for (var e : view.ellipses()) { // what a closed fold hides: a pill with three dots
-      fill.setColor(new lotus.api.Color(ink).withAlpha(0.1).argb());
-      canvas.drawRRect(
-          io.github.humbleui.types.RRect.makeXYWH(
-              e.x(), e.y(), e.width(), e.height(), e.height() / 2),
-          fill);
-      fill.setColor(new lotus.api.Color(ink).withAlpha(0.6).argb());
+      fill.setColor(new Color(ink).withAlpha(0.1).argb());
+      canvas.drawRRect(RRect.makeXYWH(e.x(), e.y(), e.width(), e.height(), e.height() / 2), fill);
+      fill.setColor(new Color(ink).withAlpha(0.6).argb());
       float dot = Math.max(1f, e.height() / 9);
       for (int i = -1; i <= 1; i++) {
         canvas.drawCircle(
@@ -589,7 +599,7 @@ public final class Painter {
     for (var note : decor.notes()) {
       text.draw(
           canvas,
-          lotus.core.Lines.expand(note.text()),
+          Lines.expand(note.text()),
           view.spec(),
           note.color().argb(),
           note.x(),
@@ -600,7 +610,7 @@ public final class Painter {
         .ifPresent(g ->
             text.draw(
                 canvas,
-                lotus.core.Lines.expand(g.text()),
+                Lines.expand(g.text()),
                 view.spec(),
                 g.color().argb(),
                 g.x(),
@@ -673,7 +683,7 @@ public final class Painter {
 
   /** White space shown: a dot in the middle of a space's cell, an arrow across a tab's. */
   private static void whitespace(
-      Canvas canvas, Interaction.Decorations decor, lotus.api.Color color, Paint fill) {
+      Canvas canvas, Interaction.Decorations decor, Color color, Paint fill) {
     if (decor.spaces().isEmpty() && decor.tabs().isEmpty()) {
       return;
     }
@@ -687,7 +697,7 @@ public final class Painter {
             .setAntiAlias(true)
             .setMode(PaintMode.STROKE)
             .setStrokeWidth(1)
-            .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
+            .setStrokeCap(PaintStrokeCap.ROUND)
             .setColor(color.argb())) {
       for (var c : decor.tabs()) {
         float y = c.y() + c.height() / 2;
@@ -713,9 +723,7 @@ public final class Painter {
     look.background()
         .ifPresent(c -> {
           fill.setColor(c.argb());
-          canvas.drawRRect(
-              io.github.humbleui.types.RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius),
-              fill);
+          canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), fill);
         });
     look.border()
         .ifPresent(b -> {
@@ -727,21 +735,19 @@ public final class Painter {
                   .setColor(b.color().argb())) {
             float h = b.width() / 2;
             canvas.drawRRect(
-                io.github.humbleui.types.RRect.makeXYWH(
+                RRect.makeXYWH(
                     r.x() + h, r.y() + h, r.width() - b.width(), r.height() - b.width(), radius),
                 edge);
           }
         });
-    int color = look.color().map(lotus.api.Color::argb).orElse(ink);
-    var hover = look.hover().flatMap(lotus.api.Style::background);
+    int color = look.color().map(Color::argb).orElse(ink);
+    var hover = look.hover().flatMap(Style::background);
     for (var button : bar.buttons()) {
       var b = button.rect();
       if (button.hot() && hover.isPresent()) {
         fill.setColor(hover.get().argb());
         canvas.drawRRect(
-            io.github.humbleui.types.RRect.makeXYWH(
-                b.x(), b.y(), b.width(), b.height(), Math.min(4, b.height() / 3)),
-            fill);
+            RRect.makeXYWH(b.x(), b.y(), b.width(), b.height(), Math.min(4, b.height() / 3)), fill);
       }
       if (button.icon().isPresent()) {
         icon(button.icon().get(), b.height() * 0.7f, b, color, canvas);
@@ -775,7 +781,7 @@ public final class Painter {
           io.github.humbleui.types.Rect.makeXYWH(r.x(), r.y(), r.width(), r.height()), fill);
       return;
     }
-    try (var path = new io.github.humbleui.skija.PathBuilder()) {
+    try (var path = new PathBuilder()) {
       path.moveTo(r.x(), r.y());
       path.lineTo(r.x() + r.width(), r.y() + r.height() / 2);
       path.lineTo(r.x(), r.y() + r.height());
@@ -796,26 +802,24 @@ public final class Painter {
       io.github.humbleui.types.Rect cell,
       boolean closed,
       boolean hot,
-      lotus.api.Color color,
+      Color color,
       Paint fill) {
     float cx = cell.getLeft() + cell.getWidth() / 2;
     float cy = cell.getTop() + cell.getHeight() / 2;
     float box = Math.min(cell.getWidth(), cell.getHeight());
     if (hot) {
       fill.setColor(color.withAlpha(0.12).argb());
-      canvas.drawRRect(
-          io.github.humbleui.types.RRect.makeXYWH(cx - box / 2, cy - box / 2, box, box, box / 4),
-          fill);
+      canvas.drawRRect(RRect.makeXYWH(cx - box / 2, cy - box / 2, box, box, box / 4), fill);
     }
     float h = box * 0.3f;
-    try (var path = new io.github.humbleui.skija.PathBuilder();
+    try (var path = new PathBuilder();
         var line =
             new Paint()
                 .setAntiAlias(true)
                 .setMode(PaintMode.STROKE)
                 .setStrokeWidth(1.4f)
-                .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
-                .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
+                .setStrokeCap(PaintStrokeCap.ROUND)
+                .setStrokeJoin(PaintStrokeJoin.ROUND)
                 .setColor(color.withAlpha(hot ? 0.95 : closed ? 0.75 : 0.55).argb())) {
       if (closed) {
         path.moveTo(cx - h * 0.6f, cy - h * 1.2f);
@@ -839,7 +843,7 @@ public final class Painter {
   private static void minimap(Canvas canvas, Interaction.Minimap mm, int ink, Paint fill) {
     int save = canvas.save();
     canvas.clipRect(rect(mm.area()));
-    var inkColor = new lotus.api.Color(ink);
+    var inkColor = new Color(ink);
     fill.setColor(inkColor.withAlpha(0.07).argb()); // the band of what the editor shows
     canvas.drawRect(rect(mm.viewport()), fill);
     for (var b : mm.blocks()) {
@@ -862,7 +866,7 @@ public final class Painter {
     var r = w.span();
     float base = r.y() + r.height() - 1.5f;
     float end = r.x() + Math.max(r.width(), 4);
-    try (var path = new io.github.humbleui.skija.PathBuilder();
+    try (var path = new PathBuilder();
         var line =
             new Paint()
                 .setAntiAlias(true)
@@ -892,8 +896,7 @@ public final class Painter {
   }
 
   /** Parsed icon paths, kept for the life of the program: icon sets are small and fixed. */
-  private static final java.util.Map<lotus.api.Icon, java.util.List<io.github.humbleui.skija.Path>>
-      ICONS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final Map<Icon, List<Path>> ICONS = new ConcurrentHashMap<>();
 
   /**
    * Strokes (or, for a filled icon, fills) {@code g}'s paths, scaled to its size and centred in
@@ -904,18 +907,15 @@ public final class Painter {
   }
 
   /** Draws {@code icon} at most {@code size} wide, centred in {@code r}, in {@code argb}. */
-  private static void icon(lotus.api.Icon icon, float size, Rect r, int argb, Canvas canvas) {
+  private static void icon(Icon icon, float size, Rect r, int argb, Canvas canvas) {
     // a filled icon's shapes cut holes in each other (even-odd), as its SVG draws them
     var paths =
         ICONS.computeIfAbsent(
             icon,
             i ->
                 i.paths().stream()
-                    .map(io.github.humbleui.skija.Path::makeFromSVGString)
-                    .map(p ->
-                        i.filled()
-                            ? p.setFillMode(io.github.humbleui.skija.PathFillMode.EVEN_ODD)
-                            : p)
+                    .map(Path::makeFromSVGString)
+                    .map(p -> i.filled() ? p.setFillMode(PathFillMode.EVEN_ODD) : p)
                     .toList());
     float side = Math.min(size, Math.min(r.width(), r.height()));
     float scale = side / (icon.viewBox() - 2 * icon.crop());
@@ -931,9 +931,7 @@ public final class Painter {
   }
 
   /** Smooth when a picture is scaled down: linear between mipmap levels. */
-  private static final io.github.humbleui.skija.SamplingMode SMOOTH =
-      new io.github.humbleui.skija.FilterMipmap(
-          io.github.humbleui.skija.FilterMode.LINEAR, io.github.humbleui.skija.MipmapMode.LINEAR);
+  private static final SamplingMode SMOOTH = new FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR);
 
   /**
    * {@code r} with its edges moved to the nearest whole device pixels, when the canvas only scales
@@ -959,7 +957,7 @@ public final class Painter {
    */
   private static void picture(
       Node.Picture<?> p, Rect r, Canvas canvas, RenderOptions options, Paint fill) {
-    var at = rect(lotus.core.Layout.fit(p, r));
+    var at = rect(Layout.fit(p, r));
     p.style()
         .background()
         .ifPresent(c -> {
@@ -999,11 +997,10 @@ public final class Painter {
   /** Parsed drawing paths by their SVG text, the least lately used freed past {@code DRAWN_MAX}. */
   private static final int DRAWN_MAX = 4_096;
 
-  private static final java.util.LinkedHashMap<String, io.github.humbleui.skija.Path> DRAWN =
-      new java.util.LinkedHashMap<>(256, 0.75f, true) {
+  private static final LinkedHashMap<String, Path> DRAWN =
+      new LinkedHashMap<>(256, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(
-            java.util.Map.Entry<String, io.github.humbleui.skija.Path> e) {
+        protected boolean removeEldestEntry(Map.Entry<String, Path> e) {
           if (size() > DRAWN_MAX) {
             e.getValue().close();
             return true;
@@ -1012,13 +1009,13 @@ public final class Painter {
         }
       };
 
-  private static io.github.humbleui.skija.Path path(String d) {
+  private static Path path(String d) {
     synchronized (DRAWN) {
       return DRAWN.computeIfAbsent(
           d,
           x -> {
-            var p = io.github.humbleui.skija.Path.makeFromSVGString(x);
-            return p == null ? new io.github.humbleui.skija.Path() : p;
+            var p = Path.makeFromSVGString(x);
+            return p == null ? new Path() : p;
           });
     }
   }
@@ -1028,7 +1025,7 @@ public final class Painter {
    * its paths filled then stroked, its labels in the node's family, each centred on its line.
    */
   private static void drawing(Node.Drawing<?> d, Rect r, Canvas canvas, SkiaText text, Paint fill) {
-    var at = lotus.core.Layout.fit(d, r);
+    var at = Layout.fit(d, r);
     d.style()
         .background()
         .ifPresent(c -> {
@@ -1043,7 +1040,7 @@ public final class Painter {
    * labels in {@code family}, each centred on its line.
    */
   private static void shapes(
-      lotus.api.Drawing drawing, Rect at, Canvas canvas, SkiaText text, String family) {
+      Drawing drawing, Rect at, Canvas canvas, SkiaText text, String family) {
     float scale = at.width() / drawing.width();
     int save = canvas.save();
     canvas.translate(at.x(), at.y());
@@ -1051,7 +1048,7 @@ public final class Painter {
     try (var paint = new Paint().setAntiAlias(true)) {
       for (var shape : drawing.shapes()) {
         switch (shape) {
-          case lotus.api.Drawing.Path p -> {
+          case Drawing.Path p -> {
             var path = path(p.d());
             if (p.fill().isPresent()) {
               paint.setMode(PaintMode.FILL).setPathEffect(null).setColor(p.fill().get().argb());
@@ -1061,18 +1058,17 @@ public final class Painter {
               paint
                   .setMode(PaintMode.STROKE)
                   .setStrokeWidth(p.strokeWidth())
-                  .setStrokeJoin(io.github.humbleui.skija.PaintStrokeJoin.ROUND)
-                  .setStrokeCap(io.github.humbleui.skija.PaintStrokeCap.ROUND)
+                  .setStrokeJoin(PaintStrokeJoin.ROUND)
+                  .setStrokeCap(PaintStrokeCap.ROUND)
                   .setPathEffect(
                       p.dash() > 0
-                          ? io.github.humbleui.skija.PathEffect.makeDash(
-                              new float[] {p.dash(), p.dash() * 0.75f}, 0)
+                          ? PathEffect.makeDash(new float[] {p.dash(), p.dash() * 0.75f}, 0)
                           : null)
                   .setColor(p.stroke().get().argb());
               canvas.drawPath(path, paint);
             }
           }
-          case lotus.api.Drawing.Label l -> {
+          case Drawing.Label l -> {
             var spec = new TextSpec(l.size(), l.weight(), 0, 0, 1, family);
             var size = text.measure(l.text(), spec, Float.MAX_VALUE);
             float x =
@@ -1108,9 +1104,9 @@ public final class Painter {
       Node.Grid<?> g, Rect r, Canvas canvas, SkiaText text, RenderOptions options, Paint fill) {
     paintBox(g.style(), r, canvas, fill);
     var cells = g.cells();
-    var m = lotus.core.Grids.metrics(g, text);
-    var at = lotus.core.Grids.content(g, r);
-    var base = lotus.core.Grids.spec(g);
+    var m = Grids.metrics(g, text);
+    var at = Grids.content(g, r);
+    var base = Grids.spec(g);
     int save = canvas.save();
     canvas.clipRect(rect(r));
     int ground = g.style().background().orElse(options.background()).argb();
@@ -1132,7 +1128,7 @@ public final class Painter {
             look.bold() || look.italic()
                 ? new TextSpec(
                     base.fontSize(),
-                    look.bold() ? lotus.api.FontWeight.BOLD : base.weight(),
+                    look.bold() ? FontWeight.BOLD : base.weight(),
                     base.lineHeight(),
                     0,
                     1,
@@ -1215,13 +1211,13 @@ public final class Painter {
   private static void cursor(
       Canvas canvas,
       SkiaText text,
-      lotus.api.Cells cells,
-      lotus.api.Cells.Cursor c,
+      Cells cells,
+      Cells.Cursor c,
       TextSpec base,
       int ground,
       float x,
       float y,
-      lotus.core.Grids.Metrics m,
+      Grids.Metrics m,
       Paint fill,
       Pixels px) {
     fill.setColor(c.color().argb());
@@ -1261,7 +1257,7 @@ public final class Painter {
   }
 
   /** The character drawn at {@code row}, {@code column}, if a run covers it. */
-  private static Optional<String> under(lotus.api.Cells cells, int row, int column) {
+  private static Optional<String> under(Cells cells, int row, int column) {
     if (row >= cells.lines().size()) {
       return Optional.empty();
     }
@@ -1294,12 +1290,12 @@ public final class Painter {
       int color,
       float x,
       float y,
-      lotus.core.Grids.Metrics m,
+      Grids.Metrics m,
       Pixels px) {
     int count = s.codePointCount(0, s.length());
     int per = Math.max(1, width / Math.max(1, count));
     if (count * per != width) {
-      var composed = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC);
+      var composed = Normalizer.normalize(s, Normalizer.Form.NFC);
       if (composed.codePointCount(0, composed.length())
           == 1) { // Vietnamese typed decomposed, an accent
         runText(canvas, text, composed, width, spec, color, x, y, m, px);
@@ -1413,7 +1409,7 @@ public final class Painter {
         && r.height() > 0) { // light from above: white at the top edge, fading out downwards
       int top = (Math.round((float) sheen * 255) << 24) | 0xFFFFFF;
       try (var shader =
-              io.github.humbleui.skija.Shader.makeLinearGradient(
+              Shader.makeLinearGradient(
                   r.x(), r.y(), r.x(), r.y() + r.height(), new int[] {top, 0x00FFFFFF});
           var light = new Paint().setAntiAlias(true).setShader(shader)) {
         canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), radius), light);

@@ -2,13 +2,18 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
 import lotus.api.EditorOptions;
 import lotus.api.EditorOptions.AutoIndent;
 import lotus.api.Indent;
 import lotus.api.Syntax;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * Enter and typed pairs as {@link EditorOptions} say: indent, comments carried on, surrounding a
@@ -98,9 +103,9 @@ class TextEditOptionsTest {
         .isEqualTo(c.newline(FOUR).text());
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> typed() {
-    return net.jqwik.api.Arbitraries.of("(", ")", "[", "{", "}", "\"", "'", "a", " ", "xy");
+  @Provide
+  Arbitrary<String> typed() {
+    return Arbitraries.of("(", ")", "[", "{", "}", "\"", "'", "a", " ", "xy");
   }
 
   @Example
@@ -118,19 +123,18 @@ class TextEditOptionsTest {
 
   @Property
   void pastingIndentedKeepsTheLinesWords(
-      @ForAll("pastes") String pasted,
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 8) int indent) {
+      @ForAll("pastes") String pasted, @ForAll @IntRange(max = 8) int indent) {
     var e = at(" ".repeat(indent), indent);
     var after = e.pasteIndented(pasted).text().toString();
-    assertThat(java.util.Arrays.stream(after.split("\n", -1)).map(String::strip).toList())
+    assertThat(Arrays.stream(after.split("\n", -1)).map(String::strip).toList())
         .isEqualTo(
-            java.util.Arrays.stream((" ".repeat(indent) + pasted).split("\n", -1))
+            Arrays.stream((" ".repeat(indent) + pasted).split("\n", -1))
                 .map(String::strip)
                 .toList());
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> pastes() {
-    return net.jqwik.api.Arbitraries.strings().withChars(" \tab\n").ofMaxLength(40);
+  @Provide
+  Arbitrary<String> pastes() {
+    return Arbitraries.strings().withChars(" \tab\n").ofMaxLength(40);
   }
 }

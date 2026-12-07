@@ -175,7 +175,7 @@ public final class Measured<M> {
    * Stage.step}), by {@code visible} the first time; none when the tree holds no cycle. The caller
    * does not change the array.
    */
-  double[] cycling(java.util.function.Supplier<double[]> visible) {
+  double[] cycling(Supplier<double[]> visible) {
     if (!index().cycles()) {
       return NO_STEPS;
     }

@@ -6,15 +6,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.api.Color;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Look;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -43,7 +48,7 @@ class ThemePickerTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(dir)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -61,10 +66,10 @@ class ThemePickerTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE,
+            GitPort.NONE,
+            ProcessPort.NONE,
             HotExit.Backups.NONE,
-            Consoles.immediate(lotus.process.ProcessPort.NONE),
+            Consoles.immediate(ProcessPort.NONE),
             HotExit.Backups.NONE,
             store,
             Gallery.NONE);
@@ -163,7 +168,7 @@ class ThemePickerTest {
   @Example
   void aTabsSyntaxColoursGiveWayWhilePreviewingAndComeBackOnEscape() throws IOException {
     var app = start();
-    var colours = lotus.kit.SyntaxTheme.parse(ExtensionsTest.THEME, "owl").fold(s -> s, e -> null);
+    var colours = SyntaxTheme.parse(ExtensionsTest.THEME, "owl").fold(s -> s, e -> null);
     var shown = app.state().syntax(Optional.ofNullable(colours));
     var o =
         new ThemePicker.Open(
@@ -198,7 +203,7 @@ class ThemePickerTest {
     var owl = new ThemeChoice.Installed("sdras.night-owl", "Night Owl");
     assertThat(app.state().prefs().theme()).isEqualTo(owl);
     assertThat(app.state().imported().orElseThrow().theme().background())
-        .isEqualTo(lotus.api.Color.hex(0x011627));
+        .isEqualTo(Color.hex(0x011627));
     app.key("enter").settle();
     assertThat(saved.getLast().theme()).isEqualTo(owl);
   }

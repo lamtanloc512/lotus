@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -114,7 +115,7 @@ final class Repos {
     }
   }
 
-  private static byte[] bytes(java.io.InputStream in) {
+  private static byte[] bytes(InputStream in) {
     try (in) {
       return in.readAllBytes();
     } catch (IOException e) {

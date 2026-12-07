@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.PluginStore;
+import lotus.agent.Plugins;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -70,7 +72,7 @@ final class CustomizeShots {
     write(root.resolve(".claude/agents/reviewer.md"), "---\ndescription: Reviews\n---\nx\n");
     var market = dir.resolve("acme-market");
     write(
-        market.resolve(lotus.agent.Plugins.MARKETPLACE),
+        market.resolve(Plugins.MARKETPLACE),
         """
         {"name": "acme-tools", "owner": {"name": "Acme"}, "plugins": [
           {"name": "lint", "source": "./lint", "description": "Lints a change with the project's own rules"},
@@ -157,7 +159,7 @@ final class CustomizeShots {
                 new Menus.ShowMenu(
                     new Menus.AgentRow(
                         new Customize.Row.PluginRow("code-review", "code-review", true)),
-                    new lotus.api.Anchor(1040, 330, 1200, 900, 20, 20)))
+                    new Anchor(1040, 330, 1200, 900, 20, 20)))
             .settle();
         write(out, "customize-menu" + suffix, app, text, theme);
         app.send(new Menus.CloseMenu())
@@ -180,7 +182,7 @@ final class CustomizeShots {
       Map<String, String> servers)
       throws IOException {
     write(
-        at.resolve(lotus.agent.Plugins.MANIFEST),
+        at.resolve(Plugins.MANIFEST),
         "{\"name\": \""
             + name
             + "\", \"version\": \""

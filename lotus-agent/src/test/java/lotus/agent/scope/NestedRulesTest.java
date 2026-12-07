@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.agentscope.core.agent.RuntimeContext;
 import java.nio.file.Files;
+import java.util.Comparator;
 import net.jqwik.api.Example;
 
 /**
@@ -44,7 +45,7 @@ class NestedRulesTest {
           .doesNotContain("Instructions");
     } finally {
       try (var walk = Files.walk(root)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

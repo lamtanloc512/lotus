@@ -6,12 +6,22 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import lotus.api.Platform;
+import lotus.core.Report;
 
 /**
  * Where programs are found: the user's shell {@code PATH}, as a terminal has it, then this
@@ -52,11 +62,8 @@ final class SearchPath {
    * @param nvm the names of the folders in {@code ~/.nvm/versions/node} ({@code v22.1.0}...)
    */
   static List<String> known(
-      lotus.api.Platform platform,
-      java.util.Map<String, String> env,
-      String home,
-      List<String> nvm) {
-    if (platform == lotus.api.Platform.WINDOWS) {
+      Platform platform, Map<String, String> env, String home, List<String> nvm) {
+    if (platform == Platform.WINDOWS) {
       var out = new ArrayList<String>();
       out.add(home + "\\.local\\bin");
       Optional.ofNullable(env.get("LOCALAPPDATA"))
@@ -170,7 +177,7 @@ final class SearchPath {
     } catch (IOException | RuntimeException e) {
       // no nvm
     }
-    dirs.addAll(known(lotus.api.Platform.current(), System.getenv(), home, nvm));
+    dirs.addAll(known(Platform.current(), System.getenv(), home, nvm));
     var out = new ArrayList<Path>();
     for (var d : dirs) {
       if (!d.isBlank()) {
@@ -189,7 +196,7 @@ final class SearchPath {
     return dirs.stream()
         .map(Path::toString)
         .filter(d -> !d.contains("\n"))
-        .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+        .collect(Collectors.joining("\n", "", "\n"));
   }
 
   /**
@@ -220,8 +227,7 @@ final class SearchPath {
    * @param asking asks the login shell for its {@code PATH}; runs on another thread
    * @param wait how long the caller waits for the shell
    */
-  static List<Path> startup(
-      Path cache, java.util.function.Supplier<Optional<String>> asking, java.time.Duration wait) {
+  static List<Path> startup(Path cache, Supplier<Optional<String>> asking, Duration wait) {
     var kept = Optional.<List<Path>>empty();
     try {
       kept = Optional.of(parse(Files.readString(cache))).filter(l -> !l.isEmpty());
@@ -229,7 +235,7 @@ final class SearchPath {
       // none kept yet
     }
     var before = kept;
-    var answer = new java.util.concurrent.CompletableFuture<Optional<List<Path>>>();
+    var answer = new CompletableFuture<Optional<List<Path>>>();
     Thread.ofPlatform()
         .daemon()
         .name("lotuspad-login-path")
@@ -246,17 +252,17 @@ final class SearchPath {
       return kept.get();
     }
     try {
-      var fresh = answer.get(wait.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+      var fresh = answer.get(wait.toMillis(), TimeUnit.MILLISECONDS);
       if (fresh.isPresent()) {
         return fresh.get();
       }
-    } catch (java.util.concurrent.TimeoutException e) {
-      lotus.core.Report.line(
+    } catch (TimeoutException e) {
+      Report.line(
           "the login shell did not print its PATH within "
               + wait.toMillis()
               + " ms; starting with the usual places");
-    } catch (java.util.concurrent.ExecutionException e) {
-      lotus.core.Report.line("could not read the login shell's PATH: " + e.getCause());
+    } catch (ExecutionException e) {
+      Report.line("could not read the login shell's PATH: " + e.getCause());
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
@@ -268,13 +274,9 @@ final class SearchPath {
       Files.createDirectories(cache.getParent());
       var part = cache.resolveSibling(cache.getFileName() + ".part");
       Files.writeString(part, print(dirs));
-      Files.move(
-          part,
-          cache,
-          java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-          java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+      Files.move(part, cache, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     } catch (IOException e) {
-      lotus.core.Report.line("could not keep the search path in " + cache + ": " + e.getMessage());
+      Report.line("could not keep the search path in " + cache + ": " + e.getMessage());
     }
   }
 

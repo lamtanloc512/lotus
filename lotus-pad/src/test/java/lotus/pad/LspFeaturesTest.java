@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.jqwik.api.Example;
@@ -30,6 +31,7 @@ import org.eclipse.lsp4j.SymbolKind;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageServer;
+import org.eclipse.lsp4j.services.TextDocumentService;
 
 /**
  * The client's declaration, call hierarchy and range formatting against a scripted server: what
@@ -53,7 +55,7 @@ class LspFeaturesTest {
   void stop() throws IOException {
     clients.close();
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -75,7 +77,7 @@ class LspFeaturesTest {
     var text =
         Proxy.newProxyInstance(
             getClass().getClassLoader(),
-            new Class<?>[] {org.eclipse.lsp4j.services.TextDocumentService.class},
+            new Class<?>[] {TextDocumentService.class},
             (proxy, method, args) -> {
               switch (method.getName()) {
                 case "declaration" -> {

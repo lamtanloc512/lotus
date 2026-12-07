@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lotus.api.Indent;
 
 /**
  * {@code .editorconfig} files (task 5.11, <a href="https://spec.editorconfig.org">the
@@ -171,8 +173,7 @@ record EditorConfig(boolean root, List<Section> sections) {
         case '{' -> {
           int end = g.indexOf('}', i + 1);
           var inside = end < 0 ? "" : g.substring(i + 1, end);
-          var range =
-              java.util.regex.Pattern.compile("([+-]?\\d+)\\.\\.([+-]?\\d+)").matcher(inside);
+          var range = Pattern.compile("([+-]?\\d+)\\.\\.([+-]?\\d+)").matcher(inside);
           if (end > 0 && range.matches()) {
             long a = Long.parseLong(range.group(1));
             long b = Long.parseLong(range.group(2));
@@ -234,16 +235,16 @@ record EditorConfig(boolean root, List<Section> sections) {
   }
 
   /** The indent the properties ask for, when they say how to indent. */
-  static Optional<lotus.api.Indent> indent(Map<String, String> p, lotus.api.Indent like) {
+  static Optional<Indent> indent(Map<String, String> p, Indent like) {
     var style = p.get("indent_style");
     var size = p.get("indent_size");
     if ("tab".equals(style)) {
-      return Optional.of(like.unit(lotus.api.Indent.TABS));
+      return Optional.of(like.unit(Indent.TABS));
     }
     int n = number(size).or(() -> number(p.get("tab_width"))).orElse(-1);
     if ("space".equals(style) || (style == null && n > 0)) {
-      int columns = n > 0 ? n : like.tabs() ? lotus.api.Indent.TAB_COLUMNS : like.columns();
-      return Optional.of(like.unit(lotus.api.Indent.spaces(Math.clamp(columns, 1, 8))));
+      int columns = n > 0 ? n : like.tabs() ? Indent.TAB_COLUMNS : like.columns();
+      return Optional.of(like.unit(Indent.spaces(Math.clamp(columns, 1, 8))));
     }
     return Optional.empty();
   }
@@ -306,7 +307,7 @@ record EditorConfig(boolean root, List<Section> sections) {
           if (c.root()) {
             break;
           }
-        } catch (IOException | java.io.UncheckedIOException e) {
+        } catch (IOException | UncheckedIOException e) {
           // unreadable: as if it were not there
         }
       }

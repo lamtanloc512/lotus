@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.io.Serial;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -207,15 +208,15 @@ final class Search {
    * Each match in {@code text} with what {@link #replaceAll} puts in its place, in order (law:
    * putting each in gives {@link #replaceAll}'s text).
    */
-  static Result<java.util.List<Replacement>> replacements(String text, Find find, String with) {
+  static Result<List<Replacement>> replacements(String text, Find find, String with) {
     if (find.isEmpty()) {
-      return Result.ok(java.util.List.of());
+      return Result.ok(List.of());
     }
     return run(
         text,
         find,
         m -> {
-          var out = new java.util.ArrayList<Replacement>();
+          var out = new ArrayList<Replacement>();
           var sb = new StringBuilder();
           int last = 0;
           while (m.find()) {
@@ -226,7 +227,7 @@ final class Search {
               last = m.end();
             }
           }
-          return java.util.List.copyOf(out);
+          return List.copyOf(out);
         });
   }
 
@@ -278,7 +279,7 @@ final class Search {
   }
 
   private static final class Exhausted extends RuntimeException {
-    @java.io.Serial private static final long serialVersionUID = 1L;
+    @Serial private static final long serialVersionUID = 1L;
 
     Exhausted() {
       super(null, null, false, false);

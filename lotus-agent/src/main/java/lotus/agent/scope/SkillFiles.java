@@ -2,17 +2,26 @@ package lotus.agent.scope;
 
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lotus.agent.PluginStore;
 import lotus.agent.Plugins;
 import lotus.agent.Skills;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Ledger;
+import lotus.agent.setup.Switches;
+import lotus.agent.setup.Target;
 
 /**
  * Skills and custom commands on disk: the user's ({@code ~/.lotuspad/skills}, {@code
@@ -31,7 +40,7 @@ public final class SkillFiles {
   private final List<Path> commandDirs;
   private final List<Path> agentDirs;
   private final Supplier<List<PluginStore.Installed>> plugins;
-  private final java.util.function.Predicate<lotus.agent.setup.Item> uses;
+  private final Predicate<Item> uses;
 
   /**
    * The skills and commands of {@code settingsFolder} (the user's), of the plugins on in its {@code
@@ -43,13 +52,10 @@ public final class SkillFiles {
         root,
         () ->
             PluginStore.of(settingsFolder).installed().enabled().stream()
-                .filter(p ->
-                    own(settingsFolder, root)
-                        .on(
-                            lotus.agent.setup.Item.plugin(p.entry().id()),
-                            lotus.agent.setup.Target.LOTUS))
+                .filter(
+                    p -> own(settingsFolder, root).on(Item.plugin(p.entry().id()), Target.LOTUS))
                 .toList(),
-        item -> own(settingsFolder, root).on(item, lotus.agent.setup.Target.LOTUS));
+        item -> own(settingsFolder, root).on(item, Target.LOTUS));
   }
 
   /**
@@ -65,9 +71,9 @@ public final class SkillFiles {
       Path settingsFolder,
       Path root,
       Supplier<List<PluginStore.Installed>> plugins,
-      java.util.function.Predicate<lotus.agent.setup.Item> uses) {
+      Predicate<Item> uses) {
     this.plugins = plugins;
-    this.uses = java.util.Objects.requireNonNull(uses, "uses");
+    this.uses = Objects.requireNonNull(uses, "uses");
     skillDirs =
         List.of(
             settingsFolder.resolve("skills"),
@@ -92,11 +98,11 @@ public final class SkillFiles {
    * @param file its file
    * @param plugin the plugin that gives it, or empty for the user's and the project's own
    */
-  public record Found<T>(T value, Path file, java.util.Optional<String> plugin) {
+  public record Found<T>(T value, Path file, Optional<String> plugin) {
     public Found {
-      java.util.Objects.requireNonNull(value, "value");
-      java.util.Objects.requireNonNull(file, "file");
-      java.util.Objects.requireNonNull(plugin, "plugin");
+      Objects.requireNonNull(value, "value");
+      Objects.requireNonNull(file, "file");
+      Objects.requireNonNull(plugin, "plugin");
     }
   }
 
@@ -108,26 +114,24 @@ public final class SkillFiles {
   /**
    * The switches of {@code settingsFolder} with {@code root}'s over them, as the disk has them now.
    */
-  private static lotus.agent.setup.Switches own(Path settingsFolder, Path root) {
-    return read(settingsFolder.resolve(lotus.agent.setup.Ledger.FILE))
-        .map(lotus.agent.setup.Ledger::parse)
-        .orElse(lotus.agent.setup.Ledger.EMPTY)
+  private static Switches own(Path settingsFolder, Path root) {
+    return read(settingsFolder.resolve(Ledger.FILE))
+        .map(Ledger::parse)
+        .orElse(Ledger.EMPTY)
         .defaults()
-        .combine(switches(settingsFolder.resolve(lotus.agent.setup.Switches.FILE)))
-        .combine(switches(root.resolve(".lotuspad").resolve(lotus.agent.setup.Switches.FILE)));
+        .combine(switches(settingsFolder.resolve(Switches.FILE)))
+        .combine(switches(root.resolve(".lotuspad").resolve(Switches.FILE)));
   }
 
-  private static lotus.agent.setup.Switches switches(Path file) {
-    return read(file)
-        .map(lotus.agent.setup.Switches::parse)
-        .orElse(lotus.agent.setup.Switches.EMPTY);
+  private static Switches switches(Path file) {
+    return read(file).map(Switches::parse).orElse(Switches.EMPTY);
   }
 
   /** The skills found, each with its file and plugin. */
   public List<Found<Skills.Skill>> skillsFound() {
     var out = new LinkedHashMap<String, Found<Skills.Skill>>();
     for (var p : plugins.get()) {
-      var plugin = java.util.Optional.of(p.manifest().name());
+      var plugin = Optional.of(p.manifest().name());
       for (var path : p.manifest().skillPaths()) {
         var dir = p.root().resolve(path).normalize();
         if (!dir.startsWith(p.root())) {
@@ -155,13 +159,11 @@ public final class SkillFiles {
         read(file)
             .ifPresent(text -> {
               var s = Skills.skill(folder.getFileName().toString(), file.toString(), text);
-              out.put(s.name(), new Found<>(s, file, java.util.Optional.empty()));
+              out.put(s.name(), new Found<>(s, file, Optional.empty()));
             });
       }
     }
-    return out.values().stream()
-        .filter(f -> uses.test(lotus.agent.setup.Item.skill(f.value().name())))
-        .toList();
+    return out.values().stream().filter(f -> uses.test(Item.skill(f.value().name()))).toList();
   }
 
   /** The custom commands found, by name; later folders take the place of earlier ones. */
@@ -173,7 +175,7 @@ public final class SkillFiles {
   public List<Found<Skills.Command>> commandsFound() {
     var out = new LinkedHashMap<String, Found<Skills.Command>>();
     for (var p : plugins.get()) {
-      var plugin = java.util.Optional.of(p.manifest().name());
+      var plugin = Optional.of(p.manifest().name());
       for (var path : p.manifest().commandPaths()) {
         var start = p.root().resolve(path).normalize();
         if (!start.startsWith(p.root())) {
@@ -187,9 +189,7 @@ public final class SkillFiles {
           var name =
               Plugins.named(
                   p.manifest().name(),
-                  relative
-                      .substring(0, relative.length() - 3)
-                      .replace(java.io.File.separatorChar, ':'));
+                  relative.substring(0, relative.length() - 3).replace(File.separatorChar, ':'));
           read(file)
               .ifPresent(text -> {
                 var c = Skills.command(name, text);
@@ -213,15 +213,11 @@ public final class SkillFiles {
           var bare = name.substring(0, name.length() - 3);
           read(file)
               .ifPresent(text ->
-                  out.put(
-                      bare,
-                      new Found<>(Skills.command(bare, text), file, java.util.Optional.empty())));
+                  out.put(bare, new Found<>(Skills.command(bare, text), file, Optional.empty())));
         }
       }
     }
-    return out.values().stream()
-        .filter(f -> uses.test(lotus.agent.setup.Item.command(f.value().name())))
-        .toList();
+    return out.values().stream().filter(f -> uses.test(Item.command(f.value().name()))).toList();
   }
 
   /**
@@ -239,7 +235,7 @@ public final class SkillFiles {
   public List<Found<Skills.AgentDef>> agentsFound() {
     var out = new LinkedHashMap<String, Found<Skills.AgentDef>>();
     for (var p : plugins.get()) {
-      var plugin = java.util.Optional.of(p.manifest().name());
+      var plugin = Optional.of(p.manifest().name());
       for (var path : p.manifest().agentPaths()) {
         var start = p.root().resolve(path).normalize();
         if (!start.startsWith(p.root())) {
@@ -269,14 +265,12 @@ public final class SkillFiles {
           read(file)
               .ifPresent(text -> {
                 var a = Skills.agent(name.substring(0, name.length() - 3), text);
-                out.put(a.name(), new Found<>(a, file, java.util.Optional.empty()));
+                out.put(a.name(), new Found<>(a, file, Optional.empty()));
               });
         }
       }
     }
-    return out.values().stream()
-        .filter(f -> uses.test(lotus.agent.setup.Item.agent(f.value().name())))
-        .toList();
+    return out.values().stream().filter(f -> uses.test(Item.agent(f.value().name()))).toList();
   }
 
   @Tool(
@@ -336,7 +330,7 @@ public final class SkillFiles {
     }
     try (var walk = Files.walk(start, depth)) {
       return walk.filter(f ->
-              Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+              Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)
                   && f.getFileName().toString().endsWith(".md"))
           .sorted()
           .limit(500)
@@ -357,13 +351,13 @@ public final class SkillFiles {
     }
   }
 
-  private static java.util.Optional<String> read(Path file) {
+  private static Optional<String> read(Path file) {
     try {
       return Files.isRegularFile(file) && Files.size(file) < 200_000
-          ? java.util.Optional.of(Files.readString(file, StandardCharsets.UTF_8))
-          : java.util.Optional.empty();
+          ? Optional.of(Files.readString(file, StandardCharsets.UTF_8))
+          : Optional.empty();
     } catch (IOException e) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
   }
 }

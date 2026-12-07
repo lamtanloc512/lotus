@@ -3,6 +3,8 @@ package lotus.core.vt;
 import static lotus.core.vt.Vt.parse;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import lotus.core.vt.VtAction.Csi;
 import lotus.core.vt.VtAction.Esc;
@@ -104,7 +106,7 @@ class VtParserTest {
     for (int cut = 0; cut <= bytes.length; cut++) {
       var first = VtParser.INITIAL.feed(bytes, 0, cut);
       var second = first.parser().feed(bytes, cut, bytes.length - cut);
-      var all = new java.util.ArrayList<>(first.actions());
+      var all = new ArrayList<>(first.actions());
       all.addAll(second.actions());
       assertThat(Vt.merged(all)).as("cut at %d", cut).containsExactly(new Print("a€😀z"));
     }
@@ -112,11 +114,7 @@ class VtParserTest {
 
   @Test
   void invalidUtf8BecomesReplacementCharacters() {
-    assertThat(
-            parse(
-                new String(
-                    new byte[] {'a', (byte) 0xFF, 'b'},
-                    java.nio.charset.StandardCharsets.ISO_8859_1)))
+    assertThat(parse(new String(new byte[] {'a', (byte) 0xFF, 'b'}, StandardCharsets.ISO_8859_1)))
         .as("0xFF as a Latin-1 string is U+00FF, valid")
         .isNotEmpty();
     var parsed =

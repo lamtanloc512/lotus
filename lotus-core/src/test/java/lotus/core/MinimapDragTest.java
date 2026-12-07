@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -25,7 +26,7 @@ class MinimapDragTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor(text.toString(), t -> t)
@@ -72,7 +73,7 @@ class MinimapDragTest {
     Program<String, String> program =
         Program.of(
             "",
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (s, ui) ->
                 Ui.<String>of()
                     .column(

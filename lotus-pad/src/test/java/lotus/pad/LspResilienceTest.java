@@ -4,18 +4,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import com.google.gson.Gson;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,8 +48,7 @@ class LspResilienceTest {
   private LspClients clients;
   private final List<Lsp.Status> statuses = new CopyOnWriteArrayList<>();
   private Thread listener;
-  private final java.util.concurrent.ExecutorService pool =
-      java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+  private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 
   @BeforeEach
   void folders() throws Exception {
@@ -63,7 +72,7 @@ class LspResilienceTest {
         continue;
       }
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -72,7 +81,7 @@ class LspResilienceTest {
    * Clients whose server for {@code language} is the scripted one with {@code flags}, listened to.
    */
   private LspClients clients(String language, String... flags) throws Exception {
-    var json = new com.google.gson.Gson().toJson(ScriptedServer.command(log, flags));
+    var json = new Gson().toJson(ScriptedServer.command(log, flags));
     Files.createDirectories(home.resolve(".lotuspad"));
     Files.writeString(
         home.resolve(".lotuspad").resolve(ServerConfig.FILE),
@@ -132,7 +141,7 @@ class LspResilienceTest {
                 Thread.onSpinWait();
               }
             });
-    var asked = new ArrayList<Future<java.util.Optional<String>>>();
+    var asked = new ArrayList<Future<Optional<String>>>();
     for (int i = 1; i <= 10; i++) {
       asked.add(pool.submit(() -> clients.hover(file, new Lsp.Pos(1, 4))));
       int n = i;
@@ -146,7 +155,7 @@ class LspResilienceTest {
       assertThatThrownBy(superseded::get)
           .isInstanceOf(ExecutionException.class)
           .cause()
-          .isInstanceOf(java.util.concurrent.CancellationException.class)
+          .isInstanceOf(CancellationException.class)
           .hasMessage(LspPolicy.CANCELLED);
     }
     assertThat(asked.getLast().isDone()).as("the newest hover still waits").isFalse();
@@ -198,7 +207,7 @@ class LspResilienceTest {
         .isEmpty();
     assertThatThrownBy(() -> clients.definition(file, new Lsp.Pos(0, 8)))
         .hasMessage("java stopped 4 times: restart the language servers to try again");
-    clients.change(root, file, lotus.api.Rope.of("import sys\n"), 2);
+    clients.change(root, file, Rope.of("import sys\n"), 2);
     Thread.sleep(200);
     assertThat(said("initialize")).as("an edit does not start it again").isEqualTo(4);
 
@@ -210,12 +219,11 @@ class LspResilienceTest {
   @Test
   void jdtlsLoadingItsProjectShowsInTheStatusAndAQuestionMeanwhileSaysSo() throws Exception {
     var unsupported = new AtomicInteger();
-    var logger =
-        java.util.logging.Logger.getLogger("org.eclipse.lsp4j.jsonrpc.services.GenericEndpoint");
+    var logger = Logger.getLogger("org.eclipse.lsp4j.jsonrpc.services.GenericEndpoint");
     var handler =
-        new java.util.logging.Handler() {
+        new Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord r) {
+          public void publish(LogRecord r) {
             if (String.valueOf(r.getMessage()).startsWith("Unsupported notification")) {
               unsupported.incrementAndGet();
             }
@@ -266,7 +274,7 @@ class LspResilienceTest {
         settings,
         "{\"languageServers\": {\"python\": "
             + "{\"command\": "
-            + new com.google.gson.Gson().toJson(ScriptedServer.command(otherLog))
+            + new Gson().toJson(ScriptedServer.command(otherLog))
             + "}}}");
     TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
     var here = file("main.py", "import os\n");

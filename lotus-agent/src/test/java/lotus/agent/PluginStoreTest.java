@@ -8,10 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lotus.agent.scope.SkillFiles;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +25,7 @@ class PluginStoreTest {
 
   private Path dir;
   private PluginStore store;
-  private final Map<String, Path> repos = new java.util.HashMap<>();
+  private final Map<String, Path> repos = new HashMap<>();
   private final List<String> fetched = new ArrayList<>();
 
   @BeforeEach
@@ -159,18 +161,13 @@ class PluginStoreTest {
     var plugin = (PluginStore.Added.Plugin) store.add("~/tools");
     assertThat(plugin.installed().entry().id()).isEqualTo("tools");
     assertThat(
-            org.junit.jupiter.api.Assertions.assertThrows(
-                    IOException.class, () -> store.add("not a place"))
-                .getMessage())
+            Assertions.assertThrows(IOException.class, () -> store.add("not a place")).getMessage())
         .contains("owner/repo");
     assertThat(
-            org.junit.jupiter.api.Assertions.assertThrows(
-                    IOException.class, () -> store.add("~/nowhere"))
-                .getMessage())
+            Assertions.assertThrows(IOException.class, () -> store.add("~/nowhere")).getMessage())
         .contains("is not a folder");
     assertThat(
-            org.junit.jupiter.api.Assertions.assertThrows(
-                    IOException.class, () -> store.add("acme/missing"))
+            Assertions.assertThrows(IOException.class, () -> store.add("acme/missing"))
                 .getMessage())
         .contains("not found");
   }

@@ -8,11 +8,16 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import lotus.api.Menu;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -42,7 +47,7 @@ class SymbolsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -81,7 +86,7 @@ class SymbolsTest {
     List<Lsp.Symbol> projectSymbols = List.of();
 
     /** What a workspace query answers when it is not the same for every query. */
-    java.util.function.Function<String, List<Lsp.Symbol>> answer = q -> projectSymbols;
+    Function<String, List<Lsp.Symbol>> answer = q -> projectSymbols;
 
     boolean running = true;
     boolean failing;
@@ -95,7 +100,7 @@ class SymbolsTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -292,9 +297,7 @@ class SymbolsTest {
     var doc = app.state().doc().orElseThrow();
     var other = List.of(symbol("main.py", "stale", Lsp.SymbolKind.CLASS, "", 0, 0, 0));
     app.send(new Symbols.FileAnswer(asked.id() + 1, doc.id(), doc.text(), Result.ok(other)));
-    app.send(
-        new Symbols.FileAnswer(
-            asked.id(), doc.id(), lotus.api.Rope.of("changed"), Result.ok(other)));
+    app.send(new Symbols.FileAnswer(asked.id(), doc.id(), Rope.of("changed"), Result.ok(other)));
     app.send(new Symbols.FileAnswer(asked.id(), doc.id() + 1, doc.text(), Result.ok(other)));
     app.settle();
     assertThat(app.state().code().symbols()).isEqualTo(asked);
@@ -706,7 +709,7 @@ class SymbolsTest {
   /** The names of the rows drawn now, top to bottom. */
   private static List<String> drawn(Headless<Pad.Model, Pad.Msg> app) {
     var out = new ArrayList<String>();
-    var matcher = java.util.regex.Pattern.compile("text \"(item\\d\\d)\"").matcher(app.dump());
+    var matcher = Pattern.compile("text \"(item\\d\\d)\"").matcher(app.dump());
     while (matcher.find()) {
       out.add(matcher.group(1));
     }
@@ -737,7 +740,7 @@ class SymbolsTest {
         Lotuspad.MENUS.stream().filter(x -> x.title().equals("Find")).findFirst().orElseThrow();
     assertThat(find.items())
         .contains(
-            new lotus.api.Menu.Command("Go to Symbol in File…", "mod-shift-o"),
-            new lotus.api.Menu.Command("Go to Symbol in Project…", "mod-t"));
+            new Menu.Command("Go to Symbol in File…", "mod-shift-o"),
+            new Menu.Command("Go to Symbol in Project…", "mod-t"));
   }
 }

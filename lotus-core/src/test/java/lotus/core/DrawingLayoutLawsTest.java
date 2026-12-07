@@ -14,6 +14,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.api.Assertions;
 
 /**
  * How a drawing is sized and placed: its natural size scaled down as a whole, its proportions kept.
@@ -81,7 +82,7 @@ class DrawingLayoutLawsTest {
 
   @Example
   void aDrawingNeedsAPositiveSize() {
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new Drawing(0, 10, List.of()))
+    Assertions.assertThatThrownBy(() -> new Drawing(0, 10, List.of()))
         .isInstanceOf(IllegalArgumentException.class);
     assertThat(new Drawing.Path("M0 0", Optional.empty(), Optional.empty(), 0, 0).d())
         .isEqualTo("M0 0");

@@ -5,10 +5,13 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Keystroke;
 import lotus.api.Menu;
 import lotus.api.Platform;
+import lotus.core.Report;
 
 /**
  * What JWM leaves out on macOS, done through AppKit directly: the menu bar, and moving or zooming a
@@ -50,12 +53,11 @@ final class MacApp {
    * without {@code -XstartOnFirstThread}); while a menu is being tracked the bar is the user's, and
    * is put back when the window next takes focus.
    */
-  static java.util.Optional<String> blocked(boolean mainThread, boolean tracking) {
+  static Optional<String> blocked(boolean mainThread, boolean tracking) {
     if (!mainThread) {
-      return java.util.Optional.of(
-          "not on the main thread (start the JVM with -XstartOnFirstThread)");
+      return Optional.of("not on the main thread (start the JVM with -XstartOnFirstThread)");
     }
-    return tracking ? java.util.Optional.of("a menu is being tracked") : java.util.Optional.empty();
+    return tracking ? Optional.of("a menu is being tracked") : Optional.empty();
   }
 
   /** Whether AppKit may be changed now; says why not, once, when it may not. */
@@ -68,7 +70,7 @@ final class MacApp {
                     Objc.send(Objc.send(Objc.cls("NSRunLoop"), "currentRunLoop"), "currentMode"))));
     if (why.isPresent() && !warned) {
       warned = true;
-      lotus.core.Report.line("macOS menu bar left alone: " + why.get());
+      Report.line("macOS menu bar left alone: " + why.get());
     }
     return why.isEmpty();
   }
@@ -133,8 +135,7 @@ final class MacApp {
                         void.class, MemorySegment.class, MemorySegment.class, MemorySegment.class));
         Objc.defineClass(
             "LotusMenuTarget",
-            java.util.Map.of(
-                "lotusMenu:", Objc.callback(chosen), "lotusLaunched:", Objc.callback(launched)));
+            Map.of("lotusMenu:", Objc.callback(chosen), "lotusLaunched:", Objc.callback(launched)));
       } catch (ReflectiveOperationException e) {
         throw new IllegalStateException(e);
       }

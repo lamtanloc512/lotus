@@ -4,8 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import lotus.api.Anchor;
 import lotus.api.Handler;
+import lotus.api.Modifier;
 import lotus.api.Node;
+import lotus.api.Platform;
 
 /**
  * Finds what is under a point. Runs after layout and before paint, so hover and presses always see
@@ -120,11 +124,7 @@ public final class HitTest {
    * {@link #pressMessage(LayoutBox, Rect, Rect)} gives.
    */
   public static <M> Optional<M> pressMessage(
-      LayoutBox<M> box,
-      Rect at,
-      Rect window,
-      java.util.Set<lotus.api.Modifier> held,
-      lotus.api.Platform platform) {
+      LayoutBox<M> box, Rect at, Rect window, Set<Modifier> held, Platform platform) {
     var plain = pressMessage(box, at, window);
     if (plain.isEmpty() || held.isEmpty() || !(box.content() instanceof Node.Box<M> b)) {
       return plain;
@@ -151,7 +151,7 @@ public final class HitTest {
           case Handler.OnPressAt<M> pressAt -> {
             return Optional.of(
                 pressAt.message(
-                    new lotus.api.Anchor(
+                    new Anchor(
                         at.x(), at.y(), window.width(), window.height(), at.width(), at.height())));
           }
           default -> {}

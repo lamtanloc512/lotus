@@ -2,6 +2,7 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -33,7 +34,7 @@ class LspSyncLawsTest {
     var edit = Lsp.sync(before, after);
     boolean markChanged = a.startsWith("﻿") != b.startsWith("﻿");
     assertThat(edit.isEmpty()).isEqualTo(markChanged);
-    edit.ifPresent(e -> assertThat(Lsp.apply(a, java.util.List.of(e))).isEqualTo(b));
+    edit.ifPresent(e -> assertThat(Lsp.apply(a, List.of(e))).isEqualTo(b));
   }
 
   @Property
@@ -44,7 +45,7 @@ class LspSyncLawsTest {
     var after = before.replace(at, at, Rope.of(put.replace("\uFEFF", "")));
     var edit = Lsp.sync(before, after).orElseThrow();
     assertThat(edit.text().length()).isLessThanOrEqualTo(put.length());
-    assertThat(Lsp.apply(before.toString(), java.util.List.of(edit))).isEqualTo(after.toString());
+    assertThat(Lsp.apply(before.toString(), List.of(edit))).isEqualTo(after.toString());
   }
 
   @Property

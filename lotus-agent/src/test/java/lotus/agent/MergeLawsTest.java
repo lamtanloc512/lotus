@@ -10,6 +10,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * Three-way merge: one side unchanged gives the other; changes apart are both kept; changes that
@@ -52,9 +53,9 @@ class MergeLawsTest {
    */
   @Property(tries = 500)
   void changesApartAreBothKept(
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 6, max = 30) int n,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 100) int x,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 100) int y) {
+      @ForAll @IntRange(min = 6, max = 30) int n,
+      @ForAll @IntRange(min = 0, max = 100) int x,
+      @ForAll @IntRange(min = 0, max = 100) int y) {
     var base = new ArrayList<String>();
     for (int i = 0; i < n; i++) {
       base.add("line " + i);

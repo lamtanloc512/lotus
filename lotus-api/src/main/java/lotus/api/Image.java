@@ -1,7 +1,9 @@
 package lotus.api;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -105,7 +107,7 @@ public final class Image {
   /** {@code png 64x48}, as the tree dump prints it. */
   @Override
   public String toString() {
-    return format.name().toLowerCase(java.util.Locale.ROOT) + " " + width + "x" + height;
+    return format.name().toLowerCase(Locale.ROOT) + " " + width + "x" + height;
   }
 
   /** A format and a size read from a header. */
@@ -255,7 +257,7 @@ public final class Image {
     }
 
     private static byte[] ascii(String s) {
-      return s.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+      return s.getBytes(StandardCharsets.US_ASCII);
     }
 
     private static boolean starts(byte[] b, int at, byte[] prefix) {

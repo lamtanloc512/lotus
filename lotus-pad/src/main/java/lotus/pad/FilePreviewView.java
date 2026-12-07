@@ -6,12 +6,16 @@ import java.util.List;
 import java.util.Optional;
 import lotus.agent.FileChange;
 import lotus.agent.Session;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.GutterMark;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Role;
 import lotus.api.Style;
 import lotus.api.TextRange;
+import lotus.git.Gutter;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -92,7 +96,7 @@ final class FilePreviewView {
                 .gap(t.space(1))
                 .align(Align.CENTER)
                 .grow(1)
-                .access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Agent files"))
+                .access(Access.of(Role.TAB_LIST).label("Agent files"))
                 .key("tabs"),
             reload.key("reload"))
         .gap(t.space(1))
@@ -210,9 +214,7 @@ final class FilePreviewView {
                     .grow(1);
             case Disk.Other o -> {
               var finder =
-                  lotus.api.Platform.current() == lotus.api.Platform.MAC
-                      ? "Reveal in Finder"
-                      : "Show in Folder";
+                  Platform.current() == Platform.MAC ? "Reveal in Finder" : "Show in Folder";
               yield ui.column(
                       ui.spacer(),
                       ui.column(
@@ -268,7 +270,7 @@ final class FilePreviewView {
       FilePreview.Tab tab,
       int blurs,
       Disk.Text text,
-      List<lotus.git.Gutter.Mark> marks,
+      List<Gutter.Mark> marks,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -340,7 +342,7 @@ final class FilePreviewView {
           editor.restore(
               new TextRange(0, 0), false, tab.view().get(), "restore-" + tab.path() + "-" + blurs);
     } else if (!marks.isEmpty() && rope.lineCount() > 0) {
-      int first = marks.stream().mapToInt(lotus.git.Gutter.Mark::from).min().orElseThrow();
+      int first = marks.stream().mapToInt(Gutter.Mark::from).min().orElseThrow();
       var from = rope.lineStart(Math.clamp(first, 0, rope.lineCount() - 1));
       editor = editor.select(new TextRange(from, from), "first-" + tab.path() + "-" + blurs);
     }

@@ -214,9 +214,9 @@ public sealed interface Json {
    * The values of {@code text} one after another, apart by white space only (JSON lines, or objects
    * written over several lines each); empty when anything in it does not read, or it holds none.
    */
-  static Optional<java.util.List<Json>> sequence(String text, int most) {
+  static Optional<List<Json>> sequence(String text, int most) {
     var reader = new Reader(text);
-    var out = new java.util.ArrayList<Json>();
+    var out = new ArrayList<Json>();
     reader.skipBlanks();
     while (reader.i < text.length() && out.size() < most) {
       var value = reader.value(0);
@@ -254,7 +254,7 @@ public sealed interface Json {
     if (whole.isPresent()) {
       return whole;
     }
-    var cuts = new java.util.ArrayList<String>();
+    var cuts = new ArrayList<String>();
     var open = new StringBuilder();
     boolean inString = false;
     for (int i = 0; i < text.length() && open.length() <= MAX_DEPTH; i++) {

@@ -8,6 +8,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -109,7 +110,7 @@ class EncodingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }

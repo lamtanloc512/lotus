@@ -1,14 +1,20 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
+import lotus.agent.FileChange;
 import lotus.agent.Session;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.git.Gutter;
 
 /**
  * What opening a file in the Agent view's right-hand panel does ({@link FilePreview}): the steps
@@ -61,7 +67,7 @@ final class Previews {
     var file = root.resolve(key).normalize();
     var change = AgentFiles.changed(s, key).map(s.changes()::get);
     return Cmd.perform(
-        () -> body(file, change.map(lotus.agent.FileChange::before)),
+        () -> body(file, change.map(FileChange::before)),
         r -> new Harness.PreviewRead(session, key, r.fold(b -> b, e -> new FilePreview.Failed(e))));
   }
 
@@ -78,9 +84,9 @@ final class Previews {
       var marks =
           contents instanceof Disk.Text text && before.isPresent()
               ? Changes.marks(before.get().replace("\r\n", "\n"), text.text())
-              : List.<lotus.git.Gutter.Mark>of();
+              : List.<Gutter.Mark>of();
       return new FilePreview.Read(contents, marks);
-    } catch (java.io.IOException e) {
+    } catch (IOException e) {
       return new FilePreview.Failed(e.getMessage() == null ? e.toString() : e.getMessage());
     }
   }
@@ -150,8 +156,7 @@ final class Previews {
   /** A place in a file: {@code path} as the link wrote it, and {@code line} from 1 (0 for none). */
   record Place(String path, int line) {}
 
-  private static final java.util.regex.Pattern LINE =
-      java.util.regex.Pattern.compile("^L?(\\d{1,9})");
+  private static final Pattern LINE = Pattern.compile("^L?(\\d{1,9})");
 
   /**
    * The file a link in the conversation points to (a path in {@code root}, absolute, or a {@code
@@ -159,21 +164,21 @@ final class Previews {
    * anything else is not a place. Pure.
    */
   static Optional<Place> place(Path root, String target) {
-    java.net.URI uri;
+    URI uri;
     try {
-      uri = new java.net.URI(Harness.chatLink(root, target));
-    } catch (java.net.URISyntaxException e) {
+      uri = new URI(Harness.chatLink(root, target));
+    } catch (URISyntaxException e) {
       return Optional.empty();
     }
     if (!"file".equalsIgnoreCase(uri.getScheme())) {
       return Optional.empty();
     }
     try {
-      var file = Path.of(new java.net.URI("file", uri.getAuthority(), uri.getPath(), null));
+      var file = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
       var line = LINE.matcher(uri.getFragment() == null ? "" : uri.getFragment());
       return Optional.of(
           new Place(file.toString(), line.find() ? Integer.parseInt(line.group(1)) : 0));
-    } catch (java.net.URISyntaxException | RuntimeException e) {
+    } catch (URISyntaxException | RuntimeException e) {
       return Optional.empty();
     }
   }

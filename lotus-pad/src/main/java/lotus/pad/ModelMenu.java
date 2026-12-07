@@ -11,16 +11,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.Services;
 import lotus.api.Align;
+import lotus.api.Anchor;
 import lotus.api.Cmd;
+import lotus.api.Color;
+import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Motion;
 import lotus.kit.Type;
 
 /**
@@ -98,8 +104,7 @@ final class ModelMenu {
     }
   }
 
-  private static final java.util.regex.Pattern FREE =
-      java.util.regex.Pattern.compile("(^|[^a-z])free([^a-z]|$)");
+  private static final Pattern FREE = Pattern.compile("(^|[^a-z])free([^a-z]|$)");
 
   /** Whether the id or the name of {@code e} says it costs nothing. */
   static boolean free(Catalog.Entry e) {
@@ -720,7 +725,7 @@ final class ModelMenu {
   record ToggleHidden(String key) implements Msg {}
 
   /** Open the effort menu at {@code at}: the efforts the running model takes. */
-  record ShowEffort(lotus.api.Anchor at) implements Msg {}
+  record ShowEffort(Anchor at) implements Msg {}
 
   /** Think at {@code effort} from the next request on. */
   record SetEffort(AgentSettings.Effort effort) implements Msg {}
@@ -757,7 +762,7 @@ final class ModelMenu {
    * launch, at a sign-in, when a key is saved, from Settings) and asks for none: a provider not
    * listed yet shows what runs now.
    */
-  static Next<Pad.Model, Pad.Msg> open(Pad.Model m, lotus.api.Anchor at, Pad.Env env) {
+  static Next<Pad.Model, Pad.Msg> open(Pad.Model m, Anchor at, Pad.Env env) {
     var port = env.agent();
     var settings = Harness.settingsOf(m.harness(), port);
     var all = backends(settings, port.canUseCodex(), port.canUseClaudeCode());
@@ -1066,13 +1071,9 @@ final class ModelMenu {
     float margin = t.space(2);
     var place = menu.at().placement(WIDTH, total, margin);
     var close = new Menus.CloseMenu();
-    var grow =
-        lotus.kit.Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
+    var grow = Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
     var card =
-        ui.row(panel.passThrough(false))
-            .width(place.width())
-            .enter(grow)
-            .exit(lotus.kit.Motion.leave(grow));
+        ui.row(panel.passThrough(false)).width(place.width()).enter(grow).exit(Motion.leave(grow));
     var placed =
         ui.column(card).padding(Insets.of(place.top(), 0, 0, place.left())).passThrough(true);
     // the details of the chosen model beside the menu, on the side that has room; an empty box
@@ -1113,7 +1114,7 @@ final class ModelMenu {
     }
     parts.add(
         k.text(s.title(), Type.XS)
-            .fontWeight(lotus.api.FontWeight.MEDIUM)
+            .fontWeight(FontWeight.MEDIUM)
             .color(t.mutedForeground())
             .maxLines(1));
     if (s.models().size() > 0 && s.foldable() && blank) {
@@ -1225,8 +1226,7 @@ final class ModelMenu {
   }
 
   /** {@code name} in one line with the spans {@code query} found marked. */
-  private static Node<Pad.Msg> name(
-      Kit<Pad.Msg> k, String name, Query query, lotus.api.Color color) {
+  private static Node<Pad.Msg> name(Kit<Pad.Msg> k, String name, Query query, Color color) {
     var t = k.theme();
     var ui = k.ui();
     float size = k.metrics(Kit.MENU_SIZE).text();
@@ -1245,7 +1245,7 @@ final class ModelMenu {
           ui.row(
                   k.text(name.substring(span.from(), span.to()), Type.SM)
                       .fontSize(size)
-                      .fontWeight(lotus.api.FontWeight.MEDIUM)
+                      .fontWeight(FontWeight.MEDIUM)
                       .color(t.foreground())
                       .noWrap())
               .background(t.info().withAlpha(0.28))
@@ -1260,7 +1260,7 @@ final class ModelMenu {
 
   /** The keys that star the chosen model, as this platform writes them ({@code ⌘F}). */
   static String favouriteKeys() {
-    var platform = lotus.api.Platform.current();
+    var platform = Platform.current();
     return Keymap.Keys.parse("mod-f").resolve(platform).getFirst().label(platform);
   }
 
@@ -1276,7 +1276,7 @@ final class ModelMenu {
     var title = new ArrayList<Node<Pad.Msg>>();
     title.add(
         k.text(model.name(), Type.SM)
-            .fontWeight(lotus.api.FontWeight.SEMI_BOLD)
+            .fontWeight(FontWeight.SEMI_BOLD)
             .color(t.foreground())
             .maxLines(2)
             .grow(1));

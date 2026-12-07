@@ -7,10 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Platform;
+import lotus.api.Rope;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -48,7 +51,7 @@ class LibraryTabTest {
   void clean() throws IOException {
     for (var dir : List.of(root, home)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -72,7 +75,7 @@ class LibraryTabTest {
     }
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {
+    public void change(Path r, Path file, Rope text, long seq) {
       log.add("change " + file.getFileName());
     }
 
@@ -158,7 +161,7 @@ class LibraryTabTest {
     assertThat(d.readOnly()).isTrue();
     assertThat(d.dirty()).isFalse();
     assertThat(d.title()).isEqualTo("String.java \u2014 java.base");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(19 + 19, 19 + 25));
+    assertThat(app.state().found()).contains(new TextRange(19 + 19, 19 + 25));
     var dump = app.dump();
     assertThat(dump)
         .contains("String.java \u2014 java.base")

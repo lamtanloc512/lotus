@@ -1,5 +1,6 @@
 package lotus.core;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -36,9 +37,7 @@ public record FaultLog(Map<String, Seen> seen) {
   public record Noted(FaultLog log, boolean tell, int count) {}
 
   public FaultLog {
-    seen =
-        java.util.Collections.unmodifiableMap(
-            new LinkedHashMap<>(Objects.requireNonNull(seen, "seen")));
+    seen = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(seen, "seen")));
   }
 
   /** Notes {@code fault} at {@code now} (seconds on any clock that only moves forward). */

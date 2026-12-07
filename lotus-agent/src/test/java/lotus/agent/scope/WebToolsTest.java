@@ -5,21 +5,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.agentscope.core.tool.Toolkit;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
+import java.net.http.HttpConnectTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.net.ssl.SSLHandshakeException;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -47,7 +57,7 @@ class WebToolsTest {
   void stop() {
     release.countDown();
     server.stop(0);
-    ((java.util.concurrent.ExecutorService) server.getExecutor()).shutdownNow();
+    ((ExecutorService) server.getExecutor()).shutdownNow();
   }
 
   private String url(String path) {
@@ -376,7 +386,7 @@ class WebToolsTest {
           @Override
           public int read(byte[] b, int off, int len) {
             pulled.addAndGet(len);
-            java.util.Arrays.fill(b, off, off + len, (byte) 'a');
+            Arrays.fill(b, off, off + len, (byte) 'a');
             return len;
           }
         };
@@ -384,10 +394,10 @@ class WebToolsTest {
     assertThat(body.cut()).isTrue();
     assertThat(body.bytes()).hasSize(1000);
     assertThat(pulled.get()).isEqualTo(1001);
-    var small = WebTools.readCapped(new java.io.ByteArrayInputStream(new byte[10]), 1000);
+    var small = WebTools.readCapped(new ByteArrayInputStream(new byte[10]), 1000);
     assertThat(small.cut()).isFalse();
     assertThat(small.bytes()).hasSize(10);
-    var exact = WebTools.readCapped(new java.io.ByteArrayInputStream(new byte[1000]), 1000);
+    var exact = WebTools.readCapped(new ByteArrayInputStream(new byte[1000]), 1000);
     assertThat(exact.cut()).isFalse();
   }
 
@@ -497,7 +507,7 @@ class WebToolsTest {
   @Example
   void aRefusedConnectionIsOneLine() throws IOException {
     int port;
-    try (var socket = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+    try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       port = socket.getLocalPort();
     }
     var result = tools.webFetch("http://127.0.0.1:" + port + "/", null);
@@ -511,27 +521,22 @@ class WebToolsTest {
   @Example
   void failuresAreDescribedInOneLineWithoutClassNames() {
     var uri = URI.create("https://docs.example.org/x");
-    assertThat(WebPages.describe(new javax.net.ssl.SSLHandshakeException("handshake\nfailed"), uri))
+    assertThat(WebPages.describe(new SSLHandshakeException("handshake\nfailed"), uri))
         .isEqualTo("the secure connection to docs.example.org failed: handshake failed");
     assertThat(
             WebPages.describe(
-                new javax.net.ssl.SSLHandshakeException(
-                    "x", new java.security.cert.CertificateException("PKIX path building failed")),
+                new SSLHandshakeException(
+                    "x", new CertificateException("PKIX path building failed")),
                 uri))
         .isEqualTo("the certificate of docs.example.org was rejected: PKIX path building failed");
     assertThat(
             WebPages.describe(
-                new java.net.ConnectException("no route"), URI.create("http://h.example:8080/")))
+                new ConnectException("no route"), URI.create("http://h.example:8080/")))
         .isEqualTo("could not connect to h.example:8080: no route");
-    assertThat(WebPages.describe(new java.net.ConnectException(), uri.resolve("/")).lines())
-        .hasSize(1);
-    assertThat(
-            WebPages.describe(
-                new IOException("boom", new java.nio.channels.UnresolvedAddressException()), uri))
+    assertThat(WebPages.describe(new ConnectException(), uri.resolve("/")).lines()).hasSize(1);
+    assertThat(WebPages.describe(new IOException("boom", new UnresolvedAddressException()), uri))
         .isEqualTo("unknown host docs.example.org");
-    assertThat(
-            WebPages.describe(
-                new java.net.http.HttpConnectTimeoutException("HTTP connect timed out"), uri))
+    assertThat(WebPages.describe(new HttpConnectTimeoutException("HTTP connect timed out"), uri))
         .isEqualTo("timed out talking to docs.example.org");
     assertThat(WebPages.describe(new IOException("too many redirects"), uri))
         .isEqualTo("IOException: too many redirects");
@@ -568,7 +573,7 @@ class WebToolsTest {
     assertThat(requests)
         .hasSize(2)
         .allSatisfy(h -> {
-          var lower = new java.util.TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER);
+          var lower = new TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER);
           lower.putAll(h);
           assertThat(lower.get("User-Agent")).singleElement().asString().startsWith("Lotuspad");
           assertThat(lower).doesNotContainKeys("Cookie", "Authorization", "Content-Length");

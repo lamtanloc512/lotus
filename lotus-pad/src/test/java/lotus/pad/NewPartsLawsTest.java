@@ -11,10 +11,13 @@ import lotus.agent.Skills;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.AlphaChars;
+import net.jqwik.api.constraints.StringLength;
 
 /**
  * {@link NewParts}: command lines and addresses read as the server they say; a new part reads back
@@ -52,10 +55,9 @@ class NewPartsLawsTest {
   void aCommandLineReadsBackAsItsProgramArgumentsAndVariables(
       @ForAll("names") String name,
       @ForAll("words") String program,
-      @ForAll List<@net.jqwik.api.constraints.AlphaChars String> vars,
+      @ForAll List<@AlphaChars String> vars,
       @ForAll("wordList") List<String> args) {
-    net.jqwik.api.Assume.that(
-        !program.matches("[A-Za-z_][A-Za-z0-9_]*=.*") && !program.startsWith("http"));
+    Assume.that(!program.matches("[A-Za-z_][A-Za-z0-9_]*=.*") && !program.startsWith("http"));
     var env = new LinkedHashMap<String, String>();
     for (var v : vars) {
       if (!v.isEmpty()) {
@@ -82,10 +84,7 @@ class NewPartsLawsTest {
   @Property
   void anAddressReadsAsHttpOrSse(
       @ForAll("names") String name,
-      @ForAll
-          @net.jqwik.api.constraints.AlphaChars
-          @net.jqwik.api.constraints.StringLength(min = 1, max = 12)
-          String host,
+      @ForAll @AlphaChars @StringLength(min = 1, max = 12) String host,
       @ForAll boolean sse,
       @ForAll boolean secure) {
     var url = (secure ? "https://" : "http://") + host + ".dev/mcp" + (sse ? "/sse" : "");

@@ -3,10 +3,14 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -14,10 +18,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import lotus.api.Anchor;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -64,7 +72,7 @@ class ExternalLibrariesTest {
               "java.base/java/util/List",
               "java.sql/java/sql/Date")) {
         zip.putNextEntry(new ZipEntry(type + ".java"));
-        zip.write(source(type).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        zip.write(source(type).getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();
       }
     }
@@ -74,14 +82,14 @@ class ExternalLibrariesTest {
   void clean() throws IOException {
     for (var dir : List.of(root, home, jdk)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
 
   private static String source(String type) {
     var parts = type.split("/");
-    var pkg = String.join(".", java.util.Arrays.copyOfRange(parts, 1, parts.length - 1));
+    var pkg = String.join(".", Arrays.copyOfRange(parts, 1, parts.length - 1));
     return "package "
         + pkg
         + ";\n/** The JDK's own "
@@ -119,7 +127,7 @@ class ExternalLibrariesTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -160,8 +168,7 @@ class ExternalLibrariesTest {
     public void events(Consumer<Lsp.Event> emit) {}
   }
 
-  private Headless<Pad.Model, Pad.Msg> pad(
-      Port port, Theme theme, Size size, lotus.core.TextMeasurer text) {
+  private Headless<Pad.Model, Pad.Msg> pad(Port port, Theme theme, Size size, TextMeasurer text) {
     var env =
         new Pad.Env(
             () -> {},
@@ -228,8 +235,7 @@ class ExternalLibrariesTest {
     var d = app.state().doc().orElseThrow();
     assertThat(d.readOnly()).isTrue();
     assertThat(d.text().toString()).contains("The JDK's own String");
-    assertThat(d.path().orElseThrow().getFileSystem())
-        .isEqualTo(java.nio.file.FileSystems.getDefault());
+    assertThat(d.path().orElseThrow().getFileSystem()).isEqualTo(FileSystems.getDefault());
     assertThat(Library.holds(d.path().orElseThrow())).isTrue();
   }
 
@@ -288,16 +294,15 @@ class ExternalLibrariesTest {
     }
     var out = Files.createDirectories(Path.of(dir));
     for (var theme : List.of(Theme.light(), Theme.dark())) {
-      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
         var app = pad(new Port(), theme, Size.of(1280, 800), text);
         app.send(new Pad.Open(root.resolve("src/main/java/app/Main.java"), true)).settle();
         app.send(new Code.CommandClicked(MAIN.indexOf("util") + 1, new Anchor(0, 0, 0, 0)))
             .settle();
-        var options =
-            new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
         Files.write(
             out.resolve("external-libraries" + (theme.darkMode() ? "-dark" : "") + ".png"),
-            lotus.render.Snapshot.png(app.overlay(), text, options));
+            Snapshot.png(app.overlay(), text, options));
       }
     }
   }

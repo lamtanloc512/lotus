@@ -1,17 +1,54 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import lotus.api.Align;
 import lotus.api.Anchor;
 import lotus.api.Cmd;
+import lotus.api.Color;
+import lotus.api.FontWeight;
+import lotus.api.Ghost;
+import lotus.api.Icon;
+import lotus.api.Insets;
+import lotus.api.Keystroke;
+import lotus.api.Modifier;
 import lotus.api.Next;
+import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.Squiggle;
+import lotus.api.Style;
+import lotus.api.Syntax;
 import lotus.api.TextRange;
+import lotus.api.Tint;
+import lotus.git.Git;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
+import lotus.kit.Motion;
+import lotus.kit.SymbolIcons;
+import lotus.kit.Theme;
+import lotus.kit.Type;
 
 /**
  * Language features in the editor, from language servers: problems, completion as you type, hover
@@ -676,10 +713,9 @@ final class Code {
    * @param found for each name's start, whether a definition was found
    * @param hovers for each hovered span, what the server's hover said
    */
-  record Answers(
-      int doc, lotus.api.Rope text, Map<Integer, Boolean> found, Map<TextRange, String> hovers) {
+  record Answers(int doc, Rope text, Map<Integer, Boolean> found, Map<TextRange, String> hovers) {
     static final int LIMIT = 256;
-    static final Answers NONE = new Answers(-1, lotus.api.Rope.empty(), Map.of(), Map.of());
+    static final Answers NONE = new Answers(-1, Rope.empty(), Map.of(), Map.of());
 
     Answers {
       found = Map.copyOf(found);
@@ -734,19 +770,19 @@ final class Code {
    * How long the pointer rests on a name, key held, before the server is asked whether it has a
    * definition.
    */
-  static final java.time.Duration LINK_REST = java.time.Duration.ofMillis(120);
+  static final Duration LINK_REST = Duration.ofMillis(120);
 
   /**
    * {@link #LINK_REST} passed on {@code link} of the document with {@code text}: ask, if the
    * pointer is still on it.
    */
-  record LinkDue(Link link, lotus.api.Rope text) implements Msg {}
+  record LinkDue(Link link, Rope text) implements Msg {}
 
   /**
    * The server answered whether {@code link} of the document with {@code text} has a definition; a
    * failure is no answer.
    */
-  record LinkProbed(Link link, lotus.api.Rope text, Result<Boolean> defined) implements Msg {}
+  record LinkProbed(Link link, Rope text, Result<Boolean> defined) implements Msg {}
 
   /** What the list bar ({@link Pad.Panel#REFERENCES}) shows: a file's history. */
   sealed interface Listing permits Nothing, Commits {}
@@ -764,8 +800,7 @@ final class Code {
    * @param path the file's path in the repository, with {@code /}
    * @param commits the commits
    */
-  record Commits(Path root, Path file, String path, List<lotus.git.Git.Commit> commits)
-      implements Listing {
+  record Commits(Path root, Path file, String path, List<Git.Commit> commits) implements Listing {
     Commits {
       Objects.requireNonNull(root, "root");
       Objects.requireNonNull(file, "file");
@@ -902,7 +937,7 @@ final class Code {
   }
 
   /** How long the pointer may be off both the word and its hover card before the card closes. */
-  static final java.time.Duration HOVER_GRACE = java.time.Duration.ofMillis(300);
+  static final Duration HOVER_GRACE = Duration.ofMillis(300);
 
   /** The card's width, at most. */
   private static final float CARD_WIDTH = 520;
@@ -1069,7 +1104,7 @@ final class Code {
   }
 
   /** How long the caret rests before the servers are asked for the other uses of what it is on. */
-  static final java.time.Duration HIGHLIGHT_REST = java.time.Duration.ofMillis(150);
+  static final Duration HIGHLIGHT_REST = Duration.ofMillis(150);
 
   /** A server reported something on its own. */
   record Event(Lsp.Event event) implements Msg {}
@@ -1098,8 +1133,7 @@ final class Code {
    * is still as {@code accepted} has it. The caret goes after the word ({@code caret}, moved by
    * them) while nothing was typed since; else it stays where the typing left it, moved by them.
    */
-  record Imports(
-      int doc, int start, int caret, lotus.api.Rope accepted, Result<Lsp.Completion> item)
+  record Imports(int doc, int start, int caret, Rope accepted, Result<Lsp.Completion> item)
       implements Msg {}
 
   /**
@@ -1150,12 +1184,7 @@ final class Code {
 
   /** The server's hover text arrived. */
   record HoverShown(
-      int doc,
-      lotus.api.Rope version,
-      TextRange span,
-      int index,
-      Anchor at,
-      Result<Optional<String>> text)
+      int doc, Rope version, TextRange span, int index, Anchor at, Result<Optional<String>> text)
       implements Msg {}
 
   /**
@@ -1263,8 +1292,7 @@ final class Code {
    * The other uses of the symbol at the caret came back, for document {@code doc} as it was asked:
    * text and caret.
    */
-  record Highlighted(int doc, lotus.api.Rope text, int caret, Result<List<Lsp.Span>> spans)
-      implements Msg {}
+  record Highlighted(int doc, Rope text, int caret, Result<List<Lsp.Span>> spans) implements Msg {}
 
   /** Show the signature of the call the caret is in (Shift-Command-Space). */
   record AskSignature() implements Msg {}
@@ -1273,8 +1301,7 @@ final class Code {
    * The signature for document {@code doc} as it was when asked: text and caret. {@code byHand}
    * when the user asked with the key: only then is a failure said, not after every bracket typed.
    */
-  record Signed(
-      int doc, lotus.api.Rope text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
+  record Signed(int doc, Rope text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
       implements Msg {}
 
   /** Format the file (Shift-Option-F). */
@@ -1284,7 +1311,7 @@ final class Code {
   record FormatSelection() implements Msg {}
 
   /** The formatting edits for document {@code doc}, computed for {@code before}. */
-  record Formatted(int doc, lotus.api.Rope before, Result<List<Lsp.Edit>> edits) implements Msg {}
+  record Formatted(int doc, Rope before, Result<List<Lsp.Edit>> edits) implements Msg {}
 
   /** Show the problems list. */
   record ShowProblems() implements Msg {}
@@ -1313,7 +1340,7 @@ final class Code {
    * What the rename bar renames: the place it was opened at, in the document as it was then (the
    * bar's answer is dropped when the text has changed since), and the name the place had.
    */
-  record Renaming(int doc, lotus.api.Rope text, Lsp.Pos at, String name) {}
+  record Renaming(int doc, Rope text, Lsp.Pos at, String name) {}
 
   /**
    * The code action list, a popup at the caret.
@@ -1358,7 +1385,7 @@ final class Code {
    * The server's answer about renaming at the caret of document {@code doc}, asked for {@code
    * text}.
    */
-  record RenamePrepared(int doc, lotus.api.Rope text, int caret, Result<Lsp.Preparation> answer)
+  record RenamePrepared(int doc, Rope text, int caret, Result<Lsp.Preparation> answer)
       implements Msg {}
 
   /** The rename bar's text changed. */
@@ -1375,11 +1402,7 @@ final class Code {
    * open file's text.
    */
   record ActionsFound(
-      int doc,
-      lotus.api.Rope text,
-      int caret,
-      Map<Path, String> asked,
-      Result<List<Lsp.Action>> actions)
+      int doc, Rope text, int caret, Map<Path, String> asked, Result<List<Lsp.Action>> actions)
       implements Msg {}
 
   /** Move the code action list's choice by {@code delta}. */
@@ -1461,16 +1484,15 @@ final class Code {
         if (text.startsWith("No ")) { // a server is missing: say how to get one, once
           yield Toasts.show(
               next,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "No language server for " + language,
               text.substring(text.indexOf('(') + 1).replace(")", ""));
         }
         yield text.contains("failed")
-            ? Toasts.show(next, lotus.kit.Kit.Tone.ERROR, "Language server failed", text)
+            ? Toasts.show(next, Kit.Tone.ERROR, "Language server failed", text)
             : Next.of(next);
       }
-      case Event(Lsp.Notice(var title, var text)) ->
-          Toasts.show(m, lotus.kit.Kit.Tone.WARNING, title, text);
+      case Event(Lsp.Notice(var title, var text)) -> Toasts.show(m, Kit.Tone.WARNING, title, text);
       case Event(Lsp.Untrusted(var question)) -> Trusting.ask(m, question);
       case Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> {
         var asked = snapshot(m); // the texts the server had win: it made its edit for those
@@ -1485,7 +1507,7 @@ final class Code {
             new Terminals.Run(
                 "Install " + language + " server",
                 m.root(),
-                Tasks.command(line, System.getenv(), lotus.api.Platform.current())),
+                Tasks.command(line, System.getenv(), Platform.current())),
             env);
       }
       case Recheck() -> {
@@ -1519,9 +1541,9 @@ final class Code {
             m,
             Cmd.<Path, Pad.Msg>perform(
                 () -> {
-                  if (!java.nio.file.Files.exists(file)) {
-                    java.nio.file.Files.createDirectories(file.getParent());
-                    java.nio.file.Files.writeString(file, SERVER_SETTINGS_TEMPLATE);
+                  if (!Files.exists(file)) {
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, SERVER_SETTINGS_TEMPLATE);
                   }
                   return file;
                 },
@@ -1531,8 +1553,7 @@ final class Code {
           file.fold(
               f -> Pad.update(m, new Pad.Open(f, true), env),
               err ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Could not make the server settings file", err));
+                  Toasts.show(m, Kit.Tone.ERROR, "Could not make the server settings file", err));
       case JdkFound(var found) ->
           Next.of(
               m.code(
@@ -1553,7 +1574,7 @@ final class Code {
         if (jdk.isEmpty()) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "No folder for " + name,
               "The JDK's sources show under External Libraries once the Java server is ready.");
         }
@@ -1568,7 +1589,7 @@ final class Code {
                       .orElseGet(() ->
                           Toasts.show(
                               m,
-                              lotus.kit.Kit.Tone.INFO,
+                              Kit.Tone.INFO,
                               "No folder for " + name,
                               "Neither the project nor the JDK's sources hold the package "
                                   + name
@@ -1592,7 +1613,7 @@ final class Code {
                       .orElseGet(() ->
                           Toasts.show(
                               m.notice(""),
-                              lotus.kit.Kit.Tone.INFO,
+                              Kit.Tone.INFO,
                               "The Java server does not know "
                                   + JdkSources.type(entry).orElse(entry.toString()),
                               "Open it again once the server is ready.")),
@@ -1615,13 +1636,13 @@ final class Code {
                 var shown =
                     Toasts.show(
                         cleared,
-                        lotus.kit.Kit.Tone.INFO,
+                        Kit.Tone.INFO,
                         "Language servers restarted",
                         "They start again for the open files, with their settings read anew.");
                 var synced = sync(Map.of(), byPath(cleared), shown.state(), env);
                 return Next.of(synced.state(), shown.cmd().combine(synced.cmd()));
               },
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Language servers did not restart", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Language servers did not restart", e));
       case CaretAt(var at) -> Next.of(m.code(c.caretAt(at)));
       case Complete() ->
           m.doc().filter(d -> served(d, env)).map(d -> complete(m, d, env)).orElse(Next.of(m));
@@ -1765,8 +1786,7 @@ final class Code {
               list ->
                   switch (click(at, list).orElse(null)) {
                     case null ->
-                        Toasts.show(
-                            m.notice(""), lotus.kit.Kit.Tone.INFO, "No definition found", "");
+                        Toasts.show(m.notice(""), Kit.Tone.INFO, "No definition found", "");
                     case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
                     case Choose(var all) -> list(m.notice(""), "definition", symbol, all);
                     case Uses() -> update(m.notice(""), new FindReferences(), env);
@@ -1828,7 +1848,7 @@ final class Code {
         if (sig.fold(x -> false, e -> !e.equals(LspPolicy.CANCELLED)) && byHand) {
           yield Toasts.show(
               closeSignature(m),
-              lotus.kit.Kit.Tone.ERROR,
+              Kit.Tone.ERROR,
               "Signature help failed",
               sig.fold(x -> "", e -> e));
         }
@@ -1950,9 +1970,9 @@ final class Code {
         if (c.back().isEmpty() || here(m).isEmpty()) {
           yield Next.of(m);
         }
-        var back = new java.util.ArrayList<>(c.back());
+        var back = new ArrayList<>(c.back());
         var to = back.removeLast();
-        var forward = new java.util.ArrayList<>(c.forward());
+        var forward = new ArrayList<>(c.forward());
         forward.add(here(m).get());
         yield show(m.code(c.history(back, forward)), to, env);
       }
@@ -1960,14 +1980,14 @@ final class Code {
         if (c.forward().isEmpty() || here(m).isEmpty()) {
           yield Next.of(m);
         }
-        var forward = new java.util.ArrayList<>(c.forward());
+        var forward = new ArrayList<>(c.forward());
         var to = forward.removeLast();
-        var back = new java.util.ArrayList<>(c.back());
+        var back = new ArrayList<>(c.back());
         back.add(here(m).get());
         yield show(m.code(c.history(back, forward)), to, env);
       }
       case GoTo(var file, var span) -> { // a jump: remember where it came from
-        var back = new java.util.ArrayList<>(c.back());
+        var back = new ArrayList<>(c.back());
         here(m).ifPresent(back::add);
         while (back.size() > HISTORY) {
           back.removeFirst();
@@ -2001,7 +2021,7 @@ final class Code {
         yield found.fold(
             list ->
                 list.isEmpty()
-                    ? Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No quick fixes here", "")
+                    ? Toasts.show(m.notice(""), Kit.Tone.INFO, "No quick fixes here", "")
                     : Next.<Pad.Model, Pad.Msg>of(
                         m.notice("")
                             .code(
@@ -2082,7 +2102,7 @@ final class Code {
   static Next<Pad.Model, Pad.Msg> failed(Pad.Model m, String title, String why) {
     return LspPolicy.CANCELLED.equals(why)
         ? Next.of(m.notice(""))
-        : Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, title, why);
+        : Toasts.show(m.notice(""), Kit.Tone.ERROR, title, why);
   }
 
   private static Optional<Hover> hover(State c) {
@@ -2107,7 +2127,7 @@ final class Code {
   /** The pointer rested on text index {@code index}, or the hover ended there. */
   private static Next<Pad.Model, Pad.Msg> hovered(Pad.Model m, int index, Anchor at, Pad.Env env) {
     var c = m.code();
-    if (index == lotus.api.Node.Editor.Assist.HOVER_LEFT) {
+    if (index == Node.Editor.Assist.HOVER_LEFT) {
       return leave(m);
     }
     if (index < 0) { // a press or the wheel: gone at once
@@ -2176,13 +2196,13 @@ final class Code {
 
   /** What a click on a link in a card does: see {@link OpenLink}. Anything else does nothing. */
   private static Next<Pad.Model, Pad.Msg> openLink(Pad.Model m, String target, Pad.Env env) {
-    java.net.URI uri;
+    URI uri;
     try {
-      uri = new java.net.URI(target.strip());
-    } catch (java.net.URISyntaxException e) {
+      uri = new URI(target.strip());
+    } catch (URISyntaxException e) {
       return Next.of(m);
     }
-    var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+    var scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
     switch (scheme) {
       case "http", "https" -> {
         return Next.of(
@@ -2197,8 +2217,8 @@ final class Code {
       case "file" -> {
         Path file;
         try { // Path.of refuses an address with a fragment
-          file = Path.of(new java.net.URI("file", uri.getAuthority(), uri.getPath(), null));
-        } catch (java.net.URISyntaxException | RuntimeException e) {
+          file = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
+        } catch (URISyntaxException | RuntimeException e) {
           return Next.of(m);
         }
         return update(m, new GoTo(file, linkSpan(uri)), env);
@@ -2230,10 +2250,9 @@ final class Code {
    * The line a link's fragment names: {@code 15} (jdtls) or {@code L15}, maybe with a column or
    * range after.
    */
-  private static final java.util.regex.Pattern LINE =
-      java.util.regex.Pattern.compile("^L?(\\d{1,9})");
+  private static final Pattern LINE = Pattern.compile("^L?(\\d{1,9})");
 
-  private static Lsp.Span linkSpan(java.net.URI uri) {
+  private static Lsp.Span linkSpan(URI uri) {
     var line = LINE.matcher(Objects.toString(uri.getFragment(), ""));
     var at = new Lsp.Pos(line.find() ? Math.max(0, Integer.parseInt(line.group(1)) - 1) : 0, 0);
     return new Lsp.Span(at, at);
@@ -2302,8 +2321,7 @@ final class Code {
    * {@link #LINK_REST} passed: ask the server for the definition of {@code link}, if the pointer is
    * still on it and the text is the same.
    */
-  private static Next<Pad.Model, Pad.Msg> probe(
-      Pad.Model m, Link link, lotus.api.Rope text, Pad.Env env) {
+  private static Next<Pad.Model, Pad.Msg> probe(Pad.Model m, Link link, Rope text, Pad.Env env) {
     var d = m.doc().filter(x -> x.id() == link.doc() && x.text() == text && served(x, env));
     if (d.isEmpty() || !m.code().links().asking().equals(Optional.of(link))) {
       return Next.of(m);
@@ -2320,7 +2338,7 @@ final class Code {
    * pointer is still there.
    */
   private static Next<Pad.Model, Pad.Msg> probed(
-      Pad.Model m, Link link, lotus.api.Rope text, Result<Boolean> defined) {
+      Pad.Model m, Link link, Rope text, Result<Boolean> defined) {
     var d = m.doc().filter(x -> x.id() == link.doc() && x.text() == text);
     var c = m.code();
     if (d.isEmpty()) {
@@ -2352,10 +2370,10 @@ final class Code {
       return Optional.empty();
     }
     var origin = object.get().resolveSibling(Library.ORIGIN);
-    if (!java.nio.file.Files.isRegularFile(origin)) {
+    if (!Files.isRegularFile(origin)) {
       return Optional.empty();
     }
-    var home = JdkSources.home(java.nio.file.Files.readString(origin).strip());
+    var home = JdkSources.home(Files.readString(origin).strip());
     return home.isEmpty() ? Optional.empty() : JdkSources.open(home.get());
   }
 
@@ -2423,10 +2441,8 @@ final class Code {
       return true;
     }
     try {
-      return java.nio.file.Files.exists(a)
-          && java.nio.file.Files.exists(b)
-          && java.nio.file.Files.isSameFile(a, b);
-    } catch (java.io.IOException e) {
+      return Files.exists(a) && Files.exists(b) && Files.isSameFile(a, b);
+    } catch (IOException e) {
       return false;
     }
   }
@@ -2466,7 +2482,7 @@ final class Code {
       Pad.Model m,
       String what,
       Query query,
-      java.util.function.Function<Result<List<Lsp.Location>>, Pad.Msg> reply,
+      Function<Result<List<Lsp.Location>>, Pad.Msg> reply,
       Pad.Env env) {
     return m.doc()
         .filter(d -> served(d, env))
@@ -2490,7 +2506,7 @@ final class Code {
         list -> {
           var distinct = list.stream().distinct().toList();
           if (distinct.isEmpty()) {
-            return Toasts.show(m.notice(""), lotus.kit.Kit.Tone.INFO, "No " + what + " found", "");
+            return Toasts.show(m.notice(""), Kit.Tone.INFO, "No " + what + " found", "");
           }
           if (distinct.size() == 1) {
             return update(
@@ -2609,7 +2625,7 @@ final class Code {
    * on its name.
    */
   private static Next<Pad.Model, Pad.Msg> prepared(
-      Pad.Model m, int doc, lotus.api.Rope text, int caret, Result<Lsp.Preparation> answer) {
+      Pad.Model m, int doc, Rope text, int caret, Result<Lsp.Preparation> answer) {
     var quiet = m.notice("");
     var d =
         m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
@@ -2637,7 +2653,7 @@ final class Code {
   }
 
   private static Next<Pad.Model, Pad.Msg> nothingToRename(Pad.Model m, String why) {
-    return Toasts.show(m, lotus.kit.Kit.Tone.INFO, "Nothing to rename here", why);
+    return Toasts.show(m, Kit.Tone.INFO, "Nothing to rename here", why);
   }
 
   /** The rename bar, open on {@code name}, for the place of {@code d}'s caret. */
@@ -2670,7 +2686,7 @@ final class Code {
     if (d.isEmpty()) {
       return Toasts.show(
           closed,
-          lotus.kit.Kit.Tone.INFO,
+          Kit.Tone.INFO,
           "Rename cancelled",
           "The text changed since the bar opened. Start again.");
     }
@@ -2724,7 +2740,7 @@ final class Code {
     if (action.edit().isEmpty() && !action.command()) {
       if (resolved) {
         return Toasts.show(
-            m, lotus.kit.Kit.Tone.INFO, action.title(), "The server offered nothing to do for it.");
+            m, Kit.Tone.INFO, action.title(), "The server offered nothing to do for it.");
       }
       return Next.of(
           m.notice("Preparing " + action.title() + "\u2026"),
@@ -2793,12 +2809,11 @@ final class Code {
     var quiet = m.notice("");
     var refusal = Lsp.refusal(edit);
     if (refusal.isPresent()) {
-      return Toasts.show(quiet, lotus.kit.Kit.Tone.ERROR, what + " refused", refusal.get());
+      return Toasts.show(quiet, Kit.Tone.ERROR, what + " refused", refusal.get());
     }
     if (edit.isEmpty()) {
       return then.map(run -> sendCommand(quiet, run, env))
-          .orElseGet(
-              () -> Toasts.show(quiet, lotus.kit.Kit.Tone.INFO, what + ": nothing to change", ""));
+          .orElseGet(() -> Toasts.show(quiet, Kit.Tone.INFO, what + ": nothing to change", ""));
     }
     var now = snapshot(m);
     var changed = new ArrayList<String>();
@@ -2810,12 +2825,12 @@ final class Code {
     if (!changed.isEmpty()) {
       return Toasts.show(
           quiet,
-          lotus.kit.Kit.Tone.WARNING,
+          Kit.Tone.WARNING,
           what + " dropped",
           String.join(", ", changed) + " changed while the server was answering. Try again.");
     }
     var docs = new ArrayList<>(m.docs());
-    var onDisk = new java.util.TreeMap<Path, List<Lsp.Edit>>();
+    var onDisk = new TreeMap<Path, List<Lsp.Edit>>();
     int places = 0;
     int files = 0;
     Optional<TextRange> caret = Optional.empty();
@@ -2862,8 +2877,7 @@ final class Code {
    * Changes each file on disk; one that cannot be read or written is named, and the others still
    * change.
    */
-  static final java.util.concurrent.locks.ReentrantLock DISK =
-      new java.util.concurrent.locks.ReentrantLock();
+  static final ReentrantLock DISK = new ReentrantLock();
 
   static Disked writeFiles(Path root, Map<Path, List<Lsp.Edit>> edits, LanguagePort port) {
     DISK.lock(); // one apply at a time: each reads, changes and writes a file whole
@@ -2878,11 +2892,11 @@ final class Code {
           places += entry.getValue().size();
           files++;
           written.add(entry.getKey());
-        } catch (java.io.IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
           failed.add(
               label(root, entry.getKey())
                   + " ("
-                  + (e instanceof java.nio.file.NoSuchFileException
+                  + (e instanceof NoSuchFileException
                       ? "no such file"
                       : e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())
                   + ")");
@@ -2925,16 +2939,13 @@ final class Code {
       return places == 0
           ? Toasts.show(
               done,
-              lotus.kit.Kit.Tone.ERROR,
+              Kit.Tone.ERROR,
               what + " failed",
               "Could not change " + String.join(", ", failed))
           : Toasts.show(
-              done,
-              lotus.kit.Kit.Tone.WARNING,
-              counted,
-              "Could not change " + String.join(", ", failed));
+              done, Kit.Tone.WARNING, counted, "Could not change " + String.join(", ", failed));
     }
-    var shown = Toasts.show(done, lotus.kit.Kit.Tone.SUCCESS, counted, "");
+    var shown = Toasts.show(done, Kit.Tone.SUCCESS, counted, "");
     if (then.isEmpty()) {
       return shown;
     }
@@ -2949,7 +2960,7 @@ final class Code {
     var name = m.doc().map(d -> Languages.of(d.name()).name()).orElse("this file");
     return Toasts.show(
         m,
-        lotus.kit.Kit.Tone.INFO,
+        Kit.Tone.INFO,
         "No language server for " + name,
         "Install one and open the file again; see the README for the servers Lotuspad uses.");
   }
@@ -3013,7 +3024,7 @@ final class Code {
     }
     var item = shown.get(i);
     var done = Lsp.accept(d.get().text().toString(), list.from(), d.get().caret().index(), item);
-    var text = lotus.api.Rope.of(done.text());
+    var text = Rope.of(done.text());
     int start = done.caret() - item.insert().length();
     var stops = Tabstops.of(list.doc(), start, item.stops());
     var selected = stops.map(Tabstops::current).orElse(new TextRange(done.caret(), done.caret()));
@@ -3067,12 +3078,7 @@ final class Code {
 
   /** Makes the edits a late answer gives for a completion already typed (see {@link Imports}). */
   private static Next<Pad.Model, Pad.Msg> imports(
-      Pad.Model m,
-      int doc,
-      int start,
-      int caret,
-      lotus.api.Rope accepted,
-      Result<Lsp.Completion> item) {
+      Pad.Model m, int doc, int start, int caret, Rope accepted, Result<Lsp.Completion> item) {
     var d = m.doc().filter(x -> x.id() == doc);
     var also = item.fold(Lsp.Completion::also, e -> List.<Lsp.Edit>of());
     if (d.isEmpty()
@@ -3089,7 +3095,7 @@ final class Code {
     }
     int by = done.text().length() - d.get().text().length();
     var stops = m.code().tabstops().filter(t -> t.doc() == doc).map(t -> t.shifted(by));
-    var shown = m.doc(d.get().text(lotus.api.Rope.of(done.text())));
+    var shown = m.doc(d.get().text(Rope.of(done.text())));
     if (stops.isPresent()) { // the snippet keeps its place selected
       return Next.of(
           shown.code(m.code().tabstops(stops)).found(Optional.of(stops.get().current())));
@@ -3137,14 +3143,14 @@ final class Code {
     var c = m.code();
     switch (msg) {
       case Pad.Edit(var change) -> {
-        var was = before.doc().map(Pad.Doc::text).orElse(lotus.api.Rope.empty());
+        var was = before.doc().map(Pad.Doc::text).orElse(Rope.empty());
         var text = change.after();
         var pairs =
             before
                 .doc()
                 .filter(_ -> before.prefs().autoClose())
                 .map(d -> Languages.of(d.name()).syntax())
-                .orElse(lotus.api.Syntax.NONE);
+                .orElse(Syntax.NONE);
         m =
             m.code(
                 c.typed(typedOne(was, text, pairs))
@@ -3186,7 +3192,7 @@ final class Code {
           var asked = complete(m, d.get(), env);
           return Next.of(asked.state(), cmd.combine(asked.cmd()));
         }
-        var text = d.map(Pad.Doc::text).orElse(lotus.api.Rope.empty());
+        var text = d.map(Pad.Doc::text).orElse(Rope.empty());
         int index = Math.clamp(at.index(), 0, text.length());
         char prev = index > 0 ? text.charAt(index - 1) : '\0';
         if (c.popup().filter(p -> p instanceof Signature).isPresent()) {
@@ -3235,8 +3241,7 @@ final class Code {
    * Whether the caret moved one character forward over a {@code )} in the same text: what typing
    * the {@code )} does when auto-close already put one there, so no edit is sent for it.
    */
-  private static boolean steppedOver(
-      Optional<Pad.Doc> was, Optional<Pad.Doc> now, lotus.api.Position at) {
+  private static boolean steppedOver(Optional<Pad.Doc> was, Optional<Pad.Doc> now, Position at) {
     if (was.isEmpty()
         || now.isEmpty()
         || was.get().id() != now.get().id()
@@ -3255,7 +3260,7 @@ final class Code {
    * Whether {@code now} is {@code was} with one character typed: one character longer, or two
    * longer when the two are an opener and the closer typing added with it, or a quote and its twin.
    */
-  static boolean typedOne(CharSequence was, CharSequence now, lotus.api.Syntax pairs) {
+  static boolean typedOne(CharSequence was, CharSequence now, Syntax pairs) {
     if (now.length() == was.length() + 1) {
       return true;
     }
@@ -3293,7 +3298,7 @@ final class Code {
     }
     var work = new ArrayList<Menus.Work>();
     long seq = after.code().seq();
-    var missing = new java.util.LinkedHashMap<String, LanguagePort.Missing>();
+    var missing = new LinkedHashMap<String, LanguagePort.Missing>();
     for (var e : now.entrySet()) {
       var file = e.getKey();
       var d = e.getValue();
@@ -3351,7 +3356,7 @@ final class Code {
    * one where Lotuspad knows how on this platform.
    */
   private static Next<Pad.Model, Pad.Msg> told(
-      Pad.Model m, java.util.Collection<LanguagePort.Missing> missing, Pad.Env env) {
+      Pad.Model m, Collection<LanguagePort.Missing> missing, Pad.Env env) {
     Next<Pad.Model, Pad.Msg> out = Next.of(m);
     for (var x : missing) {
       if (x.auto()) { // built in: fetched by itself, with a toast that shows how far it is
@@ -3376,7 +3381,7 @@ final class Code {
         toast =
             Toasts.show(
                 noted,
-                lotus.kit.Kit.Tone.INFO,
+                Kit.Tone.INFO,
                 "No language server for " + x.language(),
                 "Lotuspad can download " + name + " and keep it up to date.",
                 Optional.of(new Toasts.Action("Install", new Servers.Install(x.language()))));
@@ -3384,7 +3389,7 @@ final class Code {
         toast =
             Toasts.show(
                 noted,
-                lotus.kit.Kit.Tone.INFO,
+                Kit.Tone.INFO,
                 "No language server for " + x.language(),
                 x.install()
                     .map(line -> "Lotuspad can install " + x.server() + " with: " + line)
@@ -3418,14 +3423,14 @@ final class Code {
    * The editor with the shown document's problems underlined, and the hooks for completion and
    * hover.
    */
-  static lotus.api.Node.Editor<Pad.Msg> decorate(
-      lotus.api.Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, lotus.kit.Theme t) {
-    var squiggles = new ArrayList<lotus.api.Squiggle>();
+  static Node.Editor<Pad.Msg> decorate(
+      Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, Theme t) {
+    var squiggles = new ArrayList<Squiggle>();
     var shown = shownProblems(m.code().of(d.path()), m.prefs());
     for (var p : shown) {
       int from = Lsp.index(d.text(), p.span().start());
       int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
-      squiggles.add(new lotus.api.Squiggle(new TextRange(from, to), color(p.severity(), t)));
+      squiggles.add(new Squiggle(new TextRange(from, to), color(p.severity(), t)));
     }
     editor = editor.squiggles(squiggles).onCaretAt(CaretAt::new);
     if (m.prefs().options().bool("diagnostics.inline.enabled")) {
@@ -3440,7 +3445,7 @@ final class Code {
             .onCommandOver(LinkOver::new)
             .link(
                 m.code().link().filter(l -> l.doc() == d.id()).map(Link::range),
-                lotus.api.Style.empty().color(t.info()))
+                Style.empty().color(t.info()))
             .tint(
                 m.code()
                     .popup()
@@ -3448,7 +3453,7 @@ final class Code {
                     .map(p -> (Hover) p)
                     .filter(h -> h.doc() == d.id())
                     .flatMap(Hover::tinted)
-                    .map(r -> new lotus.api.Tint(r, t.info().withAlpha(0.18))));
+                    .map(r -> new Tint(r, t.info().withAlpha(0.18))));
     var keys = new HashMap<String, Pad.Msg>(optionLetters(m));
     if (m.code()
         .popup()
@@ -3511,21 +3516,20 @@ final class Code {
     if (most.equals("off")) {
       return List.of();
     }
-    var least = Lsp.Severity.valueOf(most.toUpperCase(java.util.Locale.ROOT));
+    var least = Lsp.Severity.valueOf(most.toUpperCase(Locale.ROOT));
     return all.stream().filter(x -> x.severity().ordinal() <= least.ordinal()).toList();
   }
 
   /** Each line's most serious problem, its message's first line, to write after the line. */
-  static List<lotus.api.Ghost> notes(
-      List<Lsp.Diagnostic> problems, lotus.api.Rope text, lotus.kit.Theme t) {
+  static List<Ghost> notes(List<Lsp.Diagnostic> problems, Rope text, Theme t) {
     return problems.stream()
-        .sorted(java.util.Comparator.comparingInt(x -> x.severity().ordinal()))
+        .sorted(Comparator.comparingInt(x -> x.severity().ordinal()))
         .map(x -> {
           var message = x.message().strip().lines().findFirst().orElse("");
           if (message.length() > NOTE_LENGTH) {
             message = message.substring(0, NOTE_LENGTH - 1) + "\u2026";
           }
-          return new lotus.api.Ghost(
+          return new Ghost(
               Math.min(Lsp.index(text, x.span().start()), text.length()),
               message,
               color(x.severity(), t).withAlpha(0.8));
@@ -3548,15 +3552,15 @@ final class Code {
       if (key.keystroke().contains(" ")) {
         continue; // a sequence starts with the chord key, which text never takes
       }
-      var stroke = lotus.api.Keystroke.parse(key.keystroke(), lotus.api.Platform.current());
-      if (stroke.key().printable() && !stroke.isShortcut() && stroke.has(lotus.api.Modifier.ALT)) {
+      var stroke = Keystroke.parse(key.keystroke(), Platform.current());
+      if (stroke.key().printable() && !stroke.isShortcut() && stroke.has(Modifier.ALT)) {
         out.put(key.keystroke(), key.message());
       }
     }
     return out;
   }
 
-  static lotus.api.Color color(Lsp.Severity s, lotus.kit.Theme t) {
+  static Color color(Lsp.Severity s, Theme t) {
     return switch (s) {
       case ERROR -> t.destructive();
       case WARNING -> t.warning();
@@ -3564,11 +3568,11 @@ final class Code {
     };
   }
 
-  private static lotus.api.Icon icon(Lsp.Severity s) {
+  private static Icon icon(Lsp.Severity s) {
     return switch (s) {
-      case ERROR -> lotus.kit.Icons.X;
-      case WARNING -> lotus.kit.Icons.WARNING;
-      case INFO, HINT -> lotus.kit.Icons.INFO;
+      case ERROR -> Icons.X;
+      case WARNING -> Icons.WARNING;
+      case INFO, HINT -> Icons.INFO;
     };
   }
 
@@ -3579,8 +3583,7 @@ final class Code {
   static Optional<Map.Entry<String, String>> serverFor(Pad.Model m, Pad.Doc d) {
     var language =
         d.path()
-            .map(p ->
-                Languages.of(p.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT))
+            .map(p -> Languages.of(p.getFileName().toString()).name().toLowerCase(Locale.ROOT))
             .orElse("");
     return m.code().status().entrySet().stream()
         .filter(e -> e.getKey().equalsIgnoreCase(language) || language.startsWith(e.getKey()))
@@ -3589,10 +3592,10 @@ final class Code {
   }
 
   /** The list bar: each commit of a file. */
-  static lotus.api.Node.Box<Pad.Msg> references(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+  static Node.Box<Pad.Msg> references(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     String title;
     int count;
     switch (m.code().refs()) {
@@ -3608,16 +3611,12 @@ final class Code {
     }
     var head =
         ui.row(
-                k.text(title, lotus.kit.Type.SM).fontWeight(lotus.api.FontWeight.MEDIUM),
-                k.text(String.valueOf(count), lotus.kit.Type.XS).color(t.mutedForeground()),
+                k.text(title, Type.SM).fontWeight(FontWeight.MEDIUM),
+                k.text(String.valueOf(count), Type.XS).color(t.mutedForeground()),
                 ui.spacer(),
-                k.button(
-                    "\u00d7",
-                    new Pad.PanelClose(),
-                    lotus.kit.Kit.Variant.GHOST,
-                    lotus.kit.Kit.Size.SM))
+                k.button("\u00d7", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
             .gap(t.space(2))
-            .align(lotus.api.Align.CENTER);
+            .align(Align.CENTER);
     return ui.column(
             head,
             ui.column(rows)
@@ -3628,7 +3627,7 @@ final class Code {
   }
 
   /** The completion list or hover card, over everything, if one is open. */
-  static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+  static Optional<Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var popup = m.code().popup();
@@ -3644,22 +3643,22 @@ final class Code {
         }
         int n = Math.min(SHOWN, shown.size());
         int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, shown.size() - n));
-        var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (int i = first; i < first + n; i++) {
           var c = shown.get(i);
           boolean chosen = i == list.selected();
           var row =
               k.item(
-                      lotus.kit.Kit.Size.DEFAULT,
+                      Kit.Size.DEFAULT,
                       chosen,
-                      java.util.List.of(
+                      List.of(
                           k.icon(kindIcon(c.kind()), 14).color(kindColor(c.kind(), t)),
-                          k.text(c.label(), lotus.kit.Type.SM)
+                          k.text(c.label(), Type.SM)
                               .fontFamily(t.fonts().mono())
                               .color(t.foreground())
                               .maxLines(1)
                               .grow(1),
-                          k.text(c.detail(), lotus.kit.Type.XS)
+                          k.text(c.detail(), Type.XS)
                               .color(t.mutedForeground())
                               .maxLines(1)
                               .maxWidth(180)))
@@ -3667,11 +3666,11 @@ final class Code {
           rows.add(row.key(c.label() + "#" + i));
         }
         float width = 420;
-        float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
+        float height = n * k.metrics(Kit.Size.DEFAULT).height() + 10;
         var panel =
             ui.column(rows)
                 .width(width)
-                .padding(lotus.api.Insets.all(4))
+                .padding(Insets.all(4))
                 .radius(t.radiusMd())
                 .border(1, t.border())
                 .background(t.card())
@@ -3682,10 +3681,10 @@ final class Code {
           yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
         }
         var font = codeFont(m, k);
-        var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+        var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
         if (!chosen.detail().isBlank()) {
           parts.add(
-              k.text(chosen.detail(), lotus.kit.Type.SM)
+              k.text(chosen.detail(), Type.SM)
                   .style(font)
                   .color(t.mutedForeground())
                   .key("detail"));
@@ -3697,15 +3696,14 @@ final class Code {
                 .width(DOC_WIDTH)
                 .maxHeight(Math.max(height, DOC_HEIGHT))
                 .scrollY()
-                .padding(lotus.api.Insets.all(t.space(3)))
+                .padding(Insets.all(t.space(3)))
                 .radius(t.radiusMd())
                 .border(1, t.border())
                 .background(t.card())
                 .shadow(k.shadowLg())
                 .selectable()
                 .key("completion-doc");
-        var both =
-            ui.row(panel.key("completion-list"), docs).gap(t.space(1)).align(lotus.api.Align.START);
+        var both = ui.row(panel.key("completion-list"), docs).gap(t.space(1)).align(Align.START);
         yield Optional.of(
             k.popover(
                 list.at(),
@@ -3727,7 +3725,7 @@ final class Code {
    * The code's font: its family and size as the editor draws them, for the text of the cards over
    * it, so a signature or a line of documentation reads as the code it is about does.
    */
-  static lotus.api.Style codeFont(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+  static Style codeFont(Pad.Model m, Kit<Pad.Msg> k) {
     return EditorLook.face(m.prefs(), k.theme()).lineHeight(1.5f);
   }
 
@@ -3737,18 +3735,17 @@ final class Code {
    * the pointer, so it can be read, scrolled, clicked and selected (drag over it, ⌘C), and a copy
    * button takes the whole text; the layer around it still lets the pointer through to the code.
    */
-  private static lotus.api.Node<Pad.Msg> hoverCard(
-      Hover hover, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> hoverCard(Hover hover, Style font, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (var p : hover.problems()) {
       parts.add(
           ui.row(
                   k.icon(icon(p.severity()), 14).color(color(p.severity(), t)),
                   k.text(
                           p.message() + (p.source().isEmpty() ? "" : "  (" + p.source() + ")"),
-                          lotus.kit.Type.SM)
+                          Type.SM)
                       .style(font)
                       .color(t.foreground())
                       .grow(1))
@@ -3768,10 +3765,7 @@ final class Code {
     }
     if (!copied.isEmpty()) { // in the first line's corner, beside what it copies
       var copy =
-          k.iconButton(
-                  lotus.kit.Icons.COPY,
-                  new Menus.Copy(String.join("\n\n", copied)),
-                  lotus.kit.Kit.Size.XS)
+          k.iconButton(Icons.COPY, new Menus.Copy(String.join("\n\n", copied)), Kit.Size.XS)
               .key("copy");
       var first = parts.removeFirst();
       // from no width, growing: a long unbreakable name in the text breaks at the card's edge
@@ -3780,7 +3774,7 @@ final class Code {
       parts.addFirst(
           ui.row(ui.column(first).width(0).grow(1), copy)
               .gap(t.space(2))
-              .align(lotus.api.Align.START)
+              .align(Align.START)
               .key("first"));
     }
     float margin = t.space(2);
@@ -3791,7 +3785,7 @@ final class Code {
             .width(width)
             .maxHeight(CARD_HEIGHT)
             .scrollY()
-            .padding(lotus.api.Insets.all(t.space(3)))
+            .padding(Insets.all(t.space(3)))
             .radius(t.radiusMd())
             .border(1, t.border())
             .background(t.card())
@@ -3799,8 +3793,8 @@ final class Code {
             .passThrough(false)
             .selectable()
             .onHoverChange(CardOver::new)
-            .enter(lotus.kit.Motion.pop())
-            .exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
+            .enter(Motion.pop())
+            .exit(Motion.leave(Motion.pop()));
     var at = hover.at();
     var guess =
         Math.min(
@@ -3808,10 +3802,10 @@ final class Code {
     var place = at.place(width, guess, margin);
     var layer =
         place[1] >= at.y() + at.spanY()
-            ? ui.column(ui.row(panel)).padding(lotus.api.Insets.of(place[1], 0, 0, place[0]))
+            ? ui.column(ui.row(panel)).padding(Insets.of(place[1], 0, 0, place[0]))
             : ui.column(ui.spacer(), ui.row(panel))
                 .padding(
-                    lotus.api.Insets.of(
+                    Insets.of(
                         0,
                         0,
                         at.height() - at.y() + 4,
@@ -3820,17 +3814,12 @@ final class Code {
   }
 
   /** The signature card: its label in the code font, then its documentation. */
-  private static lotus.api.Node<Pad.Msg> signatureCard(
-      Signature shown, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> signatureCard(Signature shown, Style font, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var doc = shown.sig().doc();
-    var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-    parts.add(
-        k.text(shown.sig().label(), lotus.kit.Type.SM)
-            .style(font)
-            .color(t.foreground())
-            .key("label"));
+    var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
+    parts.add(k.text(shown.sig().label(), Type.SM).style(font).color(t.foreground()).key("label"));
     if (!doc.isEmpty()) {
       var lines = doc.lines().toList();
       var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n…" : doc;
@@ -3842,22 +3831,20 @@ final class Code {
         ui.column(parts)
             .gap(t.space(2))
             .width(width)
-            .padding(lotus.api.Insets.all(t.space(3)))
+            .padding(Insets.all(t.space(3)))
             .radius(t.radiusMd())
             .border(1, t.border())
             .background(t.card())
             .shadow(k.shadowLg())
-            .enter(lotus.kit.Motion.pop())
-            .exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
+            .enter(Motion.pop())
+            .exit(Motion.leave(Motion.pop()));
     var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
     // the pointer goes through it, as over a hover card
-    return ui.column(ui.row(panel))
-        .padding(lotus.api.Insets.of(place[1], 0, 0, place[0]))
-        .passThrough(true);
+    return ui.column(ui.row(panel)).padding(Insets.of(place[1], 0, 0, place[0])).passThrough(true);
   }
 
   /** The rename bar: the name now, a field for the new one, Enter renames. */
-  static lotus.api.Node.Box<Pad.Msg> renameBar(Pad.Model m, lotus.kit.Kit<Pad.Msg> k) {
+  static Node.Box<Pad.Msg> renameBar(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var was = m.code().renaming().map(Renaming::name).orElse("");
@@ -3875,23 +3862,14 @@ final class Code {
     if (m.code().renaming().isPresent()) {
       editor = editor.select(new TextRange(0, was.length()), m.code().renaming().get());
     }
-    var field =
-        k.framed(
-            k.lineEditor(editor, lotus.kit.Kit.Size.SM).key("rename-text"), lotus.kit.Kit.Size.SM);
+    var field = k.framed(k.lineEditor(editor, Kit.Size.SM).key("rename-text"), Kit.Size.SM);
     return ui.row(
-            k.text("Rename " + was + " to", lotus.kit.Type.SM)
-                .fontWeight(lotus.api.FontWeight.MEDIUM)
-                .maxLines(1),
+            k.text("Rename " + was + " to", Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1),
             field.grow(1),
-            k.button(
-                "Rename",
-                new RenameConfirm(),
-                lotus.kit.Kit.Variant.PRIMARY,
-                lotus.kit.Kit.Size.SM),
-            k.button(
-                "Cancel", new Pad.PanelClose(), lotus.kit.Kit.Variant.GHOST, lotus.kit.Kit.Size.SM))
+            k.button("Rename", new RenameConfirm(), Kit.Variant.PRIMARY, Kit.Size.SM),
+            k.button("Cancel", new Pad.PanelClose(), Kit.Variant.GHOST, Kit.Size.SM))
         .gap(t.space(2))
-        .align(lotus.api.Align.CENTER)
+        .align(Align.CENTER)
         .onKey("enter", new RenameConfirm());
   }
 
@@ -3899,34 +3877,31 @@ final class Code {
    * The code action list, built as the completion list is: a row each, the chosen one raised, a
    * click picks.
    */
-  private static lotus.api.Node<Pad.Msg> actionList(Actions list, lotus.kit.Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> actionList(Actions list, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     int n = Math.min(SHOWN, list.all().size());
     int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, list.all().size() - n));
-    var rows = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (int i = first; i < first + n; i++) {
       var a = list.all().get(i);
       var row =
           k.item(
-                  lotus.kit.Kit.Size.DEFAULT,
+                  Kit.Size.DEFAULT,
                   i == list.selected(),
-                  java.util.List.of(
-                      k.icon(a.quickFix() ? lotus.kit.Icons.ZAP : lotus.kit.Icons.SPARKLES, 14)
+                  List.of(
+                      k.icon(a.quickFix() ? Icons.ZAP : Icons.SPARKLES, 14)
                           .color(a.quickFix() ? t.warning() : t.mutedForeground()),
-                      k.text(a.title(), lotus.kit.Type.SM)
-                          .color(t.foreground())
-                          .maxLines(1)
-                          .grow(1)))
+                      k.text(a.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1)))
               .onPress(new ActionPickAt(i));
       rows.add(row.key(a.title() + "#" + i));
     }
     float width = 420;
-    float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
+    float height = n * k.metrics(Kit.Size.DEFAULT).height() + 10;
     var panel =
         ui.column(rows)
             .width(width)
-            .padding(lotus.api.Insets.all(4))
+            .padding(Insets.all(4))
             .radius(t.radiusMd())
             .border(1, t.border())
             .background(t.card())
@@ -3939,9 +3914,8 @@ final class Code {
    * How tall a list of {@code n} rows (at least one) is, with the gaps the lists leave between
    * them.
    */
-  private static float listHeight(lotus.kit.Kit<Pad.Msg> k, int n) {
-    return Math.max(1, n)
-        * (k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + k.theme().space(0.25f));
+  private static float listHeight(Kit<Pad.Msg> k, int n) {
+    return Math.max(1, n) * (k.metrics(Kit.Size.DEFAULT).height() + k.theme().space(0.25f));
   }
 
   /** The most lines of a document the card lays out. */
@@ -3951,8 +3925,7 @@ final class Code {
    * Hover text drawn from {@link Markdown#read} by {@link MarkdownView}: code in the code font on a
    * tinted ground, a link in the link colour that sends {@link OpenLink}.
    */
-  static lotus.api.Node<Pad.Msg> markdown(
-      String text, lotus.api.Style font, lotus.kit.Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> markdown(String text, Style font, Kit<Pad.Msg> k) {
     var t = k.theme();
     var lines = text.lines().toList();
     var cut =
@@ -3961,15 +3934,15 @@ final class Code {
             : text;
     var look =
         new MarkdownView.Look(
-            lotus.kit.Type.SM,
+            Type.SM,
             (f, i) ->
                 k.ui()
                     .column(
-                        k.text(f.text(), lotus.kit.Type.SM)
+                        k.text(f.text(), Type.SM)
                             .fontFamily(t.fonts().mono())
                             .style(font)
                             .color(t.foreground()))
-                    .padding(lotus.api.Insets.all(t.space(2)))
+                    .padding(Insets.all(t.space(2)))
                     .radius(t.radiusSm())
                     .background(t.muted()),
             OpenLink::new,
@@ -3977,23 +3950,23 @@ final class Code {
     return MarkdownView.blocks(Markdown.read(cut), look, k).gap(t.space(2));
   }
 
-  private static lotus.api.Icon kindIcon(Lsp.Kind kind) {
+  private static Icon kindIcon(Lsp.Kind kind) {
     return switch (kind) {
-      case METHOD, FUNCTION -> lotus.kit.SymbolIcons.METHOD;
-      case FIELD -> lotus.kit.SymbolIcons.FIELD;
-      case PROPERTY -> lotus.kit.SymbolIcons.PROPERTY;
-      case VARIABLE -> lotus.kit.SymbolIcons.VARIABLE;
-      case CONSTANT -> lotus.kit.SymbolIcons.CONSTANT;
-      case CLASS -> lotus.kit.SymbolIcons.CLASS;
-      case INTERFACE -> lotus.kit.SymbolIcons.INTERFACE;
-      case MODULE -> lotus.kit.SymbolIcons.NAMESPACE;
-      case KEYWORD -> lotus.kit.SymbolIcons.KEYWORD;
-      case SNIPPET -> lotus.kit.SymbolIcons.SNIPPET;
-      case OTHER -> lotus.kit.SymbolIcons.MISC;
+      case METHOD, FUNCTION -> SymbolIcons.METHOD;
+      case FIELD -> SymbolIcons.FIELD;
+      case PROPERTY -> SymbolIcons.PROPERTY;
+      case VARIABLE -> SymbolIcons.VARIABLE;
+      case CONSTANT -> SymbolIcons.CONSTANT;
+      case CLASS -> SymbolIcons.CLASS;
+      case INTERFACE -> SymbolIcons.INTERFACE;
+      case MODULE -> SymbolIcons.NAMESPACE;
+      case KEYWORD -> SymbolIcons.KEYWORD;
+      case SNIPPET -> SymbolIcons.SNIPPET;
+      case OTHER -> SymbolIcons.MISC;
     };
   }
 
-  private static lotus.api.Color kindColor(Lsp.Kind kind, lotus.kit.Theme t) {
+  private static Color kindColor(Lsp.Kind kind, Theme t) {
     return switch (kind) {
       case METHOD, FUNCTION -> t.info();
       case CLASS, INTERFACE, MODULE -> t.warning();

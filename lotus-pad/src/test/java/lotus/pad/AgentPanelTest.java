@@ -5,22 +5,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
+import lotus.agent.FileChange;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitCli;
 import lotus.kit.Theme;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.groups.Tuple;
 
 /**
  * The Agent view's right panel is the one place for the session's changes, and a solid card whose
@@ -30,9 +37,8 @@ class AgentPanelTest {
 
   static class Quiet implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override
@@ -83,12 +89,12 @@ class AgentPanelTest {
   private static Headless<Pad.Model, Pad.Msg> session(
       Theme theme, int commands, int files, Size size) throws IOException {
     var root = Files.createTempDirectory("panel").toRealPath();
-    var git = lotus.git.GitCli.onPath();
-    net.jqwik.api.Assume.that(git.available());
+    var git = GitCli.onPath();
+    Assume.that(git.available());
     try {
       var init =
           new ProcessBuilder("git", "init", "-q").directory(root.toFile()).inheritIO().start();
-      net.jqwik.api.Assume.that(init.waitFor() == 0);
+      Assume.that(init.waitFor() == 0);
     } catch (InterruptedException e) {
       throw new IOException(e);
     }
@@ -98,7 +104,7 @@ class AgentPanelTest {
     }
     try { // added, so git lists each file rather than the new folder
       var add = new ProcessBuilder("git", "add", "-A").directory(root.toFile()).inheritIO().start();
-      net.jqwik.api.Assume.that(add.waitFor() == 0);
+      Assume.that(add.waitFor() == 0);
     } catch (InterruptedException e) {
       throw new IOException(e);
     }
@@ -151,7 +157,7 @@ class AgentPanelTest {
   private record Part(float top, float bottom, String style) {}
 
   private static Map<String, Part> parts(Headless<Pad.Model, Pad.Msg> app) {
-    var out = new java.util.HashMap<String, Part>();
+    var out = new HashMap<String, Part>();
     var m = PART.matcher(app.dump());
     while (m.find()) {
       float y = Float.parseFloat(m.group(3));
@@ -197,10 +203,8 @@ class AgentPanelTest {
     app.press("src/Thing1.java").settle().idle();
     var review = (Review.Open) app.state().harness().dialog().orElseThrow();
     assertThat(review.git())
-        .hasValueSatisfying(g ->
-            assertThat(g.files())
-                .extracting(lotus.agent.FileChange::path)
-                .contains("src/Thing1.java"));
+        .hasValueSatisfying(
+            g -> assertThat(g.files()).extracting(FileChange::path).contains("src/Thing1.java"));
     assertThat(review.focus())
         .hasValueSatisfying(n -> assertThat(n.path()).isEqualTo("src/Thing1.java"));
   }
@@ -333,8 +337,8 @@ class AgentPanelTest {
     assertThat(BackgroundTasks.of(app.state().harness().session().items()))
         .extracting(BackgroundTasks.Task::name, BackgroundTasks.Task::state)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("watcher", BackgroundTasks.State.RUNNING),
-            org.assertj.core.groups.Tuple.tuple("dev-server", BackgroundTasks.State.STOPPED));
+            Tuple.tuple("watcher", BackgroundTasks.State.RUNNING),
+            Tuple.tuple("dev-server", BackgroundTasks.State.STOPPED));
     assertThat(app.dump()).contains("text \"1 running\"").contains("text \"Stopped\"");
   }
 }

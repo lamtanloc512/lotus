@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -15,11 +17,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -54,7 +60,7 @@ class WelcomeTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(home)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -70,18 +76,18 @@ class WelcomeTest {
   }
 
   /** Git that is there, notes every call with the folder it names, and finds no repository. */
-  private lotus.git.GitPort recordingGit() {
-    return (lotus.git.GitPort)
-        java.lang.reflect.Proxy.newProxyInstance(
-            lotus.git.GitPort.class.getClassLoader(),
-            new Class<?>[] {lotus.git.GitPort.class},
+  private GitPort recordingGit() {
+    return (GitPort)
+        Proxy.newProxyInstance(
+            GitPort.class.getClassLoader(),
+            new Class<?>[] {GitPort.class},
             (proxy, method, args) -> {
               if (method.getName().equals("available")) {
                 return true;
               }
               git.add(method.getName() + " " + (args == null ? "" : String.valueOf(args[0])));
               try {
-                return method.invoke(lotus.git.GitPort.NONE, args);
+                return method.invoke(GitPort.NONE, args);
               } catch (InvocationTargetException e) {
                 throw e.getCause();
               }
@@ -91,9 +97,8 @@ class WelcomeTest {
   /** An agent that notes every request it is asked to run. */
   private final class Asked implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override
@@ -145,7 +150,7 @@ class WelcomeTest {
             new SessionFiles(
                 home.resolve(".lotuspad/sessions"), 1_700_000_000_000L, () -> 1_700_000_000_000L),
             recordingGit(),
-            lotus.process.ProcessPort.NONE,
+            ProcessPort.NONE,
             HotExit.Backups.NONE,
             workspaces);
     return Headless.start(

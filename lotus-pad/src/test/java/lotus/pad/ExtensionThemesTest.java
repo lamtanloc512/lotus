@@ -9,12 +9,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.api.Color;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,10 +53,10 @@ class ExtensionThemesTest {
             () -> chosen,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE,
+            GitPort.NONE,
+            ProcessPort.NONE,
             HotExit.Backups.NONE,
-            Consoles.immediate(lotus.process.ProcessPort.NONE),
+            Consoles.immediate(ProcessPort.NONE),
             HotExit.Backups.NONE,
             store,
             gallery);
@@ -65,7 +69,7 @@ class ExtensionThemesTest {
         .settle();
   }
 
-  private static String hex(lotus.api.Color c) {
+  private static String hex(Color c) {
     return String.format("#%08X", c.argb());
   }
 
@@ -97,7 +101,7 @@ class ExtensionThemesTest {
     assertThat(app.state().prefs().theme()).isEqualTo(OWL);
     assertThat(saved.getLast().theme()).isEqualTo(OWL);
     var look = app.state().imported().orElseThrow();
-    assertThat(look.theme().background()).isEqualTo(lotus.api.Color.hex(0x011627));
+    assertThat(look.theme().background()).isEqualTo(Color.hex(0x011627));
     assertThat(app.dump())
         .contains("text \"Night Owl\"")
         .contains("text \"1.0.0\"")
@@ -132,7 +136,7 @@ class ExtensionThemesTest {
     store.install(vsix(), ExtensionIndex.Source.FILE);
     var app = start(store, Prefs.DEFAULT.theme(OWL));
     assertThat(app.state().imported().orElseThrow().theme().background())
-        .isEqualTo(lotus.api.Color.hex(0x011627));
+        .isEqualTo(Color.hex(0x011627));
   }
 
   @Test
@@ -184,7 +188,7 @@ class ExtensionThemesTest {
 
     @Override
     public Path fetch(Listing listing, Path into) throws IOException {
-      return java.nio.file.Files.copy(vsix(), into.resolve("owl.vsix"));
+      return Files.copy(vsix(), into.resolve("owl.vsix"));
     }
   }
 
@@ -223,7 +227,7 @@ class ExtensionThemesTest {
     app.advance(Settings.BROWSE_REST).settle();
     assertThat(gallery.searched).containsExactly("", "nothing");
     assertThat(app.dump()).contains("No colour themes match").contains("nothing");
-    app.send(new Settings.BrowseFound(1, lotus.api.Result.ok(List.of(GalleryTest.OWL)))).settle();
+    app.send(new Settings.BrowseFound(1, Result.ok(List.of(GalleryTest.OWL)))).settle();
     assertThat(app.dump()).doesNotContain("text \"Night Owl\"");
   }
 
@@ -249,7 +253,7 @@ class ExtensionThemesTest {
         .doesNotContain("__web_extension")
         .doesNotContain("Search themes on Open VSX");
     assertThat(store.list().installed()).isEmpty();
-    assertThat(app.dump()).contains("color=" + hex(lotus.api.Color.hex(0x637777)));
+    assertThat(app.dump()).contains("color=" + hex(Color.hex(0x637777)));
 
     app.press("Dark").settle();
     assertThat(app.state().prefs().theme()).isEqualTo(OWL);

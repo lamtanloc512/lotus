@@ -1,6 +1,7 @@
 package lotus.core.vt;
 
 import java.util.Arrays;
+import java.util.Optional;
 
 /**
  * One row of cells, as a reader sees it. A value: the interpreter writes into a row only while it
@@ -226,9 +227,9 @@ public final class Line {
   }
 
   /** The hyperlink (OSC 8) of cell {@code col}, if the program gave it one. */
-  public java.util.Optional<String> link(int col) {
+  public Optional<String> link(int col) {
     int i = links == null || col < 0 || col >= links.length ? 0 : links[col];
-    return i == 0 ? java.util.Optional.empty() : java.util.Optional.of(uris[i - 1]);
+    return i == 0 ? Optional.empty() : Optional.of(uris[i - 1]);
   }
 
   /** Gives cells {@code [col, col + width)} the hyperlink {@code uri}, or none. */

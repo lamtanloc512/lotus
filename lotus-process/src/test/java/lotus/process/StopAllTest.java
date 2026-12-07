@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import net.jqwik.api.Example;
 
 /** {@link ProcessPort#stopAll} leaves no process of the port alive, nor what it started. */
@@ -29,7 +31,7 @@ class StopAllTest {
       var pid = processes.running().getFirst().pid();
       Thread.sleep(300);
       var handle = ProcessHandle.of(pid).orElseThrow();
-      var family = new java.util.ArrayList<>(handle.descendants().toList());
+      var family = new ArrayList<>(handle.descendants().toList());
       family.add(handle);
       assertThat(family).hasSizeGreaterThan(1);
 
@@ -37,7 +39,7 @@ class StopAllTest {
       processes.close();
 
       for (var h : family) {
-        assertThat(h.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS)).isNotNull();
+        assertThat(h.onExit().get(5, TimeUnit.SECONDS)).isNotNull();
         assertThat(h.isAlive()).isFalse();
       }
       run.join(Duration.ofSeconds(5));

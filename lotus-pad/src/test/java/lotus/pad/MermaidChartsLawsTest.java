@@ -7,9 +7,12 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import lotus.api.Color;
 import lotus.api.Drawing;
 import net.jqwik.api.Arbitraries;
@@ -197,12 +200,7 @@ class MermaidChartsLawsTest {
     long[][] times() {
       var days =
           weekends
-              ? new MermaidGantt.Days(
-                  true,
-                  DayOfWeek.SATURDAY,
-                  java.util.Set.of(),
-                  java.util.Set.of(),
-                  java.util.Set.of())
+              ? new MermaidGantt.Days(true, DayOfWeek.SATURDAY, Set.of(), Set.of(), Set.of())
               : MermaidGantt.Days.NONE;
       var out = new long[tasks.size()][2];
       for (int i = 0; i < tasks.size(); i++) {
@@ -315,9 +313,7 @@ class MermaidChartsLawsTest {
   void withWeekendsLeftOutADurationHoldsThatManyWorkingDays(
       @ForAll @IntRange(min = 19_000, max = 21_000) int day,
       @ForAll @IntRange(min = 0, max = 60) int days) {
-    var weekends =
-        new MermaidGantt.Days(
-            true, DayOfWeek.SATURDAY, java.util.Set.of(), java.util.Set.of(), java.util.Set.of());
+    var weekends = new MermaidGantt.Days(true, DayOfWeek.SATURDAY, Set.of(), Set.of(), Set.of());
     var dow = LocalDate.ofEpochDay(day).getDayOfWeek();
     if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
       return;
@@ -375,7 +371,7 @@ class MermaidChartsLawsTest {
         case NAMED ->
             t.getDayOfMonth()
                 + " "
-                + t.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)
+                + t.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
                 + " "
                 + t.getYear();
         case HALF ->
@@ -518,7 +514,7 @@ class MermaidChartsLawsTest {
     assertThat(g.weekStart()).isEqualTo(DayOfWeek.MONDAY);
     assertThat(g.topAxis()).isTrue();
     long dec1 = LocalDate.of(2026, 12, 1).toEpochDay() * DAY;
-    var byName = new java.util.HashMap<String, MermaidGantt.Task>();
+    var byName = new HashMap<String, MermaidGantt.Task>();
     g.tasks().forEach(t -> byName.put(t.name(), t));
     assertThat(byName.get("Fixed").start()).isEqualTo(dec1 + DAY);
     assertThat(byName.get("Fixed").end()).isEqualTo(dec1 + 4 * DAY);

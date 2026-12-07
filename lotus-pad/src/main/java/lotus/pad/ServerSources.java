@@ -1,11 +1,14 @@
 package lotus.pad;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -215,9 +218,7 @@ final class ServerSources {
         case CLANGD -> clangd(fetch.text(CLANGD_LATEST), target);
         case GRADLE -> gradle(fetch.text(GRADLE_LATEST));
       };
-    } catch (IllegalArgumentException
-        | IllegalStateException
-        | com.google.gson.JsonParseException e) {
+    } catch (IllegalArgumentException | IllegalStateException | JsonParseException e) {
       throw new IOException(
           "could not read what " + source.name() + "'s publisher says: " + e.getMessage(), e);
     }
@@ -263,9 +264,9 @@ final class ServerSources {
     while (m.find()) {
       all.add(new Version(m.group(1).strip()));
     }
-    var stable = all.stream().filter(v -> !v.preRelease()).max(java.util.Comparator.naturalOrder());
+    var stable = all.stream().filter(v -> !v.preRelease()).max(Comparator.naturalOrder());
     return stable
-        .or(() -> all.stream().max(java.util.Comparator.naturalOrder()))
+        .or(() -> all.stream().max(Comparator.naturalOrder()))
         .orElseThrow(() -> new IllegalArgumentException("no versions listed"))
         .text();
   }
@@ -523,7 +524,7 @@ final class ServerSources {
                     "-Xms100m",
                     "-Dfile.encoding=UTF-8",
                     "-cp",
-                    String.join(java.io.File.pathSeparator, jars),
+                    String.join(File.pathSeparator, jars),
                     "scala.meta.metals.Main");
               });
       case KOTLIN -> {
@@ -571,7 +572,7 @@ final class ServerSources {
    * too).
    */
   static List<String> java(Path jvm, String... args) {
-    var c = new java.util.ArrayList<String>();
+    var c = new ArrayList<String>();
     c.add(jvm.toString());
     c.addAll(HEADLESS);
     c.addAll(List.of(args));

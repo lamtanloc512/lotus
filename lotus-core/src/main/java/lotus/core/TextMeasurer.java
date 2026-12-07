@@ -2,6 +2,7 @@ package lotus.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Measures text, wrapping it to a width. An open set: a deterministic monospace measurer for the
@@ -56,7 +57,7 @@ public interface TextMeasurer {
    * @throws IndexOutOfBoundsException if {@code index} is outside {@code [0, text.length()]}
    */
   default float caretX(String text, TextSpec spec, int index) {
-    java.util.Objects.checkIndex(index, text.length() + 1);
+    Objects.checkIndex(index, text.length() + 1);
     return index == 0
         ? 0
         : measure(text.substring(0, index), spec.singleLine(), Float.POSITIVE_INFINITY).width();

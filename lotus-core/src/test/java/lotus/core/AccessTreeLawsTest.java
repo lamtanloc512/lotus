@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.function.Function;
 import lotus.api.Access;
+import lotus.api.Anchor;
 import lotus.api.Cmd;
+import lotus.api.Handler;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -83,7 +85,7 @@ class AccessTreeLawsTest {
         if (r.nextInt(10) < 2) {
           box =
               box.onContextMenu(
-                  (lotus.api.Anchor a) -> "menu " + i + " at " + (int) a.x() + "," + (int) a.y());
+                  (Anchor a) -> "menu " + i + " at " + (int) a.x() + "," + (int) a.y());
         }
         if (r.nextInt(10) < 2) {
           box = UI.column(box, UI.row(UI.text("tail " + i)).height(80)).height(60).scrollY();
@@ -244,7 +246,7 @@ class AccessTreeLawsTest {
   private static LayoutBox<?> deepestMenu(List<? extends LayoutBox<?>> path) {
     for (int i = path.size() - 1; i >= 0; i--) {
       if (path.get(i).content() instanceof Node.Box<?> b
-          && b.handlers().stream().anyMatch(lotus.api.Handler.OnContextMenu.class::isInstance)) {
+          && b.handlers().stream().anyMatch(Handler.OnContextMenu.class::isInstance)) {
         return path.get(i);
       }
     }

@@ -7,6 +7,7 @@ import java.util.List;
 import lotus.api.Keystroke;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
 
@@ -46,8 +47,8 @@ class ChatBoxTest {
                 .lineNumbers(false)
                 .onSubmit("send")
                 .lists(true)
-                .style(lotus.api.Style.empty().height(80)));
-    var m = Layout.measure(UI.column(tree).grow(1), lotus.core.Size.of(300, 100), Trees.TEXT);
+                .style(Style.empty().height(80)));
+    var m = Layout.measure(UI.column(tree).grow(1), Size.of(300, 100), Trees.TEXT);
     var click =
         Interaction.step(
             Interaction.<String>initial(),

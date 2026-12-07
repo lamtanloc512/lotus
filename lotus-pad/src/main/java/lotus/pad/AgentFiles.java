@@ -1,15 +1,20 @@
 package lotus.pad;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.FolderSnapshot;
+import lotus.api.Cmd;
+import lotus.api.Next;
 
 /**
  * Which files a session made or changed, as the conversation and the editor need to find them: pure
@@ -44,13 +49,13 @@ final class AgentFiles {
     }
     return changes.keySet().stream()
         .filter(k -> clean.endsWith("/" + k))
-        .max(java.util.Comparator.comparingInt(String::length));
+        .max(Comparator.comparingInt(String::length));
   }
 
   private static String clean(String text) {
     try {
       return Path.of(text).normalize().toString().replace('\\', '/');
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return text;
     }
   }
@@ -150,12 +155,8 @@ final class AgentFiles {
    * listed again: what a finished tool changed, or all of what a finished turn did. The folder
    * watcher does this too; this does not wait for it.
    */
-  static lotus.api.Next<Pad.Model, Pad.Msg> refresh(
-      lotus.api.Next<Pad.Model, Pad.Msg> next,
-      Pad.Model before,
-      String id,
-      lotus.agent.AgentEvent event,
-      Pad.Env env) {
+  static Next<Pad.Model, Pad.Msg> refresh(
+      Next<Pad.Model, Pad.Msg> next, Pad.Model before, String id, AgentEvent event, Pad.Env env) {
     var now = next.state().harness().byId(id);
     if (now.isEmpty()) {
       return next;
@@ -163,8 +164,8 @@ final class AgentFiles {
     var root = next.state().harness().layout().root(id, next.state().root());
     List<String> paths;
     switch (event) {
-      case lotus.agent.AgentEvent.Finished _ -> paths = List.copyOf(now.get().changes().keySet());
-      case lotus.agent.AgentEvent.ToolResult r -> {
+      case AgentEvent.Finished _ -> paths = List.copyOf(now.get().changes().keySet());
+      case AgentEvent.ToolResult r -> {
         paths = differing(before.harness().byId(id).orElse(now.get()), now.get());
         boolean command =
             now.get().items().stream()
@@ -176,14 +177,12 @@ final class AgentFiles {
           return next;
         }
       }
-      case lotus.agent.AgentEvent.Within
-              w -> { // a sub-agent's tool or file: what it made is the session's
+      case AgentEvent.Within w -> { // a sub-agent's tool or file: what it made is the session's
         var inner = w.event();
-        while (inner instanceof lotus.agent.AgentEvent.Within deeper) {
+        while (inner instanceof AgentEvent.Within deeper) {
           inner = deeper.event();
         }
-        if (!(inner instanceof lotus.agent.AgentEvent.ToolResult
-            || inner instanceof lotus.agent.AgentEvent.FileChanged)) {
+        if (!(inner instanceof AgentEvent.ToolResult || inner instanceof AgentEvent.FileChanged)) {
           return next;
         }
         paths = differing(before.harness().byId(id).orElse(now.get()), now.get());
@@ -196,6 +195,6 @@ final class AgentFiles {
       }
     }
     var listed = Pad.update(next.state(), new Pad.Changed(folders(root, paths)), env);
-    return lotus.api.Next.of(listed.state(), lotus.api.Cmd.batch(next.cmd(), listed.cmd()));
+    return Next.of(listed.state(), Cmd.batch(next.cmd(), listed.cmd()));
   }
 }

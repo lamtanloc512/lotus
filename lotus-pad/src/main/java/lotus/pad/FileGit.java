@@ -13,6 +13,7 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.git.Permalink;
@@ -73,8 +74,7 @@ final class FileGit {
    * its text was {@code text} and its selection {@code from} to {@code to}; the answer is dropped
    * when any has changed since.
    */
-  record Linked(
-      int doc, lotus.api.Rope text, int from, int to, int first, int last, Result<Found> found)
+  record Linked(int doc, Rope text, int from, int to, int first, int last, Result<Found> found)
       implements Msg {}
 
   /** List the commits that changed the shown file. */

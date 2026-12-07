@@ -1,6 +1,7 @@
 package lotus.core.vt;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -163,7 +164,7 @@ public final class TermFind {
       int before = text.length();
       line.appendText(code, text);
       if (text.length() > column.length) {
-        column = java.util.Arrays.copyOf(column, text.length() * 2);
+        column = Arrays.copyOf(column, text.length() * 2);
       }
       for (int i = before; i < text.length(); i++) {
         column[i] = col;

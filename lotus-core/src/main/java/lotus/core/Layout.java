@@ -1,15 +1,19 @@
 package lotus.core;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeSet;
 import lotus.api.Align;
 import lotus.api.Axis;
+import lotus.api.Drawing;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 
 /**
@@ -215,7 +219,7 @@ public final class Layout {
   /**
    * Where {@code drawing} is drawn in {@code box}: as large as fits, its proportions kept, centred.
    */
-  public static Rect fit(lotus.api.Drawing drawing, Rect box) {
+  public static Rect fit(Drawing drawing, Rect box) {
     Objects.requireNonNull(drawing, "drawing");
     Objects.requireNonNull(box, "box");
     float w = drawing.width();
@@ -330,7 +334,7 @@ public final class Layout {
                 natural(d.drawing().width(), d.drawing().height(), d.style(), available);
             case Node.Grid<M> g -> {
               var m = Grids.metrics(g, text);
-              var pad = g.style().padding().orElse(lotus.api.Insets.ZERO);
+              var pad = g.style().padding().orElse(Insets.ZERO);
               yield new Size(
                   g.cells().columns() * m.width() + pad.horizontal(),
                   g.cells().rows() * m.height() + pad.vertical());
@@ -365,7 +369,7 @@ public final class Layout {
           || available >= UNBOUNDED) {
         return new Size(0, m.lineHeight());
       }
-      var pad = ed.style().padding().orElse(lotus.api.Insets.ZERO);
+      var pad = ed.style().padding().orElse(Insets.ZERO);
       int wrap = Editors.wrapColumns(m, new Rect(0, 0, available - pad.horizontal(), 0));
       int rows = 0;
       for (int i = 0; i < lines.count(); i++) {
@@ -607,7 +611,7 @@ public final class Layout {
       float[] out = basis.clone();
       float[] min = new float[n];
       int[] rank = new int[n];
-      var ranks = new java.util.TreeSet<Integer>(java.util.Comparator.reverseOrder());
+      var ranks = new TreeSet<Integer>(Comparator.reverseOrder());
       boolean[] settled = new boolean[n];
       for (int i = 0; i < n; i++) {
         var style = style(children.get(i));
@@ -855,7 +859,7 @@ public final class Layout {
         var pad = box.style().padding().orElse(Insets.ZERO);
         float bottom = n == 0 ? rect.y() : content.y() + sum(main) + gap * (n - 1) + pad.bottom();
         float max = Math.max(0, bottom - rect.bottom());
-        boolean end = box.style().scrollY().get() == lotus.api.ScrollAnchor.END;
+        boolean end = box.style().scrollY().get() == ScrollAnchor.END;
         float at = Windows.offset(windows.offsets().get(id), end, max);
         scope = new Scope(id, rect, max, end, rect.y() + at, rect.y() + at + rect.height());
       }

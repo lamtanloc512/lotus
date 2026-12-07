@@ -1,10 +1,22 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import lotus.agent.CompactAt;
 import lotus.agent.Session;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
@@ -12,7 +24,11 @@ import lotus.agent.scope.Services;
 import lotus.api.Cmd;
 import lotus.api.Indent;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.kit.Kit;
+import lotus.kit.Look;
+import lotus.render.SkiaText;
 
 /**
  * The settings dialog: its sections, the model fields being edited, and the pure update. Look,
@@ -110,14 +126,14 @@ final class Settings {
    * @param entries the list, in the service's order
    * @param error why it could not be had, or {@code ""}
    */
-  record Models(String host, boolean loading, java.util.List<Catalog.Entry> entries, String error) {
+  record Models(String host, boolean loading, List<Catalog.Entry> entries, String error) {
     Models {
       Objects.requireNonNull(host, "host");
-      entries = java.util.List.copyOf(entries);
+      entries = List.copyOf(entries);
       Objects.requireNonNull(error, "error");
     }
 
-    static final Models NONE = new Models("", false, java.util.List.of(), "");
+    static final Models NONE = new Models("", false, List.of(), "");
 
     /** The most rows the list shows at once: typing narrows it. */
     static final int SHOWN = 40;
@@ -127,8 +143,8 @@ final class Settings {
      * ones first, at most {@link #SHOWN}; all of them (as many) for an empty filter or the exact
      * name of one.
      */
-    java.util.List<Catalog.Entry> matching(String filter) {
-      var words = filter.strip().toLowerCase(java.util.Locale.ROOT).split("\\s+");
+    List<Catalog.Entry> matching(String filter) {
+      var words = filter.strip().toLowerCase(Locale.ROOT).split("\\s+");
       boolean exact = entries.stream().anyMatch(e -> e.id().equals(filter.strip()));
       var out = new ArrayList<Catalog.Entry>();
       for (boolean usable : new boolean[] {true, false}) {
@@ -136,7 +152,7 @@ final class Settings {
           if (e.usable() != usable) {
             continue;
           }
-          var text = (e.id() + " " + e.name()).toLowerCase(java.util.Locale.ROOT);
+          var text = (e.id() + " " + e.name()).toLowerCase(Locale.ROOT);
           boolean all = true;
           for (var w : words) {
             all &= exact || w.isEmpty() || text.contains(w);
@@ -157,7 +173,7 @@ final class Settings {
    * @param extension the extension's name for people
    * @param look the look it gives
    */
-  record Offer(ThemeChoice.Installed choice, String extension, lotus.kit.Look look) {
+  record Offer(ThemeChoice.Installed choice, String extension, Look look) {
     Offer {
       Objects.requireNonNull(choice, "choice");
       Objects.requireNonNull(extension, "extension");
@@ -187,7 +203,7 @@ final class Settings {
     }
 
     /** What {@code store} holds now, each theme of an extension that is on read once. */
-    static Shelf of(Extensions store) throws java.io.IOException {
+    static Shelf of(Extensions store) throws IOException {
       var listed = store.list();
       var problems = new ArrayList<>(listed.problems());
       var themes = new ArrayList<Offer>();
@@ -202,7 +218,7 @@ final class Settings {
                     new ThemeChoice.Installed(i.entry().id(), t.label()),
                     i.manifest().name(),
                     store.theme(i.entry().id(), t.label())));
-          } catch (java.io.IOException | RuntimeException e) {
+          } catch (IOException | RuntimeException e) {
             problems.add(i.manifest().name() + ", " + t.label() + ": " + e.getMessage());
           }
         }
@@ -252,7 +268,7 @@ final class Settings {
 
     /** With {@code id} being installed, or done. */
     Browse installing(String id, boolean on) {
-      var next = new java.util.HashSet<>(installing);
+      var next = new HashSet<>(installing);
       if (on) {
         next.add(id);
       } else {
@@ -267,7 +283,7 @@ final class Settings {
     }
 
     /** With {@code change} made to the shown detail when it is of {@code id}. */
-    Browse detail(String id, java.util.function.UnaryOperator<Detail> change) {
+    Browse detail(String id, UnaryOperator<Detail> change) {
       return detail(detail.map(d -> d.listing().id().equals(id) ? change.apply(d) : d));
     }
   }
@@ -328,7 +344,7 @@ final class Settings {
       Models models,
       String account,
       String query,
-      java.util.Map<String, String> drafts,
+      Map<String, String> drafts,
       List<String> fonts,
       Shelf shelf,
       Browse browse)
@@ -337,7 +353,7 @@ final class Settings {
       Objects.requireNonNull(browse, "browse");
       Objects.requireNonNull(shelf, "shelf");
       Objects.requireNonNull(query, "query");
-      drafts = java.util.Map.copyOf(drafts);
+      drafts = Map.copyOf(drafts);
       fonts = List.copyOf(fonts);
       Objects.requireNonNull(section, "section");
       Objects.requireNonNull(draft, "draft");
@@ -364,7 +380,7 @@ final class Settings {
           models,
           "",
           "",
-          java.util.Map.of(),
+          Map.of(),
           List.of(),
           Shelf.EMPTY,
           Browse.CLOSED);
@@ -387,7 +403,7 @@ final class Settings {
           models,
           account,
           "",
-          java.util.Map.of(),
+          Map.of(),
           List.of(),
           Shelf.EMPTY,
           Browse.CLOSED);
@@ -409,7 +425,7 @@ final class Settings {
      * With {@code text} typed in setting {@code key}'s field, not set yet; {@code null} forgets it.
      */
     Open typed(String key, String text) {
-      var next = new java.util.HashMap<>(drafts);
+      var next = new HashMap<>(drafts);
       if (text == null) {
         next.remove(key);
       } else {
@@ -559,14 +575,13 @@ final class Settings {
   record ImportTheme() implements Msg {}
 
   /** The files the user chose in the import dialog: none when they cancelled. */
-  record ThemeChosen(Result<java.util.List<java.nio.file.Path>> files) implements Msg {}
+  record ThemeChosen(Result<List<Path>> files) implements Msg {}
 
   /**
    * A theme file read. {@code chosen}: the user imported it just now, so it becomes the look; else
    * it was read at launch, and applies only if the settings still name that file.
    */
-  record ThemeRead(ThemeChoice choice, Result<lotus.kit.Look> look, boolean chosen)
-      implements Msg {}
+  record ThemeRead(ThemeChoice choice, Result<Look> look, boolean chosen) implements Msg {}
 
   /** The installed extensions, listed again. */
   record ShelfRead(Result<Shelf> shelf) implements Msg {}
@@ -621,10 +636,10 @@ final class Settings {
   record InstallExtensionFolder() implements Msg {}
 
   /** The packages the user chose: none when they cancelled. */
-  record ExtensionChosen(Result<java.util.List<java.nio.file.Path>> files) implements Msg {}
+  record ExtensionChosen(Result<List<Path>> files) implements Msg {}
 
   /** The folder the user chose: none when they cancelled. */
-  record ExtensionFolderChosen(Result<Optional<java.nio.file.Path>> folder) implements Msg {}
+  record ExtensionFolderChosen(Result<Optional<Path>> folder) implements Msg {}
 
   /** An extension installed, or why not. */
   record ExtensionInstalled(Result<Extensions.Installed> installed) implements Msg {}
@@ -675,7 +690,7 @@ final class Settings {
   record StepsDraft(String text) implements Msg {}
 
   /** Sum conversations up at {@code at}: one share for strong models, one for the others. */
-  record SetCompactAt(lotus.agent.CompactAt at) implements Msg {}
+  record SetCompactAt(CompactAt at) implements Msg {}
 
   record PatternDraft(String text) implements Msg {}
 
@@ -732,14 +747,13 @@ final class Settings {
   record Saved(Result<String> note) implements Msg {}
 
   /** The model names offered for each provider, newest first. */
-  static java.util.List<String> suggestions(AgentSettings.Provider p) {
+  static List<String> suggestions(AgentSettings.Provider p) {
     return switch (p) {
-      case ANTHROPIC ->
-          java.util.List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
-      case OPENAI -> java.util.List.of("gpt-5", "gpt-5-mini");
-      case CODEX -> java.util.List.of(); // Codex's own default unless one is typed
-      case OPENCODE -> java.util.List.of(); // OpenCode's own default unless one is typed
-      case CLAUDE_CODE -> lotus.agent.claude.ClaudeCode.ALIASES;
+      case ANTHROPIC -> List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
+      case OPENAI -> List.of("gpt-5", "gpt-5-mini");
+      case CODEX -> List.of(); // Codex's own default unless one is typed
+      case OPENCODE -> List.of(); // OpenCode's own default unless one is typed
+      case CLAUDE_CODE -> ClaudeCode.ALIASES;
     };
   }
 
@@ -803,7 +817,7 @@ final class Settings {
                       account(env, saved.provider()),
                       shelf(env),
                       Cmd.perform(
-                          lotus.render.SkiaText::families,
+                          SkiaText::families,
                           r -> new FontsListed(r.fold(x -> x, e -> List.of()))))),
               env);
       return section == Section.SERVERS ? looked(shown, env) : shown;
@@ -841,16 +855,12 @@ final class Settings {
                   : Next.<Pad.Model, Pad.Msg>of(
                       m.prefs().theme().equals(choice) ? m.imported(Optional.of(l)) : m),
           e ->
-              Toasts.show(
-                  m,
-                  lotus.kit.Kit.Tone.ERROR,
-                  "Could not read the theme",
-                  named(choice) + ": " + e));
+              Toasts.show(m, Kit.Tone.ERROR, "Could not read the theme", named(choice) + ": " + e));
     }
     if (msg instanceof ShelfRead(var shelf)) {
       return shelf.fold(
           sh -> Next.<Pad.Model, Pad.Msg>of(open(m).map(o -> with(m, o.shelf(sh))).orElse(m)),
-          e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not list the extensions", e));
+          e -> Toasts.show(m, Kit.Tone.ERROR, "Could not list the extensions", e));
     }
     if (msg instanceof BrowseGallery()) {
       return open(m).map(o -> search(m, o, o.browse().query(), env)).orElseGet(() -> Next.of(m));
@@ -927,13 +937,13 @@ final class Settings {
           here,
           Cmd.perform(
               () -> {
-                var dir = java.nio.file.Files.createTempDirectory("lotuspad-vsix");
+                var dir = Files.createTempDirectory("lotuspad-vsix");
                 try {
                   return store.install(gallery.fetch(listing, dir), ExtensionIndex.Source.OPEN_VSX);
                 } finally {
-                  try (var walk = java.nio.file.Files.walk(dir)) {
-                    for (var f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                      java.nio.file.Files.deleteIfExists(f);
+                  try (var walk = Files.walk(dir)) {
+                    for (var f : walk.sorted(Comparator.reverseOrder()).toList()) {
+                      Files.deleteIfExists(f);
                     }
                   }
                 }
@@ -944,7 +954,7 @@ final class Settings {
       var here = open(m).map(o -> with(m, o.browse(o.browse().installing(id, false)))).orElse(m);
       return installed.fold(
           i -> installed(here, i, label, env),
-          e -> Toasts.show(here, lotus.kit.Kit.Tone.ERROR, "Could not install " + title, e));
+          e -> Toasts.show(here, Kit.Tone.ERROR, "Could not install " + title, e));
     }
     if (msg instanceof InstallExtension()) {
       return Next.of(m, Cmd.perform(() -> env.chooseFiles().call(), ExtensionChosen::new));
@@ -956,17 +966,17 @@ final class Settings {
       return files.fold(
           list ->
               list.isEmpty() ? Next.<Pad.Model, Pad.Msg>of(m) : install(m, list.getFirst(), env),
-          e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose an extension", e));
+          e -> Toasts.show(m, Kit.Tone.ERROR, "Could not choose an extension", e));
     }
     if (msg instanceof ExtensionFolderChosen(var folder)) {
       return folder.fold(
           f -> f.map(path -> install(m, path, env)).orElseGet(() -> Next.of(m)),
-          e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose an extension", e));
+          e -> Toasts.show(m, Kit.Tone.ERROR, "Could not choose an extension", e));
     }
     if (msg instanceof ExtensionInstalled(var installed)) {
       return installed.fold(
           i -> installed(m, i, env),
-          e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not install the extension", e));
+          e -> Toasts.show(m, Kit.Tone.ERROR, "Could not install the extension", e));
     }
     if (msg instanceof UninstallExtension(var id)) {
       var store = env.extensions();
@@ -993,11 +1003,11 @@ final class Settings {
                     : Next.<Pad.Model, Pad.Msg>of(m);
             return Toasts.also(
                 Next.of(after.state(), after.cmd().combine(shelf(env))),
-                lotus.kit.Kit.Tone.SUCCESS,
+                Kit.Tone.SUCCESS,
                 "Removed " + n,
                 current ? "The theme follows the system again." : "");
           },
-          e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not remove the extension", e));
+          e -> Toasts.show(m, Kit.Tone.ERROR, "Could not remove the extension", e));
     }
     if (msg instanceof Saved(var note)) {
       return Next.of(
@@ -1041,11 +1051,7 @@ final class Settings {
         boolean changed = !o.account().isEmpty() && !o.account().equals(said);
         var settings = o.draft().apply(o.saved());
         yield ModelMenu.fetch(
-            next,
-            env.agent(),
-            settings,
-            java.util.List.of(ModelMenu.Backend.of(settings)),
-            changed);
+            next, env.agent(), settings, List.of(ModelMenu.Backend.of(settings)), changed);
       }
       case CheckAccount() -> Next.of(with(m, o.account("")), account(env, o.draft().provider()));
       case SignOut() -> {
@@ -1059,9 +1065,7 @@ final class Settings {
           Terminals.update(
               m.harness(m.harness().dialog(Optional.empty())),
               new Terminals.Run(
-                  title,
-                  m.root(),
-                  Tasks.command(line, System.getenv(), lotus.api.Platform.current())),
+                  title, m.root(), Tasks.command(line, System.getenv(), Platform.current())),
               env);
       case SetEffort(var effort) ->
           ModelMenu.update(
@@ -1125,7 +1129,7 @@ final class Settings {
                                           list.getFirst().toAbsolutePath().normalize()),
                                       r,
                                       true))),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not choose a theme", e));
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not choose a theme", e));
       case ThemeRead x -> Next.of(m); // answered above, whether or not the dialog is open
       case ShelfRead x -> Next.of(m);
       case InstallExtension x -> Next.of(m);
@@ -1300,7 +1304,7 @@ final class Settings {
                 Next.of(next),
                 port,
                 settings,
-                java.util.List.of(ModelMenu.Backend.of(settings)),
+                List.of(ModelMenu.Backend.of(settings)),
                 true); // a new key may list other models
         yield Next.of(
             listed.state(),
@@ -1378,7 +1382,7 @@ final class Settings {
             Next.of(shown, next.cmd()),
             env.agent(),
             settings,
-            java.util.List.of(ModelMenu.Backend.of(settings)),
+            List.of(ModelMenu.Backend.of(settings)),
             again);
     return Next.of(
         listed(asked.state(), asked.state().harness().layout().chat().models(d.host())),
@@ -1399,7 +1403,7 @@ final class Settings {
    * The look {@code choice} read, now the user's choice: kept, with the syntax colours it brings.
    */
   private static Next<Pad.Model, Pad.Msg> chosen(
-      Pad.Model m, ThemeChoice choice, lotus.kit.Look look, Pad.Env env) {
+      Pad.Model m, ThemeChoice choice, Look look, Pad.Env env) {
     return keep(
         m.imported(Optional.of(look)).syntax(Optional.empty()),
         m.prefs().theme(choice),
@@ -1435,7 +1439,7 @@ final class Settings {
   }
 
   /** How long typing in the registry search rests before it runs. */
-  static final java.time.Duration BROWSE_REST = java.time.Duration.ofMillis(350);
+  static final Duration BROWSE_REST = Duration.ofMillis(350);
 
   /** Opens the registry search and runs {@code q} at once. */
   private static Next<Pad.Model, Pad.Msg> search(Pad.Model m, Open o, String q, Pad.Env env) {
@@ -1453,8 +1457,7 @@ final class Settings {
   }
 
   /** Installs the extension at {@code source} in a command. */
-  private static Next<Pad.Model, Pad.Msg> install(
-      Pad.Model m, java.nio.file.Path source, Pad.Env env) {
+  private static Next<Pad.Model, Pad.Msg> install(Pad.Model m, Path source, Pad.Env env) {
     var store = env.extensions();
     return Next.of(
         m,
@@ -1504,7 +1507,7 @@ final class Settings {
                     + (themes.size() - 1)
                     + " more in Appearance.";
     return Toasts.also(
-        Next.of(m, cmd), lotus.kit.Kit.Tone.SUCCESS, "Installed " + i.manifest().name(), about);
+        Next.of(m, cmd), Kit.Tone.SUCCESS, "Installed " + i.manifest().name(), about);
   }
 
   /** {@code m} with {@code prefs}, saved, and given to the agent when its options changed. */

@@ -25,11 +25,24 @@ import io.github.humbleui.skija.shaper.RunInfo;
 import io.github.humbleui.skija.shaper.Shaper;
 import io.github.humbleui.skija.shaper.ShapingOptions;
 import io.github.humbleui.types.Point;
+import io.github.humbleui.types.Rect;
+import java.text.BreakIterator;
+import java.text.StringCharacterIterator;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.IntPredicate;
+import java.util.stream.Stream;
+import lotus.api.Color;
+import lotus.api.FontWeight;
 import lotus.api.Highlighter;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -87,7 +100,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   private final TypefaceFontProvider provider = new TypefaceFontProvider();
   private final List<Typeface> owned = new ArrayList<>();
   private final LinkedHashMap<Key, Paragraph> cache = new LinkedHashMap<>(64, 0.75f, true);
-  private final java.util.HashMap<TextSpec, Float> leading = new java.util.HashMap<>();
+  private final HashMap<TextSpec, Float> leading = new HashMap<>();
   private final Sizes sizes = new Sizes();
   private int shaped;
   private int inked;
@@ -95,7 +108,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   private long paragraphChars;
   private long inkChars;
   private final LinkedHashMap<InkKey, List<Ink>> inks = new LinkedHashMap<>(64, 0.75f, true);
-  private final java.util.HashMap<Face, Typeface> typefaces = new java.util.HashMap<>();
+  private final HashMap<Face, Typeface> typefaces = new HashMap<>();
   private final Shaper shaper = Shaper.make(FontMgr.getDefault());
   private final FontHinting hinting;
   private boolean closed;
@@ -113,7 +126,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   private record Face(List<String> families, int weight, boolean italic) {}
 
   /** A stretch of text in one colour and weight. */
-  private record Segment(int from, int to, int argb, lotus.api.FontWeight weight, boolean italic) {}
+  private record Segment(int from, int to, int argb, FontWeight weight, boolean italic) {}
 
   private SkiaText(String family, List<FontFace> faces) {
     this(family, faces, DRAWN);
@@ -127,7 +140,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
    * drawn.
    */
   static final FontHinting DRAWN =
-      System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("mac")
+      System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("mac")
           ? FontHinting.SLIGHT
           : FontHinting.NONE;
 
@@ -139,7 +152,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     Objects.requireNonNull(family, "family");
     this.hinting = Objects.requireNonNull(hinting, "hinting");
     families =
-        java.util.stream.Stream.concat(resolve(stack(family)).stream(), FALLBACKS.stream())
+        Stream.concat(resolve(stack(family)).stream(), FALLBACKS.stream())
             .distinct()
             .toArray(String[]::new);
     for (var face : faces) {
@@ -175,10 +188,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     var wght =
         axes == null
             ? null
-            : java.util.Arrays.stream(axes)
-                .filter(a -> a.getTag().equals("wght"))
-                .findFirst()
-                .orElse(null);
+            : Arrays.stream(axes).filter(a -> a.getTag().equals("wght")).findFirst().orElse(null);
     if (wght == null) {
       provider.registerTypeface(base, face.family());
       return;
@@ -206,7 +216,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
    */
   public static List<String> families() {
     var mgr = FontMgr.getDefault();
-    var out = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+    var out = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
     for (int i = 0; i < mgr.getFamiliesCount(); i++) {
       var name = mgr.getFamilyName(i);
       if (name != null && !name.isBlank() && !name.startsWith(".")) {
@@ -368,7 +378,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
    */
   @Override
   public float caretX(String text, TextSpec spec, int index) {
-    java.util.Objects.checkIndex(index, text.length() + 1);
+    Objects.checkIndex(index, text.length() + 1);
     if (index == 0 || text.isEmpty()) {
       return 0;
     }
@@ -432,7 +442,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     float reach = spec.fontSize();
     float height = measure(text, spec, width).height();
     return canvas.quickReject(
-        io.github.humbleui.types.Rect.makeXYWH(
+        Rect.makeXYWH(
             x - reach,
             y - reach,
             Math.min(width, UNBOUNDED_LAYOUT) + 2 * reach,
@@ -506,8 +516,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
     if (spec.family().isEmpty()) {
       return families;
     }
-    return java.util.stream.Stream.concat(
-            resolve(stack(spec.family())).stream(), java.util.Arrays.stream(families))
+    return Stream.concat(resolve(stack(spec.family())).stream(), Arrays.stream(families))
         .distinct()
         .toArray(String[]::new);
   }
@@ -516,8 +525,8 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
    * Generic family names the system resolves (fontconfig on Linux): {@link #resolve} turns them
    * into faces.
    */
-  private static final java.util.Set<String> GENERIC =
-      java.util.Set.of(
+  private static final Set<String> GENERIC =
+      Set.of(
           "monospace",
           "sans-serif",
           "serif",
@@ -526,7 +535,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
           "ui-sans-serif",
           "ui-serif");
 
-  private final java.util.Map<String, String> concrete = new java.util.HashMap<>();
+  private final Map<String, String> concrete = new HashMap<>();
 
   /**
    * Monospaced faces tried, in order, for {@code monospace} and {@code ui-monospace} where the
@@ -592,10 +601,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
    * another monospaced font rather than to a proportional one.
    */
   static List<String> stack(String families) {
-    return java.util.Arrays.stream(families.split(","))
-        .map(String::strip)
-        .filter(f -> !f.isEmpty())
-        .toList();
+    return Arrays.stream(families.split(",")).map(String::strip).filter(f -> !f.isEmpty()).toList();
   }
 
   private Paragraph paragraph(String text, TextSpec spec, int argb) {
@@ -726,10 +732,9 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   private int ellipsize(
       String text, int start, int stop, Key key, List<Segment> segments, float room) {
     float ellipsis = advance("…", segmentAt(segments, start), key.spec());
-    var graphemes = java.text.BreakIterator.getCharacterInstance();
-    graphemes.setText(new java.text.StringCharacterIterator(text, start, stop, start));
-    java.util.function.IntPredicate fits =
-        end -> rangeAdvance(text, start, end, key, segments) + ellipsis <= room;
+    var graphemes = BreakIterator.getCharacterInstance();
+    graphemes.setText(new StringCharacterIterator(text, start, stop, start));
+    IntPredicate fits = end -> rangeAdvance(text, start, end, key, segments) + ellipsis <= room;
     int fit = start;
     int over = -1;
     for (int step = ELLIPSIS_STEP; over < 0 && fit < stop; step *= 2) {
@@ -778,7 +783,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   private static final int ELLIPSIS_STEP = 32;
 
   /** The first grapheme boundary at or after {@code i}, at most {@code stop}. */
-  private static int atOrAfter(java.text.BreakIterator graphemes, int i, int stop) {
+  private static int atOrAfter(BreakIterator graphemes, int i, int stop) {
     if (i >= stop) {
       return stop;
     }
@@ -843,7 +848,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             new Segment(
                 from,
                 to,
-                run.style().color().map(lotus.api.Color::argb).orElse(key.argb()),
+                run.style().color().map(Color::argb).orElse(key.argb()),
                 run.style().fontWeight().orElse(spec.weight()),
                 run.style().italic().orElse(spec.italic())));
       }
@@ -927,7 +932,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
   }
 
   /** The first face of the text's families that has the weight, as the paragraph picks it. */
-  private Typeface typeface(TextSpec spec, lotus.api.FontWeight weight, boolean italic) {
+  private Typeface typeface(TextSpec spec, FontWeight weight, boolean italic) {
     var families = familiesFor(spec);
     return typefaces.computeIfAbsent(
         new Face(List.of(families), weight.value(), italic),
@@ -940,11 +945,11 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
         });
   }
 
-  private static FontStyle fontStyle(lotus.api.FontWeight weight, boolean italic) {
+  private static FontStyle fontStyle(FontWeight weight, boolean italic) {
     return new FontStyle(weight.value(), 5, italic ? FontSlant.ITALIC : FontSlant.UPRIGHT);
   }
 
-  private TextStyle style(TextSpec spec, int argb, lotus.api.FontWeight weight, boolean italic) {
+  private TextStyle style(TextSpec spec, int argb, FontWeight weight, boolean italic) {
     var style =
         new TextStyle()
             .setFontFamilies(familiesFor(spec))
@@ -1000,7 +1005,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
             try (var own =
                 style(
                     spec,
-                    run.style().color().map(lotus.api.Color::argb).orElse(argb),
+                    run.style().color().map(Color::argb).orElse(argb),
                     w,
                     run.style().italic().orElse(spec.italic()))) {
               builder.pushStyle(own).addText(text.substring(from, to)).popStyle();
@@ -1046,7 +1051,7 @@ public final class SkiaText implements TextMeasurer, AutoCloseable {
       new LinkedHashMap<>(256, 0.75f, true);
   private long cellChars;
   private int cellsShaped;
-  private final java.util.HashMap<Long, Typeface> cellFallbacks = new java.util.HashMap<>();
+  private final HashMap<Long, Typeface> cellFallbacks = new HashMap<>();
   private final Paint cellPaint = new Paint().setAntiAlias(true);
 
   /**

@@ -9,6 +9,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import net.jqwik.api.Example;
 
 /**
@@ -48,8 +50,8 @@ class CrewServerTest {
     }
 
     @Override
-    public synchronized String saveBot(String session, java.util.Map<String, String> fields) {
-      calls.add(session + " save " + new java.util.TreeMap<>(fields));
+    public synchronized String saveBot(String session, Map<String, String> fields) {
+      calls.add(session + " save " + new TreeMap<>(fields));
       return "The user saved bot reviewer";
     }
 

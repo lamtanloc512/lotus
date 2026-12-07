@@ -6,9 +6,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -39,8 +42,7 @@ class BigFolderPanelTest {
   @Property
   void aFolderShowsAtMostTheCapAndSaysHowManyAreLeft(
       @ForAll @IntRange(min = 0, max = 3_000) int n) {
-    var model =
-        Pad.initial(ROOT).tree(java.util.Map.of(ROOT, files(ROOT, n)), java.util.Set.of(ROOT));
+    var model = Pad.initial(ROOT).tree(Map.of(ROOT, files(ROOT, n)), Set.of(ROOT));
     var rows = PadView.rows(model);
     int shown = (int) rows.stream().filter(r -> r.hidden() == 0).count();
     assertThat(shown).isEqualTo(Math.min(n, PadView.FOLDER_ROWS));
@@ -89,7 +91,7 @@ class BigFolderPanelTest {
           .doesNotContain("file01299.txt");
     } finally {
       try (var walk = Files.walk(root)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

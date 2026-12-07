@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Optional;
+import lotus.agent.McpServers;
 import lotus.agent.TempDirs;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,7 +105,7 @@ class SetupStoreTest {
     assertThat(store.switches(Optional.empty()).on(Item.mcp("icm"), Target.CODEX)).isFalse();
     assertThat(new Importer(store).run().copied()).isEmpty();
 
-    lotus.agent.TempDirs.delete(settings.resolve("skills/plan"));
+    TempDirs.delete(settings.resolve("skills/plan"));
     assertThat(new Importer(store).run().copied()).isEmpty();
     assertThat(settings.resolve("skills/plan")).doesNotExist();
 
@@ -163,7 +165,7 @@ class SetupStoreTest {
     var config = Files.readString(dir.resolve("config.toml"));
     assertThat(config).startsWith("model = \"gpt-6\"");
     assertThat(CodexToml.servers(config).servers())
-        .extracting(lotus.agent.McpServers.Server::name)
+        .extracting(McpServers.Server::name)
         .containsExactly("ctx");
     assertThat(Files.isSymbolicLink(dir.resolve("auth.json"))).isTrue();
     assertThat(Files.isSymbolicLink(dir.resolve("skills/review"))).isTrue();
@@ -174,8 +176,7 @@ class SetupStoreTest {
     Files.delete(dir.resolve("auth.json"));
     Files.writeString(dir.resolve("auth.json"), "{\"token\": \"new\"}");
     Files.setLastModifiedTime(
-        dir.resolve("auth.json"),
-        java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+        dir.resolve("auth.json"), FileTime.fromMillis(System.currentTimeMillis() + 10_000));
     store.heal(dir);
     assertThat(Files.isSymbolicLink(dir.resolve("auth.json"))).isTrue();
     assertThat(Files.readString(codex.resolve("auth.json"))).contains("new");

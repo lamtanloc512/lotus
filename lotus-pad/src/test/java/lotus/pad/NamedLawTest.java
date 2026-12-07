@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import lotus.api.Anchor;
 import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -51,7 +54,7 @@ class NamedLawTest {
   void clean() throws IOException {
     for (var dir : List.of(root)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -122,7 +125,7 @@ class NamedLawTest {
         check(look.name() + ": the editor on the changed file", app);
       } finally {
         try (var walk = Files.walk(project.getParent())) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
       }
     }
@@ -164,7 +167,7 @@ class NamedLawTest {
                   Lotuspad.welcome(
                       root,
                       dark ? Theme.dark() : Theme.light(),
-                      java.util.Optional.empty(),
+                      Optional.empty(),
                       Pad.Env.quitting(() -> {}),
                       PadView.Chrome.PLAIN,
                       prefs,
@@ -231,8 +234,7 @@ class NamedLawTest {
   @Example
   void aMenuIsAMenuAndADialogIsOneDialog() {
     var app = editor();
-    app.send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(500, 300, 1300, 800)))
-        .settle();
+    app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(500, 300, 1300, 800))).settle();
     var tree = app.access();
     var menus = all(tree, Role.MENU);
     assertThat(menus).hasSize(1);
@@ -261,7 +263,7 @@ class NamedLawTest {
     app.send(new Pad.PanelClose()).send(new Pad.QuickShow()).settle();
     check("quick open", app);
     app.send(new Pad.PanelClose())
-        .send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(500, 300, 1300, 800)))
+        .send(new Menus.ShowMenu(new Menus.Text(), new Anchor(500, 300, 1300, 800)))
         .settle();
     check("text menu", app);
     app.send(new Menus.CloseMenu()).send(new Palette.Show()).settle();

@@ -5,8 +5,13 @@ import static lotus.pad.SettingsCatalog.list;
 import static lotus.pad.SettingsCatalog.number;
 import static lotus.pad.SettingsCatalog.toggle;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
+import lotus.kit.Spinners;
 
 /**
  * The settings of the Version Control, AI and Agent pages kept in {@link Options}, as {@link
@@ -285,9 +290,9 @@ final class GitAiSettings {
    * label pairs.
    */
   private static String[] spinners() {
-    var out = new java.util.ArrayList<String>();
-    for (var kind : lotus.kit.Spinners.Kind.values()) {
-      out.add(kind.name().toLowerCase(java.util.Locale.ROOT));
+    var out = new ArrayList<String>();
+    for (var kind : Spinners.Kind.values()) {
+      out.add(kind.name().toLowerCase(Locale.ROOT));
       out.add(kind.label());
     }
     out.addAll(List.of(RING, "Ring", RANDOM, "A different one each turn"));
@@ -300,17 +305,16 @@ final class GitAiSettings {
    * {@link #RING} or a name it does not know, which shows the ring. Reads back only to the turn's
    * request. Pure.
    */
-  static java.util.Optional<lotus.kit.Spinners.Kind> spinner(
-      String setting, lotus.agent.Session s) {
+  static Optional<Spinners.Kind> spinner(String setting, Session s) {
     if (!RANDOM.equals(setting)) {
-      return lotus.kit.Spinners.Kind.named(setting);
+      return Spinners.Kind.named(setting);
     }
     var items = s.items();
     int asked = items.size() - 1;
-    while (asked >= 0 && !(items.get(asked) instanceof lotus.agent.Session.User)) {
+    while (asked >= 0 && !(items.get(asked) instanceof Session.User)) {
       asked--;
     }
-    return java.util.Optional.of(lotus.kit.Spinners.Kind.pick(31L * s.id().hashCode() + asked));
+    return Optional.of(Spinners.Kind.pick(31L * s.id().hashCode() + asked));
   }
 
   /** {@code p}'s agent options with what the agent settings of {@link Options} say. */

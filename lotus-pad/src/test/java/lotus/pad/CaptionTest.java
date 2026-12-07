@@ -5,14 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
+import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.desktop.WindowOptions;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -35,7 +38,7 @@ class CaptionTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -76,7 +79,7 @@ class CaptionTest {
   }
 
   private static LayoutBox<?> bar(Headless<Pad.Model, Pad.Msg> app, String tip) {
-    return tooltip(lotus.core.Scrolling.copy(app.overlay().placed()).root(), tip);
+    return tooltip(Scrolling.copy(app.overlay().placed()).root(), tip);
   }
 
   private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
@@ -95,14 +98,14 @@ class CaptionTest {
     assertThat(minimize).isNotNull();
     assertThat(maximize).isNotNull();
     assertThat(close).isNotNull();
-    float width = lotus.desktop.WindowOptions.Titlebar.CAPTION_WIDTH;
+    float width = WindowOptions.Titlebar.CAPTION_WIDTH;
     assertThat(minimize.bounds().width()).isEqualTo(width);
     assertThat(close.bounds().right())
         .as("close ends at the window's right edge")
         .isEqualTo(app.overlay().placed().root().bounds().right());
     assertThat(minimize.bounds().right()).isLessThanOrEqualTo(maximize.bounds().x());
     assertThat(maximize.bounds().right()).isLessThanOrEqualTo(close.bounds().x());
-    assertThat(close.bounds().height()).isEqualTo(lotus.desktop.WindowOptions.Titlebar.HEIGHT);
+    assertThat(close.bounds().height()).isEqualTo(WindowOptions.Titlebar.HEIGHT);
   }
 
   @Example
@@ -130,7 +133,7 @@ class CaptionTest {
     var app = pad(PadView.Chrome.WINDOWS, Platform.WINDOWS, () -> quit[0] = true);
     app.send(new Settings.Show(Settings.Section.MODEL)).settle();
     assertThat(app.state().harness().dialog()).isPresent();
-    var layers = lotus.core.Scrolling.copy(app.overlay().placed()).root().children();
+    var layers = Scrolling.copy(app.overlay().placed()).root().children();
     var close = tooltip(layers.getLast(), "Close");
     assertThat(close).as("the caption is the top layer").isNotNull();
     app.click(close.bounds().center().x(), close.bounds().center().y()).settle();

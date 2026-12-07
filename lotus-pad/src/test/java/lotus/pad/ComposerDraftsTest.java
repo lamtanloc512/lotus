@@ -5,13 +5,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
+import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -34,7 +39,7 @@ class ComposerDraftsTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -51,10 +56,9 @@ class ComposerDraftsTest {
   }
 
   /** The texts the editors on screen show, a line break between rows. */
-  private static java.util.List<String> composer(Headless<Pad.Model, Pad.Msg> app) {
+  private static List<String> composer(Headless<Pad.Model, Pad.Msg> app) {
     return app.overlay().editors().values().stream()
-        .map(v ->
-            String.join("\n", v.rows().stream().map(lotus.core.Interaction.Row::text).toList()))
+        .map(v -> String.join("\n", v.rows().stream().map(Interaction.Row::text).toList()))
         .toList();
   }
 
@@ -107,11 +111,9 @@ class ComposerDraftsTest {
     app.type("b").settle();
     var b = app.state().harness().session().id();
     app.send(new Harness.PickSession(index(app, a))).type("x").settle();
-    assertThat(app.state().harness().drafts())
-        .isEqualTo(java.util.Map.of(a, "long draft of A", b, "bx"));
+    assertThat(app.state().harness().drafts()).isEqualTo(Map.of(a, "long draft of A", b, "bx"));
     app.type("y").settle();
-    assertThat(app.state().harness().drafts())
-        .isEqualTo(java.util.Map.of(a, "long draft of Ay", b, "bx"));
+    assertThat(app.state().harness().drafts()).isEqualTo(Map.of(a, "long draft of Ay", b, "bx"));
   }
 
   @Example
@@ -205,7 +207,7 @@ class ComposerDraftsTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port,
             HotExit.Backups.NONE,
             Consoles.immediate(port));
@@ -249,7 +251,7 @@ class ComposerDraftsTest {
     assertThat(agent.requests).containsExactly("b text");
     assertThat(agent.sessions.getLast()).startsWith(b + " ");
     assertThat(app.state().harness().session().id()).isEqualTo(a);
-    assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
+    assertThat(app.state().harness().drafts()).isEqualTo(Map.of(a, "a text"));
   }
 
   @Example
@@ -262,7 +264,7 @@ class ComposerDraftsTest {
     var b = app.state().harness().session().id();
     app.send(
             new Harness.Rewound(
-                a, 0, lotus.api.Result.ok(new Checkpoints.Report(List.of(), List.of(), List.of()))))
+                a, 0, Result.ok(new Checkpoints.Report(List.of(), List.of(), List.of()))))
         .settle();
     assertThat(app.state().harness().drafts())
         .containsEntry(a, "Ship the feature")
@@ -293,7 +295,7 @@ class ComposerDraftsTest {
     app.send(new Menus.DeleteSession(index(app, b))).key("enter").settle();
     assertThat(agent.requests).isEmpty();
     assertThat(app.state().harness().byId(b)).isEmpty();
-    assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
+    assertThat(app.state().harness().drafts()).isEqualTo(Map.of(a, "a text"));
   }
 
   @Example
@@ -309,6 +311,6 @@ class ComposerDraftsTest {
     assertThat(app.state().harness().session().id()).isEqualTo(a);
     assertThat(app.state().harness().layout().tabs()).doesNotContain(b);
     assertThat(agent.requests).containsExactly("b text");
-    assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
+    assertThat(app.state().harness().drafts()).isEqualTo(Map.of(a, "a text"));
   }
 }

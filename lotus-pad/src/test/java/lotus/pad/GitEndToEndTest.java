@@ -3,22 +3,35 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import lotus.agent.FileChange;
+import lotus.api.Anchor;
+import lotus.api.Color;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
+import lotus.git.GitPort;
+import lotus.kit.Icons;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
@@ -35,7 +48,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
 class GitEndToEndTest {
 
   private static final Theme THEME =
-      lotus.kit.Look.modern(false).theme(); // what a light system gets by default
+      Look.modern(false).theme(); // what a light system gets by default
 
   private Path root;
   private Path home;
@@ -82,14 +95,14 @@ class GitEndToEndTest {
     for (var dir : List.of(root, home)) {
       if (dir != null && Files.exists(dir)) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
       }
     }
   }
 
   private void git(String... args) throws IOException {
-    var command = new java.util.ArrayList<String>();
+    var command = new ArrayList<String>();
     command.add(engine.program().toString());
     command.addAll(List.of(args));
     var builder = new ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true);
@@ -146,7 +159,7 @@ class GitEndToEndTest {
     return line.substring(c + 6, c + 15);
   }
 
-  private static String hex(lotus.api.Color c) {
+  private static String hex(Color c) {
     return GutterBarsTest.hex(c);
   }
 
@@ -191,14 +204,13 @@ class GitEndToEndTest {
 
   /** Git's output in the scratch repository, as one string. */
   private String gitOut(String... args) throws IOException {
-    var command = new java.util.ArrayList<String>();
+    var command = new ArrayList<String>();
     command.add(engine.program().toString());
     command.addAll(List.of(args));
     var builder = new ProcessBuilder(command).directory(root.toFile());
     builder.environment().putAll(env);
     var p = builder.start();
-    var out =
-        new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     try {
       p.waitFor(30, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
@@ -272,7 +284,7 @@ class GitEndToEndTest {
     var dialog = (GitPanel.Diff) app.state().harness().dialog().orElseThrow();
     assertThat(dialog.patch().hunks()).hasSize(2);
     assertThat(app.dump()).contains("text \"Stage File\"").contains("text \"line two\"");
-    app.send(new GitPanel.Hunk(1, lotus.git.GitPort.Apply.STAGE)).settle();
+    app.send(new GitPanel.Hunk(1, GitPort.Apply.STAGE)).settle();
     assertThat(gitOut("diff", "--cached").contains("+line nineteen")).isTrue();
     assertThat(gitOut("diff", "--cached").contains("+line two")).isFalse();
     dialog = (GitPanel.Diff) app.state().harness().dialog().orElseThrow();
@@ -297,7 +309,7 @@ class GitEndToEndTest {
     assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch())
         .isEqualTo("feature/x");
     assertThat(app.state().projects().panel().branch()).isEmpty();
-    app.send(new GitPanel.ShowBranches(new lotus.api.Anchor(10, 10, 1200, 800))).settle();
+    app.send(new GitPanel.ShowBranches(new Anchor(10, 10, 1200, 800))).settle();
     var menu = app.state().menu().orElseThrow();
     assertThat(menu.target()).isInstanceOf(Menus.Branches.class);
     assertThat(app.dump()).contains("text \"main\"").contains("text \"New Branch…\"");
@@ -349,7 +361,7 @@ class GitEndToEndTest {
                 app.measured().root(),
                 box ->
                     box.content() instanceof Node.Graphic<?> graphic
-                        && graphic.icon().equals(lotus.kit.Icons.SLIDERS_HORIZONTAL))
+                        && graphic.icon().equals(Icons.SLIDERS_HORIZONTAL))
             .orElseThrow()
             .bounds()
             .center();
@@ -413,18 +425,17 @@ class GitEndToEndTest {
    * name.
    */
   private static void rightClickInPanel(Headless<Pad.Model, Pad.Msg> app, String label) {
-    var found = new java.util.ArrayList<lotus.core.Rect>();
-    var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+    var found = new ArrayList<Rect>();
+    var stack = new ArrayDeque<LayoutBox<Pad.Msg>>();
     stack.push(app.measured().root());
     while (!stack.isEmpty()) {
       var b = stack.pop();
-      if (b.content() instanceof lotus.api.Node.Text<Pad.Msg> t && t.content().equals(label)) {
+      if (b.content() instanceof Node.Text<Pad.Msg> t && t.content().equals(label)) {
         found.add(b.bounds());
       }
       b.children().forEach(stack::push);
     }
-    var at =
-        found.stream().min(java.util.Comparator.comparingDouble(lotus.core.Rect::x)).orElseThrow();
+    var at = found.stream().min(Comparator.comparingDouble(Rect::x)).orElseThrow();
     app.rightClick(at.x() + at.width() / 2, at.y() + at.height() / 2).settle();
   }
 
@@ -433,18 +444,17 @@ class GitEndToEndTest {
    * same name.
    */
   private static void pick(Headless<Pad.Model, Pad.Msg> app, String label) {
-    var found = new java.util.ArrayList<lotus.core.Rect>();
-    var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+    var found = new ArrayList<Rect>();
+    var stack = new ArrayDeque<LayoutBox<Pad.Msg>>();
     stack.push(app.measured().root());
     while (!stack.isEmpty()) {
       var b = stack.pop();
-      if (b.content() instanceof lotus.api.Node.Text<Pad.Msg> t && t.content().equals(label)) {
+      if (b.content() instanceof Node.Text<Pad.Msg> t && t.content().equals(label)) {
         found.add(b.bounds());
       }
       b.children().forEach(stack::push);
     }
-    var at =
-        found.stream().max(java.util.Comparator.comparingDouble(lotus.core.Rect::x)).orElseThrow();
+    var at = found.stream().max(Comparator.comparingDouble(Rect::x)).orElseThrow();
     app.click(at.x() + at.width() / 2, at.y() + at.height() / 2).settle();
   }
 
@@ -455,7 +465,7 @@ class GitEndToEndTest {
                 app.measured().root(),
                 box ->
                     box.content() instanceof Node.Graphic<?> graphic
-                        && graphic.icon().equals(lotus.kit.Icons.SLIDERS_HORIZONTAL))
+                        && graphic.icon().equals(Icons.SLIDERS_HORIZONTAL))
             .orElseThrow()
             .bounds()
             .center();
@@ -620,9 +630,7 @@ class GitEndToEndTest {
     assertThat(review.git())
         .hasValueSatisfying(g -> {
           assertThat(g.staged()).isFalse();
-          assertThat(g.files())
-              .extracting(lotus.agent.FileChange::path)
-              .containsExactly("a.txt", "fresh.txt");
+          assertThat(g.files()).extracting(FileChange::path).containsExactly("a.txt", "fresh.txt");
         });
     var dump = app.dump();
     assertThat(dump)
@@ -636,7 +644,7 @@ class GitEndToEndTest {
     app.send(new GitPanel.ReviewAt("src/Main.java", true)).settle();
     var staged = (Review.Open) app.state().harness().dialog().orElseThrow();
     assertThat(staged.git().orElseThrow().files())
-        .extracting(lotus.agent.FileChange::path)
+        .extracting(FileChange::path)
         .containsExactly("src/Main.java");
     assertThat(app.dump()).contains("Staged changes in ");
   }
@@ -695,7 +703,7 @@ class GitEndToEndTest {
   void aFolderWithoutARepositoryShowsNothingAndSaysNothing() throws IOException {
     Files.delete(root.resolve(".gitignore"));
     try (var walk = Files.walk(root.resolve(".git"))) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
     var app = pad().doubleClick("a.txt").settle();
     assertThat(marks(app)).isEmpty();
@@ -707,7 +715,7 @@ class GitEndToEndTest {
   @Example
   void aRepositoryWithoutCommitsShowsNoBars() throws IOException {
     try (var walk = Files.walk(root.resolve(".git"))) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
     git("init", "-q");
     var app = pad().doubleClick("fresh.txt").settle();
@@ -725,7 +733,7 @@ class GitEndToEndTest {
     assertThat(folders)
         .containsExactly(
             root.toRealPath().resolve(".git"), root.toRealPath().resolve(".git/refs/heads"));
-    var seen = new java.util.concurrent.LinkedBlockingQueue<Set<Path>>();
+    var seen = new LinkedBlockingQueue<Set<Path>>();
     try (var watcher = new FolderWatcher()) {
       watcher.watch(Set.copyOf(folders));
       Thread.ofVirtual()
@@ -753,9 +761,7 @@ class GitEndToEndTest {
     try {
       var fake = Files.writeString(bin.resolve("git"), "#!/bin/sh\nexit 1\n");
       fake.toFile().setExecutable(true);
-      assertThat(Lotuspad.git(List.of(bin)))
-          .as("a git that does not run")
-          .isSameAs(lotus.git.GitPort.NONE);
+      assertThat(Lotuspad.git(List.of(bin))).as("a git that does not run").isSameAs(GitPort.NONE);
       var real = Lotuspad.git(List.of(engine.program().getParent()));
       assertThat(real).isInstanceOf(GitCli.class);
       assertThat(((GitCli) real).program()).isEqualTo(engine.program());
@@ -777,7 +783,7 @@ class GitEndToEndTest {
     app.doubleClick("a.txt").settle();
     assertThat(ghost(app)).as("asked once the text rests").isEmpty();
     app.advance(Blame.REST).settle();
-    var today = FileGit.date(java.time.Instant.now());
+    var today = FileGit.date(Instant.now());
     assertThat(ghost(app)).startsWith("3:      Lotus Test, " + today + " · first");
 
     app.key("down").frame(); // "TWO" is changed on disk since the commit

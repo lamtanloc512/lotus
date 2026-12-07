@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
 import lotus.agent.Session;
@@ -61,7 +63,7 @@ class ClaudeCodeRealTest {
       }
     } finally {
       try (var files = Files.walk(dir)) {
-        for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
           Files.deleteIfExists(f);
         }
       }
@@ -103,7 +105,7 @@ class ClaudeCodeRealTest {
     Files.setPosixFilePermissions(tee, PosixFilePermissions.fromString("rwx------"));
     var root = Files.createDirectory(dir.resolve("project"));
     try (var claude = new ClaudeCode(tee, List.of(found.get().getParent()))) {
-      var events = new java.util.concurrent.CopyOnWriteArrayList<AgentEvent>();
+      var events = new CopyOnWriteArrayList<AgentEvent>();
       var t =
           Thread.ofVirtual()
               .start(() ->
@@ -142,7 +144,7 @@ class ClaudeCodeRealTest {
       assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     } finally {
       try (var files = Files.walk(dir)) {
-        for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
           Files.deleteIfExists(f);
         }
       }

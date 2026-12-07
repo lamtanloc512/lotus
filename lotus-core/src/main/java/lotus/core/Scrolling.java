@@ -1,5 +1,6 @@
 package lotus.core;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -99,7 +100,7 @@ public final class Scrolling {
    */
   public static <M> Map<NodeId, LayoutBox<M>> boxes(Measured<M> measured) {
     return measured.scrolling(() -> {
-      var out = new java.util.LinkedHashMap<NodeId, LayoutBox<M>>();
+      var out = new LinkedHashMap<NodeId, LayoutBox<M>>();
       collect(measured.root(), NodeId.ROOT, out);
       return out;
     });

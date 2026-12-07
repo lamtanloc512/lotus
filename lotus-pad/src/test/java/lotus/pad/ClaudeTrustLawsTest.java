@@ -3,10 +3,12 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -26,9 +28,9 @@ class ClaudeTrustLawsTest {
     var settings = Arbitraries.of(HOOK, QUIET, "not json", "{}");
     var local = Arbitraries.of(HOOK, QUIET, "{\"apiKeyHelper\":\"./key\"}");
     var mcp = Arbitraries.of(SERVER, "{}", "{\"mcpServers\":{}}");
-    return net.jqwik.api.Combinators.combine(settings.optional(), local.optional(), mcp.optional())
+    return Combinators.combine(settings.optional(), local.optional(), mcp.optional())
         .as((s, l, m) -> {
-          var out = new java.util.LinkedHashMap<String, String>();
+          var out = new LinkedHashMap<String, String>();
           s.ifPresent(t -> out.put(".claude/settings.json", t));
           l.ifPresent(t -> out.put(".claude/settings.local.json", t));
           m.ifPresent(t -> out.put(".mcp.json", t));

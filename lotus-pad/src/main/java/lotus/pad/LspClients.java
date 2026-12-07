@@ -1,28 +1,64 @@
 package lotus.pad;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.net.StandardProtocolFamily;
 import java.net.URI;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.Channels;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lotus.api.Platform;
+import lotus.api.Rope;
+import lotus.core.Report;
+import lotus.process.Programs;
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams;
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse;
+import org.eclipse.lsp4j.CallHierarchyCapabilities;
+import org.eclipse.lsp4j.CallHierarchyIncomingCall;
+import org.eclipse.lsp4j.CallHierarchyIncomingCallsParams;
+import org.eclipse.lsp4j.CallHierarchyItem;
+import org.eclipse.lsp4j.CallHierarchyOutgoingCall;
+import org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams;
+import org.eclipse.lsp4j.CallHierarchyPrepareParams;
 import org.eclipse.lsp4j.ClientCapabilities;
+import org.eclipse.lsp4j.ClientInfo;
 import org.eclipse.lsp4j.CodeAction;
 import org.eclipse.lsp4j.CodeActionCapabilities;
 import org.eclipse.lsp4j.CodeActionContext;
@@ -35,16 +71,35 @@ import org.eclipse.lsp4j.CompletionCapabilities;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemCapabilities;
 import org.eclipse.lsp4j.CompletionItemKind;
+import org.eclipse.lsp4j.CompletionItemResolveSupportCapabilities;
 import org.eclipse.lsp4j.CompletionParams;
+import org.eclipse.lsp4j.ConfigurationParams;
+import org.eclipse.lsp4j.CreateFile;
+import org.eclipse.lsp4j.DeclarationCapabilities;
+import org.eclipse.lsp4j.DeclarationParams;
+import org.eclipse.lsp4j.DefinitionCapabilities;
 import org.eclipse.lsp4j.DefinitionParams;
+import org.eclipse.lsp4j.DeleteFile;
+import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.DiagnosticSeverity;
+import org.eclipse.lsp4j.DidChangeConfigurationParams;
 import org.eclipse.lsp4j.DidChangeTextDocumentParams;
+import org.eclipse.lsp4j.DidChangeWatchedFilesCapabilities;
+import org.eclipse.lsp4j.DidChangeWatchedFilesParams;
 import org.eclipse.lsp4j.DidCloseTextDocumentParams;
 import org.eclipse.lsp4j.DidOpenTextDocumentParams;
 import org.eclipse.lsp4j.DidSaveTextDocumentParams;
 import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.DocumentHighlightCapabilities;
 import org.eclipse.lsp4j.DocumentHighlightParams;
+import org.eclipse.lsp4j.DocumentRangeFormattingParams;
+import org.eclipse.lsp4j.DocumentSymbol;
+import org.eclipse.lsp4j.DocumentSymbolCapabilities;
+import org.eclipse.lsp4j.DocumentSymbolParams;
 import org.eclipse.lsp4j.ExecuteCommandParams;
+import org.eclipse.lsp4j.FileChangeType;
+import org.eclipse.lsp4j.FileEvent;
+import org.eclipse.lsp4j.FormattingCapabilities;
 import org.eclipse.lsp4j.FormattingOptions;
 import org.eclipse.lsp4j.HoverCapabilities;
 import org.eclipse.lsp4j.HoverParams;
@@ -52,6 +107,10 @@ import org.eclipse.lsp4j.ImplementationCapabilities;
 import org.eclipse.lsp4j.ImplementationParams;
 import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.InitializedParams;
+import org.eclipse.lsp4j.InlayHint;
+import org.eclipse.lsp4j.InlayHintCapabilities;
+import org.eclipse.lsp4j.InlayHintParams;
+import org.eclipse.lsp4j.InsertTextFormat;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.LocationLink;
 import org.eclipse.lsp4j.MarkupKind;
@@ -61,30 +120,61 @@ import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.PrepareRenameDefaultBehavior;
 import org.eclipse.lsp4j.PrepareRenameParams;
 import org.eclipse.lsp4j.PrepareRenameResult;
+import org.eclipse.lsp4j.ProgressParams;
 import org.eclipse.lsp4j.PublishDiagnosticsCapabilities;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.RangeFormattingCapabilities;
+import org.eclipse.lsp4j.ReferenceContext;
+import org.eclipse.lsp4j.ReferenceParams;
+import org.eclipse.lsp4j.ReferencesCapabilities;
+import org.eclipse.lsp4j.RegistrationParams;
 import org.eclipse.lsp4j.RenameCapabilities;
+import org.eclipse.lsp4j.RenameFile;
 import org.eclipse.lsp4j.RenameParams;
+import org.eclipse.lsp4j.ResourceOperation;
+import org.eclipse.lsp4j.SemanticTokensCapabilities;
+import org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests;
+import org.eclipse.lsp4j.SemanticTokensParams;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
 import org.eclipse.lsp4j.SignatureHelpCapabilities;
 import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.SignatureInformation;
 import org.eclipse.lsp4j.SignatureInformationCapabilities;
+import org.eclipse.lsp4j.SymbolCapabilities;
+import org.eclipse.lsp4j.SymbolInformation;
+import org.eclipse.lsp4j.SymbolKind;
+import org.eclipse.lsp4j.SymbolKindCapabilities;
 import org.eclipse.lsp4j.SynchronizationCapabilities;
 import org.eclipse.lsp4j.TextDocumentClientCapabilities;
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.TextDocumentEdit;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextDocumentItem;
+import org.eclipse.lsp4j.TextDocumentSyncKind;
+import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.TypeDefinitionCapabilities;
 import org.eclipse.lsp4j.TypeDefinitionParams;
+import org.eclipse.lsp4j.UnregistrationParams;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
+import org.eclipse.lsp4j.WindowClientCapabilities;
+import org.eclipse.lsp4j.WorkDoneProgressBegin;
+import org.eclipse.lsp4j.WorkDoneProgressCreateParams;
+import org.eclipse.lsp4j.WorkDoneProgressEnd;
+import org.eclipse.lsp4j.WorkDoneProgressReport;
+import org.eclipse.lsp4j.WorkspaceClientCapabilities;
+import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.WorkspaceEditCapabilities;
 import org.eclipse.lsp4j.WorkspaceFolder;
+import org.eclipse.lsp4j.WorkspaceSymbol;
+import org.eclipse.lsp4j.WorkspaceSymbolParams;
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.jsonrpc.messages.Either3;
+import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode;
+import org.eclipse.lsp4j.jsonrpc.services.JsonNotification;
+import org.eclipse.lsp4j.jsonrpc.services.JsonRequest;
 import org.eclipse.lsp4j.launch.LSPLauncher;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.lsp4j.services.LanguageServer;
@@ -331,16 +421,15 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   private volatile LspPolicy.Restarts restarts = LspPolicy.Restarts.DEFAULT;
 
   /** Numbers the questions, so a newer one of a kind supersedes an older one. */
-  private final java.util.concurrent.atomic.AtomicLong asks =
-      new java.util.concurrent.atomic.AtomicLong();
+  private final AtomicLong asks = new AtomicLong();
 
   /**
    * How many times in a row each server (by key) stopped by itself; forgotten on a restart by hand.
    */
-  private final Map<String, Integer> stops = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String, Integer> stops = new ConcurrentHashMap<>();
 
   /** Servers that stopped by themselves, by key: waiting to be started again, or left stopped. */
-  private final Map<String, Down> down = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String, Down> down = new ConcurrentHashMap<>();
 
   /** How many folders' nearest {@code servers.json} are kept before the memo starts again. */
   private static final int NEAREST_KEPT = 4096;
@@ -365,15 +454,14 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   private final ManagedServers managed;
 
   /** Each {@code servers.json} read, with its time of change: read again when it changes. */
-  private final Map<Path, Kept> configs = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<Path, Kept> configs = new ConcurrentHashMap<>();
 
   /**
    * The folder each program was found in: read from the disk once, and again after {@link
    * #restart}. A message asks about the servers of every open file, so a search path walked on each
    * of them would put the disk in the fold of every keypress.
    */
-  private final Map<String, Optional<Path>> programs =
-      new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String, Optional<Path>> programs = new ConcurrentHashMap<>();
 
   /**
    * The nearest {@code .lotuspad/servers.json} at or above each folder asked about, or none, with
@@ -382,17 +470,16 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * ({@link #foldersChanged}). The file found is still read again when its time changes, so an edit
    * applies at once.
    */
-  private final Map<Path, Near> nearest = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<Path, Near> nearest = new ConcurrentHashMap<>();
 
   /** The user's {@link Trust} record as last read, with its time of change; empty until read. */
-  private volatile Optional<Map.Entry<java.nio.file.attribute.FileTime, Trust>> trusted =
-      Optional.empty();
+  private volatile Optional<Map.Entry<FileTime, Trust>> trusted = Optional.empty();
 
   /**
    * The project files the user was asked about while these servers run: each is asked about once
    * per text.
    */
-  private final Set<Trust.Source> asked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+  private final Set<Trust.Source> asked = ConcurrentHashMap.newKeySet();
 
   private final LibraryStore library;
   private final BlockingQueue<Lsp.Event> events = new LinkedBlockingQueue<>();
@@ -401,17 +488,16 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * Compound changes are guarded by this; the map is concurrent so {@link #running} reads it
    * without the lock.
    */
-  private final Map<String, CompletableFuture<Server>> servers =
-      new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String, CompletableFuture<Server>> servers = new ConcurrentHashMap<>();
 
   private final Map<Path, Doc> docs = new HashMap<>(); // guarded by this
-  private final java.util.Set<String> missing = new java.util.HashSet<>(); // guarded by this
+  private final Set<String> missing = new HashSet<>(); // guarded by this
 
   /** How many code actions are kept for resolving and running: those of the last few listings. */
   private static final int KEPT_ACTIONS = 200;
 
   private final Map<Long, Either<Command, CodeAction>> actions =
-      new java.util.LinkedHashMap<>() { // guarded by this
+      new LinkedHashMap<>() { // guarded by this
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Either<Command, CodeAction>> eldest) {
           return size() > KEPT_ACTIONS;
@@ -426,8 +512,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   private final Map<Long, CompletionItem> listed = new HashMap<>(); // guarded by this
 
   private long lastListed; // guarded by this
-  private final Map<Path, List<org.eclipse.lsp4j.Diagnostic>> published =
-      new HashMap<>(); // guarded by this
+  private final Map<Path, List<Diagnostic>> published = new HashMap<>(); // guarded by this
 
   /** A running server. */
   private record Server(
@@ -471,7 +556,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
      * The work it reports through {@code $/progress}, by token, in the order begun, and each one's
      * title.
      */
-    final Map<String, String> progress = new java.util.LinkedHashMap<>();
+    final Map<String, String> progress = new LinkedHashMap<>();
 
     final Map<String, String> titles = new HashMap<>();
 
@@ -539,7 +624,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   interface JdtServer extends LanguageServer {
 
     /** The source of a class, as attached to its jar or as jdtls decompiles it. */
-    @org.eclipse.lsp4j.jsonrpc.services.JsonRequest("java/classFileContents")
+    @JsonRequest("java/classFileContents")
     CompletableFuture<String> classFileContents(TextDocumentIdentifier uri);
   }
 
@@ -554,7 +639,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     Path root;
 
     /** The text as the editor gave it, which is what the server has (less a byte order mark). */
-    lotus.api.Rope text = lotus.api.Rope.empty();
+    Rope text = Rope.empty();
 
     /** Opened for the agent, not by the editor: closed again once the server answered. */
     boolean agent;
@@ -692,8 +777,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * @throws java.util.concurrent.CancellationException with {@link LspPolicy#CANCELLED} when a
    *     newer question or Escape cancelled it
    */
-  private <T> T ask(
-      Server server, LspPolicy.Kind kind, java.util.function.Supplier<CompletableFuture<T>> send)
+  private <T> T ask(Server server, LspPolicy.Kind kind, Supplier<CompletableFuture<T>> send)
       throws Exception {
     var live = server.live();
     if (live.stopped) {
@@ -733,20 +817,19 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     try {
       if (!current) { // superseded while it was being sent
         request.cancel(true);
-        throw new java.util.concurrent.CancellationException(LspPolicy.CANCELLED);
+        throw new CancellationException(LspPolicy.CANCELLED);
       }
       return request.get(budget.toNanos(), TimeUnit.NANOSECONDS);
-    } catch (java.util.concurrent.TimeoutException e) {
+    } catch (TimeoutException e) {
       request.cancel(true);
       throw new IOException(
           LspPolicy.failure(live.name, live.loading, LspPolicy.Failure.TIMEOUT, budget));
-    } catch (java.util.concurrent.CancellationException e) {
-      throw new java.util.concurrent.CancellationException(LspPolicy.CANCELLED);
-    } catch (java.util.concurrent.ExecutionException e) {
-      if (e.getCause() instanceof org.eclipse.lsp4j.jsonrpc.ResponseErrorException r
-          && r.getResponseError().getCode()
-              == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.RequestCancelled.getValue()) {
-        throw new java.util.concurrent.CancellationException(LspPolicy.CANCELLED);
+    } catch (CancellationException e) {
+      throw new CancellationException(LspPolicy.CANCELLED);
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof ResponseErrorException r
+          && r.getResponseError().getCode() == ResponseErrorCode.RequestCancelled.getValue()) {
+        throw new CancellationException(LspPolicy.CANCELLED);
       }
       throw e.getCause() instanceof Exception cause ? cause : e;
     } finally {
@@ -782,11 +865,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     if (files.isEmpty()) {
       return;
     }
-    var changes =
-        files.stream()
-            .map(f ->
-                new org.eclipse.lsp4j.FileEvent(uri(f), org.eclipse.lsp4j.FileChangeType.Changed))
-            .toList();
+    var changes = files.stream().map(f -> new FileEvent(uri(f), FileChangeType.Changed)).toList();
     List<CompletableFuture<Server>> all;
     synchronized (this) {
       all = new ArrayList<>(servers.values());
@@ -797,7 +876,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         server
             .remote()
             .getWorkspaceService()
-            .didChangeWatchedFiles(new org.eclipse.lsp4j.DidChangeWatchedFilesParams(changes));
+            .didChangeWatchedFiles(new DidChangeWatchedFilesParams(changes));
       }
     }
   }
@@ -834,7 +913,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   }
 
   @Override
-  public void foldersChanged(java.util.Set<Path> folders) {
+  public void foldersChanged(Set<Path> folders) {
     for (var changed : folders) {
       var at = changed.toAbsolutePath().normalize();
       var name = at.getFileName();
@@ -989,15 +1068,15 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   }
 
   /** A {@code servers.json} as read: its time of change, what it sets, and the hash of its text. */
-  private record Kept(java.nio.file.attribute.FileTime time, ServerConfig config, String hash) {}
+  private record Kept(FileTime time, ServerConfig config, String hash) {}
 
   /** The user's {@link Trust} record, read again only when it changed. */
   private Trust trust() {
     var file = TrustFile.of(home);
-    java.nio.file.attribute.FileTime time;
+    FileTime time;
     try {
       time = Files.getLastModifiedTime(file);
-    } catch (java.io.IOException none) {
+    } catch (IOException none) {
       trusted = Optional.empty();
       return Trust.NONE;
     }
@@ -1015,13 +1094,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * nothing.
    */
   private Kept read(Path file) {
-    java.nio.file.attribute.FileTime time;
+    FileTime time;
     try {
       time = Files.getLastModifiedTime(file);
-    } catch (java.io.IOException e) {
+    } catch (IOException e) {
       configs.remove(file);
-      return new Kept(
-          java.nio.file.attribute.FileTime.fromMillis(0), ServerConfig.EMPTY, Trust.hash(""));
+      return new Kept(FileTime.fromMillis(0), ServerConfig.EMPTY, Trust.hash(""));
     }
     var kept = configs.get(file);
     if (kept != null && kept.time().equals(time)) {
@@ -1039,7 +1117,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             new Lsp.Notice(
                 "Language server settings", file + ": " + String.join("; ", read.problems())));
       }
-    } catch (java.io.IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException e) {
       config = ServerConfig.EMPTY;
       hash = Trust.hash("");
     }
@@ -1052,7 +1130,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * Where {@code program} is on the search path: kept until {@link #restart} or {@link #rescan}.
    */
   private Optional<Path> find(String program) {
-    return programs.computeIfAbsent(program, p -> lotus.process.Programs.find(path, p));
+    return programs.computeIfAbsent(program, p -> Programs.find(path, p));
   }
 
   // ---- documents
@@ -1060,11 +1138,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
   @Override
   public void open(Path root, Path file, String text, long seq) throws Exception {
-    update(root, file, lotus.api.Rope.of(text), seq, false);
+    update(root, file, Rope.of(text), seq, false);
   }
 
   @Override
-  public void change(Path root, Path file, lotus.api.Rope text, long seq) throws Exception {
+  public void change(Path root, Path file, Rope text, long seq) throws Exception {
     update(root, file, text, seq, false);
   }
 
@@ -1078,10 +1156,10 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       return false;
     }
     var kind = sync.isLeft() ? sync.getLeft() : sync.getRight().getChange();
-    return kind == org.eclipse.lsp4j.TextDocumentSyncKind.Incremental;
+    return kind == TextDocumentSyncKind.Incremental;
   }
 
-  private void update(Path folder, Path file, lotus.api.Rope text, long seq, boolean closing)
+  private void update(Path folder, Path file, Rope text, long seq, boolean closing)
       throws Exception {
     var spec = spec(file);
     if (spec.isEmpty()) {
@@ -1212,7 +1290,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
 
   @Override
   public List<Lsp.Diagnostic> check(
-      Path root, Path file, String text, java.time.Duration wait, boolean launch) throws Exception {
+      Path root, Path file, String text, Duration wait, boolean launch) throws Exception {
     var spec = spec(file);
     if (spec.isEmpty()) {
       return List.of();
@@ -1246,13 +1324,13 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         mine.version = 1;
         mine.language = spec.get().id();
         mine.root = root;
-        mine.text = lotus.api.Rope.of(text);
+        mine.text = Rope.of(text);
         docs.put(file, mine);
         remote.didOpen(
             new DidOpenTextDocumentParams(
                 new TextDocumentItem(uri, languageId(file, spec.get()), 1, withoutMark(text))));
         opened = true;
-      } else if (d.text.equals(lotus.api.Rope.of(text)) && published.containsKey(file)) {
+      } else if (d.text.equals(Rope.of(text)) && published.containsKey(file)) {
         seen = -1; // the server has this text and answered already
       }
       // else the editor has the file and will send the new text when it reloads it: wait for the
@@ -1262,7 +1340,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         if (left <= 0) {
           break;
         }
-        java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this, left);
+        TimeUnit.NANOSECONDS.timedWait(this, left);
       }
       var found = published.getOrDefault(file, List.of());
       if (opened && docs.get(file) != null && docs.get(file).agent) {
@@ -1272,7 +1350,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       }
       var out = new ArrayList<Lsp.Diagnostic>();
       for (var p : found) {
-        if (p.getSeverity() == org.eclipse.lsp4j.DiagnosticSeverity.Hint) {
+        if (p.getSeverity() == DiagnosticSeverity.Hint) {
           continue;
         }
         var severity =
@@ -1360,7 +1438,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   }
 
   static Lsp.Completion completion(CompletionItem item, long ref) {
-    boolean snippet = item.getInsertTextFormat() == org.eclipse.lsp4j.InsertTextFormat.Snippet;
+    boolean snippet = item.getInsertTextFormat() == InsertTextFormat.Snippet;
     Optional<Lsp.Edit> edit = Optional.empty();
     String insert = item.getInsertText() != null ? item.getInsertText() : item.getLabel();
     if (item.getTextEdit() != null) {
@@ -1599,7 +1677,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                     .remote()
                     .getTextDocumentService()
                     .declaration(
-                        new org.eclipse.lsp4j.DeclarationParams(
+                        new DeclarationParams(
                             new TextDocumentIdentifier(uri(file)), position(at)))));
   }
 
@@ -1771,10 +1849,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       return List.of();
     }
     var params =
-        new org.eclipse.lsp4j.ReferenceParams(
-            new TextDocumentIdentifier(uri(file)),
-            position(at),
-            new org.eclipse.lsp4j.ReferenceContext(true));
+        new ReferenceParams(
+            new TextDocumentIdentifier(uri(file)), position(at), new ReferenceContext(true));
     var found =
         ask(
             server.get(),
@@ -1812,20 +1888,17 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             LspPolicy.Kind.CALLS,
             () ->
                 text.prepareCallHierarchy(
-                    new org.eclipse.lsp4j.CallHierarchyPrepareParams(
+                    new CallHierarchyPrepareParams(
                         new TextDocumentIdentifier(uri(file)), position(at))));
     var out = new ArrayList<Lsp.Call>();
-    for (var item : items == null ? List.<org.eclipse.lsp4j.CallHierarchyItem>of() : items) {
+    for (var item : items == null ? List.<CallHierarchyItem>of() : items) {
       if (incoming) {
         var found =
             ask(
                 server.get(),
                 LspPolicy.Kind.CALLS,
-                () ->
-                    text.callHierarchyIncomingCalls(
-                        new org.eclipse.lsp4j.CallHierarchyIncomingCallsParams(item)));
-        for (var call :
-            found == null ? List.<org.eclipse.lsp4j.CallHierarchyIncomingCall>of() : found) {
+                () -> text.callHierarchyIncomingCalls(new CallHierarchyIncomingCallsParams(item)));
+        for (var call : found == null ? List.<CallHierarchyIncomingCall>of() : found) {
           out.addAll(call(server.get(), call.getFrom()));
         }
       } else {
@@ -1833,11 +1906,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             ask(
                 server.get(),
                 LspPolicy.Kind.CALLS,
-                () ->
-                    text.callHierarchyOutgoingCalls(
-                        new org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams(item)));
-        for (var call :
-            found == null ? List.<org.eclipse.lsp4j.CallHierarchyOutgoingCall>of() : found) {
+                () -> text.callHierarchyOutgoingCalls(new CallHierarchyOutgoingCallsParams(item)));
+        for (var call : found == null ? List.<CallHierarchyOutgoingCall>of() : found) {
           out.addAll(call(server.get(), call.getTo()));
         }
       }
@@ -1849,7 +1919,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * The call a hierarchy item is, if its place can be shown; a library's items are copies like any
    * place.
    */
-  private List<Lsp.Call> call(Server server, org.eclipse.lsp4j.CallHierarchyItem item) {
+  private List<Lsp.Call> call(Server server, CallHierarchyItem item) {
     try {
       return List.of(
           new Lsp.Call(
@@ -1881,9 +1951,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                       .remote()
                       .getTextDocumentService()
                       .documentSymbol(
-                          new org.eclipse.lsp4j.DocumentSymbolParams(
-                              new TextDocumentIdentifier(uri(file))))));
-    } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+                          new DocumentSymbolParams(new TextDocumentIdentifier(uri(file))))));
+    } catch (ResponseErrorException e) {
       if (unsupported(e)) {
         return List.of();
       }
@@ -1911,8 +1980,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                       .remote()
                       .getTextDocumentService()
                       .inlayHint(
-                          new org.eclipse.lsp4j.InlayHintParams(
-                              new TextDocumentIdentifier(uri(file)), range(span))));
+                          new InlayHintParams(new TextDocumentIdentifier(uri(file)), range(span))));
       if (hints == null) {
         return List.of();
       }
@@ -1923,7 +1991,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         }
       }
       return out;
-    } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+    } catch (ResponseErrorException e) {
       if (unsupported(e)) {
         return List.of();
       }
@@ -1931,7 +1999,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
   }
 
-  static Lsp.Hint hint(org.eclipse.lsp4j.InlayHint h) {
+  static Lsp.Hint hint(InlayHint h) {
     var label = h.getLabel();
     var text = new StringBuilder();
     if (label != null && label.isLeft()) {
@@ -1983,8 +2051,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                       .remote()
                       .getTextDocumentService()
                       .semanticTokensFull(
-                          new org.eclipse.lsp4j.SemanticTokensParams(
-                              new TextDocumentIdentifier(uri(file)))));
+                          new SemanticTokensParams(new TextDocumentIdentifier(uri(file)))));
       if (answer == null || answer.getData() == null) {
         return List.of();
       }
@@ -1998,7 +2065,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
           data,
           legend.getTokenTypes() == null ? List.of() : legend.getTokenTypes(),
           legend.getTokenModifiers() == null ? List.of() : legend.getTokenModifiers());
-    } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+    } catch (ResponseErrorException e) {
       if (unsupported(e)) {
         return List.of();
       }
@@ -2013,25 +2080,19 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   static final Duration WORKSPACE_SYMBOLS_DEADLINE = Duration.ofSeconds(4);
 
   /** The requests of the last project symbol search, which a newer one cancels. */
-  private final java.util.concurrent.atomic.AtomicReference<List<? extends CompletableFuture<?>>>
-      searching = new java.util.concurrent.atomic.AtomicReference<>(List.of());
+  private final AtomicReference<List<? extends CompletableFuture<?>>> searching =
+      new AtomicReference<>(List.of());
 
   @Override
   public List<Lsp.Symbol> workspaceSymbols(String query) throws Exception {
     var asked =
         new ArrayList<
             CompletableFuture<
-                Either<
-                    List<? extends org.eclipse.lsp4j.SymbolInformation>,
-                    List<? extends org.eclipse.lsp4j.WorkspaceSymbol>>>>();
+                Either<List<? extends SymbolInformation>, List<? extends WorkspaceSymbol>>>>();
     for (var start : new ArrayList<>(servers.values())) {
       var server = start.getNow(null); // one still starting has no index to ask yet
       if (server != null) {
-        asked.add(
-            server
-                .remote()
-                .getWorkspaceService()
-                .symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams(query)));
+        asked.add(server.remote().getWorkspaceService().symbol(new WorkspaceSymbolParams(query)));
       }
     }
     supersede(asked);
@@ -2065,7 +2126,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         server
             .remote()
             .getWorkspaceService()
-            .symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams(qualified))
+            .symbol(new WorkspaceSymbolParams(qualified))
             .get(TYPE_SOURCE_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
     if (answer == null) {
       return Optional.empty();
@@ -2115,7 +2176,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    */
   static <T> List<Lsp.Symbol> gather(
       List<? extends CompletableFuture<T>> asked,
-      java.util.function.Function<T, List<Lsp.Symbol>> read,
+      Function<T, List<Lsp.Symbol>> read,
       Duration within)
       throws Exception {
     long deadline = System.nanoTime() + within.toNanos();
@@ -2129,15 +2190,15 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
               read.apply(
                   request.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)));
           answered = true;
-        } catch (java.util.concurrent.ExecutionException e) {
+        } catch (ExecutionException e) {
           if (!unsupported(e) && failure == null) {
             failure = e.getCause() instanceof Exception cause ? cause : e;
           }
-        } catch (java.util.concurrent.TimeoutException e) {
+        } catch (TimeoutException e) {
           if (failure == null) {
-            failure = new java.io.IOException("a language server did not answer in time");
+            failure = new IOException("a language server did not answer in time");
           }
-        } catch (java.util.concurrent.CancellationException e) {
+        } catch (CancellationException e) {
           // a newer search took over: this one's answer is not wanted
         }
       }
@@ -2160,10 +2221,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * failure.
    */
   private static boolean unsupported(Exception e) {
-    var cause = e instanceof java.util.concurrent.ExecutionException ? e.getCause() : e;
-    return cause instanceof org.eclipse.lsp4j.jsonrpc.ResponseErrorException r
-        && r.getResponseError().getCode()
-            == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.MethodNotFound.getValue();
+    var cause = e instanceof ExecutionException ? e.getCause() : e;
+    return cause instanceof ResponseErrorException r
+        && r.getResponseError().getCode() == ResponseErrorCode.MethodNotFound.getValue();
   }
 
   /**
@@ -2171,8 +2231,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * a flat list.
    */
   static List<Lsp.Symbol> documentAnswer(
-      Path file,
-      List<Either<org.eclipse.lsp4j.SymbolInformation, org.eclipse.lsp4j.DocumentSymbol>> answer) {
+      Path file, List<Either<SymbolInformation, DocumentSymbol>> answer) {
     var out = new ArrayList<Lsp.Symbol>();
     if (answer == null) {
       return out;
@@ -2187,7 +2246,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     return out;
   }
 
-  private static Lsp.Outline outline(org.eclipse.lsp4j.DocumentSymbol d) {
+  private static Lsp.Outline outline(DocumentSymbol d) {
     var children = new ArrayList<Lsp.Outline>();
     if (d.getChildren() != null) {
       for (var c : d.getChildren()) {
@@ -2209,10 +2268,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * out.
    */
   static List<Lsp.Symbol> workspaceAnswer(
-      Either<
-              List<? extends org.eclipse.lsp4j.SymbolInformation>,
-              List<? extends org.eclipse.lsp4j.WorkspaceSymbol>>
-          answer) {
+      Either<List<? extends SymbolInformation>, List<? extends WorkspaceSymbol>> answer) {
     var out = new ArrayList<Lsp.Symbol>();
     if (answer == null) {
       return out;
@@ -2244,12 +2300,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   }
 
   @SuppressWarnings("deprecation") // the flat shape is deprecated, and servers still answer with it
-  private static Optional<Lsp.Symbol> info(org.eclipse.lsp4j.SymbolInformation s) {
+  private static Optional<Lsp.Symbol> info(SymbolInformation s) {
     return symbol(s.getName(), s.getKind(), s.getContainerName(), s.getLocation());
   }
 
   private static Optional<Lsp.Symbol> symbol(
-      String name, org.eclipse.lsp4j.SymbolKind kind, String container, Location at) {
+      String name, SymbolKind kind, String container, Location at) {
     return file(at.getUri())
         .map(f ->
             new Lsp.Symbol(
@@ -2268,12 +2324,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       return "file".equalsIgnoreCase(u.getScheme())
           ? Optional.of(Path.of(u).toAbsolutePath().normalize())
           : Optional.empty();
-    } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
+    } catch (IllegalArgumentException | FileSystemNotFoundException e) {
       return Optional.empty();
     }
   }
 
-  static Lsp.SymbolKind symbolKind(org.eclipse.lsp4j.SymbolKind k) {
+  static Lsp.SymbolKind symbolKind(SymbolKind k) {
     if (k == null) {
       return Lsp.SymbolKind.OTHER;
     }
@@ -2340,7 +2396,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                     .remote()
                     .getTextDocumentService()
                     .rangeFormatting(
-                        new org.eclipse.lsp4j.DocumentRangeFormattingParams(
+                        new DocumentRangeFormattingParams(
                             new TextDocumentIdentifier(uri(file)),
                             new FormattingOptions(tabSize, spaces),
                             new Range(position(range.start()), position(range.end())))));
@@ -2404,7 +2460,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     if (server.isEmpty()) {
       return List.of();
     }
-    List<org.eclipse.lsp4j.Diagnostic> context = new ArrayList<>();
+    List<Diagnostic> context = new ArrayList<>();
     synchronized (this) {
       var sent = published.getOrDefault(file, List.of());
       for (var p : problems) {
@@ -2557,7 +2613,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * changes}. File operations and documents that are not files go to {@code unsupported}, which
    * makes the edit refused whole.
    */
-  static Lsp.WorkspaceEdit workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit edit) {
+  static Lsp.WorkspaceEdit workspaceEdit(WorkspaceEdit edit) {
     return workspaceEdit(edit, LspClients::pathOf);
   }
 
@@ -2565,13 +2621,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * {@link #workspaceEdit(org.eclipse.lsp4j.WorkspaceEdit)} with {@code fileOf} turning each URI
    * into a path.
    */
-  static Lsp.WorkspaceEdit workspaceEdit(
-      org.eclipse.lsp4j.WorkspaceEdit edit, java.util.function.Function<String, Path> fileOf) {
+  static Lsp.WorkspaceEdit workspaceEdit(WorkspaceEdit edit, Function<String, Path> fileOf) {
     if (edit == null) {
       return Lsp.WorkspaceEdit.EMPTY;
     }
-    var files = new java.util.LinkedHashMap<Path, List<Lsp.Edit>>();
-    var versions = new java.util.LinkedHashMap<Path, Integer>();
+    var files = new LinkedHashMap<Path, List<Lsp.Edit>>();
+    var versions = new LinkedHashMap<Path, Integer>();
     var unsupported = new ArrayList<String>();
     if (edit.getDocumentChanges() != null && !edit.getDocumentChanges().isEmpty()) {
       for (var change : edit.getDocumentChanges()) {
@@ -2634,14 +2689,14 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       Map<Path, List<Lsp.Edit>> files,
       Map<Path, Integer> versions,
       List<String> unsupported,
-      java.util.function.Function<String, Path> fileOf,
+      Function<String, Path> fileOf,
       String uri,
       Integer version,
-      List<org.eclipse.lsp4j.TextEdit> edits) {
+      List<TextEdit> edits) {
     Path file;
     try {
       file = fileOf.apply(uri);
-    } catch (IllegalArgumentException | java.nio.file.FileSystemNotFoundException e) {
+    } catch (IllegalArgumentException | FileSystemNotFoundException e) {
       unsupported.add("change " + uri + ", which is not a file");
       return;
     }
@@ -2657,12 +2712,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
   }
 
-  private static String describe(org.eclipse.lsp4j.ResourceOperation op) {
+  private static String describe(ResourceOperation op) {
     return switch (op) {
-      case org.eclipse.lsp4j.CreateFile c -> "create " + name(c.getUri());
-      case org.eclipse.lsp4j.RenameFile r ->
-          "rename " + name(r.getOldUri()) + " to " + name(r.getNewUri());
-      case org.eclipse.lsp4j.DeleteFile d -> "delete " + name(d.getUri());
+      case CreateFile c -> "create " + name(c.getUri());
+      case RenameFile r -> "rename " + name(r.getOldUri()) + " to " + name(r.getNewUri());
+      case DeleteFile d -> "delete " + name(d.getUri());
       default -> "change files";
     };
   }
@@ -2679,9 +2733,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   }
 
   private static Lsp.Action action(
-      Either<Command, CodeAction> item,
-      long ref,
-      java.util.function.Function<String, Path> fileOf) {
+      Either<Command, CodeAction> item, long ref, Function<String, Path> fileOf) {
     if (item.isLeft()) {
       return new Lsp.Action(
           item.getLeft().getTitle() == null ? "" : item.getLeft().getTitle(),
@@ -2699,15 +2751,15 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         ref);
   }
 
-  private static org.eclipse.lsp4j.Diagnostic diagnostic(Lsp.Diagnostic d) {
-    return new org.eclipse.lsp4j.Diagnostic(
+  private static Diagnostic diagnostic(Lsp.Diagnostic d) {
+    return new Diagnostic(
         range(d.span()),
         d.message(),
         switch (d.severity()) {
-          case ERROR -> org.eclipse.lsp4j.DiagnosticSeverity.Error;
-          case WARNING -> org.eclipse.lsp4j.DiagnosticSeverity.Warning;
-          case INFO -> org.eclipse.lsp4j.DiagnosticSeverity.Information;
-          case HINT -> org.eclipse.lsp4j.DiagnosticSeverity.Hint;
+          case ERROR -> DiagnosticSeverity.Error;
+          case WARNING -> DiagnosticSeverity.Warning;
+          case INFO -> DiagnosticSeverity.Information;
+          case HINT -> DiagnosticSeverity.Hint;
         },
         d.source().isEmpty() ? null : d.source());
   }
@@ -2774,7 +2826,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     var budget = budget(kind);
     try {
       return Optional.ofNullable(f.get(budget.toNanos(), TimeUnit.NANOSECONDS));
-    } catch (java.util.concurrent.TimeoutException e) {
+    } catch (TimeoutException e) {
       var spec = SPECS.stream().filter(x -> x.id().equals(language)).findFirst();
       var name =
           spec.map(x -> nameOf(x.commands().getFirst())).orElse("the " + language + " server");
@@ -2864,7 +2916,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
               .resolve(Integer.toHexString(root.toString().hashCode()));
       var half = Files.isDirectory(data) ? JdtlsData.halfImported(root) : List.<Path>of();
       if (!half.isEmpty()) {
-        lotus.core.Report.line(
+        Report.line(
             "LSP: "
                 + name
                 + " left "
@@ -2880,14 +2932,14 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       args.add("-data");
       args.add(data.toString());
     }
-    java.nio.channels.ServerSocketChannel listening = null;
+    ServerSocketChannel listening = null;
     Path socketDir = null;
     if (spec.id()
         .equals("gradle")) { // the Gradle server connects to a Unix domain socket named after it
       socketDir = Files.createTempDirectory("lotuspad-gradle");
       var socket = socketDir.resolve("ls.sock");
-      listening = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX);
-      listening.bind(java.net.UnixDomainSocketAddress.of(socket));
+      listening = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+      listening.bind(UnixDomainSocketAddress.of(socket));
       args.add(socket.toString());
     }
     var builder = new ProcessBuilder(args).directory(root.toFile());
@@ -2900,8 +2952,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
     var process = builder.start();
     started[0] = process;
-    java.io.InputStream input = process.getInputStream();
-    java.io.OutputStream output = process.getOutputStream();
+    InputStream input = process.getInputStream();
+    OutputStream output = process.getOutputStream();
     if (listening != null) {
       try (var server = listening) {
         var accepting =
@@ -2909,7 +2961,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
               try {
                 return server.accept();
               } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
+                throw new UncheckedIOException(e);
               }
             });
         CompletableFuture.anyOf(accepting, process.onExit()).get(TIMEOUT_S * 3, TimeUnit.SECONDS);
@@ -2917,8 +2969,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
           throw new IOException(name + " did not connect to its socket");
         }
         var channel = accepting.get();
-        input = java.nio.channels.Channels.newInputStream(channel);
-        output = java.nio.channels.Channels.newOutputStream(channel);
+        input = Channels.newInputStream(channel);
+        output = Channels.newOutputStream(channel);
       } finally {
         ManagedServers.delete(socketDir);
       }
@@ -2940,7 +2992,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         List.of(
             new WorkspaceFolder(
                 uri(root), root.getFileName() == null ? "root" : root.getFileName().toString())));
-    init.setClientInfo(new org.eclipse.lsp4j.ClientInfo("Lotuspad"));
+    init.setClientInfo(new ClientInfo("Lotuspad"));
     init.setCapabilities(capabilities());
     var options =
         jdt
@@ -2952,8 +3004,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             : spec.id().equals("gradle")
                 ? Optional.of(config.of(spec.id()).init().orElse("{\"settings\":{}}"))
                 : config.of(spec.id()).init();
-    options.ifPresent(
-        o -> init.setInitializationOptions(com.google.gson.JsonParser.parseString(o)));
+    options.ifPresent(o -> init.setInitializationOptions(JsonParser.parseString(o)));
     var initializing = remote.initialize(init);
     CompletableFuture.anyOf(initializing, process.onExit()).get(TIMEOUT_S * 6, TimeUnit.SECONDS);
     if (!initializing.isDone()) {
@@ -2967,8 +3018,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         .ifPresent(settings ->
             remote
                 .getWorkspaceService()
-                .didChangeConfiguration(
-                    new org.eclipse.lsp4j.DidChangeConfigurationParams(settings)));
+                .didChangeConfiguration(new DidChangeConfigurationParams(settings)));
     if (!live.reports) { // a server that says nothing of loading is ready once it answered
       // initialize
       live.loading = false;
@@ -3032,9 +3082,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * @throws IllegalArgumentException when {@code user} is not a JSON object
    */
   static String withClassFileContents(Optional<String> user) {
-    var root =
-        user.map(u -> com.google.gson.JsonParser.parseString(u))
-            .orElseGet(com.google.gson.JsonObject::new);
+    var root = user.map(u -> JsonParser.parseString(u)).orElseGet(JsonObject::new);
     if (!root.isJsonObject()) {
       throw new IllegalArgumentException(
           "the initialization options of the java server must be a JSON object");
@@ -3044,7 +3092,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         options.has("extendedClientCapabilities")
                 && options.get("extendedClientCapabilities").isJsonObject()
             ? options.getAsJsonObject("extendedClientCapabilities")
-            : new com.google.gson.JsonObject();
+            : new JsonObject();
     extended.addProperty("classFileContentsSupport", true);
     options.add("extendedClientCapabilities", extended);
     return options.toString();
@@ -3056,20 +3104,20 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     var item = new CompletionItemCapabilities(true);
     item.setDocumentationFormat(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT));
     item.setResolveSupport(
-        new org.eclipse.lsp4j.CompletionItemResolveSupportCapabilities(
+        new CompletionItemResolveSupportCapabilities(
             List.of("documentation", "detail", "additionalTextEdits")));
     item.setLabelDetailsSupport(true);
     var completion = new CompletionCapabilities(item);
     text.setCompletion(completion);
     text.setHover(new HoverCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT), false));
     text.setPublishDiagnostics(new PublishDiagnosticsCapabilities(true));
-    text.setDefinition(new org.eclipse.lsp4j.DefinitionCapabilities(false));
-    text.setFormatting(new org.eclipse.lsp4j.FormattingCapabilities(false));
-    text.setRangeFormatting(new org.eclipse.lsp4j.RangeFormattingCapabilities(false));
-    text.setReferences(new org.eclipse.lsp4j.ReferencesCapabilities(false));
+    text.setDefinition(new DefinitionCapabilities(false));
+    text.setFormatting(new FormattingCapabilities(false));
+    text.setRangeFormatting(new RangeFormattingCapabilities(false));
+    text.setReferences(new ReferencesCapabilities(false));
     text.setImplementation(new ImplementationCapabilities(false));
-    text.setDeclaration(new org.eclipse.lsp4j.DeclarationCapabilities(false));
-    text.setCallHierarchy(new org.eclipse.lsp4j.CallHierarchyCapabilities(false));
+    text.setDeclaration(new DeclarationCapabilities(false));
+    text.setCallHierarchy(new CallHierarchyCapabilities(false));
     text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
     text.setSignatureHelp(
         new SignatureHelpCapabilities(
@@ -3097,39 +3145,36 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     codeAction.setDataSupport(
         true); // the action goes back to the server whole, data included, to resolve it
     text.setCodeAction(codeAction);
-    var kinds =
-        new org.eclipse.lsp4j.SymbolKindCapabilities(
-            List.of(org.eclipse.lsp4j.SymbolKind.values()));
-    var documentSymbol = new org.eclipse.lsp4j.DocumentSymbolCapabilities(kinds);
+    var kinds = new SymbolKindCapabilities(List.of(SymbolKind.values()));
+    var documentSymbol = new DocumentSymbolCapabilities(kinds);
     documentSymbol.setHierarchicalDocumentSymbolSupport(true);
     text.setDocumentSymbol(documentSymbol);
-    text.setInlayHint(new org.eclipse.lsp4j.InlayHintCapabilities(false));
-    var requests = new org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests();
+    text.setInlayHint(new InlayHintCapabilities(false));
+    var requests = new SemanticTokensClientCapabilitiesRequests();
     requests.setFull(true);
     requests.setRange(false);
     var tokens =
-        new org.eclipse.lsp4j.SemanticTokensCapabilities(
+        new SemanticTokensCapabilities(
             false, requests, Decor.TYPES, Decor.MODIFIERS, List.of("relative"));
     tokens.setOverlappingTokenSupport(false);
     tokens.setMultilineTokenSupport(false);
     text.setSemanticTokens(tokens);
     var caps = new ClientCapabilities();
     caps.setTextDocument(text);
-    var workspace = new org.eclipse.lsp4j.WorkspaceClientCapabilities();
+    var workspace = new WorkspaceClientCapabilities();
     workspace.setWorkspaceFolders(true);
     workspace.setConfiguration(true);
     workspace.setApplyEdit(true);
     workspace.setDidChangeWatchedFiles(
-        new org.eclipse.lsp4j.DidChangeWatchedFilesCapabilities(
+        new DidChangeWatchedFilesCapabilities(
             false)); // sent for what the editor writes, nothing is registered
     var edits = new WorkspaceEditCapabilities();
     edits.setDocumentChanges(
         true); // converted; resource operations are not declared: no file operations
     workspace.setWorkspaceEdit(edits);
-    workspace.setSymbol(
-        new org.eclipse.lsp4j.SymbolCapabilities(kinds)); // no resolve support: ranges only
+    workspace.setSymbol(new SymbolCapabilities(kinds)); // no resolve support: ranges only
     caps.setWorkspace(workspace);
-    var window = new org.eclipse.lsp4j.WindowClientCapabilities();
+    var window = new WindowClientCapabilities();
     window.setWorkDoneProgress(
         true); // servers report what they load and build, which the status bar shows
     caps.setWindow(window);
@@ -3172,16 +3217,16 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    */
   interface JdtClient extends LanguageClient {
 
-    @org.eclipse.lsp4j.jsonrpc.services.JsonNotification("language/status")
+    @JsonNotification("language/status")
     void languageStatus(JdtStatus status);
 
-    @org.eclipse.lsp4j.jsonrpc.services.JsonNotification("language/eventNotification")
+    @JsonNotification("language/eventNotification")
     void languageEvent(Object event);
 
-    @org.eclipse.lsp4j.jsonrpc.services.JsonNotification("language/actionableNotification")
+    @JsonNotification("language/actionableNotification")
     void actionable(Object notification);
 
-    @org.eclipse.lsp4j.jsonrpc.services.JsonNotification("language/progressReport")
+    @JsonNotification("language/progressReport")
     void progressReport(Object report);
   }
 
@@ -3269,7 +3314,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
           progressed(language, live, true);
         }
         case "Error" -> {
-          lotus.core.Report.line("LSP: " + live.name + " reports an error: " + message);
+          Report.line("LSP: " + live.name + " reports an error: " + message);
           events.add(Lsp.Status.failed(language, live.name + ": " + message));
         }
         default -> { // ProjectStatus (OK, WARNING) and Message: nothing to show
@@ -3339,19 +3384,17 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     public void logMessage(MessageParams params) {}
 
     @Override
-    public CompletableFuture<Void> registerCapability(org.eclipse.lsp4j.RegistrationParams params) {
+    public CompletableFuture<Void> registerCapability(RegistrationParams params) {
       return CompletableFuture.completedFuture(null);
     }
 
     @Override
-    public CompletableFuture<Void> unregisterCapability(
-        org.eclipse.lsp4j.UnregistrationParams params) {
+    public CompletableFuture<Void> unregisterCapability(UnregistrationParams params) {
       return CompletableFuture.completedFuture(null);
     }
 
     @Override
-    public CompletableFuture<List<Object>> configuration(
-        org.eclipse.lsp4j.ConfigurationParams params) {
+    public CompletableFuture<List<Object>> configuration(ConfigurationParams params) {
       var out = new ArrayList<Object>();
       for (var item : params.getItems()) { // null: the server's own default
         out.add(config.section(language, item.getSection()).orElse(null));
@@ -3365,13 +3408,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
 
     @Override
-    public CompletableFuture<Void> createProgress(
-        org.eclipse.lsp4j.WorkDoneProgressCreateParams params) {
+    public CompletableFuture<Void> createProgress(WorkDoneProgressCreateParams params) {
       return CompletableFuture.completedFuture(null);
     }
 
     @Override
-    public void notifyProgress(org.eclipse.lsp4j.ProgressParams params) {
+    public void notifyProgress(ProgressParams params) {
       if (params.getToken() == null || params.getValue() == null || !params.getValue().isLeft()) {
         return;
       }
@@ -3382,11 +3424,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
       boolean force;
       synchronized (live) {
         switch (params.getValue().getLeft()) {
-          case org.eclipse.lsp4j.WorkDoneProgressBegin b -> {
+          case WorkDoneProgressBegin b -> {
             live.progress.put(token, work(b.getTitle(), b.getMessage(), b.getPercentage()));
             force = true;
           }
-          case org.eclipse.lsp4j.WorkDoneProgressReport r -> {
+          case WorkDoneProgressReport r -> {
             var before = live.progress.get(token);
             if (before == null) {
               return;
@@ -3395,7 +3437,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             live.progress.put(token, work(title, r.getMessage(), r.getPercentage()));
             force = false;
           }
-          case org.eclipse.lsp4j.WorkDoneProgressEnd e -> {
+          case WorkDoneProgressEnd e -> {
             live.progress.remove(token);
             live.titles.remove(token);
             force = true;
@@ -3404,7 +3446,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             return;
           }
         }
-        if (params.getValue().getLeft() instanceof org.eclipse.lsp4j.WorkDoneProgressBegin b) {
+        if (params.getValue().getLeft() instanceof WorkDoneProgressBegin b) {
           live.titles.put(token, b.getTitle() == null ? "" : b.getTitle());
         }
       }
@@ -3519,7 +3561,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     try {
       CompletableFuture.allOf(stopping.toArray(CompletableFuture[]::new)).get(6, TimeUnit.SECONDS);
     } catch (Exception e) {
-      lotus.core.Report.line("LSP: language servers still stopping at close: " + e);
+      Report.line("LSP: language servers still stopping at close: " + e);
     }
   }
 
@@ -3588,7 +3630,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     var delay = restarts.delay(n);
     var was = new Down(root, spec, name, n, delay.isEmpty());
     down.put(key, was);
-    lotus.core.Report.line(
+    Report.line(
         "LSP: "
             + name
             + " ("
@@ -3673,10 +3715,10 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
   @Override
   public Inventory scan() {
     var config = read(userFile()).config();
-    var order = new java.util.LinkedHashSet<String>(ServerSources.BUILT_IN);
+    var order = new LinkedHashSet<String>(ServerSources.BUILT_IN);
     ServerSources.ALL.forEach(x -> order.add(x.id()));
     SPECS.forEach(x -> order.add(x.id()));
-    var out = new java.util.LinkedHashMap<String, Entry>();
+    var out = new LinkedHashMap<String, Entry>();
     for (var id : order) {
       var spec = SPECS.stream().filter(x -> x.id().equals(id)).findFirst();
       if (spec.isEmpty()) {
@@ -3737,8 +3779,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
    * file it cannot read whole, so the user's own edits are never replaced by a guess. The file is
    * written beside itself and moved in.
    */
-  private synchronized void rewrite(java.util.function.UnaryOperator<ServerConfig> change)
-      throws IOException {
+  private synchronized void rewrite(UnaryOperator<ServerConfig> change) throws IOException {
     var file = userFile();
     var config = ServerConfig.EMPTY;
     if (Files.isRegularFile(file)) {
@@ -3755,13 +3796,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     try {
       Files.writeString(temp, change.apply(config).render() + "\n");
       try {
-        Files.move(
-            temp,
-            file,
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-      } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-        Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException e) {
+        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
       }
     } finally {
       Files.deleteIfExists(temp);

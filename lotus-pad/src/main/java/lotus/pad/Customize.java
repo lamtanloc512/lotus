@@ -1,18 +1,33 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
+import lotus.agent.McpServers;
+import lotus.agent.PluginStore;
+import lotus.agent.Plugins;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.setup.Importer;
+import lotus.agent.setup.Target;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.FontWeight;
+import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Result;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -46,7 +61,7 @@ final class Customize {
 
     /** The key of the group's box. */
     String key() {
-      return name().toLowerCase(java.util.Locale.ROOT);
+      return name().toLowerCase(Locale.ROOT);
     }
 
     /** The key of the row {@code id} of this group, as the pointer's row is named. */
@@ -73,12 +88,12 @@ final class Customize {
 
     Shown {
       turned = Set.copyOf(turned);
-      java.util.Objects.requireNonNull(hot, "hot");
+      Objects.requireNonNull(hot, "hot");
     }
 
     /** Group {@code g} turned from its default, or back. */
     Shown turn(Group g) {
-      var set = new java.util.HashSet<>(turned);
+      var set = new HashSet<>(turned);
       if (!set.remove(g)) {
         set.add(g);
       }
@@ -152,7 +167,7 @@ final class Customize {
 
   /** What an import says in a toast: {@code 12 skills, 3 MCP servers}. */
   static String imported(List<String> copied) {
-    var counts = lotus.agent.setup.Importer.counts(copied);
+    var counts = Importer.counts(copied);
     var out = new ArrayList<String>();
     counts.forEach((kind, n) ->
         out.add(
@@ -188,19 +203,19 @@ final class Customize {
     PLUGIN("Plugins", Icons.PACKAGE);
 
     final String label;
-    final lotus.api.Icon icon;
+    final Icon icon;
 
-    Adding(String label, lotus.api.Icon icon) {
+    Adding(String label, Icon icon) {
       this.label = label;
       this.icon = icon;
     }
 
-    java.util.Optional<NewParts.Kind> part() {
+    Optional<NewParts.Kind> part() {
       return switch (this) {
-        case SKILL -> java.util.Optional.of(NewParts.Kind.SKILL);
-        case COMMAND -> java.util.Optional.of(NewParts.Kind.COMMAND);
-        case AGENT -> java.util.Optional.of(NewParts.Kind.AGENT);
-        case MCP, PLUGIN -> java.util.Optional.empty();
+        case SKILL -> Optional.of(NewParts.Kind.SKILL);
+        case COMMAND -> Optional.of(NewParts.Kind.COMMAND);
+        case AGENT -> Optional.of(NewParts.Kind.AGENT);
+        case MCP, PLUGIN -> Optional.empty();
       };
     }
   }
@@ -228,11 +243,11 @@ final class Customize {
       implements Harness.Dialog {
 
     Form {
-      java.util.Objects.requireNonNull(adding, "adding");
-      java.util.Objects.requireNonNull(name, "name");
-      java.util.Objects.requireNonNull(detail, "detail");
-      java.util.Objects.requireNonNull(market, "market");
-      java.util.Objects.requireNonNull(error, "error");
+      Objects.requireNonNull(adding, "adding");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(detail, "detail");
+      Objects.requireNonNull(market, "market");
+      Objects.requireNonNull(error, "error");
     }
 
     static Form of(Adding adding) {
@@ -270,8 +285,7 @@ final class Customize {
    * What the dialog asked for was made in {@code root}: the setup read after it, a file to open,
    * and the marketplace to list (the dialog stays to install from it), or none (it closes).
    */
-  record Made(
-      Path root, AgentSetup setup, java.util.Optional<Path> open, java.util.Optional<String> market)
+  record Made(Path root, AgentSetup setup, Optional<Path> open, Optional<String> market)
       implements Msg {}
 
   /** What the dialog asked for could not be made. */
@@ -304,8 +318,8 @@ final class Customize {
   record Removing(Row row, boolean busy, String error) implements Harness.Dialog {
 
     Removing {
-      java.util.Objects.requireNonNull(row, "row");
-      java.util.Objects.requireNonNull(error, "error");
+      Objects.requireNonNull(row, "row");
+      Objects.requireNonNull(error, "error");
     }
   }
 
@@ -422,7 +436,7 @@ final class Customize {
         yield Next.of(stored); // nothing new: a launch says nothing
       }
       case OpenPart(var file) -> Harness.update(m, new Harness.OpenInEditor(file.toString()), env);
-      case Add(var adding) -> Next.of(m.harness(h.dialog(java.util.Optional.of(Form.of(adding)))));
+      case Add(var adding) -> Next.of(m.harness(h.dialog(Optional.of(Form.of(adding)))));
       case Name(var text) ->
           form(m)
               .map(f ->
@@ -489,12 +503,7 @@ final class Customize {
                         },
                         r ->
                             r.fold(
-                                s ->
-                                    new Made(
-                                        root,
-                                        s,
-                                        java.util.Optional.empty(),
-                                        java.util.Optional.of(market)),
+                                s -> new Made(root, s, Optional.empty(), Optional.of(market)),
                                 Refused::new)));
               })
               .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
@@ -509,7 +518,7 @@ final class Customize {
                             new Form(
                                 f.adding(), f.name(), "", f.project(), market.get(), false, "")))
                     .orElse(stored)
-                : stored.harness(stored.harness().dialog(java.util.Optional.empty()));
+                : stored.harness(stored.harness().dialog(Optional.empty()));
         yield open.map(
                 file -> Harness.update(shown, new Harness.OpenInEditor(file.toString()), env))
             .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(shown));
@@ -518,8 +527,7 @@ final class Customize {
         var asking = removing(m);
         if (asking.isPresent()) {
           var r = asking.get();
-          yield Next.of(
-              m.harness(h.dialog(java.util.Optional.of(new Removing(r.row(), false, why)))));
+          yield Next.of(m.harness(h.dialog(Optional.of(new Removing(r.row(), false, why)))));
         }
         yield form(m)
             .map(f -> Next.<Pad.Model, Pad.Msg>of(dialog(m, f.failed(why))))
@@ -548,13 +556,13 @@ final class Customize {
               setup.markets().stream()
                   .filter(s -> s.market().name().equals(market))
                   .findFirst()
-                  .flatMap(lotus.agent.PluginStore.Shelf::list)
+                  .flatMap(PluginStore.Shelf::list)
                   .map(l -> l.plugins().size())
                   .map(n -> n == 1 ? "1 plugin" : n + " plugins")
                   .orElse(""));
       case Ask(var row) ->
           removable(row)
-              ? Next.of(m.harness(h.dialog(java.util.Optional.of(new Removing(row, false, "")))))
+              ? Next.of(m.harness(h.dialog(Optional.of(new Removing(row, false, "")))))
               : Next.of(m);
       case Remove() ->
           removing(m)
@@ -565,7 +573,7 @@ final class Customize {
         var stored = m.harness(h.layout(h.layout().chat(h.layout().chat().setup(root, setup))));
         var closed =
             removing(stored).isPresent()
-                ? stored.harness(stored.harness().dialog(java.util.Optional.empty()))
+                ? stored.harness(stored.harness().dialog(Optional.empty()))
                 : stored;
         yield Toasts.show(closed, Kit.Tone.SUCCESS, what, "");
       }
@@ -577,7 +585,7 @@ final class Customize {
     return m.harness(h.layout(h.layout().chat(h.layout().chat().customize(s))));
   }
 
-  private static java.util.Optional<Removing> removing(Pad.Model m) {
+  private static Optional<Removing> removing(Pad.Model m) {
     return m.harness().dialog().filter(Removing.class::isInstance).map(Removing.class::cast);
   }
 
@@ -607,8 +615,7 @@ final class Customize {
               return new Removed(what, root, agent.setup(root));
             },
             x -> x.fold(done -> done, Refused::new));
-    return Next.of(
-        m.harness(m.harness().dialog(java.util.Optional.of(new Removing(row, true, "")))), work);
+    return Next.of(m.harness(m.harness().dialog(Optional.of(new Removing(row, true, "")))), work);
   }
 
   /**
@@ -616,52 +623,44 @@ final class Customize {
    * refuses a file it cannot read and a name it does not have. Writes a new file beside it, then
    * moves it in place.
    */
-  static void removeServer(Path file, String name) throws java.io.IOException {
-    if (!java.nio.file.Files.isRegularFile(file)) {
-      throw new java.io.IOException("There is no " + file.getFileName());
+  static void removeServer(Path file, String name) throws IOException {
+    if (!Files.isRegularFile(file)) {
+      throw new IOException("There is no " + file.getFileName());
     }
-    var text = java.nio.file.Files.readString(file);
-    if (lotus.agent.McpServers.parseEither(text).servers().stream()
-        .noneMatch(s -> s.name().equals(name))) {
-      throw new java.io.IOException(
-          "There is no server named " + name + " in " + file.getFileName());
+    var text = Files.readString(file);
+    if (McpServers.parseEither(text).servers().stream().noneMatch(s -> s.name().equals(name))) {
+      throw new IOException("There is no server named " + name + " in " + file.getFileName());
     }
     var changed =
-        lotus.agent.McpServers.remove(text, name)
+        McpServers.remove(text, name)
             .orElseThrow(() ->
-                new java.io.IOException(
+                new IOException(
                     file.getFileName()
                         + " is not a JSON object with an mcpServers object; fix it first"));
     write(file, changed);
   }
 
-  private static void write(Path file, String text) throws java.io.IOException {
-    java.nio.file.Files.createDirectories(file.getParent());
+  private static void write(Path file, String text) throws IOException {
+    Files.createDirectories(file.getParent());
     var next = file.resolveSibling(file.getFileName() + ".new");
-    java.nio.file.Files.writeString(next, text);
-    java.nio.file.Files.move(
-        next,
-        file,
-        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    Files.writeString(next, text);
+    Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
   }
 
-  private static java.util.Optional<Form> form(Pad.Model m) {
+  private static Optional<Form> form(Pad.Model m) {
     return m.harness().dialog().filter(Form.class::isInstance).map(Form.class::cast);
   }
 
   private static Pad.Model dialog(Pad.Model m, Form f) {
-    return m.harness(m.harness().dialog(java.util.Optional.of(f)));
+    return m.harness(m.harness().dialog(Optional.of(f)));
   }
 
-  private static lotus.agent.PluginStore store(AgentPort agent) throws java.io.IOException {
-    return agent.plugins().orElseThrow(() -> new java.io.IOException("Plugins are not kept here"));
+  private static PluginStore store(AgentPort agent) throws IOException {
+    return agent.plugins().orElseThrow(() -> new IOException("Plugins are not kept here"));
   }
 
-  private static Path settings(AgentPort agent) throws java.io.IOException {
-    return agent
-        .settingsFolder()
-        .orElseThrow(() -> new java.io.IOException("Settings are not kept here"));
+  private static Path settings(AgentPort agent) throws IOException {
+    return agent.settingsFolder().orElseThrow(() -> new IOException("Settings are not kept here"));
   }
 
   /** Checks the dialog's fields, then makes what it asks for off the UI thread. */
@@ -672,10 +671,10 @@ final class Customize {
     switch (f.adding()) {
       case MCP -> {
         var server = NewParts.server(f.name().strip(), f.detail());
-        if (server instanceof lotus.api.Result.Err<?> e) {
+        if (server instanceof Result.Err<?> e) {
           return Next.of(dialog(m, f.failed(e.message())));
         }
-        var made = ((lotus.api.Result.Ok<lotus.agent.McpServers.Server>) server).value();
+        var made = ((Result.Ok<McpServers.Server>) server).value();
         work =
             Cmd.perform(
                 () -> {
@@ -685,10 +684,7 @@ final class Customize {
                 },
                 r ->
                     r.fold(
-                        s ->
-                            new Made(
-                                root, s, java.util.Optional.empty(), java.util.Optional.empty()),
-                        Refused::new));
+                        s -> new Made(root, s, Optional.empty(), Optional.empty()), Refused::new));
       }
       case SKILL, COMMAND, AGENT -> {
         var kind = f.adding().part().orElseThrow();
@@ -704,20 +700,14 @@ final class Customize {
                 () -> {
                   var base = project ? root.resolve(".claude") : settings(agent);
                   var file = NewParts.file(kind, base, name);
-                  if (java.nio.file.Files.exists(file)) {
-                    throw new java.io.IOException(file + " is there already");
+                  if (Files.exists(file)) {
+                    throw new IOException(file + " is there already");
                   }
-                  java.nio.file.Files.createDirectories(file.getParent());
-                  java.nio.file.Files.writeString(
-                      file,
-                      NewParts.text(kind, name, description),
-                      java.nio.file.StandardOpenOption.CREATE_NEW);
+                  Files.createDirectories(file.getParent());
+                  Files.writeString(
+                      file, NewParts.text(kind, name, description), StandardOpenOption.CREATE_NEW);
                   agent.reload();
-                  return new Made(
-                      root,
-                      agent.setup(root),
-                      java.util.Optional.of(file),
-                      java.util.Optional.empty());
+                  return new Made(root, agent.setup(root), Optional.of(file), Optional.empty());
                 },
                 r -> r.fold(made -> made, Refused::new));
       }
@@ -733,15 +723,10 @@ final class Customize {
                   agent.reload();
                   var setup = agent.setup(root);
                   return switch (added) {
-                    case lotus.agent.PluginStore.Added.Market(var shelf) ->
-                        new Made(
-                            root,
-                            setup,
-                            java.util.Optional.empty(),
-                            java.util.Optional.of(shelf.market().name()));
-                    case lotus.agent.PluginStore.Added.Plugin p ->
-                        new Made(
-                            root, setup, java.util.Optional.empty(), java.util.Optional.empty());
+                    case PluginStore.Added.Market(var shelf) ->
+                        new Made(root, setup, Optional.empty(), Optional.of(shelf.market().name()));
+                    case PluginStore.Added.Plugin p ->
+                        new Made(root, setup, Optional.empty(), Optional.empty());
                   };
                 },
                 r -> r.fold(made -> made, Refused::new));
@@ -755,17 +740,16 @@ final class Customize {
    * Adds {@code server} to the settings file {@code file}, keeping all else it holds; refuses a
    * name it has, and a file it cannot read. Writes a new file beside it, then moves it in place.
    */
-  static void addServer(Path file, lotus.agent.McpServers.Server server)
-      throws java.io.IOException {
-    var text = java.nio.file.Files.isRegularFile(file) ? java.nio.file.Files.readString(file) : "";
-    if (lotus.agent.McpServers.parseEither(text).servers().stream()
+  static void addServer(Path file, McpServers.Server server) throws IOException {
+    var text = Files.isRegularFile(file) ? Files.readString(file) : "";
+    if (McpServers.parseEither(text).servers().stream()
         .anyMatch(s -> s.name().equals(server.name()))) {
-      throw new java.io.IOException("There is a server named " + server.name() + " already");
+      throw new IOException("There is a server named " + server.name() + " already");
     }
     var changed =
-        lotus.agent.McpServers.put(text, server)
+        McpServers.put(text, server)
             .orElseThrow(() ->
-                new java.io.IOException(
+                new IOException(
                     file.getFileName()
                         + " is not a JSON object with an mcpServers object; fix it first"));
     write(file, changed);
@@ -783,7 +767,7 @@ final class Customize {
     var t = k.theme();
     var chat = m.harness().layout().chat();
     var all = chat.setup(root(m));
-    var setup = lotus.agent.setup.Target.of(chat.running().provider()).map(all::gets).orElse(all);
+    var setup = Target.of(chat.running().provider()).map(all::gets).orElse(all);
     var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
     note(chat.running().provider())
         .ifPresent(n ->
@@ -913,23 +897,23 @@ final class Customize {
    * What the panel says of what the backend keeps besides what Lotuspad hands it (ADR 0082); what
    * is listed is what it gets. Settings › Skills & MCP switches each item per provider.
    */
-  static java.util.Optional<String> note(AgentSettings.Provider provider) {
+  static Optional<String> note(AgentSettings.Provider provider) {
     return switch (provider) {
       case CLAUDE_CODE ->
-          java.util.Optional.of(
+          Optional.of(
               "Claude Code gets what is listed here, and its own built-in skills. Your claude.ai"
                   + " connectors are not loaded. Switch items per provider in Settings › Skills &"
                   + " MCP.");
       case CODEX ->
-          java.util.Optional.of(
+          Optional.of(
               "Codex gets what is listed here but commands, which it has none of, and its own"
                   + " bundled plugins. Switch items per provider in Settings › Skills & MCP.");
       case OPENCODE ->
-          java.util.Optional.of(
+          Optional.of(
               "OpenCode reads its own MCP servers, skills and plugins from its own settings;"
                   + " Lotuspad does not hand it these yet, so what is listed is for the other"
                   + " agents.");
-      case ANTHROPIC, OPENAI -> java.util.Optional.empty();
+      case ANTHROPIC, OPENAI -> Optional.empty();
     };
   }
 
@@ -1203,21 +1187,18 @@ final class Customize {
     var shelf =
         setup.markets().stream().filter(s -> s.market().name().equals(f.market())).findFirst();
     var entries =
-        shelf
-            .flatMap(lotus.agent.PluginStore.Shelf::list)
-            .map(lotus.agent.Plugins.Marketplace::plugins)
-            .orElse(List.of());
+        shelf.flatMap(PluginStore.Shelf::list).map(Plugins.Marketplace::plugins).orElse(List.of());
     var rows =
         ui.column(
                 ui.each(
                     entries,
-                    lotus.agent.Plugins.Entry::name,
+                    Plugins.Entry::name,
                     e -> {
                       boolean installed =
                           setup.plugins().stream()
                               .anyMatch(
                                   p -> p.name().equals(e.name()) && p.market().equals(f.market()));
-                      boolean unsupported = e.source() instanceof lotus.agent.Plugins.Unsupported;
+                      boolean unsupported = e.source() instanceof Plugins.Unsupported;
                       Node<Pad.Msg> action =
                           installed
                               ? k.text("Installed", Type.XS).color(t.success())
@@ -1271,11 +1252,7 @@ final class Customize {
    * are built only while it shows them.
    */
   private static Node.Keyed<Pad.Msg> group(
-      Kit<Pad.Msg> k,
-      Shown shown,
-      Group g,
-      int count,
-      java.util.function.Supplier<Node<Pad.Msg>> rows) {
+      Kit<Pad.Msg> k, Shown shown, Group g, int count, Supplier<Node<Pad.Msg>> rows) {
     var t = k.theme();
     boolean open = open(shown, g, count);
     var head =
@@ -1380,7 +1357,7 @@ final class Customize {
    * install.
    */
   private static Node<Pad.Msg> market(
-      Kit<Pad.Msg> k, AgentSetup setup, lotus.agent.PluginStore.Shelf s, Optional<String> hot) {
+      Kit<Pad.Msg> k, AgentSetup setup, PluginStore.Shelf s, Optional<String> hot) {
     var ui = k.ui();
     var t = k.theme();
     var name = s.market().name();
@@ -1460,7 +1437,7 @@ final class Customize {
       Kit<Pad.Msg> k,
       Group g,
       NewParts.Kind kind,
-      lotus.api.Icon icon,
+      Icon icon,
       List<AgentSetup.Part> parts,
       Optional<String> hot) {
     var ui = k.ui();

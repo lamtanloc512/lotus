@@ -3,10 +3,17 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
+import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -50,10 +57,9 @@ class RustAnalyzerLibraryTest {
       while (found.isEmpty() && System.nanoTime() < until) {
         try {
           found = clients.definition(main, at);
-        } catch (java.util.concurrent.TimeoutException
-            | java.util.concurrent.ExecutionException e) {
+        } catch (TimeoutException | ExecutionException e) {
           found = List.of();
-        } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+        } catch (ResponseErrorException e) {
           if (!busy(e)) {
             throw e;
           }
@@ -72,7 +78,7 @@ class RustAnalyzerLibraryTest {
       while (symbols.isEmpty() && System.nanoTime() < until) {
         try {
           symbols = clients.documentSymbols(copy);
-        } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+        } catch (ResponseErrorException e) {
           if (!busy(e)) {
             throw e;
           }
@@ -86,8 +92,8 @@ class RustAnalyzerLibraryTest {
       clients.close();
       for (var dir : List.of(home, root)) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException | UncheckedIOException e) {
           // a temporary folder: the system cleans it up
         }
       }
@@ -98,8 +104,7 @@ class RustAnalyzerLibraryTest {
    * The server's answer while it is still reading the project: ask again (LSP's ContentModified,
    * -32801).
    */
-  static boolean busy(org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
-    return e.getResponseError().getCode()
-        == org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.ContentModified.getValue();
+  static boolean busy(ResponseErrorException e) {
+    return e.getResponseError().getCode() == ResponseErrorCode.ContentModified.getValue();
   }
 }

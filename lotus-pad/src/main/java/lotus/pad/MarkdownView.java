@@ -2,11 +2,18 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lotus.api.Align;
+import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -40,36 +47,36 @@ final class MarkdownView {
    */
   record Look(
       Type size,
-      java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
+      BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
       Function<String, Pad.Msg> link,
       Style font,
-      java.util.Optional<java.util.function.BiFunction<String, String, Pad.Msg>> held) {
+      Optional<BiFunction<String, String, Pad.Msg>> held) {
     Look {
-      java.util.Objects.requireNonNull(font, "font");
-      java.util.Objects.requireNonNull(held, "held");
+      Objects.requireNonNull(font, "font");
+      Objects.requireNonNull(held, "held");
     }
 
     /** In {@code font}, a command-press the same as a press. */
     Look(
         Type size,
-        java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
+        BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
         Function<String, Pad.Msg> link,
         Style font) {
-      this(size, fence, link, font, java.util.Optional.empty());
+      this(size, fence, link, font, Optional.empty());
     }
 
     /**
      * This look, a command-press on a link sending {@code onHeld} of its address and the word
      * pressed.
      */
-    Look held(java.util.function.BiFunction<String, String, Pad.Msg> onHeld) {
-      return new Look(size, fence, link, font, java.util.Optional.of(onHeld));
+    Look held(BiFunction<String, String, Pad.Msg> onHeld) {
+      return new Look(size, fence, link, font, Optional.of(onHeld));
     }
 
     /** In the type scale's font at {@code size}. */
     Look(
         Type size,
-        java.util.function.BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
+        BiFunction<Markdown.Fence, Integer, Node<Pad.Msg>> fence,
         Function<String, Pad.Msg> link) {
       this(size, fence, link, Style.empty());
     }
@@ -94,7 +101,7 @@ final class MarkdownView {
       List<Markdown.Block> blocks,
       Look look,
       Kit<Pad.Msg> k,
-      java.util.function.BiFunction<Integer, Markdown.Block, Node<Pad.Msg>> drawn) {
+      BiFunction<Integer, Markdown.Block, Node<Pad.Msg>> drawn) {
     var t = k.theme();
     var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
     var list = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -363,13 +370,11 @@ final class MarkdownView {
             ui.row(node)
                 .onPress(look.link().apply(path))
                 .onPressHeld("mod", look.held().get().apply(path, ""))
-                .cursor(lotus.api.Cursor.HAND)
+                .cursor(Cursor.HAND)
                 .hover(LINK_HOVER)
                 .tooltip(
                     "Show beside \u00b7 "
-                        + (lotus.api.Platform.current() == lotus.api.Platform.MAC
-                            ? "\u2318"
-                            : "Ctrl")
+                        + (Platform.current() == Platform.MAC ? "\u2318" : "Ctrl")
                         + "-click to open in the editor");
       }
       if (style.link().isPresent()) {
@@ -377,7 +382,7 @@ final class MarkdownView {
         var box =
             ui.row(node)
                 .onPress(look.link().apply(address))
-                .cursor(lotus.api.Cursor.HAND)
+                .cursor(Cursor.HAND)
                 .hover(LINK_HOVER)
                 .tooltip(address);
         // the whole word pressed, as the element it names: "Pad.update" though its pieces differ in
@@ -386,7 +391,7 @@ final class MarkdownView {
             word.stream()
                 .filter(p -> p.style().link().equals(style.link()))
                 .map(Piece::text)
-                .collect(java.util.stream.Collectors.joining())
+                .collect(Collectors.joining())
                 .strip();
         node = look.held().map(f -> box.onPressHeld("mod", f.apply(address, pressed))).orElse(box);
       }
@@ -401,8 +406,7 @@ final class MarkdownView {
    * of its pieces with the space after it, so a link of several words is underlined from end to
    * end.
    */
-  private static Node<Pad.Msg> underlined(
-      Node<Pad.Msg> node, lotus.api.Color color, Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> underlined(Node<Pad.Msg> node, Color color, Kit<Pad.Msg> k) {
     return k.ui().column(node, k.ui().row().height(1).background(color.withAlpha(0.7)));
   }
 }

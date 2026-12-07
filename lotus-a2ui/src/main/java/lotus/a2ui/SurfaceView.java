@@ -1,16 +1,29 @@
 package lotus.a2ui;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import lotus.api.Align;
+import lotus.api.Axis;
+import lotus.api.Color;
+import lotus.api.Cursor;
+import lotus.api.Drag;
 import lotus.api.FontWeight;
+import lotus.api.Image;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Style;
+import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 
@@ -59,12 +72,12 @@ public final class SurfaceView {
    * @param images the picture for an address, if the host has it
    * @param writing whether the surface's text is still coming
    */
-  public record Assets(Function<String, Optional<lotus.api.Image>> images, boolean writing) {
+  public record Assets(Function<String, Optional<Image>> images, boolean writing) {
     /** No pictures, a whole block. */
     public static final Assets NONE = new Assets(a -> Optional.empty(), false);
 
     public Assets {
-      java.util.Objects.requireNonNull(images, "images");
+      Objects.requireNonNull(images, "images");
     }
   }
 
@@ -87,7 +100,7 @@ public final class SurfaceView {
   }
 
   /** A colour written {@code #RRGGBB} or {@code #RGB}. */
-  static Optional<lotus.api.Color> color(String text) {
+  static Optional<Color> color(String text) {
     var hex = text.strip().replace("#", "");
     if (hex.length() == 3) {
       hex =
@@ -102,7 +115,7 @@ public final class SurfaceView {
     if (!hex.matches("[0-9a-fA-F]{6}")) {
       return Optional.empty();
     }
-    return Optional.of(lotus.api.Color.hex(Integer.parseInt(hex, 16)));
+    return Optional.of(Color.hex(Integer.parseInt(hex, 16)));
   }
 
   /**
@@ -113,7 +126,7 @@ public final class SurfaceView {
     private final Kit<M> k;
     private final Function<? super Signal, ? extends M> on;
     private final Assets assets;
-    private final java.util.Map<String, String> triggers = new java.util.HashMap<>();
+    private final Map<String, String> triggers = new HashMap<>();
     private int drawn;
 
     Drawer(Surface s, Kit<M> k, Function<? super Signal, ? extends M> on, Assets assets) {
@@ -210,7 +223,7 @@ public final class SurfaceView {
             b.get("args")
                 .filter(a -> a instanceof Json.Obj)
                 .map(a -> (Json.Obj) a)
-                .orElse(new Json.Obj(java.util.Map.of()));
+                .orElse(new Json.Obj(Map.of()));
         return Functions.call(
             b.text("call").orElseThrow(),
             args,
@@ -395,7 +408,7 @@ public final class SurfaceView {
               .orElse(0);
       var heads = new ArrayList<Node<M>>();
       for (int i = 0; i < tabs.size(); i++) {
-        var tab = tabs.get(i) instanceof Json.Obj x ? x : new Json.Obj(java.util.Map.of());
+        var tab = tabs.get(i) instanceof Json.Obj x ? x : new Json.Obj(Map.of());
         var title = string(tab, "title", scope).orElse("Tab " + (i + 1));
         heads.add(
             k.segment(
@@ -403,7 +416,7 @@ public final class SurfaceView {
                 i == shown,
                 send(new Signal.Changed(s.id(), path, new Json.Num(String.valueOf(i))))));
       }
-      var tab = tabs.get(shown) instanceof Json.Obj x ? x : new Json.Obj(java.util.Map.of());
+      var tab = tabs.get(shown) instanceof Json.Obj x ? x : new Json.Obj(Map.of());
       var body =
           tab.text("child").map(c -> node(c, scope, depth + 1, above)).orElseGet(() -> note(""));
       return k.ui().column(k.segmented(heads), body).gap(k.theme().space(3));
@@ -421,7 +434,7 @@ public final class SurfaceView {
             o.text("content").map(c -> node(c, scope, depth + 1, above)).orElseGet(() -> note(""));
         var close =
             k.iconButton(
-                lotus.kit.Icons.X,
+                Icons.X,
                 send(new Signal.Changed(s.id(), path, new Json.Bool(false))),
                 Kit.Size.XS,
                 "Close");
@@ -556,7 +569,7 @@ public final class SurfaceView {
       if (picture.isEmpty()) {
         return k.ui()
             .row(
-                k.icon(lotus.kit.Icons.FILE_IMAGE, 16).color(t.mutedForeground()),
+                k.icon(Icons.FILE_IMAGE, 16).color(t.mutedForeground()),
                 k.text(description.isBlank() ? url : description, Type.XS)
                     .color(t.mutedForeground())
                     .maxLines(2)
@@ -572,7 +585,7 @@ public final class SurfaceView {
       float width = img.height() > 0 ? height * img.width() / img.height() : height;
       var node =
           k.ui()
-              .row(k.ui().picture(img).style(lotus.api.Style.empty().width(width).height(height)))
+              .row(k.ui().picture(img).style(Style.empty().width(width).height(height)))
               .radius("avatar".equals(o.text("variant").orElse("")) ? height / 2 : t.radiusMd())
               .clip();
       return description.isBlank() ? node : node.tooltip(description);
@@ -586,14 +599,12 @@ public final class SurfaceView {
               .filter(d -> !d.isBlank())
               .orElse(kind.equals("Video") ? "Video" : "Audio");
       return k.ui()
-          .row(
-              k.icon(lotus.kit.Icons.PLAY, 14).color(t.info()),
-              k.text(label, Type.SM).color(t.info()))
+          .row(k.icon(Icons.PLAY, 14).color(t.info()), k.text(label, Type.SM).color(t.info()))
           .gap(t.space(1.5f))
           .align(Align.CENTER)
-          .cursor(lotus.api.Cursor.HAND)
+          .cursor(Cursor.HAND)
           .tooltip(url)
-          .hover(lotus.api.Style.empty().opacity(0.7f))
+          .hover(Style.empty().opacity(0.7f))
           .onPress(send(new Signal.Opened(s.id(), url)));
     }
 
@@ -601,33 +612,33 @@ public final class SurfaceView {
       var name = string(o, "name", scope).orElse("");
       var icon =
           switch (name) {
-            case "add", "plus" -> lotus.kit.Icons.PLUS;
-            case "check", "done" -> lotus.kit.Icons.CHECK;
-            case "close", "clear", "cancel" -> lotus.kit.Icons.X;
-            case "search" -> lotus.kit.Icons.SEARCH;
-            case "settings" -> lotus.kit.Icons.SETTINGS;
-            case "delete", "trash" -> lotus.kit.Icons.TRASH;
-            case "edit" -> lotus.kit.Icons.PENCIL;
-            case "info", "help" -> lotus.kit.Icons.INFO;
-            case "warning", "error" -> lotus.kit.Icons.WARNING;
-            case "star", "favorite" -> lotus.kit.Icons.STAR;
-            case "play", "playArrow" -> lotus.kit.Icons.PLAY;
-            case "refresh" -> lotus.kit.Icons.REFRESH;
-            case "copy" -> lotus.kit.Icons.COPY;
-            case "lock" -> lotus.kit.Icons.LOCK;
-            case "arrowBack" -> lotus.kit.Icons.ARROW_LEFT;
-            case "arrowForward" -> lotus.kit.Icons.ARROW_RIGHT;
-            case "arrowUp", "expandLess" -> lotus.kit.Icons.ARROW_UP;
-            case "arrowDown", "expandMore" -> lotus.kit.Icons.ARROW_DOWN;
-            case "menu" -> lotus.kit.Icons.MENU;
-            case "moreHoriz", "moreVert" -> lotus.kit.Icons.ELLIPSIS;
-            case "visibility" -> lotus.kit.Icons.EYE;
-            case "visibilityOff" -> lotus.kit.Icons.EYE_OFF;
-            case "attachFile" -> lotus.kit.Icons.PAPERCLIP;
-            case "folder" -> lotus.kit.Icons.FOLDER;
-            case "history" -> lotus.kit.Icons.HISTORY;
-            case "send", "bolt" -> lotus.kit.Icons.ZAP;
-            default -> lotus.kit.Icons.DOT;
+            case "add", "plus" -> Icons.PLUS;
+            case "check", "done" -> Icons.CHECK;
+            case "close", "clear", "cancel" -> Icons.X;
+            case "search" -> Icons.SEARCH;
+            case "settings" -> Icons.SETTINGS;
+            case "delete", "trash" -> Icons.TRASH;
+            case "edit" -> Icons.PENCIL;
+            case "info", "help" -> Icons.INFO;
+            case "warning", "error" -> Icons.WARNING;
+            case "star", "favorite" -> Icons.STAR;
+            case "play", "playArrow" -> Icons.PLAY;
+            case "refresh" -> Icons.REFRESH;
+            case "copy" -> Icons.COPY;
+            case "lock" -> Icons.LOCK;
+            case "arrowBack" -> Icons.ARROW_LEFT;
+            case "arrowForward" -> Icons.ARROW_RIGHT;
+            case "arrowUp", "expandLess" -> Icons.ARROW_UP;
+            case "arrowDown", "expandMore" -> Icons.ARROW_DOWN;
+            case "menu" -> Icons.MENU;
+            case "moreHoriz", "moreVert" -> Icons.ELLIPSIS;
+            case "visibility" -> Icons.EYE;
+            case "visibilityOff" -> Icons.EYE_OFF;
+            case "attachFile" -> Icons.PAPERCLIP;
+            case "folder" -> Icons.FOLDER;
+            case "history" -> Icons.HISTORY;
+            case "send", "bolt" -> Icons.ZAP;
+            default -> Icons.DOT;
           };
       return k.icon(icon, 16).color(k.theme().foreground());
     }
@@ -667,7 +678,7 @@ public final class SurfaceView {
                     send(new Signal.Changed(s.id(), OWN + "/tried", new Json.Bool(true))),
                     variant,
                     Kit.Size.SM)
-                .style(lotus.api.Style.empty().opacity(0.6f));
+                .style(Style.empty().opacity(0.6f));
         return checked(tried, o, scope, false);
       }
       return k.button(label, send(action(id, o, scope)), variant, Kit.Size.SM);
@@ -707,7 +718,7 @@ public final class SurfaceView {
           o.get("action")
               .filter(x -> x instanceof Json.Obj)
               .map(x -> (Json.Obj) x)
-              .orElse(new Json.Obj(java.util.Map.of()));
+              .orElse(new Json.Obj(Map.of()));
       if (a.get("functionCall").orElse(null) instanceof Json.Obj f
           && f.get("args").orElse(null) instanceof Json.Obj args
           && "openUrl".equals(f.text("call").orElse(""))) {
@@ -751,7 +762,7 @@ public final class SurfaceView {
                           text -> send(new Signal.Changed(s.id(), path, new Json.Str(text))))
                       .lineNumbers(false)
                       .style(
-                          lotus.api.Style.empty()
+                          Style.empty()
                               .fontFamily(k.theme().fonts().sans())
                               .fontSize(14)
                               .lineHeight(1.5f)
@@ -862,9 +873,7 @@ public final class SurfaceView {
         var v = opt.text("value").orElse("");
         var label = string(opt, "label", scope).orElse(v);
         if (!filter.isBlank()
-            && !label
-                .toLowerCase(java.util.Locale.ROOT)
-                .contains(filter.strip().toLowerCase(java.util.Locale.ROOT))) {
+            && !label.toLowerCase(Locale.ROOT).contains(filter.strip().toLowerCase(Locale.ROOT))) {
           continue;
         }
         var on = chosen.contains(v);
@@ -909,9 +918,9 @@ public final class SurfaceView {
       double value = Math.clamp(num(o, "value", scope).orElse(min), min, max);
       double step = step(min, max);
       var fill = max > min ? (float) ((value - min) / (max - min)) : 0f;
-      java.util.function.Function<lotus.api.Drag, M> drag =
+      Function<Drag, M> drag =
           d -> {
-            double at = min + d.within().fraction(lotus.api.Axis.ROW, d.x()) * (max - min);
+            double at = min + d.within().fraction(Axis.ROW, d.x()) * (max - min);
             double snapped = Math.clamp(Math.round((at - min) / step) * step + min, min, max);
             return send(new Signal.Changed(s.id(), path, new Json.Num(decimal(snapped))));
           };
@@ -923,18 +932,18 @@ public final class SurfaceView {
                       .grow(fill)
                       .height(16)
                       .align(Align.CENTER)
-                      .onDrag(lotus.api.Axis.ROW, drag),
+                      .onDrag(Axis.ROW, drag),
                   k.ui()
                       .row(k.ui().row().height(6).grow(1).background(t.muted()))
                       .grow(1 - fill)
                       .height(16)
                       .align(Align.CENTER)
-                      .onDrag(lotus.api.Axis.ROW, drag))
+                      .onDrag(Axis.ROW, drag))
               .height(16)
               .radius(3)
               .grow(1)
               .clip()
-              .cursor(lotus.api.Cursor.HAND);
+              .cursor(Cursor.HAND);
       var less =
           k.button(
               "−",
@@ -1096,8 +1105,8 @@ public final class SurfaceView {
     if (value == Math.rint(value) && Math.abs(value) < 1e15) {
       return String.valueOf((long) value);
     }
-    return new java.math.BigDecimal(value)
-        .setScale(6, java.math.RoundingMode.HALF_EVEN)
+    return new BigDecimal(value)
+        .setScale(6, RoundingMode.HALF_EVEN)
         .stripTrailingZeros()
         .toPlainString();
   }

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.FocusTree;
@@ -102,8 +104,8 @@ class FontSettingTest {
     assertThat(families(app.laidOut().root())).contains("Georgia");
   }
 
-  private static java.util.Set<String> families(LayoutBox<?> box) {
-    var out = new java.util.HashSet<String>();
+  private static Set<String> families(LayoutBox<?> box) {
+    var out = new HashSet<String>();
     if (box.content() instanceof Node.Text<?> t) {
       t.style().fontFamily().ifPresent(out::add);
     }

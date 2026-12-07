@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.IntStream;
 import lotus.api.RopeTree.Branch;
 import lotus.api.RopeTree.Leaf;
 import lotus.api.RopeTree.Node;
@@ -619,7 +620,7 @@ class RopeTreeTest {
     var edited = rope.replace(100, 120, Rope.of("changed"));
     var expected = text.substring(0, 100) + "changed" + text.substring(120);
     var starts = lineStarts(expected);
-    java.util.stream.IntStream.range(0, expected.length())
+    IntStream.range(0, expected.length())
         .parallel()
         .forEach(o -> {
           assertThat(edited.charAt(o)).isEqualTo(expected.charAt(o));

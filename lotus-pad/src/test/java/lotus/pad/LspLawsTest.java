@@ -4,20 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.stream.IntStream;
 import lotus.api.TextRange;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Assume;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.CharRange;
 import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.StringLength;
 
 /** Positions and indices are inverse; edits apply as if from the end; completion and snippets. */
 class LspLawsTest {
@@ -195,7 +201,7 @@ class LspLawsTest {
       expected.replace(from, to, edits.get(i).text());
     }
     var shuffled = new ArrayList<>(edits);
-    java.util.Collections.reverse(shuffled);
+    Collections.reverse(shuffled);
     assertThat(Lsp.apply(text, shuffled)).isEqualTo(expected.toString());
   }
 
@@ -228,7 +234,7 @@ class LspLawsTest {
       @ForAll("texts") String text, @ForAll("cuts") List<Integer> cuts, @ForAll long seed) {
     var edits = disjoint(text, cuts);
     var shuffled = new ArrayList<>(edits);
-    java.util.Collections.shuffle(shuffled, new Random(seed));
+    Collections.shuffle(shuffled, new Random(seed));
     var listed = new Lsp.WorkspaceEdit(Map.of(FILE, edits), List.of());
     var other = new Lsp.WorkspaceEdit(Map.of(FILE, shuffled), List.of());
     assertThat(Lsp.refusal(listed)).isEmpty();
@@ -281,7 +287,7 @@ class LspLawsTest {
       order.add(i);
     }
     order.sort(
-        java.util.Comparator.<Integer>comparingInt(i -> offsetOf(text, edits.get(i).span().start()))
+        Comparator.<Integer>comparingInt(i -> offsetOf(text, edits.get(i).span().start()))
             .thenComparingInt(i -> offsetOf(text, edits.get(i).span().end()))
             .thenComparingInt(i -> i));
     var out = new StringBuilder(text);
@@ -310,7 +316,7 @@ class LspLawsTest {
       }
       points.add(p);
     }
-    java.util.Collections.sort(points);
+    Collections.sort(points);
     var edits = new ArrayList<Lsp.Edit>();
     for (int i = 0; i + 1 < points.size(); i += 2) {
       edits.add(
@@ -330,7 +336,7 @@ class LspLawsTest {
   void applyingEditsThatTouchMatchesTheOneAtATimeModel(
       @ForAll("rawTexts") String text, @ForAll("manyCuts") List<Integer> cuts, @ForAll long seed) {
     var edits = new ArrayList<>(touching(text, cuts));
-    java.util.Collections.shuffle(edits, new Random(seed));
+    Collections.shuffle(edits, new Random(seed));
     assertThat(Lsp.overlap(edits)).isFalse();
     assertThat(Lsp.refusal(new Lsp.WorkspaceEdit(Map.of(FILE, edits), List.of()))).isEmpty();
     assertThat(Lsp.apply(text, edits)).isEqualTo(oneAtATimeFromTheEnd(text, edits));
@@ -377,7 +383,7 @@ class LspLawsTest {
             new Lsp.Span(Lsp.pos(text, inside), Lsp.pos(text, insert ? inside : far)), "!");
     var all = new ArrayList<>(edits);
     all.add(intruder);
-    java.util.Collections.shuffle(all, new Random(seed));
+    Collections.shuffle(all, new Random(seed));
     assertThat(Lsp.overlap(all)).isTrue();
     assertThat(Lsp.refusal(new Lsp.WorkspaceEdit(Map.of(FILE, all), List.of()))).isPresent();
   }
@@ -573,7 +579,7 @@ class LspLawsTest {
     assertThat(flat)
         .extracting(Lsp.Symbol::name)
         .containsExactlyElementsOf(
-            java.util.stream.IntStream.range(0, depths.size()).mapToObj(String::valueOf).toList());
+            IntStream.range(0, depths.size()).mapToObj(String::valueOf).toList());
     assertThat(flat).extracting(Lsp.Symbol::depth).containsExactlyElementsOf(depths);
   }
 
@@ -609,10 +615,7 @@ class LspLawsTest {
   @Property(tries = 300)
   void aSymbolSearchOnlyKeepsMatchesOnceAndAnEmptyQueryKeepsTheOrder(
       @ForAll("symbolNames") List<String> names,
-      @ForAll
-          @net.jqwik.api.constraints.StringLength(max = 3)
-          @net.jqwik.api.constraints.CharRange(from = 'a', to = 'd')
-          String query,
+      @ForAll @StringLength(max = 3) @CharRange(from = 'a', to = 'd') String query,
       @ForAll @IntRange(min = 1, max = 15) int limit) {
     var all = new ArrayList<Lsp.Symbol>();
     for (int i = 0; i < names.size(); i++) {
@@ -644,10 +647,7 @@ class LspLawsTest {
   @Property(tries = 500)
   void aSymbolSearchRanksStartsWithBeforeContainsBeforeLettersInOrderThenShorterThenAsGiven(
       @ForAll("symbolNames") List<String> names,
-      @ForAll
-          @net.jqwik.api.constraints.StringLength(min = 1, max = 3)
-          @net.jqwik.api.constraints.CharRange(from = 'a', to = 'd')
-          String query) {
+      @ForAll @StringLength(min = 1, max = 3) @CharRange(from = 'a', to = 'd') String query) {
     var all = new ArrayList<Lsp.Symbol>();
     for (int i = 0; i < names.size(); i++) {
       all.add(
@@ -703,8 +703,7 @@ class LspLawsTest {
   }
 
   @Property
-  void aServerStatusReadsBackAsTheStateItWasMadeFor(
-      @ForAll @net.jqwik.api.constraints.StringLength(max = 12) String name) {
+  void aServerStatusReadsBackAsTheStateItWasMadeFor(@ForAll @StringLength(max = 12) String name) {
     assertThat(Lsp.Status.starting("python", name).state()).isEqualTo(Lsp.ServerState.STARTING);
     assertThat(Lsp.Status.ready("python", name).state()).isEqualTo(Lsp.ServerState.READY);
     assertThat(Lsp.Status.missing("python", name).state()).isEqualTo(Lsp.ServerState.MISSING);
@@ -845,7 +844,7 @@ class LspLawsTest {
                 new Lsp.Edit(
                     new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)),
                     "import java.util.List;\n")));
-    return net.jqwik.api.Combinators.combine(
+    return Combinators.combine(
             words,
             words,
             Arbitraries.of(Lsp.Kind.class),

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -39,8 +40,7 @@ class EffectiveLawsTest {
     var claude =
         Projection.claude(
             new Projection.Claude(got, Path.of("/work"), false, Optional.empty(), ""));
-    var codex =
-        Projection.codex(new Projection.Codex(got, "", java.util.Map.of(), java.util.Map.of()));
+    var codex = Projection.codex(new Projection.Codex(got, "", Map.of(), Map.of()));
     for (var e : inventory) {
       if (Effective.on(e, layers, target) || got.stream().anyMatch(g -> shares(g, e))) {
         continue;

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lotus.api.Anchor;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -18,6 +19,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.data.Offset;
 
 /**
  * What a code editor offers a language's tools: squiggles, the caret's place, hovers, captured
@@ -32,7 +34,7 @@ class AssistTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) -> {
               var ed =
                   UI.editor(text, t -> "edit:" + t)
@@ -92,7 +94,7 @@ class AssistTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) -> {
               int side =
                   log.stream()
@@ -117,8 +119,7 @@ class AssistTest {
     float x = first.getLast().x();
     app.send(to).settle().frame().settle();
     var after = anchors(app);
-    assertThat(after.getLast().x())
-        .isCloseTo(x + (to - from), org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(after.getLast().x()).isCloseTo(x + (to - from), Offset.offset(0.01f));
     assertThat(after).hasSize(first.size() + (to == from ? 0 : 1));
     app.frame().settle();
     assertThat(anchors(app)).hasSameSizeAs(after);
@@ -193,7 +194,7 @@ class AssistTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor(text.toString(), t -> t)
@@ -253,7 +254,7 @@ class AssistTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(UI.editor(text.toString(), t -> t).minimap(true).grow(1)).grow(1),
             (log, msg) -> Next.of(log));

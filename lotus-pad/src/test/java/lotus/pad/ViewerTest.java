@@ -6,17 +6,22 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -44,7 +49,7 @@ class ViewerTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -205,7 +210,7 @@ class ViewerTest {
 
   @Example
   void tabsOfPicturesCloseSwitchPinAndQuitLikeAnyOther() {
-    var quits = new java.util.concurrent.atomic.AtomicInteger();
+    var quits = new AtomicInteger();
     var app =
         Headless.start(
                 Lotuspad.program(root, Theme.light(), quits::incrementAndGet),
@@ -229,11 +234,10 @@ class ViewerTest {
     assertThat(app.state().docs().getFirst().name()).isEqualTo("bands.png");
     assertThat(app.state().docs().getFirst().pinned()).isTrue();
     var menu =
-        Menus.entries(
-            app.state(), new Menus.Menu(new lotus.api.Anchor(10, 10, 1200, 800), new Menus.Tab(0)));
+        Menus.entries(app.state(), new Menus.Menu(new Anchor(10, 10, 1200, 800), new Menus.Tab(0)));
     assertThat(menu)
-        .filteredOn(e -> e instanceof lotus.kit.MenuEntry.Item<Pad.Msg>)
-        .extracting(e -> ((lotus.kit.MenuEntry.Item<Pad.Msg>) e).label())
+        .filteredOn(e -> e instanceof MenuEntry.Item<Pad.Msg>)
+        .extracting(e -> ((MenuEntry.Item<Pad.Msg>) e).label())
         .contains(
             "Close",
             "Close Others",
@@ -268,7 +272,7 @@ class ViewerTest {
   @Example
   void aPictureOverTheLimitSaysSoInsteadOfOpening() throws IOException {
     var header =
-        java.nio.ByteBuffer.allocate(64)
+        ByteBuffer.allocate(64)
             .put(
                 new byte[] {
                   (byte) 0x89,

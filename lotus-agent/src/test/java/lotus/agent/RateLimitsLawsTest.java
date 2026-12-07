@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -11,6 +12,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.LongRange;
 
 /** Usage limits as backends report them, merged report by report, and what a session spent. */
 class RateLimitsLawsTest {
@@ -93,7 +95,7 @@ class RateLimitsLawsTest {
   }
 
   @Provide
-  Arbitrary<java.util.Map<String, RateLimits>> kept() {
+  Arbitrary<Map<String, RateLimits>> kept() {
     var text =
         Arbitraries.strings()
             .withCharRange(' ', '~')
@@ -112,14 +114,13 @@ class RateLimitsLawsTest {
   }
 
   @Property
-  void whatAFileKeepsReadsBack(@ForAll("kept") java.util.Map<String, RateLimits> kept) {
+  void whatAFileKeepsReadsBack(@ForAll("kept") Map<String, RateLimits> kept) {
     assertThat(RateLimits.parse(RateLimits.render(kept))).isEqualTo(kept);
   }
 
   @Property
   void aWindowThatStartedAgainIsNoLongerCurrent(
-      @ForAll("limits") RateLimits limits,
-      @ForAll @net.jqwik.api.constraints.LongRange(min = 0, max = 4) long now) {
+      @ForAll("limits") RateLimits limits, @ForAll @LongRange(min = 0, max = 4) long now) {
     assertThat(limits.current(now).windows())
         .containsExactlyElementsOf(
             limits.windows().stream()
@@ -131,7 +132,7 @@ class RateLimitsLawsTest {
   void aLineCutShortIsPassedOver() {
     assertThat(RateLimits.parse("CODEX\tprimary\t5h\t0.4\t0\nCODEX\tsecond\tWeek\t0."))
         .isEqualTo(
-            java.util.Map.of(
+            Map.of(
                 "CODEX", new RateLimits(List.of(new RateLimits.Window("primary", "5h", 0.4, 0)))));
   }
 }

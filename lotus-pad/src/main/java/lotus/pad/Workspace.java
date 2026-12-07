@@ -4,14 +4,22 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import lotus.agent.SavedSession;
+import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Axis;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -20,6 +28,8 @@ import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.api.Viewport;
+import lotus.kit.Kit;
+import lotus.process.ProcessPort;
 
 /**
  * A window as the user left it, for the next launch on the same folder (workspace restore, as Zed
@@ -237,7 +247,7 @@ record Workspace(
       Objects.requireNonNull(model, "model");
       Objects.requireNonNull(by, "by");
       file.ifPresent(f -> line(f, "a session file"));
-      bots = Map.copyOf(new java.util.TreeMap<>(bots));
+      bots = Map.copyOf(new TreeMap<>(bots));
       bots.keySet()
           .forEach(b -> {
             if (!b.matches("[a-z0-9][a-z0-9-]{0,39}")) {
@@ -290,10 +300,7 @@ record Workspace(
    * agent settings', where they are kept ({@link lotus.agent.scope.AgentSettings#sendingAs}).
    */
   record Model(
-      lotus.agent.scope.AgentSettings.Provider provider,
-      String address,
-      String id,
-      lotus.agent.scope.AgentSettings.Effort effort) {
+      AgentSettings.Provider provider, String address, String id, AgentSettings.Effort effort) {
     Model {
       Objects.requireNonNull(provider, "provider");
       Objects.requireNonNull(effort, "effort");
@@ -304,21 +311,14 @@ record Workspace(
       }
     }
 
-    static Model of(lotus.agent.scope.AgentSettings s) {
+    static Model of(AgentSettings s) {
       return new Model(s.provider(), s.baseUrl(), s.model(), s.effort());
     }
 
     /** Settings that send as this model, with the keys and sign-in of {@code now}. */
-    lotus.agent.scope.AgentSettings settings(lotus.agent.scope.AgentSettings now) {
+    AgentSettings settings(AgentSettings now) {
       return now.sendingAs(
-          new lotus.agent.scope.AgentSettings(
-              provider,
-              "",
-              id,
-              address,
-              effort,
-              lotus.agent.scope.AgentSettings.Auth.KEY,
-              Map.of()));
+          new AgentSettings(provider, "", id, address, effort, AgentSettings.Auth.KEY, Map.of()));
     }
   }
 
@@ -484,7 +484,7 @@ record Workspace(
       if (id.equals(h.session().id())) {
         shown = sessions.size();
       }
-      boolean kept = s.get().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
+      boolean kept = s.get().items().stream().anyMatch(i -> i instanceof Session.User);
       var model = h.layout().pick(id).filter(Workspace::plain).map(Model::of);
       var by =
           Optional.ofNullable(crew.spawned().get(id))
@@ -590,7 +590,7 @@ record Workspace(
    * Whether {@code s} can be written down: an address and a model on one line each, an address with
    * no space.
    */
-  private static boolean plain(lotus.agent.scope.AgentSettings s) {
+  private static boolean plain(AgentSettings s) {
     return s.baseUrl().indexOf(' ') < 0
         && s.baseUrl().indexOf('\n') < 0
         && s.baseUrl().indexOf('\r') < 0
@@ -654,16 +654,16 @@ record Workspace(
     out.append("sidebar ")
         .append(w.sidebar() ? 1 : 0)
         .append(' ')
-        .append(w.page().name().toLowerCase(java.util.Locale.ROOT))
+        .append(w.page().name().toLowerCase(Locale.ROOT))
         .append('\n');
     out.append("right ").append(w.right() ? 1 : 0).append('\n');
     if (w.otherRight()) {
       out.append("right-other 1\n");
     }
     out.append("git-view ")
-        .append(w.git().listing().name().toLowerCase(java.util.Locale.ROOT))
+        .append(w.git().listing().name().toLowerCase(Locale.ROOT))
         .append(' ')
-        .append(w.git().grouping().name().toLowerCase(java.util.Locale.ROOT))
+        .append(w.git().grouping().name().toLowerCase(Locale.ROOT))
         .append('\n');
     out.append("session-shown ").append(w.session()).append('\n');
     for (var s : w.sessions()) {
@@ -853,8 +853,8 @@ record Workspace(
     var botsOf = new HashMap<Integer, Map<String, Bots.Override>>();
     var byOf = new HashMap<Integer, By>();
     var draftOf = new HashMap<Integer, String>();
-    var collapsedAt = new java.util.HashSet<Integer>();
-    var apartAt = new java.util.HashSet<Integer>();
+    var collapsedAt = new HashSet<Integer>();
+    var apartAt = new HashSet<Integer>();
     var panes = new ArrayList<String>();
     var docked = new ArrayList<Integer>();
     int dockShown = -1;
@@ -913,9 +913,9 @@ record Workspace(
                     words[4].equals("-") ? Optional.empty() : Optional.of(words[4]),
                     words[3].equals("-")
                         ? Optional.empty()
-                        : Optional.of(lotus.agent.scope.AgentSettings.Effort.valueOf(words[3])));
+                        : Optional.of(AgentSettings.Effort.valueOf(words[3])));
             botsOf
-                .computeIfAbsent(Integer.parseInt(words[0]), x -> new java.util.TreeMap<>())
+                .computeIfAbsent(Integer.parseInt(words[0]), x -> new TreeMap<>())
                 .put(words[1], o);
           }
           case "session-by" -> {
@@ -937,8 +937,8 @@ record Workspace(
           }
           case "session-model" -> {
             var words = rest.split(" ", 5);
-            var provider = lotus.agent.scope.AgentSettings.Provider.valueOf(words[1]);
-            var effort = lotus.agent.scope.AgentSettings.Effort.valueOf(words[2]);
+            var provider = AgentSettings.Provider.valueOf(words[1]);
+            var effort = AgentSettings.Effort.valueOf(words[2]);
             models.put(
                 Integer.parseInt(words[0]),
                 new Model(
@@ -1027,7 +1027,7 @@ record Workspace(
     var folds =
         w[5].equals("-")
             ? List.<Integer>of()
-            : java.util.Arrays.stream(w[5].split(",")).map(Integer::valueOf).toList();
+            : Arrays.stream(w[5].split(",")).map(Integer::valueOf).toList();
     return new FileTab(
         Path.of(w[6]),
         w[0].equals("1"),
@@ -1047,7 +1047,7 @@ record Workspace(
           new Leaf(
               w[3].equals("-")
                   ? List.of()
-                  : java.util.Arrays.stream(w[3].split(",")).map(Integer::valueOf).toList(),
+                  : Arrays.stream(w[3].split(",")).map(Integer::valueOf).toList(),
               Integer.parseInt(w[2]),
               w[1].equals("1"));
       case "split" -> {
@@ -1270,7 +1270,7 @@ record Workspace(
     var cmds = new ArrayList<Cmd<Pad.Msg>>();
     // the shells first: the editor's tabs may show them
     var started =
-        env.terminals() != lotus.process.ProcessPort.NONE
+        env.terminals() != ProcessPort.NONE
             ? started(m, f, env)
             : new Started(m, Cmd.none(), Map.of());
     var model = files(started.model(), f, cmds, started.ids());
@@ -1394,7 +1394,7 @@ record Workspace(
     var views = new HashMap<>(m.live().views());
     var pending = new HashMap<>(m.live().pending());
     int next = m.nextId();
-    var named = new java.util.HashSet<Path>();
+    var named = new HashSet<Path>();
     var open = new LinkedHashMap<Integer, Pad.Tab>();
     for (var o : f.files()) {
       var tab = o.tab();
@@ -1432,7 +1432,7 @@ record Workspace(
       }
     }
     var order = new ArrayList<>(open.values());
-    var inEditor = new java.util.HashSet<Integer>();
+    var inEditor = new HashSet<Integer>();
     for (var t : m.docs()) {
       if (t instanceof Pad.Term term) {
         inEditor.add(term.terminal());
@@ -1543,7 +1543,7 @@ record Workspace(
    * nothing was asked in, one comes back, since more hold nothing. Each comes back on its own model
    * ({@code now}'s keys).
    */
-  private static Pad.Model sessions(Pad.Model m, Found f, lotus.agent.scope.AgentSettings now) {
+  private static Pad.Model sessions(Pad.Model m, Found f, AgentSettings now) {
     var w = f.workspace();
     if (f.sessions().isEmpty()) {
       return m;
@@ -1556,15 +1556,14 @@ record Workspace(
             && h.draft().isEmpty()
             && !first.busy()
             && h.library().files().isEmpty();
-    var open = new java.util.HashSet<>(h.library().files().values());
-    var blank =
-        new java.util.ArrayDeque<String>(); // open sessions nothing was asked in, each taken once
+    var open = new HashSet<>(h.library().files().values());
+    var blank = new ArrayDeque<String>(); // open sessions nothing was asked in, each taken once
     for (var s : h.sessions()) {
       if (s.items().isEmpty() && !s.busy()) {
         blank.add(s.id());
       }
     }
-    var taken = new java.util.HashSet<String>();
+    var taken = new HashSet<String>();
     var target = "";
     int place = 0;
     var ids = new ArrayList<String>(); // each tab's session, by its place in the workspace
@@ -1622,8 +1621,8 @@ record Workspace(
                                 new Bots.Spawned(ids.get(by.get().parent()), by.get().bot()))));
       }
     }
-    var collapsed = new java.util.HashSet<String>();
-    var apart = new java.util.HashSet<String>();
+    var collapsed = new HashSet<String>();
+    var apart = new HashSet<String>();
     for (int i = 0; i < ids.size(); i++) {
       var tab = f.sessions().get(i).tab();
       if (!ids.get(i).isEmpty() && tab.collapsed()) {
@@ -1665,8 +1664,7 @@ record Workspace(
    * draft} can take: any, when it brings none; else one with nothing written, so no draft is
    * written over.
    */
-  private static Optional<String> free(
-      java.util.Deque<String> blank, Harness.State h, String draft) {
+  private static Optional<String> free(Deque<String> blank, Harness.State h, String draft) {
     return blank.stream()
         .filter(id -> draft.isEmpty() || h.drafts().getOrDefault(id, "").isEmpty())
         .findFirst();
@@ -1808,7 +1806,7 @@ record Workspace(
               err ->
                   Toasts.show(
                       m.live(live.restoring(false)),
-                      lotus.kit.Kit.Tone.ERROR,
+                      Kit.Tone.ERROR,
                       "Could not bring back the last session",
                       err));
     };

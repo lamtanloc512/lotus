@@ -1,8 +1,10 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -47,7 +49,7 @@ final class SettingsCatalog {
       }
     }
     out.sort(
-        java.util.Comparator.<Setting>comparingInt(x -> order.indexOf(x.page()))
+        Comparator.<Setting>comparingInt(x -> order.indexOf(x.page()))
             .thenComparingInt(x -> groups.indexOf(x.page() + "/" + x.group())));
     return List.copyOf(out);
   }
@@ -479,8 +481,8 @@ final class SettingsCatalog {
             "What the agent may do without" + " asking.",
             choiceOf("ask", "Ask", "accept_edits", "Edits", "plan", "Plan", "auto", "Auto"),
             "ask",
-            p -> p.defaultMode().name().toLowerCase(java.util.Locale.ROOT),
-            (p, x) -> p.defaultMode(Session.Mode.valueOf(x.toUpperCase(java.util.Locale.ROOT)))));
+            p -> p.defaultMode().name().toLowerCase(Locale.ROOT),
+            (p, x) -> p.defaultMode(Session.Mode.valueOf(x.toUpperCase(Locale.ROOT)))));
     out.add(
         flag(
             "agent.read_rules",

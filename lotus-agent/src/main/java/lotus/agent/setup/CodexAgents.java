@@ -1,6 +1,8 @@
 package lotus.agent.setup;
 
 import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.TreeSet;
 import lotus.agent.Skills;
 
 /**
@@ -33,7 +35,7 @@ public final class CodexAgents {
     return new Skills.AgentDef(
         n.isBlank() ? name : n,
         fields.getOrDefault("description", ""),
-        java.util.Set.of(),
+        Set.of(),
         fields.getOrDefault("developer_instructions", "").strip(),
         fields.getOrDefault("model", ""));
   }
@@ -59,7 +61,7 @@ public final class CodexAgents {
       fields.put("model", a.model());
     }
     if (!a.tools().isEmpty()) {
-      fields.put("tools", String.join(", ", new java.util.TreeSet<>(a.tools())));
+      fields.put("tools", String.join(", ", new TreeSet<>(a.tools())));
     }
     return Skills.render(new Skills.Doc(fields, a.prompt().strip() + "\n"));
   }

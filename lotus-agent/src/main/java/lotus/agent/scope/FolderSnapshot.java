@@ -1,6 +1,7 @@
 package lotus.agent.scope;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
@@ -8,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -16,7 +18,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lotus.agent.AgentEvent;
 
 /**
@@ -204,7 +209,7 @@ public final class FolderSnapshot {
         }
       }
       return Optional.of(
-          StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString());
+          StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
     } catch (CharacterCodingException e) {
       return Optional.empty();
     } catch (IOException e) {
@@ -230,14 +235,14 @@ public final class FolderSnapshot {
    * The longest a git command may take: a hung one (a lock, a dead network drive) must not hold a
    * turn up.
    */
-  static final java.time.Duration GIT_LIMIT = java.time.Duration.ofSeconds(20);
+  static final Duration GIT_LIMIT = Duration.ofSeconds(20);
 
   /**
    * What {@code command} prints in {@code dir}, or nothing when it fails or takes longer than
    * {@code limit}, in which case it is killed. The output is read on its own thread, so a process
    * that never ends cannot hold this one up.
    */
-  public static Optional<String> run(List<String> command, Path dir, java.time.Duration limit) {
+  public static Optional<String> run(List<String> command, Path dir, Duration limit) {
     Process p = null;
     try {
       p =
@@ -247,7 +252,7 @@ public final class FolderSnapshot {
               .start();
       p.getOutputStream().close();
       var process = p;
-      var out = new java.util.concurrent.CompletableFuture<byte[]>();
+      var out = new CompletableFuture<byte[]>();
       Thread.ofVirtual()
           .start(() -> {
             try {
@@ -264,9 +269,7 @@ public final class FolderSnapshot {
       return p.exitValue() == 0
           ? Optional.of(new String(bytes, StandardCharsets.UTF_8))
           : Optional.empty();
-    } catch (IOException
-        | java.util.concurrent.ExecutionException
-        | java.util.concurrent.TimeoutException e) {
+    } catch (IOException | ExecutionException | TimeoutException e) {
       if (p != null) {
         p.destroyForcibly();
       }

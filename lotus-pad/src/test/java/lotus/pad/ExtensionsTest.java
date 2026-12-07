@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -44,7 +45,7 @@ class ExtensionsTest {
     try (var out = new ZipOutputStream(Files.newOutputStream(file))) {
       for (var e : entries.entrySet()) {
         out.putNextEntry(new ZipEntry(e.getKey()));
-        out.write(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        out.write(e.getValue().getBytes(StandardCharsets.UTF_8));
         out.closeEntry();
       }
     }

@@ -6,6 +6,7 @@ import java.util.function.UnaryOperator;
 import lotus.api.Align;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -145,7 +146,7 @@ final class Toolbar {
     }
     var copy = d.path().map(p -> (Msg) new Menus.Copy(m.root().relativize(p).toString()));
     var outline =
-        PadCommands.keyLabel("go.symbol-in-file", m.keymap(), lotus.api.Platform.current())
+        PadCommands.keyLabel("go.symbol-in-file", m.keymap(), Platform.current())
             .map(keys -> "Show Symbol Outline  " + keys)
             .orElse("Show Symbol Outline");
     var row =

@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -143,7 +144,7 @@ record ExtensionIndex(List<Entry> entries) {
   static ExtensionIndex parse(String text) {
     var root = text == null ? Optional.<Json.Obj>empty() : Json.object(text);
     var out = new ArrayList<Entry>();
-    var seen = new java.util.HashSet<String>();
+    var seen = new HashSet<String>();
     for (var item : root.map(o -> o.array("extensions")).orElse(List.of())) {
       if (!(item instanceof Json.Obj o)) {
         continue;

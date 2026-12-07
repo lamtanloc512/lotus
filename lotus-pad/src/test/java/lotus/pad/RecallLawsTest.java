@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -64,8 +65,8 @@ class RecallLawsTest {
   @Example
   void theHistoryIsTheSessionsRequestsEachOnceAtItsLatestPlace() {
     var s = Session.start("s", Session.Mode.ASK).ask("one");
-    s = Session.apply(s, new lotus.agent.AgentEvent.Finished("", false)).ask("two");
-    s = Session.apply(s, new lotus.agent.AgentEvent.Finished("", false)).ask("one");
+    s = Session.apply(s, new AgentEvent.Finished("", false)).ask("two");
+    s = Session.apply(s, new AgentEvent.Finished("", false)).ask("one");
     assertThat(Recall.history(s)).containsExactly("two", "one");
   }
 }

@@ -3,7 +3,10 @@ package lotus.agent.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -197,13 +200,13 @@ class CatalogTest {
             from.address(),
             AgentSettings.Effort.MEDIUM,
             AgentSettings.Auth.KEY,
-            java.util.Map.of("elsewhere.example", other));
+            Map.of("elsewhere.example", other));
     var away = start.withAddress(to.provider(), to.address());
     var back = away.withAddress(from.provider(), from.address());
     assertThat(back.apiKey()).isEqualTo(key);
     assertThat(back.keyFor("elsewhere.example")).isEqualTo(other);
     assertThat(away.keyFor(from.host())).isEqualTo(key);
-    var opencode = java.util.Set.of(Services.ZEN.host(), Services.GO.host());
+    var opencode = Set.of(Services.ZEN.host(), Services.GO.host());
     if (opencode.contains(from.host()) && opencode.contains(to.host())) {
       assertThat(away.apiKey()).as("one OpenCode key serves Zen and Go").isEqualTo(key);
     } else if (!from.host().equals(to.host())) {
@@ -265,7 +268,7 @@ class CatalogTest {
 
   @Provide
   Arbitrary<Services.Service> services() {
-    var all = new java.util.ArrayList<>(Services.COMPATIBLE);
+    var all = new ArrayList<>(Services.COMPATIBLE);
     all.add(new Services.Service("Anthropic", AgentSettings.Provider.ANTHROPIC, "", "sk-ant-…"));
     return Arbitraries.of(all);
   }

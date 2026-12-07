@@ -1,8 +1,11 @@
 package lotus.agent.setup;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import lotus.agent.Json;
 
@@ -78,13 +81,12 @@ public record Ledger(Map<String, Item> imported, Map<String, Item> passed) {
    * them on again.
    */
   public Switches defaults() {
-    var from = new LinkedHashMap<Item, java.util.Set<Target>>();
+    var from = new LinkedHashMap<Item, Set<Target>>();
     new TreeMap<>(imported)
         .forEach((source, item) ->
             agent(source)
-                .ifPresent(t ->
-                    from.computeIfAbsent(item, i -> java.util.EnumSet.noneOf(Target.class))
-                        .add(t)));
+                .ifPresent(
+                    t -> from.computeIfAbsent(item, i -> EnumSet.noneOf(Target.class)).add(t)));
     new TreeMap<>(passed)
         .forEach((source, item) -> {
           if (from.containsKey(item)) {
@@ -93,7 +95,7 @@ public record Ledger(Map<String, Item> imported, Map<String, Item> passed) {
         });
     var out = new LinkedHashMap<Item, Map<Target, Boolean>>();
     from.forEach((item, agents) -> {
-      var off = new java.util.EnumMap<Target, Boolean>(Target.class);
+      var off = new EnumMap<Target, Boolean>(Target.class);
       for (var t : Target.values()) {
         if (!agents.contains(t)) {
           off.put(t, false);

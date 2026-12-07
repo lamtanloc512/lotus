@@ -5,6 +5,12 @@ import io.github.humbleui.jwm.EventKey;
 import io.github.humbleui.jwm.EventMouseButton;
 import io.github.humbleui.jwm.EventMouseMove;
 import io.github.humbleui.jwm.EventMouseScroll;
+import io.github.humbleui.jwm.EventTextInput;
+import io.github.humbleui.jwm.EventTextInputMarked;
+import io.github.humbleui.jwm.EventTouchCancel;
+import io.github.humbleui.jwm.EventTouchEnd;
+import io.github.humbleui.jwm.EventTouchMove;
+import io.github.humbleui.jwm.EventTouchStart;
 import io.github.humbleui.jwm.EventWindowFocusOut;
 import io.github.humbleui.jwm.Key;
 import io.github.humbleui.jwm.KeyModifier;
@@ -12,6 +18,7 @@ import io.github.humbleui.jwm.MouseCursor;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
+import lotus.api.Cursor;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
 import lotus.api.Modifier;
@@ -50,13 +57,8 @@ final class JwmInput {
   static boolean isInput(Event event) {
     return switch (event) {
       case EventKey _, EventMouseMove _, EventMouseButton _, EventMouseScroll _ -> true;
-      case io.github.humbleui.jwm.EventTextInput _, io.github.humbleui.jwm.EventTextInputMarked _ ->
-          true;
-      case io.github.humbleui.jwm.EventTouchStart _,
-          io.github.humbleui.jwm.EventTouchMove _,
-          io.github.humbleui.jwm.EventTouchEnd _,
-          io.github.humbleui.jwm.EventTouchCancel _ ->
-          true;
+      case EventTextInput _, EventTextInputMarked _ -> true;
+      case EventTouchStart _, EventTouchMove _, EventTouchEnd _, EventTouchCancel _ -> true;
       default -> false;
     };
   }
@@ -102,7 +104,7 @@ final class JwmInput {
   }
 
   /** The system pointer for {@code cursor}. */
-  static MouseCursor mouseCursor(lotus.api.Cursor cursor) {
+  static MouseCursor mouseCursor(Cursor cursor) {
     return switch (cursor) {
       case ARROW -> MouseCursor.ARROW;
       case TEXT -> MouseCursor.IBEAM;

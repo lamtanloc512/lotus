@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -528,7 +529,7 @@ final class Servers {
         Code.update(told.state(), update ? new Code.RestartServers() : new Code.Recheck(), env);
     var manager = env.languages().servers();
     var after = rechecked.state();
-    var status = new java.util.HashMap<>(after.code().status());
+    var status = new HashMap<>(after.code().status());
     if (status
         .getOrDefault(language, "")
         .startsWith("Installing ")) { // no file was waiting: nothing cleared it

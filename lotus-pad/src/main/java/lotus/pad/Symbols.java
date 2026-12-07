@@ -4,16 +4,20 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Color;
+import lotus.api.Icon;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.kit.Kit;
+import lotus.kit.SymbolIcons;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 
@@ -50,7 +54,7 @@ final class Symbols {
    * @param doc the document's id
    * @param text its text
    */
-  record InFile(int doc, lotus.api.Rope text) implements Scope {
+  record InFile(int doc, Rope text) implements Scope {
     InFile {
       Objects.requireNonNull(text, "text");
     }
@@ -231,8 +235,7 @@ final class Symbols {
   record Due(int id, int rev) implements Msg {}
 
   /** The symbols of document {@code doc}, as its {@code text} was, for bar {@code id}. */
-  record FileAnswer(int id, int doc, lotus.api.Rope text, Result<List<Lsp.Symbol>> symbols)
-      implements Msg {}
+  record FileAnswer(int id, int doc, Rope text, Result<List<Lsp.Symbol>> symbols) implements Msg {}
 
   /** The project's symbols matching {@code query}, for bar {@code id}. */
   record ProjectAnswer(int id, String query, Result<List<Lsp.Symbol>> symbols) implements Msg {}
@@ -487,8 +490,8 @@ final class Symbols {
    */
   static boolean starting(Pad.Model m, Optional<Path> file) {
     var language =
-        file.map(path ->
-            Languages.of(path.getFileName().toString()).name().toLowerCase(java.util.Locale.ROOT));
+        file.map(
+            path -> Languages.of(path.getFileName().toString()).name().toLowerCase(Locale.ROOT));
     return m.code().status().entrySet().stream()
         .filter(e ->
             language.isEmpty()
@@ -532,17 +535,17 @@ final class Symbols {
   }
 
   /** The icon of a kind: the symbol icons editors use (Codicons). */
-  static lotus.api.Icon icon(Lsp.SymbolKind kind) {
+  static Icon icon(Lsp.SymbolKind kind) {
     return switch (kind) {
-      case MODULE -> lotus.kit.SymbolIcons.NAMESPACE;
-      case CLASS -> lotus.kit.SymbolIcons.CLASS;
-      case INTERFACE -> lotus.kit.SymbolIcons.INTERFACE;
-      case ENUM -> lotus.kit.SymbolIcons.ENUM;
-      case FUNCTION, CONSTRUCTOR -> lotus.kit.SymbolIcons.METHOD;
-      case FIELD -> lotus.kit.SymbolIcons.FIELD;
-      case VARIABLE -> lotus.kit.SymbolIcons.VARIABLE;
-      case CONSTANT -> lotus.kit.SymbolIcons.CONSTANT;
-      case OTHER -> lotus.kit.SymbolIcons.MISC;
+      case MODULE -> SymbolIcons.NAMESPACE;
+      case CLASS -> SymbolIcons.CLASS;
+      case INTERFACE -> SymbolIcons.INTERFACE;
+      case ENUM -> SymbolIcons.ENUM;
+      case FUNCTION, CONSTRUCTOR -> SymbolIcons.METHOD;
+      case FIELD -> SymbolIcons.FIELD;
+      case VARIABLE -> SymbolIcons.VARIABLE;
+      case CONSTANT -> SymbolIcons.CONSTANT;
+      case OTHER -> SymbolIcons.MISC;
     };
   }
 

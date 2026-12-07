@@ -2,25 +2,34 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
+import lotus.api.Color;
+import lotus.api.Drag;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Style;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Point;
 import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -44,7 +53,7 @@ class AgentChatTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -137,7 +146,7 @@ class AgentChatTest {
     }
 
     @Override
-    public void configure(AgentSettings s, lotus.agent.scope.AgentOptions o) {
+    public void configure(AgentSettings s, AgentOptions o) {
       configured.add(s);
       settings = s;
     }
@@ -320,10 +329,7 @@ class AgentChatTest {
   @Example
   void aReadOfAPictureShowsThePicture() throws IOException {
     try (var out = Files.newOutputStream(root.resolve("shot.png"))) {
-      javax.imageio.ImageIO.write(
-          new java.awt.image.BufferedImage(40, 20, java.awt.image.BufferedImage.TYPE_INT_RGB),
-          "png",
-          out);
+      ImageIO.write(new BufferedImage(40, 20, BufferedImage.TYPE_INT_RGB), "png", out);
     }
     var port = new Port();
     port.tool = "read_file";
@@ -421,13 +427,7 @@ class AgentChatTest {
     assertThat(app.state().harness().layout().chat().placed()).isFalse();
     app.send(
             new Harness.SplitPanel(
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE,
-                    0,
-                    100,
-                    0,
-                    300,
-                    new lotus.api.Drag.Room(0, 0, 300, 1000))))
+                new Drag(Drag.Phase.MOVE, 0, 100, 0, 300, new Drag.Room(0, 0, 300, 1000))))
         .settle();
     assertThat(app.state().harness().layout().chat().split()).isEqualTo(0.3f);
     assertThat(app.dump()).containsPattern("key=changes column .*grow=0.7");
@@ -445,7 +445,7 @@ class AgentChatTest {
     var after = pressableBackground(app, at);
     assertThat(after).isPresent().isNotEqualTo(before);
     assertThat(after.get())
-        .isEqualTo(lotus.kit.Kit.of(Theme.light()).hover()); // the veil that shows on the card too
+        .isEqualTo(Kit.of(Theme.light()).hover()); // the veil that shows on the card too
   }
 
   @Example
@@ -458,14 +458,13 @@ class AgentChatTest {
   }
 
   /** The background the nearest pressable box under {@code at} is drawn with now. */
-  private static Optional<lotus.api.Color> pressableBackground(
-      Headless<Pad.Model, Pad.Msg> app, Point at) {
+  private static Optional<Color> pressableBackground(Headless<Pad.Model, Pad.Msg> app, Point at) {
     LayoutBox<?> best = null;
-    lotus.api.Style style = null;
+    Style style = null;
     for (var e : app.overlay().styles().entrySet()) {
       var b = e.getKey();
       if (b.bounds().contains(at)
-          && b.node() instanceof lotus.api.Node.Box<?> box
+          && b.node() instanceof Node.Box<?> box
           && !box.handlers().isEmpty()
           && (best == null
               || b.bounds().width() * b.bounds().height()
@@ -487,7 +486,7 @@ class AgentChatTest {
   }
 
   private static void find(LayoutBox<?> box, String label, List<Rect> found) {
-    if (box.content() instanceof lotus.api.Node.Text<?> t && t.content().equals(label)) {
+    if (box.content() instanceof Node.Text<?> t && t.content().equals(label)) {
       found.add(box.bounds());
     }
     for (var c : box.children()) {

@@ -3,9 +3,14 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Locale;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 
 /**
  * A published sum reads in every format publishers use, and matches the bytes it is of and no
@@ -20,7 +25,7 @@ class ChecksumLawsTest {
 
   @Property
   void aSumMatchesNoOtherBytes(@ForAll byte[] a, @ForAll byte[] b) {
-    if (!java.util.Arrays.equals(a, b)) {
+    if (!Arrays.equals(a, b)) {
       assertThat(Checksum.of(a).matches(b)).isFalse();
     }
   }
@@ -38,16 +43,13 @@ class ChecksumLawsTest {
     assertThat(Checksum.parse(hex)).contains(sum);
     assertThat(Checksum.parse(hex + "  " + name + "\n")).contains(sum);
     assertThat(Checksum.parse(hex + " *" + name)).contains(sum);
-    assertThat(Checksum.parse(hex.toUpperCase(java.util.Locale.ROOT) + "\r\n")).contains(sum);
+    assertThat(Checksum.parse(hex.toUpperCase(Locale.ROOT) + "\r\n")).contains(sum);
     assertThat(Checksum.parse("sha256:" + hex)).contains(sum);
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> names() {
-    return net.jqwik.api.Arbitraries.strings()
-        .withCharRange('a', 'z')
-        .ofMinLength(1)
-        .ofMaxLength(12);
+  @Provide
+  Arbitrary<String> names() {
+    return Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(12);
   }
 
   @Example

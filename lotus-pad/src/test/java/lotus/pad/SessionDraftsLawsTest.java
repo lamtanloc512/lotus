@@ -2,7 +2,9 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashMap;
 import java.util.List;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -96,7 +98,7 @@ class SessionDraftsLawsTest {
   void aReopenedSessionLeavesTheOthers(
       @ForAll @IntRange(min = 1, max = 5) int count, @ForAll("writes") List<Write> writes) {
     var h = state(count, writes);
-    var saved = new lotus.agent.SavedSession(Session.start("old", Session.Mode.ASK), "/p", 1);
+    var saved = new SavedSession(Session.start("old", Session.Mode.ASK), "/p", 1);
     var back = h.reopen(saved, "old.session");
     assertThat(back.draft()).isEmpty();
     assertThat(back.drafts()).isEqualTo(h.drafts());
@@ -112,7 +114,7 @@ class SessionDraftsLawsTest {
     int i = closed % count;
     var gone = h.sessions().get(i).id();
     var after = h.without(i, Session.Mode.ASK);
-    var expected = new java.util.HashMap<>(h.drafts());
+    var expected = new HashMap<>(h.drafts());
     expected.remove(gone);
     assertThat(after.drafts()).isEqualTo(expected);
   }
@@ -136,9 +138,7 @@ class SessionDraftsLawsTest {
           case 0 -> h.current(target);
           case 1 -> h.fresh(Session.Mode.ASK);
           case 2 ->
-              h.reopen(
-                  new lotus.agent.SavedSession(Session.start("old", Session.Mode.ASK), "/p", 1),
-                  "f");
+              h.reopen(new SavedSession(Session.start("old", Session.Mode.ASK), "/p", 1), "f");
           default -> h.without(h.current(), Session.Mode.ASK);
         };
     var s = after.suggest();

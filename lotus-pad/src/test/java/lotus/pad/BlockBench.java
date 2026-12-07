@@ -1,14 +1,27 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.TreeSet;
+import lotus.agent.scope.ConsoleLogin;
+import lotus.agent.scope.FolderSnapshot;
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.core.Headless;
 import lotus.core.Interaction;
+import lotus.core.Point;
+import lotus.core.Pointer;
+import lotus.core.Size;
+import lotus.core.vt.Terminal;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.Processes;
 import lotus.render.SkiaText;
 
 /**
@@ -36,13 +49,13 @@ final class BlockBench {
     if (which.contains("startup")) {
       for (int i = 0; i < 3; i++) {
         long t = System.nanoTime();
-        var path = lotus.pad.SearchPath.ofLoginShell();
+        var path = SearchPath.ofLoginShell();
         long shell = ms(t);
         t = System.nanoTime();
         var git = Lotuspad.git(path);
         long g = ms(t);
         t = System.nanoTime();
-        var login = lotus.agent.scope.ConsoleLogin.find(path);
+        var login = ConsoleLogin.find(path);
         long c = ms(t);
         System.out.printf(
             Locale.ROOT,
@@ -114,7 +127,7 @@ final class BlockBench {
   private static void launch(Path big) throws Exception {
     var theme = Theme.light();
     try (var skia = SkiaText.of(theme.fonts().sans())) {
-      var path = lotus.pad.SearchPath.immediate();
+      var path = SearchPath.immediate();
       var env =
           new Pad.Env(
               () -> {},
@@ -123,21 +136,19 @@ final class BlockBench {
               new FrameBench.ReadyAgent(),
               p -> {},
               Pad.Watcher.NONE,
-              new DesktopShell(lotus.api.Platform.current()),
+              new DesktopShell(Platform.current()),
               List::of,
               LanguagePort.NONE,
               SessionFiles.home(),
               Lotuspad.git(path),
-              lotus.process.Processes.local(),
+              Processes.local(),
               HotExit.Backups.NONE);
       for (int i = 0; i < 3; i++) {
         long t = System.nanoTime();
         var program = Lotuspad.program(big, theme, Optional.empty(), env, PadView.Chrome.MAC);
         long built = ms(t);
         t = System.nanoTime();
-        var h =
-            lotus.core.Headless.start(
-                program, lotus.core.Size.of(1200, 800), skia, lotus.api.Platform.MAC);
+        var h = Headless.start(program, Size.of(1200, 800), skia, Platform.MAC);
         long started = ms(t);
         t = System.nanoTime();
         h.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
@@ -179,11 +190,11 @@ final class BlockBench {
         "\u001b[32mfile\u001b[0m /tmp/stab-big/node_modules/pkg12/lib/sub1/file7.js:42: const value"
             + " = compute(a, b) + 1; // x\r\n";
     var chunk = new byte[65536];
-    var bytes = line.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var bytes = line.getBytes(StandardCharsets.UTF_8);
     for (int i = 0; i < chunk.length; i++) {
       chunk[i] = bytes[i % bytes.length];
     }
-    var term = lotus.core.vt.Terminal.of(Terminals.COLUMNS, Terminals.ROWS);
+    var term = Terminal.of(Terminals.COLUMNS, Terminals.ROWS);
     for (int round = 0; round < 6; round++) {
       long t = System.nanoTime();
       for (int i = 0; i < 16; i++) {
@@ -198,7 +209,7 @@ final class BlockBench {
   }
 
   private static void lang(Path big) {
-    var path = lotus.pad.SearchPath.ofLoginShell();
+    var path = SearchPath.ofLoginShell();
     var languages = new LspClients(path);
     var file = big.resolve("src/pkg0/lib/sub0/file0.java");
     for (var f : List.of(file, big.resolve("src/pkg0/lib/sub0/x.rs"), big.resolve("README.md"))) {
@@ -219,7 +230,7 @@ final class BlockBench {
   }
 
   private static void git(Path big) throws IOException {
-    var git = Lotuspad.git(lotus.pad.SearchPath.ofLoginShell());
+    var git = Lotuspad.git(SearchPath.ofLoginShell());
     for (int i = 0; i < 3; i++) {
       long t = System.nanoTime();
       var repo = Changes.read(git, big);
@@ -232,7 +243,7 @@ final class BlockBench {
     for (var folder : List.of(big, Path.of(System.getProperty("big2", "/tmp/stab-big2")))) {
       for (int i = 0; i < 2; i++) {
         t = System.nanoTime();
-        var s = lotus.agent.scope.FolderSnapshot.take(folder);
+        var s = FolderSnapshot.take(folder);
         long take = ms(t);
         t = System.nanoTime();
         var changes = s.since();
@@ -249,7 +260,7 @@ final class BlockBench {
 
   private static void watch(Path big) throws Exception {
     try (var watcher = new FolderWatcher()) {
-      var folders = new java.util.TreeSet<Path>();
+      var folders = new TreeSet<Path>();
       folders.add(big);
       folders.add(big.resolve("assets"));
       folders.add(big.resolve("src"));
@@ -282,8 +293,7 @@ final class BlockBench {
     var scroll = new FrameBench.Stats("big folder, assets open: scroll");
     for (int i = 0; i < 120; i++) {
       rig.now += 1.0 / 60;
-      rig.feed(
-          new Interaction.Wheel(lotus.core.Point.of(100, 400), 0, (i / 30) % 2 == 0 ? 60 : -60));
+      rig.feed(new Interaction.Wheel(Point.of(100, 400), 0, (i / 30) % 2 == 0 ? 60 : -60));
       scroll.add(rig.frame());
     }
     scroll.print();
@@ -315,12 +325,12 @@ final class BlockBench {
             new FrameBench.ReadyAgent(),
             p -> {},
             Pad.Watcher.NONE,
-            new DesktopShell(lotus.api.Platform.current()),
+            new DesktopShell(Platform.current()),
             List::of,
             new LspClients(SearchPath.immediate()),
             SessionFiles.home(),
-            lotus.git.GitPort.NONE);
-    lotus.api.Next<Pad.Model, Pad.Msg> base = lotus.api.Next.of(rig.state);
+            GitPort.NONE);
+    Next<Pad.Model, Pad.Msg> base = Next.of(rig.state);
     for (int round = 0; round < 4; round++) {
       long t = System.nanoTime();
       int n = 500;
@@ -348,9 +358,7 @@ final class BlockBench {
     var hover = new FrameBench.Stats("60 tabs: pointer moves over the strip");
     for (int i = 0; i < 100; i++) {
       rig.now += 1.0 / 60;
-      rig.feed(
-          new Interaction.PointerInput(
-              new lotus.core.Pointer.Move(lotus.core.Point.of(300 + i * 7 % 600, 20))));
+      rig.feed(new Interaction.PointerInput(new Pointer.Move(Point.of(300 + i * 7 % 600, 20))));
       hover.add(rig.frame());
     }
     hover.print();

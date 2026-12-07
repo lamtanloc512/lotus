@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -226,7 +227,7 @@ final class MermaidState {
           var kind =
               state.group(2) == null
                   ? Kind.STATE
-                  : Kind.valueOf(state.group(2).toUpperCase(java.util.Locale.ROOT));
+                  : Kind.valueOf(state.group(2).toUpperCase(Locale.ROOT));
           var s = r.state(state.group(1), kind, state.group(1));
           if (kind != Kind.STATE) {
             s.kind()[0] = kind;

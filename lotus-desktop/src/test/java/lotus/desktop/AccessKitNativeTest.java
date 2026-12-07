@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
+import java.util.List;
+import lotus.api.Access;
+import lotus.api.Role;
+import lotus.api.ScrollAnchor;
+import lotus.api.Ui;
 import lotus.core.AccessAction;
+import lotus.core.Interaction;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,20 +52,20 @@ class AccessKitNativeTest {
   @Test
   void statesAndActionsReachTheLibrary() {
     var kit = kit();
-    var ui = lotus.api.Ui.<String>of();
+    var ui = Ui.<String>of();
     var tree =
         AccessUpdateLawsTest.app(
                 ui.column(
                         ui.button("Bold", "bold")
-                            .access(lotus.api.Access.empty().checked(true).disabled(true)),
+                            .access(Access.empty().checked(true).disabled(true)),
                         ui.column(
                                 ui.column(
-                                        java.util.List.of(
+                                        List.of(
                                             ui.row(ui.text("one")).key("a"),
                                             ui.row(ui.text("two")).key("b")))
                                     .windowed()
                                     .label("files"))
-                            .scrollY(lotus.api.ScrollAnchor.START)
+                            .scrollY(ScrollAnchor.START)
                             .height(100))
                     .grow(1))
             .access();
@@ -102,11 +108,11 @@ class AccessKitNativeTest {
     var tree = app.access();
     long id =
         tree.nodes().stream()
-            .filter(n -> n.role() == lotus.api.Role.TEXT_AREA)
+            .filter(n -> n.role() == Role.TEXT_AREA)
             .findFirst()
             .orElseThrow()
             .id();
-    app.read(AccessAction.SET_TEXT_SELECTION, id, new lotus.core.Interaction.Read.Select(1, 15));
+    app.read(AccessAction.SET_TEXT_SELECTION, id, new Interaction.Read.Select(1, 15));
     var update = AccessUpdate.full(app.access(), 2, "w");
     var written = kit.write(update);
     String said;

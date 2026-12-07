@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -9,14 +10,20 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 import lotus.agent.Json;
 import lotus.api.Result;
+import lotus.kit.Look;
 
 /**
  * Where themes are found to install: a registry of VS Code extensions. {@link OpenVsx} reads Open
@@ -99,7 +106,7 @@ interface Gallery {
    * @param theme what the manifest says of it
    * @param look how it looks
    */
-  record Preview(ExtensionManifest.Theme theme, lotus.kit.Look look) {
+  record Preview(ExtensionManifest.Theme theme, Look look) {
     public Preview {
       Objects.requireNonNull(theme, "theme");
       Objects.requireNonNull(look, "look");
@@ -134,7 +141,7 @@ interface Gallery {
       return out;
     } finally {
       try (var walk = Files.walk(dir)) {
-        for (var f : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        for (var f : walk.sorted(Comparator.reverseOrder()).toList()) {
           Files.deleteIfExists(f);
         }
       }
@@ -194,13 +201,13 @@ interface Gallery {
      * Thread-safe.
      */
     static final class Known {
-      private final java.util.LinkedHashMap<String, Boolean> answers;
+      private final LinkedHashMap<String, Boolean> answers;
 
       Known(int bound) {
         this.answers =
-            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+            new LinkedHashMap<>(16, 0.75f, true) {
               @Override
-              protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> eldest) {
+              protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
                 return size() > bound;
               }
             };
@@ -257,9 +264,9 @@ interface Gallery {
      * be fetched is kept, so a slow answer hides nothing, and its install says what is wrong.
      */
     List<Listing> colourThemes(List<Listing> found) throws IOException {
-      try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
         var asked = found.stream().map(l -> pool.submit(() -> givesColourTheme(l))).toList();
-        var out = new java.util.ArrayList<Listing>();
+        var out = new ArrayList<Listing>();
         for (int i = 0; i < found.size(); i++) {
           if (asked.get(i).get()) {
             out.add(found.get(i));
@@ -269,7 +276,7 @@ interface Gallery {
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new IOException("the search was stopped", e);
-      } catch (java.util.concurrent.ExecutionException e) {
+      } catch (ExecutionException e) {
         throw new IOException(e.getCause());
       }
     }
@@ -358,10 +365,10 @@ interface Gallery {
             vsix,
             (done, total) -> {
               if (done > LIMIT || total > LIMIT) {
-                throw new java.io.UncheckedIOException(new IOException(tooLarge));
+                throw new UncheckedIOException(new IOException(tooLarge));
               }
             });
-      } catch (java.io.UncheckedIOException e) {
+      } catch (UncheckedIOException e) {
         throw e.getCause();
       }
       if (Files.size(vsix) > LIMIT) {

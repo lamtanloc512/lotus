@@ -2,11 +2,27 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
+import lotus.a2ui.Json;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Outgoing;
+import lotus.agent.PluginStore;
+import lotus.agent.RateLimits;
 import lotus.agent.Session;
+import lotus.agent.claude.ClaudeCode;
+import lotus.agent.codex.Codex;
+import lotus.agent.opencode.OpenCode;
+import lotus.agent.opencode.SignIn;
+import lotus.agent.scope.AgentOptions;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.ConsoleLogin;
+import lotus.agent.setup.Importer;
+import lotus.agent.setup.SetupStore;
 
 /**
  * The coding agent as the editor sees it: start a request, answer a pause, stop, and the model
@@ -54,7 +70,7 @@ public interface AgentPort {
    * The name of the backend that runs the model of {@code settings}, as {@link #backend()} names
    * it.
    */
-  default String backend(lotus.agent.scope.AgentSettings settings) {
+  default String backend(AgentSettings settings) {
     return backend();
   }
 
@@ -63,7 +79,7 @@ public interface AgentPort {
    * the keys are the ones in use) from its next run on, whatever {@link #configure} sets for the
    * others later. Any thread.
    */
-  default void use(String session, lotus.agent.scope.AgentSettings settings) {}
+  default void use(String session, AgentSettings settings) {}
 
   /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */
   void answer(
@@ -143,8 +159,8 @@ public interface AgentPort {
    * runs it any more (a Claude Code process gone takes its tasks with it). Empty when the backend
    * cannot tell: Codex, or no answer in time. Call it in a command.
    */
-  default java.util.Optional<String> stopBackground(Path root, String session, String name) {
-    return java.util.Optional.empty();
+  default Optional<String> stopBackground(Path root, String session, String name) {
+    return Optional.empty();
   }
 
   /** Whether a model is set up (a key, or a local address). */
@@ -157,18 +173,15 @@ public interface AgentPort {
   String saveKey(String key) throws IOException;
 
   /** The model settings in use. */
-  default lotus.agent.scope.AgentSettings settings() {
-    return new lotus.agent.scope.AgentSettings(
-        lotus.agent.scope.AgentSettings.Provider.ANTHROPIC, "", model(), "");
+  default AgentSettings settings() {
+    return new AgentSettings(AgentSettings.Provider.ANTHROPIC, "", model(), "");
   }
 
   /**
    * Uses {@code settings} and {@code options} from the next run on, saving the model settings (the
    * key included) for the next launch.
    */
-  default void configure(
-      lotus.agent.scope.AgentSettings settings, lotus.agent.scope.AgentOptions options)
-      throws IOException {}
+  default void configure(AgentSettings settings, AgentOptions options) throws IOException {}
 
   /**
    * Whether signing in with an Anthropic Console account works here: the {@code ant} command line
@@ -184,8 +197,7 @@ public interface AgentPort {
    * name. Usage is billed to that account's API usage.
    */
   default String signIn() throws IOException {
-    throw new IOException(
-        "Install the Anthropic command line first: " + lotus.agent.scope.ConsoleLogin.INSTALL);
+    throw new IOException("Install the Anthropic command line first: " + ConsoleLogin.INSTALL);
   }
 
   /**
@@ -201,8 +213,8 @@ public interface AgentPort {
    * repository's {@code .git}, if it runs them in one: Codex's {@code config.toml}, Claude Code's
    * {@code settings.json}; none for Lotuspad's own agent, whose commands run as the user.
    */
-  default java.util.Optional<Path> sandboxSettings(String backend) {
-    return java.util.Optional.empty();
+  default Optional<Path> sandboxSettings(String backend) {
+    return Optional.empty();
   }
 
   /**
@@ -219,31 +231,31 @@ public interface AgentPort {
    * the UI thread; none when the backend cannot say without a turn (Claude Code), has no limits
    * (Lotuspad's own agent), or was asked less than a minute ago.
    */
-  default lotus.agent.RateLimits readLimits(String backend) throws IOException {
-    return lotus.agent.RateLimits.NONE;
+  default RateLimits readLimits(String backend) throws IOException {
+    return RateLimits.NONE;
   }
 
   /**
    * What the user entered on generated surfaces ({@link GenUi}), by block key, as kept between
    * launches ({@link #saveForms}); none at first.
    */
-  default Map<String, lotus.a2ui.Json> savedForms() {
+  default Map<String, Json> savedForms() {
     return Map.of();
   }
 
   /** Keeps {@code forms} for the next launch. */
-  default void saveForms(Map<String, lotus.a2ui.Json> forms) throws IOException {}
+  default void saveForms(Map<String, Json> forms) throws IOException {}
 
   /**
    * The limits each backend last reported, as kept between launches ({@link #saveLimits}); none at
    * first.
    */
-  default Map<String, lotus.agent.RateLimits> savedLimits() {
+  default Map<String, RateLimits> savedLimits() {
     return Map.of();
   }
 
   /** Keeps {@code limits}, by backend, for the next launch. */
-  default void saveLimits(Map<String, lotus.agent.RateLimits> limits) throws IOException {}
+  default void saveLimits(Map<String, RateLimits> limits) throws IOException {}
 
   /** Whether OpenAI's Codex command line is installed, so the agent can run on it. */
   default boolean canUseCodex() {
@@ -255,7 +267,7 @@ public interface AgentPort {
    * the browser opens on ChatGPT's sign-in, and this waits), and returns the model's name.
    */
   default String signInCodex() throws IOException {
-    throw new IOException("Install Codex first: " + lotus.agent.codex.Codex.INSTALL);
+    throw new IOException("Install Codex first: " + Codex.INSTALL);
   }
 
   /**
@@ -290,13 +302,13 @@ public interface AgentPort {
    * The user's settings folder ({@code ~/.lotuspad}), where new MCP servers, skills and commands
    * go; if any.
    */
-  default java.util.Optional<Path> settingsFolder() {
-    return java.util.Optional.empty();
+  default Optional<Path> settingsFolder() {
+    return Optional.empty();
   }
 
   /** Where the user's plugins and marketplaces are kept, if anywhere. */
-  default java.util.Optional<lotus.agent.PluginStore> plugins() {
-    return java.util.Optional.empty();
+  default Optional<PluginStore> plugins() {
+    return Optional.empty();
   }
 
   /**
@@ -308,16 +320,16 @@ public interface AgentPort {
    * Where Lotuspad keeps what the agent may use for every provider and how it is switched (ADR
    * 0082), if anywhere.
    */
-  default java.util.Optional<lotus.agent.setup.SetupStore> setupStore() {
-    return java.util.Optional.empty();
+  default Optional<SetupStore> setupStore() {
+    return Optional.empty();
   }
 
   /**
    * Copies in what Claude Code and Codex have that was not imported yet (ADR 0082); nothing by
    * default. Reads and writes the disk; call it in a command.
    */
-  default lotus.agent.setup.Importer.Result importSetup() {
-    return new lotus.agent.setup.Importer.Result(java.util.List.of(), java.util.List.of());
+  default Importer.Result importSetup() {
+    return new Importer.Result(List.of(), List.of());
   }
 
   /**
@@ -325,9 +337,8 @@ public interface AgentPort {
    * itself in {@code root}, by name (Claude Code's skills, plugin commands and MCP prompts); none
    * by default, and none before the backend has started there.
    */
-  default java.util.List<String> commands(
-      Path root, lotus.agent.scope.AgentSettings.Provider provider) {
-    return java.util.List.of();
+  default List<String> commands(Path root, AgentSettings.Provider provider) {
+    return List.of();
   }
 
   /**
@@ -335,8 +346,8 @@ public interface AgentPort {
    * skills, tools, MCP servers), as far as this backend tells; nothing by default. May start the
    * agent; call it in a command.
    */
-  default lotus.agent.Context context(Path root) throws IOException {
-    return lotus.agent.Context.EMPTY;
+  default Context context(Path root) throws IOException {
+    return Context.EMPTY;
   }
 
   /**
@@ -357,8 +368,8 @@ public interface AgentPort {
    * open and what to enter there. Lotuspad never sees the account's credentials. Starts the server;
    * call it in a command.
    */
-  default lotus.agent.opencode.SignIn.Attempt startOpenCodeSignIn() throws IOException {
-    throw new IOException("Install OpenCode first: " + lotus.agent.opencode.OpenCode.INSTALL);
+  default SignIn.Attempt startOpenCodeSignIn() throws IOException {
+    throw new IOException("Install OpenCode first: " + OpenCode.INSTALL);
   }
 
   /**
@@ -366,9 +377,8 @@ public interface AgentPort {
    * agent on OpenCode from now on. Blocks for up to the attempt's ten minutes; call it in a
    * command.
    */
-  default lotus.agent.opencode.SignIn.Status finishOpenCodeSignIn(
-      lotus.agent.opencode.SignIn.Attempt attempt) throws IOException {
-    throw new IOException("Install OpenCode first: " + lotus.agent.opencode.OpenCode.INSTALL);
+  default SignIn.Status finishOpenCodeSignIn(SignIn.Attempt attempt) throws IOException {
+    throw new IOException("Install OpenCode first: " + OpenCode.INSTALL);
   }
 
   /**
@@ -376,7 +386,7 @@ public interface AgentPort {
    * command.
    */
   default String openCodeStatus() throws IOException {
-    return "Not installed: " + lotus.agent.opencode.OpenCode.INSTALL;
+    return "Not installed: " + OpenCode.INSTALL;
   }
 
   /** Whether Codex is signed in, in a few words; asks Codex, so call it in a command. */
@@ -389,7 +399,7 @@ public interface AgentPort {
    * status}); asks Claude Code, so call it in a command.
    */
   default String claudeCodeStatus() throws IOException {
-    return "Not installed: " + lotus.agent.claude.ClaudeCode.INSTALL;
+    return "Not installed: " + ClaudeCode.INSTALL;
   }
 
   /**
@@ -397,7 +407,7 @@ public interface AgentPort {
    * tells whether it is signed in now, in the words of {@link #claudeCodeStatus} and {@link
    * #codexStatus}; blocks.
    */
-  default String signOutOf(lotus.agent.scope.AgentSettings.Provider provider) throws IOException {
+  default String signOutOf(AgentSettings.Provider provider) throws IOException {
     throw new IOException("Nothing to sign out of");
   }
 
@@ -408,9 +418,8 @@ public interface AgentPort {
    * The models the service {@code settings} sends to lists ({@link lotus.agent.scope.Catalog}):
    * asked over the network, so call it in a command.
    */
-  default java.util.List<lotus.agent.scope.Catalog.Entry> models(
-      lotus.agent.scope.AgentSettings settings) throws IOException {
-    return lotus.agent.scope.Catalog.fetch(
+  default List<Catalog.Entry> models(AgentSettings settings) throws IOException {
+    return Catalog.fetch(
         settings,
         () -> {
           throw new IllegalStateException("Not signed in to an Anthropic Console account");
@@ -418,23 +427,20 @@ public interface AgentPort {
   }
 
   /** The model lists kept from earlier launches, by host ({@link ModelLists}); none by default. */
-  default java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> keptModels()
-      throws IOException {
-    return java.util.Map.of();
+  default Map<String, List<Catalog.Entry>> keptModels() throws IOException {
+    return Map.of();
   }
 
   /** Keeps {@code lists} for the next launch; by default nothing is kept. */
-  default void keepModels(
-      java.util.Map<String, java.util.List<lotus.agent.scope.Catalog.Entry>> lists)
-      throws IOException {}
+  default void keepModels(Map<String, List<Catalog.Entry>> lists) throws IOException {}
 
   /** The user's bots ({@link Bots}), kept from earlier launches; none by default. */
-  default java.util.List<Bots.Bot> bots() throws IOException {
-    return java.util.List.of();
+  default List<Bots.Bot> bots() throws IOException {
+    return List.of();
   }
 
   /** Keeps {@code bots} for the next launch; by default nothing is kept. */
-  default void keepBots(java.util.List<Bots.Bot> bots) throws IOException {}
+  default void keepBots(List<Bots.Bot> bots) throws IOException {}
 
   /**
    * The sessions agents start ({@link lotus.agent.Crew}), as the window answers for them; {@link
@@ -472,8 +478,7 @@ public interface AgentPort {
         public void stop(String session) {}
 
         @Override
-        public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-            lotus.agent.scope.AgentSettings settings) throws IOException {
+        public List<Catalog.Entry> models(AgentSettings settings) throws IOException {
           throw new IOException("No agent");
         }
 

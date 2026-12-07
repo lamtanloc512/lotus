@@ -7,20 +7,25 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import lotus.api.Access;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Role;
+import lotus.api.ScrollAnchor;
 import lotus.api.Ui;
 import lotus.core.AccessAction;
+import lotus.core.AccessNode;
 import lotus.core.AccessTree;
 import lotus.core.Headless;
+import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.data.Offset;
 
 /**
  * What AccessKit is told is what the tree says: every node once, each where the tree places it in
@@ -82,8 +87,7 @@ class AccessUpdateLawsTest {
               next.add(m);
               return Next.of(List.copyOf(next));
             });
-    return Headless.start(p, lotus.core.Size.of(600, 400), TextMeasurer.monospace(), Platform.MAC)
-        .settle();
+    return Headless.start(p, Size.of(600, 400), TextMeasurer.monospace(), Platform.MAC).settle();
   }
 
   @Example
@@ -140,14 +144,10 @@ class AccessUpdateLawsTest {
         }
       }
       var screen = tree.screen(node.id()).orElseThrow();
-      assertThat(from[0]).isCloseTo(screen.x() * scale, org.assertj.core.data.Offset.offset(1e-3));
-      assertThat(from[1]).isCloseTo(screen.y() * scale, org.assertj.core.data.Offset.offset(1e-3));
-      assertThat(to[0])
-          .isCloseTo(
-              (screen.x() + screen.width()) * scale, org.assertj.core.data.Offset.offset(1e-3));
-      assertThat(to[1])
-          .isCloseTo(
-              (screen.y() + screen.height()) * scale, org.assertj.core.data.Offset.offset(1e-3));
+      assertThat(from[0]).isCloseTo(screen.x() * scale, Offset.offset(1e-3));
+      assertThat(from[1]).isCloseTo(screen.y() * scale, Offset.offset(1e-3));
+      assertThat(to[0]).isCloseTo((screen.x() + screen.width()) * scale, Offset.offset(1e-3));
+      assertThat(to[1]).isCloseTo((screen.y() + screen.height()) * scale, Offset.offset(1e-3));
     }
   }
 
@@ -165,7 +165,7 @@ class AccessUpdateLawsTest {
     var full = AccessUpdate.full(tree, 2, "w");
     assertThat(full.nodes().stream().filter(e -> e.role() != AccessUpdate.TEXT_RUN))
         .extracting(AccessUpdate.Entry::id)
-        .containsExactlyElementsOf(tree.nodes().stream().map(lotus.core.AccessNode::id).toList());
+        .containsExactlyElementsOf(tree.nodes().stream().map(AccessNode::id).toList());
     assertThat(full.focus()).isEqualTo(tree.focus());
     for (var e : full.nodes()) {
       if (e.role() == AccessUpdate.TEXT_RUN) {
@@ -197,16 +197,15 @@ class AccessUpdateLawsTest {
                                     UI.row(UI.text("two")).key("b")))
                             .windowed()
                             .label("files"))
-                    .scrollY(lotus.api.ScrollAnchor.START)
+                    .scrollY(ScrollAnchor.START)
                     .height(100),
-                UI.button("Bold", "bold")
-                    .access(lotus.api.Access.empty().checked(true).disabled(true)),
+                UI.button("Bold", "bold").access(Access.empty().checked(true).disabled(true)),
                 UI.row(UI.text("Saved"))
                     .access(
-                        lotus.api.Access.empty()
+                        Access.empty()
                             .label("Save status")
                             .role(Role.STATUS)
-                            .live(lotus.api.Access.Politeness.ASSERTIVE)))
+                            .live(Access.Politeness.ASSERTIVE)))
             .grow(1);
     var tree = app(view).access();
     var byLabel = new HashMap<String, AccessUpdate.Entry>();

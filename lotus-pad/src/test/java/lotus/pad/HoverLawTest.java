@@ -3,20 +3,37 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import lotus.agent.scope.AgentSettings;
+import lotus.api.Anchor;
+import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Position;
+import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.core.Headless;
+import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.process.ProcessEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -45,7 +62,7 @@ class HoverLawTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -58,13 +75,13 @@ class HoverLawTest {
   }
 
   /** The app drawn in the bundled look {@code look}, whatever the system's appearance is. */
-  private Headless<Model, Msg> start(lotus.kit.Look look) {
+  private Headless<Model, Msg> start(Look look) {
     var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
     return Headless.start(
             Lotuspad.program(
                 root,
                 Theme.light(),
-                java.util.Optional.empty(),
+                Optional.empty(),
                 Pad.Env.quitting(() -> {}),
                 PadView.Chrome.PLAIN,
                 prefs),
@@ -114,7 +131,7 @@ class HoverLawTest {
         if (b.style().hover().isEmpty()) {
           out.add("no hover: " + what);
         } else if (b.style().hover().get().background().isPresent()) {
-          var rest = over(b.style().background().orElse(lotus.api.Color.TRANSPARENT), under);
+          var rest = over(b.style().background().orElse(Color.TRANSPARENT), under);
           var hovered = over(b.style().hover().get().background().get(), under);
           int step =
               Math.max(
@@ -125,7 +142,7 @@ class HoverLawTest {
           }
         }
       }
-      surface = over(b.style().background().orElse(lotus.api.Color.TRANSPARENT), under);
+      surface = over(b.style().background().orElse(Color.TRANSPARENT), under);
     }
     for (var c : box.children()) {
       walk(c, surface, out);
@@ -133,7 +150,7 @@ class HoverLawTest {
   }
 
   /** {@code top} over the opaque colour {@code under}. */
-  private static int[] over(lotus.api.Color top, int[] under) {
+  private static int[] over(Color top, int[] under) {
     double a = top.alpha() / 255.0;
     return new int[] {
       (int) Math.round(top.red() * a + under[0] * (1 - a)),
@@ -176,13 +193,13 @@ class HoverLawTest {
    */
   @Example
   void theModelMenuAndTheEffortMenuInEveryStateAndLook() {
-    for (var look : lotus.kit.Look.bundled()) {
+    for (var look : Look.bundled()) {
       var port = ModelMenuTest.multi();
       port.failing.add("openrouter.ai");
       var env =
           new Pad.Env(
               () -> {},
-              java.util.Optional::empty,
+              Optional::empty,
               p -> {},
               port,
               p -> {},
@@ -193,12 +210,7 @@ class HoverLawTest {
       var app =
           Headless.start(
                   Lotuspad.program(
-                      root,
-                      Theme.light(),
-                      java.util.Optional.empty(),
-                      env,
-                      PadView.Chrome.PLAIN,
-                      prefs),
+                      root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs),
                   WINDOW,
                   TextMeasurer.monospace(),
                   Platform.MAC)
@@ -228,16 +240,12 @@ class HoverLawTest {
   @Example
   void anOpenChangesButtonsAndTheGuttersBarsInEveryBundledLook() {
     var base = "public class A {\n    int g() { return 2; }\n    int h;\n}\n";
-    for (var look : lotus.kit.Look.bundled()) {
+    for (var look : Look.bundled()) {
       var app = editor(start(look));
       var file = root.resolve("A.java");
       var text = app.state().doc().orElseThrow().text();
       var marks = Changes.marks(base, text);
-      app.send(
-              new Changes.Fetched(
-                  file,
-                  text,
-                  lotus.api.Result.ok(new Changes.Found(lotus.api.Rope.of(base), marks))))
+      app.send(new Changes.Fetched(file, text, Result.ok(new Changes.Found(Rope.of(base), marks))))
           .settle();
       for (var mark : marks) {
         app.send(new Hunks.Toggle(file, mark.baseFrom())).settle();
@@ -248,12 +256,12 @@ class HoverLawTest {
               .filter(v -> v.box().content() instanceof Node.Editor<?> e && e.text().equals(text))
               .findFirst()
               .orElseThrow();
-      var shown = new ArrayList<lotus.core.Interaction.Toolbar>();
+      var shown = new ArrayList<Interaction.Toolbar>();
       for (var row : view.blockRows()) {
         app.hover(view.left() + 4, row.y() + 2);
         shown.addAll(app.overlay().editors().get(view.box()).toolbars());
       }
-      assertThat(shown.stream().map(lotus.core.Interaction.Toolbar::rect).distinct())
+      assertThat(shown.stream().map(Interaction.Toolbar::rect).distinct())
           .as(look.name())
           .hasSize(marks.size());
       for (var bar : shown) {
@@ -281,7 +289,7 @@ class HoverLawTest {
         app.hover(r.x() + 1, r.y() + r.height() / 2);
         var now = app.overlay().editors().get(view.box()).bars().get(i);
         assertThat(now.hot()).as(look.name() + ": bar " + i).isTrue();
-        assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+        assertThat(app.cursor()).isEqualTo(Cursor.HAND);
       }
     }
     everyStateWasClean();
@@ -289,7 +297,7 @@ class HoverLawTest {
 
   @Example
   void theEditorWithTabsAndTheFolderInEveryBundledLook() {
-    for (var look : lotus.kit.Look.bundled()) {
+    for (var look : Look.bundled()) {
       var app = editor(start(look));
       assertNoBare(look.name() + ": editor, tabs, folder", app);
       app.send(new Harness.ToggleRight()).settle();
@@ -306,7 +314,7 @@ class HoverLawTest {
    */
   @Example
   void theStatusBarInBothViewsAndEveryBundledLook() {
-    for (var look : lotus.kit.Look.bundled()) {
+    for (var look : Look.bundled()) {
       var app = editor(start(look));
       var file = root.resolve("A.java");
       app.send(
@@ -333,7 +341,7 @@ class HoverLawTest {
           .settle();
       app.send(new Code.Event(Lsp.Status.failed("kotlin", "boom"))).settle();
       app.send(new Code.Event(Lsp.Status.loading("java", "jdtls", "Building 98%"))).settle();
-      app.send(new Pad.Caret(new lotus.api.Position(1, 3, 6, 4, 2))).settle();
+      app.send(new Pad.Caret(new Position(1, 3, 6, 4, 2))).settle();
       assertNoBare(look.name() + ": the status bar with everything", app);
       app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
       assertNoBare(look.name() + ": the status bar in the agent view", app);
@@ -347,7 +355,7 @@ class HoverLawTest {
    */
   @Example
   void theWelcomeScreenInEveryBundledLook() {
-    for (var look : lotus.kit.Look.bundled()) {
+    for (var look : Look.bundled()) {
       var prefs =
           Prefs.DEFAULT
               .theme(new ThemeChoice.Bundled(look.id()))
@@ -357,7 +365,7 @@ class HoverLawTest {
                   Lotuspad.welcome(
                       root,
                       Theme.light(),
-                      java.util.Optional.empty(),
+                      Optional.empty(),
                       Pad.Env.quitting(() -> {}),
                       PadView.Chrome.PLAIN,
                       prefs,
@@ -393,28 +401,23 @@ class HoverLawTest {
     app.send(new Pad.PanelClose()).send(new Pad.QuickShow()).settle();
     assertNoBare("quick open", app);
     app.send(new Pad.PanelClose())
-        .send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(500, 300, 1300, 800)))
+        .send(new Menus.ShowMenu(new Menus.Text(), new Anchor(500, 300, 1300, 800)))
         .settle();
     assertNoBare("text menu", app);
     app.send(new Menus.CloseMenu()).send(new Palette.Show()).settle();
     assertNoBare("palette", app);
     var zen =
         new ModelMenu.Backend(
-            "OpenCode Zen",
-            lotus.agent.scope.AgentSettings.Provider.OPENAI,
-            "https://opencode.ai/zen/v1");
+            "OpenCode Zen", AgentSettings.Provider.OPENAI, "https://opencode.ai/zen/v1");
     var router =
         new ModelMenu.Backend(
-            "OpenRouter",
-            lotus.agent.scope.AgentSettings.Provider.OPENAI,
-            "https://openrouter.ai/api/v1");
+            "OpenRouter", AgentSettings.Provider.OPENAI, "https://openrouter.ai/api/v1");
     app.send(new Palette.Close())
         .send(
             new Menus.ShowMenu(
                 new Menus.ModelPick(
-                    new ModelMenu.Open(
-                        "", "", List.of(router, zen), zen, java.util.Set.of(), false)),
-                new lotus.api.Anchor(900, 700, 1300, 800, 100, 28)))
+                    new ModelMenu.Open("", "", List.of(router, zen), zen, Set.of(), false)),
+                new Anchor(900, 700, 1300, 800, 100, 28)))
         .settle();
     assertNoBare("model menu", app);
     app.send(new Menus.CloseMenu()).send(new Settings.Show(Settings.Section.MODEL)).settle();
@@ -428,7 +431,7 @@ class HoverLawTest {
     var env =
         new Pad.Env(
             () -> {},
-            java.util.Optional::empty,
+            Optional::empty,
             p -> {},
             AgentPort.NONE,
             p -> {},
@@ -437,19 +440,18 @@ class HoverLawTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port);
     var app =
         Headless.start(
-                Lotuspad.program(
-                    root, Theme.light(), java.util.Optional.empty(), env, PadView.Chrome.PLAIN),
+                Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
                 WINDOW,
                 TextMeasurer.monospace(),
                 Platform.MAC)
             .settle();
     app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Terminals.Toggle()).settle();
     int first = app.state().terminals().active();
-    app.send(new Terminals.NewShell(java.util.Optional.empty())).settle();
+    app.send(new Terminals.NewShell(Optional.empty())).settle();
     var lines = new StringBuilder();
     for (int i = 0; i < 80; i++) {
       lines.append("line ").append(i).append("\r\n");
@@ -457,9 +459,7 @@ class HoverLawTest {
     for (int id : List.of(first, app.state().terminals().active())) {
       var pid = Terminals.Tab.pid(id);
       port.emit(
-          pid,
-          new lotus.process.ProcessEvent.Output(
-              pid, lines.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+          pid, new ProcessEvent.Output(pid, lines.toString().getBytes(StandardCharsets.UTF_8)));
     }
     app.settle().send(new Terminals.Scroll(app.state().terminals().active(), 20)).settle();
     assertNoBare("terminal tabs, a tab with news, scrolled back", app);
@@ -470,18 +470,13 @@ class HoverLawTest {
 
   @Example
   void theResultsTabItsExcerptsItsPopupAndItsMenu() throws IOException {
-    for (var look : List.of(lotus.kit.Look.modern(false), lotus.kit.Look.modern(true))) {
+    for (var look : List.of(Look.modern(false), Look.modern(true))) {
       var fx = new ReferencesFixture(root).write(5, 3);
       var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Bundled(look.id()));
       var app =
           Headless.start(
                   Lotuspad.program(
-                      root,
-                      Theme.light(),
-                      java.util.Optional.empty(),
-                      fx.env(),
-                      PadView.Chrome.PLAIN,
-                      prefs),
+                      root, Theme.light(), Optional.empty(), fx.env(), PadView.Chrome.PLAIN, prefs),
                   WINDOW,
                   TextMeasurer.monospace(),
                   Platform.MAC)
@@ -504,7 +499,7 @@ class HoverLawTest {
       app.send(
               new Menus.ShowMenu(
                   new Menus.Reference(tab.id(), tab.view().groups().get(2).hits().getFirst()),
-                  new lotus.api.Anchor(500, 300, 1300, 800)))
+                  new Anchor(500, 300, 1300, 800)))
           .settle();
       assertNoBare(look.name() + ": a place's menu", app);
       app.send(new Menus.CloseMenu()).settle();
@@ -529,13 +524,11 @@ class HoverLawTest {
                       main.resolve("EzyAbstractResponseApi1.java"),
                       new Lsp.Span(new Lsp.Pos(5, 13), new Lsp.Pos(5, 20)),
                       "")),
-              java.util.Map.of(),
+              Map.of(),
               root,
               "",
               0);
-      app.send(
-              new Menus.ShowMenu(
-                  new Menus.Choose(choice), new lotus.api.Anchor(400, 300, 1300, 800, 0, 20)))
+      app.send(new Menus.ShowMenu(new Menus.Choose(choice), new Anchor(400, 300, 1300, 800, 0, 20)))
           .settle();
       assertNoBare(look.name() + ": the popup of a short choice", app);
     }
@@ -548,11 +541,11 @@ class HoverLawTest {
         root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
     Files.write(root.resolve("logo.png"), AgentFilesTest.PNG);
     Files.write(root.resolve("blob.bin"), new byte[] {0, 1, 2, (byte) 0xff, (byte) 0xfe, 0, 0, 9});
-    for (var look : List.of(lotus.kit.Look.modern(false), lotus.kit.Look.modern(true))) {
+    for (var look : List.of(Look.modern(false), Look.modern(true))) {
       var env =
           new Pad.Env(
               () -> {},
-              java.util.Optional::empty,
+              Optional::empty,
               p -> {},
               new AgentFilesTest.Making(),
               p -> {},
@@ -563,12 +556,7 @@ class HoverLawTest {
       var app =
           Headless.start(
                   Lotuspad.program(
-                      root,
-                      Theme.light(),
-                      java.util.Optional.empty(),
-                      env,
-                      PadView.Chrome.PLAIN,
-                      prefs),
+                      root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs),
                   WINDOW,
                   TextMeasurer.monospace(),
                   Platform.MAC)
@@ -596,12 +584,12 @@ class HoverLawTest {
   @Example
   void aFileIconIsTheSameSizeInTheTabsAndInTheFolderRows() {
     var app = editor(Theme.light());
-    var sides = new java.util.TreeSet<Float>();
+    var sides = new TreeSet<Float>();
     pictures(app.measured().root(), sides);
     assertThat(sides).as("sizes of the pictures on screen").containsExactly(PadView.GLYPH);
   }
 
-  private static void pictures(LayoutBox<Msg> box, java.util.Set<Float> sides) {
+  private static void pictures(LayoutBox<Msg> box, Set<Float> sides) {
     if (box.content() instanceof Node.Picture<Msg> && box.bounds().width() < 40) {
       sides.add(box.bounds().width());
       assertThat(box.bounds().height()).isEqualTo(box.bounds().width());

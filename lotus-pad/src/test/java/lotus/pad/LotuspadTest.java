@@ -5,7 +5,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import lotus.api.Anchor;
+import lotus.api.Axis;
+import lotus.api.Color;
+import lotus.api.Modifier;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -33,7 +45,7 @@ class LotuspadTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -279,7 +291,7 @@ class LotuspadTest {
 
   @Example
   void quittingAsksOnlyWhenSomethingIsUnsaved() {
-    var quits = new java.util.concurrent.atomic.AtomicInteger();
+    var quits = new AtomicInteger();
     var app =
         Headless.start(
                 Lotuspad.program(root, Theme.light(), quits::incrementAndGet),
@@ -341,11 +353,10 @@ class LotuspadTest {
     assertThat(app.dump()).contains("Syntax colours: Night");
     var syntax = app.state().syntax().orElseThrow();
     assertThat(syntax.style("source.java", "keyword.control.java").color())
-        .contains(lotus.api.Color.hex(0xff79c6));
+        .contains(Color.hex(0xff79c6));
     app.press("src").settle().press("Main.java").settle();
     var editor = app.overlay().editors().keySet().iterator().next().content();
-    assertThat(((lotus.api.Node.Editor<?>) editor).style().background())
-        .contains(lotus.api.Color.hex(0x101020));
+    assertThat(((Node.Editor<?>) editor).style().background()).contains(Color.hex(0x101020));
     app.press("notes.txt")
         .settle()
         .send(new Pad.UseSyntax())
@@ -357,13 +368,11 @@ class LotuspadTest {
   @Example
   void openFolderSwitchesThePanelAndKeepsTheTabs() throws IOException {
     var other = Files.createDirectories(root.resolve("docs"));
-    var remembered = new java.util.ArrayList<Path>();
-    var env =
-        new Pad.Env(() -> {}, () -> java.util.Optional.of(other), remembered::add, AgentPort.NONE);
+    var remembered = new ArrayList<Path>();
+    var env = new Pad.Env(() -> {}, () -> Optional.of(other), remembered::add, AgentPort.NONE);
     var app =
         Headless.start(
-                Lotuspad.program(
-                    root, Theme.light(), java.util.Optional.empty(), env, PadView.Chrome.MAC),
+                Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.MAC),
                 Size.of(1200, 800),
                 TextMeasurer.monospace(),
                 Platform.MAC)
@@ -377,13 +386,9 @@ class LotuspadTest {
     assertThat(app.dump()).contains("text \"PROJECTS\"").contains("text \"readme.md\"");
     assertThat(app.state().docs()).hasSize(1); // notes.txt stays open
     assertThat(remembered).containsExactly(other.toAbsolutePath().normalize());
-    var cancelled =
-        new Pad.Env(() -> {}, java.util.Optional::empty, remembered::add, AgentPort.NONE);
+    var cancelled = new Pad.Env(() -> {}, Optional::empty, remembered::add, AgentPort.NONE);
     var same =
-        Pad.update(
-            app.state(),
-            new Pad.FolderChosen(lotus.api.Result.ok(java.util.Optional.empty())),
-            cancelled);
+        Pad.update(app.state(), new Pad.FolderChosen(Result.ok(Optional.empty())), cancelled);
     assertThat(same.state().root()).isEqualTo(app.state().root());
   }
 
@@ -426,12 +431,12 @@ class LotuspadTest {
     var app = pad().doubleClick("notes.txt").settle();
     Files.writeString(root.resolve("notes.txt"), "rewritten\n");
     Files.writeString(root.resolve("added.txt"), "new\n");
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("rewritten\n");
     assertThat(app.dump()).contains("text \"added.txt\"");
     app.type("mine ").frame();
     Files.writeString(root.resolve("notes.txt"), "again\n");
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(app.state().doc().orElseThrow().text())
         .contains("mine "); // unsaved work is never lost
     assertThat(app.state().notice()).contains("changed on disk");
@@ -463,7 +468,7 @@ class LotuspadTest {
         .extracting(Pad.Tab::name)
         .containsExactly("notes.txt", "readme.md");
     assertThat(app.state().harness().dialog())
-        .contains(new Unsaved.Ask(java.util.List.of(app.state().docs().getFirst().id())));
+        .contains(new Unsaved.Ask(List.of(app.state().docs().getFirst().id())));
   }
 
   /** New File, New Folder and Rename ask for a name in a bar; renaming moves the open tab along. */
@@ -555,7 +560,7 @@ class LotuspadTest {
     assertThat(app.state().expanded())
         .as("a command click picks, it does not open")
         .doesNotContain(root.resolve("docs"));
-    app.hold(lotus.api.Modifier.SHIFT).press("src").release().settle();
+    app.hold(Modifier.SHIFT).press("src").release().settle();
     var rows = PadView.rows(app.state()).stream().map(PadView.Row::path).toList();
     int a = rows.indexOf(root.resolve("docs")), b = rows.indexOf(root.resolve("src"));
     assertThat(app.state().projects().picked().paths())
@@ -586,7 +591,7 @@ class LotuspadTest {
     app.holdCommand().press("src").release().settle();
     app.send(
             new Menus.ShowMenu(
-                new Menus.Folder(root.resolve("src")), new lotus.api.Anchor(100, 200, 1200, 800)))
+                new Menus.Folder(root.resolve("src")), new Anchor(100, 200, 1200, 800)))
         .settle();
     assertThat(app.dump())
         .contains("Ask the Agent About Them")
@@ -693,12 +698,12 @@ class LotuspadTest {
   void theEditorSplitsIntoTwoOrThreePanes() {
     var app = pad().doubleClick("notes.txt").settle();
     app.press("src").settle().doubleClick("Main.java").settle();
-    app.send(new Panes.Layout(3, lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.Layout(3, Axis.ROW)).settle();
     assertThat(app.state().panes().leaves()).hasSize(3);
-    app.send(new Panes.Layout(2, lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.Layout(2, Axis.ROW)).settle();
     assertThat(app.state().panes().leaves()).hasSize(2);
     assertThat(app.state().panes().leaves()).extracting(Panes.Leaf::shown).doesNotHaveDuplicates();
-    app.send(new Panes.Layout(1, lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.Layout(1, Axis.ROW)).settle();
     assertThat(app.state().panes().split()).isFalse();
     assertThat(app.state().docs()).hasSize(2);
   }

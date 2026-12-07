@@ -7,10 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -37,7 +39,7 @@ class OutlineTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -72,7 +74,7 @@ class OutlineTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}

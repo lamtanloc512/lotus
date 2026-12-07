@@ -1,8 +1,19 @@
 package lotus.core;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import lotus.api.Anchor;
+import lotus.api.Axis;
+import lotus.api.Cursor;
+import lotus.api.Drag;
+import lotus.api.Handler;
+import lotus.api.Modifier;
+import lotus.api.Node;
+import lotus.api.Pinch;
+import lotus.api.Platform;
 
 /**
  * The pointer as an explicit state machine: presses and drags, from raw pointer events and the
@@ -49,8 +60,7 @@ public final class Pointer {
    * @param place where the target stood on screen
    * @param <M> the message type
    */
-  public record Pressing<M>(
-      LayoutBox<M> target, Point origin, lotus.api.Drag.Room within, Rect place)
+  public record Pressing<M>(LayoutBox<M> target, Point origin, Drag.Room within, Rect place)
       implements State<M> {
     public Pressing {
       Objects.requireNonNull(target, "target");
@@ -76,10 +86,7 @@ public final class Pointer {
    * @param <M> the message type
    */
   public record Dragging<M>(
-      LayoutBox<M> target,
-      lotus.api.Handler.OnDrag<M> drag,
-      Point origin,
-      lotus.api.Drag.Room within)
+      LayoutBox<M> target, Handler.OnDrag<M> drag, Point origin, Drag.Room within)
       implements State<M> {
     public Dragging {
       Objects.requireNonNull(within, "within");
@@ -129,7 +136,7 @@ public final class Pointer {
       if (HitTest.pressable(box) || dragOf(box).isPresent()) {
         return Optional.empty();
       }
-      if (box.content() instanceof lotus.api.Node.Box<M> b && b.style().pans().orElse(false)) {
+      if (box.content() instanceof Node.Box<M> b && b.style().pans().orElse(false)) {
         for (var e : Scrolling.boxes(measured).entrySet()) {
           if (e.getValue().content() == box.content()) {
             return Optional.of(new Panning<>(e.getKey(), at));
@@ -144,10 +151,8 @@ public final class Pointer {
   /**
    * The shape the pointer keeps for the whole of a drag: resize arrows along the axis it moves on.
    */
-  public static lotus.api.Cursor shape(lotus.api.Handler.OnDrag<?> drag) {
-    return drag.axis() == lotus.api.Axis.COLUMN
-        ? lotus.api.Cursor.RESIZE_ROW
-        : lotus.api.Cursor.RESIZE_COLUMN;
+  public static Cursor shape(Handler.OnDrag<?> drag) {
+    return drag.axis() == Axis.COLUMN ? Cursor.RESIZE_ROW : Cursor.RESIZE_COLUMN;
   }
 
   /**
@@ -156,11 +161,11 @@ public final class Pointer {
    * arrow, since nothing is resized; else resize arrows along the axis ({@link
    * #shape(lotus.api.Handler.OnDrag)}), as a splitter's.
    */
-  public static lotus.api.Cursor shape(Dragging<?> d) {
-    if (d.target().content() instanceof lotus.api.Node.Box<?> b && b.style().cursor().isPresent()) {
+  public static Cursor shape(Dragging<?> d) {
+    if (d.target().content() instanceof Node.Box<?> b && b.style().cursor().isPresent()) {
       return b.style().cursor().get();
     }
-    return HitTest.pressable(d.target()) ? lotus.api.Cursor.ARROW : shape(d.drag());
+    return HitTest.pressable(d.target()) ? Cursor.ARROW : shape(d.drag());
   }
 
   /** The deepest node under {@code at} that can be dragged, with its handler. */
@@ -168,17 +173,16 @@ public final class Pointer {
     var path = HitTest.path(measured, at);
     for (int i = path.size() - 1; i >= 0; i--) {
       var box = path.get(i);
-      if (box.content() instanceof lotus.api.Node.Box<M> b && !HitTest.pressable(box)) {
+      if (box.content() instanceof Node.Box<M> b && !HitTest.pressable(box)) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnDrag<M> d) {
+          if (h instanceof Handler.OnDrag<M> d) {
             var parent = measured.screen(path, i > 0 ? i - 1 : i);
             return Optional.of(
                 new Dragging<>(
                     box,
                     d,
                     at,
-                    new lotus.api.Drag.Room(
-                        parent.x(), parent.y(), parent.width(), parent.height())));
+                    new Drag.Room(parent.x(), parent.y(), parent.width(), parent.height())));
           }
         }
       }
@@ -242,12 +246,11 @@ public final class Pointer {
     var path = HitTest.path(measured, at);
     var window = measured.root().bounds();
     for (int i = path.size() - 1; i >= 0; i--) {
-      if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+      if (path.get(i).content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnContextMenu<M> menu) {
+          if (h instanceof Handler.OnContextMenu<M> menu) {
             return Optional.of(
-                menu.message(
-                    new lotus.api.Anchor(at.x(), at.y(), window.width(), window.height())));
+                menu.message(new Anchor(at.x(), at.y(), window.width(), window.height())));
           }
         }
       }
@@ -259,9 +262,9 @@ public final class Pointer {
   static <M> Optional<M> middleAt(Measured<M> measured, Point at) {
     var path = HitTest.path(measured, at);
     for (int i = path.size() - 1; i >= 0; i--) {
-      if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+      if (path.get(i).content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnMiddlePress<M>(var message)) {
+          if (h instanceof Handler.OnMiddlePress<M>(var message)) {
             return Optional.of(message);
           }
         }
@@ -277,14 +280,13 @@ public final class Pointer {
   static <M> Optional<M> zoomAt(Measured<M> measured, Point at, float factor) {
     var path = HitTest.path(measured, at);
     for (int i = path.size() - 1; i >= 0; i--) {
-      if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+      if (path.get(i).content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnZoom<M> zoom) {
+          if (h instanceof Handler.OnZoom<M> zoom) {
             var r = measured.screen(path, i);
             return Optional.of(
                 zoom.message(
-                    new lotus.api.Pinch(
-                        factor, at.x() - r.x(), at.y() - r.y(), r.width(), r.height())));
+                    new Pinch(factor, at.x() - r.x(), at.y() - r.y(), r.width(), r.height())));
           }
         }
       }
@@ -293,10 +295,10 @@ public final class Pointer {
   }
 
   /** The drag handler of {@code box}, if it has one. */
-  private static <M> Optional<lotus.api.Handler.OnDrag<M>> dragOf(LayoutBox<M> box) {
-    if (box.content() instanceof lotus.api.Node.Box<M> b) {
+  private static <M> Optional<Handler.OnDrag<M>> dragOf(LayoutBox<M> box) {
+    if (box.content() instanceof Node.Box<M> b) {
       for (var h : b.handlers()) {
-        if (h instanceof lotus.api.Handler.OnDrag<M> d) {
+        if (h instanceof Handler.OnDrag<M> d) {
           return Optional.of(d);
         }
       }
@@ -317,7 +319,7 @@ public final class Pointer {
             new Pressing<>(
                 path.get(i),
                 at,
-                new lotus.api.Drag.Room(r.x(), r.y(), r.width(), r.height()),
+                new Drag.Room(r.x(), r.y(), r.width(), r.height()),
                 measured.screen(path, i)));
       }
     }
@@ -327,9 +329,9 @@ public final class Pointer {
   /** The keys of the keyed nodes under {@code at}, innermost first. */
   static <M> List<Object> keysAt(Measured<M> measured, Point at) {
     var path = HitTest.path(measured, at);
-    var out = new java.util.ArrayList<Object>();
+    var out = new ArrayList<Object>();
     for (int i = path.size() - 1; i >= 0; i--) {
-      if (path.get(i).node() instanceof lotus.api.Node.Keyed<M> k) {
+      if (path.get(i).node() instanceof Node.Keyed<M> k) {
         out.add(k.key().value());
       }
     }
@@ -340,9 +342,9 @@ public final class Pointer {
   static <M> Optional<M> doublePressAt(Measured<M> measured, Point at) {
     var path = HitTest.path(measured, at);
     for (int i = path.size() - 1; i >= 0; i--) {
-      if (path.get(i).content() instanceof lotus.api.Node.Box<M> b) {
+      if (path.get(i).content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
-          if (h instanceof lotus.api.Handler.OnDoublePress<M>(var message)) {
+          if (h instanceof Handler.OnDoublePress<M>(var message)) {
             return Optional.of(message);
           }
         }
@@ -375,7 +377,7 @@ public final class Pointer {
    * screen.
    */
   public static <M> Step<M> step(State<M> state, Event event, Measured<M> measured) {
-    return step(state, event, measured, java.util.Set.of(), lotus.api.Platform.MAC);
+    return step(state, event, measured, Set.of(), Platform.MAC);
   }
 
   /**
@@ -384,11 +386,7 @@ public final class Pointer {
    * sends its {@link lotus.api.Handler.OnPressHeld} message.
    */
   public static <M> Step<M> step(
-      State<M> state,
-      Event event,
-      Measured<M> measured,
-      java.util.Set<lotus.api.Modifier> held,
-      lotus.api.Platform platform) {
+      State<M> state, Event event, Measured<M> measured, Set<Modifier> held, Platform platform) {
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(event, "event");
     Objects.requireNonNull(measured, "measured");
@@ -405,8 +403,8 @@ public final class Pointer {
               List.of(
                   new Send<>(
                       drag.message(
-                          new lotus.api.Drag(
-                              lotus.api.Drag.Phase.START,
+                          new Drag(
+                              Drag.Phase.START,
                               0,
                               0,
                               o.x(),
@@ -415,8 +413,8 @@ public final class Pointer {
                               keysAt(measured, o)))),
                   new Send<>(
                       drag.message(
-                          new lotus.api.Drag(
-                              lotus.api.Drag.Phase.MOVE,
+                          new Drag(
+                              Drag.Phase.MOVE,
                               at.x() - o.x(),
                               at.y() - o.y(),
                               at.x(),
@@ -429,8 +427,8 @@ public final class Pointer {
         }
         if (state instanceof Dragging<M> d) {
           var moved =
-              new lotus.api.Drag(
-                  lotus.api.Drag.Phase.MOVE,
+              new Drag(
+                  Drag.Phase.MOVE,
                   at.x() - d.origin().x(),
                   at.y() - d.origin().y(),
                   at.x(),
@@ -448,8 +446,8 @@ public final class Pointer {
           var started =
               d.drag()
                   .message(
-                      new lotus.api.Drag(
-                          lotus.api.Drag.Phase.START,
+                      new Drag(
+                          Drag.Phase.START,
                           0,
                           0,
                           at.x(),
@@ -466,8 +464,8 @@ public final class Pointer {
       }
       case Up(var at) when state instanceof Dragging<M> d -> {
         var ended =
-            new lotus.api.Drag(
-                lotus.api.Drag.Phase.END,
+            new Drag(
+                Drag.Phase.END,
                 at.x() - d.origin().x(),
                 at.y() - d.origin().y(),
                 at.x(),
@@ -493,11 +491,11 @@ public final class Pointer {
         if (!same) {
           yield new Step<>(idle, List.of());
         }
-        var effects = new java.util.ArrayList<Effect<M>>();
+        var effects = new ArrayList<Effect<M>>();
         effects.add(new Send<>(message.get()));
-        if (target.content() instanceof lotus.api.Node.Box<M> b) {
+        if (target.content() instanceof Node.Box<M> b) {
           for (var h : b.handlers()) {
-            if (h instanceof lotus.api.Handler.PressKeys<M>(var keystroke)) {
+            if (h instanceof Handler.PressKeys<M>(var keystroke)) {
               effects.add(new PressKeys<>(keystroke));
             }
           }

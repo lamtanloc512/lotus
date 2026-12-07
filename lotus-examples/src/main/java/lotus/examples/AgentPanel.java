@@ -3,6 +3,7 @@ package lotus.examples;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import lotus.api.Align;
 import lotus.api.Cmd;
@@ -108,7 +109,7 @@ public final class AgentPanel {
       return change(id, w -> w.with(status, w.lines(), w.draft()));
     }
 
-    Model change(String id, java.util.function.UnaryOperator<Worktree> f) {
+    Model change(String id, UnaryOperator<Worktree> f) {
       var out = new ArrayList<Worktree>();
       for (var w : worktrees) {
         out.add(w.id().equals(id) ? f.apply(w) : w);

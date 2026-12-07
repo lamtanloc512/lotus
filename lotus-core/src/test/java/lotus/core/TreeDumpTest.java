@@ -2,6 +2,7 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
@@ -36,7 +37,7 @@ class TreeDumpTest {
         ui.row(
                 ui.text("a \"q\"").fontWeight(FontWeight.BOLD).color(Color.hex(0x112233)),
                 ui.spacer(2),
-                ui.column(ui.each(java.util.List.of("x"), s -> s, ui::text)))
+                ui.column(ui.each(List.of("x"), s -> s, ui::text)))
             .padding(Insets.of(1, 2, 3, 4))
             .background(Color.WHITE)
             .radius(4.5f)

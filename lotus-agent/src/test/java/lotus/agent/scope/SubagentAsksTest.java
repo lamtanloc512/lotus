@@ -2,6 +2,7 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -22,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import lotus.agent.AgentEvent;
 import lotus.agent.EventOrder;
 import lotus.agent.Session;
@@ -56,7 +59,7 @@ class SubagentAsksTest {
   void clean() throws IOException {
     for (var folder : List.of(root, userFolder)) {
       try (var walk = Files.walk(folder)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -70,7 +73,7 @@ class SubagentAsksTest {
   }
 
   private static Flux<ChatResponse> call(String id, String tool, Map<String, Object> input) {
-    var json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(input).toString();
+    var json = new ObjectMapper().valueToTree(input).toString();
     return Flux.just(
         response(ToolUseBlock.builder().id(id).name(tool).input(input).content(json).build()));
   }
@@ -341,7 +344,7 @@ class SubagentAsksTest {
     }
   }
 
-  private static void waitFor(java.util.function.BooleanSupplier done) throws InterruptedException {
+  private static void waitFor(BooleanSupplier done) throws InterruptedException {
     for (int i = 0; i < 200 && !done.getAsBoolean(); i++) {
       Thread.sleep(50);
     }

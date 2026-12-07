@@ -3,11 +3,14 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import lotus.api.Color;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.motion.Spring;
@@ -84,7 +87,7 @@ class MotionTest {
   @Property(tries = 200)
   void rememberingTheLastPassOfMotionChangesNothing(
       @ForAll @net.jqwik.api.constraints.Size(max = 30)
-          java.util.List<@IntRange(min = 0, max = 4) Integer> moves) {
+          List<@IntRange(min = 0, max = 4) Integer> moves) {
     assertThat(script(moves, true)).isEqualTo(script(moves, false));
   }
 
@@ -92,12 +95,11 @@ class MotionTest {
    * The interaction states after each of {@code moves}, with {@link Interaction#sync}'s memo on or
    * off.
    */
-  private static java.util.List<Interaction.State<Msg>> script(
-      java.util.List<Integer> moves, boolean memo) {
+  private static List<Interaction.State<Msg>> script(List<Integer> moves, boolean memo) {
     Interaction.syncMemo = memo;
     try {
       var app = app(false);
-      var states = new java.util.ArrayList<Interaction.State<Msg>>();
+      var states = new ArrayList<Interaction.State<Msg>>();
       for (int move : moves) {
         switch (move) {
           case 0 -> app.hover(50, 20);
@@ -193,7 +195,7 @@ class MotionTest {
   void macScrollbarsShowWhileScrollingThenFade() {
     var lists =
         Headless.start(
-            Lists.program(30, lotus.api.ScrollAnchor.START),
+            Lists.program(30, ScrollAnchor.START),
             Size.of(200, 200),
             TextMeasurer.monospace(),
             Platform.MAC);
@@ -209,7 +211,7 @@ class MotionTest {
     assertThat(lists.overlay().scrollbars().getFirst().alpha()).isBetween(0f, 1f);
     var linux =
         Headless.start(
-                Lists.program(30, lotus.api.ScrollAnchor.START),
+                Lists.program(30, ScrollAnchor.START),
                 Size.of(200, 200),
                 TextMeasurer.monospace(),
                 Platform.LINUX)

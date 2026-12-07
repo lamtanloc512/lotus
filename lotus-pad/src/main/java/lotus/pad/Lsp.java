@@ -4,12 +4,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
+import lotus.api.Rope;
 import lotus.api.TextRange;
 
 /**
@@ -366,11 +369,9 @@ final class Lsp {
                       : LOADING.matcher(text).matches() ? ServerState.LOADING : ServerState.READY;
     }
 
-    private static final java.util.regex.Pattern STOPPED =
-        java.util.regex.Pattern.compile(
-            "\\S+ stopped \\d+ times: .*", java.util.regex.Pattern.DOTALL);
-    private static final java.util.regex.Pattern LOADING =
-        java.util.regex.Pattern.compile("[^\\s:]+: .*", java.util.regex.Pattern.DOTALL);
+    private static final Pattern STOPPED =
+        Pattern.compile("\\S+ stopped \\d+ times: .*", Pattern.DOTALL);
+    private static final Pattern LOADING = Pattern.compile("[^\\s:]+: .*", Pattern.DOTALL);
   }
 
   /**
@@ -437,7 +438,7 @@ final class Lsp {
    * (Lotuspad's documents): found through the rope's line index, without reading the text before
    * it. For such a text it is {@link #pos}.
    */
-  static Pos posInLines(lotus.api.Rope text, int i) {
+  static Pos posInLines(Rope text, int i) {
     int at = Math.clamp(i, 0, text.length());
     int bom = bomLength(text);
     if (at < bom) {
@@ -452,7 +453,7 @@ final class Lsp {
    * through the rope's line index, without reading the text before it. For such a text it is {@link
    * #index}.
    */
-  static int indexInLines(lotus.api.Rope text, Pos p) {
+  static int indexInLines(Rope text, Pos p) {
     if (p.line() >= text.lineCount()) {
       return text.length();
     }
@@ -468,7 +469,7 @@ final class Lsp {
    * (it is never sent, so positions would shift under the server). Law ({@code LspSyncLawsTest}):
    * applied to {@code before}, the edit gives {@code after}.
    */
-  static Optional<Edit> sync(lotus.api.Rope before, lotus.api.Rope after) {
+  static Optional<Edit> sync(Rope before, Rope after) {
     if (bomLength(before) != bomLength(after)) {
       return Optional.empty();
     }
@@ -923,12 +924,11 @@ final class Lsp {
    * The word that character {@code index} is part of; none when it is not a word character or is
    * outside the text.
    */
-  static java.util.Optional<lotus.api.TextRange> wordAt(CharSequence text, int index) {
+  static Optional<TextRange> wordAt(CharSequence text, int index) {
     if (index < 0 || index >= text.length() || !isWord(text.charAt(index))) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
-    return java.util.Optional.of(
-        new lotus.api.TextRange(wordStart(text, index + 1), wordEnd(text, index)));
+    return Optional.of(new TextRange(wordStart(text, index + 1), wordEnd(text, index)));
   }
 
   /** Where the word at {@code caret} ends: the end of the word the caret is in or at the end of. */
@@ -1066,7 +1066,7 @@ final class Lsp {
    */
   static List<Token> tokens(int[] data, List<String> types, List<String> modifiers) {
     var out = new ArrayList<Token>(data.length / 5);
-    var sets = new java.util.HashMap<Integer, List<String>>();
+    var sets = new HashMap<Integer, List<String>>();
     int line = 0;
     int character = 0;
     for (int i = 0; i + 4 < data.length; i += 5) {

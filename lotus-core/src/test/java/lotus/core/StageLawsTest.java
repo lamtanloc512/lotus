@@ -13,6 +13,7 @@ import lotus.motion.Track;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -175,7 +176,7 @@ class StageLawsTest {
    * The sample macOS CI found: the next change, rounded from the page's start, lay past the real
    * one.
    */
-  @net.jqwik.api.Example
+  @Example
   void theNextChangeIsNeverPastThePageTurn() {
     aFlipbookHoldsItsPageUntilTheNextChange(11, 0.1, 231.7, 0.26);
   }

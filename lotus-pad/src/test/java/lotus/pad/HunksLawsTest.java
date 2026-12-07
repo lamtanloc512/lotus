@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lotus.api.Rope;
 import lotus.git.Gutter;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -82,7 +83,7 @@ class HunksLawsTest {
       @ForAll("texts") String base, @ForAll("texts") String text) {
     var b = Hunks.Lines.of(base).lines();
     for (var mark : Changes.marks(base, text)) {
-      assertThat(Hunks.removed(lotus.api.Rope.of(base), mark))
+      assertThat(Hunks.removed(Rope.of(base), mark))
           .isEqualTo(b.subList(mark.baseFrom(), mark.baseTo()));
     }
   }

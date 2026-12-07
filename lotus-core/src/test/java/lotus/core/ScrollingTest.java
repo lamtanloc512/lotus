@@ -3,6 +3,7 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import lotus.api.Keystroke;
@@ -266,7 +267,7 @@ class ScrollingTest {
     var app = list(30, ScrollAnchor.START);
     app.key("pagedown");
     assertThat(app.dump()).contains("scroll /1 0/360"); // a smooth scroll starts where it is
-    app.advance(java.time.Duration.ofMillis(100));
+    app.advance(Duration.ofMillis(100));
     assertThat(app.moving()).isTrue();
     app.idle();
     assertThat(app.dump()).contains("scroll /1 125/360"); // a page: the list's height less a line

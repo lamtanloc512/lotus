@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -230,11 +231,11 @@ final class ScriptedGit implements GitPort {
     for (var path : tracked) {
       var text = head.get(path);
       if (text != null) {
-        java.nio.file.Files.writeString(r.resolve(path), text);
+        Files.writeString(r.resolve(path), text);
       }
     }
     for (var path : untracked) {
-      java.nio.file.Files.deleteIfExists(r.resolve(path));
+      Files.deleteIfExists(r.resolve(path));
     }
   }
 

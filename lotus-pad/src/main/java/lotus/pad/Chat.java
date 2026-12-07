@@ -1,12 +1,19 @@
 package lotus.pad;
 
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import lotus.a2ui.Json;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Image;
 
 /**
  * What the conversation and its right-hand panel show open, closed or how tall: view state the user
@@ -54,9 +61,9 @@ record Chat(
     Map<String, FilePreview> previews,
     Map<String, List<Review.Note>> reviews,
     boolean overview,
-    Map<java.nio.file.Path, AgentSetup> setups,
-    Map<String, lotus.a2ui.Json> forms,
-    Map<String, lotus.api.Image> pictures,
+    Map<Path, AgentSetup> setups,
+    Map<String, Json> forms,
+    Map<String, Image> pictures,
     Map<String, QuestionCard> asks) {
 
   /** The least and most of the panel's height the sections above Changes take. */
@@ -87,7 +94,7 @@ record Chat(
           Customize.Shown.EMPTY,
           Float.NaN,
           Map.of(),
-          new ModelMenu.Backend("", lotus.agent.scope.AgentSettings.Provider.OPENAI, ""),
+          new ModelMenu.Backend("", AgentSettings.Provider.OPENAI, ""),
           Map.of(),
           Map.of(),
           Map.of(),
@@ -154,24 +161,24 @@ record Chat(
       boolean edits,
       boolean commands,
       GitAiSettings.Thinking thinking,
-      java.util.Optional<String> parent,
+      Optional<String> parent,
       String spinner) {
     static final Shows DEFAULT = new Shows(false, false, GitAiSettings.Thinking.AUTO);
 
     Shows {
-      java.util.Objects.requireNonNull(thinking, "thinking");
-      java.util.Objects.requireNonNull(parent, "parent");
-      java.util.Objects.requireNonNull(spinner, "spinner");
+      Objects.requireNonNull(thinking, "thinking");
+      Objects.requireNonNull(parent, "parent");
+      Objects.requireNonNull(spinner, "spinner");
     }
 
     /** In a session's own conversation, with the default waiting icon. */
     Shows(boolean edits, boolean commands, GitAiSettings.Thinking thinking) {
-      this(edits, commands, thinking, java.util.Optional.empty(), GitAiSettings.SPINNER_DEFAULT);
+      this(edits, commands, thinking, Optional.empty(), GitAiSettings.SPINNER_DEFAULT);
     }
 
     /** In the conversation of a sub-agent session {@code parent}'s agent started. */
     Shows under(String parent) {
-      return new Shows(edits, commands, thinking, java.util.Optional.of(parent), spinner);
+      return new Shows(edits, commands, thinking, Optional.of(parent), spinner);
     }
 
     static Shows of(Options o) {
@@ -179,7 +186,7 @@ record Chat(
           o.bool(GitAiSettings.EXPAND_EDITS),
           o.bool(GitAiSettings.EXPAND_COMMANDS),
           o.choice(GitAiSettings.THINKING, GitAiSettings.Thinking.class),
-          java.util.Optional.empty(),
+          Optional.empty(),
           o.text(GitAiSettings.SPINNER));
     }
 
@@ -316,8 +323,8 @@ record Chat(
    * The lists that came, by host, without those still asked for or failed: what is kept for the
    * next launch.
    */
-  Map<String, List<lotus.agent.scope.Catalog.Entry>> listed() {
-    var out = new java.util.TreeMap<String, List<lotus.agent.scope.Catalog.Entry>>();
+  Map<String, List<Catalog.Entry>> listed() {
+    var out = new TreeMap<String, List<Catalog.Entry>>();
     catalogs.forEach((host, m) -> {
       if (!host.isEmpty() && !m.entries().isEmpty()) {
         out.put(host, m.entries());
@@ -405,12 +412,12 @@ record Chat(
   }
 
   /** What the agent may use in {@code root}, as last read; empty until read. */
-  AgentSetup setup(java.nio.file.Path root) {
+  AgentSetup setup(Path root) {
     return setups.getOrDefault(root, AgentSetup.EMPTY);
   }
 
   /** This with {@code setup} as what the agent may use in {@code root}. */
-  Chat setup(java.nio.file.Path root, AgentSetup setup) {
+  Chat setup(Path root, AgentSetup setup) {
     var map = new HashMap<>(setups);
     map.put(root, setup);
     return new Chat(
@@ -419,12 +426,12 @@ record Chat(
   }
 
   /** What the user entered on the generated surface {@code key}: its model, if they changed it. */
-  java.util.Optional<lotus.a2ui.Json> form(String key) {
-    return java.util.Optional.ofNullable(forms.get(key));
+  Optional<Json> form(String key) {
+    return Optional.ofNullable(forms.get(key));
   }
 
   /** This with {@code model} as what the user entered on the generated surface {@code key}. */
-  Chat form(String key, lotus.a2ui.Json model) {
+  Chat form(String key, Json model) {
     var map = new HashMap<>(forms);
     map.put(key, model);
     return new Chat(
@@ -436,7 +443,7 @@ record Chat(
    * This with {@code picture} fetched from {@code address}, for the generated surfaces that show
    * it.
    */
-  Chat picture(String address, lotus.api.Image picture) {
+  Chat picture(String address, Image picture) {
     var map = new HashMap<>(pictures);
     map.put(address, picture);
     return new Chat(
@@ -476,7 +483,7 @@ record Chat(
    * This keeping of session {@code session}'s picks only those of calls in {@code asking}, the
    * calls still asking.
    */
-  Chat settled(String session, java.util.Set<String> asking) {
+  Chat settled(String session, Set<String> asking) {
     var prefix = card(session, "");
     var map = new HashMap<>(asks);
     map.keySet()

@@ -3,6 +3,7 @@ package lotus.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -113,7 +114,7 @@ class PluginsLawsTest {
     manifest
         .value()
         .ifPresent(m -> {
-          var all = new java.util.ArrayList<String>();
+          var all = new ArrayList<String>();
           all.addAll(m.commandPaths());
           all.addAll(m.agentPaths());
           all.addAll(m.skillPaths());

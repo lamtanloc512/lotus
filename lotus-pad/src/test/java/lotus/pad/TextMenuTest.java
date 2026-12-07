@@ -5,15 +5,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lotus.api.Anchor;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.Git;
+import lotus.git.GitPort;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
@@ -39,7 +51,7 @@ class TextMenuTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -65,7 +77,7 @@ class TextMenuTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -164,8 +176,8 @@ class TextMenuTest {
 
   /** A desktop that remembers what was copied and what it was asked to show. */
   static final class Desk implements Pad.Shell {
-    final List<String> copied = java.util.Collections.synchronizedList(new ArrayList<>());
-    final List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> copied = Collections.synchronizedList(new ArrayList<>());
+    final List<String> shown = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public void reveal(Path file) {
@@ -186,7 +198,7 @@ class TextMenuTest {
     }
   }
 
-  private Pad.Env env(Scripted port, Pad.Shell shell, lotus.git.GitPort git) {
+  private Pad.Env env(Scripted port, Pad.Shell shell, GitPort git) {
     return new Pad.Env(
         () -> {},
         Optional::empty,
@@ -238,7 +250,7 @@ class TextMenuTest {
     app.press("Go to Declaration").settle();
     assertThat(port.asks).containsExactly("declaration main.py 1:1");
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    assertThat(app.state().found()).contains(new TextRange(4, 9));
     app.key("ctrl-minus").settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
   }
@@ -300,7 +312,7 @@ class TextMenuTest {
         .containsExactlyInAnyOrder("greet", "main");
     app.key("down").key("enter").settle(); // the first place is main's; the second, greet's
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    assertThat(app.state().found()).contains(new TextRange(4, 9));
     app.key("ctrl-minus").settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
   }
@@ -420,9 +432,7 @@ class TextMenuTest {
     var d = app.state().doc().orElseThrow();
     app.send(
             new Code.Formatted(
-                d.id(),
-                lotus.api.Rope.of("something else"),
-                lotus.api.Result.ok(List.of(edit(0, 0, 0, 0, "# x\n")))))
+                d.id(), Rope.of("something else"), Result.ok(List.of(edit(0, 0, 0, 0, "# x\n")))))
         .settle();
     assertThat(app.state().doc().orElseThrow().text()).isEqualTo(d.text());
     port.failing = true;
@@ -552,8 +562,7 @@ class TextMenuTest {
         "class A:\n    def f(self):  \n        return 1\n\n    def g(self):\n        pass\n");
     var desk = new Desk();
     var port = new Scripted();
-    var app =
-        pad(port, env(port, desk, lotus.git.GitPort.NONE)).doubleClick("indented.py").settle();
+    var app = pad(port, env(port, desk, GitPort.NONE)).doubleClick("indented.py").settle();
     app.key("down")
         .key("shift-down")
         .key("shift-down")
@@ -572,7 +581,7 @@ class TextMenuTest {
     var desk = new Desk();
     var port = new Scripted();
     var app =
-        pad(port, env(port, desk, lotus.git.GitPort.NONE))
+        pad(port, env(port, desk, GitPort.NONE))
             .doubleClick("main.py")
             .settle()
             .key("down")
@@ -596,7 +605,7 @@ class TextMenuTest {
     var desk = new Desk();
     var port = new Scripted();
     var app =
-        pad(port, env(port, desk, lotus.git.GitPort.NONE))
+        pad(port, env(port, desk, GitPort.NONE))
             .send(new Pad.Open(root.resolve("pkg/mod.py"), true))
             .settle();
     openMenu(app);
@@ -630,18 +639,14 @@ class TextMenuTest {
 
   /** A pad in a scripted repository whose origin is on GitHub, and what it copies. */
   private Headless<Pad.Model, Pad.Msg> inRepository(ScriptedGit git, Desk desk) {
-    git.remotes = List.of(new lotus.git.Git.Remote("origin", "git@github.com:owner/repo.git"));
+    git.remotes = List.of(new Git.Remote("origin", "git@github.com:owner/repo.git"));
     var port = new Scripted();
     return pad(port, env(port, desk, git)).doubleClick("main.py").settle();
   }
 
-  private static lotus.git.Git.Commit commit(String oid, String subject) {
-    return new lotus.git.Git.Commit(
-        oid,
-        "Ada Lovelace",
-        "ada@example.com",
-        java.time.Instant.ofEpochSecond(1_700_000_000L),
-        subject);
+  private static Git.Commit commit(String oid, String subject) {
+    return new Git.Commit(
+        oid, "Ada Lovelace", "ada@example.com", Instant.ofEpochSecond(1_700_000_000L), subject);
   }
 
   private static List<MenuEntry.Item<Pad.Msg>> gitItems(Pad.Model m) {
@@ -687,9 +692,7 @@ class TextMenuTest {
     var desk = new Desk();
     var git =
         new ScriptedGit(root)
-            .entries(
-                new lotus.git.Git.Changed(
-                    "main.py", lotus.git.Git.Change.UNMODIFIED, lotus.git.Git.Change.MODIFIED));
+            .entries(new Git.Changed("main.py", Git.Change.UNMODIFIED, Git.Change.MODIFIED));
     var app = inRepository(git, desk);
     app.send(new FileGit.CopyPermalink()).settle();
     assertThat(desk.copied)
@@ -705,8 +708,8 @@ class TextMenuTest {
     var git = new ScriptedGit(root);
     git.remotes =
         List.of(
-            new lotus.git.Git.Remote("alpha", "https://bitbucket.org/w/r.git"),
-            new lotus.git.Git.Remote("origin", "https://gitlab.com/g/p.git"));
+            new Git.Remote("alpha", "https://bitbucket.org/w/r.git"),
+            new Git.Remote("origin", "https://gitlab.com/g/p.git"));
     var desk = new Desk();
     var port = new Scripted();
     pad(port, env(port, desk, git))
@@ -717,7 +720,7 @@ class TextMenuTest {
     assertThat(desk.copied)
         .containsExactly("https://gitlab.com/g/p/-/blob/" + HEAD + "/main.py#L1");
     var only = new ScriptedGit(root);
-    only.remotes = List.of(new lotus.git.Git.Remote("alpha", "https://bitbucket.org/w/r.git"));
+    only.remotes = List.of(new Git.Remote("alpha", "https://bitbucket.org/w/r.git"));
     var other = new Desk();
     pad(port, env(port, other, only))
         .doubleClick("main.py")
@@ -731,7 +734,7 @@ class TextMenuTest {
   @Example
   void anUnknownHostCopiesNothingAndSaysSo() {
     var git = new ScriptedGit(root);
-    git.remotes = List.of(new lotus.git.Git.Remote("origin", "git@git.example.com:team/app.git"));
+    git.remotes = List.of(new Git.Remote("origin", "git@git.example.com:team/app.git"));
     var desk = new Desk();
     var port = new Scripted();
     var app = pad(port, env(port, desk, git)).doubleClick("main.py").settle();
@@ -789,17 +792,11 @@ class TextMenuTest {
     assertThat(app.dump()).contains("Could not make a permalink").contains("scripted failure");
     var d = app.state().doc().orElseThrow();
     var ready =
-        lotus.api.Result.<FileGit.Found>ok(
+        Result.<FileGit.Found>ok(
             new FileGit.Ready("git@github.com:o/r.git", HEAD, "main.py", false));
     app.send(
             new FileGit.Linked(
-                d.id(),
-                lotus.api.Rope.of("other text"),
-                d.caret().start(),
-                d.caret().end(),
-                1,
-                1,
-                ready))
+                d.id(), Rope.of("other text"), d.caret().start(), d.caret().end(), 1, 1, ready))
         .settle();
     app.send(
             new FileGit.Linked(
@@ -835,7 +832,7 @@ class TextMenuTest {
     app.press("View File History").settle();
     assertThat(git.asked).contains("history main.py");
     assertThat(app.state().panel()).isEqualTo(Pad.Panel.REFERENCES);
-    var date = FileGit.date(java.time.Instant.ofEpochSecond(1_700_000_000L));
+    var date = FileGit.date(Instant.ofEpochSecond(1_700_000_000L));
     assertThat(app.dump())
         .contains("text \"History of main.py\"")
         .contains("text \"bbbbbbb\"")
@@ -853,8 +850,7 @@ class TextMenuTest {
     app.send(new FileGit.ShowHistory()).settle();
     app.press("Use os in main").settle();
     assertThat(git.shown)
-        .contains(
-            new lotus.git.Git.Ref(C2 + "^") + ":main.py", new lotus.git.Git.Ref(C2) + ":main.py");
+        .contains(new Git.Ref(C2 + "^") + ":main.py", new Git.Ref(C2) + ":main.py");
     var dialog = (Harness.CommitView) app.state().harness().dialog().orElseThrow();
     assertThat(dialog.change().before()).isEqualTo("import os\n");
     assertThat(dialog.change().after()).isEqualTo("import os\nos.\n");
@@ -892,8 +888,7 @@ class TextMenuTest {
     assertThat(app.dump()).contains("Could not read the history").contains("scripted failure");
     var shown =
         new Code.Commits(root, root.resolve("lib.py"), "lib.py", List.of(commit(C1, "Add lib")));
-    app.send(new FileGit.Historied(root.resolve("lib.py"), lotus.api.Result.ok(Optional.of(shown))))
-        .settle();
+    app.send(new FileGit.Historied(root.resolve("lib.py"), Result.ok(Optional.of(shown)))).settle();
     assertThat(app.state().panel())
         .as("lib.py is not the shown file")
         .isNotEqualTo(Pad.Panel.REFERENCES);
@@ -1051,7 +1046,7 @@ class TextMenuTest {
   @Example
   void theKeysTheMenuShowAreTheKeyMapsWrittenForThePlatform() {
     var platform = Platform.current();
-    var ids = new java.util.LinkedHashMap<String, String>();
+    var ids = new LinkedHashMap<String, String>();
     ids.put("Go to Definition", "code.definition");
     ids.put("Go to Declaration", "code.declaration");
     ids.put("Go to Type Definition", "code.type-definition");
@@ -1077,8 +1072,7 @@ class TextMenuTest {
     ids.put("Show Commit for Line", "git.line-commit");
     ids.put("Compare with HEAD", "git.compare-head");
     ids.put(Menus.finder(), "file.reveal");
-    var pressed =
-        java.util.Map.of("Cut", "mod-x", "Copy", "mod-c", "Paste", "mod-v", "Select All", "mod-a");
+    var pressed = Map.of("Cut", "mod-x", "Copy", "mod-c", "Paste", "mod-v", "Select All", "mod-a");
     var app = inRepository(withHistory(), new Desk());
     int checked = 0;
     for (var item : groups(app.state(), true).stream().flatMap(List::stream).toList()) {
@@ -1103,10 +1097,8 @@ class TextMenuTest {
     var shown =
         groups(app.state(), true).stream()
             .flatMap(List::stream)
-            .collect(
-                java.util.stream.Collectors.toMap(MenuEntry.Item::label, MenuEntry.Item::shortcut));
-    var key =
-        (java.util.function.Function<String, String>) k -> Keymap.Keys.parse(k).label(platform);
+            .collect(Collectors.toMap(MenuEntry.Item::label, MenuEntry.Item::shortcut));
+    var key = (Function<String, String>) k -> Keymap.Keys.parse(k).label(platform);
     assertThat(shown)
         .containsEntry("Go to Definition", key.apply("f12"))
         .containsEntry("Find References", key.apply("alt-shift-f12"))

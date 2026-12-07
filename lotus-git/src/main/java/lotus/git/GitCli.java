@@ -3,19 +3,23 @@ package lotus.git;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -142,7 +146,7 @@ public final class GitCli implements GitPort {
     var dirs = new ArrayList<String>();
     var path = System.getenv("PATH");
     if (path != null) {
-      dirs.addAll(List.of(path.split(java.io.File.pathSeparator)));
+      dirs.addAll(List.of(path.split(File.pathSeparator)));
     }
     dirs.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"));
     for (var dir : dirs) {
@@ -155,7 +159,7 @@ public final class GitCli implements GitPort {
           if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
             return at(candidate);
           }
-        } catch (java.nio.file.InvalidPathException e) {
+        } catch (InvalidPathException e) {
           continue;
         }
       }
@@ -379,7 +383,7 @@ public final class GitCli implements GitPort {
   private static List<Git.Commit> notCommitted(int lines) {
     var commit =
         new Git.Commit("0".repeat(40), "Not Committed Yet", "not.committed.yet", Instant.now(), "");
-    return java.util.Collections.nCopies(lines, commit);
+    return Collections.nCopies(lines, commit);
   }
 
   // ---------------------------------------------------------------- writes
@@ -505,7 +509,7 @@ public final class GitCli implements GitPort {
    * One lock per repository (its common git folder), so two writes never race for {@code
    * index.lock}.
    */
-  private static final Map<Path, Object> LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final Map<Path, Object> LOCKS = new ConcurrentHashMap<>();
 
   /**
    * Runs a command that changes the repository, holding the repository's lock, with optional locks

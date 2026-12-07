@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import lotus.api.Highlighter;
+import lotus.api.Rope;
 
 /**
  * Syntax highlighting for editors, incremental: the state at the start of each line is remembered
@@ -161,7 +162,7 @@ public final class Highlights {
     if (a == b) {
       return -1;
     }
-    if (a instanceof lotus.api.Rope x && b instanceof lotus.api.Rope y) {
+    if (a instanceof Rope x && b instanceof Rope y) {
       // two versions of a rope pass over what they share: the cost is the walk down to the edit
       int p = x.commonPrefix(y);
       return p == x.length() && p == y.length() ? -1 : p;

@@ -3,20 +3,25 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cycle;
 import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -47,7 +52,7 @@ class StatusBarItemsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -224,7 +229,7 @@ class StatusBarItemsTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             new TerminalsTest.Recorded());
     var app = editor(env);
     assertThat(tinted(app, item(app, "terminal"))).isFalse();
@@ -308,13 +313,13 @@ class StatusBarItemsTest {
                         problem(2, Lsp.Severity.WARNING)))))
         .settle();
     assertThat(text(item(app, "message"))).isEqualTo("message of line 0");
-    app.send(new Pad.Caret(new lotus.api.Position(3, 1, 40, 0))).settle();
+    app.send(new Pad.Caret(new Position(3, 1, 40, 0))).settle();
     assertThat(text(item(app, "message"))).isEqualTo("message of line 2");
-    app.send(new Pad.Caret(new lotus.api.Position(2, 1, 20, 0))).settle();
+    app.send(new Pad.Caret(new Position(2, 1, 20, 0))).settle();
     assertThat(StatusBarTest.items(StatusBarTest.bar(app)))
         .as("no problem on line 2")
         .doesNotContainKey("message");
-    app.send(new Pad.Caret(new lotus.api.Position(1, 1, 0, 0))).settle();
+    app.send(new Pad.Caret(new Position(1, 1, 0, 0))).settle();
     click(app, item(app, "message"));
     app.settle();
     assertThat(Problems.tab(app.state())).isPresent();
@@ -326,7 +331,7 @@ class StatusBarItemsTest {
   @Example
   void theCaretIsLineColonColumnAndAPressAsksForALine() {
     var app = editor();
-    app.send(new Pad.Caret(new lotus.api.Position(18, 52, 300, 0))).settle();
+    app.send(new Pad.Caret(new Position(18, 52, 300, 0))).settle();
     assertThat(text(item(app, "caret"))).isEqualTo("18:52");
     click(app, item(app, "caret"));
     assertThat(app.state().panel()).isEqualTo(Pad.Panel.GO_TO_LINE);
@@ -336,9 +341,9 @@ class StatusBarItemsTest {
   void aSelectionIsToldInLinesAndCharactersAndABareCaretSaysNothing() {
     var app = editor();
     assertThat(StatusBarTest.items(StatusBarTest.bar(app))).doesNotContainKey("selection");
-    app.send(new Pad.Caret(new lotus.api.Position(1, 1, 8, 7, 1))).settle();
+    app.send(new Pad.Caret(new Position(1, 1, 8, 7, 1))).settle();
     assertThat(text(item(app, "selection"))).isEqualTo("7 chars");
-    app.send(new Pad.Caret(new lotus.api.Position(1, 1, 8, 1, 7))).settle();
+    app.send(new Pad.Caret(new Position(1, 1, 8, 1, 7))).settle();
     assertThat(text(item(app, "selection"))).isEqualTo("1 char");
   }
 
@@ -352,8 +357,7 @@ class StatusBarItemsTest {
     assertThat(text(items.get("language"))).isEqualTo("Java");
     assertThat(text(items.get("indent"))).isEqualTo("Spaces: 4");
     Files.write(
-        root.resolve("W.txt"),
-        "caf\u00e9\r\nx\r\n".getBytes(java.nio.charset.Charset.forName("windows-1252")));
+        root.resolve("W.txt"), "caf\u00e9\r\nx\r\n".getBytes(Charset.forName("windows-1252")));
     app.send(new Pad.Open(root.resolve("W.txt"), true)).settle();
     items = StatusBarTest.items(StatusBarTest.bar(app));
     assertThat(text(items.get("encoding"))).isEqualTo("Windows 1252");
@@ -415,8 +419,8 @@ class StatusBarItemsTest {
             List::of,
             port,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE);
+            GitPort.NONE,
+            ProcessPort.NONE);
     var app = editor(env);
     var begun = Servers.update(app.state(), new Servers.Install("kotlin"), env).state();
     assertThat(StatusBar.activity(begun))

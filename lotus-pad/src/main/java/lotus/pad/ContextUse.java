@@ -1,7 +1,10 @@
 package lotus.pad;
 
+import java.util.List;
 import java.util.Objects;
+import lotus.agent.CompactAt;
 import lotus.agent.Session;
+import lotus.agent.scope.Catalog;
 
 /**
  * How much of the model's window a session uses, and how sure that is. Pure: the numbers come from
@@ -60,8 +63,7 @@ record ContextUse(Session.Usage usage, int window, Source source) {
   /**
    * The use {@code usage} makes of the window of {@code model}, listed or not by {@code listed}.
    */
-  static ContextUse of(
-      Session.Usage usage, String model, java.util.List<lotus.agent.scope.Catalog.Entry> listed) {
+  static ContextUse of(Session.Usage usage, String model, List<Catalog.Entry> listed) {
     if (usage.window() > 0) {
       return new ContextUse(usage, usage.window(), Source.REPORTED);
     }
@@ -102,7 +104,7 @@ record ContextUse(Session.Usage usage, int window, Source source) {
    * Whether a summary of the conversation with {@code model} is made when its turn ends, at the
    * shares {@code at}.
    */
-  boolean due(lotus.agent.CompactAt at, String model) {
+  boolean due(CompactAt at, String model) {
     return at.due(used(), window, model);
   }
 

@@ -3,15 +3,19 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -35,7 +39,7 @@ class ContextKeysTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -63,7 +67,7 @@ class ContextKeysTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port);
     return Headless.start(
         Lotuspad.program(root, Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -108,9 +112,7 @@ class ContextKeysTest {
     assertThat(app.dump()).contains("onKey(" + clear + ")=Clear[id=");
     var pid = Terminals.Tab.pid(app.state().terminals().active());
     port.emit(
-        pid,
-        new lotus.process.ProcessEvent.Output(
-            pid, "line\r\n".repeat(80).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        pid, new ProcessEvent.Output(pid, "line\r\n".repeat(80).getBytes(StandardCharsets.UTF_8)));
     app.settle();
     assertThat(app.state().terminals().shown().orElseThrow().term().screen().scrollbackSize())
         .isPositive();

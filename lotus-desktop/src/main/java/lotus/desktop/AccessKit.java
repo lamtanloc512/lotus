@@ -1,5 +1,7 @@
 package lotus.desktop;
 
+import java.io.File;
+import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lotus.core.AccessAction;
+import lotus.core.AccessTree;
 
 /**
  * AccessKit's C library (0.23.2) through the FFM API: writes an {@link AccessUpdate} into the
@@ -38,7 +41,7 @@ final class AccessKit {
   private static final ValueLayout.OfDouble DOUBLE = ValueLayout.JAVA_DOUBLE;
   private static final ValueLayout.OfBoolean BOOL = ValueLayout.JAVA_BOOLEAN;
   private static final ValueLayout SIZE = ValueLayout.JAVA_LONG;
-  private static final java.lang.foreign.AddressLayout PTR = ValueLayout.ADDRESS;
+  private static final AddressLayout PTR = ValueLayout.ADDRESS;
   private static final MemoryLayout RECT =
       MemoryLayout.structLayout(
           DOUBLE.withName("x0"),
@@ -219,8 +222,7 @@ final class AccessKit {
         Optional.ofNullable(System.getProperty("lotus.accesskit"))
             .or(() -> Optional.ofNullable(System.getenv("LOTUS_ACCESSKIT")));
     named.filter(s -> !s.isBlank()).ifPresent(s -> out.add(Path.of(s)));
-    for (var folder :
-        System.getProperty("java.library.path", "").split(java.io.File.pathSeparator)) {
+    for (var folder : System.getProperty("java.library.path", "").split(File.pathSeparator)) {
       if (!folder.isBlank()) {
         out.add(Path.of(folder, name));
       }
@@ -242,7 +244,7 @@ final class AccessKit {
     try (var arena = Arena.ofConfined()) {
       var out = (MemorySegment) updateNew.invokeExact((long) update.nodes().size(), update.focus());
       if (update.full()) {
-        var info = (MemorySegment) infoNew.invokeExact(lotus.core.AccessTree.ROOT);
+        var info = (MemorySegment) infoNew.invokeExact(AccessTree.ROOT);
         infoToolkit.invokeExact(info, arena.allocateFrom(AccessUpdate.TOOLKIT));
         setInfo.invokeExact(out, info);
       }

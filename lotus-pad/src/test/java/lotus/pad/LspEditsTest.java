@@ -5,15 +5,18 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import lotus.api.Rope;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -31,8 +34,11 @@ import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.TextDocumentEdit;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
+import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageServer;
+import org.eclipse.lsp4j.services.TextDocumentService;
+import org.eclipse.lsp4j.services.WorkspaceService;
 
 /**
  * What the client does with the edits servers send and with the files it writes, against a scripted
@@ -51,7 +57,7 @@ class LspEditsTest {
   private List<Either<Command, CodeAction>> listed = List.of();
 
   /** What the scripted server answers a rename with. */
-  private org.eclipse.lsp4j.WorkspaceEdit renamed;
+  private WorkspaceEdit renamed;
 
   @BeforeTry
   void start() throws IOException {
@@ -75,7 +81,7 @@ class LspEditsTest {
     listener.interrupt();
     clients.close();
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -84,7 +90,7 @@ class LspEditsTest {
     var text =
         Proxy.newProxyInstance(
             getClass().getClassLoader(),
-            new Class<?>[] {org.eclipse.lsp4j.services.TextDocumentService.class},
+            new Class<?>[] {TextDocumentService.class},
             (proxy, method, args) -> {
               switch (method.getName()) {
                 case "didOpen" -> {
@@ -118,14 +124,13 @@ class LspEditsTest {
     var workspace =
         Proxy.newProxyInstance(
             getClass().getClassLoader(),
-            new Class<?>[] {org.eclipse.lsp4j.services.WorkspaceService.class},
+            new Class<?>[] {WorkspaceService.class},
             (proxy, method, args) -> {
               if (method.getName().equals("executeCommand")) {
                 sent.add("execute " + ((ExecuteCommandParams) args[0]).getCommand());
               } else if (method.getName().equals("didChangeWatchedFiles")) {
                 for (var e : ((DidChangeWatchedFilesParams) args[0]).getChanges()) {
-                  sent.add(
-                      "watched " + e.getType() + " " + Path.of(java.net.URI.create(e.getUri())));
+                  sent.add("watched " + e.getType() + " " + Path.of(URI.create(e.getUri())));
                 }
               }
               return method.getReturnType() == CompletableFuture.class
@@ -154,15 +159,15 @@ class LspEditsTest {
   }
 
   /** An edit for {@code file} (named by {@code uri}) of version {@code version} (or none). */
-  private static org.eclipse.lsp4j.WorkspaceEdit edit(String uri, Integer version, String text) {
+  private static WorkspaceEdit edit(String uri, Integer version, String text) {
     var id = new VersionedTextDocumentIdentifier(uri, version);
-    return new org.eclipse.lsp4j.WorkspaceEdit(
+    return new WorkspaceEdit(
         List.of(
             Either.forLeft(
                 new TextDocumentEdit(id, List.of(new TextEdit(range(0, 0, 0, 0), text))))));
   }
 
-  private boolean applied(org.eclipse.lsp4j.WorkspaceEdit edit) throws Exception {
+  private boolean applied(WorkspaceEdit edit) throws Exception {
     return clients
         .client()
         .applyEdit(new ApplyWorkspaceEditParams(edit, "Organize imports"))
@@ -191,7 +196,7 @@ class LspEditsTest {
   void anOpenDocumentIsSentWithoutItsByteOrderMark() throws Exception {
     server(new ServerCapabilities());
     var file = open("a.py", "\uFEFFimport os\n");
-    clients.change(root, file, lotus.api.Rope.of("\uFEFFimport re\n"), 2);
+    clients.change(root, file, Rope.of("\uFEFFimport re\n"), 2);
     assertThat(sent).containsExactly("open v1 import os\n", "change v2 import re\n");
   }
 
@@ -211,7 +216,7 @@ class LspEditsTest {
   void twoEditsForOneFileAtDifferentVersionsAreRefused() {
     var a = Path.of("/project/a.py");
     var in =
-        new org.eclipse.lsp4j.WorkspaceEdit(
+        new WorkspaceEdit(
             List.of(
                 Either.forLeft(
                     new TextDocumentEdit(
@@ -224,7 +229,7 @@ class LspEditsTest {
     var out = LspClients.workspaceEdit(in);
     assertThat(Lsp.refusal(out)).hasValueSatisfying(why -> assertThat(why).contains("a.py"));
     var same =
-        new org.eclipse.lsp4j.WorkspaceEdit(
+        new WorkspaceEdit(
             List.of(
                 Either.forLeft(
                     new TextDocumentEdit(
@@ -245,7 +250,7 @@ class LspEditsTest {
   void anEditForAnOlderVersionThanTheLastSentIsRefusedAndNotHandedOver() throws Exception {
     server(new ServerCapabilities());
     var file = open("a.py", "x = 1\n");
-    clients.change(root, file, lotus.api.Rope.of("x = 2\n"), 2); // the server's version is now 2
+    clients.change(root, file, Rope.of("x = 2\n"), 2); // the server's version is now 2
     assertThat(applied(edit(file.toUri().toString(), 1, "import os\n"))).isFalse();
     assertThat(event()).isNull();
     assertThat(applied(edit(file.toUri().toString(), 3, "import os\n")))
@@ -280,7 +285,7 @@ class LspEditsTest {
     var file = open("a.py", "x = 1\n");
     var uri = file.toUri().toString();
     var in =
-        new org.eclipse.lsp4j.WorkspaceEdit(
+        new WorkspaceEdit(
             List.of(
                 Either.forLeft(
                     new TextDocumentEdit(

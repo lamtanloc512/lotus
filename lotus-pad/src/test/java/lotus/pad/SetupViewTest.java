@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.agent.PluginStore;
@@ -17,6 +18,9 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +85,7 @@ class SetupViewTest {
   @AfterEach
   void clean() throws IOException {
     try (var walk = Files.walk(home)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -123,12 +127,12 @@ class SetupViewTest {
     }
   }
 
-  private Headless<Pad.Model, Pad.Msg> start(Theme theme, Size size, lotus.core.TextMeasurer text) {
+  private Headless<Pad.Model, Pad.Msg> start(Theme theme, Size size, TextMeasurer text) {
     return start(theme, size, text, false);
   }
 
   private Headless<Pad.Model, Pad.Msg> start(
-      Theme theme, Size size, lotus.core.TextMeasurer text, boolean drawn) {
+      Theme theme, Size size, TextMeasurer text, boolean drawn) {
     var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Port());
     var program = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
     var app =
@@ -214,7 +218,7 @@ class SetupViewTest {
     }
     var out = Files.createDirectories(Path.of(dir));
     for (var theme : List.of(Theme.light(), Theme.dark())) {
-      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
         for (var scope : List.of(false, true)) {
           var app = start(theme, Size.of(1280, 800), text, true);
           if (scope) {
@@ -222,15 +226,13 @@ class SetupViewTest {
                 .send(new SetupView.Scope(true))
                 .settle();
           }
-          var options =
-              new lotus.render.RenderOptions(
-                  theme.background(), theme.foreground(), theme.ring(), 2);
+          var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
           var name =
               "setup-"
                   + (scope ? "project" : "global")
                   + (theme.darkMode() ? "-dark" : "")
                   + ".png";
-          Files.write(out.resolve(name), lotus.render.Snapshot.png(app.overlay(), text, options));
+          Files.write(out.resolve(name), Snapshot.png(app.overlay(), text, options));
         }
       }
     }

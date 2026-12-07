@@ -1,11 +1,14 @@
 package lotus.pad;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 
 /**
@@ -115,7 +118,7 @@ final class Steps {
       case Session.Tool t when t.name().equals("todo_write") -> Role.SILENT;
       case Session.Tool t when t.name().contains("\u203a") ->
           Role.WALL; // a sub-agent's call keeps its card
-      case Session.Tool t when t.name().equals(lotus.agent.Questions.TOOL) -> Role.WALL;
+      case Session.Tool t when t.name().equals(Questions.TOOL) -> Role.WALL;
       case Session.Tool _ -> Role.CALL;
       case Session.SubAgent _ -> Role.AGENT;
       case Session.Thought _ -> Role.THOUGHT;
@@ -137,7 +140,7 @@ final class Steps {
    * The lists {@link #parts} cut lately, newest first: a few, for the session shown and the dialogs
    * over it.
    */
-  private static final java.util.ArrayDeque<Cut> CUTS = new java.util.ArrayDeque<>();
+  private static final ArrayDeque<Cut> CUTS = new ArrayDeque<>();
 
   private static final int KEPT_CUTS = 4;
 
@@ -392,7 +395,7 @@ final class Steps {
   }
 
   private static List<String> distinct(
-      List<Session.Tool> calls, java.util.function.Function<Session.Tool, String> by) {
+      List<Session.Tool> calls, Function<Session.Tool, String> by) {
     var seen = new LinkedHashSet<String>();
     for (var call : calls) {
       seen.add(by.apply(call));

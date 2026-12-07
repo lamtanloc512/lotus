@@ -2,7 +2,9 @@ package lotus.desktop;
 
 import io.github.humbleui.jwm.App;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Program;
+import lotus.core.Report;
 import lotus.render.SkiaText;
 
 /**
@@ -34,7 +36,7 @@ public final class Desktop {
    * @param text measures and draws text; stays open until this returns
    */
   public static <S, M> void run(Program<S, M> program, WindowOptions options, SkiaText text) {
-    run(program, options, text, java.util.Optional.empty());
+    run(program, options, text, Optional.empty());
   }
 
   /**
@@ -45,22 +47,15 @@ public final class Desktop {
    */
   public static <S, M> void run(
       Program<S, M> program, WindowOptions options, SkiaText text, M closeRequest) {
-    run(
-        program,
-        options,
-        text,
-        java.util.Optional.of(Objects.requireNonNull(closeRequest, "closeRequest")));
+    run(program, options, text, Optional.of(Objects.requireNonNull(closeRequest, "closeRequest")));
   }
 
   private static <S, M> void run(
-      Program<S, M> program,
-      WindowOptions options,
-      SkiaText text,
-      java.util.Optional<M> closeRequest) {
+      Program<S, M> program, WindowOptions options, SkiaText text, Optional<M> closeRequest) {
     Objects.requireNonNull(program, "program");
     Objects.requireNonNull(options, "options");
     Objects.requireNonNull(text, "text");
-    lotus.core.Report.catchUncaught();
+    Report.catchUncaught();
     var backend = Backend.current();
     App.start(() -> Host.open(program, options, text, backend, closeRequest));
   }

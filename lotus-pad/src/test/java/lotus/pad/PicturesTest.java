@@ -2,18 +2,26 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Comparator;
 import java.util.Optional;
+import javax.imageio.ImageIO;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.Interaction;
+import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.data.Offset;
 
 /** A picture tab zooms with the zoom keys, its bar and a double press, headless. */
 class PicturesTest {
@@ -25,11 +33,8 @@ class PicturesTest {
   void folder() throws IOException {
     root = Files.createTempDirectory("pictures").toRealPath();
     picture = root.resolve("shot.png");
-    var out = new java.io.ByteArrayOutputStream();
-    javax.imageio.ImageIO.write(
-        new java.awt.image.BufferedImage(1600, 900, java.awt.image.BufferedImage.TYPE_INT_RGB),
-        "png",
-        out);
+    var out = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(1600, 900, BufferedImage.TYPE_INT_RGB), "png", out);
     Files.write(picture, out.toByteArray());
     Files.writeString(root.resolve("notes.txt"), "alpha\n");
   }
@@ -37,7 +42,7 @@ class PicturesTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -91,7 +96,7 @@ class PicturesTest {
     assertThat(scale(app)).isEqualTo(Pictures.FIT);
     app.doubleClick(600, 450).settle();
     assertThat(scale(app)).isEqualTo(1f);
-    app.advance(java.time.Duration.ofSeconds(1))
+    app.advance(Duration.ofSeconds(1))
         .doubleClick(600, 450)
         .settle(); // not a third and fourth click
     assertThat(scale(app)).isEqualTo(Pictures.FIT);
@@ -104,7 +109,7 @@ class PicturesTest {
     float pinched = scale(app);
     assertThat(pinched).as("larger than fitted, and not a step").isGreaterThan(0.5f).isLessThan(1f);
     app.pinch(600, 450, 2).settle();
-    assertThat(scale(app)).isCloseTo(pinched * 2, org.assertj.core.data.Offset.offset(1e-4f));
+    assertThat(scale(app)).isCloseTo(pinched * 2, Offset.offset(1e-4f));
     float before = scale(app);
     app.key("cmd-minus").settle(); // the buttons and keys still step from there
     assertThat(scale(app)).isEqualTo(Pictures.next(before, -1)).isLessThan(before);
@@ -116,9 +121,9 @@ class PicturesTest {
   }
 
   private static float[] panned(Headless<Pad.Model, Pad.Msg> app) {
-    var placed = lotus.core.Interaction.placed(app.interaction(), app.laidOut());
+    var placed = Interaction.placed(app.interaction(), app.laidOut());
     var box =
-        lotus.core.Scrolling.boxes(placed).entrySet().stream()
+        Scrolling.boxes(placed).entrySet().stream()
             .filter(e -> e.getKey().toString().contains("-scaled"))
             .findFirst()
             .orElseThrow()

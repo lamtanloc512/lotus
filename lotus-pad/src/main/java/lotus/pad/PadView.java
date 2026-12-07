@@ -2,19 +2,36 @@ package lotus.pad;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
+import lotus.agent.Session;
+import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Axis;
+import lotus.api.Color;
 import lotus.api.FontWeight;
+import lotus.api.Highlighter;
+import lotus.api.Icon;
 import lotus.api.Insets;
+import lotus.api.Keystroke;
 import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Role;
 import lotus.api.Style;
 import lotus.api.TextRange;
 import lotus.api.Ui;
+import lotus.desktop.WindowOptions;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Look;
+import lotus.kit.Motion;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.Pad.Model;
@@ -112,8 +129,7 @@ final class PadView {
               .background(t.background())
               .shadow(k.shadowXs())
               .clip();
-      var splitter =
-          ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);
+      var splitter = ui.row().width(Pad.SPLITTER).onDrag(Axis.ROW, Harness.ResizeRight::new);
       content = ui.row(content, splitter, panel).grow(1);
     }
     // the Editor view keeps its activity bar at the left edge, the sidebar open or not, as VS Code
@@ -131,7 +147,7 @@ final class PadView {
       parts.add(
           ui.row()
               .width(Pad.SPLITTER)
-              .onDrag(lotus.api.Axis.ROW, d -> new Pad.ResizeSidebar(d, lead))
+              .onDrag(Axis.ROW, d -> new Pad.ResizeSidebar(d, lead))
               .key("splitter"));
     }
     parts.add(content.key("content"));
@@ -167,8 +183,7 @@ final class PadView {
    * (a dialog such as Settings, notifications, a menu); only the keys of {@link Welcome#COMMANDS}
    * are bound.
    */
-  private static Node<Msg> welcome(
-      Model m, Kit<Msg> k, Theme system, Chrome chrome, lotus.kit.Look look) {
+  private static Node<Msg> welcome(Model m, Kit<Msg> k, Theme system, Chrome chrome, Look look) {
     var terminal =
         Terminals.view(m, k, look.terminal())
             .map(n ->
@@ -234,13 +249,13 @@ final class PadView {
   }
 
   /** The window's own colour, around the content panel. */
-  static lotus.api.Color shell(Theme t) {
+  static Color shell(Theme t) {
     return t.muted();
   }
 
   /** {@code layers} stacked, the first at the bottom. */
   private static Node.Box<Msg> stacked(List<Node.Keyed<Msg>> layers) {
-    return new Node.Box<>(lotus.api.Axis.STACK, List.copyOf(layers), Style.empty(), List.of());
+    return new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of());
   }
 
   // ---- folder panel ----------------------------------------------------------------------------
@@ -340,7 +355,7 @@ final class PadView {
                 ui.column(keyed)
                     .padding(Insets.symmetric(t.space(1), t.space(2)))
                     .windowed()
-                    .access(lotus.api.Access.of(lotus.api.Role.TREE).label(name)))
+                    .access(Access.of(Role.TREE).label(name)))
             .grow(1)
             .scrollY()
             .scrollX();
@@ -389,7 +404,7 @@ final class PadView {
       boolean open,
       boolean lit,
       Optional<Picked.Reveal> reveal,
-      Optional<lotus.git.Git.Tint> tint,
+      Optional<Git.Tint> tint,
       Optional<String> name) {}
 
   /**
@@ -461,7 +476,7 @@ final class PadView {
     if (r.project() && !key.lit()) {
       row = named(row, Style.empty().color(t.info()));
     }
-    var said = lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(r.depth() + 1);
+    var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1);
     var item =
         (r.project() ? row : tinted(row, key.tint(), t))
             .access(r.folder() ? said.expanded(open) : said);
@@ -547,8 +562,7 @@ final class PadView {
    * {@code item} with its name in the colour git's {@code tint} has in the theme; unchanged when
    * there is none.
    */
-  static Node.Box<Msg> tinted(
-      Node.Box<Msg> item, java.util.Optional<lotus.git.Git.Tint> tint, Theme t) {
+  static Node.Box<Msg> tinted(Node.Box<Msg> item, Optional<Git.Tint> tint, Theme t) {
     return tint.isEmpty() ? item : named(item, Style.empty().color(Changes.color(tint.get(), t)));
   }
 
@@ -590,12 +604,12 @@ final class PadView {
         .orElseGet(() -> k.icon(open ? Icons.FOLDER_OPEN : Icons.FOLDER, side));
   }
 
-  private static java.util.Optional<Node<Msg>> symbol(Kit<Msg> k, String icon, float side) {
+  private static Optional<Node<Msg>> symbol(Kit<Msg> k, String icon, float side) {
     return FileSymbols.picture(icon).map(image -> k.ui().picture(image).width(side).height(side));
   }
 
   /** The line icon for a file, by its language: what {@link #fileGlyph} falls back to. */
-  static lotus.api.Icon fileIcon(String name) {
+  static Icon fileIcon(String name) {
     var lower = name.toLowerCase(Locale.ROOT);
     if (lower.matches(".*\\.(png|jpe?g|gif|svg|webp|ico|icns|bmp)$")) {
       return Icons.FILE_IMAGE;
@@ -683,8 +697,7 @@ final class PadView {
     var t = k.theme();
     var tabs = tabStrip(m, k, Optional.empty());
     // room for the window buttons the system draws over a bar that replaces its title bar
-    var buttons =
-        ui.row().width(chrome == Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0);
+    var buttons = ui.row().width(chrome == Chrome.MAC ? WindowOptions.Titlebar.INSET : 0);
     boolean agent = m.harness().view() == Harness.View.AGENT;
     // quick open has its keys (⌘P) and the palette; the Editor view's settings are on its activity
     // bar
@@ -756,7 +769,7 @@ final class PadView {
                 chrome == Chrome.WINDOWS ? captionRoom(ui) : ui.row().width(t.space(1)))
             .gap(t.space(1))
             .align(Align.CENTER)
-            .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
+            .height(WindowOptions.Titlebar.HEIGHT)
             .padding(
                 Insets.of(
                     0,
@@ -771,7 +784,7 @@ final class PadView {
    * buttons}.
    */
   static Node<Msg> captionRoom(Ui<Msg> ui) {
-    return ui.row().width(3 * lotus.desktop.WindowOptions.Titlebar.CAPTION_WIDTH);
+    return ui.row().width(3 * WindowOptions.Titlebar.CAPTION_WIDTH);
   }
 
   /**
@@ -780,15 +793,15 @@ final class PadView {
    * the window can still be closed, minimized or maximized while one is open; the rest of the layer
    * lets the pointer through. Empty elsewhere.
    */
-  static java.util.Optional<Node<Msg>> captionLayer(Kit<Msg> k, Chrome chrome) {
+  static Optional<Node<Msg>> captionLayer(Kit<Msg> k, Chrome chrome) {
     if (chrome != Chrome.WINDOWS) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
     var ui = k.ui();
-    return java.util.Optional.of(
+    return Optional.of(
         ui.column(
                 ui.row(ui.spacer(), caption(k).passThrough(false))
-                    .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT),
+                    .height(WindowOptions.Titlebar.HEIGHT),
                 ui.spacer())
             .passThrough(true));
   }
@@ -812,12 +825,12 @@ final class PadView {
    * the bar, {@code hover} under the pointer.
    */
   private static Node<Msg> captionButton(
-      Kit<Msg> k, lotus.api.Icon icon, Msg press, String tip, lotus.api.Color hover) {
+      Kit<Msg> k, Icon icon, Msg press, String tip, Color hover) {
     var ui = k.ui();
     return ui.row(ui.spacer(), ui.icon(icon).size(10).color(k.theme().foreground()), ui.spacer())
         .align(Align.CENTER)
-        .width(lotus.desktop.WindowOptions.Titlebar.CAPTION_WIDTH)
-        .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
+        .width(WindowOptions.Titlebar.CAPTION_WIDTH)
+        .height(WindowOptions.Titlebar.HEIGHT)
         .hover(Style.empty().background(hover))
         .onPress(press)
         .tooltip(tip);
@@ -832,14 +845,14 @@ final class PadView {
     var t = k.theme();
     var docked = m.panes().dock().tabs();
     var indices =
-        java.util.stream.IntStream.range(0, m.docs().size())
+        IntStream.range(0, m.docs().size())
             .boxed()
             .filter(i -> !docked.contains(m.docs().get(i).id()))
             .filter(i -> in.isEmpty() || in.get().tabs().contains(m.docs().get(i).id()))
             .toList();
     boolean focused = (in.isEmpty() || in.get().id() == m.panes().focusedLeaf().id()) && !inDock(m);
     int leaf = in.map(Panes.Leaf::id).orElse(m.panes().focusedLeaf().id());
-    java.util.function.UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(leaf, msg);
+    UnaryOperator<Msg> via = msg -> focused ? msg : new Panes.In(leaf, msg);
     var shownHere = in.orElse(m.panes().focusedLeaf());
     // where a dragged tab would land in this strip: a bar on the side of the tab it takes the place
     // of, or after the last
@@ -911,7 +924,7 @@ final class PadView {
                   }
                   pill =
                       pill.onDoublePress(via.apply(new Pad.Keep(i)))
-                          .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
+                          .onDrag(Axis.ROW, drag -> new Panes.DragTab(leaf, d.id(), drag))
                           .onContextMenu(a -> via.apply(new Menus.ShowMenu(new Menus.Tab(i), a)));
                   if (m.panes()
                       .drop()
@@ -940,7 +953,7 @@ final class PadView {
     return ui.row(pills)
         .gap(t.space(1))
         .align(Align.CENTER)
-        .access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Open files"));
+        .access(Access.of(Role.TAB_LIST).label("Open files"));
   }
 
   /** Where a dragged tab would land in a tab strip: a short upright bar in the accent colour. */
@@ -1023,7 +1036,7 @@ final class PadView {
     var h = m.harness();
     var pills = new ArrayList<Node.Keyed<Msg>>();
     var shownTabs = Harness.shownTabs(m);
-    var index = new java.util.HashMap<String, Integer>();
+    var index = new HashMap<String, Integer>();
     for (int i = 0; i < h.sessions().size(); i++) {
       index.put(h.sessions().get(i).id(), i);
     }
@@ -1037,7 +1050,7 @@ final class PadView {
     return ui.row(pills)
         .gap(t.space(1))
         .align(Align.CENTER)
-        .access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Sessions"));
+        .access(Access.of(Role.TAB_LIST).label("Sessions"));
   }
 
   /** A session tab group: its chip and its shown tabs, the line of its hue under them. */
@@ -1065,8 +1078,8 @@ final class PadView {
         continue;
       }
       var phase = h.sessions().get(at).phase();
-      running += phase == lotus.agent.Session.Phase.RUNNING ? 1 : 0;
-      asking |= phase == lotus.agent.Session.Phase.ASKING;
+      running += phase == Session.Phase.RUNNING ? 1 : 0;
+      asking |= phase == Session.Phase.ASKING;
     }
     var ink = k.groupInk(hue);
     var content = new ArrayList<Node<Msg>>();
@@ -1101,7 +1114,7 @@ final class PadView {
     Node.Box<Msg> chip =
         k.groupChip(hue, name, content, new Harness.ToggleGroup(g.root()))
             .onContextMenu(a -> new Menus.ShowMenu(new Menus.Group(g.root()), a))
-            .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragGroup(g.root(), drag))
+            .onDrag(Axis.ROW, drag -> new Harness.DragGroup(g.root(), drag))
             .tooltip(g.collapsed() ? "Expand " + title : "Collapse " + title);
     if (asking) {
       chip = k.pulse(chip);
@@ -1185,7 +1198,7 @@ final class PadView {
                 new Harness.PickSession(at))
             .onMiddlePress(new Harness.CloseTab(id))
             .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
-            .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
+            .onDrag(Axis.ROW, drag -> new Harness.DragSession(id, drag))
             .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
     if (gone) {
       pill = pill.opacity(0.6f);
@@ -1312,7 +1325,7 @@ final class PadView {
                     .padding(Insets.symmetric(t.space(2), t.space(3)))
                     .background(t.card()),
                 k.separator())
-            .enter(lotus.kit.Motion.drop())
+            .enter(Motion.drop())
             .key(m.panel().name()));
   }
 
@@ -1437,7 +1450,7 @@ final class PadView {
     var t = k.theme();
     return switch (p) {
       case Panes.Split s -> {
-        boolean row = s.axis() == lotus.api.Axis.ROW;
+        boolean row = s.axis() == Axis.ROW;
         var first = ui.column(pane(m, s.first(), k)).grow(s.ratio());
         var second = ui.column(pane(m, s.second(), k)).grow(1 - s.ratio());
         first = row ? first.width(0) : first.height(0);
@@ -1534,10 +1547,7 @@ final class PadView {
   private static Node<Msg> other(Pad.Other o, Kit<Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    var finder =
-        lotus.api.Platform.current() == lotus.api.Platform.MAC
-            ? "Reveal in Finder"
-            : "Show in Folder";
+    var finder = Platform.current() == Platform.MAC ? "Reveal in Finder" : "Show in Folder";
     var card =
         ui.column(
                 ui.row(ui.spacer(), k.icon(Icons.FILE, 40).color(t.mutedForeground()), ui.spacer()),
@@ -1692,8 +1702,7 @@ final class PadView {
   }
 
   /** The document's highlighter, its brackets coloured by depth when the settings say so. */
-  private static lotus.api.Highlighter highlighter(
-      Model m, Pad.Doc d, lotus.kit.SyntaxTheme syntax, lotus.kit.Theme t) {
+  private static Highlighter highlighter(Model m, Pad.Doc d, SyntaxTheme syntax, Theme t) {
     var language = Languages.of(d.name());
     return EditorLook.highlighter(
         Languages.highlighter(language, syntax), language.syntax(true), m.prefs(), t);
@@ -1779,10 +1788,10 @@ final class PadView {
   }
 
   private static Node<Msg> hint(Kit<Msg> k, String keystroke, String what) {
-    var platform = lotus.api.Platform.current();
+    var platform = Platform.current();
     return k.ui()
         .row(
-            k.kbd(lotus.api.Keystroke.parse(keystroke, platform).label(platform)).width(56),
+            k.kbd(Keystroke.parse(keystroke, platform).label(platform)).width(56),
             k.text(what, Type.SM))
         .gap(k.theme().space(3))
         .align(Align.CENTER);

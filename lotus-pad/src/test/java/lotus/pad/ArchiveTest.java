@@ -3,13 +3,16 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.Arrays;
 import java.util.Optional;
+import java.util.zip.GZIPOutputStream;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -65,7 +68,7 @@ class ArchiveTest {
   void aNameWithAParentPartIsNeverWritten(@ForAll("names") String name) {
     var root =
         Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize().resolve("out");
-    if (java.util.Arrays.asList(name.replace('\\', '/').split("/")).contains("..")) {
+    if (Arrays.asList(name.replace('\\', '/').split("/")).contains("..")) {
       assertThat(Archive.within(root, name)).isEmpty();
     }
   }
@@ -243,7 +246,7 @@ class ArchiveTest {
   void aTruncatedArchiveFailsInsteadOfLeavingAShortFile() throws IOException {
     var whole = new Archives.Tar().file("big.bin", "x".repeat(5000)).gz();
     var cut = work.resolve("cut.tar.gz");
-    Files.write(cut, java.util.Arrays.copyOf(whole, whole.length / 2));
+    Files.write(cut, Arrays.copyOf(whole, whole.length / 2));
     assertThatThrownBy(() ->
             Archive.extract(
                 cut, Archive.Format.TAR_GZ, dir, "", Archive.Limits.DEFAULT, Archive.Progress.NONE))
@@ -252,10 +255,10 @@ class ArchiveTest {
 
   @Example
   void aCorruptHeaderFails() throws IOException {
-    var bytes = new java.io.ByteArrayOutputStream();
-    try (var gz = new java.util.zip.GZIPOutputStream(bytes)) {
+    var bytes = new ByteArrayOutputStream();
+    try (var gz = new GZIPOutputStream(bytes)) {
       var block = new byte[512];
-      java.util.Arrays.fill(block, (byte) 'x');
+      Arrays.fill(block, (byte) 'x');
       gz.write(block);
     }
     var file = work.resolve("bad.tar.gz");
@@ -319,8 +322,8 @@ class ArchiveTest {
   @Example
   void aSingleGzFileIsUnpackedAsExecutable() throws IOException {
     var file = work.resolve("tool.gz");
-    var out = new java.io.ByteArrayOutputStream();
-    try (var gz = new java.util.zip.GZIPOutputStream(out)) {
+    var out = new ByteArrayOutputStream();
+    try (var gz = new GZIPOutputStream(out)) {
       gz.write("binary".getBytes(StandardCharsets.UTF_8));
     }
     Files.write(file, out.toByteArray());

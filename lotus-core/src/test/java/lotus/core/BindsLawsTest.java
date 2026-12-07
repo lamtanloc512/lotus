@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Axis;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -222,9 +224,7 @@ class BindsLawsTest {
         child
             .list()
             .ofMaxSize(4)
-            .map(c ->
-                new Node.Box<>(
-                    lotus.api.Axis.COLUMN, List.copyOf(c), lotus.api.Style.empty(), List.of()));
+            .map(c -> new Node.Box<>(Axis.COLUMN, List.copyOf(c), Style.empty(), List.of()));
     Arbitrary<Node<String>> keyed =
         child
             .list()

@@ -2,13 +2,18 @@ package lotus.agent.scope;
 
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.state.JsonFileAgentStateStore;
+import io.agentscope.core.state.State;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * What the agent remembers of each session, kept on disk so it outlives the object that made it: a
@@ -44,8 +49,7 @@ public final class Memories {
     this.store = new Lazy(folder.resolve("state"));
   }
 
-  private static final java.util.concurrent.ConcurrentHashMap<Path, Memories> OPEN =
-      new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<Path, Memories> OPEN = new ConcurrentHashMap<>();
 
   /**
    * The memories of the settings folder {@code settingsFolder}, under its {@code agent} folder: one
@@ -118,11 +122,7 @@ public final class Memories {
       var file = generations.resolve(file(key));
       var tmp = Files.createTempFile(generations, ".gen", ".tmp");
       Files.writeString(tmp, Integer.toString(generation), StandardCharsets.UTF_8);
-      Files.move(
-          tmp,
-          file,
-          java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-          java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+      Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     } catch (IOException e) {
       throw new UncheckedIOException("Could not write the generation of " + key, e);
     }
@@ -213,30 +213,25 @@ public final class Memories {
     }
 
     @Override
-    public void save(
-        String userId, String sessionId, String key, io.agentscope.core.state.State value) {
+    public void save(String userId, String sessionId, String key, State value) {
       made().save(userId, sessionId, key, value);
     }
 
     @Override
-    public void save(
-        String userId,
-        String sessionId,
-        String key,
-        java.util.List<? extends io.agentscope.core.state.State> values) {
+    public void save(String userId, String sessionId, String key, List<? extends State> values) {
       made().save(userId, sessionId, key, values);
     }
 
     @Override
-    public <T extends io.agentscope.core.state.State> Optional<T> get(
+    public <T extends State> Optional<T> get(
         String userId, String sessionId, String key, Class<T> type) {
       return ifMade().flatMap(s -> s.get(userId, sessionId, key, type));
     }
 
     @Override
-    public <T extends io.agentscope.core.state.State> java.util.List<T> getList(
+    public <T extends State> List<T> getList(
         String userId, String sessionId, String key, Class<T> type) {
-      return ifMade().map(s -> s.getList(userId, sessionId, key, type)).orElse(java.util.List.of());
+      return ifMade().map(s -> s.getList(userId, sessionId, key, type)).orElse(List.of());
     }
 
     @Override
@@ -255,8 +250,8 @@ public final class Memories {
     }
 
     @Override
-    public java.util.Set<String> listSessionIds(String userId) {
-      return ifMade().map(s -> s.listSessionIds(userId)).orElse(java.util.Set.of());
+    public Set<String> listSessionIds(String userId) {
+      return ifMade().map(s -> s.listSessionIds(userId)).orElse(Set.of());
     }
   }
 }

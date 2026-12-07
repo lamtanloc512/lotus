@@ -5,14 +5,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Drag;
 import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -37,7 +45,7 @@ class TabGroupsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -45,11 +53,7 @@ class TabGroupsTest {
   static final class Grouping extends CrewTest.Crewed {
     @Override
     public void run(
-        Path folder,
-        String session,
-        String request,
-        Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       requests.add(request);
       folders.add(folder);
       if (request.contains("ASK")) {
@@ -180,8 +184,7 @@ class TabGroupsTest {
       Path root, Theme theme, TextMeasurer text, CrewTest.Crewed agent) {
     var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, agent);
     var base = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
-    var program =
-        new lotus.api.Program<>(crew(base.init()), base.initCmd(), base.view(), base.update());
+    var program = new Program<>(crew(base.init()), base.initCmd(), base.view(), base.update());
     return Headless.start(program, Size.of(1300, 820), text, Platform.MAC, true).settle();
   }
 
@@ -307,28 +310,16 @@ class TabGroupsTest {
         Harness.droppingGroup(
             h,
             main,
-            new lotus.api.Drag(
-                lotus.api.Drag.Phase.END,
-                0,
-                0,
-                0,
-                0,
-                lotus.api.Drag.Room.NONE,
-                List.of(PadView.sessionKey(other))));
+            new Drag(
+                Drag.Phase.END, 0, 0, 0, 0, Drag.Room.NONE, List.of(PadView.sessionKey(other))));
     assertThat(moved.layout().tabs()).containsExactly(other, main, a);
 
     var dragged =
         Harness.dropping(
             moved,
             a,
-            new lotus.api.Drag(
-                lotus.api.Drag.Phase.END,
-                0,
-                0,
-                0,
-                0,
-                lotus.api.Drag.Room.NONE,
-                List.of(PadView.sessionKey(other))));
+            new Drag(
+                Drag.Phase.END, 0, 0, 0, 0, Drag.Room.NONE, List.of(PadView.sessionKey(other))));
     assertThat(dragged.layout().tabs())
         .as("a drop left of its group lands at the group's left edge")
         .containsExactly(other, a, main);
@@ -369,11 +360,11 @@ class TabGroupsTest {
             Workspace.GitLook.DEFAULT);
     var text = Workspace.encode(w);
     assertThat(text).contains("session-group 0 collapsed").contains("session-group 1 apart");
-    assertThat(Workspace.decode(text)).isEqualTo(lotus.api.Result.ok(w));
+    assertThat(Workspace.decode(text)).isEqualTo(Result.ok(w));
     var old =
         text.lines()
             .filter(l -> !l.startsWith("session-group"))
-            .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+            .collect(Collectors.joining("\n", "", "\n"));
     var read = Workspace.decode(old).fold(x -> x, e -> null);
     assertThat(read).isNotNull();
     assertThat(read.sessions())
@@ -411,7 +402,7 @@ class TabGroupsTest {
     app.send(new Crews.Asked(request)).settle();
     var child = app.state().harness().layout().tabs().getLast();
     var tree = Files.createDirectories(root.resolve("trees").resolve(child));
-    app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+    app.send(new Crews.TreeMade(request, child, "reviewer", Result.ok(tree))).settle();
     Files.delete(tree);
     var before = agent.requests.size();
 
@@ -441,7 +432,7 @@ class TabGroupsTest {
   }
 
   static final class Summing extends CrewTest.Crewed {
-    final List<Path> summed = new java.util.ArrayList<>();
+    final List<Path> summed = new ArrayList<>();
 
     @Override
     public String summarize(Path folder, String prompt) {
@@ -475,7 +466,7 @@ class TabGroupsTest {
     app.send(new Crews.Asked(request)).settle();
     var child = app.state().harness().layout().tabs().getLast();
     var tree = Files.createDirectories(root.resolve("trees").resolve(child));
-    app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+    app.send(new Crews.TreeMade(request, child, "reviewer", Result.ok(tree))).settle();
     return new Child(app, main, child, tree);
   }
 
@@ -563,7 +554,7 @@ class TabGroupsTest {
   }
 
   static final class Listing extends CrewTest.Crewed {
-    final List<AgentSettings.Provider> listed = new java.util.concurrent.CopyOnWriteArrayList<>();
+    final List<AgentSettings.Provider> listed = new CopyOnWriteArrayList<>();
 
     @Override
     public List<String> commands(Path root, AgentSettings.Provider provider) {

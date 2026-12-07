@@ -1,5 +1,7 @@
 package lotus.desktop;
 
+import io.github.humbleui.jwm.Window;
+import io.github.humbleui.jwm.impl.Native;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -9,9 +11,11 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import lotus.core.Report;
 
 /**
@@ -61,8 +65,7 @@ final class Win32 {
         : only(windows, w -> !w.visible() && w.owner() != 0 && JWM_CLASS.equals(w.className()));
   }
 
-  private static Optional<Long> only(
-      List<Seen> windows, java.util.function.Predicate<Seen> wanted) {
+  private static Optional<Long> only(List<Seen> windows, Predicate<Seen> wanted) {
     long found = 0;
     int count = 0;
     for (var w : windows) {
@@ -75,13 +78,13 @@ final class Win32 {
   }
 
   /** The {@code HWND} of {@code window}, a JWM window this thread made; empty off Windows. */
-  static Optional<Long> windowOf(io.github.humbleui.jwm.Window window) {
+  static Optional<Long> windowOf(Window window) {
     if (!System.getProperty("os.name", "").startsWith("Windows")) {
       return Optional.empty();
     }
     try {
       var windows = Calls.INSTANCE.windows();
-      var picked = pick(windows, io.github.humbleui.jwm.impl.Native.getPtr(window));
+      var picked = pick(windows, Native.getPtr(window));
       if (picked.isEmpty()) {
         Report.line("win32: the window's HWND is not among the thread's windows " + windows);
       }
@@ -171,7 +174,7 @@ final class Win32 {
           chars[i] = name.getAtIndex(ValueLayout.JAVA_CHAR, i);
         }
         boolean shown = (int) visible.invokeExact(hwnd) != 0;
-        var prop = arena.allocateFrom(JWM_PROP, java.nio.charset.StandardCharsets.UTF_16LE);
+        var prop = arena.allocateFrom(JWM_PROP, StandardCharsets.UTF_16LE);
         var held = (MemorySegment) property.invokeExact(hwnd, prop);
         collecting.add(new Seen(hwnd.address(), new String(chars), shown, held.address()));
       } catch (Throwable t) {

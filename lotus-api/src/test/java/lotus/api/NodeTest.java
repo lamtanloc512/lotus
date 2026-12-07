@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -171,9 +172,7 @@ class NodeTest {
         plain
             .onCommandClick((i, a) -> "click" + i)
             .onCommandOver((i, a) -> "over" + i)
-            .link(
-                java.util.Optional.of(new TextRange(0, 1)),
-                Style.empty().color(Color.hex(0x2255FF)))
+            .link(Optional.of(new TextRange(0, 1)), Style.empty().color(Color.hex(0x2255FF)))
             .minimap(true)
             .onHover((i, a) -> "hover");
     var links = asked.assist().links();
@@ -183,8 +182,7 @@ class NodeTest {
         .isEqualTo("over-1");
     assertThat(links.shown()).contains(new TextRange(0, 1));
     assertThat(links.look().color()).contains(Color.hex(0x2255FF));
-    assertThat(
-            asked.link(java.util.Optional.empty(), Style.empty()).assist().links().look().color())
+    assertThat(asked.link(Optional.empty(), Style.empty()).assist().links().look().color())
         .as("the look stays when the link goes")
         .contains(Color.hex(0x2255FF));
     assertThat(asked.assist().onHover()).as("other assists are kept").isPresent();

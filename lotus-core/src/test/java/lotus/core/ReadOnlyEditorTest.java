@@ -3,6 +3,7 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -27,7 +28,7 @@ class ReadOnlyEditorTest {
     Program<String, Object> program =
         Program.of(
             text,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (t, ui) ->
                 UI.column(
                         UI.editor(t, x -> x)

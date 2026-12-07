@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,7 +31,7 @@ record Version(String text) implements Comparable<Version> {
   /** One piece of a version: a number, or a word (kept lower case). */
   private sealed interface Part permits Num, Word {}
 
-  private record Num(java.math.BigInteger value) implements Part {}
+  private record Num(BigInteger value) implements Part {}
 
   private record Word(String text) implements Part {}
 
@@ -48,7 +49,7 @@ record Version(String text) implements Comparable<Version> {
         while (j < text.length() && Character.isDigit(text.charAt(j))) {
           j++;
         }
-        out.add(new Num(new java.math.BigInteger(text.substring(i, j))));
+        out.add(new Num(new BigInteger(text.substring(i, j))));
       } else if (Character.isLetter(c)) {
         trimZeros(out);
         while (j < text.length() && Character.isLetter(text.charAt(j))) {

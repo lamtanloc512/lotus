@@ -1,5 +1,7 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,6 +11,11 @@ import java.util.Optional;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
 import lotus.agent.scope.SkillFiles;
+import lotus.agent.setup.Effective;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.SetupStore;
+import lotus.agent.setup.Snapshot;
+import lotus.agent.setup.Target;
 
 /**
  * What the agent may use besides Lotuspad's own tools, as the right-hand panel's Customize section
@@ -34,7 +41,7 @@ record AgentSetup(
     List<Part> commands,
     List<Part> agents,
     List<String> problems,
-    lotus.agent.setup.Snapshot snapshot) {
+    Snapshot snapshot) {
 
   /** Nothing read yet. */
   static final AgentSetup EMPTY =
@@ -46,7 +53,7 @@ record AgentSetup(
           List.of(),
           List.of(),
           List.of(),
-          lotus.agent.setup.Snapshot.EMPTY);
+          Snapshot.EMPTY);
 
   AgentSetup(
       List<Plugin> plugins,
@@ -56,15 +63,7 @@ record AgentSetup(
       List<Part> commands,
       List<Part> agents,
       List<String> problems) {
-    this(
-        plugins,
-        markets,
-        servers,
-        skills,
-        commands,
-        agents,
-        problems,
-        lotus.agent.setup.Snapshot.EMPTY);
+    this(plugins, markets, servers, skills, commands, agents, problems, Snapshot.EMPTY);
   }
 
   AgentSetup {
@@ -79,40 +78,36 @@ record AgentSetup(
   }
 
   /** The item's entry in the snapshot, if it has one. */
-  Optional<lotus.agent.setup.Effective.Entry> entry(lotus.agent.setup.Item item) {
+  Optional<Effective.Entry> entry(Item item) {
     return snapshot.entry(item);
   }
 
   /** Whether {@code target} gets {@code item} here; an item the snapshot does not name is on. */
-  boolean on(lotus.agent.setup.Item item, lotus.agent.setup.Target target) {
+  boolean on(Item item, Target target) {
     return entry(item).map(e -> snapshot.on(e, target)).orElse(true);
   }
 
   /**
    * Where {@code item} came from, as the snapshot says; Lotuspad's own when it does not name it.
    */
-  lotus.agent.setup.Origin source(lotus.agent.setup.Item item) {
-    return entry(item)
-        .map(lotus.agent.setup.Effective.Entry::origin)
-        .orElse(lotus.agent.setup.Origin.LOTUS);
+  lotus.agent.setup.Origin source(Item item) {
+    return entry(item).map(Effective.Entry::origin).orElse(lotus.agent.setup.Origin.LOTUS);
   }
 
   /** This with only what {@code target} gets: the plugins, servers and parts it is handed. */
-  AgentSetup gets(lotus.agent.setup.Target target) {
+  AgentSetup gets(Target target) {
     if (snapshot.inventory().isEmpty()) {
       return this;
     }
     return new AgentSetup(
-        plugins.stream().filter(p -> on(lotus.agent.setup.Item.plugin(p.id()), target)).toList(),
+        plugins.stream().filter(p -> on(Item.plugin(p.id()), target)).toList(),
         markets,
-        servers.stream().filter(s -> on(lotus.agent.setup.Item.mcp(s.name()), target)).toList(),
-        skills.stream().filter(s -> on(lotus.agent.setup.Item.skill(s.name()), target)).toList(),
-        target == lotus.agent.setup.Target.CODEX
+        servers.stream().filter(s -> on(Item.mcp(s.name()), target)).toList(),
+        skills.stream().filter(s -> on(Item.skill(s.name()), target)).toList(),
+        target == Target.CODEX
             ? List.of()
-            : commands.stream()
-                .filter(s -> on(lotus.agent.setup.Item.command(s.name()), target))
-                .toList(),
-        agents.stream().filter(s -> on(lotus.agent.setup.Item.agent(s.name()), target)).toList(),
+            : commands.stream().filter(s -> on(Item.command(s.name()), target)).toList(),
+        agents.stream().filter(s -> on(Item.agent(s.name()), target)).toList(),
         problems,
         snapshot);
   }
@@ -340,7 +335,7 @@ record AgentSetup(
       Path root,
       PluginStore store,
       Connections connections,
-      Optional<lotus.agent.setup.SetupStore> setup,
+      Optional<SetupStore> setup,
       boolean trusted) {
     var problems = new ArrayList<String>();
     var listed = store.installed();
@@ -382,20 +377,20 @@ record AgentSetup(
     var file = settings.resolve("mcp.json");
     try {
       var own =
-          java.nio.file.Files.isRegularFile(file)
-              ? McpServers.parse(java.nio.file.Files.readString(file))
+          Files.isRegularFile(file)
+              ? McpServers.parse(Files.readString(file))
               : new McpServers.Read(List.of(), List.of());
       own.problems().forEach(x -> problems.add("mcp.json: " + x));
       own.servers().forEach(s -> servers.add(server(s, Origin.USER, connections)));
-    } catch (java.io.IOException e) {
+    } catch (IOException e) {
       problems.add("mcp.json: " + e.getMessage());
     }
     if (trusted && setup.isPresent()) {
       for (var f :
           List.of(root.resolve(".mcp.json"), root.resolve(".lotuspad").resolve("mcp.json"))) {
         try {
-          if (java.nio.file.Files.isRegularFile(f)) {
-            var theirs = McpServers.parseEither(java.nio.file.Files.readString(f));
+          if (Files.isRegularFile(f)) {
+            var theirs = McpServers.parseEither(Files.readString(f));
             theirs
                 .servers()
                 .forEach(s -> {
@@ -403,7 +398,7 @@ record AgentSetup(
                   servers.add(server(s, Origin.PROJECT, connections));
                 });
           }
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
           problems.add(f.getFileName() + ": " + e.getMessage());
         }
       }
@@ -415,7 +410,7 @@ record AgentSetup(
           s.name().substring("plugin:".length(), s.name().indexOf(':', "plugin:".length()));
       servers.add(server(s, new Origin(Whose.PLUGIN, plugin), connections));
     }
-    var snapshot = setup.map(x -> x.read(root, trusted)).orElse(lotus.agent.setup.Snapshot.EMPTY);
+    var snapshot = setup.map(x -> x.read(root, trusted)).orElse(Snapshot.EMPTY);
     return new AgentSetup(
         plugins, store.markets(), servers, skills, commands, agents, problems, snapshot);
   }

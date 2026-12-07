@@ -2,12 +2,15 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+import lotus.kit.Theme;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * Laws of {@link Languages#names}, which decides what the command key may turn into a link: only
@@ -30,15 +33,15 @@ class NamesLawsTest {
         .ofMinLength(3)
         .ofMaxLength(10)
         .filter(s ->
-            !java.util.Arrays.asList(JAVA_KEYWORDS).contains(s)
-                && !java.util.Arrays.asList(PYTHON_KEYWORDS).contains(s)
-                && !Languages.highlighter(Languages.of("a.java"), lotus.kit.Theme.light())
+            !Arrays.asList(JAVA_KEYWORDS).contains(s)
+                && !Arrays.asList(PYTHON_KEYWORDS).contains(s)
+                && !Languages.highlighter(Languages.of("a.java"), Theme.light())
                     .line(s, 0)
                     .tokens()
                     .stream()
                     .findAny()
                     .isPresent()
-                && !Languages.highlighter(Languages.of("a.py"), lotus.kit.Theme.light())
+                && !Languages.highlighter(Languages.of("a.py"), Theme.light())
                     .line(s, 0)
                     .tokens()
                     .stream()
@@ -112,8 +115,7 @@ class NamesLawsTest {
   }
 
   @Property
-  void aNumberIsNeverAName(
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 99999) int n) {
+  void aNumberIsNeverAName(@ForAll @IntRange(min = 0, max = 99999) int n) {
     var text = "int x = " + n + ";\n";
     int at = text.indexOf(String.valueOf(n), 8);
     assertThat(namesNone("A.java", text, at, at + String.valueOf(n).length())).isTrue();

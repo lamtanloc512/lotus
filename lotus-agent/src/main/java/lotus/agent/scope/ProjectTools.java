@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -19,8 +20,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
+import lotus.agent.AtomicFile;
+import lotus.agent.Hooks;
+import lotus.agent.Todo;
 
 /**
  * The coding agent's tools, working directly in one project folder: read, list, find and search
@@ -92,8 +99,7 @@ public final class ProjectTools {
    * The flag each session's running {@code execute} reads to leave its command running and answer
    * at once.
    */
-  private final Map<String, java.util.concurrent.atomic.AtomicBoolean> detaching =
-      new ConcurrentHashMap<>();
+  private final Map<String, AtomicBoolean> detaching = new ConcurrentHashMap<>();
 
   /**
    * Moves the command session {@code sessionId}'s {@code execute} is running to the background: it
@@ -146,7 +152,7 @@ public final class ProjectTools {
   }
 
   /** The instruction files each session (by its model's name) has been given, by folder. */
-  private final Map<String, java.util.Set<Path>> given = new ConcurrentHashMap<>();
+  private final Map<String, Set<Path>> given = new ConcurrentHashMap<>();
 
   /** The most characters of one nested instructions file, cut after a whole line with a notice. */
   static final int MAX_RULES = 16_000;
@@ -160,7 +166,7 @@ public final class ProjectTools {
   String rules(RuntimeContext ctx, Path file) {
     var key = ctx == null || ctx.getSessionId() == null ? "" : ctx.getSessionId();
     var seen = given.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet());
-    var found = new java.util.ArrayList<Path>();
+    var found = new ArrayList<Path>();
     for (var dir = file.getParent();
         dir != null && dir.startsWith(root) && !dir.equals(root);
         dir = dir.getParent()) {
@@ -202,13 +208,13 @@ public final class ProjectTools {
    * tool.
    */
   void checks(Checks c) {
-    checks = java.util.Objects.requireNonNull(c, "c");
+    checks = Objects.requireNonNull(c, "c");
   }
 
-  private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
+  private volatile List<Hooks.Hook> hooks = List.of();
 
   /** Runs {@code list} after each edit of a file they match. */
-  void hooks(List<lotus.agent.Hooks.Hook> list) {
+  void hooks(List<Hooks.Hook> list) {
     hooks = List.copyOf(list);
   }
 
@@ -218,7 +224,7 @@ public final class ProjectTools {
    * asked; a paragraph for the edit's result, or {@code ""}.
    */
   private String afterEdit(RuntimeContext ctx, Path file, String text) {
-    var commands = lotus.agent.Hooks.commandsFor(hooks, relative(file));
+    var commands = Hooks.commandsFor(hooks, relative(file));
     if (commands.isEmpty()) {
       return problemsAfter(file, text);
     }
@@ -301,8 +307,8 @@ public final class ProjectTools {
   }
 
   /** Where session {@code sessionId}'s events go while it runs, if it runs. */
-  java.util.Optional<Consumer<AgentEvent>> listener(String sessionId) {
-    return java.util.Optional.ofNullable(listeners.get(sessionId));
+  Optional<Consumer<AgentEvent>> listener(String sessionId) {
+    return Optional.ofNullable(listeners.get(sessionId));
   }
 
   void unlisten(String sessionId) {
@@ -333,7 +339,7 @@ public final class ProjectTools {
     try {
       var real = root.toRealPath();
       var at = p;
-      while (at != null && !Files.exists(at, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+      while (at != null && !Files.exists(at, LinkOption.NOFOLLOW_LINKS)) {
         at = at.getParent();
       }
       return at != null && at.toRealPath().startsWith(real);
@@ -469,7 +475,7 @@ public final class ProjectTools {
               required = false)
           String glob)
       throws IOException {
-    var regex = java.util.regex.Pattern.compile(pattern);
+    var regex = Pattern.compile(pattern);
     var matcher =
         glob == null || glob.isBlank()
             ? null
@@ -530,13 +536,13 @@ public final class ProjectTools {
                   "The steps, one per line, such as"
                       + " \"[x] Read the parser\\n[~] Fix the off-by-one\\n[ ] Add a test\"")
           String todos) {
-    var plan = lotus.agent.Todo.parse(todos == null ? "" : todos);
+    var plan = Todo.parse(todos == null ? "" : todos);
     var listener =
         ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
     if (listener != null) {
       listener.accept(new AgentEvent.Todos(plan));
     }
-    long done = plan.stream().filter(t -> t.state() == lotus.agent.Todo.State.DONE).count();
+    long done = plan.stream().filter(t -> t.state() == Todo.State.DONE).count();
     return plan.isEmpty()
         ? "The plan is empty."
         : "Plan set: " + done + " of " + plan.size() + " steps done.";
@@ -556,7 +562,7 @@ public final class ProjectTools {
     var file = resolve(path);
     var before = readOrEmpty(file);
     Files.createDirectories(file.getParent());
-    lotus.agent.AtomicFile.writeString(file, content);
+    AtomicFile.writeString(file, content);
     report(ctx, file, before, content);
     return (before.isEmpty() ? "Created " : "Wrote ")
         + relative(file)
@@ -600,7 +606,7 @@ public final class ProjectTools {
             : before.substring(0, before.indexOf(oldString))
                 + newString
                 + before.substring(before.indexOf(oldString) + oldString.length());
-    lotus.agent.AtomicFile.writeString(file, after);
+    AtomicFile.writeString(file, after);
     report(ctx, file, before, after);
     return "Edited "
         + relative(file)
@@ -644,7 +650,7 @@ public final class ProjectTools {
               + reason
               + "; no edit was applied";
       case TextEdits.Applied.Done(String after, int replacements) -> {
-        lotus.agent.AtomicFile.writeString(file, after);
+        AtomicFile.writeString(file, after);
         report(ctx, file, before, after);
         yield "Edited "
             + relative(file)
@@ -700,7 +706,7 @@ public final class ProjectTools {
               }
             });
     var key = ctx == null ? null : ctx.getSessionId();
-    var detach = new java.util.concurrent.atomic.AtomicBoolean();
+    var detach = new AtomicBoolean();
     if (key != null && background != null) {
       detaching.put(key, detach);
     }
@@ -765,7 +771,7 @@ public final class ProjectTools {
    * Visits the folder's files, skipping build output and hidden folders, while {@code visit} says
    * go on.
    */
-  private void walk(java.util.function.Predicate<Path> visit) throws IOException {
+  private void walk(Predicate<Path> visit) throws IOException {
     Files.walkFileTree(
         root,
         new SimpleFileVisitor<>() {

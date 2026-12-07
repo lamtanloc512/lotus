@@ -1,7 +1,9 @@
 package lotus.a2ui;
 
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What the user does on a surface, as data: an input's new value, an action for the agent, or a
@@ -38,8 +40,7 @@ public sealed interface Signal {
    * @param context the action's context, every bound value read
    * @param model the surface's whole model, when it asks to send it ({@code sendDataModel})
    */
-  record Acted(
-      String surface, String source, String name, Json.Obj context, java.util.Optional<Json> model)
+  record Acted(String surface, String source, String name, Json.Obj context, Optional<Json> model)
       implements Signal {
     public Acted {
       Objects.requireNonNull(surface, "surface");
@@ -51,7 +52,7 @@ public sealed interface Signal {
 
     /** An action that does not carry the model. */
     public Acted(String surface, String source, String name, Json.Obj context) {
-      this(surface, source, name, context, java.util.Optional.empty());
+      this(surface, source, name, context, Optional.empty());
     }
 
     /**
@@ -68,8 +69,7 @@ public sealed interface Signal {
       var message = new LinkedHashMap<String, Json>();
       message.put("version", new Json.Str("v0.9"));
       message.put("action", new Json.Obj(action));
-      model.ifPresent(
-          m -> message.put("metadata", new Json.Obj(java.util.Map.of("a2uiClientDataModel", m))));
+      model.ifPresent(m -> message.put("metadata", new Json.Obj(Map.of("a2uiClientDataModel", m))));
       return new Json.Obj(message);
     }
   }

@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +15,9 @@ import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.core.Headless;
@@ -40,7 +44,7 @@ class SubAgentsTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -54,9 +58,8 @@ class SubAgentsTest {
    */
   static class Port implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     final List<Map<String, Boolean>> answers = new ArrayList<>();
@@ -134,7 +137,7 @@ class SubAgentsTest {
     }
 
     @Override
-    public void configure(AgentSettings s, lotus.agent.scope.AgentOptions o) {}
+    public void configure(AgentSettings s, AgentOptions o) {}
 
     @Override
     public String saveKey(String key) {
@@ -327,7 +330,7 @@ class SubAgentsTest {
   void eachSecondTheSessionWorksCountsForItsSubAgentsAtWork() {
     var app = started(new Port());
     for (int i = 0; i < 3; i++) {
-      app.advance(java.time.Duration.ofSeconds(1)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
     }
     var h = app.state().harness();
     int elapsed = h.layout().elapsed("s1").orElseThrow();

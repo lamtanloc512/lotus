@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import lotus.api.EditorOptions;
 import lotus.api.FontWeight;
@@ -17,6 +18,7 @@ import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.data.Offset;
 
 /**
  * The Editor settings reach the code editor: its font, options, highlighter, wheel, Enter and
@@ -49,9 +51,7 @@ class EditorSettingsTest {
   private static Interaction.EditorView view(Headless<Pad.Model, Pad.Msg> app) {
     return app.overlay().editors().values().stream()
         .filter(v -> v.box().content() instanceof Node.Editor<?> e && e.lineNumbers())
-        .max(
-            java.util.Comparator.comparingDouble(
-                v -> v.box().bounds().width() * v.box().bounds().height()))
+        .max(Comparator.comparingDouble(v -> v.box().bounds().width() * v.box().bounds().height()))
         .orElseThrow();
   }
 
@@ -171,16 +171,14 @@ class EditorSettingsTest {
   @Example
   void theCodeFontFollowsTheSettings() {
     var app = app();
-    assertThat(editor(app).style().lineHeight().getAsDouble())
-        .isCloseTo(1.6, org.assertj.core.data.Offset.offset(1e-6));
+    assertThat(editor(app).style().lineHeight().getAsDouble()).isCloseTo(1.6, Offset.offset(1e-6));
     set(app, "buffer_font_family", "Menlo");
     set(app, "buffer_font_weight", "700");
     set(app, "buffer_line_height", "standard");
     var style = editor(app).style();
     assertThat(style.fontFamily()).hasValue("Menlo");
     assertThat(style.fontWeight()).hasValue(FontWeight.BOLD);
-    assertThat(style.lineHeight().getAsDouble())
-        .isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-6));
+    assertThat(style.lineHeight().getAsDouble()).isCloseTo(1.3, Offset.offset(1e-6));
   }
 
   @Example

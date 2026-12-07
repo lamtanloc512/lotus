@@ -2,6 +2,7 @@ package lotus.api;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -84,7 +85,7 @@ public record Fault(Phase phase, String subject, String kind, String message, St
   public String summary() {
     var simple = kind.substring(kind.lastIndexOf('.') + 1);
     var after = phase == Phase.VIEW || phase == Phase.LAYOUT ? "after " : "";
-    return phase.name().toLowerCase(java.util.Locale.ROOT)
+    return phase.name().toLowerCase(Locale.ROOT)
         + " failed"
         + (subject.isEmpty() ? "" : " (" + after + subject + ")")
         + ": "

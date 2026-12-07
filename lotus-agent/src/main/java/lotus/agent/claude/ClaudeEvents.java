@@ -6,9 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import lotus.agent.AgentEvent;
 import lotus.agent.RateLimits;
 import lotus.agent.Session;
@@ -236,8 +240,7 @@ public final class ClaudeEvents {
   public static boolean turn(String line) {
     return Control.tree(line)
         .map(e ->
-            java.util.Set.of("assistant", "user", "result", "stream_event")
-                .contains(e.path("type").asText()))
+            Set.of("assistant", "user", "result", "stream_event").contains(e.path("type").asText()))
         .orElse(false);
   }
 
@@ -287,7 +290,7 @@ public final class ClaudeEvents {
   }
 
   private static Listed listed(JsonNode e) {
-    var servers = new java.util.LinkedHashMap<String, String>();
+    var servers = new LinkedHashMap<String, String>();
     for (var server : e.path("mcp_servers")) {
       var name = server.path("name").asText("");
       var status = server.path("status").asText("");
@@ -304,7 +307,7 @@ public final class ClaudeEvents {
 
   /** The names in an array of strings or of objects with a {@code name}. */
   private static List<String> names(JsonNode array) {
-    var out = new java.util.ArrayList<String>();
+    var out = new ArrayList<String>();
     for (var n : array) {
       var name = n.isTextual() ? n.asText() : n.path("name").asText("");
       if (!name.isEmpty() && !out.contains(name)) {
@@ -364,8 +367,7 @@ public final class ClaudeEvents {
   private static List<Event> ended(JsonNode e) {
     var task = e.path("task_id").asText("");
     var status = e.path("status").asText("");
-    if (task.isEmpty()
-        || !java.util.Set.of("completed", "failed", "stopped", "killed").contains(status)) {
+    if (task.isEmpty() || !Set.of("completed", "failed", "stopped", "killed").contains(status)) {
       return List.of();
     }
     var call = "task-end-" + task;
@@ -394,7 +396,7 @@ public final class ClaudeEvents {
   }
 
   /** Claude Code's tools that run a sub-agent. */
-  static final java.util.Set<String> TASKS = java.util.Set.of("Task", "Agent");
+  static final Set<String> TASKS = Set.of("Task", "Agent");
 
   /** A Task call as the sub-agent it starts: its description, kind, prompt and model. */
   static AgentEvent.SubAgent task(String id, JsonNode input) {
@@ -404,7 +406,7 @@ public final class ClaudeEvents {
         input.path("subagent_type").asText("").strip(),
         input.path("prompt").asText("").strip(),
         input.path("model").asText(""),
-        lotus.agent.Session.AgentState.RUNNING,
+        Session.AgentState.RUNNING,
         "");
   }
 
@@ -489,23 +491,23 @@ public final class ClaudeEvents {
   static final int MAX_PICTURE = 32 << 20;
 
   /** The first base64 picture among a tool result's blocks, when one is there and not too large. */
-  static java.util.Optional<byte[]> picture(JsonNode content) {
+  static Optional<byte[]> picture(JsonNode content) {
     for (var b : content) {
       var source = b.path("source");
       if (b.path("type").asText().equals("image")
           && source.path("type").asText().equals("base64")) {
         var data = source.path("data").asText("");
         if (data.isEmpty() || data.length() / 4 * 3 > MAX_PICTURE) {
-          return java.util.Optional.empty();
+          return Optional.empty();
         }
         try {
-          return java.util.Optional.of(java.util.Base64.getMimeDecoder().decode(data));
+          return Optional.of(Base64.getMimeDecoder().decode(data));
         } catch (IllegalArgumentException e) {
-          return java.util.Optional.empty();
+          return Optional.empty();
         }
       }
     }
-    return java.util.Optional.empty();
+    return Optional.empty();
   }
 
   /** A tool result's content: a string, or blocks whose text is joined. */
@@ -676,15 +678,15 @@ public final class ClaudeEvents {
   }
 
   /** {@code file} relative to {@code root} with {@code /}, if it is inside it. */
-  static java.util.Optional<String> inside(Path root, String file) {
+  static Optional<String> inside(Path root, String file) {
     try {
       var dir = root.toAbsolutePath().normalize();
       var f = dir.resolve(file).normalize();
       return f.startsWith(dir) && !f.equals(dir)
-          ? java.util.Optional.of(dir.relativize(f).toString().replace('\\', '/'))
-          : java.util.Optional.empty();
+          ? Optional.of(dir.relativize(f).toString().replace('\\', '/'))
+          : Optional.empty();
     } catch (InvalidPathException ex) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
   }
 

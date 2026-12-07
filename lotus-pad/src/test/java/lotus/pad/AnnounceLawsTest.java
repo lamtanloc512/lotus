@@ -2,11 +2,20 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Access;
 import lotus.api.Cmd;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.process.Exit;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -28,7 +37,7 @@ class AnnounceLawsTest {
 
     private static Pad.Model start() {
       try {
-        var root = java.nio.file.Files.createTempDirectory("announce");
+        var root = Files.createTempDirectory("announce");
         var env =
             new Pad.Env(
                 () -> {},
@@ -41,18 +50,17 @@ class AnnounceLawsTest {
                 List::of,
                 LanguagePort.NONE,
                 SessionStore.NONE,
-                lotus.git.GitPort.NONE,
+                GitPort.NONE,
                 new TerminalsTest.Recorded());
-        return lotus.core.Headless.start(
-                Lotuspad.program(
-                    root, lotus.kit.Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
-                lotus.core.Size.of(1200, 800),
-                lotus.core.TextMeasurer.monospace(),
-                lotus.api.Platform.LINUX)
+        return Headless.start(
+                Lotuspad.program(root, Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1200, 800),
+                TextMeasurer.monospace(),
+                Platform.LINUX)
             .settle()
             .state();
-      } catch (java.io.IOException e) {
-        throw new java.io.UncheckedIOException(e);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
       }
     }
   }

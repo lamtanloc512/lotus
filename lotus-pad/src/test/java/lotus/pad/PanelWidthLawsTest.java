@@ -6,17 +6,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import lotus.api.Drag;
+import lotus.api.Handler;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -25,6 +33,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterContainer;
+import org.assertj.core.data.Offset;
 
 /**
  * Laws of the side panels' widths: the window gives way before the text does. Whatever widths the
@@ -49,7 +58,7 @@ class PanelWidthLawsTest {
   @AfterContainer
   static void clean() throws IOException {
     try (var walk = Files.walk(ROOT)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -84,8 +93,7 @@ class PanelWidthLawsTest {
   }
 
   /** The boxes of the tree, in order, that {@code test} accepts. */
-  private static List<LayoutBox<Msg>> find(
-      LayoutBox<Msg> box, java.util.function.Predicate<LayoutBox<Msg>> test) {
+  private static List<LayoutBox<Msg>> find(LayoutBox<Msg> box, Predicate<LayoutBox<Msg>> test) {
     var out = new ArrayList<LayoutBox<Msg>>();
     if (test.test(box)) {
       out.add(box);
@@ -100,7 +108,7 @@ class PanelWidthLawsTest {
     return find(
         app.measured().root(),
         b ->
-            b.content() instanceof lotus.api.Node.Box<Msg> x
+            b.content() instanceof Node.Box<Msg> x
                 && x.style().width().isPresent()
                 && x.style().width().getAsDouble() == PadView.CONTENT_BASIS
                 && x.style().grow().orElse(0)
@@ -110,7 +118,7 @@ class PanelWidthLawsTest {
   private static List<LayoutBox<Msg>> shrinking(Headless<Model, Msg> app) {
     return find(
         app.measured().root(),
-        b -> b.content() instanceof lotus.api.Node.Box<Msg> x && x.style().shrinkTo().isPresent());
+        b -> b.content() instanceof Node.Box<Msg> x && x.style().shrinkTo().isPresent());
   }
 
   @Property(tries = 60)
@@ -394,10 +402,10 @@ class PanelWidthLawsTest {
     return find(
         app.measured().root(),
         b ->
-            b.content() instanceof lotus.api.Node.Box<Msg> x
+            b.content() instanceof Node.Box<Msg> x
                 && x.style().width().isPresent()
                 && x.style().width().getAsDouble() == Pad.SPLITTER
-                && x.handlers().stream().anyMatch(h -> h instanceof lotus.api.Handler.OnDrag<Msg>));
+                && x.handlers().stream().anyMatch(h -> h instanceof Handler.OnDrag<Msg>));
   }
 
   @Property(tries = 30)
@@ -429,7 +437,7 @@ class PanelWidthLawsTest {
     }
     assertThat(middle)
         .as("the splitter's middle, after a drag of %s", dx)
-        .isCloseTo(from + dx, org.assertj.core.data.Offset.offset(1.5f));
+        .isCloseTo(from + dx, Offset.offset(1.5f));
   }
 
   /**
@@ -450,7 +458,7 @@ class PanelWidthLawsTest {
   @Example
   void aDragCostsOneViewAndNoCommandPerMoveAndOneWriteAtTheEnd() {
     for (boolean sidebar : new boolean[] {true, false}) {
-      var saved = new java.util.concurrent.atomic.AtomicInteger();
+      var saved = new AtomicInteger();
       var env =
           new Pad.Env(
               () -> {},
@@ -463,15 +471,15 @@ class PanelWidthLawsTest {
               () -> List.of(),
               LanguagePort.NONE,
               SessionStore.NONE,
-              lotus.git.GitPort.NONE,
-              lotus.process.ProcessPort.NONE);
+              GitPort.NONE,
+              ProcessPort.NONE);
       var base =
           Lotuspad.program(
               ROOT, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, Prefs.DEFAULT);
       int[] views = {0};
       int[] commands = {0};
       var counting =
-          new lotus.api.Program<Model, Msg>(
+          new Program<Model, Msg>(
               base.init(),
               base.initCmd(),
               (state, ui) -> {

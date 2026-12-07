@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,7 +62,7 @@ class ScopeAgentsCodexTest {
     agents.stop("s1");
     System.setProperty("user.home", home);
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.delete(f);
       }
     }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.IntStream;
 import lotus.api.Syntax;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -173,7 +174,7 @@ class BracketsLawsTest {
       @ForAll("anything") String text, @ForAll int at) {
     int caret = Math.floorMod(at, text.length() + 1);
     var expected =
-        java.util.stream.IntStream.of(caret - 1, caret)
+        IntStream.of(caret - 1, caret)
             .filter(i -> i >= 0 && i < text.length() && bracket(text.charAt(i)))
             .filter(i -> Brackets.partner(text, i, CODE).isPresent())
             .boxed()

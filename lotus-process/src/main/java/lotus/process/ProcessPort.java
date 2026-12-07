@@ -1,8 +1,13 @@
 package lotus.process;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
@@ -61,8 +66,8 @@ public interface ProcessPort {
    * to end it. Callable from any thread and more than once; blocks the caller for {@code grace} at
    * most plus the kills.
    */
-  default void stopAll(java.time.Duration grace) {
-    var family = new java.util.ArrayList<ProcessHandle>();
+  default void stopAll(Duration grace) {
+    var family = new ArrayList<ProcessHandle>();
     var snapshot = running();
     for (var r : snapshot) {
       ProcessHandle.of(r.pid())
@@ -85,13 +90,11 @@ public interface ProcessPort {
     until = System.nanoTime() + grace.toNanos();
     for (var h : family) {
       try {
-        h.onExit()
-            .get(Math.max(1, until - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
+        h.onExit().get(Math.max(1, until - System.nanoTime()), TimeUnit.NANOSECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return;
-      } catch (java.util.concurrent.ExecutionException
-          | java.util.concurrent.TimeoutException keptBySystem) {
+      } catch (ExecutionException | TimeoutException keptBySystem) {
       }
     }
   }

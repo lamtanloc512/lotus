@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * What the user added: the marketplaces, and the plugins installed with whether each is on, kept in
@@ -32,8 +33,7 @@ public record PluginIndex(List<Market> markets, List<Plugin> plugins) {
     plugins = unique(plugins, Plugin::id, "installed twice: ");
   }
 
-  private static <T> List<T> unique(
-      List<T> items, java.util.function.Function<T, String> key, String twice) {
+  private static <T> List<T> unique(List<T> items, Function<T, String> key, String twice) {
     var sorted = new ArrayList<>(items);
     sorted.sort(Comparator.comparing(key));
     for (int i = 1; i < sorted.size(); i++) {

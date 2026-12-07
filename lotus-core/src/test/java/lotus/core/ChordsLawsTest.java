@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Handler;
 import lotus.api.Keystroke;
 import lotus.api.Next;
@@ -148,7 +149,7 @@ class ChordsLawsTest {
     Program<List<String>, String> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) -> {
               var typed =
                   log.stream()
@@ -261,7 +262,7 @@ class ChordsLawsTest {
     Program<List<String>, String> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(UI.button("one", "one"), UI.button("two", "two"))
                     .onKey("mod-k mod-s", "save"),

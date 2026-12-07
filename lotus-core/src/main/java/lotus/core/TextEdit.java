@@ -4,7 +4,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.function.IntUnaryOperator;
+import java.util.regex.Pattern;
+import lotus.api.Delta;
+import lotus.api.EditorOptions;
+import lotus.api.Indent;
 import lotus.api.Rope;
+import lotus.api.Syntax;
 
 /**
  * The editing state of one single-line text input: its text, the selection, and an IME composition
@@ -355,9 +362,9 @@ public record TextEdit(
     if (value.equals(text)) {
       return this;
     }
-    var d = lotus.api.Delta.diff(text, value);
-    int a = Graphemes.floor(value, d.map(anchor, lotus.api.Delta.Bias.AFTER));
-    int c = Graphemes.floor(value, d.map(caret, lotus.api.Delta.Bias.AFTER));
+    var d = Delta.diff(text, value);
+    int a = Graphemes.floor(value, d.map(anchor, Delta.Bias.AFTER));
+    int c = Graphemes.floor(value, d.map(caret, Delta.Bias.AFTER));
     return with(value, a, c, Optional.empty());
   }
 
@@ -414,7 +421,7 @@ public record TextEdit(
    * ({@code {|}}) the closer moves to its own line at the outer indent and the caret sits on the
    * indented line between them.
    */
-  public TextEdit newline(lotus.api.Indent indent) {
+  public TextEdit newline(Indent indent) {
     int from = selectionStart();
     int start = lineStart(from);
     int end = start;
@@ -433,8 +440,7 @@ public record TextEdit(
     while (after < text.length() && text.charAt(after) == ' ') {
       after++;
     }
-    boolean closes =
-        after < text.length() && lotus.api.Indent.CLOSES.indexOf(text.charAt(after)) >= 0;
+    boolean closes = after < text.length() && Indent.CLOSES.indexOf(text.charAt(after)) >= 0;
     if (!closes) {
       return insert("\n" + inner);
     }
@@ -449,10 +455,8 @@ public record TextEdit(
    * syntax} with the caret after its token, the new line starts with the token too, when the
    * options extend comments.
    */
-  public TextEdit newline(
-      lotus.api.Indent indent, lotus.api.Syntax syntax, lotus.api.EditorOptions options) {
-    if (options.extendComments()
-        && syntax.comment() instanceof lotus.api.Syntax.Comment.Line(var token)) {
+  public TextEdit newline(Indent indent, Syntax syntax, EditorOptions options) {
+    if (options.extendComments() && syntax.comment() instanceof Syntax.Comment.Line(var token)) {
       int from = selectionStart();
       int start = lineStart(from);
       int end = start;
@@ -461,8 +465,7 @@ public record TextEdit(
       }
       int after = end + token.length();
       if (after <= from && sub(end, after).equals(token)) {
-        var leading =
-            options.autoIndent() == lotus.api.EditorOptions.AutoIndent.NONE ? "" : sub(start, end);
+        var leading = options.autoIndent() == EditorOptions.AutoIndent.NONE ? "" : sub(start, end);
         boolean spaced = after < lineEnd(from) && text.charAt(after) == ' ';
         return insert("\n" + leading + token + (spaced ? " " : ""));
       }
@@ -479,13 +482,9 @@ public record TextEdit(
    * options} say: a typed opener or quote does not wrap the selection unless they surround, and a
    * closer keeps its line's indent unless they indent by syntax.
    */
-  public TextEdit type(
-      String typed,
-      lotus.api.Indent indent,
-      lotus.api.Syntax syntax,
-      lotus.api.EditorOptions options) {
+  public TextEdit type(String typed, Indent indent, Syntax syntax, EditorOptions options) {
     boolean surrounds = options.surround() || !hasSelection();
-    if (options.autoIndent() == lotus.api.EditorOptions.AutoIndent.SYNTAX_AWARE && surrounds) {
+    if (options.autoIndent() == EditorOptions.AutoIndent.SYNTAX_AWARE && surrounds) {
       return type(typed, indent, syntax);
     }
     if (syntax.autoClose() && typed.length() == 1 && composition.isEmpty()) {
@@ -498,7 +497,7 @@ public record TextEdit(
         return paired.get();
       }
     }
-    return options.autoIndent() == lotus.api.EditorOptions.AutoIndent.SYNTAX_AWARE
+    return options.autoIndent() == EditorOptions.AutoIndent.SYNTAX_AWARE
         ? type(typed, indent)
         : insert(typed);
   }
@@ -559,8 +558,7 @@ public record TextEdit(
     return a.substring(0, n);
   }
 
-  private static final java.util.regex.Pattern ITEM =
-      java.util.regex.Pattern.compile("^(\\s*)([-*•]|(\\d+)([.)]))(\\s+)(.*)$");
+  private static final Pattern ITEM = Pattern.compile("^(\\s*)([-*•]|(\\d+)([.)]))(\\s+)(.*)$");
 
   /**
    * A line break that continues a list, as chat boxes and note apps do: after {@code - item},
@@ -574,7 +572,7 @@ public record TextEdit(
     var line = sub(start, lineEnd(from));
     var m = ITEM.matcher(line);
     if (!m.matches() || from - start < m.end(5)) {
-      return newline(lotus.api.Indent.TABS.opens(""));
+      return newline(Indent.TABS.opens(""));
     }
     if (m.group(6).isBlank() && !hasSelection()) { // an empty item: end the list
       var t = text.replace(start, lineEnd(from), Rope.of(m.group(1)));
@@ -590,9 +588,9 @@ public record TextEdit(
    * indentation precedes the caret on its line first takes one level of {@code indent} off that
    * line.
    */
-  public TextEdit type(String typed, lotus.api.Indent indent) {
+  public TextEdit type(String typed, Indent indent) {
     if (typed.length() != 1
-        || lotus.api.Indent.CLOSES.indexOf(typed.charAt(0)) < 0
+        || Indent.CLOSES.indexOf(typed.charAt(0)) < 0
         || hasSelection()
         || composition.isPresent()) {
       return insert(typed);
@@ -615,7 +613,7 @@ public record TextEdit(
    * {@code syntax} does not close pairs, for text that is not one typed character, or while an
    * input method composes.
    */
-  public TextEdit type(String typed, lotus.api.Indent indent, lotus.api.Syntax syntax) {
+  public TextEdit type(String typed, Indent indent, Syntax syntax) {
     if (syntax.autoClose() && typed.length() == 1 && composition.isEmpty()) {
       char c = typed.charAt(0);
       var paired = overtype(c, syntax).or(() -> wrap(c, syntax)).or(() -> pair(c, syntax));
@@ -631,7 +629,7 @@ public record TextEdit(
    * to the next boundary. Only when what follows the caret is {@code c} as a whole character: a
    * closer with an accent on it is another character.
    */
-  Optional<TextEdit> overtype(char c, lotus.api.Syntax syntax) {
+  Optional<TextEdit> overtype(char c, Syntax syntax) {
     if (hasSelection()
         || !(syntax.isCloser(c) || syntax.isQuote(c))
         || caret >= text.length()
@@ -648,7 +646,7 @@ public record TextEdit(
    * Typing the opener or quote {@code c} over a selection: the selection goes between the pair,
    * still selected.
    */
-  Optional<TextEdit> wrap(char c, lotus.api.Syntax syntax) {
+  Optional<TextEdit> wrap(char c, Syntax syntax) {
     if (!hasSelection() || !(syntax.isOpener(c) || syntax.isQuote(c))) {
       return Optional.empty();
     }
@@ -678,7 +676,7 @@ public record TextEdit(
    * quote also needs what precedes the caret not to be a letter or digit (an apostrophe, a quote
    * closing a word).
    */
-  Optional<TextEdit> pair(char c, lotus.api.Syntax syntax) {
+  Optional<TextEdit> pair(char c, Syntax syntax) {
     boolean quote = syntax.isQuote(c);
     if (hasSelection() || !(quote || syntax.isOpener(c))) {
       return Optional.empty();
@@ -701,7 +699,7 @@ public record TextEdit(
    * "|"}) it deletes both characters, when each is a whole character of its own (not one with an
    * accent on it); otherwise as {@link #backspace(lotus.api.Indent)}.
    */
-  public TextEdit backspace(lotus.api.Indent indent, lotus.api.Syntax syntax) {
+  public TextEdit backspace(Indent indent, Syntax syntax) {
     if (syntax.autoClose() && !hasSelection() && caret > 0 && caret < text.length()) {
       char before = text.charAt(caret - 1);
       if ((syntax.isOpener(before) || syntax.isQuote(before))
@@ -721,7 +719,7 @@ public record TextEdit(
    * Backspace: as {@link #delete} one character backwards, except that in an indent made of spaces
    * it deletes back to the previous level of {@code indent}, so spaces behave like tabs.
    */
-  public TextEdit backspace(lotus.api.Indent indent) {
+  public TextEdit backspace(Indent indent) {
     if (hasSelection() || indent.tabs() || caret == 0) {
       return delete(Direction.BACKWARD, Unit.CHARACTER);
     }
@@ -741,7 +739,7 @@ public record TextEdit(
    * each; otherwise inserts one level at the caret (replacing the selection), spaces up to the next
    * level.
    */
-  public TextEdit indent(lotus.api.Indent indent) {
+  public TextEdit indent(Indent indent) {
     if (!hasSelection() || text.lineOf(selectionStart()) == text.lineOf(selectionEnd())) {
       if (indent.tabs()) {
         return insert("\t");
@@ -757,7 +755,7 @@ public record TextEdit(
    * Shift-Tab: removes one level of {@code indent} (a tab, or up to a level of spaces) from each
    * selected line.
    */
-  public TextEdit outdent(lotus.api.Indent indent) {
+  public TextEdit outdent(Indent indent) {
     return eachLine((line, out) -> {
       int cut = line.length() - dedent(line, indent).length();
       out.append(line, cut, line.length());
@@ -767,7 +765,7 @@ public record TextEdit(
   /**
    * {@code line} with one level of indent taken off its start: a tab, or up to a level of spaces.
    */
-  private static String dedent(String line, lotus.api.Indent indent) {
+  private static String dedent(String line, Indent indent) {
     if (line.startsWith("\t")) {
       return line.substring(1);
     }
@@ -782,7 +780,7 @@ public record TextEdit(
    * Indents every line the selection touches by one level, as ⌘] does (Tab inserts a tab with no
    * selection).
    */
-  public TextEdit indentLines(lotus.api.Indent indent) {
+  public TextEdit indentLines(Indent indent) {
     return eachLine((line, out) -> out.append(indent.unit()).append(line));
   }
 
@@ -802,7 +800,7 @@ public record TextEdit(
   }
 
   /** A new line below the caret's line at the same indent, with the caret on it (⌘Enter). */
-  public TextEdit newlineBelow(lotus.api.Indent indent) {
+  public TextEdit newlineBelow(Indent indent) {
     int at = lineEnd(selectionEnd());
     return with(text, at, at, Optional.empty()).newline(indent);
   }
@@ -934,7 +932,7 @@ public record TextEdit(
    * between a bracket and its closer, where the bracket before the caret is the one touched). The
    * selection collapses. Nothing changes when the caret touches no bracket with a partner.
    */
-  public TextEdit goToBracket(lotus.api.Syntax syntax) {
+  public TextEdit goToBracket(Syntax syntax) {
     var match = Brackets.at(text, caret, syntax);
     if (match.isEmpty()) {
       return this;
@@ -962,11 +960,11 @@ public record TextEdit(
    * the ends off would leave a stray closer and opener). So toggling twice gives back the text
    * whenever the first toggle changed anything.
    */
-  public TextEdit toggleComment(lotus.api.Syntax.Comment comment) {
+  public TextEdit toggleComment(Syntax.Comment comment) {
     return switch (comment) {
-      case lotus.api.Syntax.Comment.None _ -> this;
-      case lotus.api.Syntax.Comment.Line(var token) -> toggleLineComment(token);
-      case lotus.api.Syntax.Comment.Block(var open, var close) -> toggleBlockComment(open, close);
+      case Syntax.Comment.None _ -> this;
+      case Syntax.Comment.Line(var token) -> toggleLineComment(token);
+      case Syntax.Comment.Block(var open, var close) -> toggleBlockComment(open, close);
     };
   }
 
@@ -1082,7 +1080,7 @@ public record TextEdit(
   }
 
   /** The text with the same selection mapped through {@code f}: for line moves, where it went. */
-  private TextEdit moved(Rope t, java.util.function.IntUnaryOperator f) {
+  private TextEdit moved(Rope t, IntUnaryOperator f) {
     return with(t, f.applyAsInt(anchor), f.applyAsInt(caret), Optional.empty());
   }
 
@@ -1100,7 +1098,7 @@ public record TextEdit(
   }
 
   /** Rewrites every line the selection touches; the selection then covers the rewritten lines. */
-  private TextEdit eachLine(java.util.function.BiConsumer<String, StringBuilder> rewrite) {
+  private TextEdit eachLine(BiConsumer<String, StringBuilder> rewrite) {
     int[] span = span();
     int from = span[0];
     int to = span[1];

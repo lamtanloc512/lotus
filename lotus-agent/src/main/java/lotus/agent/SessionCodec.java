@@ -1,9 +1,11 @@
 package lotus.agent;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import lotus.api.Result;
@@ -591,12 +593,12 @@ public final class SessionCodec {
       } else if (cols.length - 1 != count) {
         fail(key + " has " + (cols.length - 1) + " fields, expected " + count);
       }
-      return ok() ? java.util.Arrays.copyOfRange(cols, 1, cols.length) : blank(count);
+      return ok() ? Arrays.copyOfRange(cols, 1, cols.length) : blank(count);
     }
 
     private static String[] blank(int n) {
       var out = new String[n];
-      java.util.Arrays.fill(out, "");
+      Arrays.fill(out, "");
       return out;
     }
 
@@ -853,8 +855,7 @@ public final class SessionCodec {
           return e;
         }
       }
-      fail(
-          "unknown " + type.getSimpleName().toLowerCase(java.util.Locale.ROOT) + " " + shown(name));
+      fail("unknown " + type.getSimpleName().toLowerCase(Locale.ROOT) + " " + shown(name));
       return type.getEnumConstants()[0];
     }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -20,7 +21,7 @@ class JdtlsDataTest {
       "<nature>org.eclipse.buildship.core.gradleprojectnature</nature>";
 
   @Provide
-  Arbitrary<java.util.List<String>> parts() {
+  Arbitrary<List<String>> parts() {
     return Arbitraries.of(
             JAVA, MAVEN, GRADLE, "<arguments>" + JdtlsData.MARK + "</arguments>", "<name>x</name>")
         .list()
@@ -29,7 +30,7 @@ class JdtlsDataTest {
 
   @Property(tries = 500)
   void halfImportedIsJdtlsBuildToolWithoutJava(
-      @ForAll("parts") java.util.List<String> parts, @ForAll boolean sources) {
+      @ForAll("parts") List<String> parts, @ForAll boolean sources) {
     var text = "<projectDescription>" + String.join("", parts) + "</projectDescription>";
     boolean expected =
         sources

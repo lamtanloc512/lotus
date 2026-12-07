@@ -2,6 +2,7 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import lotus.api.Next;
@@ -133,7 +134,7 @@ class EditorDocumentTest {
 
   @Example
   void anotherDocumentShowsItsCaretAtTheEnd() {
-    var longer = String.join("\n", java.util.Collections.nCopies(60, "line"));
+    var longer = String.join("\n", Collections.nCopies(60, "line"));
     var app = app("short", longer).frame();
     app.send(new Show("b")).frame();
     var view = app.overlay().editors().values().iterator().next();

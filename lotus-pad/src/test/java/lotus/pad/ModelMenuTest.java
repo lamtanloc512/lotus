@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -13,11 +16,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
+import lotus.api.Anchor;
+import lotus.api.Handler;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Rect;
@@ -164,7 +173,7 @@ class ModelMenuTest {
     for (var listing : l) {
       for (var e : listing.entries()) {
         var text = compactRef(listing.backend().name() + " " + e.id() + " " + e.name());
-        boolean all = java.util.Arrays.stream(words).allMatch(w -> w.isEmpty() || text.contains(w));
+        boolean all = Arrays.stream(words).allMatch(w -> w.isEmpty() || text.contains(w));
         if (e.usable() && all) {
           expected.add(ModelMenu.key(listing.backend().host(), e.id()));
         }
@@ -503,7 +512,7 @@ class ModelMenuTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -512,8 +521,8 @@ class ModelMenuTest {
     final List<AgentSettings> configured = new ArrayList<>();
     final List<String> asked = new ArrayList<>();
     boolean codex, claude;
-    final java.util.Set<String> failing = new java.util.HashSet<>();
-    final Map<String, List<Catalog.Entry>> hosts = new java.util.HashMap<>();
+    final Set<String> failing = new HashSet<>();
+    final Map<String, List<Catalog.Entry>> hosts = new HashMap<>();
     AgentSettings settings =
         new AgentSettings(
             AgentSettings.Provider.OPENAI, "k", "gpt-a", "https://opencode.ai/zen/v1");
@@ -563,7 +572,7 @@ class ModelMenuTest {
     }
 
     @Override
-    public void configure(AgentSettings s, lotus.agent.scope.AgentOptions o) {
+    public void configure(AgentSettings s, AgentOptions o) {
       configured.add(s);
       settings = s;
     }
@@ -752,7 +761,7 @@ class ModelMenuTest {
   }
 
   private static List<Rect> find(LayoutBox<?> box, String label, List<Rect> found) {
-    if (box.content() instanceof lotus.api.Node.Text<?> t && t.content().equals(label)) {
+    if (box.content() instanceof Node.Text<?> t && t.content().equals(label)) {
       found.add(box.bounds());
     }
     for (var c : box.children()) {
@@ -776,7 +785,7 @@ class ModelMenuTest {
   /** The box keyed {@code key} and the box that holds it. */
   private static Optional<LayoutBox<?>[]> keyed(LayoutBox<?> box, Object key) {
     for (var c : box.children()) {
-      if (c.node() instanceof lotus.api.Node.Keyed<?> k && k.key().value().equals(key)) {
+      if (c.node() instanceof Node.Keyed<?> k && k.key().value().equals(key)) {
         return Optional.of(new LayoutBox<?>[] {c, box});
       }
       var inner = keyed(c, key);
@@ -795,7 +804,7 @@ class ModelMenuTest {
 
   private static Optional<Rect> rowOf(LayoutBox<?> box, String key) {
     for (var c : box.children()) {
-      if (c.node() instanceof lotus.api.Node.Keyed<?> k) {
+      if (c.node() instanceof Node.Keyed<?> k) {
         var name = k.key().value().toString();
         if ((name.startsWith("model-") || name.startsWith("active-")) && name.endsWith("-" + key)
             || name.equals("model-" + key)) {
@@ -818,8 +827,7 @@ class ModelMenuTest {
   /** The chosen row: the one keyed {@code active-…}. */
   private static Optional<Rect> activeRow(LayoutBox<?> box) {
     for (var c : box.children()) {
-      if (c.node() instanceof lotus.api.Node.Keyed<?> k
-          && k.key().value().toString().startsWith("active-")) {
+      if (c.node() instanceof Node.Keyed<?> k && k.key().value().toString().startsWith("active-")) {
         return Optional.of(c.bounds());
       }
       var inner = activeRow(c);
@@ -846,7 +854,7 @@ class ModelMenuTest {
     var app = opened(port);
     int asked = port.asked.size();
     app.key("escape").settle();
-    app.send(new Harness.ShowModels(new lotus.api.Anchor(0, 0, 10, 10))).settle();
+    app.send(new Harness.ShowModels(new Anchor(0, 0, 10, 10))).settle();
     assertThat(port.asked).hasSize(asked);
     assertThat(shows(app, "Opus")).isTrue();
   }
@@ -1049,8 +1057,7 @@ class ModelMenuTest {
   /** Where the star icon of the row the cursor is on is, read from a tree dump. */
   private static float[] starIn(String dump) {
     var m =
-        java.util.regex.Pattern.compile(
-                "icon star(?:-filled)? \\[([-0-9.]+),([-0-9.]+) ([0-9.]+)x([0-9.]+)\\]")
+        Pattern.compile("icon star(?:-filled)? \\[([-0-9.]+),([-0-9.]+) ([0-9.]+)x([0-9.]+)\\]")
             .matcher(dump);
     if (!m.find()) {
       throw new AssertionError("no star\n" + dump);
@@ -1319,11 +1326,10 @@ class ModelMenuTest {
   }
 
   private static List<Rect> managers(LayoutBox<?> box, List<Rect> out) {
-    if (box.content() instanceof lotus.api.Node.Box<?> b
+    if (box.content() instanceof Node.Box<?> b
         && b.handlers().stream()
             .anyMatch(h ->
-                h instanceof lotus.api.Handler.OnPress<?> p
-                    && p.message() instanceof ModelMenu.Manage)) {
+                h instanceof Handler.OnPress<?> p && p.message() instanceof ModelMenu.Manage)) {
       out.add(box.bounds());
     }
     for (var c : box.children()) {
@@ -1336,7 +1342,7 @@ class ModelMenuTest {
   void theMenuStaysOpenWhileBackgroundMessagesArrive() {
     var app = opened(multi());
     app.send(new Harness.Second("", 0))
-        .send(new Harness.ModelsListed("chatgpt.com", lotus.api.Result.ok(List.of(entry("gpt-9")))))
+        .send(new Harness.ModelsListed("chatgpt.com", Result.ok(List.of(entry("gpt-9")))))
         .settle();
     assertThat(app.state().menu()).isPresent();
     assertThat(shows(app, "gpt-9") || app.dump().contains("gpt-9")).isTrue();
@@ -1363,8 +1369,7 @@ class ModelMenuTest {
   /** The width of the editor keyed {@code key} in a tree dump. */
   private static float widthOf(String dump, String key) {
     var m =
-        java.util.regex.Pattern.compile(
-                "key=" + key + " editor [^\\[]*\\[[-0-9.]+,[-0-9.]+ ([0-9.]+)x")
+        Pattern.compile("key=" + key + " editor [^\\[]*\\[[-0-9.]+,[-0-9.]+ ([0-9.]+)x")
             .matcher(dump);
     if (!m.find()) {
       throw new AssertionError("no editor " + key);

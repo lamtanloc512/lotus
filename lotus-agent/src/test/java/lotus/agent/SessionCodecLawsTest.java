@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -13,6 +14,8 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
+import net.jqwik.api.constraints.IntRange;
 
 /** The session file: every session reads back as written, and no text makes the reader throw. */
 class SessionCodecLawsTest {
@@ -75,8 +78,7 @@ class SessionCodecLawsTest {
                 Arbitraries.integers().between(0, 100_000),
                 inner)
             .as(Session.SubAgent::new);
-    return Arbitraries.frequencyOf(
-        net.jqwik.api.Tuple.of(8, plain), net.jqwik.api.Tuple.of(1, agent));
+    return Arbitraries.frequencyOf(Tuple.of(8, plain), Tuple.of(1, agent));
   }
 
   private Arbitrary<Session.Item> flat() {
@@ -105,7 +107,7 @@ class SessionCodecLawsTest {
 
   private Arbitrary<LinkedHashMap<String, FileChange>> changes() {
     return Combinators.combine(text(), change())
-        .as(java.util.Map::entry)
+        .as(Map::entry)
         .list()
         .ofMaxSize(4)
         .map(es -> {
@@ -437,9 +439,8 @@ class SessionCodecLawsTest {
    */
   @Property(tries = 100)
   void aLongSessionsSummaryNeedsOnlyTheHead(
-      @ForAll("saved") SavedSession s,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 12, max = 400) int more) {
-    var items = new java.util.ArrayList<>(s.session().items());
+      @ForAll("saved") SavedSession s, @ForAll @IntRange(min = 12, max = 400) int more) {
+    var items = new ArrayList<>(s.session().items());
     for (int i = 0; i < more; i++) {
       items.add(new Session.User("request " + i));
     }
@@ -468,8 +469,7 @@ class SessionCodecLawsTest {
   /** A newer format is refused by name, whatever follows. */
   @Property(tries = 200)
   void aNewerVersionIsRefused(
-      @ForAll("saved") SavedSession s,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 9, max = 99) int v) {
+      @ForAll("saved") SavedSession s, @ForAll @IntRange(min = 9, max = 99) int v) {
     var text =
         SessionCodec.encode(s)
             .replaceFirst("^lotus-session\t8\n", "lotus-session\t" + v + "\nsomething new\n");
@@ -499,7 +499,7 @@ class SessionCodecLawsTest {
                   new Session.Notice("Stopped", false)),
               Session.Phase.IDLE,
               "",
-              java.util.Map.of("a.txt", new FileChange("a.txt", "old\n", "new\n")),
+              Map.of("a.txt", new FileChange("a.txt", "old\n", "new\n")),
               Session.Mode.ACCEPT_EDITS,
               new Session.Usage(10, 4, 2, 258400)),
           "/work/app",
@@ -616,7 +616,7 @@ class SessionCodecLawsTest {
             List.of(new Session.User("go")),
             Session.Phase.IDLE,
             "",
-            java.util.Map.of(),
+            Map.of(),
             Session.Mode.ASK,
             new Session.Usage(10, 0, 2, 0, 148.73),
             Session.Backend.NONE);
@@ -638,7 +638,7 @@ class SessionCodecLawsTest {
             List.of(new Session.User("go")),
             Session.Phase.IDLE,
             "",
-            java.util.Map.of(),
+            Map.of(),
             Session.Mode.ASK,
             Session.Usage.NONE,
             new Session.Backend("CLAUDE_CODE", "2172e4bf-0b9a"));
@@ -684,7 +684,7 @@ class SessionCodecLawsTest {
                   new Session.Steer("steer-4", "And the docs", false)),
               Session.Phase.RUNNING,
               "",
-              java.util.Map.of(),
+              Map.of(),
               Session.Mode.AUTO,
               Session.Usage.NONE),
           "/work/app",
@@ -793,7 +793,7 @@ class SessionCodecLawsTest {
               List.of(new Session.Reply("b", "Found 3.")),
               Session.Phase.IDLE,
               "",
-              java.util.Map.of("t.txt", new FileChange("t.txt", "", "x\n")),
+              Map.of("t.txt", new FileChange("t.txt", "", "x\n")),
               Session.Mode.ASK,
               new Session.Usage(5, 0, 1, 0)));
 
@@ -808,7 +808,7 @@ class SessionCodecLawsTest {
                 List.of(new Session.User("go"), SCOUT),
                 Session.Phase.IDLE,
                 "",
-                java.util.Map.of(),
+                Map.of(),
                 Session.Mode.ASK,
                 Session.Usage.NONE),
             "/w",

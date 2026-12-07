@@ -8,6 +8,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.api.Assertions;
 
 /**
  * The token laws auvyx-kits checks in tools/check.mjs: every word keeps 4.5:1 on its ground, light
@@ -62,7 +63,7 @@ class ThemeTest {
   @Example
   void spacingAndRadiusSteps() {
     var t = Theme.light();
-    assertThat(t.space(9)).isCloseTo(32f, org.assertj.core.api.Assertions.within(0.001f));
+    assertThat(t.space(9)).isCloseTo(32f, Assertions.within(0.001f));
     assertThat(new float[] {t.radiusSm(), t.radiusMd(), t.radiusLg(), t.radiusXl(), t.radius2xl()})
         .containsExactly(4, 6, 10, 10, 16);
   }

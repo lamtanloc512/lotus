@@ -8,7 +8,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lotus.api.Platform;
+import lotus.api.Position;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -118,7 +121,7 @@ final class ReferencesFixture {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -206,15 +209,15 @@ final class ReferencesFixture {
     // the caret on the name in the declaration
     var d = app.state().doc().orElseThrow();
     int at = d.text().toString().indexOf(SYMBOL);
-    app.send(new Pad.Caret(new lotus.api.Position(3, 18, at, 0))).settle();
+    app.send(new Pad.Caret(new Position(3, 18, at, 0))).settle();
     app.send(new Code.FindReferences()).settle();
     return app;
   }
 
   // ---- reading the picture ---------------------------------------------------------------------
 
-  private static final java.util.regex.Pattern GRID =
-      java.util.regex.Pattern.compile(
+  private static final Pattern GRID =
+      Pattern.compile(
           "^\\s*grid (\\d+)x(\\d+) \\[([\\d.]+),([\\d.-]+) ([\\d.]+)x([\\d.]+)\\] keys text=(.*)$");
 
   /** One grid in the tree dump: its place and its rows' text. */

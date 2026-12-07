@@ -3,6 +3,8 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,6 +15,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.zip.GZIPOutputStream;
 import lotus.api.Platform;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -221,7 +225,7 @@ class ManagedServersTest {
     net.pause = 150;
     var pool = Executors.newFixedThreadPool(2);
     var start = new CountDownLatch(1);
-    var results = new ArrayList<java.util.concurrent.Future<String>>();
+    var results = new ArrayList<Future<String>>();
     for (int i = 0; i < 2; i++) {
       results.add(
           pool.submit(() -> {
@@ -239,8 +243,8 @@ class ManagedServersTest {
 
   @Example
   void aBinaryIsInstalledFromItsReleaseAndStartsFromItsPath() throws Exception {
-    var gz = new java.io.ByteArrayOutputStream();
-    try (var z = new java.util.zip.GZIPOutputStream(gz)) {
+    var gz = new ByteArrayOutputStream();
+    try (var z = new GZIPOutputStream(gz)) {
       z.write("ELF".getBytes(StandardCharsets.UTF_8));
     }
     var sum = Checksum.of(gz.toByteArray()).hex();
@@ -272,8 +276,8 @@ class ManagedServersTest {
 
   @Example
   void aDigestThatDoesNotMatchStopsABinary() throws Exception {
-    var gz = new java.io.ByteArrayOutputStream();
-    try (var z = new java.util.zip.GZIPOutputStream(gz)) {
+    var gz = new ByteArrayOutputStream();
+    try (var z = new GZIPOutputStream(gz)) {
       z.write("ELF".getBytes(StandardCharsets.UTF_8));
     }
     net.page(
@@ -322,7 +326,7 @@ class ManagedServersTest {
               Files.createDirectories(jar.getParent());
               Files.writeString(jar, "m");
               Files.writeString(lib, "l");
-              return "Resolving...\n" + jar + java.io.File.pathSeparator + lib + "\n";
+              return "Resolving...\n" + jar + File.pathSeparator + lib + "\n";
             },
             MAC,
             JAVA);

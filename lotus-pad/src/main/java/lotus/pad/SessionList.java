@@ -1,16 +1,20 @@
 package lotus.pad;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import lotus.agent.SessionCodec;
 
 /**
  * How History lists the sessions kept on disk: newest first, grouped by day, each with its project
@@ -106,7 +110,7 @@ final class SessionList {
     }
     var today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
     var date = Instant.ofEpochMilli(then).atZone(zone).toLocalDate();
-    long days = java.time.temporal.ChronoUnit.DAYS.between(date, today);
+    long days = ChronoUnit.DAYS.between(date, today);
     if (days <= 0) {
       return "Today";
     }
@@ -156,9 +160,9 @@ final class SessionList {
   /** The session's project folder as a name: its last part. */
   static String project(String root) {
     try {
-      var name = java.nio.file.Path.of(root).getFileName();
+      var name = Path.of(root).getFileName();
       return name == null ? root : name.toString();
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return root;
     }
   }
@@ -166,7 +170,7 @@ final class SessionList {
   /**
    * What a session says under its title: its project, how long ago, and how many files it changed.
    */
-  static String detail(lotus.agent.SessionCodec.Summary x, long now, ZoneId zone) {
+  static String detail(SessionCodec.Summary x, long now, ZoneId zone) {
     return project(x.root())
         + " · "
         + ago(now, x.saved(), zone)

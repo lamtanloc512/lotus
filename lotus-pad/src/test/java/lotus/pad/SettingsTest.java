@@ -6,20 +6,31 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import lotus.agent.AgentEvent;
+import lotus.agent.CompactAt;
 import lotus.agent.Session;
+import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.Services;
 import lotus.api.Indent;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -27,6 +38,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.FloatRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -53,12 +65,10 @@ class SettingsTest {
                 Arbitraries.integers().between(1, 500),
                 pattern.list().ofMaxSize(4),
                 Arbitraries.of(true, false),
-                Arbitraries.integers()
-                    .between(lotus.agent.CompactAt.MIN, lotus.agent.CompactAt.MAX),
-                Arbitraries.integers()
-                    .between(lotus.agent.CompactAt.MIN, lotus.agent.CompactAt.MAX))
+                Arbitraries.integers().between(CompactAt.MIN, CompactAt.MAX),
+                Arbitraries.integers().between(CompactAt.MIN, CompactAt.MAX))
             .as((steps, rules, read, strong, other) ->
-                new AgentOptions(steps, rules, read, new lotus.agent.CompactAt(strong, other)));
+                new AgentOptions(steps, rules, read, new CompactAt(strong, other)));
     return Combinators.combine(
             appearance,
             size,
@@ -112,12 +122,10 @@ class SettingsTest {
         .flatMap(p ->
             Arbitraries.oneOf(
                     Arbitraries.just((ThemeChoice) ThemeChoice.AUTO),
-                    Arbitraries.of(lotus.kit.Look.bundled())
+                    Arbitraries.of(Look.bundled())
                         .map(l -> (ThemeChoice) new ThemeChoice.Bundled(l.id())),
                     Arbitraries.of("a.json", "my theme.json", "x/y.json")
-                        .map(f ->
-                            (ThemeChoice)
-                                new ThemeChoice.Imported(java.nio.file.Path.of("/themes", f))))
+                        .map(f -> (ThemeChoice) new ThemeChoice.Imported(Path.of("/themes", f))))
                 .map(p::theme))
         .flatMap(p ->
             Combinators.combine(
@@ -165,14 +173,14 @@ class SettingsTest {
                         .print()
                         .lines()
                         .filter(l -> !l.startsWith("predict"))
-                        .collect(java.util.stream.Collectors.joining("\n")))
+                        .collect(Collectors.joining("\n")))
                 .predict())
         .isFalse();
     assertThat(Prefs.parse(Prefs.DEFAULT.predict(true).print()).predict()).isTrue();
   }
 
   @Example
-  void theMinimapIsShownUntilTurnedOffAndTheCommandTurnsIt() throws java.io.IOException {
+  void theMinimapIsShownUntilTurnedOffAndTheCommandTurnsIt() throws IOException {
     assertThat(Prefs.DEFAULT.minimap()).isTrue();
     assertThat(
             Prefs.parse(
@@ -180,18 +188,18 @@ class SettingsTest {
                         .print()
                         .lines()
                         .filter(l -> !l.startsWith("minimap"))
-                        .collect(java.util.stream.Collectors.joining("\n")))
+                        .collect(Collectors.joining("\n")))
                 .minimap())
         .isTrue();
     assertThat(Prefs.parse(Prefs.DEFAULT.minimap(false).print()).minimap()).isFalse();
-    var root = java.nio.file.Files.createTempDirectory("mm");
-    java.nio.file.Files.writeString(root.resolve("a.txt"), "alpha\n");
+    var root = Files.createTempDirectory("mm");
+    Files.writeString(root.resolve("a.txt"), "alpha\n");
     var app =
-        lotus.core.Headless.start(
-                Lotuspad.program(root, lotus.kit.Theme.light()),
-                lotus.core.Size.of(1200, 800),
-                lotus.core.TextMeasurer.monospace(),
-                lotus.api.Platform.MAC)
+        Headless.start(
+                Lotuspad.program(root, Theme.light()),
+                Size.of(1200, 800),
+                TextMeasurer.monospace(),
+                Platform.MAC)
             .send(new Harness.ShowView(Harness.View.EDITOR))
             .settle()
             .doubleClick("a.txt")
@@ -205,8 +213,8 @@ class SettingsTest {
     assertThat(app.dump()).doesNotContain("minimap");
     app.send(new Settings.ToggleMinimap()).settle();
     assertThat(app.dump()).contains("minimap");
-    java.nio.file.Files.delete(root.resolve("a.txt"));
-    java.nio.file.Files.delete(root);
+    Files.delete(root.resolve("a.txt"));
+    Files.delete(root);
   }
 
   @Example
@@ -215,11 +223,11 @@ class SettingsTest {
     assertThat(Prefs.parse(Prefs.DEFAULT.wrap(true).print()).wrap()).isTrue();
     assertThat(Prefs.parse(Prefs.DEFAULT.wrap(true).print())).isEqualTo(Prefs.DEFAULT.wrap(true));
     var app =
-        lotus.core.Headless.start(
-                Lotuspad.program(java.nio.file.Path.of("."), lotus.kit.Theme.light()),
-                lotus.core.Size.of(1200, 800),
-                lotus.core.TextMeasurer.monospace(),
-                lotus.api.Platform.MAC)
+        Headless.start(
+                Lotuspad.program(Path.of("."), Theme.light()),
+                Size.of(1200, 800),
+                TextMeasurer.monospace(),
+                Platform.MAC)
             .settle();
     app.send(new Palette.Show())
         .settle()
@@ -237,7 +245,7 @@ class SettingsTest {
                         .print()
                         .lines()
                         .filter(l -> !l.startsWith("blame"))
-                        .collect(java.util.stream.Collectors.joining("\n")))
+                        .collect(Collectors.joining("\n")))
                 .blame())
         .isTrue();
     assertThat(Prefs.parse(Prefs.DEFAULT.blame(false).print()).blame()).isFalse();
@@ -278,7 +286,7 @@ class SettingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -350,7 +358,7 @@ class SettingsTest {
         .contains("No key saved for Anthropic yet.");
 
     app.press("Appearance").settle().press("Dark Modern").settle();
-    var dark = lotus.kit.Look.modern(true);
+    var dark = Look.modern(true);
     var choice = new ThemeChoice.Bundled(dark.id());
     assertThat(app.state().prefs().theme()).isEqualTo(choice);
     assertThat(saved.getLast().theme()).isEqualTo(choice);
@@ -405,33 +413,27 @@ class SettingsTest {
           final List<String> asked = new ArrayList<>();
 
           @Override
-          public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
+          public List<Catalog.Entry> models(AgentSettings s) {
             asked.add(s.host() + " " + s.apiKey());
             return s.host().equals("opencode.ai")
                 ? List.of(
-                    new lotus.agent.scope.Catalog.Entry(
+                    new Catalog.Entry(
                         "kimi-k3",
                         "Kimi K3",
                         1_048_576,
-                        lotus.agent.scope.Catalog.Api.CHAT,
+                        Catalog.Api.CHAT,
                         "https://opencode.ai/inference/openai/v1"),
-                    new lotus.agent.scope.Catalog.Entry(
+                    new Catalog.Entry(
                         "claude-opus-5-5",
                         "Claude Opus 5.5",
                         1_000_000,
-                        lotus.agent.scope.Catalog.Api.MESSAGES,
+                        Catalog.Api.MESSAGES,
                         "https://opencode.ai/inference/anthropic"),
-                    new lotus.agent.scope.Catalog.Entry(
-                        "gpt-5.5", "GPT 5.5", 1_050_000, lotus.agent.scope.Catalog.Api.OTHER, ""))
+                    new Catalog.Entry("gpt-5.5", "GPT 5.5", 1_050_000, Catalog.Api.OTHER, ""))
                 : List.of(
-                    new lotus.agent.scope.Catalog.Entry(
-                        "z-ai/glm-5.4",
-                        "Z.ai: GLM 5.4",
-                        1_048_576,
-                        lotus.agent.scope.Catalog.Api.CHAT,
-                        ""),
-                    new lotus.agent.scope.Catalog.Entry(
-                        "qwen/qwen4", "Qwen 4", 262_144, lotus.agent.scope.Catalog.Api.CHAT, ""));
+                    new Catalog.Entry(
+                        "z-ai/glm-5.4", "Z.ai: GLM 5.4", 1_048_576, Catalog.Api.CHAT, ""),
+                    new Catalog.Entry("qwen/qwen4", "Qwen 4", 262_144, Catalog.Api.CHAT, ""));
           }
         };
     port.settings =
@@ -446,8 +448,7 @@ class SettingsTest {
                 Platform.MAC)
             .settle();
     app.key("mod-comma").settle().send(new Settings.Pick(Settings.Section.MODEL)).settle();
-    app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER))
-        .settle(); // a row of the list
+    app.send(new Settings.SetService(Services.OPENROUTER)).settle(); // a row of the list
     assertThat(port.asked).endsWith("openrouter.ai "); // the one in use was listed at launch
     assertThat(app.dump())
         .contains("text \"z-ai/glm-5.4\"")
@@ -457,8 +458,7 @@ class SettingsTest {
     assertThat(app.dump()).contains("text \"qwen/qwen4\"").doesNotContain("text \"z-ai/glm-5.4\"");
     app.send(
             new Settings.UseModel(
-                new lotus.agent.scope.Catalog.Entry(
-                    "qwen/qwen4", "Qwen 4", 262_144, lotus.agent.scope.Catalog.Api.CHAT, "")))
+                new Catalog.Entry("qwen/qwen4", "Qwen 4", 262_144, Catalog.Api.CHAT, "")))
         .settle();
     app.send(new Settings.KeyDraft("sk-or-router-key-2222"))
         .send(new Settings.SaveModel())
@@ -468,15 +468,15 @@ class SettingsTest {
     assertThat(port.settings.apiKey()).isEqualTo("sk-or-router-key-2222");
     assertThat(port.settings.keyFor("api.anthropic.com")).isEqualTo("sk-ant-own-key-1111");
 
-    app.send(new Settings.SetService(lotus.agent.scope.Services.ZEN)).settle();
+    app.send(new Settings.SetService(Services.ZEN)).settle();
     assertThat(app.dump()).contains("text \"Needs an API Lotuspad does not speak yet\"");
     app.send(
             new Settings.UseModel(
-                new lotus.agent.scope.Catalog.Entry(
+                new Catalog.Entry(
                     "claude-opus-5-5",
                     "Claude Opus 5.5",
                     1_000_000,
-                    lotus.agent.scope.Catalog.Api.MESSAGES,
+                    Catalog.Api.MESSAGES,
                     "https://opencode.ai/inference/anthropic")))
         .settle();
     app.send(new Settings.KeyDraft("sk-zen-key-3333")).send(new Settings.SaveModel()).settle();
@@ -484,7 +484,7 @@ class SettingsTest {
     assertThat(port.settings.baseUrl()).isEqualTo("https://opencode.ai/inference/anthropic");
     assertThat(port.settings.apiKey()).isEqualTo("sk-zen-key-3333");
 
-    app.send(new Settings.SetService(lotus.agent.scope.Services.OPENROUTER)).settle();
+    app.send(new Settings.SetService(Services.OPENROUTER)).settle();
     assertThat(app.dump()).contains("Saved for OpenRouter: sk-or-r…2222");
     app.send(new Settings.SetProvider(AgentSettings.Provider.ANTHROPIC))
         .settle()
@@ -507,15 +507,13 @@ class SettingsTest {
           }
 
           @Override
-          public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s)
-              throws java.io.IOException {
+          public List<Catalog.Entry> models(AgentSettings s) throws IOException {
             if (s.provider()
                 != AgentSettings.Provider.CODEX) { // the provider in use, listed at launch
-              throw new java.io.IOException("offline");
+              throw new IOException("offline");
             }
             return List.of(
-                new lotus.agent.scope.Catalog.Entry(
-                    "gpt-6.2-sol", "GPT-6.2-Sol", 0, lotus.agent.scope.Catalog.Api.CHAT, ""));
+                new Catalog.Entry("gpt-6.2-sol", "GPT-6.2-Sol", 0, Catalog.Api.CHAT, ""));
           }
         };
     var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, port);
@@ -553,7 +551,7 @@ class SettingsTest {
    */
   @Example
   void signOutSignsOutAndTheAccountLineFollows() {
-    var signedOut = new java.util.concurrent.atomic.AtomicBoolean();
+    var signedOut = new AtomicBoolean();
     var asked = new ArrayList<AgentSettings.Provider>();
     var port =
         new Recording() {
@@ -608,9 +606,9 @@ class SettingsTest {
   @Example
   void openCodeSignsInThroughItsOwnServer() {
     var attempt =
-        new lotus.agent.opencode.SignIn.Attempt(
+        new SignIn.Attempt(
             "att_1", "https://opencode.ai/console/device?user_code=AB", "Enter code: AB-CD");
-    var waited = new ArrayList<lotus.agent.opencode.SignIn.Attempt>();
+    var waited = new ArrayList<SignIn.Attempt>();
     var port =
         new Recording() {
           @Override
@@ -624,27 +622,24 @@ class SettingsTest {
           }
 
           @Override
-          public lotus.agent.opencode.SignIn.Attempt startOpenCodeSignIn() {
+          public SignIn.Attempt startOpenCodeSignIn() {
             return attempt;
           }
 
           @Override
-          public lotus.agent.opencode.SignIn.Status finishOpenCodeSignIn(
-              lotus.agent.opencode.SignIn.Attempt a) {
+          public SignIn.Status finishOpenCodeSignIn(SignIn.Attempt a) {
             waited.add(a);
             settings = new AgentSettings(AgentSettings.Provider.OPENCODE, "", "", "");
-            return lotus.agent.opencode.SignIn.Status.COMPLETE;
+            return SignIn.Status.COMPLETE;
           }
 
           @Override
-          public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s)
-              throws java.io.IOException {
+          public List<Catalog.Entry> models(AgentSettings s) throws IOException {
             if (s.provider() != AgentSettings.Provider.OPENCODE) {
-              throw new java.io.IOException("offline");
+              throw new IOException("offline");
             }
             return List.of(
-                new lotus.agent.scope.Catalog.Entry(
-                    "opencode/gpt-5", "GPT-5", 400_000, lotus.agent.scope.Catalog.Api.CHAT, ""));
+                new Catalog.Entry("opencode/gpt-5", "GPT-5", 400_000, Catalog.Api.CHAT, ""));
           }
         };
     var browsed = new ArrayList<String>();
@@ -711,7 +706,7 @@ class SettingsTest {
 
   /** With {@code LOTUS_SHOTS} set to a folder, draws the AI page with OpenCode chosen there. */
   @Example
-  void drawsOpenCodesRowWhenAskedTo() throws java.io.IOException {
+  void drawsOpenCodesRowWhenAskedTo() throws IOException {
     var dir = System.getenv("LOTUS_SHOTS");
     if (dir == null || dir.isBlank()) {
       return;
@@ -729,21 +724,15 @@ class SettingsTest {
           }
 
           @Override
-          public List<lotus.agent.scope.Catalog.Entry> models(AgentSettings s) {
+          public List<Catalog.Entry> models(AgentSettings s) {
             return List.of(
-                new lotus.agent.scope.Catalog.Entry(
-                    "opencode/gpt-5", "GPT-5", 400_000, lotus.agent.scope.Catalog.Api.CHAT, ""),
-                new lotus.agent.scope.Catalog.Entry(
-                    "opencode-go/kimi-k2",
-                    "Kimi K2",
-                    256_000,
-                    lotus.agent.scope.Catalog.Api.CHAT,
-                    ""));
+                new Catalog.Entry("opencode/gpt-5", "GPT-5", 400_000, Catalog.Api.CHAT, ""),
+                new Catalog.Entry("opencode-go/kimi-k2", "Kimi K2", 256_000, Catalog.Api.CHAT, ""));
           }
         };
     var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, port);
     var theme = Theme.light();
-    try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+    try (var text = SkiaText.of(theme.fonts().sans())) {
       var app =
           Headless.start(
                   Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -758,11 +747,10 @@ class SettingsTest {
           .settle()
           .press("OpenCode")
           .settle();
-      var options =
-          new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
-      java.nio.file.Files.write(
-          java.nio.file.Files.createDirectories(Path.of(dir)).resolve("ai-opencode.png"),
-          lotus.render.Snapshot.png(app.overlay(), text, options));
+      var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+      Files.write(
+          Files.createDirectories(Path.of(dir)).resolve("ai-opencode.png"),
+          Snapshot.png(app.overlay(), text, options));
     }
   }
 
@@ -874,8 +862,7 @@ class SettingsTest {
    * least it closes.
    */
   @Property
-  void aDraggedPanelFitsOrCloses(
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = -500, max = 1500) float wanted) {
+  void aDraggedPanelFitsOrCloses(@ForAll @FloatRange(min = -500, max = 1500) float wanted) {
     var fit = Prefs.fit(wanted, Prefs.PANEL_MIN, Prefs.PANEL_MAX);
     assertThat(fit.isEmpty()).isEqualTo(wanted < Prefs.PANEL_MIN * Prefs.CLOSE_BELOW);
     fit.ifPresent(w -> assertThat(w).isBetween(Prefs.PANEL_MIN, Prefs.PANEL_MAX));
@@ -884,8 +871,8 @@ class SettingsTest {
   /** Asking for more never gives less: a wider drag gives a panel at least as wide. */
   @Property
   void aWiderDragNeverGivesANarrowerPanel(
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 1000) float a,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 500) float more) {
+      @ForAll @FloatRange(min = 0, max = 1000) float a,
+      @ForAll @FloatRange(min = 0, max = 500) float more) {
     int first = Prefs.fit(a, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
     int second = Prefs.fit(a + more, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX).orElse(0);
     assertThat(second).isGreaterThanOrEqualTo(first);

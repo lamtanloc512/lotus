@@ -3,6 +3,7 @@ package lotus.agent.scope;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * A command's output as it is read, in bounded memory: the first {@code head} bytes and the last
@@ -45,7 +46,7 @@ final class Captured extends OutputStream {
 
   @Override
   public synchronized void write(byte[] b, int off, int len) {
-    java.util.Objects.checkFromIndexSize(off, len, b.length);
+    Objects.checkFromIndexSize(off, len, b.length);
     int first = Math.min(len, head.length - held);
     if (first > 0) {
       System.arraycopy(b, off, head, held, first);

@@ -8,14 +8,20 @@ import java.io.IOException;
 import javax.imageio.ImageIO;
 import lotus.api.Align;
 import lotus.api.Color;
+import lotus.api.Insets;
+import lotus.api.Shadow;
 import lotus.api.Ui;
 import lotus.core.Layout;
 import lotus.core.Measured;
 import lotus.core.Size;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterContainer;
+import org.assertj.core.api.Assertions;
 
 class SnapshotTest {
 
@@ -92,7 +98,7 @@ class SnapshotTest {
                     .size(100, 60)
                     .background(Color.WHITE)
                     .border(2, line)
-                    .shadow(lotus.api.Shadow.of(10, 0, Color.hex(0x000000))),
+                    .shadow(Shadow.of(10, 0, Color.hex(0x000000))),
                 ui.spacer()),
             ui.spacer());
     var measured = Layout.measure(tree, Size.of(200, 150), TEXT);
@@ -146,9 +152,9 @@ class SnapshotTest {
     Ui<String> ui = Ui.of();
     var row =
         ui.row(ui.text("HEIGHT").fontSize(size).lineHeight(leading))
-            .align(lotus.api.Align.CENTER)
+            .align(Align.CENTER)
             .height(48)
-            .padding(lotus.api.Insets.symmetric(0, 8));
+            .padding(Insets.symmetric(0, 8));
     var measured = Layout.measure(ui.column(row), Size.of(240, 48), TEXT);
     var image =
         decode(Snapshot.png(measured, TEXT, new RenderOptions(Color.WHITE, Color.BLACK, 4)));
@@ -168,7 +174,7 @@ class SnapshotTest {
     float inkCentre = (top + bottom + 1) / 2f / 4;
     assertThat(inkCentre)
         .as("ink centre for %s px at %s", size, leading)
-        .isCloseTo(24f, org.assertj.core.api.Assertions.within(CAP_CENTRE_TOLERANCE));
+        .isCloseTo(24f, Assertions.within(CAP_CENTRE_TOLERANCE));
   }
 
   /**
@@ -181,13 +187,13 @@ class SnapshotTest {
   private static final float CAP_CENTRE_TOLERANCE =
       System.getProperty("os.name", "").startsWith("Mac") ? 0.75f : 0.5f;
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<Float> sizes() {
-    return net.jqwik.api.Arbitraries.of(12f, 13f, 14f, 16f, 20f, 24f);
+  @Provide
+  Arbitrary<Float> sizes() {
+    return Arbitraries.of(12f, 13f, 14f, 16f, 20f, 24f);
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<Float> leadings() {
-    return net.jqwik.api.Arbitraries.of(1.2f, 1.43f, 1.5f, 1.75f);
+  @Provide
+  Arbitrary<Float> leadings() {
+    return Arbitraries.of(1.2f, 1.43f, 1.5f, 1.75f);
   }
 }

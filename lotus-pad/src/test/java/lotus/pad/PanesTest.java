@@ -6,12 +6,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Random;
 import lotus.api.Axis;
+import lotus.api.Cursor;
 import lotus.api.Drag;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Point;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
@@ -22,6 +30,8 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.FloatRange;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -209,7 +219,7 @@ class PanesTest {
         .ofMaxSize(8)
         .map(ArrayList::new)
         .map(l -> {
-          java.util.Collections.shuffle(l, new java.util.Random(l.size()));
+          Collections.shuffle(l, new Random(l.size()));
           return (List<Integer>) l;
         });
   }
@@ -217,15 +227,14 @@ class PanesTest {
   /** Law: the key of a tab's pill reads back as that pane and tab, the innermost key winning. */
   @Property
   void aTabsKeyReadsBack(
-      @ForAll("steps") List<Step> steps,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 1_000_000) int doc) {
+      @ForAll("steps") List<Step> steps, @ForAll @IntRange(min = 0, max = 1_000_000) int doc) {
     var p = run(steps).panes();
     for (var l : p.leaves()) {
       var over =
           List.<Object>of(Panes.tabKey(l.id(), doc), "pane-" + p.leaves().getFirst().id(), 42);
-      assertThat(p.landing(over)).contains(new Panes.Landing(l.id(), java.util.Optional.of(doc)));
+      assertThat(p.landing(over)).contains(new Panes.Landing(l.id(), Optional.of(doc)));
       assertThat(p.landing(List.of("x", "pane-" + l.id())))
-          .contains(new Panes.Landing(l.id(), java.util.Optional.empty()));
+          .contains(new Panes.Landing(l.id(), Optional.empty()));
     }
     assertThat(p.landing(List.of("tab-x-1", "pane-999", "tab-999-1"))).isEmpty();
   }
@@ -263,7 +272,7 @@ class PanesTest {
   @Property(tries = 1000)
   void aTabDroppedOnAnEdgeGetsAPaneOnThatSide(
       @ForAll("steps") List<Step> steps,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 9) int pick,
+      @ForAll @IntRange(min = 0, max = 9) int pick,
       @ForAll Panes.Zone zone) {
     var s = run(steps);
     var p = s.panes();
@@ -312,7 +321,7 @@ class PanesTest {
   void theHolderOfATabIsTheFirstOtherPaneThatShowsElseHoldsIt(
       @ForAll("steps") List<Step> steps,
       @ForAll("orders") List<Integer> docs,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 9) int pick) {
+      @ForAll @IntRange(min = 0, max = 9) int pick) {
     var p = run(steps).panes();
     int except = p.leaves().get(pick % p.leaves().size()).id();
     var others = p.leaves().stream().filter(l -> l.id() != except).toList();
@@ -325,12 +334,12 @@ class PanesTest {
   }
 
   /** The split whose child is the leaf {@code id}. */
-  private static java.util.Optional<Panes.Split> parentOf(Panes.Pane p, int id) {
+  private static Optional<Panes.Split> parentOf(Panes.Pane p, int id) {
     if (!(p instanceof Panes.Split s)) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
     if (s.first().id() == id || s.second().id() == id) {
-      return java.util.Optional.of(s);
+      return Optional.of(s);
     }
     return parentOf(s.first(), id).or(() -> parentOf(s.second(), id));
   }
@@ -356,18 +365,17 @@ class PanesTest {
   // ---- in the app -------------------------------------------------------------------------------
 
   /** The middle of the node keyed {@code key}, as laid out. */
-  private static lotus.core.Point at(Headless<Pad.Model, Pad.Msg> app, Object key) {
+  private static Point at(Headless<Pad.Model, Pad.Msg> app, Object key) {
     var box =
         find(app.measured().root(), key)
             .orElseThrow(() -> new AssertionError("no node keyed " + key));
     var b = box.bounds();
-    return lotus.core.Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2);
+    return Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2);
   }
 
-  private static java.util.Optional<lotus.core.LayoutBox<Pad.Msg>> find(
-      lotus.core.LayoutBox<Pad.Msg> box, Object key) {
-    if (box.node() instanceof lotus.api.Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
-      return java.util.Optional.of(box);
+  private static Optional<LayoutBox<Pad.Msg>> find(LayoutBox<Pad.Msg> box, Object key) {
+    if (box.node() instanceof Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
+      return Optional.of(box);
     }
     for (var c : box.children()) {
       var f = find(c, key);
@@ -375,7 +383,7 @@ class PanesTest {
         return f;
       }
     }
-    return java.util.Optional.empty();
+    return Optional.empty();
   }
 
   @Example
@@ -498,13 +506,11 @@ class PanesTest {
 
     var tabA = at(app, Panes.tabKey(left, a));
     app.down(tabA.x(), tabA.y()).hover(tabA.x() + 30, tabA.y() + 10).settle();
-    assertThat(app.cursor())
-        .as("a tab moves; nothing is resized")
-        .isEqualTo(lotus.api.Cursor.ARROW);
+    assertThat(app.cursor()).as("a tab moves; nothing is resized").isEqualTo(Cursor.ARROW);
     var onB = at(app, Panes.tabKey(other, b));
     app.hover(onB.x(), onB.y()).settle();
     var drop = app.state().panes().drop().orElseThrow();
-    assertThat(drop.strip()).contains(new Panes.Landing(other, java.util.Optional.of(b)));
+    assertThat(drop.strip()).contains(new Panes.Landing(other, Optional.of(b)));
     assertThat(drop.x()).isEqualTo(onB.x());
     var dump = app.dump();
     assertThat(dump).as("the pill follows the pointer").contains("key=drag");
@@ -518,7 +524,7 @@ class PanesTest {
     var strip = at(app, Panes.tabKey(other, c));
     app.hover(strip.x() + 160, strip.y()).settle(); // past the last tab, on the strip
     assertThat(app.state().panes().drop().orElseThrow().strip())
-        .contains(new Panes.Landing(other, java.util.Optional.empty()));
+        .contains(new Panes.Landing(other, Optional.empty()));
     assertThat(app.dump()).contains("key=drop-end");
     app.hover(onB.x(), onB.y()).settle().up(onB.x(), onB.y()).settle();
     assertThat(app.state().panes().drop()).isEmpty();
@@ -563,15 +569,12 @@ class PanesTest {
     var p = run(steps).panes();
     for (var from : p.leaves()) {
       for (var to : p.leaves()) {
-        var landing =
-            new Panes.Landing(
-                to.id(), named ? java.util.Optional.of(before) : java.util.Optional.empty());
+        var landing = new Panes.Landing(to.id(), named ? Optional.of(before) : Optional.empty());
         boolean expected = !(named && before == doc) && (to.id() != from.id() || named);
         assertThat(p.lands(from.id(), doc, landing)).isEqualTo(expected);
       }
     }
-    assertThat(
-            p.lands(p.focusedLeaf().id(), doc, new Panes.Landing(-7, java.util.Optional.empty())))
+    assertThat(p.lands(p.focusedLeaf().id(), doc, new Panes.Landing(-7, Optional.empty())))
         .isFalse();
   }
 
@@ -587,7 +590,7 @@ class PanesTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -682,10 +685,10 @@ class PanesTest {
     assertThat(app.dump()).contains("Unsaved changes in this pane");
   }
 
-  @net.jqwik.api.Property
+  @Property
   void aDraggedDividerKeepsBothPanesTheirLeastOrHalfEach(
-      @net.jqwik.api.ForAll @net.jqwik.api.constraints.FloatRange(min = -2, max = 3) float ratio,
-      @net.jqwik.api.ForAll @net.jqwik.api.constraints.FloatRange(min = 0, max = 3000) float size) {
+      @ForAll @FloatRange(min = -2, max = 3) float ratio,
+      @ForAll @FloatRange(min = 0, max = 3000) float size) {
     float r = Panes.clampRatio(ratio, size);
     if (size > 0) {
       float least = Math.min(Panes.PANE_MIN, size / 2);

@@ -1,6 +1,8 @@
 package lotus.agent.claude;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -18,22 +20,35 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import lotus.agent.Attachments;
+import lotus.agent.Context;
+import lotus.agent.Crew;
+import lotus.agent.CrewServer;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
 import lotus.agent.Questions;
+import lotus.agent.SandboxWrites;
 import lotus.agent.Session;
+import lotus.agent.UiBlocks;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.FolderSnapshot;
+import lotus.api.Platform;
 import lotus.core.Report;
+import lotus.process.Programs;
 
 /**
  * The coding agent as Anthropic's Claude Code command line runs it, so a Claude subscription (Pro,
@@ -75,7 +90,7 @@ import lotus.core.Report;
 public final class ClaudeCode implements AutoCloseable {
 
   /** How the command line is installed on this machine, for messages and to copy. */
-  public static final String INSTALL = install(lotus.api.Platform.current());
+  public static final String INSTALL = install(Platform.current());
 
   /**
    * The line that installs Claude Code on {@code platform}, for the shell a terminal opens there.
@@ -83,7 +98,7 @@ public final class ClaudeCode implements AutoCloseable {
    * works pasted in Command Prompt, where Lotuspad runs install lines, and in PowerShell alike.
    * Pure.
    */
-  public static String install(lotus.api.Platform platform) {
+  public static String install(Platform platform) {
     return switch (platform) {
       case MAC, LINUX -> "curl -fsSL https://claude.ai/install.sh | bash";
       case WINDOWS ->
@@ -174,8 +189,8 @@ public final class ClaudeCode implements AutoCloseable {
     final Set<String> denied = new HashSet<>(); // calls the user said no to
     final Set<String> shown = new HashSet<>(); // calls on a card
     final Set<String> tasks = new HashSet<>(); // Task calls: sub-agents
-    final Set<String> open = new java.util.LinkedHashSet<>(); // calls reported with no result yet
-    final Map<String, java.util.concurrent.CompletableFuture<String>> replies =
+    final Set<String> open = new LinkedHashSet<>(); // calls reported with no result yet
+    final Map<String, CompletableFuture<String>> replies =
         new java.util.concurrent
             .ConcurrentHashMap<>(); // request → its answer's body, "" for an error
 
@@ -211,7 +226,7 @@ public final class ClaudeCode implements AutoCloseable {
     String endedWhy() {
       try {
         process.waitFor(2, TimeUnit.SECONDS);
-        errors.join(java.time.Duration.ofSeconds(2));
+        errors.join(Duration.ofSeconds(2));
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
@@ -226,8 +241,7 @@ public final class ClaudeCode implements AutoCloseable {
       var detail =
           String.join(
               ": ",
-              java.util.stream.Stream.of(
-                      process.isAlive() ? "" : "exit " + process.exitValue(), last)
+              Stream.of(process.isAlive() ? "" : "exit " + process.exitValue(), last)
                   .filter(x -> !x.isEmpty())
                   .toList());
       return "Claude Code stopped unexpectedly" + (detail.isEmpty() ? "" : " (" + detail + ")");
@@ -251,7 +265,7 @@ public final class ClaudeCode implements AutoCloseable {
 
   /** The {@code claude} program in one of {@code dirs}, if it is installed. */
   public static Optional<Path> find(List<Path> dirs) {
-    return lotus.process.Programs.find(dirs, "claude");
+    return Programs.find(dirs, "claude");
   }
 
   /**
@@ -271,13 +285,13 @@ public final class ClaudeCode implements AutoCloseable {
     path.forEach(p -> dirs.add(p.toString()));
     var inherited = System.getenv("PATH");
     if (inherited != null) {
-      for (var d : inherited.split(java.io.File.pathSeparator)) {
+      for (var d : inherited.split(File.pathSeparator)) {
         if (!d.isBlank()) {
           dirs.add(d);
         }
       }
     }
-    return String.join(java.io.File.pathSeparator, dirs);
+    return String.join(File.pathSeparator, dirs);
   }
 
   private ProcessBuilder process(List<String> command) {
@@ -329,8 +343,8 @@ public final class ClaudeCode implements AutoCloseable {
     } else if (!project) {
       c.addAll(List.of("--setting-sources", "user"));
     }
-    if (lotus.agent.UiBlocks.on()) {
-      c.addAll(List.of("--append-system-prompt", lotus.agent.UiBlocks.INSTRUCTIONS));
+    if (UiBlocks.on()) {
+      c.addAll(List.of("--append-system-prompt", UiBlocks.INSTRUCTIONS));
     }
     if (!model.isBlank()) {
       c.addAll(List.of("--model", model.strip()));
@@ -594,7 +608,7 @@ public final class ClaudeCode implements AutoCloseable {
    * changed starts again.
    */
   public void trustProjects(Predicate<Path> trusts) {
-    trusted = java.util.Objects.requireNonNull(trusts, "trusts");
+    trusted = Objects.requireNonNull(trusts, "trusts");
   }
 
   /**
@@ -620,19 +634,18 @@ public final class ClaudeCode implements AutoCloseable {
    * flags changed starts again with its next request.
    */
   public void setup(Setup s) {
-    setup = java.util.Objects.requireNonNull(s, "s");
+    setup = Objects.requireNonNull(s, "s");
   }
 
   /**
    * Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by
    * default.
    */
-  private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
-      s -> java.util.Optional.empty();
+  private volatile Function<String, Optional<String>> crewAt = s -> Optional.empty();
 
   /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
-  public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
-    crewAt = java.util.Objects.requireNonNull(at, "at");
+  public void crew(Function<String, Optional<String>> at) {
+    crewAt = Objects.requireNonNull(at, "at");
   }
 
   /**
@@ -642,26 +655,26 @@ public final class ClaudeCode implements AutoCloseable {
   static List<String> crewFlags(String url) {
     var config =
         "{\"mcpServers\":{\""
-            + lotus.agent.CrewServer.NAME
+            + CrewServer.NAME
             + "\":{\"type\":\"http\",\"url\":\""
             + url
             + "\"}}}";
-    var prefix = "mcp__" + lotus.agent.CrewServer.NAME + "__";
+    var prefix = "mcp__" + CrewServer.NAME + "__";
     return List.of(
         "--mcp-config",
         config,
         "--allowedTools=" // one word: the flag takes several values
             + prefix
-            + lotus.agent.Crew.LIST
+            + Crew.LIST
             + ","
             + prefix
-            + lotus.agent.Crew.STATUS
+            + Crew.STATUS
             + ","
             + prefix
-            + lotus.agent.Crew.SAVE_BOT
+            + Crew.SAVE_BOT
             + ","
             + prefix
-            + lotus.agent.Crew.DELETE_BOT);
+            + Crew.DELETE_BOT);
   }
 
   /**
@@ -818,7 +831,7 @@ public final class ClaudeCode implements AutoCloseable {
       if (p != null) {
         synchronized (p) {
           if (p.working && !p.stopped) {
-            var uuid = java.util.UUID.randomUUID().toString();
+            var uuid = UUID.randomUUID().toString();
             try {
               p.send(Control.user(text, uuid));
             } catch (IOException e) {
@@ -853,7 +866,7 @@ public final class ClaudeCode implements AutoCloseable {
       return false;
     }
     var id = "background-" + requests.incrementAndGet();
-    var reply = new java.util.concurrent.CompletableFuture<String>();
+    var reply = new CompletableFuture<String>();
     p.replies.put(id, reply);
     try {
       synchronized (p) {
@@ -863,9 +876,7 @@ public final class ClaudeCode implements AutoCloseable {
         p.send(Control.background(id, call));
       }
       return Control.backgrounded(reply.get(10, TimeUnit.SECONDS));
-    } catch (IOException
-        | java.util.concurrent.ExecutionException
-        | java.util.concurrent.TimeoutException e) {
+    } catch (IOException | ExecutionException | TimeoutException e) {
       return false;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -899,15 +910,15 @@ public final class ClaudeCode implements AutoCloseable {
       return TaskStop.GONE;
     }
     var id = "stop-task-" + requests.incrementAndGet();
-    var reply = new java.util.concurrent.CompletableFuture<String>();
+    var reply = new CompletableFuture<String>();
     p.replies.put(id, reply);
     try {
       p.send(Control.stopTask(id, task));
       reply.get(10, TimeUnit.SECONDS);
       return TaskStop.STOPPED;
-    } catch (java.util.concurrent.ExecutionException | IOException e) {
+    } catch (ExecutionException | IOException e) {
       return TaskStop.GONE;
-    } catch (java.util.concurrent.TimeoutException e) {
+    } catch (TimeoutException e) {
       return TaskStop.NO_ANSWER;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -1190,7 +1201,7 @@ public final class ClaudeCode implements AutoCloseable {
    */
   public static void allowWrites(Path dir) throws IOException {
     var path = dir.toAbsolutePath().normalize().toString();
-    lotus.agent.SandboxWrites.rewrite(
+    SandboxWrites.rewrite(
         settings(),
         json -> ClaudeSandbox.allow(json, path),
         settings()
@@ -1203,9 +1214,9 @@ public final class ClaudeCode implements AutoCloseable {
    * The slash commands Claude Code listed at its last start in {@code root}: skills, plugins'
    * commands and MCP prompts; none before it has started there.
    */
-  public java.util.List<String> commands(Path root) {
+  public List<String> commands(Path root) {
     var l = listed.get(root.toAbsolutePath().normalize());
-    return l == null ? java.util.List.of() : l.commands();
+    return l == null ? List.of() : l.commands();
   }
 
   /**
@@ -1214,37 +1225,37 @@ public final class ClaudeCode implements AutoCloseable {
    * and {@code CLAUDE.local.md}) and what its last start in that folder listed; its own prompt and
    * the tools' schemas are its own and not measured.
    */
-  public lotus.agent.Context context(Path root) {
-    var parts = new java.util.ArrayList<lotus.agent.Context.Part>();
-    var every = lotus.agent.Context.Sent.EVERY;
-    var unmeasured = lotus.agent.Context.UNMEASURED;
+  public Context context(Path root) {
+    var parts = new ArrayList<Context.Part>();
+    var every = Context.Sent.EVERY;
+    var unmeasured = Context.UNMEASURED;
     parts.add(
-        new lotus.agent.Context.Part(
-            lotus.agent.Context.Kind.SYSTEM,
+        new Context.Part(
+            Context.Kind.SYSTEM,
             "Claude Code's prompt",
             "Claude Code",
             unmeasured,
             every,
             "Claude Code writes it and does not show it"));
-    parts.add(lotus.agent.UiBlocks.part(lotus.agent.UiBlocks.on()));
+    parts.add(UiBlocks.part(UiBlocks.on()));
     var home = Path.of(System.getProperty("user.home"), ".claude", "CLAUDE.md");
     var dir = root.toAbsolutePath().normalize();
     for (var file :
-        java.util.List.of(
+        List.of(
             home,
             dir.resolve("CLAUDE.md"),
             dir.resolve(".claude").resolve("CLAUDE.md"),
             dir.resolve("CLAUDE.local.md"))) {
-      if (java.nio.file.Files.isRegularFile(file)) {
+      if (Files.isRegularFile(file)) {
         long size;
         try {
-          size = java.nio.file.Files.size(file);
-        } catch (java.io.IOException e) {
+          size = Files.size(file);
+        } catch (IOException e) {
           size = unmeasured;
         }
         parts.add(
-            new lotus.agent.Context.Part(
-                lotus.agent.Context.Kind.MEMORY,
+            new Context.Part(
+                Context.Kind.MEMORY,
                 file.getFileName().toString(),
                 file.toString(),
                 (int) Math.min(size, Integer.MAX_VALUE),
@@ -1255,37 +1266,31 @@ public final class ClaudeCode implements AutoCloseable {
     var l = listed.get(dir);
     if (l == null) {
       parts.add(
-          new lotus.agent.Context.Part(
-              lotus.agent.Context.Kind.TOOL,
+          new Context.Part(
+              Context.Kind.TOOL,
               "Claude Code's tools",
               "Claude Code",
               unmeasured,
               every,
               "Listed once Claude Code has started in this folder"));
-      return new lotus.agent.Context(
-          parts, "Claude Code marks its own requests for the prompt cache.");
+      return new Context(parts, "Claude Code marks its own requests for the prompt cache.");
     }
     add(
         parts,
-        lotus.agent.Context.Kind.SKILL,
+        Context.Kind.SKILL,
         l.skills(),
-        lotus.agent.Context.Sent.EVERY,
+        Context.Sent.EVERY,
         "Its description; the body when used");
+    add(parts, Context.Kind.AGENT, l.agents(), Context.Sent.EVERY, "Its description");
     add(
         parts,
-        lotus.agent.Context.Kind.AGENT,
-        l.agents(),
-        lotus.agent.Context.Sent.EVERY,
-        "Its description");
-    add(
-        parts,
-        lotus.agent.Context.Kind.COMMAND,
+        Context.Kind.COMMAND,
         l.commands().stream().map(c -> "/" + c).toList(),
-        lotus.agent.Context.Sent.ON_USE,
+        Context.Sent.ON_USE,
         "Sent as the request when typed");
     add(
         parts,
-        lotus.agent.Context.Kind.TOOL,
+        Context.Kind.TOOL,
         l.tools().stream().filter(t -> !t.startsWith("mcp__")).toList(),
         every,
         "");
@@ -1293,8 +1298,8 @@ public final class ClaudeCode implements AutoCloseable {
       var name = server.contains(": ") ? server.substring(0, server.indexOf(": ")) : server;
       var tools = l.tools().stream().filter(t -> t.startsWith("mcp__" + name + "__")).toList();
       parts.add(
-          new lotus.agent.Context.Part(
-              lotus.agent.Context.Kind.MCP,
+          new Context.Part(
+              Context.Kind.MCP,
               name,
               "Claude Code's settings",
               unmeasured,
@@ -1305,24 +1310,21 @@ public final class ClaudeCode implements AutoCloseable {
     }
     add(
         parts,
-        lotus.agent.Context.Kind.PLUGIN,
+        Context.Kind.PLUGIN,
         l.plugins(),
-        lotus.agent.Context.Sent.EVERY,
+        Context.Sent.EVERY,
         "Its skills, agents, commands and hooks are among the rows above");
-    return new lotus.agent.Context(
-        parts, "Claude Code marks its own requests for the prompt cache.");
+    return new Context(parts, "Claude Code marks its own requests for the prompt cache.");
   }
 
   private static void add(
-      java.util.List<lotus.agent.Context.Part> parts,
-      lotus.agent.Context.Kind kind,
-      java.util.List<String> names,
-      lotus.agent.Context.Sent sent,
+      List<Context.Part> parts,
+      Context.Kind kind,
+      List<String> names,
+      Context.Sent sent,
       String note) {
     for (var name : names) {
-      parts.add(
-          new lotus.agent.Context.Part(
-              kind, name, "Claude Code", lotus.agent.Context.UNMEASURED, sent, note));
+      parts.add(new Context.Part(kind, name, "Claude Code", Context.UNMEASURED, sent, note));
     }
   }
 
@@ -1372,7 +1374,7 @@ public final class ClaudeCode implements AutoCloseable {
             agent = p.tasks.contains(call);
           }
           if (agent) {
-            if (state == lotus.agent.Session.AgentState.DONE && !summary.isBlank()) { // its report
+            if (state == Session.AgentState.DONE && !summary.isBlank()) { // its report
               emit.accept(
                   new AgentEvent.Within(call, new AgentEvent.Text(Session.REPORT, summary)));
             }
@@ -1384,7 +1386,7 @@ public final class ClaudeCode implements AutoCloseable {
                     "",
                     "",
                     state,
-                    state == lotus.agent.Session.AgentState.FAILED ? summary : ""));
+                    state == Session.AgentState.FAILED ? summary : ""));
           } else {
             for (var x : asCommand) {
               handle(session, p, x, emit);
@@ -1642,7 +1644,7 @@ public final class ClaudeCode implements AutoCloseable {
     var p = process(command).redirectErrorStream(true).start();
     try {
       p.getOutputStream().close();
-      var out = new java.io.ByteArrayOutputStream();
+      var out = new ByteArrayOutputStream();
       var reader =
           Thread.ofVirtual()
               .start(() -> {

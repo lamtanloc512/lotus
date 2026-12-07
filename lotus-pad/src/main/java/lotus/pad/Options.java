@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -41,7 +42,7 @@ record Options(Map<String, String> user, Map<String, String> project) {
             }
           });
     }
-    return java.util.Collections.unmodifiableMap(out);
+    return Collections.unmodifiableMap(out);
   }
 
   /** The value of {@code key}: the project's, else the user's, else the catalog's default. */

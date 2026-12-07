@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lotus.api.Axis;
 import lotus.api.Cursor;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Arbitraries;
@@ -138,8 +140,8 @@ class CursorsLawsTest {
   void anEditorsTextIsAnIBeamAndItsStyleOutranksIt() {
     Node<String> tree =
         UI.column(
-            UI.editor(lotus.api.Rope.of("hi"), c -> "c").style(Style.empty().height(40)),
-            UI.editor(lotus.api.Rope.of("hi"), c -> "c")
+            UI.editor(Rope.of("hi"), c -> "c").style(Style.empty().height(40)),
+            UI.editor(Rope.of("hi"), c -> "c")
                 .style(Style.empty().cursor(Cursor.NOT_ALLOWED).height(40)));
     var measured = Layout.measure(tree, Size.of(400, 100), Trees.TEXT);
     assertThat(Cursors.at(measured, Point.of(10, 10), _ -> true)).isEqualTo(Cursor.TEXT);
@@ -260,7 +262,7 @@ class CursorsLawsTest {
     }
     return box.children().stream()
         .map(c -> textBounds(c, label))
-        .filter(java.util.Objects::nonNull)
+        .filter(Objects::nonNull)
         .findFirst()
         .orElse(null);
   }

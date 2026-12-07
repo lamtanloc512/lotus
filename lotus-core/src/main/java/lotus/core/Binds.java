@@ -182,7 +182,7 @@ public final class Binds {
      */
     @SuppressWarnings(
         "unchecked") // a place's node was drawn for the same program, so for the same M
-    private <M> Node.Keyed<M> keyed(lotus.api.Key key, Node<M> out, NodeId id) {
+    private <M> Node.Keyed<M> keyed(Key key, Node<M> out, NodeId id) {
       var before = last.keyed.get(id);
       var made =
           before != null && before.node() == out && before.key().equals(key)

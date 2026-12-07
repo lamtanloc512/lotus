@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -77,7 +79,7 @@ class WorkbenchShotsTest {
               Settings.Section.PANELS)) {
         app.send(new Settings.Show(section)).settle();
         Files.write(
-            out.resolve("settings-" + section.name().toLowerCase(java.util.Locale.ROOT) + ".png"),
+            out.resolve("settings-" + section.name().toLowerCase(Locale.ROOT) + ".png"),
             Snapshot.png(app.overlay(), text, options));
       }
       app.send(new Pad.PanelClose()).settle();
@@ -108,7 +110,7 @@ class WorkbenchShotsTest {
           .send(new Pad.Toggle(root.resolve("src/deep")))
           .settle();
       Files.write(out.resolve("window-changed.png"), Snapshot.png(app.overlay(), text, options));
-      app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+      app.send(new Panes.SplitPane(Axis.ROW)).settle();
       Files.write(out.resolve("window-split.png"), Snapshot.png(app.overlay(), text, options));
     }
   }

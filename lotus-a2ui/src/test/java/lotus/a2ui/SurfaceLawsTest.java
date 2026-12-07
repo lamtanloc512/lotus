@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,7 +40,7 @@ class SurfaceLawsTest {
   Arbitrary<List<String>> components() {
     var id = Arbitraries.of("root", "a", "b", "c");
     var words = Arbitraries.strings().alpha().ofMaxLength(6);
-    return net.jqwik.api.Combinators.combine(id, words)
+    return Combinators.combine(id, words)
         .as(SurfaceLawsTest::text)
         .list()
         .ofMinSize(1)
@@ -67,16 +70,16 @@ class SurfaceLawsTest {
   @Property
   void aWholeTextReadPartiallyIsTheTextRead(@ForAll("components") List<String> components) {
     var text = update(components);
-    assertThat(Surface.partial(text, java.util.Map.of())).contains(ok(Surface.read(text)));
+    assertThat(Surface.partial(text, Map.of())).contains(ok(Surface.read(text)));
   }
 
   @Property
   void aTextCutShortReadsAsFarAsItGoes(
       @ForAll("components") List<String> components,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0, max = 400) int cut) {
+      @ForAll @IntRange(min = 0, max = 400) int cut) {
     var text = update(components);
     var prefix = text.substring(0, Math.min(cut, text.length()));
-    Surface.partial(prefix, java.util.Map.of())
+    Surface.partial(prefix, Map.of())
         .ifPresent(s ->
             assertThat(ok(Surface.read(text)).components().keySet())
                 .containsAll(s.components().keySet()));

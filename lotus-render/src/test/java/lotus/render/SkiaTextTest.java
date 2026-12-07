@@ -3,9 +3,22 @@ package lotus.render;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.humbleui.skija.Bitmap;
+import io.github.humbleui.skija.Canvas;
+import io.github.humbleui.skija.FontHinting;
+import io.github.humbleui.skija.ImageInfo;
+import io.github.humbleui.skija.Surface;
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
+import lotus.api.Color;
 import lotus.api.FontWeight;
+import lotus.api.Highlighter;
+import lotus.api.Style;
+import lotus.core.Graphemes;
 import lotus.core.TextSpec;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -16,6 +29,7 @@ import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
 import net.jqwik.api.constraints.StringLength;
 import net.jqwik.api.lifecycle.AfterContainer;
+import org.assertj.core.api.Assertions;
 
 class SkiaTextTest {
 
@@ -102,7 +116,7 @@ class SkiaTextTest {
     assertThat(TEXT.measure(text, BODY, 200).height()).isGreaterThanOrEqualTo(3 * oneLine - 1);
     var twoLines = new TextSpec(14, FontWeight.REGULAR, 0, 0, 2);
     assertThat(TEXT.measure(text, twoLines, 200).height())
-        .isCloseTo(2 * oneLine, org.assertj.core.api.Assertions.within(1f));
+        .isCloseTo(2 * oneLine, Assertions.within(1f));
   }
 
   @Example
@@ -110,9 +124,7 @@ class SkiaTextTest {
     float plain = TEXT.measure("Hello", BODY, NONE).height();
     float airy =
         TEXT.measure("Hello", new TextSpec(14, FontWeight.REGULAR, 2, 0, 0), NONE).height();
-    assertThat(airy)
-        .isCloseTo(28f, org.assertj.core.api.Assertions.within(1f))
-        .isGreaterThan(plain);
+    assertThat(airy).isCloseTo(28f, Assertions.within(1f)).isGreaterThan(plain);
     float tracked =
         TEXT.measure("Hello", new TextSpec(14, FontWeight.REGULAR, 0, 2, 0), NONE).width();
     assertThat(tracked).isGreaterThanOrEqualTo(TEXT.measure("Hello", BODY, NONE).width() + 9);
@@ -137,9 +149,8 @@ class SkiaTextTest {
   }
 
   @Provide
-  net.jqwik.api.Arbitrary<String> lines() {
-    return net.jqwik.api.Arbitraries.of(
-            "a", "W", " ", "ệ", "ươ", "fi", "😀", "👩‍💻", "e\u0301", "Đ", ".")
+  Arbitrary<String> lines() {
+    return Arbitraries.of("a", "W", " ", "ệ", "ươ", "fi", "😀", "👩‍💻", "e\u0301", "Đ", ".")
         .list()
         .ofMaxSize(10)
         .map(ps -> String.join("", ps));
@@ -148,7 +159,7 @@ class SkiaTextTest {
   @Property(tries = 200)
   void caretsAdvanceAndClicksLandOnThem(@ForAll("lines") String line) {
     float previous = -1;
-    for (int b : lotus.core.Graphemes.boundaries(line)) {
+    for (int b : Graphemes.boundaries(line)) {
       float x = TEXT.caretX(line, BODY, b);
       assertThat(x).isGreaterThanOrEqualTo(previous);
       if (x > previous + 0.5f) { // carets that share a position cannot be told apart by a click
@@ -161,8 +172,7 @@ class SkiaTextTest {
     // like CSS, leaves trailing spaces out; a caret after them stands further right)
     var visible = line.stripTrailing();
     assertThat(TEXT.caretX(line, BODY, visible.length()))
-        .isCloseTo(
-            TEXT.measure(visible, BODY, NONE).width(), org.assertj.core.api.Assertions.within(1f));
+        .isCloseTo(TEXT.measure(visible, BODY, NONE).width(), Assertions.within(1f));
   }
 
   @Example
@@ -189,9 +199,8 @@ class SkiaTextTest {
    */
   @Example
   void unhintedDrawingIsTheParagraphButForTheHinting() {
-    var bold =
-        lotus.api.Style.empty().color(lotus.api.Color.rgb(200, 30, 30)).fontWeight(FontWeight.BOLD);
-    var italic = lotus.api.Style.empty().color(lotus.api.Color.rgb(30, 120, 30)).italic(true);
+    var bold = Style.empty().color(Color.rgb(200, 30, 30)).fontWeight(FontWeight.BOLD);
+    var italic = Style.empty().color(Color.rgb(30, 120, 30)).italic(true);
     var cases =
         List.of(
             new Case("public int count = 42; // iiii", TextSpec.of(15), List.of(), 1e6f),
@@ -209,9 +218,9 @@ class SkiaTextTest {
                 "for (var x : xs) { return x; }",
                 new TextSpec(13, FontWeight.REGULAR, 1.6f, 0, 0),
                 List.of(
-                    new lotus.api.Highlighter.Token(0, 3, bold),
-                    new lotus.api.Highlighter.Token(18, 24, bold),
-                    new lotus.api.Highlighter.Token(25, 30, italic)),
+                    new Highlighter.Token(0, 3, bold),
+                    new Highlighter.Token(18, 24, bold),
+                    new Highlighter.Token(25, 30, italic)),
                 1e6f),
             new Case(
                 "Wrapped text breaks into several lines the way it was measured, with a long tail",
@@ -223,7 +232,7 @@ class SkiaTextTest {
                 new TextSpec(13, FontWeight.REGULAR, 1.4f, 0, 1),
                 List.of(),
                 120f));
-    try (var hinted = TestFonts.text(io.github.humbleui.skija.FontHinting.SLIGHT)) {
+    try (var hinted = TestFonts.text(FontHinting.SLIGHT)) {
       for (var c : cases) {
         for (var top : List.of(5f, 5.3f, 7.75f)) {
           float y = top;
@@ -239,23 +248,20 @@ class SkiaTextTest {
               pixels(canvas ->
                   hinted.paintParagraph(
                       canvas, c.text(), c.spec(), 0xFF101010, c.runs(), 4, y, c.width()));
-          assertThat(java.util.Arrays.equals(own, paragraph))
-              .as("%s at y %s", c.text(), y)
-              .isTrue();
+          assertThat(Arrays.equals(own, paragraph)).as("%s at y %s", c.text(), y).isTrue();
         }
       }
     }
   }
 
-  private record Case(
-      String text, TextSpec spec, List<lotus.api.Highlighter.Token> runs, float width) {}
+  private record Case(String text, TextSpec spec, List<Highlighter.Token> runs, float width) {}
 
-  private static byte[] pixels(java.util.function.Consumer<io.github.humbleui.skija.Canvas> draw) {
-    var info = io.github.humbleui.skija.ImageInfo.makeN32Premul(480, 120);
-    try (var surface = io.github.humbleui.skija.Surface.makeRaster(info)) {
+  private static byte[] pixels(Consumer<Canvas> draw) {
+    var info = ImageInfo.makeN32Premul(480, 120);
+    try (var surface = Surface.makeRaster(info)) {
       surface.getCanvas().clear(0xFFFFFFFF);
       draw.accept(surface.getCanvas());
-      try (var bitmap = new io.github.humbleui.skija.Bitmap()) {
+      try (var bitmap = new Bitmap()) {
         bitmap.allocPixels(info);
         surface.readPixels(bitmap, 0, 0);
         return bitmap.readPixels();

@@ -1,6 +1,7 @@
 package lotus.agent;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What a request sends to a backend: the user's words, the conversation as text for a backend that
@@ -42,8 +43,8 @@ public record Outgoing(String request, String replay, Session.Backend backend) {
    * The replay as a backend takes it: nothing when the caller knows the backend remembers the
    * conversation.
    */
-  public java.util.Optional<String> given() {
-    return replay.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(replay);
+  public Optional<String> given() {
+    return replay.isEmpty() ? Optional.empty() : Optional.of(replay);
   }
 
   /**
@@ -53,10 +54,10 @@ public record Outgoing(String request, String replay, Session.Backend backend) {
    * name}'s, since a caller that offers the whole conversation knows no conversation at the backend
    * holds it (switched, rewound or summed up).
    */
-  public java.util.Optional<String> resumes(String name, java.util.Optional<String> heard) {
+  public Optional<String> resumes(String name, Optional<String> heard) {
     if (backend.known() && backend.name().equals(name)) {
-      return heard.or(() -> java.util.Optional.of(backend.id()));
+      return heard.or(() -> Optional.of(backend.id()));
     }
-    return replay.isEmpty() ? heard : java.util.Optional.empty();
+    return replay.isEmpty() ? heard : Optional.empty();
   }
 }

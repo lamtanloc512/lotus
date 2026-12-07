@@ -1,12 +1,15 @@
 package lotus.pad;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -57,7 +60,7 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
 
     /** The word the file uses. */
     String word() {
-      return name().toLowerCase(java.util.Locale.ROOT);
+      return name().toLowerCase(Locale.ROOT);
     }
 
     static Optional<Source> of(String word) {
@@ -73,7 +76,7 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
   /** The file's name, in {@code ~/.lotuspad} and in a project's {@code .lotuspad}. */
   static final String FILE = "servers.json";
 
-  private static final Gson GSON = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
+  private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
   /** Settings with no say on automatic installs. */
   ServerConfig(Map<String, Entry> entries) {
@@ -88,7 +91,7 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
         copy.put(Objects.requireNonNull(k), v);
       }
     });
-    entries = java.util.Collections.unmodifiableMap(copy);
+    entries = Collections.unmodifiableMap(copy);
   }
 
   /**
@@ -322,11 +325,7 @@ record ServerConfig(Map<String, Entry> entries, Optional<Boolean> autoInstall) {
     var root = new JsonObject();
     autoInstall.ifPresent(a -> root.addProperty("autoInstall", a));
     root.add("languageServers", servers);
-    return new com.google.gson.GsonBuilder()
-        .setPrettyPrinting()
-        .disableHtmlEscaping()
-        .create()
-        .toJson(root);
+    return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
   }
 
   /**

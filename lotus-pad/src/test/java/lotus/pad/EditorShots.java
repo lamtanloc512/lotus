@@ -3,6 +3,7 @@ package lotus.pad;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -63,9 +64,9 @@ final class EditorShots {
             .send(new Pad.Open(root.resolve("src/main/java/app/Mailer.java"), true))
             .send(new Pad.Open(root.resolve("notes.txt"), true))
             .settle();
-        app.send(new Panes.Layout(3, lotus.api.Axis.ROW)).settle();
+        app.send(new Panes.Layout(3, Axis.ROW)).settle();
         write(out, "three-columns" + suffix, app, text, theme);
-        app.send(new Panes.Layout(1, lotus.api.Axis.ROW)).settle();
+        app.send(new Panes.Layout(1, Axis.ROW)).settle();
         app.type("gamma ").settle().key("mod-w").settle();
         write(out, "unsaved" + suffix, app, text, theme);
         app.send(new Harness.CloseDialog()).send(new Harness.ShowBeside(true)).settle();

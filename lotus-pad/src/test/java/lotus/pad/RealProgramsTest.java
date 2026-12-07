@@ -7,10 +7,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import lotus.core.vt.Screen;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;
@@ -59,7 +62,7 @@ class RealProgramsTest {
 
   private void start(int cols, int rows, String script) throws Exception {
     id = new ProcessId("real-" + System.nanoTime());
-    var env = new java.util.HashMap<>(Terminals.environment(Map.of()));
+    var env = new HashMap<>(Terminals.environment(Map.of()));
     env.put("HOME", home.toString());
     env.put("PS1", "$ ");
     env.put("PAGER", "less");
@@ -247,7 +250,7 @@ class RealProgramsTest {
         "trap 'printf \"\\033[2J\\033[Hsize %s\\n\" \"$(stty size)\"' WINCH; "
             + "printf 'ready\\n'; while :; do sleep 0.02; done");
     until("ready", x -> x.text().contains("ready"));
-    var random = new java.util.Random(7);
+    var random = new Random(7);
     for (int i = 0; i < 20; i++) {
       int a = 40 + random.nextInt(120);
       int b = 40 + random.nextInt(120);
@@ -261,7 +264,7 @@ class RealProgramsTest {
               x -> x.text().contains("size ") && x.text().matches("(?s).*size \\d+ \\d+.*"));
       Thread.sleep(80);
       s = screen.get();
-      var told = java.util.regex.Pattern.compile("size (\\d+) (\\d+)").matcher(s.text());
+      var told = Pattern.compile("size (\\d+) (\\d+)").matcher(s.text());
       assertThat(told.find()).isTrue();
       assertThat(told.group(2) + "x" + told.group(1))
           .as("round %d", i)

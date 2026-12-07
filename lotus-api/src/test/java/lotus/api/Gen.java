@@ -2,6 +2,7 @@ package lotus.api;
 
 import java.util.List;
 import java.util.function.Function;
+import lotus.motion.Spring;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -105,7 +106,7 @@ final class Gen {
                 .injectNull(0.5)
                 .map(anchor -> anchor == null ? s : s.scrollY(anchor)))
         .flatMap(s ->
-            Arbitraries.of(lotus.motion.Spring.smooth(), lotus.motion.Spring.snappy())
+            Arbitraries.of(Spring.smooth(), Spring.snappy())
                 .injectNull(0.5)
                 .map(spring -> spring == null ? s : s.transition(spring)))
         .flatMap(
@@ -131,9 +132,7 @@ final class Gen {
                     new Cycle.Pulse(0.4f, 1, 1.2),
                     new Cycle.Shimmer(Color.WHITE, 40, 1.5),
                     new Cycle.Frames(
-                        java.util.List.of(
-                            new Drawing(16, 16, java.util.List.of()),
-                            new Drawing(16, 16, java.util.List.of())),
+                        List.of(new Drawing(16, 16, List.of()), new Drawing(16, 16, List.of())),
                         0.8))
                 .injectNull(0.7)
                 .map(c -> c == null ? s : s.cycle(c)))
@@ -183,9 +182,9 @@ final class Gen {
   /** A few ways to come in or go out. */
   static Arbitrary<Offstage> offstages() {
     return Arbitraries.of(
-        Offstage.fade(lotus.motion.Spring.smooth()),
-        Offstage.fade(lotus.motion.Spring.snappy()).shifted(0, 4),
-        Offstage.fade(lotus.motion.Spring.smooth()).scaled(0.96f));
+        Offstage.fade(Spring.smooth()),
+        Offstage.fade(Spring.snappy()).shifted(0, 4),
+        Offstage.fade(Spring.smooth()).scaled(0.96f));
   }
 
   /** Small hover styles: a background, a colour or a border. */

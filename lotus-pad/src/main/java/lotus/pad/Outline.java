@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.FontWeight;
@@ -14,6 +15,7 @@ import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Role;
 import lotus.api.Rope;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -453,8 +455,7 @@ final class Outline {
                               : ui.row().width(k.metrics(Kit.Size.XS).height());
                       var icon =
                           k.icon(Symbols.icon(sym.kind()), 14).color(Symbols.color(sym.kind(), t));
-                      var said =
-                          lotus.api.Access.of(lotus.api.Role.TREE_ITEM).level(sym.depth() + 1);
+                      var said = Access.of(Role.TREE_ITEM).level(sym.depth() + 1);
                       var item =
                           k.sidebarItem(
                                   ui.row(guides, mark, icon).gap(t.space(1.5f)).align(Align.CENTER),
@@ -468,7 +469,7 @@ final class Outline {
             .padding(Insets.symmetric(t.space(1), t.space(2)))
             .grow(1)
             .scrollY()
-            .access(lotus.api.Access.of(lotus.api.Role.TREE).label("Outline of " + name));
+            .access(Access.of(Role.TREE).label("Outline of " + name));
     return ui.column(header, list).grow(1);
   }
 

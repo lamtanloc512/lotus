@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.TimeoutException;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 
 /** The pauses between retries and which failures are worth one. */
@@ -66,8 +70,7 @@ class ResilientLawsTest {
     assertThat(Resilient.trouble(new IllegalStateException("overloaded_error: Overloaded")))
         .contains(Resilient.Trouble.OVERLOADED);
     assertThat(Resilient.trouble(new IllegalArgumentException("bad"))).isEqualTo(Optional.empty());
-    assertThat(Resilient.trouble(new java.util.concurrent.TimeoutException("t")))
-        .contains(Resilient.Trouble.SILENT);
+    assertThat(Resilient.trouble(new TimeoutException("t"))).contains(Resilient.Trouble.SILENT);
   }
 
   @Example
@@ -90,9 +93,9 @@ class ResilientLawsTest {
     assertThat(Resilient.exhausted(e)).isPresent().get().asString().doesNotContain("\"type\"");
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> usedUp() {
-    return net.jqwik.api.Arbitraries.of(
+  @Provide
+  Arbitrary<String> usedUp() {
+    return Arbitraries.of(
         "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage"
             + " limit reached. Subscribe: https://opencode.ai/go\"}}",
         "{\"error\":{\"message\":\"You exceeded your current quota, please check your plan and"

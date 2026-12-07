@@ -355,7 +355,7 @@ public record VsTheme(String name, boolean dark, Map<String, Color> colors, Synt
     var bg = Colors.over(pick("terminal.background", "panel.background").orElse(page()), page());
     var fg = pick(bg, "terminal.foreground", "editor.foreground", "foreground");
     var defaults = TermColors.defaultAnsi(dark);
-    var ansi = new java.util.ArrayList<Color>(16);
+    var ansi = new ArrayList<Color>(16);
     for (int i = 0; i < 16; i++) {
       ansi.add(
           Optional.ofNullable(colors.get(TermColors.ANSI_KEYS.get(i)))

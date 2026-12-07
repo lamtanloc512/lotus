@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Drag;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
@@ -34,7 +37,7 @@ class SessionTabDragTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -62,7 +65,7 @@ class SessionTabDragTest {
   }
 
   private static Optional<LayoutBox<Pad.Msg>> find(LayoutBox<Pad.Msg> box, String key) {
-    if (box.node() instanceof lotus.api.Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
+    if (box.node() instanceof Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
       return Optional.of(box);
     }
     for (var c : box.children()) {
@@ -147,13 +150,13 @@ class SessionTabDragTest {
     var app = pad();
     var tabs = List.copyOf(app.state().harness().layout().tabs());
     var moving =
-        new lotus.api.Drag(
-            lotus.api.Drag.Phase.MOVE,
+        new Drag(
+            Drag.Phase.MOVE,
             30,
             0,
             30,
             5,
-            lotus.api.Drag.Room.NONE,
+            Drag.Room.NONE,
             List.of(PadView.sessionKey(tabs.get(1))));
     app.send(new Harness.DragSession(tabs.get(0), moving)).settle();
     assertThat(app.dump()).contains("drop-" + PadView.sessionKey(tabs.get(1)));

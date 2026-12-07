@@ -5,6 +5,7 @@ import io.github.humbleui.skija.Paint;
 import io.github.humbleui.skija.PaintMode;
 import io.github.humbleui.skija.PathBuilder;
 import io.github.humbleui.types.Rect;
+import java.util.ArrayList;
 
 /**
  * Box drawing (U+2500 to U+257F), block elements (U+2580 to U+259F) and the Powerline separators
@@ -46,7 +47,7 @@ final class BoxGlyphs {
     int[] weight = new int[4];
     boolean arc = name.contains(" ARC ");
     int prefix = NONE;
-    var pending = new java.util.ArrayList<Integer>();
+    var pending = new ArrayList<Integer>();
     for (var word : name.substring("BOX DRAWINGS ".length()).split(" ")) {
       int w =
           switch (word) {

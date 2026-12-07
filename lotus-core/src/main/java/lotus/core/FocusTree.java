@@ -1,9 +1,11 @@
 package lotus.core;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.RandomAccess;
 import lotus.api.Handler;
 import lotus.api.Node;
 
@@ -60,8 +62,7 @@ public final class FocusTree {
    *
    * @param <M> the message type
    */
-  static final class Trail<M> extends java.util.AbstractList<LayoutBox<M>>
-      implements java.util.RandomAccess {
+  static final class Trail<M> extends AbstractList<LayoutBox<M>> implements RandomAccess {
 
     private final Trail<M> parent;
     private final LayoutBox<M> last;

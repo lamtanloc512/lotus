@@ -7,16 +7,20 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Position;
+import lotus.api.Ui;
 import lotus.core.Headless;
 import lotus.core.Layout;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -69,7 +73,7 @@ class StatusBarTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -106,7 +110,7 @@ class StatusBarTest {
                 root.resolve("Other.java"), List.of(problem(0, Lsp.Severity.ERROR, "x")))));
     app.send(new Code.Event(new Lsp.Status("java", "jdtls: importing the workspace (12/48)")));
     app.send(new Code.Event(new Lsp.Status("kotlin", "kotlin server failed: boom")));
-    app.send(new Pad.Caret(new lotus.api.Position(1, 3, 12, 8, 4))).settle();
+    app.send(new Pad.Caret(new Position(1, 3, 12, 8, 4))).settle();
     return app;
   }
 
@@ -116,7 +120,7 @@ class StatusBarTest {
    */
   static LayoutBox<Pad.Msg> barAt(Headless<Pad.Model, Pad.Msg> app, float width) {
     var t = theme(app);
-    var view = StatusBar.view(app.state(), new lotus.kit.Kit<>(lotus.api.Ui.of(), t));
+    var view = StatusBar.view(app.state(), new Kit<>(Ui.of(), t));
     return bar(Layout.measure(view, Size.of(width, 80), TEXT).root(), t);
   }
 

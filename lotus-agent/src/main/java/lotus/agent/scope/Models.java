@@ -10,7 +10,9 @@ import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import reactor.core.publisher.Flux;
 
 /** The AgentScope model for some {@link AgentSettings}. */
@@ -99,7 +101,7 @@ final class Models {
     return Map.of(OPENCODE_SESSION, session.isBlank() ? PROCESS : session);
   }
 
-  private static final String PROCESS = "lotus-" + java.util.UUID.randomUUID();
+  private static final String PROCESS = "lotus-" + UUID.randomUUID();
 
   /** The tokens of settings that use a key, not the Console account: there are none. */
   static final Supplier<String> NO_TOKENS =
@@ -119,14 +121,14 @@ final class Models {
    * reads what the step before wrote at a tenth of the price.
    */
   static AnthropicChatModel claude(
-      AgentSettings s, java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth) {
+      AgentSettings s, UnaryOperator<AnthropicChatModel.Builder> auth) {
     return claude(s, auth, Map.of());
   }
 
   /** As above, every request carrying {@code headers}. */
   static AnthropicChatModel claude(
       AgentSettings s,
-      java.util.function.UnaryOperator<AnthropicChatModel.Builder> auth,
+      UnaryOperator<AnthropicChatModel.Builder> auth,
       Map<String, String> headers) {
     var options =
         GenerateOptions.builder()

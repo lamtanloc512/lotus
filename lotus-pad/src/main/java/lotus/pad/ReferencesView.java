@@ -2,8 +2,11 @@ package lotus.pad;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Anchor;
@@ -12,10 +15,14 @@ import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Highlighter;
 import lotus.api.Insets;
+import lotus.api.Keystroke;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.MenuEntry;
+import lotus.kit.SyntaxTheme;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -72,7 +79,7 @@ final class ReferencesView {
   }
 
   /** The ink of {@code theme}, with code in {@code syntaxInk}. */
-  static Ink ink(lotus.kit.Theme t, Color syntaxInk) {
+  static Ink ink(Theme t, Color syntaxInk) {
     return new Ink(
         syntaxInk,
         t.mutedForeground().withAlpha(0.85),
@@ -544,14 +551,12 @@ final class ReferencesView {
 
   /** What the header says is not drawn: {@code Showing the first 2,000}. */
   static String more(References.Shown s) {
-    return s.more()
-        ? "Showing the first " + String.format(java.util.Locale.ROOT, "%,d", s.hits())
-        : "";
+    return s.more() ? "Showing the first " + String.format(Locale.ROOT, "%,d", s.hits()) : "";
   }
 
   /** The keys of the list, as the field and the grids take them. */
   static Map<String, Pad.Msg> keys(int tab, boolean filterEmpty) {
-    var keys = new java.util.LinkedHashMap<String, Pad.Msg>();
+    var keys = new LinkedHashMap<String, Pad.Msg>();
     keys.put("up", new References.Move(tab, -1));
     keys.put("down", new References.Move(tab, 1));
     keys.put("enter", new References.Enter(tab, References.How.OPEN));
@@ -720,8 +725,8 @@ final class ReferencesView {
       int lineCount,
       Ink ink,
       Style code,
-      lotus.kit.Theme theme,
-      lotus.kit.SyntaxTheme syntax,
+      Theme theme,
+      SyntaxTheme syntax,
       float indent,
       Path root) {
     @Override
@@ -744,7 +749,7 @@ final class ReferencesView {
 
     @Override
     public int hashCode() {
-      return java.util.Objects.hash(
+      return Objects.hash(
           tab,
           System.identityHashCode(group),
           System.identityHashCode(lines),
@@ -836,7 +841,7 @@ final class ReferencesView {
    * What a key does when a grid of the list has the keyboard: the same as in the field; the rest
    * goes on.
    */
-  private static Optional<Pad.Msg> keyed(int tab, lotus.api.Keystroke stroke) {
+  private static Optional<Pad.Msg> keyed(int tab, Keystroke stroke) {
     boolean plain = stroke.modifiers().isEmpty();
     return switch (stroke.key()) {
       case UP -> plain ? Optional.of(new References.Move(tab, -1)) : Optional.empty();
@@ -955,25 +960,24 @@ final class ReferencesView {
   }
 
   /** The menu entries of a place in a list. */
-  static List<lotus.kit.MenuEntry<Pad.Msg>> entries(Pad.Model m, int tab, References.Hit hit) {
-    var out = new ArrayList<lotus.kit.MenuEntry<Pad.Msg>>();
+  static List<MenuEntry<Pad.Msg>> entries(Pad.Model m, int tab, References.Hit hit) {
+    var out = new ArrayList<MenuEntry<Pad.Msg>>();
     var line =
         References.find(m, tab).map(r -> References.lineOf(r.view().texts(), hit)).orElse("");
     out.add(
-        lotus.kit.MenuEntry.<Pad.Msg>item(
-                "Open", new References.Select(tab, hit, References.How.OPEN))
+        MenuEntry.<Pad.Msg>item("Open", new References.Select(tab, hit, References.How.OPEN))
             .shortcut("\u21a9"));
     out.add(
-        lotus.kit.MenuEntry.<Pad.Msg>item(
+        MenuEntry.<Pad.Msg>item(
                 "Open to the Side", new References.Select(tab, hit, References.How.SIDE))
             .shortcut("\u2318\u21a9"));
-    out.add(lotus.kit.MenuEntry.<Pad.Msg>separator());
-    out.add(lotus.kit.MenuEntry.<Pad.Msg>item("Copy Path", new Menus.Copy(hit.file().toString())));
+    out.add(MenuEntry.<Pad.Msg>separator());
+    out.add(MenuEntry.<Pad.Msg>item("Copy Path", new Menus.Copy(hit.file().toString())));
     out.add(
-        lotus.kit.MenuEntry.<Pad.Msg>item(
+        MenuEntry.<Pad.Msg>item(
             "Copy Relative Path", new Menus.Copy(References.shown(m.root(), hit.file()))));
     out.add(
-        lotus.kit.MenuEntry.<Pad.Msg>item("Copy Line", new Menus.Copy(line.strip()))
+        MenuEntry.<Pad.Msg>item("Copy Line", new Menus.Copy(line.strip()))
             .enabled(!line.isBlank()));
     return out;
   }

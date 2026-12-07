@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -11,7 +12,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import lotus.api.Color;
 import lotus.api.Highlighter;
+import lotus.kit.Theme;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -203,7 +208,7 @@ class ReferencesLawsTest {
     var shown =
         References.shown(v).groups().stream()
             .flatMap(g -> g.hits().stream())
-            .collect(java.util.stream.Collectors.toSet());
+            .collect(Collectors.toSet());
     var words =
         List.of(filter.strip().toLowerCase(Locale.ROOT).split("\\s+")).stream()
             .filter(w -> !w.isEmpty())
@@ -335,7 +340,7 @@ class ReferencesLawsTest {
       @ForAll @IntRange(min = 0, max = 3) int context,
       @ForAll boolean gap) {
     var lines = texts().get(FILES.getFirst());
-    var ink = ReferencesView.ink(lotus.kit.Theme.light(), lotus.api.Color.BLACK);
+    var ink = ReferencesView.ink(Theme.light(), Color.BLACK);
     var mine = hits.stream().filter(h -> h.file().equals(FILES.getFirst())).toList();
     var group = References.group(mine, FILES.getFirst(), ROOT);
     if (group.isEmpty()) {
@@ -403,8 +408,7 @@ class ReferencesLawsTest {
                 new Lsp.Diagnostic(
                     span(line, from, line, from + 3),
                     level,
-                    String.join(
-                        "\n", java.util.Collections.nCopies(lines, "cannot find symbol " + line)),
+                    String.join("\n", Collections.nCopies(lines, "cannot find symbol " + line)),
                     source));
     return Arbitraries.maps(Arbitraries.of(FILES), one.list().ofMinSize(1).ofMaxSize(12))
         .ofMaxSize(FILES.size());
@@ -433,7 +437,7 @@ class ReferencesLawsTest {
       @ForAll("diagnostics") Map<Path, List<Lsp.Diagnostic>> problems,
       @ForAll @IntRange(min = 0, max = 3) int context,
       @ForAll boolean gap) {
-    var ink = ReferencesView.ink(lotus.kit.Theme.light(), lotus.api.Color.BLACK);
+    var ink = ReferencesView.ink(Theme.light(), Color.BLACK);
     for (var g : References.group(References.problems(problems), ROOT, ROOT)) {
       for (var chunk : References.chunks(g.hits(), LINES, context)) {
         var rows = ReferencesView.rows(chunk, gap);
@@ -442,8 +446,7 @@ class ReferencesLawsTest {
                 .filter(r -> r instanceof ReferencesView.Line)
                 .map(r -> ((ReferencesView.Line) r).n())
                 .toList();
-        assertThat(lines)
-            .isEqualTo(java.util.stream.IntStream.range(chunk.from(), chunk.to()).boxed().toList());
+        assertThat(lines).isEqualTo(IntStream.range(chunk.from(), chunk.to()).boxed().toList());
         assertThat(rows.getFirst() instanceof ReferencesView.Gap).isEqualTo(gap);
         int line = -1;
         var notes = new HashMap<References.Hit, Integer>();

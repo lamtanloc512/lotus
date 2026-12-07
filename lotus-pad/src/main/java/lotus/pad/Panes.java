@@ -1,14 +1,19 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 import lotus.api.Axis;
 import lotus.api.Drag;
 import lotus.api.Next;
+import lotus.kit.Kit;
 
 /**
  * Split panes (task 2.7): the editor area as a tree of panes, each a {@link Leaf} that shows some
@@ -193,7 +198,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
    * The leaf other than {@code except} that holds one of {@code docs}: the first that shows one of
    * them, else the first that holds one, in the leaves' order. Empty when no other leaf holds any.
    */
-  Optional<Leaf> holder(java.util.Collection<Integer> docs, int except) {
+  Optional<Leaf> holder(Collection<Integer> docs, int except) {
     var holding =
         leaves().stream()
             .filter(l -> l.id() != except && l.tabs().stream().anyMatch(docs::contains))
@@ -442,7 +447,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
    * pane.
    */
   static String zoneKey(int leaf, Zone zone) {
-    return "drop-" + leaf + "-" + zone.name().toLowerCase(java.util.Locale.ROOT);
+    return "drop-" + leaf + "-" + zone.name().toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -458,7 +463,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
         }
         try {
           int leaf = Integer.parseInt(parts[1]);
-          var zone = Zone.valueOf(parts[2].toUpperCase(java.util.Locale.ROOT));
+          var zone = Zone.valueOf(parts[2].toUpperCase(Locale.ROOT));
           if (leaf(leaf).isPresent()) {
             return Optional.of(new Target(leaf, zone));
           }
@@ -700,7 +705,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
     return out;
   }
 
-  private static Pane replace(Pane p, int leaf, java.util.function.Function<Leaf, Pane> with) {
+  private static Pane replace(Pane p, int leaf, Function<Leaf, Pane> with) {
     return map(p, q -> q instanceof Leaf l && l.id() == leaf ? with.apply(l) : q);
   }
 
@@ -877,8 +882,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
    * Whether {@link #moved} puts {@code doc} just after {@code onto} (it comes from before it)
    * rather than just before it: the side a drop's bar is drawn on. Pure.
    */
-  static <T> boolean after(
-      List<T> tabs, java.util.function.ToIntFunction<T> id, int doc, int onto) {
+  static <T> boolean after(List<T> tabs, ToIntFunction<T> id, int doc, int onto) {
     int from = -1;
     int to = -1;
     for (int i = 0; i < tabs.size(); i++) {
@@ -896,8 +900,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
    * The tab list with {@code doc} moved onto {@code onto}'s place: after it when it came from
    * before it, else before it. Pure; the same tabs, in another order.
    */
-  static <T> List<T> moved(
-      List<T> tabs, java.util.function.ToIntFunction<T> id, int doc, int onto) {
+  static <T> List<T> moved(List<T> tabs, ToIntFunction<T> id, int doc, int onto) {
     int from = -1;
     int to = -1;
     for (int i = 0; i < tabs.size(); i++) {
@@ -1069,7 +1072,7 @@ record Panes(Pane root, int focused, Optional<Drop> drop, Dock dock) {
         if (m.texts().stream().anyMatch(t -> only.contains(t.id()) && t.dirty())) {
           yield Toasts.show(
               m,
-              lotus.kit.Kit.Tone.WARNING,
+              Kit.Tone.WARNING,
               "Unsaved changes in this pane",
               "Save or close its unsaved files first.");
         }

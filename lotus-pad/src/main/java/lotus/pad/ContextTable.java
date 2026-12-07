@@ -8,8 +8,12 @@ import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Offstage;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Motion;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -37,8 +41,7 @@ final class ContextTable {
         .orElse(backend);
   }
 
-  static Node<Pad.Msg> dialog(
-      Pad.Model m, Harness.ContextView v, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+  static Node<Pad.Msg> dialog(Pad.Model m, Harness.ContextView v, Kit<Pad.Msg> k, Theme theme) {
     var ui = k.ui();
     var t = k.theme();
     var close = k.iconButton(Icons.X, new Harness.CloseDialog(), Kit.Size.SM);
@@ -110,13 +113,8 @@ final class ContextTable {
             .background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
             .onPress(new Harness.CloseDialog());
     return ui.stack(
-        scrim
-            .enter(lotus.api.Offstage.fade(lotus.kit.Motion.ENTER))
-            .exit(lotus.kit.Motion.fadeOut()),
-        ui.column(
-                panel
-                    .enter(lotus.kit.Motion.dialog())
-                    .exit(lotus.kit.Motion.leave(lotus.kit.Motion.dialog())))
+        scrim.enter(Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
+        ui.column(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog())))
             .padding(Insets.symmetric(t.space(8), t.space(12))));
   }
 
@@ -295,7 +293,7 @@ final class ContextTable {
         .align(Align.START)
         .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
         .radius(t.radiusSm())
-        .hover(lotus.api.Style.empty().background(k.hover()))
+        .hover(Style.empty().background(k.hover()))
         .transition(Kit.COLORS);
   }
 }

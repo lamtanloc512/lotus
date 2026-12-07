@@ -6,8 +6,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import lotus.api.Drag;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.kit.Theme;
 import lotus.render.RenderOptions;
@@ -67,7 +72,7 @@ final class OutlineShots {
     public void open(Path root, Path f, String text, long seq) {}
 
     @Override
-    public void change(Path root, Path f, lotus.api.Rope text, long seq) {}
+    public void change(Path root, Path f, Rope text, long seq) {}
 
     @Override
     public void save(Path f, long seq) {}
@@ -166,13 +171,13 @@ final class OutlineShots {
                 new Panes.DragTab(
                     leaf,
                     notes,
-                    new lotus.api.Drag(
-                        lotus.api.Drag.Phase.MOVE,
+                    new Drag(
+                        Drag.Phase.MOVE,
                         0,
                         0,
                         980,
                         420,
-                        lotus.api.Drag.Room.NONE,
+                        Drag.Room.NONE,
                         List.of(Panes.zoneKey(leaf, Panes.Zone.RIGHT)))))
             .settle();
         write(out, "drag-to-split" + suffix, app, text, theme);
@@ -180,13 +185,13 @@ final class OutlineShots {
                 new Panes.DragTab(
                     leaf,
                     notes,
-                    new lotus.api.Drag(
-                        lotus.api.Drag.Phase.END,
+                    new Drag(
+                        Drag.Phase.END,
                         0,
                         0,
                         980,
                         420,
-                        lotus.api.Drag.Room.NONE,
+                        Drag.Room.NONE,
                         List.of(Panes.zoneKey(leaf, Panes.Zone.RIGHT)))))
             .settle();
         write(out, "split" + suffix, app, text, theme);
@@ -198,14 +203,8 @@ final class OutlineShots {
                 new Panes.DragTab(
                     left,
                     greeter,
-                    new lotus.api.Drag(
-                        lotus.api.Drag.Phase.MOVE,
-                        0,
-                        0,
-                        760,
-                        50,
-                        lotus.api.Drag.Room.NONE,
-                        List.of("pane-" + right))))
+                    new Drag(
+                        Drag.Phase.MOVE, 0, 0, 760, 50, Drag.Room.NONE, List.of("pane-" + right))))
             .settle();
         write(out, "drag-to-strip" + suffix, app, text, theme);
       }
@@ -213,13 +212,13 @@ final class OutlineShots {
   }
 
   private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
-    var button = tipped(lotus.core.Scrolling.copy(app.overlay().placed()).root(), tip);
+    var button = tipped(Scrolling.copy(app.overlay().placed()).root(), tip);
     var at = button.bounds().center();
     app.click(at.x(), at.y()).settle();
   }
 
-  private static lotus.core.LayoutBox<?> tipped(lotus.core.LayoutBox<?> box, String tip) {
-    if (box.content() instanceof lotus.api.Node.Box<?> node
+  private static LayoutBox<?> tipped(LayoutBox<?> box, String tip) {
+    if (box.content() instanceof Node.Box<?> node
         && node.style().tooltip().filter(tip::equals).isPresent()) {
       return box;
     }

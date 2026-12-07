@@ -6,9 +6,12 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import javax.imageio.ImageIO;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Offstage;
@@ -20,6 +23,8 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.motion.Spring;
 import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterContainer;
+import org.assertj.core.data.Offset;
 
 /**
  * Opacity blends a box and its children as one layer; a shimmer lights only what the box drew,
@@ -33,15 +38,14 @@ class LayerPaintTest {
   private static final Ui<String> UI = Ui.of();
   private static final SkiaText SKIA = SkiaText.inter();
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
 
   private static Headless<String, String> app(Node<String> content) {
     Program<String, String> program =
-        Program.of(
-            "", lotus.api.Cmd.none(), (s, ui) -> UI.column(content), (s, msg) -> Next.of(msg));
+        Program.of("", Cmd.none(), (s, ui) -> UI.column(content), (s, msg) -> Next.of(msg));
     return Headless.start(program, Size.of(300, 100), TextMeasurer.monospace(), Platform.LINUX);
   }
 
@@ -58,7 +62,7 @@ class LayerPaintTest {
 
   private static void near(int[] actual, int... expected) {
     for (int i = 0; i < 3; i++) {
-      assertThat(actual[i]).isCloseTo(expected[i], org.assertj.core.data.Offset.offset(2));
+      assertThat(actual[i]).isCloseTo(expected[i], Offset.offset(2));
     }
   }
 
@@ -96,7 +100,7 @@ class LayerPaintTest {
     Program<Boolean, Boolean> program =
         Program.of(
             false,
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (shown, ui) ->
                 Ui.<Boolean>of()
                     .column(
@@ -128,14 +132,13 @@ class LayerPaintTest {
     assertThat(rgb(rest, 50, 22)).containsExactly(0xFF, 0, 0);
   }
 
-  private static lotus.api.Drawing square(float x) {
-    return new lotus.api.Drawing(
-        20, 10, java.util.List.of(lotus.api.Drawing.Path.filled("M" + x + " 0h10v10h-10z", RED)));
+  private static Drawing square(float x) {
+    return new Drawing(20, 10, List.of(Drawing.Path.filled("M" + x + " 0h10v10h-10z", RED)));
   }
 
   @Example
   void aFlipbookDrawsThePageOfTheMomentFittedInItsBox() throws IOException {
-    var book = new Cycle.Frames(java.util.List.of(square(0), square(10)), 1);
+    var book = new Cycle.Frames(List.of(square(0), square(10)), 1);
     var app = app(UI.row().size(40, 20).cycle(book));
     var first = draw(app);
     near(rgb(first, 10, 10), 255, 0, 0);

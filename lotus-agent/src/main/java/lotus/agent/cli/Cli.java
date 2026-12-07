@@ -2,6 +2,7 @@ package lotus.agent.cli;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,11 +10,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import lotus.agent.AgentEvent;
 import lotus.agent.Replay;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.SessionCodec;
+import lotus.api.Result;
 
 /**
  * The agent from a terminal, without the app:
@@ -45,7 +49,7 @@ public final class Cli {
       boolean acp) {}
 
   /** The arguments read, or why they cannot be. Pure. */
-  static lotus.api.Result<Args> parse(List<String> args) {
+  static Result<Args> parse(List<String> args) {
     Path folder = Path.of(".");
     var mode = Session.Mode.ACCEPT_EDITS;
     boolean yes = false;
@@ -57,7 +61,7 @@ public final class Cli {
       switch (a) {
         case "-C", "--mode", "--session" -> {
           if (i + 1 >= args.size()) {
-            return lotus.api.Result.err(a + " needs a value");
+            return Result.err(a + " needs a value");
           }
           var v = args.get(++i);
           switch (a) {
@@ -66,7 +70,7 @@ public final class Cli {
             default -> {
               var m = AcpServer.mode(v);
               if (m == null) {
-                return lotus.api.Result.err("unknown mode " + v + ": ask, edits, plan or auto");
+                return Result.err("unknown mode " + v + ": ask, edits, plan or auto");
               }
               mode = m;
             }
@@ -76,20 +80,19 @@ public final class Cli {
         case "--json" -> json = true;
         default -> {
           if (a.startsWith("--")) {
-            return lotus.api.Result.err("unknown option " + a);
+            return Result.err("unknown option " + a);
           }
           words.add(a);
         }
       }
     }
     if (words.size() == 1 && words.getFirst().equals("acp")) {
-      return lotus.api.Result.ok(new Args(folder, mode, yes, json, session, "", true));
+      return Result.ok(new Args(folder, mode, yes, json, session, "", true));
     }
     if (words.isEmpty()) {
-      return lotus.api.Result.err("no request");
+      return Result.err("no request");
     }
-    return lotus.api.Result.ok(
-        new Args(folder, mode, yes, json, session, String.join(" ", words), false));
+    return Result.ok(new Args(folder, mode, yes, json, session, String.join(" ", words), false));
   }
 
   public static void main(String[] argv) throws IOException {
@@ -98,13 +101,10 @@ public final class Cli {
 
   /** Runs the command line; its exit code. */
   static int run(
-      List<String> argv,
-      PrintStream out,
-      PrintStream err,
-      java.util.function.Function<Path, Engine> engines)
+      List<String> argv, PrintStream out, PrintStream err, Function<Path, Engine> engines)
       throws IOException {
     var parsed = parse(argv);
-    if (parsed instanceof lotus.api.Result.Err<Args>(var why)) {
+    if (parsed instanceof Result.Err<Args>(var why)) {
       err.println("lotus-agent: " + why);
       err.println(
           "usage: lotus-agent [-C folder] [--mode ask|edits|plan|auto] [--yes] [--json] [--session"
@@ -130,7 +130,7 @@ public final class Cli {
     var message = session.items().isEmpty() ? request : Replay.message(session, request);
     var events = new ArrayList<AgentEvent>();
     var finished = new AgentEvent.Finished[1];
-    java.util.function.Consumer<AgentEvent> emit =
+    Consumer<AgentEvent> emit =
         e -> {
           events.add(e);
           if (e instanceof AgentEvent.Finished f) {
@@ -181,7 +181,7 @@ public final class Cli {
                 throw new IllegalArgumentException(file + ": " + e);
               });
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      throw new UncheckedIOException(e);
     }
   }
 }

@@ -7,6 +7,8 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.FloatRange;
+import org.assertj.core.data.Offset;
 
 /** The scales a picture's zoom steps through. */
 class PicturesLawsTest {
@@ -72,9 +74,9 @@ class PicturesLawsTest {
 
   @Property
   void aGestureGrowsByItsFactorBetweenFittedAndTheLargest(
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.1f, max = 8f) float from,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.5f, max = 2f) float factor,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.1f, max = 1f) float fitted) {
+      @ForAll @FloatRange(min = 0.1f, max = 8f) float from,
+      @ForAll @FloatRange(min = 0.5f, max = 2f) float factor,
+      @ForAll @FloatRange(min = 0.1f, max = 1f) float fitted) {
     float to = Pictures.magnified(from, factor, fitted);
     if (from * factor <= fitted) {
       assertThat(to).isEqualTo(Pictures.FIT);
@@ -85,19 +87,18 @@ class PicturesLawsTest {
 
   @Property
   void aGestureAndItsInverseComeBack(
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 1f, max = 4f) float from,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 0.8f, max = 1.25f) float factor) {
+      @ForAll @FloatRange(min = 1f, max = 4f) float from,
+      @ForAll @FloatRange(min = 0.8f, max = 1.25f) float factor) {
     float there = Pictures.magnified(from, factor, 0.5f);
-    assertThat(Pictures.magnified(there, 1 / factor, 0.5f))
-        .isCloseTo(from, org.assertj.core.data.Offset.offset(1e-4f));
+    assertThat(Pictures.magnified(there, 1 / factor, 0.5f)).isCloseTo(from, Offset.offset(1e-4f));
   }
 
   @Property
   void aFittedScaleNeverPassesItsOwnSize(
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 5000) float w,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 5000) float h,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 3000) float rw,
-      @ForAll @net.jqwik.api.constraints.FloatRange(min = 1, max = 3000) float rh) {
+      @ForAll @FloatRange(min = 1, max = 5000) float w,
+      @ForAll @FloatRange(min = 1, max = 5000) float h,
+      @ForAll @FloatRange(min = 1, max = 3000) float rw,
+      @ForAll @FloatRange(min = 1, max = 3000) float rh) {
     float f = Pictures.fitted(w, h, rw, rh);
     assertThat(f).isBetween(MIN, 1f);
     if (f > MIN) {

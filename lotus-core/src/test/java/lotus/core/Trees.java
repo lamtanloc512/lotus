@@ -8,10 +8,12 @@ import lotus.api.Handler;
 import lotus.api.Insets;
 import lotus.api.Key;
 import lotus.api.Node;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Tuple;
 
 /** Random, depth-bounded node trees for layout and hit-test properties. */
 final class Trees {
@@ -72,10 +74,7 @@ final class Trees {
                     new Node.Picture<String>(
                         PictureLayoutLawsTest.picture(w, h), Node.Picture.Fit.CONTAIN, extra));
     return Arbitraries.frequencyOf(
-        net.jqwik.api.Tuple.of(6, text),
-        net.jqwik.api.Tuple.of(2, spacer),
-        net.jqwik.api.Tuple.of(1, input),
-        net.jqwik.api.Tuple.of(1, picture));
+        Tuple.of(6, text), Tuple.of(2, spacer), Tuple.of(1, input), Tuple.of(1, picture));
   }
 
   /** Sometimes a fixed width, height or grow; mostly nothing. */
@@ -101,7 +100,7 @@ final class Trees {
                 Arbitraries.integers().between(0, 12).injectNull(0.5),
                 Arbitraries.of(Align.class).injectNull(0.5),
                 sizing(),
-                Arbitraries.of(lotus.api.ScrollAnchor.class).injectNull(0.8))
+                Arbitraries.of(ScrollAnchor.class).injectNull(0.8))
             .as((pad, gap, align, sizing, scroll) -> {
               var s = sizing;
               if (scroll != null) s = s.scrollY(scroll);

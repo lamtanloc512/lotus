@@ -1,6 +1,9 @@
 package lotus.agent;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -77,7 +80,7 @@ public final class Replay {
                     + t.name()
                     + (t.path().isEmpty() ? "" : " " + t.path())
                     + ": "
-                    + t.state().name().toLowerCase(java.util.Locale.ROOT));
+                    + t.state().name().toLowerCase(Locale.ROOT));
         case Session.Notice(var text, var error) ->
             lines.add((error ? "Error: " : "Note: ") + text.strip());
         case Session.Plan(var todos) -> lines.add("Plan:\n" + Todo.render(todos).strip());
@@ -91,7 +94,7 @@ public final class Replay {
               "Subagent "
                   + a.label()
                   + " ("
-                  + a.state().name().toLowerCase(java.util.Locale.ROOT)
+                  + a.state().name().toLowerCase(Locale.ROOT)
                   + "): "
                   + a.task().strip()
                   + answer.map(x -> "\nIts answer: " + x).orElse(""));
@@ -119,12 +122,12 @@ public final class Replay {
       kept.add(line);
       size += line.length() + 1;
     }
-    java.util.Collections.reverse(kept);
+    Collections.reverse(kept);
     return "<conversation>\n" + String.join("\n", kept) + "\n</conversation>";
   }
 
   /** The items from the last summary on: what came before it is in the summary. */
-  static java.util.List<Session.Item> sinceSummary(Session s) {
+  static List<Session.Item> sinceSummary(Session s) {
     var items = s.items();
     for (int i = items.size() - 1; i >= 0; i--) {
       if (items.get(i) instanceof Session.Summary) {

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lotus.agent.claude.ProjectSettings;
 
 /**
@@ -60,13 +61,11 @@ final class ClaudeTrust {
     return out;
   }
 
-  private static java.util.Optional<String> text(Path file) {
+  private static Optional<String> text(Path file) {
     try {
-      return Files.isRegularFile(file)
-          ? java.util.Optional.of(Files.readString(file))
-          : java.util.Optional.empty();
+      return Files.isRegularFile(file) ? Optional.of(Files.readString(file)) : Optional.empty();
     } catch (IOException | RuntimeException unreadable) {
-      return java.util.Optional.empty();
+      return Optional.empty();
     }
   }
 

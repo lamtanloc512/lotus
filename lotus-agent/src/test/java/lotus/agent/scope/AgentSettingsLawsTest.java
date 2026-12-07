@@ -3,9 +3,11 @@ package lotus.agent.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import java.util.Properties;
 import java.util.function.Function;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -67,7 +69,7 @@ class AgentSettingsLawsTest {
 
   @Example
   void anUnknownProviderIsClaude() {
-    var p = new java.util.Properties();
+    var p = new Properties();
     p.setProperty("provider", "someday");
     assertThat(AgentSettings.read(p, NO_ENV).provider())
         .isEqualTo(AgentSettings.Provider.ANTHROPIC);
@@ -92,7 +94,7 @@ class AgentSettingsLawsTest {
   @Property
   void readySettingsAreKeptWhateverIsInstalled(
       @ForAll("settings") AgentSettings s, @ForAll boolean claude, @ForAll boolean codex) {
-    net.jqwik.api.Assume.that(s.ready());
+    Assume.that(s.ready());
     assertThat(s.orInstalled(claude, codex)).isSameAs(s);
   }
 

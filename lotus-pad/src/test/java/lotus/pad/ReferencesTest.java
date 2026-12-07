@@ -5,11 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import lotus.api.Anchor;
+import lotus.api.Axis;
+import lotus.api.Node;
+import lotus.api.TextRange;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -34,7 +43,7 @@ class ReferencesTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -241,8 +250,7 @@ class ReferencesTest {
   }
 
   /** The text {@code range} covers in the document {@code doc}. */
-  private static String covered(
-      Headless<Pad.Model, Pad.Msg> app, int doc, lotus.api.TextRange range) {
+  private static String covered(Headless<Pad.Model, Pad.Msg> app, int doc, TextRange range) {
     var d = app.state().texts().stream().filter(t -> t.id() == doc).findFirst().orElseThrow();
     return d.text().toString().substring(range.start(), range.end());
   }
@@ -254,7 +262,7 @@ class ReferencesTest {
   private Headless<Pad.Model, Pad.Msg> searchedBesideTheFiles() {
     var app = fx.pad();
     app.send(new Pad.Open(declaration(), true)).settle();
-    app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.SplitPane(Axis.ROW)).settle();
     int right = app.state().panes().focusedLeaf().id();
     app.send(new Panes.Focus(app.state().panes().leaves().getFirst().id())).settle();
     app.send(new Pad.Open(core("EzyAbstractResponseApi1.java"), true)).settle();
@@ -293,8 +301,8 @@ class ReferencesTest {
     var app = fx.pad();
     app.send(new Pad.Open(declaration(), true)).settle();
     int first = app.state().panes().focusedLeaf().id();
-    app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
-    app.send(new Panes.SplitPane(lotus.api.Axis.ROW)).settle();
+    app.send(new Panes.SplitPane(Axis.ROW)).settle();
+    app.send(new Panes.SplitPane(Axis.ROW)).settle();
     var a2 = core("EzyAbstractResponseApi2.java");
     app.send(new Pad.Open(a2, true)).settle();
     var third = app.state().panes().focusedLeaf();
@@ -673,7 +681,7 @@ class ReferencesTest {
     var app = fx.pad().send(new Pad.Open(declaration())).settle();
     app.send(new Code.Define()).settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("EzyAbstractResponseApi1.java");
-    var many = new java.util.ArrayList<Lsp.Location>();
+    var many = new ArrayList<Lsp.Location>();
     for (int i = 1; i <= 5; i++) {
       many.add(location(main.resolve("EzyAbstractResponseApi" + i + ".java"), 5));
     }
@@ -704,16 +712,15 @@ class ReferencesTest {
     var entries = ReferencesView.entries(app.state(), results(app).id(), hit);
     var labels =
         entries.stream()
-            .filter(e -> e instanceof lotus.kit.MenuEntry.Item<Pad.Msg>)
-            .map(e -> ((lotus.kit.MenuEntry.Item<Pad.Msg>) e).label())
+            .filter(e -> e instanceof MenuEntry.Item<Pad.Msg>)
+            .map(e -> ((MenuEntry.Item<Pad.Msg>) e).label())
             .toList();
     assertThat(labels)
         .containsExactly(
             "Open", "Open to the Side", "Copy Path", "Copy Relative Path", "Copy Line");
     app.send(
             new Menus.ShowMenu(
-                new Menus.Reference(results(app).id(), hit),
-                new lotus.api.Anchor(300, 300, 1200, 800)))
+                new Menus.Reference(results(app).id(), hit), new Anchor(300, 300, 1200, 800)))
         .settle();
     assertThat(app.state().menu()).isPresent();
     app.send(new References.Select(results(app).id(), hit, References.How.SIDE)).settle();
@@ -759,14 +766,14 @@ class ReferencesTest {
   void theRowsOfAFileThatDidNotChangeAreTheSameNodesFromFrameToFrame() throws IOException {
     fx = new ReferencesFixture(root).write(30, 6);
     var app = searched();
-    var before = grids(app.measured().root(), new java.util.ArrayList<>());
+    var before = grids(app.measured().root(), new ArrayList<>());
     app.send(new References.Move(results(app).id(), 1)).settle();
-    var after = grids(app.measured().root(), new java.util.ArrayList<>());
+    var after = grids(app.measured().root(), new ArrayList<>());
     long same = after.stream().filter(g -> before.stream().anyMatch(b -> b == g)).count();
     assertThat(same).as("excerpts built again").isGreaterThan(after.size() - 8);
   }
 
-  private static long count(lotus.core.LayoutBox<?> box) {
+  private static long count(LayoutBox<?> box) {
     long n = 1;
     for (var c : box.children()) {
       n += count(c);
@@ -774,9 +781,8 @@ class ReferencesTest {
     return n;
   }
 
-  private static List<lotus.api.Node<?>> grids(
-      lotus.core.LayoutBox<?> box, List<lotus.api.Node<?>> out) {
-    if (box.content() instanceof lotus.api.Node.Grid<?>) {
+  private static List<Node<?>> grids(LayoutBox<?> box, List<Node<?>> out) {
+    if (box.content() instanceof Node.Grid<?>) {
       out.add(box.content());
     }
     for (var c : box.children()) {
@@ -808,8 +814,7 @@ class ReferencesTest {
                   List.of(
                       new References.Hit(
                           copy, new Lsp.Span(new Lsp.Pos(1, 19), new Lsp.Pos(1, 25)), "")),
-                  java.util.Map.of(
-                      copy, List.of("package java.lang;", "public final class String {", "}")),
+                  Map.of(copy, List.of("package java.lang;", "public final class String {", "}")),
                   1),
               root,
               -1);
@@ -817,7 +822,7 @@ class ReferencesTest {
       assertThat(References.shown(root, copy)).contains("String.java").contains("java.base");
     } finally {
       try (var walk = Files.walk(home)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

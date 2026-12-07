@@ -1,7 +1,9 @@
 package lotus.core;
 
 import java.text.BreakIterator;
+import java.util.Arrays;
 import java.util.Locale;
+import lotus.api.Rope;
 
 /**
  * Where a caret may stand in a string: between user-perceived characters (grapheme clusters), never
@@ -26,7 +28,7 @@ public final class Graphemes {
     for (int b = it.first(); b != BreakIterator.DONE; b = it.next()) {
       out[n++] = b;
     }
-    return java.util.Arrays.copyOf(out, n);
+    return Arrays.copyOf(out, n);
   }
 
   /**
@@ -53,7 +55,7 @@ public final class Graphemes {
       }
       out[n++] = i;
     }
-    return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+    return n == out.length ? out : Arrays.copyOf(out, n);
   }
 
   /**
@@ -71,7 +73,7 @@ public final class Graphemes {
     static Window around(CharSequence text, int index) {
       int ls;
       int le;
-      if (text instanceof lotus.api.Rope r) {
+      if (text instanceof Rope r) {
         int line = r.lineOf(index);
         ls = r.lineStart(line);
         le = r.lineEnd(line);

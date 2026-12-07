@@ -3,6 +3,7 @@ package lotus.pad;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.api.Platform;
@@ -46,7 +47,7 @@ class GitAiShotsTest {
             Settings.Section.GIT, Settings.Section.MODEL, Settings.Section.AGENT
           }) {
         app.send(new Settings.Show(section)).settle();
-        var name = "settings-" + section.name().toLowerCase(java.util.Locale.ROOT) + ".png";
+        var name = "settings-" + section.name().toLowerCase(Locale.ROOT) + ".png";
         Files.write(out.resolve(name), Snapshot.png(app.overlay(), text, options));
       }
       for (var query : new String[] {"predict", "conversation", "fetch"}) {

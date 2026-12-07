@@ -2,19 +2,25 @@ package lotus.pad;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lotus.api.Cmd;
+import lotus.api.Color;
 import lotus.api.Delta;
 import lotus.api.Inlay;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Paints;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.Style;
+import lotus.kit.SyntaxTheme;
 
 /**
  * What the language servers add to the shown text besides its problems: inlay hints ({@code
@@ -184,7 +190,7 @@ final class Decor {
      * With document {@code doc}'s entry {@code e}; documents no longer open ({@code open}) are
      * dropped.
      */
-    State with(int doc, Entry e, java.util.Set<Integer> open) {
+    State with(int doc, Entry e, Set<Integer> open) {
       var next = new HashMap<Integer, Entry>();
       for (var x : docs.entrySet()) {
         if (open.contains(x.getKey())) {
@@ -220,7 +226,7 @@ final class Decor {
         hints.add(new Placed(Lsp.indexInLines(text, h.at()), h));
       }
     }
-    hints.sort(java.util.Comparator.comparingInt(Placed::at));
+    hints.sort(Comparator.comparingInt(Placed::at));
     var marks = new ArrayList<Mark>(answer.tokens().size());
     int reached = 0;
     for (var t : answer.tokens()) {
@@ -305,8 +311,8 @@ final class Decor {
     return p.options().bool("semantic_tokens.enabled");
   }
 
-  private static java.util.Set<Integer> open(Pad.Model m) {
-    var out = new java.util.HashSet<Integer>();
+  private static Set<Integer> open(Pad.Model m) {
+    var out = new HashSet<Integer>();
     for (var t : m.docs()) {
       out.add(t.id());
     }
@@ -409,12 +415,7 @@ final class Decor {
   }
 
   private record Memo(
-      Entry entry,
-      lotus.kit.SyntaxTheme syntax,
-      lotus.api.Color ink,
-      String root,
-      int flags,
-      Drawn drawn) {}
+      Entry entry, SyntaxTheme syntax, Color ink, String root, int flags, Drawn drawn) {}
 
   private static volatile Memo last;
 
@@ -423,8 +424,7 @@ final class Decor {
    * kinds the settings show and the paints of the scopes the theme colours. The last one is kept,
    * so the same entry and look give the same instances each frame.
    */
-  static Drawn drawn(
-      Entry e, lotus.kit.SyntaxTheme syntax, lotus.api.Color ink, String root, Prefs p) {
+  static Drawn drawn(Entry e, SyntaxTheme syntax, Color ink, String root, Prefs p) {
     int flags =
         (hints(p) ? 1 : 0)
             | (tokens(p) ? 2 : 0)
@@ -445,7 +445,7 @@ final class Decor {
     return drawn;
   }
 
-  private static List<Inlay> inlays(Entry e, lotus.api.Color ink, int flags) {
+  private static List<Inlay> inlays(Entry e, Color ink, int flags) {
     if ((flags & 1) == 0 || e.hints().isEmpty()) {
       return List.of();
     }
@@ -466,7 +466,7 @@ final class Decor {
     return out;
   }
 
-  private static Paints paints(Entry e, lotus.kit.SyntaxTheme syntax, String root, int flags) {
+  private static Paints paints(Entry e, SyntaxTheme syntax, String root, int flags) {
     if ((flags & 2) == 0 || e.marks().isEmpty()) {
       return Paints.NONE;
     }
@@ -482,12 +482,8 @@ final class Decor {
   }
 
   /** The editor with the shown document's inlay hints and the names its server classed painted. */
-  static lotus.api.Node.Editor<Pad.Msg> decorate(
-      lotus.api.Node.Editor<Pad.Msg> editor,
-      Pad.Model m,
-      Pad.Doc d,
-      lotus.kit.SyntaxTheme syntax,
-      lotus.api.Color ink) {
+  static Node.Editor<Pad.Msg> decorate(
+      Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, SyntaxTheme syntax, Color ink) {
     var e = state(m).of(d.id()).filter(x -> x.text() == d.text() || x.text().equals(d.text()));
     if (e.isEmpty()) {
       return editor;

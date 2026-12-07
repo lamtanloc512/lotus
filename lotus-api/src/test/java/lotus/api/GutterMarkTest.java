@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.jqwik.api.Example;
 
 /** The editor's gutter marks: validated values, kept by the editor, copied on the way in. */
@@ -33,8 +34,7 @@ class GutterMarkTest {
     var editor = Ui.<String>of().editor("a\nb", t -> t).gutterMarks(list);
     list.clear();
     assertThat(editor.assist().gutterMarks()).hasSize(1);
-    var later =
-        editor.squiggles(List.of()).minimap(true).onCaretAt(a -> "x").captures(java.util.Map.of());
+    var later = editor.squiggles(List.of()).minimap(true).onCaretAt(a -> "x").captures(Map.of());
     assertThat(later.assist().gutterMarks()).isEqualTo(editor.assist().gutterMarks());
     assertThat(Ui.<String>of().editor("", t -> t).assist().gutterMarks()).isEmpty();
   }

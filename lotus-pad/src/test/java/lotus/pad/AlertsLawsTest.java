@@ -2,15 +2,22 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -31,8 +38,8 @@ class AlertsLawsTest {
     private static Pad.Model start() {
       try {
         return app(Files.createTempDirectory("alerts")).state();
-      } catch (java.io.IOException e) {
-        throw new java.io.UncheckedIOException(e);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
       }
     }
   }
@@ -50,7 +57,7 @@ class AlertsLawsTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             new TerminalsTest.Recorded());
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -133,7 +140,7 @@ class AlertsLawsTest {
         .idle();
     var layers =
         app.measured().root().children().stream()
-            .map(b -> b.node() instanceof lotus.api.Node.Keyed<Pad.Msg> k ? k.key().value() : "")
+            .map(b -> b.node() instanceof Node.Keyed<Pad.Msg> k ? k.key().value() : "")
             .toList();
     assertThat(layers).contains("dialog", "alert");
     assertThat(layers.indexOf("alert")).isGreaterThan(layers.indexOf("dialog"));
@@ -152,7 +159,7 @@ class AlertsLawsTest {
     var root = Files.createTempDirectory("alerts-shot");
     var file = Files.writeString(root.resolve("notes.txt"), "mine\n");
     for (var theme : List.of(Theme.light(), Theme.dark())) {
-      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
         var env =
             new Pad.Env(
                 () -> {},
@@ -165,7 +172,7 @@ class AlertsLawsTest {
                 List::of,
                 LanguagePort.NONE,
                 SessionStore.NONE,
-                lotus.git.GitPort.NONE,
+                GitPort.NONE,
                 new TerminalsTest.Recorded());
         var app =
             Headless.start(
@@ -175,11 +182,10 @@ class AlertsLawsTest {
                     Platform.MAC)
                 .settle();
         app.send(new Menus.DeleteAsk(file)).settle().idle();
-        var options =
-            new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
         Files.write(
             out.resolve("alert" + (theme.darkMode() ? "-dark" : "") + ".png"),
-            lotus.render.Snapshot.png(app.overlay(), text, options));
+            Snapshot.png(app.overlay(), text, options));
       }
     }
   }

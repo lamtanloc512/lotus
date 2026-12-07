@@ -12,11 +12,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntFunction;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import org.junit.jupiter.api.AfterEach;
@@ -40,7 +42,7 @@ class AgentsFaultsTest {
   void clean() throws IOException {
     for (var folder : List.of(root, userFolder)) {
       try (var walk = Files.walk(folder)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -49,7 +51,7 @@ class AgentsFaultsTest {
     return new ChatResponse("r", List.of(TextBlock.builder().text(t).build()), null, null, null);
   }
 
-  private static Model model(java.util.function.IntFunction<Flux<ChatResponse>> call) {
+  private static Model model(IntFunction<Flux<ChatResponse>> call) {
     var calls = new AtomicInteger();
     return new Model() {
       @Override

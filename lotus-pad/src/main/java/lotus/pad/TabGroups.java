@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -60,7 +61,7 @@ final class TabGroups {
     }
 
     /** {@code ids} out of their groups from now on. */
-    State apart(java.util.Collection<String> ids) {
+    State apart(Collection<String> ids) {
       if (apart.containsAll(ids)) {
         return this;
       }
@@ -74,7 +75,7 @@ final class TabGroups {
      * holds only what {@code open} names, all of it that is here, and keeping what every session
      * here names gives these back.
      */
-    State kept(java.util.Collection<String> open) {
+    State kept(Collection<String> open) {
       var c = new HashSet<>(collapsed);
       c.retainAll(open);
       var a = new HashSet<>(apart);

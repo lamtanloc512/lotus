@@ -3,13 +3,16 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Cursor;
 import lotus.api.GutterMark;
 import lotus.api.InlineBlock;
 import lotus.api.LineTint;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Style;
@@ -53,7 +56,7 @@ class InlineBlocksTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.column(
                         UI.editor(text, t -> t)
@@ -226,8 +229,7 @@ class InlineBlocksTest {
   /** The text can scroll exactly the blocks' rows further. */
   @Property(tries = 10)
   void theScrollReachesFurtherByTheBlocksRows(@ForAll @IntRange(min = 0, max = 4) int extra) {
-    var blocks =
-        List.of(InlineBlock.<Object>of(2, java.util.Collections.nCopies(extra, "gone"), REMOVED));
+    var blocks = List.of(InlineBlock.<Object>of(2, Collections.nCopies(extra, "gone"), REMOVED));
     var with = editor(lines(60), blocks, 200);
     var without = editor(lines(60), List.of(), 200);
     var v = view(with);
@@ -246,13 +248,13 @@ class InlineBlocksTest {
 
   private static Editors.Metrics metrics(Headless<List<Object>, Object> app) {
     var v = view(app);
-    var ed = (lotus.api.Node.Editor<?>) v.box().content();
+    var ed = (Node.Editor<?>) v.box().content();
     return Editors.metrics(ed, Lines.of(ed.text()).count(), Trees.TEXT);
   }
 
   private static DisplayMap map(Headless<List<Object>, Object> app) {
     var v = view(app);
-    var ed = (lotus.api.Node.Editor<?>) v.box().content();
+    var ed = (Node.Editor<?>) v.box().content();
     return DisplayMap.of(Lines.of(ed.text()), List.of(), 0, metrics(app).spaces(0));
   }
 }

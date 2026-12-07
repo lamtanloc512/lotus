@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
@@ -109,8 +110,7 @@ class DecorLawsTest {
 
   private static List<Lsp.Token> sorted(List<Lsp.Token> tokens) {
     var out = new ArrayList<>(tokens);
-    out.sort(
-        java.util.Comparator.comparingInt(Lsp.Token::line).thenComparingInt(Lsp.Token::character));
+    out.sort(Comparator.comparingInt(Lsp.Token::line).thenComparingInt(Lsp.Token::character));
     return out;
   }
 }

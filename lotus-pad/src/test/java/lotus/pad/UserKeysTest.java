@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Platform;
@@ -131,7 +132,7 @@ class UserKeysTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }

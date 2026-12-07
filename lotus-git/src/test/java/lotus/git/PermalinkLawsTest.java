@@ -3,7 +3,10 @@ package lotus.git;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -11,6 +14,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import org.junit.jupiter.api.Test;
 
 /**
  * Permalinks: each host's form by example, and the laws for any path, any lines, any spelling of
@@ -199,7 +203,7 @@ class PermalinkLawsTest {
     int last = first + more;
     var fragment = link(remote, "a.txt", first, last).split("#")[1];
     var numbers =
-        java.util.regex.Pattern.compile("\\d+")
+        Pattern.compile("\\d+")
             .matcher(fragment)
             .results()
             .map(m -> Integer.parseInt(m.group()))
@@ -228,15 +232,13 @@ class PermalinkLawsTest {
   void encodingLeavesOnlyUnreservedCharactersAndSlashes(@ForAll("paths") String path) {
     var encoded = Permalink.encode(path);
     assertThat(encoded).matches("[A-Za-z0-9._~/%-]*");
-    assertThat(
-            java.net.URLDecoder.decode(
-                encoded.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8))
+    assertThat(URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8))
         .isEqualTo(path);
   }
 
   // ---- pull requests
 
-  @org.junit.jupiter.api.Test
+  @Test
   void aPullRequestPageOnEachSite() {
     assertThat(Permalink.pullRequest("git@github.com:o/r.git", "lotus/1700"))
         .contains("https://github.com/o/r/compare/lotus/1700?expand=1");
@@ -279,11 +281,11 @@ class PermalinkLawsTest {
           case GITHUB ->
               uri.getPath().substring(uri.getPath().indexOf("/compare/") + "/compare/".length());
           case GITLAB, BITBUCKET ->
-              java.net.URLDecoder.decode(
+              URLDecoder.decode(
                   uri.getRawQuery()
                       .substring(uri.getRawQuery().indexOf('=') + 1)
                       .replace("+", "%2B"),
-                  java.nio.charset.StandardCharsets.UTF_8);
+                  StandardCharsets.UTF_8);
         };
     assertThat(named).isEqualTo(branch);
   }

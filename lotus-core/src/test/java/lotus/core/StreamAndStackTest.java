@@ -6,10 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Align;
 import lotus.api.Cmd;
+import lotus.api.Keystroke;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Ui;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
@@ -80,26 +83,23 @@ class StreamAndStackTest {
     assertThat(HitTest.pressAt(m, Point.of(1, 1))).isEmpty();
   }
 
-  @net.jqwik.api.Example
+  @Example
   void aLayerOverAFocusedFieldHidesItsRing() {
     Node<String> field = UI.input("", "", v -> v).width(200);
-    var tab = new Interaction.KeyDown(lotus.api.Keystroke.parse("tab", lotus.api.Platform.MAC));
+    var tab = new Interaction.KeyDown(Keystroke.parse("tab", Platform.MAC));
     var open = Layout.measure(UI.column(field), lotus.core.Size.of(300, 200), Trees.TEXT);
     var s =
-        Interaction.step(
-                Interaction.<String>initial(), tab, open, Trees.TEXT, lotus.api.Platform.MAC)
+        Interaction.step(Interaction.<String>initial(), tab, open, Trees.TEXT, Platform.MAC)
             .state();
-    assertThat(Interaction.overlay(s, open, Trees.TEXT, lotus.api.Platform.MAC).ring()).isPresent();
+    assertThat(Interaction.overlay(s, open, Trees.TEXT, Platform.MAC).ring()).isPresent();
     var covered =
         Layout.measure(
             UI.stack(UI.column(field), UI.row().onPress("close")),
             lotus.core.Size.of(300, 200),
             Trees.TEXT);
     var under =
-        Interaction.step(
-                Interaction.<String>initial(), tab, covered, Trees.TEXT, lotus.api.Platform.MAC)
+        Interaction.step(Interaction.<String>initial(), tab, covered, Trees.TEXT, Platform.MAC)
             .state();
-    assertThat(Interaction.overlay(under, covered, Trees.TEXT, lotus.api.Platform.MAC).ring())
-        .isEmpty();
+    assertThat(Interaction.overlay(under, covered, Trees.TEXT, Platform.MAC).ring()).isEmpty();
   }
 }

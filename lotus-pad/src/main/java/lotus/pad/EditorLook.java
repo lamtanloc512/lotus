@@ -10,6 +10,7 @@ import lotus.api.FontWeight;
 import lotus.api.Highlighter;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.api.Syntax;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 
@@ -163,7 +164,7 @@ final class EditorLook {
   }
 
   /** {@code h}, its brackets coloured by depth when {@code colorize_brackets} is on. */
-  static Highlighter highlighter(Highlighter h, lotus.api.Syntax syntax, Prefs p, Theme t) {
+  static Highlighter highlighter(Highlighter h, Syntax syntax, Prefs p, Theme t) {
     if (!p.options().bool("colorize_brackets") || syntax.brackets().isEmpty()) {
       return h;
     }

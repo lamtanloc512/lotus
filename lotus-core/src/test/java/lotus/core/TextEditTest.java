@@ -3,11 +3,14 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
+import lotus.api.Indent;
 import lotus.api.Keystroke;
 import lotus.api.Platform;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -37,10 +40,9 @@ class TextEditTest {
     var dir = Arbitraries.of(TextEdit.Direction.class);
     var unit = Arbitraries.of(TextEdit.Unit.class);
     return Arbitraries.oneOf(
-        net.jqwik.api.Combinators.combine(dir, unit, Arbitraries.of(true, false))
+        Combinators.combine(dir, unit, Arbitraries.of(true, false))
             .as((d, u, x) -> (UnaryOperator<TextEdit>) e -> e.move(d, u, x)),
-        net.jqwik.api.Combinators.combine(dir, unit)
-            .as((d, u) -> (UnaryOperator<TextEdit>) e -> e.delete(d, u)),
+        Combinators.combine(dir, unit).as((d, u) -> (UnaryOperator<TextEdit>) e -> e.delete(d, u)),
         typed().map(t -> (UnaryOperator<TextEdit>) e -> e.insert(t)),
         Arbitraries.integers()
             .between(-3, 40)
@@ -180,14 +182,12 @@ class TextEditTest {
    */
   @Example
   void anEditNeverLeavesTheCaretInsideACharacter() {
-    var joined =
-        new TextEdit("aaa\n\u0301b", 4, 4, java.util.Optional.empty(), true)
-            .backspace(lotus.api.Indent.TABS);
+    var joined = new TextEdit("aaa\n\u0301b", 4, 4, Optional.empty(), true).backspace(Indent.TABS);
     assertThat(joined.text().toString()).isEqualTo("aaa\u0301b");
     assertThat(joined.caret()).isEqualTo(4);
     assertThat(Graphemes.isBoundary(joined.text().toString(), joined.caret())).isTrue();
     var cut =
-        new TextEdit("ab\u0301", 0, 1, java.util.Optional.empty(), true)
+        new TextEdit("ab\u0301", 0, 1, Optional.empty(), true)
             .insert("x"); // plain text is untouched
     assertThat(cut.text().toString()).isEqualTo("xb\u0301");
     assertThat(cut.caret()).isEqualTo(1);

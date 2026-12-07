@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.DoubleRange;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
 import net.jqwik.api.constraints.StringLength;
 
@@ -111,12 +114,9 @@ class SessionLawsTest {
    */
   @Property(tries = 300)
   void usageKeepsTheLastCountAndWindowAndSumsTheOutput(
-      @ForAll @Size(min = 1, max = 20)
-          List<@net.jqwik.api.constraints.IntRange(max = 200_000) Integer> contexts,
-      @ForAll @Size(min = 1, max = 20)
-          List<@net.jqwik.api.constraints.IntRange(max = 30_000) Integer> outputs,
-      @ForAll @Size(min = 1, max = 20)
-          List<@net.jqwik.api.constraints.IntRange(max = 1_000_000) Integer> windows) {
+      @ForAll @Size(min = 1, max = 20) List<@IntRange(max = 200_000) Integer> contexts,
+      @ForAll @Size(min = 1, max = 20) List<@IntRange(max = 30_000) Integer> outputs,
+      @ForAll @Size(min = 1, max = 20) List<@IntRange(max = 1_000_000) Integer> windows) {
     var s = Session.start("s1", Session.Mode.ASK);
     int n = Math.min(contexts.size(), Math.min(outputs.size(), windows.size()));
     int written = 0;
@@ -159,10 +159,10 @@ class SessionLawsTest {
    */
   @Property
   void aSummaryKeepsWhatTheSessionWroteAndSpent(
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 1) int context,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0) int output,
-      @ForAll @net.jqwik.api.constraints.IntRange(min = 0) int window,
-      @ForAll @net.jqwik.api.constraints.DoubleRange(min = 0, max = 1000) double spent,
+      @ForAll @IntRange(min = 1) int context,
+      @ForAll @IntRange(min = 0) int output,
+      @ForAll @IntRange(min = 0) int window,
+      @ForAll @DoubleRange(min = 0, max = 1000) double spent,
       @ForAll @StringLength(max = 20) String summary) {
     var used = new Session.Usage(context, 0, output, window, spent);
     var s =
@@ -172,7 +172,7 @@ class SessionLawsTest {
             List.of(new Session.User("hi")),
             Session.Phase.IDLE,
             "",
-            java.util.Map.of(),
+            Map.of(),
             Session.Mode.ASK,
             used);
     var in = s.summedUp(summary, 1);

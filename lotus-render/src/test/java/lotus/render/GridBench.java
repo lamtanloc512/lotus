@@ -1,12 +1,18 @@
 package lotus.render;
 
+import io.github.humbleui.skija.EncoderPNG;
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.Surface;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Optional;
 import lotus.api.Color;
+import lotus.api.Insets;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.core.Layout;
@@ -61,7 +67,7 @@ final class GridBench {
    * A grid of what a terminal must draw well, to look at: frames, blocks, Powerline, wide and
    * accented text.
    */
-  static void showcase(String path) throws java.io.IOException {
+  static void showcase(String path) throws IOException {
     var text =
         ("\u001b[1mBox\u001b[0m ┌──┬──┐ ╭──╮ ╔══╦══╗ ┏━━┳━━┓\r\n"
                 + "    │ab│cd│ │  │ ║  ║  ║ ┃  ┃  ┃\r\n"
@@ -88,19 +94,18 @@ final class GridBench {
                 .fontFamily("Menlo")
                 .fontSize(14)
                 .lineHeight(1.3f)
-                .padding(lotus.api.Insets.all(8));
+                .padding(Insets.all(8));
         var measured =
             Layout.measure(UI.column(UI.grid(cells).style(style).grow(1)), Size.of(560, 250), skia);
         var png =
             Snapshot.png(
                 measured, skia, new RenderOptions(Color.hex(0x1E1E1E), Color.hex(0xD4D4D4), 2));
-        java.nio.file.Files.write(
-            java.nio.file.Path.of(path + (focused ? "" : "-unfocused") + ".png"), png);
+        Files.write(Path.of(path + (focused ? "" : "-unfocused") + ".png"), png);
       }
     }
   }
 
-  public static void main(String[] args) throws java.io.IOException {
+  public static void main(String[] args) throws IOException {
     if (args.length > 0 && args[0].equals("showcase")) {
       showcase(args.length > 1 ? args[1] : "/tmp/terminal-shots/showcase");
       return;
@@ -149,12 +154,12 @@ final class GridBench {
             times.get((int) (times.size() * 0.95)));
       }
       try (var image = surface.makeImageSnapshot();
-          var png = io.github.humbleui.skija.EncoderPNG.encode(image)) {
-        java.nio.file.Files.write(
-            java.nio.file.Path.of(args.length > 0 ? args[0] : "/tmp/terminal-shots/grid-bench.png"),
+          var png = EncoderPNG.encode(image)) {
+        Files.write(
+            Path.of(args.length > 0 ? args[0] : "/tmp/terminal-shots/grid-bench.png"),
             png.getBytes());
-      } catch (java.io.IOException e) {
-        throw new java.io.UncheckedIOException(e);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
       }
     }
   }

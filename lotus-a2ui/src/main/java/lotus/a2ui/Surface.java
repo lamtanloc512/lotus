@@ -1,6 +1,7 @@
 package lotus.a2ui;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,7 @@ public record Surface(
 
   public Surface {
     Objects.requireNonNull(id, "id");
-    components = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(components));
+    components = Collections.unmodifiableMap(new LinkedHashMap<>(components));
     Objects.requireNonNull(data, "data");
     Objects.requireNonNull(primary, "primary");
   }

@@ -9,6 +9,7 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -22,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.LongConsumer;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -299,7 +301,7 @@ final class Archive {
       try {
         Files.deleteIfExists(p);
         Files.createSymbolicLink(p, Path.of(target));
-      } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+      } catch (UnsupportedOperationException | FileSystemException e) {
         // a file system without links (Windows without the right): the link is left out
       }
     }
@@ -647,10 +649,10 @@ final class Archive {
 
   /** An input that tells how many bytes were read from it. */
   private static final class Counting extends FilterInputStream {
-    private final java.util.function.LongConsumer count;
+    private final LongConsumer count;
     private long read;
 
-    Counting(InputStream in, java.util.function.LongConsumer count) {
+    Counting(InputStream in, LongConsumer count) {
       super(in);
       this.count = count;
     }

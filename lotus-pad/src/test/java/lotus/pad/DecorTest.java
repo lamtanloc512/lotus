@@ -7,10 +7,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import lotus.api.Inlay;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -18,6 +21,11 @@ import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.eclipse.lsp4j.InlayHint;
+import org.eclipse.lsp4j.InlayHintKind;
+import org.eclipse.lsp4j.InlayHintLabelPart;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.jsonrpc.messages.Either;
 
 /** Inlay hints and semantic tokens in the editor, headless, with a scripted server. */
 class DecorTest {
@@ -36,7 +44,7 @@ class DecorTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -64,7 +72,7 @@ class DecorTest {
     public void open(Path r, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -196,11 +204,11 @@ class DecorTest {
   void theSettingsChooseWhatIsDrawn() {
     var port = new Scripted();
     var m = pad(port).state();
-    var entry = Decor.placed(lotus.api.Rope.of(MAIN), new Decor.Answer(port.hints, port.tokens));
+    var entry = Decor.placed(Rope.of(MAIN), new Decor.Answer(port.hints, port.tokens));
     var syntax = m.colours(Theme.light());
     var ink = Theme.light().foreground();
     var on = Decor.drawn(entry, syntax, ink, "source.python", m.prefs());
-    assertThat(on.inlays()).extracting(lotus.api.Inlay::text).containsExactly("name:");
+    assertThat(on.inlays()).extracting(Inlay::text).containsExactly("name:");
     assertThat(Decor.drawn(entry, syntax, ink, "source.python", m.prefs())).isSameAs(on);
     var options = m.prefs().options();
     var noParameters = m.prefs().options(options.with("inlay_hints.show_parameter_hints", "false"));
@@ -219,13 +227,11 @@ class DecorTest {
   @Example
   void aServersHintAndItsCapabilitiesReadAsLotuspadNeedsThem() {
     var h =
-        new org.eclipse.lsp4j.InlayHint(
-            new org.eclipse.lsp4j.Position(2, 7),
-            org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
-                List.of(
-                    new org.eclipse.lsp4j.InlayHintLabelPart(": "),
-                    new org.eclipse.lsp4j.InlayHintLabelPart("List<\nString>"))));
-    h.setKind(org.eclipse.lsp4j.InlayHintKind.Type);
+        new InlayHint(
+            new Position(2, 7),
+            Either.forRight(
+                List.of(new InlayHintLabelPart(": "), new InlayHintLabelPart("List<\nString>"))));
+    h.setKind(InlayHintKind.Type);
     h.setPaddingLeft(true);
     assertThat(LspClients.hint(h))
         .isEqualTo(

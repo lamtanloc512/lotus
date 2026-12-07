@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,7 +77,7 @@ final class ModelLists {
     }
     var frozen = new LinkedHashMap<String, List<Catalog.Entry>>();
     out.forEach((h, l) -> frozen.put(h, List.copyOf(l)));
-    return java.util.Collections.unmodifiableMap(frozen);
+    return Collections.unmodifiableMap(frozen);
   }
 
   private static String clean(String text) {

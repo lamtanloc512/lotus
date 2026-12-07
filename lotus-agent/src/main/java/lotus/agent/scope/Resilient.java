@@ -1,19 +1,25 @@
 package lotus.agent.scope;
 
+import com.anthropic.errors.AnthropicIoException;
+import com.anthropic.errors.AnthropicRetryableException;
+import com.anthropic.errors.AnthropicServiceException;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ModelHttpException;
 import io.agentscope.core.model.ToolSchema;
+import io.agentscope.core.model.transport.HttpTransportException;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -125,13 +131,13 @@ final class Resilient implements Model {
     return found;
   }
 
-  private static final java.util.regex.Pattern USED_UP =
-      java.util.regex.Pattern.compile(
+  private static final Pattern USED_UP =
+      Pattern.compile(
           "(?i)usage ?limit|insufficient_quota|quota|exceeded your current|billing|out of"
               + " credits?|credit balance");
 
-  private static final java.util.regex.Pattern MESSAGE =
-      java.util.regex.Pattern.compile("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+  private static final Pattern MESSAGE =
+      Pattern.compile("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
 
   /**
    * The server's own words when a refusal says an allowance is used up (a free tier's limit, a
@@ -151,13 +157,13 @@ final class Resilient implements Model {
   }
 
   private static Optional<Trouble> connection(Throwable e) {
-    var text = e.getMessage() == null ? "" : e.getMessage().toLowerCase(java.util.Locale.ROOT);
+    var text = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
     if (e instanceof TimeoutException) {
       return Optional.of(Trouble.SILENT);
     }
     if (e instanceof IOException
-        || e instanceof com.anthropic.errors.AnthropicIoException
-        || e instanceof com.anthropic.errors.AnthropicRetryableException) {
+        || e instanceof AnthropicIoException
+        || e instanceof AnthropicRetryableException) {
       return Optional.of(Trouble.NETWORK);
     }
     if (text.contains("overloaded")) {
@@ -170,14 +176,13 @@ final class Resilient implements Model {
   }
 
   private static Optional<Integer> status(Throwable e) {
-    if (e instanceof com.anthropic.errors.AnthropicServiceException a) {
+    if (e instanceof AnthropicServiceException a) {
       return Optional.of(a.statusCode());
     }
     if (e instanceof ModelHttpException m && m.getStatusCode() != null) {
       return Optional.of(m.getStatusCode());
     }
-    if (e instanceof io.agentscope.core.model.transport.HttpTransportException h
-        && h.getStatusCode() != null) {
+    if (e instanceof HttpTransportException h && h.getStatusCode() != null) {
       return Optional.of(h.getStatusCode());
     }
     return Optional.empty();

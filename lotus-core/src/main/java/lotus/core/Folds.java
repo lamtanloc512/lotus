@@ -2,6 +2,7 @@ package lotus.core;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Delta;
@@ -123,7 +124,7 @@ public final class Folds {
         out.add(new DisplayMap.Fold(h[0], lastFilled));
       }
     }
-    out.sort(java.util.Comparator.comparingInt(DisplayMap.Fold::header));
+    out.sort(Comparator.comparingInt(DisplayMap.Fold::header));
     return out;
   }
 

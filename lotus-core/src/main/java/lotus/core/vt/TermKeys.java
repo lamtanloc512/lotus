@@ -1,5 +1,6 @@
 package lotus.core.vt;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cells;
@@ -118,7 +119,7 @@ public final class TermKeys {
   static String character(KeyCode key, boolean shift) {
     String name = key.name();
     if (name.length() == 1 && Character.isLetter(name.charAt(0))) {
-      return shift ? name : name.toLowerCase(java.util.Locale.ROOT);
+      return shift ? name : name.toLowerCase(Locale.ROOT);
     }
     if (name.startsWith("DIGIT")) {
       char d = name.charAt(5);

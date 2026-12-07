@@ -7,6 +7,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.FloatRange;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.data.Offset;
 
 /**
  * The minimap's one mapping between the pointer and the scroll, which the click, the drag and the
@@ -48,8 +49,7 @@ class MiniScaleLawsTest {
     Assume.that(there > 0 && there < scale.max());
     float pixel =
         scale.max() / scale.bandTop(scale.max()); // the scroll one pixel of the strip stands for
-    assertThat(scale.scrollAt(y, grab))
-        .isCloseTo(start, org.assertj.core.data.Offset.offset(0.05f * pixel));
+    assertThat(scale.scrollAt(y, grab)).isCloseTo(start, Offset.offset(0.05f * pixel));
   }
 
   /**
@@ -99,7 +99,7 @@ class MiniScaleLawsTest {
     Assume.that(s > 0 && s < scale.max());
     float pixel = scale.max() / scale.bandTop(scale.max());
     assertThat(scale.drag(y, scale.hold(scroll, y)))
-        .isCloseTo(s, org.assertj.core.data.Offset.offset(0.05f * pixel + 0.01f));
+        .isCloseTo(s, Offset.offset(0.05f * pixel + 0.01f));
   }
 
   /**
@@ -127,7 +127,7 @@ class MiniScaleLawsTest {
     }
     if (hold.y() < height) {
       assertThat(scale.drag(height + 10, hold))
-          .isCloseTo(scale.max(), org.assertj.core.data.Offset.offset(scale.max() * 1e-4f));
+          .isCloseTo(scale.max(), Offset.offset(scale.max() * 1e-4f));
     }
   }
 
@@ -191,8 +191,7 @@ class MiniScaleLawsTest {
     float y = where * scale.content() * 0.999f;
     Assume.that(!scale.onBand(0, y));
     float centred = Math.clamp(y / Editors.MINI_LINE * lineHeight - height / 2, 0, scale.max());
-    assertThat(scale.press(0, y))
-        .isCloseTo(centred, org.assertj.core.data.Offset.offset(lineHeight / 2 + 0.05f));
+    assertThat(scale.press(0, y)).isCloseTo(centred, Offset.offset(lineHeight / 2 + 0.05f));
   }
 
   /**

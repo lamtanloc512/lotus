@@ -13,6 +13,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.assertj.core.groups.Tuple;
 
 /**
  * The git page's tree of folders: what it lists, what a folder holds, what folding hides, and lone
@@ -165,14 +166,14 @@ class GitTreeLawsTest {
     assertThat(rows)
         .extracting(GitTreeLawsTest::path, GitTree.Row::depth)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple("src", 0),
-            org.assertj.core.groups.Tuple.tuple("src/main/java", 1),
-            org.assertj.core.groups.Tuple.tuple("src/main/java/A.java", 2),
-            org.assertj.core.groups.Tuple.tuple("src/main/java/B.java", 2),
-            org.assertj.core.groups.Tuple.tuple("src/test", 1),
-            org.assertj.core.groups.Tuple.tuple("src/test/T.java", 2),
-            org.assertj.core.groups.Tuple.tuple("README.md", 0),
-            org.assertj.core.groups.Tuple.tuple("a.txt", 0));
+            Tuple.tuple("src", 0),
+            Tuple.tuple("src/main/java", 1),
+            Tuple.tuple("src/main/java/A.java", 2),
+            Tuple.tuple("src/main/java/B.java", 2),
+            Tuple.tuple("src/test", 1),
+            Tuple.tuple("src/test/T.java", 2),
+            Tuple.tuple("README.md", 0),
+            Tuple.tuple("a.txt", 0));
     assertThat(((GitTree.Folder<String>) rows.get(1)).name()).isEqualTo("main/java");
   }
 }

@@ -6,13 +6,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
+import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.MenuEntry;
@@ -40,7 +43,7 @@ class ToolbarTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -61,7 +64,7 @@ class ToolbarTest {
     public void open(Path r, Path f, String text, long seq) {}
 
     @Override
-    public void change(Path r, Path f, lotus.api.Rope text, long seq) {}
+    public void change(Path r, Path f, Rope text, long seq) {}
 
     @Override
     public void save(Path f, long seq) {}
@@ -150,7 +153,7 @@ class ToolbarTest {
   }
 
   private static void click(Headless<Pad.Model, Pad.Msg> app, String tip) {
-    var button = tooltip(lotus.core.Scrolling.copy(app.overlay().placed()).root(), tip);
+    var button = tooltip(Scrolling.copy(app.overlay().placed()).root(), tip);
     assertThat(button).as(tip).isNotNull();
     var at = button.bounds().center();
     app.click(at.x(), at.y()).settle();
@@ -173,7 +176,7 @@ class ToolbarTest {
     var place = root.getFileName() + "/src/greet.py";
     assertThat(Toolbar.place(app.state(), app.state().doc().orElseThrow())).isEqualTo(place);
     assertThat(app.dump()).contains(place);
-    var placed = lotus.core.Scrolling.copy(app.overlay().placed()).root();
+    var placed = Scrolling.copy(app.overlay().placed()).root();
     for (var tip :
         List.of(
             "Show Symbol Outline", "Find", "Inline Assist", "Selection Menu", "Editor Controls")) {

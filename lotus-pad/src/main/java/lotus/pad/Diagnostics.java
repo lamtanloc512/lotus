@@ -1,12 +1,19 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Fault;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.core.Report;
+import lotus.core.Watchdog;
 import lotus.kit.Kit;
 
 /**
@@ -22,8 +29,7 @@ final class Diagnostics {
 
   /** Where this machine's packaged app writes its log. */
   static Path log() {
-    return log(
-        lotus.api.Platform.current(), System.getenv(), Path.of(System.getProperty("user.home")));
+    return log(Platform.current(), System.getenv(), Path.of(System.getProperty("user.home")));
   }
 
   /**
@@ -33,7 +39,7 @@ final class Diagnostics {
    * $XDG_STATE_HOME/lotuspad/lotuspad.log} (the launcher {@code AppRun}). A variable that is unset
    * or blank falls back to its default under {@code home}. Pure.
    */
-  static Path log(lotus.api.Platform platform, java.util.Map<String, String> env, Path home) {
+  static Path log(Platform platform, Map<String, String> env, Path home) {
     return switch (platform) {
       case MAC -> home.resolve("Library").resolve("Logs").resolve("Lotuspad.log");
       case WINDOWS ->
@@ -47,7 +53,7 @@ final class Diagnostics {
     };
   }
 
-  private static Path folder(java.util.Map<String, String> env, String name, Path otherwise) {
+  private static Path folder(Map<String, String> env, String name, Path otherwise) {
     var value = env.get(name);
     return value == null || value.isBlank() ? otherwise : Path.of(value);
   }
@@ -88,7 +94,7 @@ final class Diagnostics {
                   () -> {
                     var file = log();
                     if (!Files.isRegularFile(file)) {
-                      throw new java.io.IOException(
+                      throw new IOException(
                           "there is no log at "
                               + file
                               + "; run from a terminal, Lotuspad writes it to standard error");
@@ -118,10 +124,7 @@ final class Diagnostics {
                       : Next.of(m),
               err ->
                   Toasts.show(
-                      m,
-                      Kit.Tone.ERROR,
-                      "Could not " + what.toLowerCase(java.util.Locale.ROOT),
-                      err));
+                      m, Kit.Tone.ERROR, "Could not " + what.toLowerCase(Locale.ROOT), err));
     };
   }
 
@@ -132,7 +135,7 @@ final class Diagnostics {
   static String text() {
     var out =
         new StringBuilder("Lotuspad diagnostics, ")
-            .append(java.time.LocalDateTime.now().withNano(0))
+            .append(LocalDateTime.now().withNano(0))
             .append("\nJava ")
             .append(Runtime.version())
             .append(" on ")
@@ -148,9 +151,9 @@ final class Diagnostics {
             .append(" MB\nLog: ")
             .append(log())
             .append("\n\nWhere the UI thread's time went:\n")
-            .append(lotus.core.Watchdog.summaryOfCurrent())
+            .append(Watchdog.summaryOfCurrent())
             .append("\nNewest log lines:\n");
-    var lines = lotus.core.Report.recent();
+    var lines = Report.recent();
     for (var line : lines.subList(Math.max(0, lines.size() - 100), lines.size())) {
       out.append(line).append('\n');
     }

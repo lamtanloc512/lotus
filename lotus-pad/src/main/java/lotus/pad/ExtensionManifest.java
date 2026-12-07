@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -239,7 +240,7 @@ record ExtensionManifest(
     var contributes =
         o.get("contributes").filter(j -> j instanceof Json.Obj).map(j -> (Json.Obj) j);
     var out = new ArrayList<Theme>();
-    var labels = new java.util.HashSet<String>();
+    var labels = new HashSet<String>();
     for (var item : contributes.map(c -> c.array("themes")).orElse(List.of())) {
       if (!(item instanceof Json.Obj t)) {
         problems.add("a theme must be an object");

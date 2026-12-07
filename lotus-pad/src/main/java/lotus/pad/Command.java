@@ -1,9 +1,13 @@
 package lotus.pad;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import lotus.api.Platform;
 
 /**
  * Something the user can do, named once and reached from keys, the menu bar and the palette. Value
@@ -85,27 +89,25 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    *     says nothing
    * @param elsewhere the stroke on a platform that differs from {@code keystroke}, or none
    */
-  record Press<S, M>(
-      String keystroke, java.util.Map<lotus.api.Platform, Optional<String>> elsewhere)
+  record Press<S, M>(String keystroke, Map<Platform, Optional<String>> elsewhere)
       implements Action<S, M> {
     /**
      * @throws IllegalArgumentException if a keystroke cannot be read or is more than one stroke
      */
     Press {
       keystroke = one(keystroke);
-      var others =
-          new java.util.EnumMap<lotus.api.Platform, Optional<String>>(lotus.api.Platform.class);
+      var others = new EnumMap<Platform, Optional<String>>(Platform.class);
       elsewhere.forEach((p, k) -> others.put(p, k.map(Press::one)));
-      elsewhere = java.util.Collections.unmodifiableMap(others);
+      elsewhere = Collections.unmodifiableMap(others);
     }
 
     /** The same stroke everywhere. */
     Press(String keystroke) {
-      this(keystroke, java.util.Map.of());
+      this(keystroke, Map.of());
     }
 
     /** The stroke on {@code platform}, if the editor has one there. */
-    Optional<String> on(lotus.api.Platform platform) {
+    Optional<String> on(Platform platform) {
       return elsewhere.getOrDefault(platform, Optional.of(keystroke));
     }
 
@@ -148,7 +150,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
       String title,
       String category,
       String keystroke,
-      java.util.Map<lotus.api.Platform, Optional<String>> elsewhere) {
+      Map<Platform, Optional<String>> elsewhere) {
     return new Command<>(Id.of(id), title, category, new Press<>(keystroke, elsewhere));
   }
 

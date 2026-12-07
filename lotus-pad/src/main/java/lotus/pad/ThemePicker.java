@@ -6,14 +6,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Role;
 import lotus.kit.Kit;
 import lotus.kit.Look;
+import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 
@@ -182,7 +186,7 @@ final class ThemePicker {
     var q = o.typed().strip().toLowerCase(Locale.ROOT);
     var named = all.stream().filter(i -> i.name().toLowerCase(Locale.ROOT).contains(q)).toList();
     var rest = all.stream().filter(i -> !named.contains(i)).toList();
-    return java.util.stream.Stream.concat(named.stream(), rest.stream()).toList();
+    return Stream.concat(named.stream(), rest.stream()).toList();
   }
 
   /** The index among {@code rows} of the theme {@code worn} picks, or 0. */
@@ -371,16 +375,15 @@ final class ThemePicker {
             .shadow(k.shadowLg())
             .clip()
             .passThrough(false)
-            .enter(lotus.kit.Motion.pop())
-            .exit(lotus.kit.Motion.leave(lotus.kit.Motion.pop()));
+            .enter(Motion.pop())
+            .exit(Motion.leave(Motion.pop()));
     var placed =
         ui.column(ui.row(card))
             .align(Align.CENTER)
             .padding(Insets.of(t.space(16), 0, 0, 0))
             .passThrough(true);
-    var scrim = ui.row().onPress(new Close()).role(lotus.api.Role.NONE);
+    var scrim = ui.row().onPress(new Close()).role(Role.NONE);
     return Optional.of(
-        ui.stack(scrim, placed)
-            .access(lotus.api.Access.of(lotus.api.Role.DIALOG).label("Select color theme")));
+        ui.stack(scrim, placed).access(Access.of(Role.DIALOG).label("Select color theme")));
   }
 }

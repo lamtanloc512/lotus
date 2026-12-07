@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
+import lotus.agent.McpServers;
 import org.junit.jupiter.api.Test;
 
 /** Claude Code's files read as Lotuspad needs them. */
@@ -74,8 +75,6 @@ class ClaudeFilesTest {
         ClaudeFiles.servers(
             "{\"mcpServers\": {\"ctx\": {\"type\": \"http\", \"url\": \"https://c\"},"
                 + " \"icm\": {\"command\": \"icm\", \"args\": [\"serve\"]}}, \"projects\": {}}");
-    assertThat(read.servers())
-        .extracting(lotus.agent.McpServers.Server::name)
-        .containsExactly("ctx", "icm");
+    assertThat(read.servers()).extracting(McpServers.Server::name).containsExactly("ctx", "icm");
   }
 }

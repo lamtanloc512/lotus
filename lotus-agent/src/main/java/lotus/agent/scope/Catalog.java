@@ -10,7 +10,9 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -149,23 +151,20 @@ public final class Catalog {
       } else if (m.has("name") || m.has("architecture")) {
         api = Api.CHAT; // a list that names its models (OpenRouter's) lists chat models
       } else {
-        api =
-            NOT_CHAT.matcher(id.toLowerCase(java.util.Locale.ROOT)).matches()
-                ? Api.OTHER
-                : Api.CHAT;
+        api = NOT_CHAT.matcher(id.toLowerCase(Locale.ROOT)).matches() ? Api.OTHER : Api.CHAT;
       }
       out.add(new Entry(id, name, context, api, address));
     }
     return List.copyOf(out);
   }
 
-  private static java.util.Optional<String> first(JsonNode... nodes) {
+  private static Optional<String> first(JsonNode... nodes) {
     for (var n : nodes) {
       if (n.isTextual() && !n.asText().isBlank()) {
-        return java.util.Optional.of(n.asText());
+        return Optional.of(n.asText());
       }
     }
-    return java.util.Optional.empty();
+    return Optional.empty();
   }
 
   private static int firstInt(JsonNode... nodes) {

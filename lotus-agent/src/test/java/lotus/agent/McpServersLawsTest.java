@@ -11,6 +11,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.assertj.core.groups.Tuple;
 
 /** The MCP settings file reads back as written, and what cannot be read is named. */
 class McpServersLawsTest {
@@ -90,9 +91,9 @@ class McpServersLawsTest {
     assertThat(read.servers())
         .extracting(McpServers.Server::name, McpServers.Server::kind)
         .containsExactlyInAnyOrder(
-            org.assertj.core.groups.Tuple.tuple("github", McpServers.Kind.STDIO),
-            org.assertj.core.groups.Tuple.tuple("docs", McpServers.Kind.HTTP),
-            org.assertj.core.groups.Tuple.tuple("old", McpServers.Kind.SSE));
+            Tuple.tuple("github", McpServers.Kind.STDIO),
+            Tuple.tuple("docs", McpServers.Kind.HTTP),
+            Tuple.tuple("old", McpServers.Kind.SSE));
     assertThat(read.problems()).containsExactly("broken: needs a \"command\" or a \"url\"");
     assertThat(McpServers.parse("").problems()).isEmpty();
     assertThat(McpServers.parse("[1]").problems()).containsExactly("not a JSON object");

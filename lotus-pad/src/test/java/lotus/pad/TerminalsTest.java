@@ -2,19 +2,36 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import lotus.api.Axis;
+import lotus.api.Cells;
+import lotus.api.Drag;
+import lotus.api.Keystroke;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.core.vt.TermCells;
+import lotus.core.vt.TermFind;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.process.Exit;
 import lotus.process.Launch;
@@ -38,8 +55,7 @@ class TerminalsTest {
     final StringBuffer written = new StringBuffer();
     final List<WindowSize> sizes = Collections.synchronizedList(new ArrayList<>());
     final List<ProcessId> stopped = Collections.synchronizedList(new ArrayList<>());
-    final java.util.Map<ProcessId, Consumer<? super ProcessEvent>> programs =
-        new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<ProcessId, Consumer<? super ProcessEvent>> programs = new ConcurrentHashMap<>();
 
     @Override
     public void run(ProcessId id, Launch launch, Consumer<? super ProcessEvent> emit) {
@@ -88,7 +104,7 @@ class TerminalsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      for (var p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : walk.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -124,7 +140,7 @@ class TerminalsTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port,
             HotExit.Backups.NONE,
             consoles);
@@ -219,7 +235,7 @@ class TerminalsTest {
     int id = terms(app).getFirst().terminal();
     app.advance(Terminals.SIZE_REST).settle();
     out(app, id, "\u001b[?1049h\u001b[?2026h\u001b[2J\u001b[Hframe\u001b[?2026l");
-    java.util.function.Consumer<String> rested =
+    Consumer<String> rested =
         what -> {
           app.settle().advance(Terminals.SIZE_REST).settle();
           var tab = app.state().terminals().tab(id).orElseThrow();
@@ -233,9 +249,9 @@ class TerminalsTest {
     rested.accept("at first");
     app.resize(Size.of(1600, 900));
     rested.accept("a wider window");
-    app.send(new Panes.SplitPane(lotus.api.Axis.ROW));
+    app.send(new Panes.SplitPane(Axis.ROW));
     rested.accept("split");
-    app.send(new Panes.SplitPane(lotus.api.Axis.COLUMN));
+    app.send(new Panes.SplitPane(Axis.COLUMN));
     rested.accept("shown in panes of three sizes");
     int told = port.sizes.size();
     for (int i = 0; i < 5; i++) {
@@ -305,13 +321,13 @@ class TerminalsTest {
             new Panes.DragTab(
                 leaf,
                 a,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END,
+                new Drag(
+                    Drag.Phase.END,
                     0,
                     400,
                     300,
                     700,
-                    new lotus.api.Drag.Room(0, 0, 1200, 800),
+                    new Drag.Room(0, 0, 1200, 800),
                     List.of(Panes.DOCK_KEY))))
         .settle();
     assertThat(app.state().panes().dock().tabs()).containsExactly(a);
@@ -337,21 +353,18 @@ class TerminalsTest {
     app.send(new Pad.Open(root.resolve("a.txt"), true)).settle();
     int a = idOf(app, "a.txt");
     int leaf = app.state().panes().focusedLeaf().id();
-    var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+    var room = new Drag.Room(0, 0, 1200, 800);
     app.send(
             new Panes.DragTab(
                 leaf,
                 a,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE, 0, 400, 300, 700, room, List.of(Panes.DOCK_KEY))))
+                new Drag(Drag.Phase.MOVE, 0, 400, 300, 700, room, List.of(Panes.DOCK_KEY))))
         .settle();
     assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.dock()).isTrue());
     assertThat(app.dump()).contains("dock-drop");
     app.send(
             new Panes.DragTab(
-                leaf,
-                a,
-                new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 100, 300, 400, room, List.of())))
+                leaf, a, new Drag(Drag.Phase.MOVE, 0, 100, 300, 400, room, List.of())))
         .settle();
     assertThat(app.state().panes().drop()).hasValueSatisfying(d -> assertThat(d.dock()).isFalse());
     assertThat(app.dump()).doesNotContain("dock-drop");
@@ -359,8 +372,7 @@ class TerminalsTest {
             new Panes.DragTab(
                 Panes.DOCK,
                 a,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE, 0, 0, 300, 700, room, List.of(Panes.DOCK_KEY))))
+                new Drag(Drag.Phase.MOVE, 0, 0, 300, 700, room, List.of(Panes.DOCK_KEY))))
         .settle();
     assertThat(app.dump())
         .as("a tab of the panel dragged over it changes nothing")
@@ -384,15 +396,15 @@ class TerminalsTest {
     int b = idOf(app, "b.txt");
     int c = idOf(app, "c.txt");
     int leaf = app.state().panes().focusedLeaf().id();
-    var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+    var room = new Drag.Room(0, 0, 1200, 800);
     app.send(new Panes.ToDock(a)).settle();
     // c dragged onto a's pill in the panel: a bar before a, then c goes in before it
     app.send(
             new Panes.DragTab(
                 leaf,
                 c,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE,
+                new Drag(
+                    Drag.Phase.MOVE,
                     0,
                     400,
                     300,
@@ -407,8 +419,8 @@ class TerminalsTest {
             new Panes.DragTab(
                 leaf,
                 c,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END,
+                new Drag(
+                    Drag.Phase.END,
                     0,
                     400,
                     300,
@@ -427,14 +439,7 @@ class TerminalsTest {
             new Panes.DragTab(
                 Panes.DOCK,
                 a,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE,
-                    0,
-                    -400,
-                    300,
-                    30,
-                    room,
-                    List.of(Panes.tabKey(leaf, b)))))
+                new Drag(Drag.Phase.MOVE, 0, -400, 300, 30, room, List.of(Panes.tabKey(leaf, b)))))
         .settle();
     assertThat(app.state().panes().drop())
         .hasValueSatisfying(d -> assertThat(d.strip()).isPresent());
@@ -442,14 +447,7 @@ class TerminalsTest {
             new Panes.DragTab(
                 Panes.DOCK,
                 a,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END,
-                    0,
-                    -400,
-                    300,
-                    30,
-                    room,
-                    List.of(Panes.tabKey(leaf, b)))))
+                new Drag(Drag.Phase.END, 0, -400, 300, 30, room, List.of(Panes.tabKey(leaf, b)))))
         .settle();
     assertThat(app.state().panes().dock().tabs()).containsExactly(c);
     assertThat(app.state().panes().focusedLeaf().tabs()).contains(a, b);
@@ -471,17 +469,17 @@ class TerminalsTest {
   void aTerminalTabDragsToAnotherPlaceAndIntoTheEditorArea() throws IOException {
     Files.writeString(root.resolve("a.txt"), "alpha\n");
     var app = pad().send(new Terminals.Toggle()).settle();
-    app.send(new Terminals.NewShell(java.util.Optional.empty())).settle();
+    app.send(new Terminals.NewShell(Optional.empty())).settle();
     var ids = Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList();
     assertThat(ids).hasSize(2);
     int first = ids.get(0);
     int second = ids.get(1);
-    var room = new lotus.api.Drag.Room(0, 0, 1200, 800);
+    var room = new Drag.Room(0, 0, 1200, 800);
     app.send(
             new Terminals.DragTerminal(
                 second,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE,
+                new Drag(
+                    Drag.Phase.MOVE,
                     -100,
                     0,
                     100,
@@ -493,8 +491,8 @@ class TerminalsTest {
     app.send(
             new Terminals.DragTerminal(
                 second,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END,
+                new Drag(
+                    Drag.Phase.END,
                     -100,
                     0,
                     100,
@@ -512,28 +510,14 @@ class TerminalsTest {
     app.send(
             new Terminals.DragTerminal(
                 first,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.MOVE,
-                    0,
-                    -600,
-                    300,
-                    30,
-                    room,
-                    List.of(Panes.tabKey(leaf, a)))))
+                new Drag(Drag.Phase.MOVE, 0, -600, 300, 30, room, List.of(Panes.tabKey(leaf, a)))))
         .settle();
     assertThat(app.state().panes().drop())
         .hasValueSatisfying(d -> assertThat(d.strip()).isPresent());
     app.send(
             new Terminals.DragTerminal(
                 first,
-                new lotus.api.Drag(
-                    lotus.api.Drag.Phase.END,
-                    0,
-                    -600,
-                    300,
-                    30,
-                    room,
-                    List.of(Panes.tabKey(leaf, a)))))
+                new Drag(Drag.Phase.END, 0, -600, 300, 30, room, List.of(Panes.tabKey(leaf, a)))))
         .settle();
     assertThat(Terminals.inPanel(app.state()).stream().map(Terminals.Tab::id).toList())
         .containsExactly(second);
@@ -604,7 +588,7 @@ class TerminalsTest {
     app.type("needle").settle();
     assertThat(port.written.toString()).doesNotContain("needle");
     var find = shown(app).find().orElseThrow();
-    assertThat(find.tally()).isEqualTo(new lotus.core.vt.TermFind.Tally(2, 2, false));
+    assertThat(find.tally()).isEqualTo(new TermFind.Tally(2, 2, false));
     assertThat(app.dump()).contains("2 of 2");
     long newest = find.at().orElseThrow().row();
     app.key("enter").settle();
@@ -647,7 +631,7 @@ class TerminalsTest {
 
   @Example
   void aFloodBetweenTwoFramesIsOneMessageAndOneView() {
-    var app = pad(new Consoles(port, java.time.Duration.ofHours(1)));
+    var app = pad(new Consoles(port, Duration.ofHours(1)));
     app.key("ctrl-backquote").settle().advance(Terminals.SIZE_REST).settle();
     int id = shown(app).id();
     var pid = Terminals.Tab.pid(id);
@@ -690,18 +674,15 @@ class TerminalsTest {
     }
     out(app, id, lines.toString());
     var tab = shown(app);
-    long top = lotus.core.vt.TermCells.absolute(tab.term().screen(), 0, 0);
-    var sel =
-        new lotus.core.vt.TermCells.Selection(
-            new lotus.core.vt.TermCells.Spot(top, 0), new lotus.core.vt.TermCells.Spot(top, 4));
-    app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Press(0, 0, 2, java.util.Set.of())))
-        .settle();
+    long top = TermCells.absolute(tab.term().screen(), 0, 0);
+    var sel = new TermCells.Selection(new TermCells.Spot(top, 0), new TermCells.Spot(top, 4));
+    app.send(new Terminals.Mouse(id, new Cells.Mouse.Press(0, 0, 2, Set.of()))).settle();
     assertThat(shown(app).selection()).isPresent();
     app.send(new Terminals.Copy()).settle();
     assertThat(copied).hasSize(1);
     assertThat(copied.getFirst()).startsWith("line");
-    assertThat(lotus.core.vt.TermCells.text(tab.term().screen(), sel)).startsWith("line");
-    app.send(new Terminals.Mouse(id, new lotus.api.Cells.Mouse.Wheel(0, 0, -3.5f))).settle();
+    assertThat(TermCells.text(tab.term().screen(), sel)).startsWith("line");
+    app.send(new Terminals.Mouse(id, new Cells.Mouse.Wheel(0, 0, -3.5f))).settle();
     assertThat(shown(app).scroll()).isEqualTo(3);
     assertThat(app.dump()).contains("lines back");
     app.type("x").settle(); // typing goes back to the bottom
@@ -744,8 +725,7 @@ class TerminalsTest {
   void aCommandShowsWhereAndWhatItRunsThatItRunsAndStops() {
     var app = pad();
     app.send(
-            new Terminals.Run(
-                "Test adds", root, Tasks.command("mvn test", java.util.Map.of(), Platform.MAC)))
+            new Terminals.Run("Test adds", root, Tasks.command("mvn test", Map.of(), Platform.MAC)))
         .settle();
     int task = app.state().terminals().active();
     out(app, task, "\u001b]0;mvn\u0007building\r\n");
@@ -768,9 +748,7 @@ class TerminalsTest {
     var home = Path.of(System.getProperty("user.home"));
     assertThat(Terminals.header(home.resolve("app"), List.of("/bin/zsh", "-lc", "go run .")))
         .isEqualTo(
-            "\u001b[2m~"
-                + java.io.File.separator
-                + "app\u001b[0m\r\n\u001b[1m$ go run .\u001b[0m\r\n");
+            "\u001b[2m~" + File.separator + "app\u001b[0m\r\n\u001b[1m$ go run .\u001b[0m\r\n");
     assertThat(Terminals.header(Path.of("/srv"), List.of("make", "all")))
         .contains("/srv")
         .contains("$ make all");
@@ -781,23 +759,20 @@ class TerminalsTest {
     var app = pad();
     app.key("ctrl-backquote").settle();
     float h = app.state().terminals().height();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500)))
-        .settle();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, -100, 0, 400)))
-        .settle();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -100, 0, 400)))
-        .settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.START, 0, 0, 0, 500))).settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.MOVE, 0, -100, 0, 400))).settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.END, 0, -100, 0, 400))).settle();
     assertThat(app.state().terminals().height()).isEqualTo(h + 100);
     assertThat(app.state().terminals().grab()).isEmpty();
   }
 
   /** The laid-out box of the shown terminal's grid. */
-  private static lotus.core.Rect gridBox(Headless<Pad.Model, Pad.Msg> app) {
-    var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+  private static Rect gridBox(Headless<Pad.Model, Pad.Msg> app) {
+    var stack = new ArrayDeque<LayoutBox<Pad.Msg>>();
     stack.push(app.laidOut().root());
     while (!stack.isEmpty()) {
       var box = stack.pop();
-      if (box.content() instanceof lotus.api.Node.Grid<Pad.Msg>) {
+      if (box.content() instanceof Node.Grid<Pad.Msg>) {
         return box.bounds();
       }
       box.children().forEach(stack::push);
@@ -809,10 +784,8 @@ class TerminalsTest {
   void thePanelStaysInsideAShortWindowAndItsEdgeFollowsThePointerOneForOne() {
     var app = pad();
     app.key("ctrl-backquote").settle();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500)))
-        .settle();
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, -400, 0, 100)))
-        .settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.START, 0, 0, 0, 500))).settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.END, 0, -400, 0, 100))).settle();
     float tall = app.state().terminals().height();
     app.resize(Size.of(1200, 420)).settle();
     var grid = gridBox(app);
@@ -822,31 +795,23 @@ class TerminalsTest {
     assertThat(grid.height()).isPositive();
     // a drag starts from the height shown, not the height asked for, and moves with the pointer
     var panel = gridBox(app);
-    var room = new lotus.api.Drag.Room(0, panel.y() - 40, 1200, panel.height() + 40);
+    var room = new Drag.Room(0, panel.y() - 40, 1200, panel.height() + 40);
     float shownBefore = room.height();
-    app.send(
-            new Terminals.Resize(
-                new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 300, room)))
-        .settle();
-    app.send(
-            new Terminals.Resize(
-                new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 30, 0, 330, room)))
-        .settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.START, 0, 0, 0, 300, room))).settle();
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.MOVE, 0, 30, 0, 330, room))).settle();
     assertThat(app.state().terminals().height())
         .isEqualTo(Math.max(Terminals.MIN, Math.min(tall, shownBefore) - 30));
   }
 
   @Example
   void aUtf8LocaleIsSetOnlyWhenNoneIs() {
-    assertThat(Terminals.environment(java.util.Map.of()))
+    assertThat(Terminals.environment(Map.of()))
         .containsEntry("LANG", "en_US.UTF-8")
         .containsEntry("TERM", "xterm-256color")
         .containsEntry("COLORTERM", "truecolor")
         .containsEntry("TERM_PROGRAM", "Lotuspad");
-    assertThat(Terminals.environment(java.util.Map.of("LANG", "vi_VN.UTF-8")))
-        .doesNotContainKey("LANG");
-    assertThat(Terminals.environment(java.util.Map.of("LC_ALL", "C.UTF-8")))
-        .doesNotContainKey("LANG");
+    assertThat(Terminals.environment(Map.of("LANG", "vi_VN.UTF-8"))).doesNotContainKey("LANG");
+    assertThat(Terminals.environment(Map.of("LC_ALL", "C.UTF-8"))).doesNotContainKey("LANG");
   }
 
   @Example
@@ -957,9 +922,7 @@ class TerminalsTest {
     app.key("ctrl-backquote").settle();
     int id = shown(app).id();
     out(app, id, "error: Main.java:3:7 expected ;\r\n$ ");
-    app.send(
-            new Terminals.Mouse(
-                id, new lotus.api.Cells.Mouse.Press(0, 10, 1, java.util.Set.of(Terminals.COMMAND))))
+    app.send(new Terminals.Mouse(id, new Cells.Mouse.Press(0, 10, 1, Set.of(Terminals.COMMAND))))
         .settle();
     assertThat(app.state().docs())
         .anyMatch(t -> t.path().filter(p -> p.endsWith("Main.java")).isPresent());
@@ -984,9 +947,9 @@ class TerminalsTest {
     app.send(new Settings.SetTerminal(new TermPrefs(1_000, true, false))).settle();
     app.key("ctrl-backquote").settle();
     var tab = shown(app);
-    assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, true))
+    assertThat(Terminals.key(tab, Keystroke.parse("alt-b"), Platform.MAC, true))
         .contains(new Terminals.Input(tab.id(), "\u001bb"));
-    assertThat(Terminals.key(tab, lotus.api.Keystroke.parse("alt-b"), Platform.MAC, false))
+    assertThat(Terminals.key(tab, Keystroke.parse("alt-b"), Platform.MAC, false))
         .isNotEqualTo(Optional.of(new Terminals.Input(tab.id(), "\u001bb")));
     var lines = new StringBuilder();
     for (int i = 0; i < 1500; i++) {

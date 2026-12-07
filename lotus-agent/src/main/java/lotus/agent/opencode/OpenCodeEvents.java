@@ -2,6 +2,7 @@ package lotus.agent.opencode;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.scope.Catalog;
 
 /**
  * What an event of {@code opencode serve}'s stream ({@code GET /api/event}, one JSON object per
@@ -99,7 +101,7 @@ public final class OpenCodeEvents {
     JsonNode e;
     try {
       e = JSON.readTree(text);
-    } catch (java.io.IOException | RuntimeException x) {
+    } catch (IOException | RuntimeException x) {
       return nothing;
     }
     var data = e.path("data");
@@ -179,8 +181,8 @@ public final class OpenCodeEvents {
    * The models in {@code GET /api/model}'s answer that are on and not deprecated, as {@code
    * provider/model} with their names and context windows, in the server's order.
    */
-  public static List<lotus.agent.scope.Catalog.Entry> models(JsonNode answer) {
-    var out = new ArrayList<lotus.agent.scope.Catalog.Entry>();
+  public static List<Catalog.Entry> models(JsonNode answer) {
+    var out = new ArrayList<Catalog.Entry>();
     for (var m : answer.path("data")) {
       var provider = m.path("providerID").asText("");
       var model = m.path("modelID").asText(m.path("id").asText(""));
@@ -192,11 +194,11 @@ public final class OpenCodeEvents {
       }
       var id = provider + "/" + model;
       out.add(
-          new lotus.agent.scope.Catalog.Entry(
+          new Catalog.Entry(
               id,
               m.path("name").asText(id),
               m.path("limit").path("context").asInt(0),
-              lotus.agent.scope.Catalog.Api.CHAT,
+              Catalog.Api.CHAT,
               ""));
     }
     return List.copyOf(out);

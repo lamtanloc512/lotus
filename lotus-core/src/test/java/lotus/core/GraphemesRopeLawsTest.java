@@ -2,6 +2,9 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.text.BreakIterator;
+import java.util.ArrayList;
+import java.util.Locale;
 import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -59,9 +62,9 @@ class GraphemesRopeLawsTest {
    */
   @Property(tries = 500)
   void boundariesOfLatinTextAreTheBreakIterators(@ForAll("latin") String s) {
-    var expected = new java.util.ArrayList<Integer>();
+    var expected = new ArrayList<Integer>();
     var it = it(s);
-    for (int b = it.first(); b != java.text.BreakIterator.DONE; b = it.next()) {
+    for (int b = it.first(); b != BreakIterator.DONE; b = it.next()) {
       expected.add(b);
     }
     assertThat(Graphemes.boundaries(s))
@@ -69,8 +72,8 @@ class GraphemesRopeLawsTest {
   }
 
   /** A fresh break iterator over the whole string: the answer the windows must give. */
-  private static java.text.BreakIterator it(String s) {
-    var it = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+  private static BreakIterator it(String s) {
+    var it = BreakIterator.getCharacterInstance(Locale.ROOT);
     it.setText(s);
     return it;
   }

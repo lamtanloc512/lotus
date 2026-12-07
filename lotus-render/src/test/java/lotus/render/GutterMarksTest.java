@@ -7,8 +7,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
 import javax.imageio.ImageIO;
+import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.GutterMark;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Style;
@@ -18,6 +20,7 @@ import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterContainer;
 
 /**
  * A diff bar's pixels are where the gutter is: at the gutter's left edge, left of the numbers, on
@@ -32,7 +35,7 @@ class GutterMarksTest {
   private static final Ui<String> UI = Ui.of();
   private static final SkiaText SKIA = SkiaText.inter();
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
@@ -45,7 +48,7 @@ class GutterMarksTest {
     Program<String, String> program =
         Program.of(
             "",
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (s, ui) ->
                 UI.column(
                         UI.editor(text.toString(), t -> t)
@@ -56,7 +59,7 @@ class GutterMarksTest {
                             .style(Style.empty().background(PAPER))
                             .grow(1))
                     .grow(1),
-            (s, msg) -> lotus.api.Next.of(s));
+            (s, msg) -> Next.of(s));
     return Headless.start(program, Size.of(600, 200), TextMeasurer.monospace(), Platform.MAC)
         .settle()
         .overlay();

@@ -3,6 +3,7 @@ package lotus.pad;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -51,18 +52,14 @@ final class QuestionShots {
             .settle()
             .key("down")
             .settle()
-            .advance(java.time.Duration.ofSeconds(1))
+            .advance(Duration.ofSeconds(1))
             .frame()
             .settle();
         var options = new RenderOptions(theme.background(), theme.foreground(), 2);
         String suffix = dark ? "-dark" : "-light";
         Files.write(
             out.resolve("asking" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
-        app.press(QuestionCard.SUBMIT)
-            .settle()
-            .advance(java.time.Duration.ofSeconds(1))
-            .frame()
-            .settle();
+        app.press(QuestionCard.SUBMIT).settle().advance(Duration.ofSeconds(1)).frame().settle();
         Files.write(
             out.resolve("answered" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
       }

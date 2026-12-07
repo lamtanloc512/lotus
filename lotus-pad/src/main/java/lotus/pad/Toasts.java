@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Access;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.kit.Kit;
 
 /**
@@ -105,10 +107,7 @@ final class Toasts {
       return Cmd.none();
     }
     return Cmd.announce(
-        text,
-        tone == Kit.Tone.ERROR
-            ? lotus.api.Access.Politeness.ASSERTIVE
-            : lotus.api.Access.Politeness.POLITE);
+        text, tone == Kit.Tone.ERROR ? Access.Politeness.ASSERTIVE : Access.Politeness.POLITE);
   }
 
   /** {@code m} showing a new notification, said to screen readers, and the timer that hides it. */
@@ -216,11 +215,11 @@ final class Toasts {
   }
 
   /** The notifications, as a layer over everything, if any show. */
-  static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
+  static Optional<Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
     if (m.toasts().shown().isEmpty()) {
       return Optional.empty();
     }
-    var cards = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+    var cards = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (var t : m.toasts().shown()) {
       cards.add(
           k.toast(

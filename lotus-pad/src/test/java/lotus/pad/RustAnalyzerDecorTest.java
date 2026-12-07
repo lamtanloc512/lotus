@@ -3,10 +3,17 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+import lotus.api.Rope;
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -56,10 +63,9 @@ class RustAnalyzerDecorTest {
         try {
           hints = clients.inlayHints(main, whole);
           tokens = clients.semanticTokens(main);
-        } catch (java.util.concurrent.TimeoutException
-            | java.util.concurrent.ExecutionException e) {
+        } catch (TimeoutException | ExecutionException e) {
           hints = List.of();
-        } catch (org.eclipse.lsp4j.jsonrpc.ResponseErrorException e) {
+        } catch (ResponseErrorException e) {
           if (!RustAnalyzerLibraryTest.busy(e)) {
             throw e;
           }
@@ -73,7 +79,7 @@ class RustAnalyzerDecorTest {
           .contains(Lsp.HintKind.PARAMETER, Lsp.HintKind.TYPE);
       assertThat(hints).extracting(Lsp.Hint::label).anyMatch(l -> l.contains("left"));
       assertThat(tokens).extracting(Lsp.Token::type).contains("function", "parameter");
-      var placed = Decor.placed(lotus.api.Rope.of(MAIN), new Decor.Answer(hints, tokens));
+      var placed = Decor.placed(Rope.of(MAIN), new Decor.Answer(hints, tokens));
       assertThat(placed.marks())
           .anyMatch(k ->
               MAIN.substring(k.start(), k.end()).equals("add")
@@ -82,8 +88,8 @@ class RustAnalyzerDecorTest {
       clients.close();
       for (var dir : List.of(home, root)) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException | UncheckedIOException e) {
           // a temporary folder: the system cleans it up
         }
       }

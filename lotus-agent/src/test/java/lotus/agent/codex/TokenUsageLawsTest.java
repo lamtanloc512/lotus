@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import lotus.agent.AgentEvent;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -112,22 +114,18 @@ class TokenUsageLawsTest {
             {"id":"old","model":"old","displayName":"Old","hidden":true,"supportedReasoningEfforts":[]}]}\
             """);
     var models = Codex.listed(answer);
-    assertThat(models)
-        .extracting(lotus.agent.scope.Catalog.Entry::id)
-        .containsExactly("gpt-6.2-sol", "gpt-6-luna");
+    assertThat(models).extracting(Catalog.Entry::id).containsExactly("gpt-6.2-sol", "gpt-6-luna");
     assertThat(models.getFirst().efforts())
         .containsExactly(
-            lotus.agent.scope.AgentSettings.Effort.LOW,
-            lotus.agent.scope.AgentSettings.Effort.MEDIUM,
-            lotus.agent.scope.AgentSettings.Effort.HIGH,
-            lotus.agent.scope.AgentSettings.Effort.EXTRA,
-            lotus.agent.scope.AgentSettings.Effort.MAX,
-            lotus.agent.scope.AgentSettings.Effort.ULTRA);
+            AgentSettings.Effort.LOW,
+            AgentSettings.Effort.MEDIUM,
+            AgentSettings.Effort.HIGH,
+            AgentSettings.Effort.EXTRA,
+            AgentSettings.Effort.MAX,
+            AgentSettings.Effort.ULTRA);
     assertThat(models.get(1).efforts())
         .containsExactly(
-            lotus.agent.scope.AgentSettings.Effort.LOW,
-            lotus.agent.scope.AgentSettings.Effort.EXTRA,
-            lotus.agent.scope.AgentSettings.Effort.MAX);
+            AgentSettings.Effort.LOW, AgentSettings.Effort.EXTRA, AgentSettings.Effort.MAX);
     assertThat(models).allMatch(e -> e.context() == 0);
   }
 }

@@ -1,5 +1,8 @@
 package lotus.agent;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Sessions an agent starts and talks to: the window's other tabs, each run by one of the user's
  * bots (a model, an effort, a mode and instructions). Every backend reaches it the same way:
@@ -18,8 +21,8 @@ public interface Crew {
       DELETE_BOT = "delete_bot";
 
   /** The fields {@link #saveBot} reads, all text. */
-  java.util.List<String> BOT_FIELDS =
-      java.util.List.of(
+  List<String> BOT_FIELDS =
+      List.of(
           "id", "name", "role", "instructions", "provider", "model", "effort", "mode", "worktree");
 
   /**
@@ -52,7 +55,7 @@ public interface Crew {
    * opens it in the bot's dialog, filled in, and waits for the user to save it, change it, or not.
    * Answers with what the user did.
    */
-  String saveBot(String session, java.util.Map<String, String> fields);
+  String saveBot(String session, Map<String, String> fields);
 
   /** Proposes to the user to delete bot {@code id}, and answers with what the user did. */
   String deleteBot(String session, String id);
@@ -83,7 +86,7 @@ public interface Crew {
         }
 
         @Override
-        public String saveBot(String session, java.util.Map<String, String> fields) {
+        public String saveBot(String session, Map<String, String> fields) {
           return NO;
         }
 

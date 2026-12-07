@@ -4,7 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lotus.api.Color;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -98,7 +106,7 @@ class MermaidLawsTest {
     assertThat(flow.nodes())
         .extracting(Mermaid.FlowNode::id)
         .containsExactlyElementsOf(
-            java.util.stream.IntStream.range(0, c.shapes().size()).mapToObj(i -> "n" + i).toList());
+            IntStream.range(0, c.shapes().size()).mapToObj(i -> "n" + i).toList());
     assertThat(flow.nodes()).allMatch(n -> n.label().equals("Node " + n.id().substring(1)));
     assertThat(flow.edges()).hasSize(c.links().size());
     for (int i = 0; i < c.links().size(); i++) {
@@ -282,7 +290,7 @@ class MermaidLawsTest {
                                 .ofMaxSize(3))
                         .as((dir, sizes, member, groupSpecs, links, besides) -> {
                           var ids = new ArrayList<String>();
-                          var sizeMap = new java.util.LinkedHashMap<String, Mermaid.Box>();
+                          var sizeMap = new LinkedHashMap<String, Mermaid.Box>();
                           for (int i = 0; i < n; i++) {
                             sizeMap.put("n" + i, sizes.get(i));
                             ids.add("n" + i);
@@ -297,7 +305,7 @@ class MermaidLawsTest {
                               }
                             }
                             @SuppressWarnings("unchecked")
-                            var d = (java.util.Optional<Mermaid.Dir>) groupSpecs.get(i)[2];
+                            var d = (Optional<Mermaid.Dir>) groupSpecs.get(i)[2];
                             groups.add(
                                 new Mermaid.Group(
                                     "g" + i,
@@ -326,8 +334,8 @@ class MermaidLawsTest {
   }
 
   /** The group directly holding each node and each group ({@code ""} at the top). */
-  private static java.util.Map<String, String> parents(Mermaid.Graph g) {
-    var out = new java.util.HashMap<String, String>();
+  private static Map<String, String> parents(Mermaid.Graph g) {
+    var out = new HashMap<String, String>();
     g.sizes().keySet().forEach(id -> out.put(id, ""));
     for (var c : g.groups()) {
       out.put(c.id(), c.parent());
@@ -336,7 +344,7 @@ class MermaidLawsTest {
     return out;
   }
 
-  private static boolean holds(String group, String id, java.util.Map<String, String> parents) {
+  private static boolean holds(String group, String id, Map<String, String> parents) {
     for (var x = parents.get(id); x != null && !x.isEmpty(); x = parents.get(x)) {
       if (x.equals(group)) {
         return true;
@@ -423,15 +431,14 @@ class MermaidLawsTest {
   void aNoteKeptBesideANodeStandsLevelWithItOnItsSide(@ForAll("graphs") Mermaid.Graph g) {
     var laid = Mermaid.layout(g);
     var parents = parents(g);
-    var linked = new java.util.HashSet<String>();
+    var linked = new HashSet<String>();
     g.links()
         .forEach(l -> {
           linked.add(l.from());
           linked.add(l.to());
         });
-    var notes =
-        g.besides().stream().map(Mermaid.Beside::node).collect(java.util.stream.Collectors.toSet());
-    var seen = new java.util.HashSet<String>();
+    var notes = g.besides().stream().map(Mermaid.Beside::node).collect(Collectors.toSet());
+    var seen = new HashSet<String>();
     for (var b : g.besides()) {
       boolean first = seen.add(b.node());
       if (!first
@@ -459,7 +466,7 @@ class MermaidLawsTest {
   }
 
   private static Mermaid.Dir along(Mermaid.Graph g, Mermaid.Group c) {
-    var byId = new java.util.HashMap<String, Mermaid.Group>();
+    var byId = new HashMap<String, Mermaid.Group>();
     g.groups().forEach(x -> byId.put(x.id(), x));
     for (var x = c; x != null; x = byId.get(x.parent())) {
       if (x.dir().isPresent()) {
@@ -544,9 +551,7 @@ class MermaidLawsTest {
     assertThat(c.classes())
         .extracting(MermaidClass.ClassNode::id)
         .containsExactlyElementsOf(
-            java.util.stream.IntStream.range(0, model.attributes().size())
-                .mapToObj(i -> "C" + i)
-                .toList());
+            IntStream.range(0, model.attributes().size()).mapToObj(i -> "C" + i).toList());
     for (int i = 0; i < model.attributes().size(); i++) {
       var k = c.classes().get(i);
       assertThat(k.attributes())
@@ -586,8 +591,7 @@ class MermaidLawsTest {
     var c = (MermaidClass.Classes) Mermaid.parse(model.text());
     for (var k : c.classes()) {
       var box = MermaidClass.size(k);
-      for (var line :
-          java.util.stream.Stream.concat(k.attributes().stream(), k.methods().stream()).toList()) {
+      for (var line : Stream.concat(k.attributes().stream(), k.methods().stream()).toList()) {
         assertThat(Mermaid.width(line, MermaidClass.MEMBER_TEXT) + 24)
             .isLessThanOrEqualTo(box.w() + 0.01f);
       }

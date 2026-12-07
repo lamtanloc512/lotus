@@ -2,15 +2,18 @@ package lotus.agent.codex;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -72,10 +75,10 @@ class CodexTest {
         .containsExactly(
             new CodexEvents.Agent(
                 new AgentEvent.Todos(
-                    java.util.List.of(
-                        new lotus.agent.Todo("Read", lotus.agent.Todo.State.DONE),
-                        new lotus.agent.Todo("Fix", lotus.agent.Todo.State.ACTIVE),
-                        new lotus.agent.Todo("Test", lotus.agent.Todo.State.PENDING)))));
+                    List.of(
+                        new Todo("Read", Todo.State.DONE),
+                        new Todo("Fix", Todo.State.ACTIVE),
+                        new Todo("Test", Todo.State.PENDING)))));
   }
 
   /**
@@ -205,7 +208,7 @@ class CodexTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(dir)) {
-      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.delete(f);
       }
     }
@@ -236,7 +239,7 @@ class CodexTest {
     assertThat(events).contains(new AgentEvent.Text("m1", "from node"));
     assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     assertThat(new Codex(shim, List.of(tools)).searchPath())
-        .startsWith(dir + java.io.File.pathSeparator + tools);
+        .startsWith(dir + File.pathSeparator + tools);
   }
 
   /** Pictures go to Codex as images. */

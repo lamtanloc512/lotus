@@ -1,8 +1,12 @@
 package lotus.agent.scope;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.ConfirmResult;
+import io.agentscope.core.event.ModelCallEndEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ThinkingBlockDeltaEvent;
@@ -10,35 +14,75 @@ import io.agentscope.core.event.ToolCallDeltaEvent;
 import io.agentscope.core.event.ToolCallEndEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
 import io.agentscope.core.event.ToolResultTextDeltaEvent;
+import io.agentscope.core.message.Base64Source;
+import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.core.middleware.ReasoningInput;
+import io.agentscope.core.model.ChatUsage;
+import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.model.ToolSchema;
 import io.agentscope.core.permission.PermissionBehavior;
 import io.agentscope.core.permission.PermissionContextState;
 import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.permission.PermissionRule;
+import io.agentscope.core.state.AgentStateStore;
+import io.agentscope.core.state.InMemoryAgentStateStore;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
+import io.agentscope.core.tool.ToolResultMessageBuilder;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.core.tool.mcp.McpClientBuilder;
+import io.agentscope.core.util.MessageUtils;
+import io.agentscope.harness.agent.HarnessAgent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
+import lotus.agent.Attachments;
+import lotus.agent.Context;
+import lotus.agent.Crew;
+import lotus.agent.Hooks;
 import lotus.agent.Json;
+import lotus.agent.McpServers;
+import lotus.agent.Permissions;
 import lotus.agent.PlanReview;
 import lotus.agent.Session;
+import lotus.agent.Skills;
+import lotus.agent.Todo;
+import lotus.agent.UiBlocks;
+import lotus.process.PipeProcesses;
 
 /**
  * A coding agent on one project folder, built on AgentScope Java's {@code HarnessAgent} ({@link
@@ -90,10 +134,10 @@ public final class Agents implements AutoCloseable {
           "stop_background",
           "skill",
           "task",
-          lotus.agent.Crew.LIST,
-          lotus.agent.Crew.STATUS,
-          lotus.agent.Crew.SAVE_BOT,
-          lotus.agent.Crew.DELETE_BOT);
+          Crew.LIST,
+          Crew.STATUS,
+          Crew.SAVE_BOT,
+          Crew.DELETE_BOT);
 
   /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
   private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
@@ -102,13 +146,13 @@ public final class Agents implements AutoCloseable {
   private final ProjectTools tools;
   private final Toolkit toolkit;
   private final BackgroundTools background;
-  private volatile io.agentscope.harness.agent.HarnessAgent agent;
+  private volatile HarnessAgent agent;
 
   /** Each running session's mode, by the model's name for it: what its subagents may do. */
   private final Map<String, Session.Mode> modes = new ConcurrentHashMap<>();
 
   /** The subagents the agent may hand work to. */
-  private final List<lotus.agent.Skills.AgentDef> subagents;
+  private final List<Skills.AgentDef> subagents;
 
   private final Model model;
 
@@ -117,28 +161,26 @@ public final class Agents implements AutoCloseable {
    * it throws for a name it cannot make. {@code null}: none can be made, so every subagent runs on
    * the session's model.
    */
-  private final java.util.function.Function<String, Model> models;
+  private final Function<String, Model> models;
 
   private final Resilient.Backoff backoff;
-  private final java.time.Duration silence;
+  private final Duration silence;
   private final SkillFiles skills;
   private final Path settingsFolder;
-  private final Map<String, List<String>> mcpTools =
-      new java.util.concurrent.ConcurrentSkipListMap<>();
-  private volatile List<lotus.agent.Hooks.Hook> hooks = List.of();
-  private final java.util.concurrent.atomic.AtomicInteger tasks =
-      new java.util.concurrent.atomic.AtomicInteger();
+  private final Map<String, List<String>> mcpTools = new ConcurrentSkipListMap<>();
+  private volatile List<Hooks.Hook> hooks = List.of();
+  private final AtomicInteger tasks = new AtomicInteger();
 
   /**
    * Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made.
    */
-  private final java.util.function.Supplier<io.agentscope.harness.agent.HarnessAgent> build;
+  private final Supplier<HarnessAgent> build;
 
   /** Where the agent keeps each session's conversation; one for every agent this object makes. */
-  private final io.agentscope.core.state.AgentStateStore store;
+  private final AgentStateStore store;
 
   /** The main agent's middleware and workspace, which its subagents share. */
-  private List<io.agentscope.core.middleware.MiddlewareBase> middlewares = List.of();
+  private List<MiddlewareBase> middlewares = List.of();
 
   private Path workspace;
   private final Map<String, List<ToolUseBlock>> paused = new ConcurrentHashMap<>();
@@ -164,7 +206,7 @@ public final class Agents implements AutoCloseable {
       ConcurrentHashMap.newKeySet(); // sessions whose stream Stop had to cut
   private final Set<String> retrying =
       ConcurrentHashMap.newKeySet(); // sessions waiting to call the model again
-  private final java.time.Duration stopGrace;
+  private final Duration stopGrace;
 
   /** What the model remembers of each session, kept on disk under the session's key. */
   private final Memories memories;
@@ -215,10 +257,9 @@ public final class Agents implements AutoCloseable {
    */
   private static final class Relay {
     private static final Object END = new Object();
-    final java.util.concurrent.BlockingQueue<Object> events =
-        new java.util.concurrent.LinkedBlockingQueue<>();
-    final java.util.concurrent.Semaphore asks = new java.util.concurrent.Semaphore(1);
-    volatile java.util.concurrent.CompletableFuture<Map<String, Boolean>> asking;
+    final BlockingQueue<Object> events = new LinkedBlockingQueue<>();
+    final Semaphore asks = new Semaphore(1);
+    volatile CompletableFuture<Map<String, Boolean>> asking;
     volatile Consumer<AgentEvent> last = e -> {};
     boolean done;
 
@@ -232,7 +273,7 @@ public final class Agents implements AutoCloseable {
    * A request's newest plan, and whether the agent was reminded of its open steps ({@link
    * PlanReview#reminder}).
    */
-  private record Planned(List<lotus.agent.Todo> plan, boolean reminded) {}
+  private record Planned(List<Todo> plan, boolean reminded) {}
 
   /**
    * A running session's steers the model has not read yet: taken before its next reasoning step
@@ -274,15 +315,13 @@ public final class Agents implements AutoCloseable {
    * read. A middleware, as AgentScope 2.0.5 has its {@code Hook} and {@code PreReasoningEvent}
    * marked for removal.
    */
-  private final class Steering implements io.agentscope.core.middleware.MiddlewareBase {
+  private final class Steering implements MiddlewareBase {
     @Override
     public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onReasoning(
-        io.agentscope.core.agent.Agent agent,
+        Agent agent,
         RuntimeContext ctx,
-        io.agentscope.core.middleware.ReasoningInput input,
-        java.util.function.Function<
-                io.agentscope.core.middleware.ReasoningInput,
-                reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>>
+        ReasoningInput input,
+        Function<ReasoningInput, reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>>
             next) {
       return reactor.core.publisher.Flux.defer(() -> {
         var inbox = ctx == null ? null : inboxes.get(ctx.getSessionId());
@@ -302,9 +341,7 @@ public final class Agents implements AutoCloseable {
           context.add(msg); // and the conversation keeps it
         }
         inbox.emit.accept(new AgentEvent.Steered(taken.getLast().getKey()));
-        return next.apply(
-            new io.agentscope.core.middleware.ReasoningInput(
-                messages, input.tools(), input.options()));
+        return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
       });
     }
   }
@@ -329,10 +366,10 @@ public final class Agents implements AutoCloseable {
   }
 
   /** The most a model's stream may be silent before the call counts as failed. */
-  static final java.time.Duration MODEL_SILENCE = java.time.Duration.ofMinutes(5);
+  static final Duration MODEL_SILENCE = Duration.ofMinutes(5);
 
   /** How long Stop gives a run to end by itself before its stream is cut. */
-  static final java.time.Duration STOP_GRACE = java.time.Duration.ofSeconds(3);
+  static final Duration STOP_GRACE = Duration.ofSeconds(3);
 
   /**
    * As above, retrying the model as {@code backoff} says and cutting a run that does not stop
@@ -344,8 +381,8 @@ public final class Agents implements AutoCloseable {
       AgentOptions options,
       Path settingsFolder,
       Resilient.Backoff backoff,
-      java.time.Duration silence,
-      java.time.Duration grace) {
+      Duration silence,
+      Duration grace) {
     this(root, model, null, options, settingsFolder, backoff, silence, grace);
   }
 
@@ -357,7 +394,7 @@ public final class Agents implements AutoCloseable {
   public Agents(
       Path root,
       Model model,
-      java.util.function.Function<String, Model> models,
+      Function<String, Model> models,
       AgentOptions options,
       Path settingsFolder) {
     this(
@@ -378,19 +415,19 @@ public final class Agents implements AutoCloseable {
   Agents(
       Path root,
       Model model,
-      java.util.function.Function<String, Model> models,
+      Function<String, Model> models,
       AgentOptions options,
       Path settingsFolder,
       Resilient.Backoff backoff,
-      java.time.Duration silence,
-      java.time.Duration grace) {
+      Duration silence,
+      Duration grace) {
     this.models = models;
     this.backoff = Objects.requireNonNull(backoff, "backoff");
     this.silence = Objects.requireNonNull(silence, "silence");
     this.stopGrace = Objects.requireNonNull(grace, "grace");
     this.options = Objects.requireNonNull(options, "options");
     this.root = root.toAbsolutePath().normalize();
-    this.background = new BackgroundTools(this.root, new lotus.process.PipeProcesses());
+    this.background = new BackgroundTools(this.root, new PipeProcesses());
     this.tools = new ProjectTools(this.root, background);
     var toolkit = new Toolkit();
     this.toolkit = toolkit;
@@ -433,13 +470,13 @@ public final class Agents implements AutoCloseable {
                 ? ""
                 : "\nSkills you can use: read"
                     + " one with the skill tool before a task it fits.\n"
-                    + lotus.agent.Skills.listing(known))
+                    + Skills.listing(known))
             + "\n"
             + "Hand a focused piece of work (a search across many files, a review) to a subagent"
             + " with the task tool; it starts with no memory of this conversation, so say"
             + " everything it needs. When task answers that a subagent asks you something, answer"
             + " it with task, resume set to its id and the answer as prompt. Subagents:\n"
-            + lotus.agent.Skills.agentListing(subagents);
+            + Skills.agentListing(subagents);
     this.memories = Memories.of(settingsFolder);
     this.store = memories.store();
     var workspace = workspace(settingsFolder, this.root);
@@ -492,10 +529,7 @@ public final class Agents implements AutoCloseable {
    * {@link ConsoleLogin}).
    */
   public static Agents of(
-      Path root,
-      AgentSettings settings,
-      AgentOptions options,
-      java.util.function.Supplier<String> tokens) {
+      Path root, AgentSettings settings, AgentOptions options, Supplier<String> tokens) {
     return of(root, settings, options, tokens, settingsFolder());
   }
 
@@ -507,7 +541,7 @@ public final class Agents implements AutoCloseable {
       Path root,
       AgentSettings settings,
       AgentOptions options,
-      java.util.function.Supplier<String> tokens,
+      Supplier<String> tokens,
       Path settingsFolder) {
     return new Agents(
         root,
@@ -521,8 +555,7 @@ public final class Agents implements AutoCloseable {
    * The models of {@code settings}' provider, by name: {@code settings} with only the model
    * changed.
    */
-  static java.util.function.Function<String, Model> named(
-      Path root, AgentSettings settings, java.util.function.Supplier<String> tokens) {
+  static Function<String, Model> named(Path root, AgentSettings settings, Supplier<String> tokens) {
     return name -> Models.of(settings.withModel(name), tokens, Caching.key(root));
   }
 
@@ -532,16 +565,14 @@ public final class Agents implements AutoCloseable {
    *
    * @param tokens the Console account's tokens, when {@code settings} use it
    */
-  public static String ask(
-      AgentSettings settings, java.util.function.Supplier<String> tokens, String prompt) {
+  public static String ask(AgentSettings settings, Supplier<String> tokens, String prompt) {
     var model =
         new Resilient(
             Models.of(settings, tokens), e -> {}, Resilient.Backoff.DEFAULT, MODEL_SILENCE);
     var msg =
         Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text(prompt).build()).build();
     var out = new StringBuilder();
-    model.stream(
-            List.of(msg), List.of(), io.agentscope.core.model.GenerateOptions.builder().build())
+    model.stream(List.of(msg), List.of(), GenerateOptions.builder().build())
         .doOnNext(r -> {
           if (r.getContent() != null) {
             for (var block : r.getContent()) {
@@ -563,15 +594,14 @@ public final class Agents implements AutoCloseable {
    * @param env variables every command server gets (the user's {@code PATH}), under its own
    * @return what could not be connected, one line per server
    */
-  public List<String> connect(
-      List<lotus.agent.McpServers.Server> servers, Map<String, String> env) {
+  public List<String> connect(List<McpServers.Server> servers, Map<String, String> env) {
     var problems = new ArrayList<String>();
     for (var s : servers) {
       try {
         var b =
-            io.agentscope.core.tool.mcp.McpClientBuilder.create(s.name())
-                .timeout(java.time.Duration.ofSeconds(60))
-                .initializationTimeout(java.time.Duration.ofSeconds(30));
+            McpClientBuilder.create(s.name())
+                .timeout(Duration.ofSeconds(60))
+                .initializationTimeout(Duration.ofSeconds(30));
         switch (s.kind()) {
           case STDIO -> {
             var all = new HashMap<>(env);
@@ -581,8 +611,8 @@ public final class Agents implements AutoCloseable {
           case HTTP -> b.streamableHttpTransport(s.url()).headers(s.headers());
           case SSE -> b.sseTransport(s.url()).headers(s.headers());
         }
-        var before = new java.util.HashSet<>(toolkit.getToolNames());
-        toolkit.registerMcpClient(b.buildSync()).block(java.time.Duration.ofSeconds(40));
+        var before = new HashSet<>(toolkit.getToolNames());
+        toolkit.registerMcpClient(b.buildSync()).block(Duration.ofSeconds(40));
         mcpTools.put(
             s.name(),
             toolkit.getToolNames().stream().filter(n -> !before.contains(n)).sorted().toList());
@@ -606,7 +636,7 @@ public final class Agents implements AutoCloseable {
   }
 
   /** Runs the user's {@code hooks} after each edit of a file they match (a formatter, say). */
-  public void hooks(List<lotus.agent.Hooks.Hook> hooks) {
+  public void hooks(List<Hooks.Hook> hooks) {
     this.hooks = List.copyOf(hooks);
     tools.hooks(hooks);
   }
@@ -624,7 +654,7 @@ public final class Agents implements AutoCloseable {
    * session run by one, read where it is, and tell it more ({@link lotus.agent.Crew}). Each call
    * names the session that made it.
    */
-  public synchronized void crew(lotus.agent.Crew crew) {
+  public synchronized void crew(Crew crew) {
     Objects.requireNonNull(crew, "crew");
     if (!crewed) {
       toolkit.registerTool(new CrewTools(crew));
@@ -637,9 +667,9 @@ public final class Agents implements AutoCloseable {
    * asked.
    */
   public final class CrewTools {
-    private final lotus.agent.Crew crew;
+    private final Crew crew;
 
-    CrewTools(lotus.agent.Crew crew) {
+    CrewTools(Crew crew) {
       this.crew = crew;
     }
 
@@ -650,22 +680,19 @@ public final class Agents implements AutoCloseable {
 
     @Tool(
         converter = PlainText.class,
-        name = lotus.agent.Crew.LIST,
+        name = Crew.LIST,
         readOnly = true,
-        description = lotus.agent.Crew.Docs.LIST)
+        description = Crew.Docs.LIST)
     public String listBots(RuntimeContext ctx) {
       return crew.bots(caller(ctx));
     }
 
-    @Tool(
-        converter = PlainText.class,
-        name = lotus.agent.Crew.SPAWN,
-        description = lotus.agent.Crew.Docs.SPAWN)
+    @Tool(converter = PlainText.class, name = Crew.SPAWN, description = Crew.Docs.SPAWN)
     public String spawnSession(
         RuntimeContext ctx,
-        @ToolParam(name = "bot", description = lotus.agent.Crew.Docs.BOT) String bot,
-        @ToolParam(name = "title", description = lotus.agent.Crew.Docs.TITLE) String title,
-        @ToolParam(name = "prompt", description = lotus.agent.Crew.Docs.PROMPT) String prompt) {
+        @ToolParam(name = "bot", description = Crew.Docs.BOT) String bot,
+        @ToolParam(name = "title", description = Crew.Docs.TITLE) String title,
+        @ToolParam(name = "prompt", description = Crew.Docs.PROMPT) String prompt) {
       return crew.spawn(
           caller(ctx),
           bot == null ? "" : bot,
@@ -675,54 +702,45 @@ public final class Agents implements AutoCloseable {
 
     @Tool(
         converter = PlainText.class,
-        name = lotus.agent.Crew.STATUS,
+        name = Crew.STATUS,
         readOnly = true,
-        description = lotus.agent.Crew.Docs.STATUS)
+        description = Crew.Docs.STATUS)
     public String sessionStatus(
         RuntimeContext ctx,
-        @ToolParam(name = "session", required = false, description = lotus.agent.Crew.Docs.SESSION)
+        @ToolParam(name = "session", required = false, description = Crew.Docs.SESSION)
             String session) {
       return crew.status(caller(ctx), session == null ? "" : session);
     }
 
     @Tool(
         converter = PlainText.class,
-        name = lotus.agent.Crew.SAVE_BOT,
+        name = Crew.SAVE_BOT,
         readOnly = true,
-        description = lotus.agent.Crew.Docs.SAVE_BOT)
+        description = Crew.Docs.SAVE_BOT)
     public String saveBot(
         RuntimeContext ctx,
-        @ToolParam(name = "id", required = false, description = lotus.agent.Crew.Docs.BOT_ID)
-            String id,
-        @ToolParam(name = "name", description = lotus.agent.Crew.Docs.BOT_NAME) String name,
-        @ToolParam(name = "role", description = lotus.agent.Crew.Docs.BOT_ROLE) String role,
+        @ToolParam(name = "id", required = false, description = Crew.Docs.BOT_ID) String id,
+        @ToolParam(name = "name", description = Crew.Docs.BOT_NAME) String name,
+        @ToolParam(name = "role", description = Crew.Docs.BOT_ROLE) String role,
         @ToolParam(
                 name = "instructions",
                 required = false,
-                description = lotus.agent.Crew.Docs.BOT_INSTRUCTIONS)
+                description = Crew.Docs.BOT_INSTRUCTIONS)
             String instructions,
-        @ToolParam(name = "provider", description = lotus.agent.Crew.Docs.BOT_PROVIDER)
-            String provider,
-        @ToolParam(name = "model", required = false, description = lotus.agent.Crew.Docs.BOT_MODEL)
+        @ToolParam(name = "provider", description = Crew.Docs.BOT_PROVIDER) String provider,
+        @ToolParam(name = "model", required = false, description = Crew.Docs.BOT_MODEL)
             String model,
-        @ToolParam(
-                name = "effort",
-                required = false,
-                description = lotus.agent.Crew.Docs.BOT_EFFORT)
+        @ToolParam(name = "effort", required = false, description = Crew.Docs.BOT_EFFORT)
             String effort,
-        @ToolParam(name = "mode", required = false, description = lotus.agent.Crew.Docs.BOT_MODE)
-            String mode,
-        @ToolParam(
-                name = "worktree",
-                required = false,
-                description = lotus.agent.Crew.Docs.BOT_WORKTREE)
+        @ToolParam(name = "mode", required = false, description = Crew.Docs.BOT_MODE) String mode,
+        @ToolParam(name = "worktree", required = false, description = Crew.Docs.BOT_WORKTREE)
             String worktree) {
-      var fields = new java.util.LinkedHashMap<String, String>();
+      var fields = new LinkedHashMap<String, String>();
       var values =
           new String[] {id, name, role, instructions, provider, model, effort, mode, worktree};
       for (int i = 0; i < values.length; i++) {
         if (values[i] != null && !values[i].isBlank()) {
-          fields.put(lotus.agent.Crew.BOT_FIELDS.get(i), values[i]);
+          fields.put(Crew.BOT_FIELDS.get(i), values[i]);
         }
       }
       return crew.saveBot(caller(ctx), fields);
@@ -730,23 +748,19 @@ public final class Agents implements AutoCloseable {
 
     @Tool(
         converter = PlainText.class,
-        name = lotus.agent.Crew.DELETE_BOT,
+        name = Crew.DELETE_BOT,
         readOnly = true,
-        description = lotus.agent.Crew.Docs.DELETE_BOT)
+        description = Crew.Docs.DELETE_BOT)
     public String deleteBot(
-        RuntimeContext ctx,
-        @ToolParam(name = "id", description = lotus.agent.Crew.Docs.BOT) String id) {
+        RuntimeContext ctx, @ToolParam(name = "id", description = Crew.Docs.BOT) String id) {
       return crew.deleteBot(caller(ctx), id == null ? "" : id);
     }
 
-    @Tool(
-        converter = PlainText.class,
-        name = lotus.agent.Crew.MESSAGE,
-        description = lotus.agent.Crew.Docs.MESSAGE)
+    @Tool(converter = PlainText.class, name = Crew.MESSAGE, description = Crew.Docs.MESSAGE)
     public String messageSession(
         RuntimeContext ctx,
-        @ToolParam(name = "session", description = lotus.agent.Crew.Docs.SESSION) String session,
-        @ToolParam(name = "text", description = lotus.agent.Crew.Docs.TEXT) String text) {
+        @ToolParam(name = "session", description = Crew.Docs.SESSION) String session,
+        @ToolParam(name = "text", description = Crew.Docs.TEXT) String text) {
       return crew.message(caller(ctx), session == null ? "" : session, text == null ? "" : text);
     }
   }
@@ -759,18 +773,18 @@ public final class Agents implements AutoCloseable {
    *
    * @param caching how the requests are cached, in a sentence ({@link Caching#why})
    */
-  public lotus.agent.Context carried(String caching) {
-    var parts = new ArrayList<lotus.agent.Context.Part>();
-    var every = lotus.agent.Context.Sent.EVERY;
+  public Context carried(String caching) {
+    var parts = new ArrayList<Context.Part>();
+    var every = Context.Sent.EVERY;
     parts.add(
         part(
-            lotus.agent.Context.Kind.SYSTEM,
+            Context.Kind.SYSTEM,
             "Lotuspad's prompt",
             "Built in",
             basePrompt(root).length(),
             every,
             "How to work, the folder, the tools' rules"));
-    parts.add(lotus.agent.UiBlocks.part(options.generativeUi()));
+    parts.add(UiBlocks.part(options.generativeUi()));
     if (options.readAgentsMd()) {
       rules(settingsFolder.resolve(AGENTS_MD), USER_HEADING, "Yours, for every project")
           .ifPresent(parts::add);
@@ -784,81 +798,81 @@ public final class Agents implements AutoCloseable {
     } else {
       parts.add(
           part(
-              lotus.agent.Context.Kind.INSTRUCTIONS,
+              Context.Kind.INSTRUCTIONS,
               "AGENTS.md and CLAUDE.md",
               "Settings",
               0,
-              lotus.agent.Context.Sent.NEVER,
+              Context.Sent.NEVER,
               "Reading instruction files is off"));
     }
     parts.add(
         part(
-            lotus.agent.Context.Kind.INSTRUCTIONS,
+            Context.Kind.INSTRUCTIONS,
             "Subfolders' AGENTS.md",
             "The project",
-            lotus.agent.Context.UNMEASURED,
-            lotus.agent.Context.Sent.ON_USE,
+            Context.UNMEASURED,
+            Context.Sent.ON_USE,
             "With the agent's first read or edit in that folder, at most "
                 + ProjectTools.MAX_RULES
                 + " characters"));
     parts.add(
         part(
-            lotus.agent.Context.Kind.MEMORY,
+            Context.Kind.MEMORY,
             "None",
             "Lotuspad's agent",
             0,
-            lotus.agent.Context.Sent.NEVER,
+            Context.Sent.NEVER,
             "Nothing is remembered between sessions but the instruction files"));
     var known = skills.skills();
     if (!known.isEmpty()) {
       parts.add(
           part(
-              lotus.agent.Context.Kind.SKILL,
+              Context.Kind.SKILL,
               "Their names and descriptions",
               "Skill folders",
-              lotus.agent.Skills.listing(known).length(),
+              Skills.listing(known).length(),
               every,
               known.size() + " skills"));
       for (var skill : known) {
         parts.add(
             part(
-                lotus.agent.Context.Kind.SKILL,
+                Context.Kind.SKILL,
                 skill.name(),
                 skill.file(),
                 size(Path.of(skill.file())),
-                lotus.agent.Context.Sent.ON_USE,
+                Context.Sent.ON_USE,
                 skill.description()));
       }
     }
     parts.add(
         part(
-            lotus.agent.Context.Kind.AGENT,
+            Context.Kind.AGENT,
             "Their names and descriptions",
             "Agent files and general",
-            lotus.agent.Skills.agentListing(subagents).length(),
+            Skills.agentListing(subagents).length(),
             every,
             subagents.size() + " subagents"));
     var commands = skills.commands();
     for (var command : commands) {
       parts.add(
           part(
-              lotus.agent.Context.Kind.COMMAND,
+              Context.Kind.COMMAND,
               "/" + command.name(),
               "Command folders",
               command.template().length(),
-              lotus.agent.Context.Sent.ON_USE,
+              Context.Sent.ON_USE,
               command.description().isBlank()
                   ? "Sent as the request when typed"
                   : command.description()));
     }
-    var theirs = new java.util.HashSet<String>();
+    var theirs = new HashSet<String>();
     mcpTools.values().forEach(theirs::addAll);
     var schemas = toolkit.getToolSchemas();
     for (var schema : schemas) {
       if (!theirs.contains(schema.getName())) {
         parts.add(
             part(
-                lotus.agent.Context.Kind.TOOL,
+                Context.Kind.TOOL,
                 schema.getName(),
                 "Lotuspad",
                 schemaSize(schema),
@@ -869,7 +883,7 @@ public final class Agents implements AutoCloseable {
     mcpTools.forEach((server, names) ->
         parts.add(
             part(
-                lotus.agent.Context.Kind.MCP,
+                Context.Kind.MCP,
                 server,
                 "mcp.json",
                 schemas.stream()
@@ -883,37 +897,32 @@ public final class Agents implements AutoCloseable {
     for (var hook : hooks) {
       parts.add(
           part(
-              lotus.agent.Context.Kind.PLUGIN,
+              Context.Kind.PLUGIN,
               "After edit: " + hook.match(),
               "hooks.json",
               0,
-              lotus.agent.Context.Sent.NEVER,
+              Context.Sent.NEVER,
               hook.command()));
     }
-    return new lotus.agent.Context(parts, caching);
+    return new Context(parts, caching);
   }
 
-  private static lotus.agent.Context.Part part(
-      lotus.agent.Context.Kind kind,
-      String name,
-      String source,
-      int chars,
-      lotus.agent.Context.Sent sent,
-      String note) {
-    return new lotus.agent.Context.Part(kind, name, source, chars, sent, note);
+  private static Context.Part part(
+      Context.Kind kind, String name, String source, int chars, Context.Sent sent, String note) {
+    return new Context.Part(kind, name, source, chars, sent, note);
   }
 
-  private static Optional<lotus.agent.Context.Part> rules(Path file, String heading, String whose) {
+  private static Optional<Context.Part> rules(Path file, String heading, String whose) {
     return readSection(file, heading, Optional.empty())
         .map(section -> {
           int whole = size(file);
           boolean cut = section.text().length() < whole;
           return part(
-              lotus.agent.Context.Kind.INSTRUCTIONS,
+              Context.Kind.INSTRUCTIONS,
               file.getFileName().toString(),
               file.toString(),
               heading.length() + 3 + section.text().length(),
-              lotus.agent.Context.Sent.EVERY,
+              Context.Sent.EVERY,
               whose + (cut ? "; cut at " + MAX_RULES + " characters of " + whole : ""));
         });
   }
@@ -922,19 +931,18 @@ public final class Agents implements AutoCloseable {
     try {
       return (int) Math.min(Integer.MAX_VALUE, Files.size(file));
     } catch (IOException e) {
-      return lotus.agent.Context.UNMEASURED;
+      return Context.UNMEASURED;
     }
   }
 
-  private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
-      new com.fasterxml.jackson.databind.ObjectMapper();
+  private static final ObjectMapper JSON = new ObjectMapper();
 
   /** A tool's schema as the model reads it: its name, description and parameters' JSON. */
-  static int schemaSize(io.agentscope.core.model.ToolSchema schema) {
+  static int schemaSize(ToolSchema schema) {
     int params;
     try {
       params = JSON.writeValueAsString(schema.getParameters()).length();
-    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+    } catch (JsonProcessingException e) {
       params = 0;
     }
     return schema.getName().length()
@@ -1076,7 +1084,7 @@ public final class Agents implements AutoCloseable {
    * options} ask.
    */
   static String basePrompt(Path root, AgentOptions options) {
-    return basePrompt(root) + (options.generativeUi() ? lotus.agent.UiBlocks.INSTRUCTIONS : "");
+    return basePrompt(root) + (options.generativeUi() ? UiBlocks.INSTRUCTIONS : "");
   }
 
   static String basePrompt(Path root) {
@@ -1168,15 +1176,13 @@ public final class Agents implements AutoCloseable {
    * {@code emit} until it ends or pauses for approval.
    */
   public void run(String sessionId, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-    var content = new ArrayList<io.agentscope.core.message.ContentBlock>();
+    var content = new ArrayList<ContentBlock>();
     content.add(TextBlock.builder().text(request).build());
     for (var picture :
         pictures(root, request)) { // pictures mentioned go as images, not as paths to read
       content.add(
-          io.agentscope.core.message.ImageBlock.builder()
-              .source(
-                  new io.agentscope.core.message.Base64Source(
-                      picture.mediaType(), picture.base64()))
+          ImageBlock.builder()
+              .source(new Base64Source(picture.mediaType(), picture.base64()))
               .build());
     }
     var msg = Msg.builder().role(MsgRole.USER).content(content).build();
@@ -1211,17 +1217,16 @@ public final class Agents implements AutoCloseable {
    */
   private void refuseUnanswered(String name) {
     var context = agent.getDelegate().getAgentState(USER, name).contextMutable();
-    var last = io.agentscope.core.util.MessageUtils.lastAssistantMessage(context);
+    var last = MessageUtils.lastAssistantMessage(context);
     if (last == null) {
       return;
     }
-    var pending = io.agentscope.core.util.MessageUtils.pendingToolUseIds(context);
+    var pending = MessageUtils.pendingToolUseIds(context);
     for (var call : last.getContentBlocks(ToolUseBlock.class)) {
       if (pending.contains(call.getId())) {
         context.add(
-            io.agentscope.core.tool.ToolResultMessageBuilder.buildToolResultMsg(
-                io.agentscope.core.message.ToolResultBlock.text(UNANSWERED)
-                    .withState(ToolResultState.DENIED),
+            ToolResultMessageBuilder.buildToolResultMsg(
+                ToolResultBlock.text(UNANSWERED).withState(ToolResultState.DENIED),
                 call,
                 Harness.NAME));
       }
@@ -1484,8 +1489,7 @@ public final class Agents implements AutoCloseable {
    */
   private boolean unasked(Session.Mode mode, ToolUseBlock t) {
     return (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName()))
-        || (mode != Session.Mode.PLAN
-            && lotus.agent.Permissions.allowed(options.allowedCommands(), call(t)));
+        || (mode != Session.Mode.PLAN && Permissions.allowed(options.allowedCommands(), call(t)));
   }
 
   /**
@@ -1599,7 +1603,7 @@ public final class Agents implements AutoCloseable {
    * OpenAI-compatible {@code prompt_tokens} include them), so {@code cachedTokens} and {@code
    * cacheCreationTokens} are parts of it, not more. No window comes with the call.
    */
-  static AgentEvent.Usage usage(io.agentscope.core.model.ChatUsage u) {
+  static AgentEvent.Usage usage(ChatUsage u) {
     return new AgentEvent.Usage(u.getInputTokens(), u.getCachedTokens(), u.getOutputTokens(), 0);
   }
 
@@ -1684,8 +1688,7 @@ public final class Agents implements AutoCloseable {
                           : unquote(output),
                       outcome(t.getState())));
             }
-            case io.agentscope.core.event.ModelCallEndEvent m when m.getUsage() != null ->
-                emit.accept(usage(m.getUsage()));
+            case ModelCallEndEvent m when m.getUsage() != null -> emit.accept(usage(m.getUsage()));
             case RequireUserConfirmEvent r -> asked[0] = r;
             default -> {}
           }
@@ -1769,8 +1772,7 @@ public final class Agents implements AutoCloseable {
             "No subagent "
                 + name
                 + ". There are: "
-                + String.join(
-                    ", ", subagents.stream().map(lotus.agent.Skills.AgentDef::name).toList());
+                + String.join(", ", subagents.stream().map(Skills.AgentDef::name).toList());
         out.accept(
             new AgentEvent.SubAgent(
                 "task-" + tasks.incrementAndGet(),
@@ -1841,7 +1843,7 @@ public final class Agents implements AutoCloseable {
      */
     private String work(Sub sub, Msg next, Consumer<AgentEvent> out) {
       var session = owners.getOrDefault(sub.parent, sub.parent);
-      var replies = new java.util.LinkedHashMap<String, StringBuilder>();
+      var replies = new LinkedHashMap<String, StringBuilder>();
       Consumer<AgentEvent> within = e -> out.accept(new AgentEvent.Within(sub.id, e));
       Consumer<AgentEvent> shown =
           e -> {
@@ -1851,7 +1853,7 @@ public final class Agents implements AutoCloseable {
             within.accept(e);
           };
       var stopped =
-          reactor.core.publisher.Flux.interval(java.time.Duration.ofMillis(100))
+          reactor.core.publisher.Flux.interval(Duration.ofMillis(100))
               .filter(x -> stopping.contains(session))
               .next()
               .map(x -> true);
@@ -1957,7 +1959,7 @@ public final class Agents implements AutoCloseable {
     }
     relay.asks.acquireUninterruptibly();
     try {
-      var asking = new java.util.concurrent.CompletableFuture<Map<String, Boolean>>();
+      var asking = new CompletableFuture<Map<String, Boolean>>();
       relay.asking = asking;
       if (stopping.contains(session)) {
         return no;
@@ -2009,10 +2011,10 @@ public final class Agents implements AutoCloseable {
     final String id;
     final String parent;
     final String key;
-    final lotus.agent.Skills.AgentDef def;
+    final Skills.AgentDef def;
     final Session.Mode mode;
     final Model runs;
-    final io.agentscope.harness.agent.HarnessAgent agent;
+    final HarnessAgent agent;
     final RuntimeContext ctx;
 
     /**
@@ -2024,17 +2026,17 @@ public final class Agents implements AutoCloseable {
     volatile Map<String, Boolean> decided = Map.of();
     volatile ToolUseBlock question;
 
-    Sub(String id, String parent, lotus.agent.Skills.AgentDef def, Session.Mode mode, Model runs) {
+    Sub(String id, String parent, Skills.AgentDef def, Session.Mode mode, Model runs) {
       this(id, parent, def, mode, runs, subagent(def, mode, runs));
     }
 
     Sub(
         String id,
         String parent,
-        lotus.agent.Skills.AgentDef def,
+        Skills.AgentDef def,
         Session.Mode mode,
         Model runs,
-        io.agentscope.harness.agent.HarnessAgent agent) {
+        HarnessAgent agent) {
       this.id = id;
       this.parent = parent;
       this.key = parent + "/" + id;
@@ -2059,7 +2061,7 @@ public final class Agents implements AutoCloseable {
    *
    * @throws RuntimeException when the name cannot be made into a model
    */
-  private Model modelFor(lotus.agent.Skills.AgentDef def) {
+  private Model modelFor(Skills.AgentDef def) {
     if (def.model().isBlank() || models == null || def.model().equals(model.getModelName())) {
       return model;
     }
@@ -2075,8 +2077,7 @@ public final class Agents implements AutoCloseable {
    * (the guard against a full window) and its eviction of large tool results, but a conversation of
    * its own kept only in memory.
    */
-  private io.agentscope.harness.agent.HarnessAgent subagent(
-      lotus.agent.Skills.AgentDef def, Session.Mode mode, Model runs) {
+  private HarnessAgent subagent(Skills.AgentDef def, Session.Mode mode, Model runs) {
     var kit = new Toolkit();
     kit.registerTool(tools);
     kit.registerTool(new WebTools());
@@ -2120,7 +2121,7 @@ public final class Agents implements AutoCloseable {
         middlewares,
         workspace == null ? workspace(settingsFolder, root) : workspace,
         root,
-        new io.agentscope.core.state.InMemoryAgentStateStore(),
+        new InMemoryAgentStateStore(),
         Harness.EVICT_AT);
   }
 
@@ -2136,15 +2137,15 @@ public final class Agents implements AutoCloseable {
    */
   static List<Picture> pictures(Path root, String request) {
     var out = new ArrayList<Picture>();
-    for (var path : lotus.agent.Attachments.images(request)) {
-      var found = lotus.agent.Attachments.picture(root, path);
+    for (var path : Attachments.images(request)) {
+      var found = Attachments.picture(root, path);
       try {
         if (found.isPresent() && Files.size(found.get()) <= MAX_PICTURE) {
           var file = found.get();
           out.add(
               new Picture(
-                  lotus.agent.Attachments.mediaType(path).orElseThrow(),
-                  java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
+                  Attachments.mediaType(path).orElseThrow(),
+                  Base64.getEncoder().encodeToString(Files.readAllBytes(file))));
         }
       } catch (IOException e) {
         // unreadable: the path stays in the text
@@ -2154,9 +2155,9 @@ public final class Agents implements AutoCloseable {
   }
 
   /** A paused call as the user's rules see it. */
-  private static lotus.agent.Permissions.Call call(ToolUseBlock call) {
+  private static Permissions.Call call(ToolUseBlock call) {
     var input = call.getInput();
-    return new lotus.agent.Permissions.Call(
+    return new Permissions.Call(
         call.getName(), text(input, "command"), text(input, "path"), text(input, "url"));
   }
 
@@ -2189,18 +2190,18 @@ public final class Agents implements AutoCloseable {
    * string.
    */
   static final Set<String> PLAIN =
-      java.util.stream.Stream.of(
+      Stream.of(
               ProjectTools.class,
               BackgroundTools.class,
               WebTools.class,
               SkillFiles.class,
               Tasks.class,
               AskParent.class)
-          .flatMap(c -> java.util.Arrays.stream(c.getMethods()))
-          .map(m -> m.getAnnotation(io.agentscope.core.tool.Tool.class))
+          .flatMap(c -> Arrays.stream(c.getMethods()))
+          .map(m -> m.getAnnotation(Tool.class))
           .filter(Objects::nonNull)
-          .map(io.agentscope.core.tool.Tool::name)
-          .collect(java.util.stream.Collectors.toUnmodifiableSet());
+          .map(Tool::name)
+          .collect(Collectors.toUnmodifiableSet());
 
   /**
    * The output of a tool not of ours, such as an MCP server's, arrives as a JSON string literal:

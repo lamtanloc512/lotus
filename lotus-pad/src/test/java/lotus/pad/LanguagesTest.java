@@ -2,6 +2,8 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Map;
 import lotus.api.Highlighter;
 import lotus.api.Syntax;
 import lotus.core.Highlights;
@@ -142,26 +144,26 @@ class LanguagesTest {
   @Example
   void everyLanguageSaysHowItComments() {
     var line =
-        java.util.Map.of(
+        Map.of(
             "//",
-            java.util.List.of(
+            List.of(
                 "A.java", "a.kt", "a.scala", "a.js", "a.ts", "a.c", "a.cpp", "a.rs", "a.go",
                 "a.swift"),
             "#",
-            java.util.List.of("a.py", "a.sh", "a.yml", "a.toml", "a.ini"));
+            List.of("a.py", "a.sh", "a.yml", "a.toml", "a.ini"));
     line.forEach((token, files) ->
         files.forEach(f ->
             assertThat(Languages.of(f).syntax().comment())
                 .as(f)
                 .isEqualTo(new Syntax.Comment.Line(token))));
-    for (var f : java.util.List.of("a.html", "a.xml", "a.md")) {
+    for (var f : List.of("a.html", "a.xml", "a.md")) {
       assertThat(Languages.of(f).syntax().comment())
           .as(f)
           .isEqualTo(new Syntax.Comment.Block("<!--", "-->"));
     }
     assertThat(Languages.of("a.css").syntax().comment())
         .isEqualTo(new Syntax.Comment.Block("/*", "*/"));
-    for (var f : java.util.List.of("a.json", "a.txt", "README", "a.weird")) {
+    for (var f : List.of("a.json", "a.txt", "README", "a.weird")) {
       assertThat(Languages.of(f).syntax().comment()).as(f).isEqualTo(Syntax.Comment.NONE);
     }
   }
@@ -210,31 +212,31 @@ class LanguagesTest {
   @Example
   void filesAreKnownByTheirExtensionOrTheirWholeName() {
     var names =
-        java.util.Map.ofEntries(
-            java.util.Map.entry("Program.cs", "C#"),
-            java.util.Map.entry("index.php", "PHP"),
-            java.util.Map.entry("schema.sql", "SQL"),
-            java.util.Map.entry("init.lua", "Lua"),
-            java.util.Map.entry("Main.hs", "Haskell"),
-            java.util.Map.entry("core.clj", "Clojure"),
-            java.util.Map.entry("app.rb", "Ruby"),
-            java.util.Map.entry("Gemfile", "Ruby"),
-            java.util.Map.entry("Dockerfile", "Dockerfile"),
-            java.util.Map.entry("Dockerfile.dev", "Dockerfile"),
-            java.util.Map.entry("Makefile", "Makefile"),
-            java.util.Map.entry("CMakeLists.txt", "CMake"),
-            java.util.Map.entry(".gitignore", "Ignore"),
-            java.util.Map.entry(".env.local", "Config"),
-            java.util.Map.entry("src/main.tf", "HCL"),
-            java.util.Map.entry("fix.patch", "Diff"),
-            java.util.Map.entry("App.vue", "HTML"),
-            java.util.Map.entry("build.gradle", "Groovy"),
-            java.util.Map.entry("Jenkinsfile", "Groovy"),
-            java.util.Map.entry("go.mod", "Go Module"),
-            java.util.Map.entry("tsconfig.json", "JSON"),
-            java.util.Map.entry("notes.txt", "Plain Text"),
-            java.util.Map.entry("deploy.ps1", "PowerShell"),
-            java.util.Map.entry("paper.tex", "LaTeX"));
+        Map.ofEntries(
+            Map.entry("Program.cs", "C#"),
+            Map.entry("index.php", "PHP"),
+            Map.entry("schema.sql", "SQL"),
+            Map.entry("init.lua", "Lua"),
+            Map.entry("Main.hs", "Haskell"),
+            Map.entry("core.clj", "Clojure"),
+            Map.entry("app.rb", "Ruby"),
+            Map.entry("Gemfile", "Ruby"),
+            Map.entry("Dockerfile", "Dockerfile"),
+            Map.entry("Dockerfile.dev", "Dockerfile"),
+            Map.entry("Makefile", "Makefile"),
+            Map.entry("CMakeLists.txt", "CMake"),
+            Map.entry(".gitignore", "Ignore"),
+            Map.entry(".env.local", "Config"),
+            Map.entry("src/main.tf", "HCL"),
+            Map.entry("fix.patch", "Diff"),
+            Map.entry("App.vue", "HTML"),
+            Map.entry("build.gradle", "Groovy"),
+            Map.entry("Jenkinsfile", "Groovy"),
+            Map.entry("go.mod", "Go Module"),
+            Map.entry("tsconfig.json", "JSON"),
+            Map.entry("notes.txt", "Plain Text"),
+            Map.entry("deploy.ps1", "PowerShell"),
+            Map.entry("paper.tex", "LaTeX"));
     names.forEach((file, name) -> assertThat(Languages.of(file).name()).as(file).isEqualTo(name));
     assertThat(Languages.ofFence("csharp").name()).isEqualTo("C#");
     assertThat(Languages.ofFence("postgresql").name()).isEqualTo("SQL");
@@ -246,19 +248,19 @@ class LanguagesTest {
   @Example
   void catalogLanguagesCommentAsTheirFamilyWrites() {
     var line =
-        java.util.Map.of(
+        Map.of(
             "//",
-            java.util.List.of("a.cs", "a.dart", "a.zig", "a.php", "a.fs"),
+            List.of("a.cs", "a.dart", "a.zig", "a.php", "a.fs"),
             "#",
-            java.util.List.of("a.rb", "a.r", "a.ex", "Dockerfile", ".gitignore", "a.tf"),
+            List.of("a.rb", "a.r", "a.ex", "Dockerfile", ".gitignore", "a.tf"),
             "--",
-            java.util.List.of("a.sql", "a.lua", "a.hs", "a.adb"),
+            List.of("a.sql", "a.lua", "a.hs", "a.adb"),
             ";",
-            java.util.List.of("a.clj", "a.lisp"),
+            List.of("a.clj", "a.lisp"),
             "%",
-            java.util.List.of("a.erl", "a.tex"),
+            List.of("a.erl", "a.tex"),
             "'",
-            java.util.List.of("a.vb"));
+            List.of("a.vb"));
     line.forEach((token, files) ->
         files.forEach(f ->
             assertThat(Languages.of(f).syntax().comment())

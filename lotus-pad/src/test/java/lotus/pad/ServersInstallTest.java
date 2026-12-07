@@ -9,13 +9,18 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import lotus.api.Platform;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -48,9 +53,9 @@ class ServersInstallTest {
     final List<String> log = Collections.synchronizedList(new ArrayList<>());
     final Port port;
     volatile String failure;
-    final java.util.Map<String, String> latest =
-        new java.util.concurrent.ConcurrentHashMap<>(
-            java.util.Map.of("java", "1.64.0", "kotlin", "271.3588.0", "rust", "2026-11-30"));
+    final Map<String, String> latest =
+        new ConcurrentHashMap<>(
+            Map.of("java", "1.64.0", "kotlin", "271.3588.0", "rust", "2026-11-30"));
     volatile boolean auto = true;
     volatile ServerConfig.Source kotlinSource = ServerConfig.Source.AUTO;
     volatile Optional<Path> javaOnPath = Optional.empty();
@@ -143,7 +148,7 @@ class ServersInstallTest {
    * command.
    */
   static final class Port implements LanguagePort {
-    final java.util.Map<String, String> managed = new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<String, String> managed = new ConcurrentHashMap<>();
     final List<String> log = Collections.synchronizedList(new ArrayList<>());
     volatile boolean auto = true;
     volatile boolean managedKnown = true;
@@ -188,7 +193,7 @@ class ServersInstallTest {
     }
 
     @Override
-    public void change(Path root, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path root, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -236,8 +241,8 @@ class ServersInstallTest {
             List::of,
             port,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE);
+            GitPort.NONE,
+            ProcessPort.NONE);
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
             Size.of(1200, 800),

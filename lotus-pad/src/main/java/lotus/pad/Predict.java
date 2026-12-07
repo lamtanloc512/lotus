@@ -1,7 +1,13 @@
 package lotus.pad;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -10,6 +16,8 @@ import lotus.api.Ghost;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.Syntax;
 import lotus.api.TextRange;
 import lotus.kit.Theme;
 
@@ -43,7 +51,7 @@ final class Predict {
    * @param at the caret it was made for
    * @param ghost what goes after the caret: one line
    */
-  record Shown(Path file, lotus.api.Rope text, int at, String ghost) {
+  record Shown(Path file, Rope text, int at, String ghost) {
     Shown {
       Objects.requireNonNull(file, "file");
       Objects.requireNonNull(text, "text");
@@ -65,10 +73,10 @@ final class Predict {
   sealed interface Msg extends Pad.Msg permits Due, Answered, Accept, Dismiss {}
 
   /** Typing rested in {@code file} with {@code text}: ask, if nothing changed since. */
-  record Due(Path file, lotus.api.Rope text) implements Msg {}
+  record Due(Path file, Rope text) implements Msg {}
 
   /** The model's answer for {@code text} with the caret at {@code at}, or why there is none. */
-  record Answered(Path file, lotus.api.Rope text, int at, Result<String> answer) implements Msg {}
+  record Answered(Path file, Rope text, int at, Result<String> answer) implements Msg {}
 
   /** Put the prediction in the text (Tab). */
   record Accept() implements Msg {}
@@ -103,7 +111,7 @@ final class Predict {
    * comment token outside a string, in a block comment opened on the line and not closed, or in
    * code. A string or comment that began on an earlier line is not seen. Pure.
    */
-  static Scope scope(CharSequence text, int at, lotus.api.Syntax syntax) {
+  static Scope scope(CharSequence text, int at, Syntax syntax) {
     int end = Math.clamp(at, 0, text.length());
     int start = Chars.lastIndexOf(text, '\n', end - 1) + 1;
     var line = Chars.substring(text, start, end);
@@ -119,11 +127,10 @@ final class Predict {
         }
         continue;
       }
-      if (comment instanceof lotus.api.Syntax.Comment.Line(var token)
-          && line.startsWith(token, i)) {
+      if (comment instanceof Syntax.Comment.Line(var token) && line.startsWith(token, i)) {
         return Scope.COMMENT;
       }
-      if (comment instanceof lotus.api.Syntax.Comment.Block(var open, var close)
+      if (comment instanceof Syntax.Comment.Block(var open, var close)
           && line.startsWith(open, i)) {
         int closed = line.indexOf(close, i + open.length());
         if (closed < 0) {
@@ -144,21 +151,20 @@ final class Predict {
    * {@code text}: its path matches none of {@link GitAiSettings#PREDICT_GLOBS}, and the caret is in
    * none of the scopes {@link GitAiSettings#PREDICT_SCOPES} names.
    */
-  static boolean allowed(
-      Options o, java.nio.file.Path root, java.nio.file.Path file, CharSequence text, int at) {
+  static boolean allowed(Options o, Path root, Path file, CharSequence text, int at) {
     if (matches(o.text(GitAiSettings.PREDICT_GLOBS), root, file)) {
       return false;
     }
     var off =
-        java.util.Arrays.stream(o.text(GitAiSettings.PREDICT_SCOPES).split(","))
+        Arrays.stream(o.text(GitAiSettings.PREDICT_SCOPES).split(","))
             .map(String::strip)
-            .map(x -> x.toLowerCase(java.util.Locale.ROOT))
+            .map(x -> x.toLowerCase(Locale.ROOT))
             .toList();
-    if (off.isEmpty() || off.equals(java.util.List.of(""))) {
+    if (off.isEmpty() || off.equals(List.of(""))) {
       return true;
     }
     var where = scope(text, at, Languages.of(file.getFileName().toString()).syntax(true));
-    return !off.contains(where.name().toLowerCase(java.util.Locale.ROOT));
+    return !off.contains(where.name().toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -166,7 +172,7 @@ final class Predict {
    * under {@code root} with {@code /} between names, or by its whole path; {@code **}{@code /} also
    * matches no folder at all.
    */
-  static boolean matches(String globs, java.nio.file.Path root, java.nio.file.Path file) {
+  static boolean matches(String globs, Path root, Path file) {
     var rel = (file.startsWith(root) ? root.relativize(file) : file).toString().replace('\\', '/');
     var whole = file.toString().replace('\\', '/');
     for (var g : globs.split(",")) {
@@ -174,17 +180,17 @@ final class Predict {
       if (glob.isEmpty()) {
         continue;
       }
-      var fs = java.nio.file.FileSystems.getDefault();
-      java.nio.file.PathMatcher plain;
-      java.nio.file.PathMatcher top;
+      var fs = FileSystems.getDefault();
+      PathMatcher plain;
+      PathMatcher top;
       try {
         plain = fs.getPathMatcher("glob:" + glob);
         top = glob.startsWith("**/") ? fs.getPathMatcher("glob:" + glob.substring(3)) : plain;
       } catch (IllegalArgumentException e) {
         continue; // a glob that does not parse matches nothing
       }
-      for (var p : java.util.List.of(rel, whole)) {
-        var path = java.nio.file.Path.of(p);
+      for (var p : List.of(rel, whole)) {
+        var path = Path.of(p);
         if (plain.matches(path) || top.matches(path)) {
           return true;
         }
@@ -294,7 +300,7 @@ final class Predict {
         }
         var s = shown.get();
         var d = cleared.doc().orElseThrow();
-        var text = s.text().replace(s.at(), s.at(), lotus.api.Rope.of(s.ghost()));
+        var text = s.text().replace(s.at(), s.at(), Rope.of(s.ghost()));
         int end = s.at() + s.ghost().length();
         var next = cleared.doc(d.text(text)).found(Optional.of(new TextRange(end, end)));
         yield Next.of(next, typed(next));
@@ -314,7 +320,7 @@ final class Predict {
         || m.code().popup().filter(p -> !(p instanceof Code.Hover h) || h.visible()).isPresent()) {
       return editor;
     }
-    var keys = new java.util.HashMap<String, Pad.Msg>(editor.assist().captures());
+    var keys = new HashMap<String, Pad.Msg>(editor.assist().captures());
     keys.putIfAbsent("tab", new Accept());
     keys.putIfAbsent("escape", new Dismiss());
     return editor

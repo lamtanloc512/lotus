@@ -5,15 +5,22 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lotus.api.Result;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -153,14 +160,14 @@ class GalleryTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(dir)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
   /** Serves files by path from memory, and counts what it was asked for. */
   static class Served implements ManagedServers.Transport {
-    final Map<String, byte[]> files = new java.util.concurrent.ConcurrentHashMap<>();
-    final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+    final Map<String, byte[]> files = new ConcurrentHashMap<>();
+    final List<String> asked = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public String text(URI uri) throws IOException {
@@ -169,7 +176,7 @@ class GalleryTest {
       if (bytes == null) {
         throw new IOException("404 " + uri.getPath());
       }
-      return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+      return new String(bytes, StandardCharsets.UTF_8);
     }
 
     @Override
@@ -316,13 +323,8 @@ class GalleryTest {
     assertThat(known.size()).isLessThanOrEqualTo(8);
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<List<String>> keys() {
-    return net.jqwik.api.Arbitraries.strings()
-        .alpha()
-        .ofMinLength(1)
-        .ofMaxLength(4)
-        .list()
-        .ofMaxSize(40);
+  @Provide
+  Arbitrary<List<String>> keys() {
+    return Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(4).list().ofMaxSize(40);
   }
 }

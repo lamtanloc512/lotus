@@ -6,8 +6,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
+import lotus.api.Keystroke;
+import lotus.api.Menu;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -33,7 +36,7 @@ class PaletteTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -109,7 +112,7 @@ class PaletteTest {
             .orElseThrow()
             .items()
             .getFirst();
-    assertThat(item).isEqualTo(lotus.api.Menu.item("Command Palette…", "mod-shift-p"));
+    assertThat(item).isEqualTo(Menu.item("Command Palette…", "mod-shift-p"));
     assertThat(PadCommands.REGISTRY.find(Palette.ID).orElseThrow().category()).isEqualTo("View");
   }
 
@@ -170,8 +173,7 @@ class PaletteTest {
                 + Palette.keys(PadCommands.KEYS, Command.Id.of("view.next-tab"), platform)
                     .orElseThrow()
                 + "\"")
-        .doesNotContain(
-            "text \"" + lotus.api.Keystroke.parse("ctrl-tab", platform).label(platform) + "\"");
+        .doesNotContain("text \"" + Keystroke.parse("ctrl-tab", platform).label(platform) + "\"");
   }
 
   // ---- filtering -------------------------------------------------------------------------------

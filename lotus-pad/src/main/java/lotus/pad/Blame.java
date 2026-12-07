@@ -2,16 +2,20 @@ package lotus.pad;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.FileChange;
 import lotus.api.Cmd;
 import lotus.api.Ghost;
+import lotus.api.Indent;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.kit.Kit;
@@ -43,18 +47,18 @@ final class Blame {
 
   /** What is known of one file's blame, and for which text and HEAD. */
   sealed interface Entry permits Asking, Known, Failed {
-    lotus.api.Rope text();
+    Rope text();
 
     String head();
 
     /** Whether this is about {@code text} at {@code head}. */
-    default boolean about(lotus.api.Rope text, String head) {
+    default boolean about(Rope text, String head) {
       return text().equals(text) && head().equals(head);
     }
   }
 
   /** Asked for (or about to be, once the text rests). */
-  record Asking(lotus.api.Rope text, String head) implements Entry {
+  record Asking(Rope text, String head) implements Entry {
     Asking {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(head, "head");
@@ -65,8 +69,7 @@ final class Blame {
    * The commit of each line of {@code text}, as git said {@code at}: the time ago a line shows
    * counts from then.
    */
-  record Known(lotus.api.Rope text, String head, List<Git.Commit> lines, java.time.Instant at)
-      implements Entry {
+  record Known(Rope text, String head, List<Git.Commit> lines, Instant at) implements Entry {
     Known {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(head, "head");
@@ -76,7 +79,7 @@ final class Blame {
   }
 
   /** Git's blame of a text, and when it gave it. */
-  record Read(List<Git.Commit> lines, java.time.Instant at) {
+  record Read(List<Git.Commit> lines, Instant at) {
     Read {
       lines = List.copyOf(lines);
       Objects.requireNonNull(at, "at");
@@ -84,7 +87,7 @@ final class Blame {
   }
 
   /** Git could not say: shown as nothing, asked again when the text or HEAD changes. */
-  record Failed(lotus.api.Rope text, String head) implements Entry {
+  record Failed(Rope text, String head) implements Entry {
     Failed {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(head, "head");
@@ -113,10 +116,10 @@ final class Blame {
   record Rested(Path file, int line) implements Msg {}
 
   /** {@code file}'s text rested on {@code text}: ask, if nothing changed since. */
-  record Due(Path file, lotus.api.Rope text) implements Msg {}
+  record Due(Path file, Rope text) implements Msg {}
 
   /** Git's blame of {@code text}, asked at {@code head}. */
-  record Blamed(Path file, lotus.api.Rope text, String head, Result<Read> lines) implements Msg {}
+  record Blamed(Path file, Rope text, String head, Result<Read> lines) implements Msg {}
 
   /** Open the commit that last changed the caret's line. */
   record ShowLineCommit() implements Msg {}
@@ -140,7 +143,7 @@ final class Blame {
    * now} when there is one, else as a day, then the subject cut at {@link #SUBJECT} when {@code
    * summary}. Pure; never holds a line break.
    */
-  static String label(Git.Commit c, boolean summary, Optional<java.time.Instant> now) {
+  static String label(Git.Commit c, boolean summary, Optional<Instant> now) {
     if (c.uncommitted()) {
       return "You, not committed yet";
     }
@@ -158,7 +161,7 @@ final class Blame {
    * How long before {@code now} {@code time} was, in its largest whole unit: "just now", "5 minutes
    * ago", "2 years ago". Pure.
    */
-  static String ago(java.time.Instant time, java.time.Instant now) {
+  static String ago(Instant time, Instant now) {
     long s = Math.max(0, Duration.between(time, now).toSeconds());
     record Unit(String name, long seconds) {}
     for (var u :
@@ -278,7 +281,7 @@ final class Blame {
         with(m, blame), next.cmd().combine(Cmd.after(REST, new Due(at.get().file(), text))));
   }
 
-  private static Pad.Model with(Pad.Model m, java.util.Map<Path, Entry> blame) {
+  private static Pad.Model with(Pad.Model m, Map<Path, Entry> blame) {
     return m.projects(m.projects().changes(m.projects().changes().blame(blame)));
   }
 
@@ -299,7 +302,7 @@ final class Blame {
         yield Next.of(
             m,
             Cmd.perform(
-                () -> new Read(git.blame(top, path, text.toString()), java.time.Instant.now()),
+                () -> new Read(git.blame(top, path, text.toString()), Instant.now()),
                 r -> new Blamed(file, text, head, r)));
       }
       case Blamed(var file, var text, var head, var lines) -> {
@@ -425,7 +428,7 @@ final class Blame {
                 && o.choice(GitAiSettings.BLAME_DATE, GitAiSettings.DateStyle.class)
                     == GitAiSettings.DateStyle.RELATIVE
             ? Optional.of(k.at())
-            : Optional.<java.time.Instant>empty();
+            : Optional.<Instant>empty();
     int end = endOfLine(d.text(), d.caret().index());
     int start = Chars.lastIndexOf(d.text(), '\n', end - 1) + 1;
     int spaces =
@@ -463,7 +466,7 @@ final class Blame {
    * How many columns {@code line} takes, a tab reaching the next stop of {@code indent}'s width.
    * Pure.
    */
-  static int columns(String line, lotus.api.Indent indent) {
+  static int columns(String line, Indent indent) {
     int tab = Math.max(1, indent.tabs() ? 4 : indent.unit().length());
     int col = 0;
     for (int i = 0; i < line.length(); i++) {

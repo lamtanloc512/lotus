@@ -1,5 +1,7 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -129,7 +131,7 @@ final class Projects {
 
     /** These projects with the configuration file {@code source} answered "Not now" about. */
     State declined(Trust.Source source) {
-      var out = new java.util.HashSet<>(declined);
+      var out = new HashSet<>(declined);
       out.add(source);
       return new State(roots, git, expanded, changes, panel, search, picked, outline, out);
     }
@@ -253,8 +255,8 @@ final class Projects {
     for (var w : git.worktrees()) {
       boolean same = false;
       try {
-        same = !w.path().equals(root) && java.nio.file.Files.isSameFile(w.path(), root);
-      } catch (java.io.IOException | RuntimeException e) {
+        same = !w.path().equals(root) && Files.isSameFile(w.path(), root);
+      } catch (IOException | RuntimeException e) {
         same = false; // a checkout whose folder is gone stays as git named it
       }
       out.add(same ? new Worktree(root, w.branch(), w.head()) : w);

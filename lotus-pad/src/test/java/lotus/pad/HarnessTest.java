@@ -6,22 +6,39 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Session;
+import lotus.agent.Todo;
+import lotus.agent.codex.Codex;
+import lotus.agent.scope.AgentOptions;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Anchor;
+import lotus.api.Drag;
 import lotus.api.Platform;
+import lotus.api.Position;
+import lotus.api.Result;
+import lotus.core.AccessTree;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -40,16 +57,15 @@ class HarnessTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
   /** Asks to edit Greeting.java, then edits it once allowed. */
   class Scripted implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     final List<String> requests = new ArrayList<>();
@@ -105,43 +121,43 @@ class HarnessTest {
     final List<String> summarized = new ArrayList<>();
 
     @Override
-    public lotus.agent.Context context(Path folder) throws java.io.IOException {
+    public Context context(Path folder) throws IOException {
       if (carries == null) {
-        throw new java.io.IOException("the agent could not start");
+        throw new IOException("the agent could not start");
       }
       return carries;
     }
 
-    lotus.agent.Context carries =
-        new lotus.agent.Context(
+    Context carries =
+        new Context(
             List.of(
-                new lotus.agent.Context.Part(
-                    lotus.agent.Context.Kind.SYSTEM,
+                new Context.Part(
+                    Context.Kind.SYSTEM,
                     "Lotuspad's prompt",
                     "Built in",
                     4_000,
-                    lotus.agent.Context.Sent.EVERY,
+                    Context.Sent.EVERY,
                     "How to work"),
-                new lotus.agent.Context.Part(
-                    lotus.agent.Context.Kind.INSTRUCTIONS,
+                new Context.Part(
+                    Context.Kind.INSTRUCTIONS,
                     "AGENTS.md",
                     "/work/AGENTS.md",
                     2_000,
-                    lotus.agent.Context.Sent.EVERY,
+                    Context.Sent.EVERY,
                     "The project's"),
-                new lotus.agent.Context.Part(
-                    lotus.agent.Context.Kind.SKILL,
+                new Context.Part(
+                    Context.Kind.SKILL,
                     "pdf",
                     "skills/pdf/SKILL.md",
                     800,
-                    lotus.agent.Context.Sent.ON_USE,
+                    Context.Sent.ON_USE,
                     "Fill PDF forms"),
-                new lotus.agent.Context.Part(
-                    lotus.agent.Context.Kind.MCP,
+                new Context.Part(
+                    Context.Kind.MCP,
                     "git",
                     "mcp.json",
                     1_200,
-                    lotus.agent.Context.Sent.EVERY,
+                    Context.Sent.EVERY,
                     "3 tools: log, show, blame")),
             "Marked for the prompt cache.");
 
@@ -209,7 +225,7 @@ class HarnessTest {
     @Override
     public String signInCodex() {
       ready = true;
-      return lotus.agent.codex.Codex.DEFAULT;
+      return Codex.DEFAULT;
     }
   }
 
@@ -376,8 +392,8 @@ class HarnessTest {
                 + 2_000
                 + 1_200
                 + all.parts().stream()
-                    .filter(p -> p.kind() == lotus.agent.Context.Kind.CONVERSATION)
-                    .mapToInt(lotus.agent.Context.Part::counted)
+                    .filter(p -> p.kind() == Context.Kind.CONVERSATION)
+                    .mapToInt(Context.Part::counted)
                     .sum());
     app.key("escape").settle();
     assertThat(app.state().harness().dialog()).isEmpty();
@@ -403,7 +419,7 @@ class HarnessTest {
     assertThat(agent.summarized).hasSize(1);
     assertThat(agent.summarized.getFirst()).contains("User: Say new").contains("Agent: Done.");
     assertThat(app.state().harness().session().items().getLast())
-        .isEqualTo(new lotus.agent.Session.Summary("We changed the greeting to new."));
+        .isEqualTo(new Session.Summary("We changed the greeting to new."));
     assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
     assertThat(agent.forgotten).containsExactly(id);
     assertThat(app.dump()).contains("Conversation compacted.");
@@ -418,7 +434,7 @@ class HarnessTest {
     app.press("Allow").settle();
     assertThat(agent.summarized).hasSize(2);
     assertThat(app.state().harness().session().items().getLast())
-        .isNotInstanceOf(lotus.agent.Session.Summary.class);
+        .isNotInstanceOf(Session.Summary.class);
     assertThat(app.dump())
         .contains("A summary of the conversation is ready")
         .contains("Use the summary")
@@ -429,7 +445,7 @@ class HarnessTest {
     assertThat(items)
         .hasSize(before + 1)
         .last()
-        .isEqualTo(new lotus.agent.Session.Summary("We also said it in French."));
+        .isEqualTo(new Session.Summary("We also said it in French."));
     assertThat(app.state().harness().session().usage().context()).isZero();
     assertThat(agent.forgotten).containsExactly(id, id);
     assertThat(app.dump()).doesNotContain("A summary of the conversation is ready");
@@ -463,7 +479,7 @@ class HarnessTest {
     app.type("Again").key("enter").settle().press("Allow").settle();
     assertThat(agent.summarized).hasSize(2);
     assertThat(app.state().harness().session().items().getLast())
-        .isInstanceOf(lotus.agent.Session.Summary.class);
+        .isInstanceOf(Session.Summary.class);
     assertThat(agent.forgotten).containsExactly(id);
   }
 
@@ -486,7 +502,7 @@ class HarnessTest {
     assertThat(app.state().harness().session().items())
         .hasSize(before + 1)
         .last()
-        .isInstanceOf(lotus.agent.Session.Summary.class);
+        .isInstanceOf(Session.Summary.class);
     assertThat(agent.forgotten).containsExactly(id);
     assertThat(app.dump())
         .contains("Go back to the full conversation")
@@ -495,7 +511,7 @@ class HarnessTest {
     app.press("Go back to the full conversation").settle();
     assertThat(app.state().harness().session().items())
         .hasSize(before)
-        .noneMatch(i -> i instanceof lotus.agent.Session.Summary);
+        .noneMatch(i -> i instanceof Session.Summary);
     assertThat(agent.forgotten).containsExactly(id, id);
     assertThat(app.dump())
         .contains("The full conversation is kept")
@@ -507,8 +523,7 @@ class HarnessTest {
     app.press("Allow").settle();
 
     app.press("Use the summary").settle();
-    assertThat(app.state().harness().session().items())
-        .anyMatch(i -> i instanceof lotus.agent.Session.Summary);
+    assertThat(app.state().harness().session().items()).anyMatch(i -> i instanceof Session.Summary);
     app.press("Go back to the full conversation").settle();
     app.send(new Harness.DropSummary(id)).settle();
     assertThat(app.dump()).doesNotContain("The full conversation is kept");
@@ -610,7 +625,7 @@ class HarnessTest {
     }
     var place = Harness.worktree(Path.of("/w/app"), "20261202-101500");
     assertThat(place)
-        .isEqualTo(java.util.Map.entry(Path.of("/w/app-20261202-101500"), "lotus/20261202-101500"));
+        .isEqualTo(Map.entry(Path.of("/w/app-20261202-101500"), "lotus/20261202-101500"));
   }
 
   /**
@@ -623,7 +638,7 @@ class HarnessTest {
     var app = harness(agent);
     var file = root.resolve("Greeting.java");
     app.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file)).settle();
-    app.send(new Pad.Caret(new lotus.api.Position(2, 5, 20, 0))).settle(); // the caret on line 2
+    app.send(new Pad.Caret(new Position(2, 5, 20, 0))).settle(); // the caret on line 2
     app.key(TestKeys.of("agent.inline-assist")).settle();
     var pending = app.state().code().inline().orElseThrow();
     assertThat(pending.original()).isEqualTo("    String text = \"old\";\n");
@@ -754,8 +769,8 @@ class HarnessTest {
                 id,
                 new AgentEvent.Todos(
                     List.of(
-                        new lotus.agent.Todo("Find the greeting", lotus.agent.Todo.State.ACTIVE),
-                        new lotus.agent.Todo("Change it", lotus.agent.Todo.State.PENDING)))))
+                        new Todo("Find the greeting", Todo.State.ACTIVE),
+                        new Todo("Change it", Todo.State.PENDING)))))
         .settle();
     assertThat(app.dump())
         .contains("text \"Plan\"")
@@ -766,8 +781,8 @@ class HarnessTest {
                 id,
                 new AgentEvent.Todos(
                     List.of(
-                        new lotus.agent.Todo("Find the greeting", lotus.agent.Todo.State.DONE),
-                        new lotus.agent.Todo("Change it", lotus.agent.Todo.State.ACTIVE)))))
+                        new Todo("Find the greeting", Todo.State.DONE),
+                        new Todo("Change it", Todo.State.ACTIVE)))))
         .settle();
     assertThat(app.dump()).contains("text \"1 of 2 done\"").doesNotContain("0 of 2 done");
   }
@@ -787,8 +802,8 @@ class HarnessTest {
                 id,
                 new AgentEvent.Todos(
                     List.of(
-                        new lotus.agent.Todo("Find the greeting", lotus.agent.Todo.State.DONE),
-                        new lotus.agent.Todo("Change it", lotus.agent.Todo.State.ACTIVE)))))
+                        new Todo("Find the greeting", Todo.State.DONE),
+                        new Todo("Change it", Todo.State.ACTIVE)))))
         .settle();
     assertThat(app.dump()).contains("text \"1/2\"").doesNotContain("left open");
     app.send(new Harness.Event(id, new AgentEvent.Finished("", false))).settle();
@@ -893,22 +908,18 @@ class HarnessTest {
   /** Choosing an effort saves it with the model settings. */
   @Example
   void theEffortIsSavedWithTheModel() {
-    var saved = new ArrayList<lotus.agent.scope.AgentSettings>();
+    var saved = new ArrayList<AgentSettings>();
     var agent =
         new Scripted() {
           @Override
-          public void configure(
-              lotus.agent.scope.AgentSettings s, lotus.agent.scope.AgentOptions o) {
+          public void configure(AgentSettings s, AgentOptions o) {
             saved.add(s);
           }
         };
     var app = harness(agent);
     app.clickOn("Medium").settle().clickOn("X-High").settle();
-    assertThat(app.state().harness().effort())
-        .isEqualTo(lotus.agent.scope.AgentSettings.Effort.EXTRA);
-    assertThat(saved)
-        .extracting(lotus.agent.scope.AgentSettings::effort)
-        .containsExactly(lotus.agent.scope.AgentSettings.Effort.EXTRA);
+    assertThat(app.state().harness().effort()).isEqualTo(AgentSettings.Effort.EXTRA);
+    assertThat(saved).extracting(AgentSettings::effort).containsExactly(AgentSettings.Effort.EXTRA);
   }
 
   /** Files added with "+" are mentioned in the request by their paths in the folder. */
@@ -941,8 +952,8 @@ class HarnessTest {
    * it.
    */
   @Example
-  void pastedFilesAreMentioned() throws java.io.IOException {
-    var shot = java.nio.file.Files.writeString(root.resolve("shot.png"), "png");
+  void pastedFilesAreMentioned() throws IOException {
+    var shot = Files.writeString(root.resolve("shot.png"), "png");
     var app = harness(new Scripted());
     app.type("Look at").frame();
     app.clipboard("shot.png").clipboardFiles(List.of(shot));
@@ -955,19 +966,19 @@ class HarnessTest {
    * stay.
    */
   @Example
-  void aPastedPictureOutsideTheFolderIsKept() throws java.io.IOException {
-    var outside = java.nio.file.Files.createTempDirectory("outside");
+  void aPastedPictureOutsideTheFolderIsKept() throws IOException {
+    var outside = Files.createTempDirectory("outside");
     var into = outside.resolve("pasted");
-    var shot = java.nio.file.Files.writeString(outside.resolve("Pasted 1.png"), "png");
-    var notes = java.nio.file.Files.writeString(outside.resolve("notes.md"), "md");
-    var inside = java.nio.file.Files.writeString(root.resolve("here.png"), "png");
+    var shot = Files.writeString(outside.resolve("Pasted 1.png"), "png");
+    var notes = Files.writeString(outside.resolve("notes.md"), "md");
+    var inside = Files.writeString(root.resolve("here.png"), "png");
     var kept = Harness.kept(List.of(shot, notes, inside), root, into);
     assertThat(kept)
         .containsExactly(
             into.resolve("Pasted 1.png"),
             notes.toAbsolutePath().normalize(),
             inside.toAbsolutePath().normalize());
-    assertThat(java.nio.file.Files.readString(kept.getFirst())).isEqualTo("png");
+    assertThat(Files.readString(kept.getFirst())).isEqualTo("png");
     assertThat(Harness.kept(List.of(shot), root, into))
         .as("a name taken gets a number")
         .containsExactly(into.resolve("Pasted 1 2.png"));
@@ -983,9 +994,7 @@ class HarnessTest {
         .settle();
     assertThat(app.state().harness().session().usage())
         .isEqualTo(new Session.Usage(64_000, 0, 500, 0));
-    app.send(
-            new Menus.ShowMenu(
-                new Menus.Usage(), new lotus.api.Anchor(1000, 700, 1300, 820, 32, 32)))
+    app.send(new Menus.ShowMenu(new Menus.Usage(), new Anchor(1000, 700, 1300, 820, 32, 32)))
         .settle();
     // "scripted" is no model the program knows and no backend has reported a window: the count, not
     // a share
@@ -1034,13 +1043,12 @@ class HarnessTest {
   @Example
   void aDragThatClosedTheSidebarCanOpenItAgain() {
     var app = harness(new Scripted());
-    app.send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 264, 300)))
-        .send(
-            new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -244, 0, 20, 300)))
+    app.send(new Pad.ResizeSidebar(new Drag(Drag.Phase.START, 0, 0, 264, 300)))
+        .send(new Pad.ResizeSidebar(new Drag(Drag.Phase.MOVE, -244, 0, 20, 300)))
         .settle();
     assertThat(app.state().sidebar()).isFalse();
-    app.send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 0, 0, 304, 300)))
-        .send(new Pad.ResizeSidebar(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 0, 304, 300)))
+    app.send(new Pad.ResizeSidebar(new Drag(Drag.Phase.MOVE, 0, 0, 304, 300)))
+        .send(new Pad.ResizeSidebar(new Drag(Drag.Phase.END, 0, 0, 304, 300)))
         .settle();
     assertThat(app.state().sidebar()).isTrue();
     assertThat(app.state().prefs().sidebar()).isEqualTo(300);
@@ -1054,14 +1062,9 @@ class HarnessTest {
     var app = harness(new Scripted());
     app.key("mod-alt-b").settle();
     int before = app.state().prefs().panel();
-    app.send(
-            new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))
-        .send(
-            new Harness.ResizeRight(
-                new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, before - 50, 0, 900, 300)))
-        .send(
-            new Harness.ResizeRight(
-                new lotus.api.Drag(lotus.api.Drag.Phase.END, before - 50, 0, 900, 300)))
+    app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, 900, 300)))
+        .send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, before - 50, 0, 900, 300)))
+        .send(new Harness.ResizeRight(new Drag(Drag.Phase.END, before - 50, 0, 900, 300)))
         .settle();
     assertThat(app.state().harness().layout().right()).isFalse();
     assertThat(app.dump()).doesNotContain("text \"Runs on\"");
@@ -1083,13 +1086,13 @@ class HarnessTest {
     app.press("Open Settings").settle();
     assertThat(app.state().harness().dialog()).containsInstanceOf(Settings.Open.class);
     app.key("escape").settle();
-    app.advance(java.time.Duration.ofSeconds(9)).settle(); // warnings go after eight seconds
+    app.advance(Duration.ofSeconds(9)).settle(); // warnings go after eight seconds
     assertThat(app.state().toasts().shown()).isEmpty();
     app.send(new Menus.Copy("a/b.txt")).settle();
     assertThat(app.dump()).contains("text \"Copied\"");
-    app.advance(java.time.Duration.ofSeconds(3)).settle();
+    app.advance(Duration.ofSeconds(3)).settle();
     assertThat(app.state().toasts().shown()).hasSize(1);
-    app.advance(java.time.Duration.ofSeconds(2)).settle(); // success: four seconds
+    app.advance(Duration.ofSeconds(2)).settle(); // success: four seconds
     assertThat(app.state().toasts().shown()).isEmpty();
   }
 
@@ -1155,11 +1158,8 @@ class HarnessTest {
     app.key("mod-alt-b").settle();
     assertThat(app.dump()).contains("text \"Agent\"").contains("Ask the agent to do something");
     int before = app.state().prefs().panel(Harness.View.EDITOR);
-    app.send(
-            new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))
-        .send(
-            new Harness.ResizeRight(
-                new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -60, 0, 840, 300)))
+    app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, 900, 300)))
+        .send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, -60, 0, 840, 300)))
         .settle();
     assertThat(app.state().prefs().panel(Harness.View.EDITOR)).isEqualTo(before + 60);
     assertThat(app.state().prefs().panel(Harness.View.AGENT))
@@ -1273,15 +1273,14 @@ class HarnessTest {
     assertThat(Projects.parse("worktree /r\nbare\n")).isEmpty();
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<List<Projects.Worktree>> worktrees() {
-    var name =
-        net.jqwik.api.Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(8);
+  @Provide
+  Arbitrary<List<Projects.Worktree>> worktrees() {
+    var name = Arbitraries.strings().withCharRange('a', 'z').ofMinLength(1).ofMaxLength(8);
     var tree =
-        net.jqwik.api.Combinators.combine(
+        Combinators.combine(
                 name,
                 name.injectNull(0.2).map(b -> b == null ? "" : "fix/" + b),
-                net.jqwik.api.Arbitraries.strings().withCharRange('0', '9').ofLength(4))
+                Arbitraries.strings().withCharRange('0', '9').ofLength(4))
             .as((n, b, h) -> new Projects.Worktree(Path.of("/w/" + n), b, h));
     return tree.list().ofMinSize(1).ofMaxSize(4).uniqueElements(Projects.Worktree::path);
   }
@@ -1390,7 +1389,7 @@ class HarnessTest {
   private static Projects.Read onBranch(Path folder, String branch) {
     return new Projects.Read(
         folder,
-        lotus.api.Result.ok(
+        Result.ok(
             Optional.of(
                 new Projects.Git(List.of(new Projects.Worktree(folder, branch, "4766f7b"))))));
   }
@@ -1468,7 +1467,7 @@ class HarnessTest {
     var before = app.state().harness().session().items();
     app.send(new Harness.Ran(run, new Harness.Event(id, new AgentEvent.Text("late", "Still here"))))
         .settle();
-    app.send(new Harness.Ran(run, new Harness.Ended(id, lotus.api.Result.ok(null)))).settle();
+    app.send(new Harness.Ran(run, new Harness.Ended(id, Result.ok(null)))).settle();
     assertThat(app.state().harness().session().items())
         .as("the stopped run's late words are dropped")
         .isEqualTo(before);
@@ -1481,13 +1480,11 @@ class HarnessTest {
     app.type("Edit the greeting").key("enter").settle();
     var id = app.state().harness().session().id();
     var run = app.state().harness().layout().run(id).orElseThrow();
-    app.send(
-            new Menus.ShowMenu(
-                new Menus.AddToAgent(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28)))
+    app.send(new Menus.ShowMenu(new Menus.AddToAgent(), new Anchor(500, 10, 1300, 820, 28, 28)))
         .settle();
     app.send(new Harness.Ran(run, new Harness.Event(id, new AgentEvent.Text("t", "Working"))))
         .settle();
-    app.send(new Harness.StopDue(id, java.util.Optional.of(run + 1))).settle();
+    app.send(new Harness.StopDue(id, Optional.of(run + 1))).settle();
     assertThat(app.state().menu()).isPresent();
   }
 
@@ -1502,7 +1499,7 @@ class HarnessTest {
         harness(
             new Scripted() {
               @Override
-              public void use(String session, lotus.agent.scope.AgentSettings settings) {
+              public void use(String session, AgentSettings settings) {
                 used.add(session + " " + settings.model());
               }
             });
@@ -1540,9 +1537,7 @@ class HarnessTest {
     var first = app.state().harness().sessions().getFirst().id();
     app.send(new Harness.CloseTab(first)).settle();
     assertThat(app.state().harness().layout().tabs()).doesNotContain(first);
-    app.send(
-            new Menus.ShowMenu(
-                new Menus.History(), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28)))
+    app.send(new Menus.ShowMenu(new Menus.History(), new Anchor(500, 10, 1300, 820, 28, 28)))
         .settle();
     app.press("first").settle();
     assertThat(app.state().harness().layout().tabs()).contains(first);
@@ -1553,8 +1548,7 @@ class HarnessTest {
   void aSessionTitleCanBeChangedAndRestoredFromHistory() throws IOException {
     var store = new SessionFiles(root.resolve("sessions"), 0, () -> 42L);
     var app = harness(new Scripted(), store);
-    var tabMenu =
-        new Menus.ShowMenu(new Menus.Session(0), new lotus.api.Anchor(500, 10, 1300, 820, 28, 28));
+    var tabMenu = new Menus.ShowMenu(new Menus.Session(0), new Anchor(500, 10, 1300, 820, 28, 28));
     app.send(tabMenu).settle().press("Rename Session…").settle();
     app.key("mod-a").type("   ").key("enter").settle();
     assertThat(app.state().harness().session().title()).isEqualTo("New session");
@@ -1794,8 +1788,8 @@ class HarnessTest {
     assertThat(app.access().dump())
         .contains("status \"The agent stopped: the model is overloaded\" live=assertive");
     app.type("third").key("enter").settle();
-    var before = app.access().node(lotus.core.AccessTree.ANNOUNCER);
+    var before = app.access().node(AccessTree.ANNOUNCER);
     app.send(new Harness.Event(id, new AgentEvent.Finished("", true))).settle();
-    assertThat(app.access().node(lotus.core.AccessTree.ANNOUNCER)).isEqualTo(before);
+    assertThat(app.access().node(AccessTree.ANNOUNCER)).isEqualTo(before);
   }
 }

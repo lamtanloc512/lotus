@@ -23,12 +23,14 @@ import lotus.agent.EventOrder;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Session;
+import lotus.agent.TempDirs;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -69,7 +71,7 @@ class EventOrderLawsTest {
   @AfterTry
   void clean() {
     server.close();
-    lotus.agent.TempDirs.delete(dir);
+    TempDirs.delete(dir);
   }
 
   record Script(List<Map<String, Object>> steps, int stopAt, List<Boolean> answers) {}
@@ -80,15 +82,15 @@ class EventOrderLawsTest {
     var words = Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(6);
     Arbitrary<Map<String, Object>> step =
         Arbitraries.frequencyOf(
-            net.jqwik.api.Tuple.of(3, words.map(t -> Map.<String, Object>of("text", t))),
-            net.jqwik.api.Tuple.of(2, words.map(t -> Map.<String, Object>of("think", t))),
-            net.jqwik.api.Tuple.of(
+            Tuple.of(3, words.map(t -> Map.<String, Object>of("text", t))),
+            Tuple.of(2, words.map(t -> Map.<String, Object>of("think", t))),
+            Tuple.of(
                 4,
                 Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false))
                     .as((ok, ask) ->
                         Map.<String, Object>of(
                             "tool", "call_" + calls.incrementAndGet(), "ok", ok, "ask", ask))),
-            net.jqwik.api.Tuple.of(1, Arbitraries.just(Map.<String, Object>of("hang", true))));
+            Tuple.of(1, Arbitraries.just(Map.<String, Object>of("hang", true))));
     return Combinators.combine(
             step.list().ofMaxSize(6),
             Arbitraries.oneOf(Arbitraries.just(-1), Arbitraries.integers().between(1, 12)),

@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.agent.PluginStore;
+import lotus.agent.Plugins;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -18,6 +19,9 @@ import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,8 +51,7 @@ class CustomizeFoldTest {
             },
             dir.resolve("home"));
     var acme = dir.resolve("acme");
-    write(
-        acme.resolve(lotus.agent.Plugins.MANIFEST), "{\"name\": \"acme\", \"version\": \"1.0.0\"}");
+    write(acme.resolve(Plugins.MANIFEST), "{\"name\": \"acme\", \"version\": \"1.0.0\"}");
     write(
         acme.resolve("skills/check/SKILL.md"),
         "---\ndescription: Check a change\n---\nCheck it.\n");
@@ -249,7 +252,7 @@ class CustomizeFoldTest {
     }
     var out = Files.createDirectories(Path.of(shots));
     for (var theme : List.of(Theme.light(), Theme.dark())) {
-      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
         var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Port());
         var app =
             Headless.start(
@@ -266,10 +269,9 @@ class CustomizeFoldTest {
             .settle();
         app.press("Subagents").settle();
         over(app, "notes");
-        var options =
-            new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
         var name = "customize-fold" + (theme.darkMode() ? "-dark" : "") + ".png";
-        Files.write(out.resolve(name), lotus.render.Snapshot.png(app.overlay(), text, options));
+        Files.write(out.resolve(name), Snapshot.png(app.overlay(), text, options));
       }
     }
   }

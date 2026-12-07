@@ -6,14 +6,18 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -40,7 +44,7 @@ class CrewTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -66,11 +70,7 @@ class CrewTest {
 
     @Override
     public void run(
-        Path folder,
-        String session,
-        String request,
-        Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       sessions.add(session + " " + mode);
       folders.add(folder);
       super.run(folder, session, request, mode, emit);
@@ -102,7 +102,7 @@ class CrewTest {
 
   private static String ask(
       Headless<Pad.Model, Pad.Msg> app,
-      java.util.function.Function<CompletableFuture<String>, CrewDesk.Request> request) {
+      Function<CompletableFuture<String>, CrewDesk.Request> request) {
     var answer = new CompletableFuture<String>();
     app.send(new Crews.Asked(request.apply(answer))).settle();
     assertThat(answer).as("answered").isDone();
@@ -190,7 +190,7 @@ class CrewTest {
     app.send(new Crews.Asked(request)).settle();
     var child = app.state().harness().layout().tabs().getLast();
     var tree = Files.createDirectories(root.resolve("trees").resolve(child));
-    app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+    app.send(new Crews.TreeMade(request, child, "reviewer", Result.ok(tree))).settle();
 
     assertThat(app.state().harness().layout().root(child, root)).isEqualTo(tree);
     assertThat(agent.folders.getLast()).as("the bot works in its worktree").isEqualTo(tree);
@@ -338,7 +338,7 @@ class CrewTest {
 
   private static CompletableFuture<String> propose(
       Headless<Pad.Model, Pad.Msg> app,
-      java.util.function.Function<CompletableFuture<String>, CrewDesk.Request> request) {
+      Function<CompletableFuture<String>, CrewDesk.Request> request) {
     var answer = new CompletableFuture<String>();
     app.send(new Crews.Asked(request.apply(answer))).settle();
     return answer;
@@ -466,6 +466,6 @@ class CrewTest {
             List.of(),
             -1,
             Workspace.GitLook.DEFAULT);
-    assertThat(Workspace.decode(Workspace.encode(w))).isEqualTo(lotus.api.Result.ok(w));
+    assertThat(Workspace.decode(Workspace.encode(w))).isEqualTo(Result.ok(w));
   }
 }

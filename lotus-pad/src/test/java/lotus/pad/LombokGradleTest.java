@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Platform;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -99,8 +102,7 @@ class LombokGradleTest {
   }
 
   private static String sha1(byte[] bytes) throws Exception {
-    return java.util.HexFormat.of()
-        .formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
+    return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes));
   }
 
   @Example
@@ -154,7 +156,7 @@ class LombokGradleTest {
         new ServerSources.Installation(
             dir,
             List.of("extension/lib/gradle-server.jar", "extension/lib/gradle-language-server.jar"),
-            java.util.Optional.empty());
+            Optional.empty());
     assertThat(ServerSources.command(source, MAC, whole, Path.of("/jdk/bin/java")))
         .hasValue(
             List.of(
@@ -167,7 +169,7 @@ class LombokGradleTest {
                 "com.microsoft.gradle.GradleLanguageServer"));
     var half =
         new ServerSources.Installation(
-            dir, List.of("extension/lib/gradle-language-server.jar"), java.util.Optional.empty());
+            dir, List.of("extension/lib/gradle-language-server.jar"), Optional.empty());
     assertThat(ServerSources.command(source, MAC, half, Path.of("/jdk/bin/java"))).isEmpty();
     assertThat(
             ServerSources.command(

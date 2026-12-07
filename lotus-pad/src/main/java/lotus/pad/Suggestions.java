@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -92,9 +93,9 @@ final class Suggestions {
         new State(0, "", Optional.empty(), List.of(), Optional.empty(), 0, -1, 0, 0, -1);
 
     State {
-      java.util.Objects.requireNonNull(draft, "draft");
-      java.util.Objects.requireNonNull(typing, "typing");
-      java.util.Objects.requireNonNull(searched, "searched");
+      Objects.requireNonNull(draft, "draft");
+      Objects.requireNonNull(typing, "typing");
+      Objects.requireNonNull(searched, "searched");
       picks = List.copyOf(picks);
     }
 

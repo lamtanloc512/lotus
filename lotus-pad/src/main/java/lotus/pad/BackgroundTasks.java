@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -65,7 +66,7 @@ final class BackgroundTasks {
    */
   static List<Task> of(List<Session.Item> items, int from) {
     var tasks = new LinkedHashMap<String, Task>();
-    var starts = new java.util.HashMap<String, Integer>();
+    var starts = new HashMap<String, Integer>();
     for (int at = 0; at < items.size(); at++) {
       var item = items.get(at);
       if (!(item instanceof Session.Tool tool) || tool.state() == Session.ToolState.DENIED) {

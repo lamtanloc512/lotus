@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import lotus.core.vt.Screen;
 import lotus.core.vt.TermFeed;
 import lotus.core.vt.Terminal;
+import lotus.process.Io;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;
 import lotus.process.ProcessId;
@@ -83,8 +84,7 @@ final class Consoles {
       Consumer<? super ProcessEvent> events,
       Consumer<TermFeed.Frame> frames)
       throws Exception {
-    var size =
-        launch.io() instanceof lotus.process.Io.Terminal t ? t.size() : new WindowSize(80, 24);
+    var size = launch.io() instanceof Io.Terminal t ? t.size() : new WindowSize(80, 24);
     var feed =
         TermFeed.of(
             Terminal.of(Screen.blank(size.columns(), size.rows(), scrollback)), interval, frames);

@@ -2,12 +2,14 @@ package lotus.agent.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import lotus.agent.Json;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -29,7 +31,7 @@ class ClaudeSandboxLawsTest {
   Arbitrary<String> files() {
     var allowed = paths().list().ofMaxSize(3).uniqueElements();
     var shape = Arbitraries.integers().between(0, 3);
-    return net.jqwik.api.Combinators.combine(allowed, shape)
+    return Combinators.combine(allowed, shape)
         .as((list, s) -> {
           var arr = new Json.Arr(list.stream().<Json>map(Json.Str::new).toList());
           var fs =
@@ -90,11 +92,11 @@ class ClaudeSandboxLawsTest {
    * it.
    */
   private static Json without(Json.Obj o) {
-    var fields = new java.util.LinkedHashMap<>(o.fields());
+    var fields = new LinkedHashMap<>(o.fields());
     if (fields.get("sandbox") instanceof Json.Obj s) {
-      var sf = new java.util.LinkedHashMap<>(s.fields());
+      var sf = new LinkedHashMap<>(s.fields());
       if (sf.get("filesystem") instanceof Json.Obj fs) {
-        var ff = new java.util.LinkedHashMap<>(fs.fields());
+        var ff = new LinkedHashMap<>(fs.fields());
         ff.remove("allowWrite");
         if (ff.isEmpty()) {
           sf.remove("filesystem");

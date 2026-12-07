@@ -7,13 +7,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.Git;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -24,7 +27,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
  */
 class GitSettingsTest {
 
-  private static final Theme THEME = lotus.kit.Look.modern(false).theme();
+  private static final Theme THEME = Look.modern(false).theme();
   private static final String BASE = "one\ntwo\nthree\n";
 
   private Path root;
@@ -50,7 +53,7 @@ class GitSettingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -126,7 +129,7 @@ class GitSettingsTest {
     assertThat(Changes.tint(app.state(), root.resolve("a.txt"), false)).isEmpty();
     assertThat(app.state().projects().changes().repo()).isEmpty();
     int reads = git.statusReads;
-    app.send(new Pad.Changed(java.util.Set.of(root))).settle();
+    app.send(new Pad.Changed(Set.of(root))).settle();
     assertThat(git.statusReads).as("no git while it is off").isEqualTo(reads);
     set(app, GitAiSettings.DISABLE_GIT, "false");
     assertThat(app.state().projects().changes().repo()).isPresent();

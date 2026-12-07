@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Predicate;
 import lotus.git.Gutter.Edit;
 import lotus.git.Gutter.Kind;
 import lotus.git.Gutter.Mark;
@@ -241,8 +242,7 @@ class GutterLawsTest {
     return out;
   }
 
-  private static List<String> texts(
-      List<Patch.Line> script, java.util.function.Predicate<Patch.Line> side) {
+  private static List<String> texts(List<Patch.Line> script, Predicate<Patch.Line> side) {
     return script.stream().filter(side).map(Patch.Line::text).toList();
   }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import lotus.api.Axis;
+import lotus.api.Cmd;
 import lotus.api.Cursor;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -28,7 +29,7 @@ class DragCursorTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.row(
                     UI.row().width(100).height(100).onDrag(Axis.ROW, d -> "split"),

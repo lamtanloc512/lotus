@@ -3,6 +3,7 @@ package lotus.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
@@ -12,6 +13,8 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
+import org.assertj.core.api.Assertions;
 
 /**
  * Steering, over any order of what the user and the backend do in one turn: a steered request is
@@ -57,15 +60,15 @@ class SteeringLawsTest {
             Arbitraries.just(new AgentEvent.Usage(10, 0, 2, 100)));
     Arbitrary<Step> step =
         Arbitraries.frequencyOf(
-            net.jqwik.api.Tuple.of(4, Arbitraries.just(new Send())),
-            net.jqwik.api.Tuple.of(
+            Tuple.of(4, Arbitraries.just(new Send())),
+            Tuple.of(
                 3,
                 Combinators.combine(
                         Arbitraries.integers().between(0, 20),
                         Arbitraries.of(true, true, true, false))
                     .as(Read::new)),
-            net.jqwik.api.Tuple.of(2, Arbitraries.of(true, true, false).map(Answer::new)),
-            net.jqwik.api.Tuple.of(4, events.map(Agent::new)));
+            Tuple.of(2, Arbitraries.of(true, true, false).map(Answer::new)),
+            Tuple.of(4, events.map(Agent::new)));
     return step.list().ofMaxSize(40);
   }
 
@@ -143,7 +146,7 @@ class SteeringLawsTest {
   @Property(tries = 1000)
   void aSteerIsNeverLostAndNeverReadTwice(
       @ForAll("turns") List<Step> steps, @ForAll("ends") AgentEvent.Finished end) {
-    for (var e : java.util.Arrays.asList(null, end)) {
+    for (var e : Arrays.asList(null, end)) {
       var o = play(steps, e);
       var everywhere = new ArrayList<String>();
       everywhere.addAll(o.read());
@@ -238,8 +241,7 @@ class SteeringLawsTest {
   @Example
   void anIdleSessionCannotBeSteered() {
     var idle = Session.start("s1", Session.Mode.ASK);
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> idle.steer("x"))
-        .isInstanceOf(IllegalStateException.class);
+    Assertions.assertThatThrownBy(() -> idle.steer("x")).isInstanceOf(IllegalStateException.class);
   }
 
   private static int bySending(String a, String b) {

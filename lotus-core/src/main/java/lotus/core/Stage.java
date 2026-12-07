@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import lotus.api.Color;
 import lotus.api.Cycle;
 import lotus.api.Drawing;
@@ -550,30 +553,30 @@ public record Stage(
    * flipbook turns its page; empty when none is on screen or with {@code reduce}, when nothing
    * cycles.
    */
-  static <M> java.util.OptionalDouble nextCycle(Measured<M> placed, double now, boolean reduce) {
+  static <M> OptionalDouble nextCycle(Measured<M> placed, double now, boolean reduce) {
     if (reduce) {
-      return java.util.OptionalDouble.empty();
+      return OptionalDouble.empty();
     }
     var root = placed.root();
     var offsets = placed.offsets();
     double[] steps =
         placed.cycling(() -> {
-          var found = new java.util.TreeSet<Double>();
+          var found = new TreeSet<Double>();
           cycling(root, root, root.bounds(), offsets, 0, 0, found);
           found.remove(Double.POSITIVE_INFINITY);
           return found.stream().mapToDouble(Double::doubleValue).toArray();
         });
     if (steps.length == 0) {
-      return java.util.OptionalDouble.empty();
+      return OptionalDouble.empty();
     }
     if (steps[0] == 0) {
-      return java.util.OptionalDouble.of(now);
+      return OptionalDouble.of(now);
     }
     double next = Double.POSITIVE_INFINITY;
     for (double step : steps) {
       next = Math.min(next, nextChange(now, step));
     }
-    return java.util.OptionalDouble.of(next);
+    return OptionalDouble.of(next);
   }
 
   /** {@code box}'s bounds moved {@code dx} left and {@code dy} up: where it stands on screen. */
@@ -593,7 +596,7 @@ public record Stage(
       Offsets offsets,
       float dx,
       float dy,
-      java.util.SortedSet<Double> steps) {
+      SortedSet<Double> steps) {
     Style st = box.content() instanceof Node.Box<?> b ? b.style() : null;
     if (st != null && st.opacity().orElse(1) <= 0) {
       return false;

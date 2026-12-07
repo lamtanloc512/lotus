@@ -1,6 +1,7 @@
 package lotus.core.vt;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -39,9 +40,9 @@ final class Reflow {
 
     void add(int code, long attr, String link, Line from) {
       if (size == codes.length) {
-        codes = java.util.Arrays.copyOf(codes, size * 2);
-        attrs = java.util.Arrays.copyOf(attrs, size * 2);
-        links = java.util.Arrays.copyOf(links, size * 2);
+        codes = Arrays.copyOf(codes, size * 2);
+        attrs = Arrays.copyOf(attrs, size * 2);
+        links = Arrays.copyOf(links, size * 2);
       }
       if (code <= -2) {
         clusters.add(from.clusters[-2 - code]);
@@ -127,7 +128,7 @@ final class Reflow {
         if (row.clusters == null) {
           row.clusters = new String[4];
         } else if (row.clusterCount == row.clusters.length) {
-          row.clusters = java.util.Arrays.copyOf(row.clusters, row.clusterCount * 2);
+          row.clusters = Arrays.copyOf(row.clusters, row.clusterCount * 2);
         }
         row.clusters[row.clusterCount] = text;
         row.cps[col] = -2 - row.clusterCount++;

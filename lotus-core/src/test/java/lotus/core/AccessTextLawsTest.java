@@ -3,6 +3,7 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.data.Offset.offset;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Role;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -159,7 +161,7 @@ class AccessTextLawsTest {
       joined.append(run.text());
       for (int i = 0; i < run.characters(); i++) {
         assertThat(run.lengths()[i]).isLessThanOrEqualTo(AccessTexts.CHARACTER_LIMIT);
-        assertThat(run.character(i).getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+        assertThat(run.character(i).getBytes(StandardCharsets.UTF_8).length)
             .isLessThanOrEqualTo(255);
       }
     }
@@ -241,7 +243,7 @@ class AccessTextLawsTest {
         .isEqualTo(value);
     assertThat(node.actions())
         .contains(AccessAction.SET_TEXT_SELECTION, AccessAction.REPLACE_SELECTED_TEXT);
-    var spec = TextSpec.of(lotus.api.Style.empty()).singleLine();
+    var spec = TextSpec.of(Style.empty()).singleLine();
     var box = shown.runs().getFirst().bounds();
     assertThat(box.x()).isCloseTo(node.bounds().x(), offset(0.01f));
     for (var run : shown.runs()) {

@@ -1,7 +1,9 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
@@ -116,7 +118,7 @@ final class SetupView {
     var root = Customize.root(m);
     var setup = m.harness().layout().chat().setup(root);
     boolean project = project(o);
-    var filter = o.drafts().getOrDefault(FILTER, "").strip().toLowerCase(java.util.Locale.ROOT);
+    var filter = o.drafts().getOrDefault(FILTER, "").strip().toLowerCase(Locale.ROOT);
     var out = new ArrayList<Node<Pad.Msg>>();
     out.add(
         k.text(
@@ -178,13 +180,12 @@ final class SetupView {
     for (var kind : Item.Kind.values()) {
       var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
       int found = 0;
-      var seen = new java.util.HashSet<Item>();
+      var seen = new HashSet<Item>();
       for (var e : snapshot.inventory()) {
         if (e.item().kind() != kind
             || !seen.add(e.item())
             || !project && e.origin() == Origin.PROJECT
-            || !filter.isEmpty()
-                && !e.item().name().toLowerCase(java.util.Locale.ROOT).contains(filter)) {
+            || !filter.isEmpty() && !e.item().name().toLowerCase(Locale.ROOT).contains(filter)) {
           continue;
         }
         if (found++ < SHOWN) {

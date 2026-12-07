@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -302,7 +303,7 @@ final class ZedKeys {
         "mod-shift-bracketright");
     text(out, "edit.fold-all", "editor::FoldAll (Zed: ⌘K ⌘0)", "mod-alt-shift-bracketleft");
     text(out, "edit.unfold-all", "editor::UnfoldAll (Zed: ⌘K ⌘J)", "mod-alt-shift-bracketright");
-    var seen = new java.util.HashSet<String>();
+    var seen = new HashSet<String>();
     for (var r : out) {
       if (!seen.add(r.command().value() + "@" + r.context().name())) {
         throw new IllegalStateException(

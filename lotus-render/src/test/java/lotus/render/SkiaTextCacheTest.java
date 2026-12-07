@@ -7,6 +7,7 @@ import io.github.humbleui.skija.Image;
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.Surface;
 import io.github.humbleui.types.IRect;
+import lotus.core.Size;
 import lotus.core.TextSpec;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -84,7 +85,7 @@ class SkiaTextCacheTest {
     }
   }
 
-  private static lotus.core.Size measuredAlone(String row, float width) {
+  private static Size measuredAlone(String row, float width) {
     try (var alone = SkiaText.inter()) {
       return alone.measure(row, BODY, width);
     }

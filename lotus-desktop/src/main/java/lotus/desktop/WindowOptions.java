@@ -1,7 +1,10 @@
 package lotus.desktop;
 
+import java.util.List;
 import java.util.Objects;
 import lotus.api.Color;
+import lotus.api.Menu;
+import lotus.api.Platform;
 import lotus.core.Size;
 
 /**
@@ -24,7 +27,7 @@ public record WindowOptions(
     Color text,
     Color accent,
     Titlebar titlebar,
-    java.util.List<lotus.api.Menu> menus) {
+    List<Menu> menus) {
 
   /** Who draws the title bar. */
   public enum Titlebar {
@@ -55,25 +58,25 @@ public record WindowOptions(
 
     /** Whether the program should leave room for the window buttons: a drawn bar, on macOS. */
     public boolean inset() {
-      return inset(lotus.api.Platform.current());
+      return inset(Platform.current());
     }
 
     /**
      * Whether a program on {@code platform} should leave room for the window buttons: a drawn bar,
      * on macOS.
      */
-    public boolean inset(lotus.api.Platform platform) {
-      return this == DRAWN && platform == lotus.api.Platform.MAC;
+    public boolean inset(Platform platform) {
+      return this == DRAWN && platform == Platform.MAC;
     }
 
     /** Whether the program draws the caption buttons: a drawn bar, on Windows. */
     public boolean caption() {
-      return caption(lotus.api.Platform.current());
+      return caption(Platform.current());
     }
 
     /** Whether a program on {@code platform} draws the caption buttons: a drawn bar, on Windows. */
-    public boolean caption(lotus.api.Platform platform) {
-      return this == DRAWN && platform == lotus.api.Platform.WINDOWS;
+    public boolean caption(Platform platform) {
+      return this == DRAWN && platform == Platform.WINDOWS;
     }
   }
 
@@ -87,7 +90,7 @@ public record WindowOptions(
     Objects.requireNonNull(text, "text");
     Objects.requireNonNull(accent, "accent");
     Objects.requireNonNull(titlebar, "titlebar");
-    menus = java.util.List.copyOf(menus);
+    menus = List.copyOf(menus);
     if (size.width() < 1 || size.height() < 1) {
       throw new IllegalArgumentException("a window needs at least 1x1 logical pixels, got " + size);
     }
@@ -102,7 +105,7 @@ public record WindowOptions(
         Color.hex(0x111318),
         Color.hex(0x71717A),
         Titlebar.SYSTEM,
-        java.util.List.of());
+        List.of());
   }
 
   /**
@@ -119,7 +122,7 @@ public record WindowOptions(
   }
 
   /** These options with {@code menus} in the menu bar (macOS). */
-  public WindowOptions menus(java.util.List<lotus.api.Menu> list) {
+  public WindowOptions menus(List<Menu> list) {
     return new WindowOptions(title, size, background, text, accent, titlebar, list);
   }
 }

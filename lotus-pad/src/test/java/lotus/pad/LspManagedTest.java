@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 import lotus.api.Platform;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -88,7 +90,7 @@ class LspManagedTest {
 
   private void serveRust(String script) throws IOException {
     var gz = new ByteArrayOutputStream();
-    try (var z = new java.util.zip.GZIPOutputStream(gz)) {
+    try (var z = new GZIPOutputStream(gz)) {
       z.write(script.getBytes(StandardCharsets.UTF_8));
     }
     var url =
@@ -137,8 +139,7 @@ class LspManagedTest {
       // the project's file wins
       var project = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
       Files.writeString(project, "{\"autoInstall\": false, \"languageServers\": {}}");
-      clients.foldersChanged(
-          java.util.Set.of(root)); // what the folder watcher says of the new .lotuspad
+      clients.foldersChanged(Set.of(root)); // what the folder watcher says of the new .lotuspad
       assertThat(clients.missing(kt).orElseThrow().auto()).isFalse();
     }
   }

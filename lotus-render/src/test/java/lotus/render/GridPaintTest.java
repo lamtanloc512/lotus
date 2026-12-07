@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Optional;
 import javax.imageio.ImageIO;
 import lotus.api.Color;
@@ -86,7 +87,7 @@ class GridPaintTest {
         new TermCells.Palette(
             Color.hex(0xFFFFFF),
             GROUND,
-            java.util.Collections.nCopies(16, Color.hex(0x808080)),
+            Collections.nCopies(16, Color.hex(0x808080)),
             CURSOR,
             Color.hex(0x264F78));
     var screen =
@@ -130,7 +131,7 @@ class GridPaintTest {
         new TermCells.Palette(
                 Color.hex(0xFFFFFF),
                 GROUND,
-                java.util.Collections.nCopies(16, Color.hex(0x808080)),
+                Collections.nCopies(16, Color.hex(0x808080)),
                 CURSOR,
                 Color.hex(0x264F78))
             .contrast(0, TermCells.Measure.APCA);

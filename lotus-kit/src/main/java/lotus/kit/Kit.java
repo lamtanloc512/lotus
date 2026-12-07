@@ -2,16 +2,22 @@ package lotus.kit;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Color;
+import lotus.api.Cycle;
+import lotus.api.Drawing;
 import lotus.api.FontWeight;
+import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Offstage;
 import lotus.api.Role;
 import lotus.api.Shadow;
 import lotus.api.Style;
@@ -260,7 +266,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * {@code icon} at {@code size} pixels in the muted text colour, as shadcn sets icons beside
    * labels.
    */
-  public Node.Graphic<M> icon(lotus.api.Icon icon, float size) {
+  public Node.Graphic<M> icon(Icon icon, float size) {
     return ui.icon(icon).size(size).color(theme.mutedForeground());
   }
 
@@ -268,12 +274,12 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * A square ghost button holding {@code icon}: {@code size}'s height on each side, its icon size,
    * muted until hovered.
    */
-  public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size) {
+  public Node.Box<M> iconButton(Icon icon, M onPress, Size size) {
     return tipped(iconBox(icon, size).onPress(onPress), onPress);
   }
 
   /** {@link #iconButton(lotus.api.Icon, Object, Size)} with {@code tooltip} saying what it does. */
-  public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size, String tooltip) {
+  public Node.Box<M> iconButton(Icon icon, M onPress, Size size, String tooltip) {
     return iconBox(icon, size).onPress(onPress).tooltip(tooltip);
   }
 
@@ -282,7 +288,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * primary colour and its icon in the colour on it (send), the others as {@code iconButton(icon,
    * onPress, size)}.
    */
-  public Node.Box<M> iconButton(lotus.api.Icon icon, M onPress, Size size, Variant variant) {
+  public Node.Box<M> iconButton(Icon icon, M onPress, Size size, Variant variant) {
     Objects.requireNonNull(variant, "variant");
     if (variant == Variant.GHOST) {
       return iconButton(icon, onPress, size);
@@ -308,10 +314,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * An icon button that opens a menu or popover beside itself: {@code open} gets the button's
    * place.
    */
-  public Node.Box<M> iconMenuButton(
-      lotus.api.Icon icon,
-      java.util.function.Function<lotus.api.Anchor, ? extends M> open,
-      Size size) {
+  public Node.Box<M> iconMenuButton(Icon icon, Function<Anchor, ? extends M> open, Size size) {
     return iconBox(icon, size).onPressAt(open);
   }
 
@@ -320,14 +323,11 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * saying what it opens.
    */
   public Node.Box<M> iconMenuButton(
-      lotus.api.Icon icon,
-      java.util.function.Function<lotus.api.Anchor, ? extends M> open,
-      Size size,
-      String tooltip) {
+      Icon icon, Function<Anchor, ? extends M> open, Size size, String tooltip) {
     return iconBox(icon, size).onPressAt(open).tooltip(tooltip);
   }
 
-  private Node.Box<M> iconBox(lotus.api.Icon icon, Size size) {
+  private Node.Box<M> iconBox(Icon icon, Size size) {
     Objects.requireNonNull(size, "size");
     var look = Looks.of(theme).icon(this, size);
     return ui.row(ui.spacer(), new Node.Graphic<>(icon, look.icon()), ui.spacer())
@@ -590,7 +590,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
   }
 
   /** {@code icon} at a tab's icon size in the tab's ink. */
-  public Node.Graphic<M> tabIcon(lotus.api.Icon icon, boolean shown) {
+  public Node.Graphic<M> tabIcon(Icon icon, boolean shown) {
     return ui.icon(icon).size(metrics(Size.SM).icon()).color(tabInk(shown));
   }
 
@@ -730,7 +730,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * quarter circle as round as the outline's top corners, the room inside filled with the tab's
    * colour.
    */
-  private lotus.api.Drawing groupCurve(Color hue, boolean before) {
+  private Drawing groupCurve(Color hue, boolean before) {
     var m = metrics(Size.SM);
     float w = GROUP_STROKE;
     float g = groupGap();
@@ -761,11 +761,11 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
               + " L "
               + side
               + " 0";
-      return new lotus.api.Drawing(
+      return new Drawing(
           wide,
           high,
           List.of(
-              lotus.api.Drawing.Path.filled(
+              Drawing.Path.filled(
                   curve
                       + " L "
                       + (wide + reach)
@@ -777,7 +777,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                       + high
                       + " Z",
                   under),
-              lotus.api.Drawing.Path.line(curve, hue, w)));
+              Drawing.Path.line(curve, hue, w)));
     }
     float side = -(g / 2 + w / 2);
     String curve =
@@ -799,11 +799,11 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
             + wide
             + " "
             + line;
-    return new lotus.api.Drawing(
+    return new Drawing(
         wide,
         high,
         List.of(
-            lotus.api.Drawing.Path.filled(
+            Drawing.Path.filled(
                 "M "
                     + (-reach)
                     + " 0 L"
@@ -818,7 +818,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                     + high
                     + " Z",
                 under),
-            lotus.api.Drawing.Path.line(curve, hue, w)));
+            Drawing.Path.line(curve, hue, w)));
   }
 
   /**
@@ -882,7 +882,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     return ui.row(ui.icon(Icons.LOADER_CIRCLE).size(size).color(color))
         .align(Align.CENTER)
         .size(size, size)
-        .cycle(new lotus.api.Cycle.Spin(Motion.SPIN))
+        .cycle(new Cycle.Spin(Motion.SPIN))
         .access(Access.of(Role.PROGRESS).label("Loading"));
   }
 
@@ -905,7 +905,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
   public Node.Box<M> shimmer(Node<M> content) {
     return ui.row(content)
         .align(Align.CENTER)
-        .cycle(new lotus.api.Cycle.Shimmer(theme.foreground(), Motion.SHIMMER_BAND, Motion.SHIMMER))
+        .cycle(new Cycle.Shimmer(theme.foreground(), Motion.SHIMMER_BAND, Motion.SHIMMER))
         .role(Role.PROGRESS);
   }
 
@@ -916,7 +916,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
   public Node.Box<M> pulse(Node<M> content) {
     return ui.row(content)
         .align(Align.CENTER)
-        .cycle(new lotus.api.Cycle.Pulse(Motion.PULSE_LOW, 1, Motion.PULSE));
+        .cycle(new Cycle.Pulse(Motion.PULSE_LOW, 1, Motion.PULSE));
   }
 
   /**
@@ -1271,13 +1271,12 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * neither above nor below scrolls inside the larger room. A click anywhere outside it sends
    * {@code close}.
    */
-  public Node.Box<M> contextMenu(lotus.api.Anchor at, M close, List<MenuEntry<M>> entries) {
+  public Node.Box<M> contextMenu(Anchor at, M close, List<MenuEntry<M>> entries) {
     return contextMenu(at, close, entries, MENU_WIDTH);
   }
 
   /** {@link #contextMenu} {@code width} wide. */
-  public Node.Box<M> contextMenu(
-      lotus.api.Anchor at, M close, List<MenuEntry<M>> entries, float width) {
+  public Node.Box<M> contextMenu(Anchor at, M close, List<MenuEntry<M>> entries, float width) {
     float height = menuHeight(entries);
     var place = at.placement(width, height, theme.space(2));
     if (place.height() < height) {
@@ -1298,8 +1297,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * that takes another's place is not taken for it. Where the window has less room than {@code
    * height} the panel is as tall as the room: give it something that scrolls.
    */
-  public Node.Box<M> popover(
-      lotus.api.Anchor at, float width, float height, Node<M> panel, M close) {
+  public Node.Box<M> popover(Anchor at, float width, float height, Node<M> panel, M close) {
     var place = at.placement(width, height, theme.space(2));
     var grow = Motion.popFrom(place.originX(), place.originY(), place.width(), place.height());
     var card = ui.row(panel).width(place.width());
@@ -1329,10 +1327,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    */
   public Node.Box<M> modal(Node.Box<M> scrim, Node.Box<M> panel, Align align) {
     return ui.stack(
-            scrim
-                .enter(lotus.api.Offstage.fade(Motion.ENTER))
-                .exit(Motion.fadeOut())
-                .role(Role.NONE),
+            scrim.enter(Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()).role(Role.NONE),
             ui.stack(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog())))
                 .align(align)
                 .padding(Insets.all(theme.space(6)))
@@ -1495,11 +1490,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * @param action the action's label and message, if it has one
    */
   public Node.Box<M> toast(
-      Tone tone,
-      String title,
-      String message,
-      java.util.Optional<java.util.Map.Entry<String, M>> action,
-      M close) {
+      Tone tone, String title, String message, Optional<Map.Entry<String, M>> action, M close) {
     var color =
         switch (tone) {
           case INFO -> theme.info();

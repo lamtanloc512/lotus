@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Optional;
 import lotus.api.Align;
+import lotus.api.Color;
 import lotus.api.Image;
 import lotus.api.Insets;
 import lotus.api.Next;
@@ -138,8 +139,7 @@ final class Pictures {
   }
 
   /** Picture {@code image}, kept as {@code key}, under its bar, on {@code ground}. */
-  static Node<Pad.Msg> view(
-      Pad.Model m, String key, Image image, lotus.api.Color ground, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> view(Pad.Model m, String key, Image image, Color ground, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     float scale = scale(m, key);

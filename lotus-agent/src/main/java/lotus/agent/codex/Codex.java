@@ -1,13 +1,21 @@
 package lotus.agent.codex;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,9 +23,23 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
+import lotus.agent.Attachments;
+import lotus.agent.Context;
+import lotus.agent.CrewServer;
 import lotus.agent.Outgoing;
+import lotus.agent.RateLimits;
+import lotus.agent.SandboxWrites;
 import lotus.agent.Session;
+import lotus.agent.UiBlocks;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.agent.scope.FolderSnapshot;
+import lotus.api.Platform;
+import lotus.process.Programs;
 
 /**
  * The coding agent as OpenAI's Codex command line runs it: each request is {@code codex exec
@@ -39,14 +61,14 @@ public final class Codex {
   public static final String NAME = "CODEX";
 
   /** How the command line is installed on this machine, for messages and to copy. */
-  public static final String INSTALL = install(lotus.api.Platform.current());
+  public static final String INSTALL = install(Platform.current());
 
   /**
    * The line that installs Codex on {@code platform}: npm on macOS and Linux, OpenAI's Windows
    * installer on Windows, which needs no Node.js and works in Command Prompt and PowerShell alike.
    * Pure.
    */
-  public static String install(lotus.api.Platform platform) {
+  public static String install(Platform platform) {
     return switch (platform) {
       case MAC, LINUX -> "npm install -g @openai/codex";
       case WINDOWS ->
@@ -103,7 +125,7 @@ public final class Codex {
 
   /** The {@code PATH} Codex runs with: its own folder, {@code path}, then this process's. */
   String searchPath() {
-    var dirs = new java.util.LinkedHashSet<String>();
+    var dirs = new LinkedHashSet<String>();
     var own = codex.toAbsolutePath().getParent();
     if (own != null) {
       dirs.add(own.toString());
@@ -111,13 +133,13 @@ public final class Codex {
     path.forEach(p -> dirs.add(p.toString()));
     var inherited = System.getenv("PATH");
     if (inherited != null) {
-      for (var d : inherited.split(java.io.File.pathSeparator)) {
+      for (var d : inherited.split(File.pathSeparator)) {
         if (!d.isBlank()) {
           dirs.add(d);
         }
       }
     }
-    return String.join(java.io.File.pathSeparator, dirs);
+    return String.join(File.pathSeparator, dirs);
   }
 
   ProcessBuilder process(List<String> command) {
@@ -129,7 +151,7 @@ public final class Codex {
 
   /** The {@code codex} program in one of {@code dirs}, if it is installed. */
   public static Optional<Path> find(List<Path> dirs) {
-    return lotus.process.Programs.find(dirs, "codex");
+    return Programs.find(dirs, "codex");
   }
 
   /** Whether Codex is signed in ({@code codex login status}). */
@@ -156,7 +178,7 @@ public final class Codex {
    *
    * @throws IOException if Codex cannot be asked
    */
-  public List<lotus.agent.scope.Catalog.Entry> models() throws IOException {
+  public List<Catalog.Entry> models() throws IOException {
     return listed(appServer("model/list").get("model/list"));
   }
 
@@ -165,25 +187,24 @@ public final class Codex {
    * takes. The list carries no context window: Codex reports it with the first token usage of a
    * thread.
    */
-  static List<lotus.agent.scope.Catalog.Entry> listed(
-      com.fasterxml.jackson.databind.JsonNode answer) {
-    var out = new ArrayList<lotus.agent.scope.Catalog.Entry>();
+  static List<Catalog.Entry> listed(JsonNode answer) {
+    var out = new ArrayList<Catalog.Entry>();
     for (var m : answer.path("data")) {
       if (m.path("hidden").asBoolean(false)) {
         continue;
       }
-      var efforts = new ArrayList<lotus.agent.scope.AgentSettings.Effort>();
+      var efforts = new ArrayList<AgentSettings.Effort>();
       for (var level :
           m.path("supportedReasoningEfforts")) { // minimal and the like are not ours: left out
-        lotus.agent.scope.AgentSettings.Effort.named(level.path("reasoningEffort").asText(""))
+        AgentSettings.Effort.named(level.path("reasoningEffort").asText(""))
             .ifPresent(efforts::add);
       }
       var e =
-          new lotus.agent.scope.Catalog.Entry(
+          new Catalog.Entry(
               m.path("model").asText(m.path("id").asText()),
               m.path("displayName").asText(""),
               0,
-              lotus.agent.scope.Catalog.Api.CHAT,
+              Catalog.Api.CHAT,
               "",
               efforts);
       if (m.path("isDefault").asBoolean(false)) {
@@ -214,37 +235,34 @@ public final class Codex {
    * What the signed-in account has used of its limits, as a short-lived app server reads them
    * ({@code account/rateLimits/read}); none for an account without limits, such as an API key's.
    */
-  public lotus.agent.RateLimits limits() throws IOException {
+  public RateLimits limits() throws IOException {
     var events =
         AppServerEvents.limits(
             appServer("account/rateLimits/read").get("account/rateLimits/read").path("rateLimits"));
     return events.stream()
-        .<lotus.agent.RateLimits>mapMulti((e, out) -> {
-          if (e
-              instanceof
-              AppServerEvents.Agent(lotus.agent.AgentEvent.Limits(var backend, var limits))) {
+        .<RateLimits>mapMulti((e, out) -> {
+          if (e instanceof AppServerEvents.Agent(AgentEvent.Limits(var backend, var limits))) {
             out.accept(limits);
           }
         })
         .findFirst()
-        .orElse(lotus.agent.RateLimits.NONE);
+        .orElse(RateLimits.NONE);
   }
 
   /**
    * The answers of a short-lived {@code codex app-server} to {@code methods} (no parameters), by
    * method.
    */
-  private Map<String, com.fasterxml.jackson.databind.JsonNode> appServer(String... methods)
-      throws IOException {
-    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+  private Map<String, JsonNode> appServer(String... methods) throws IOException {
+    var json = new ObjectMapper();
     var p =
         process(List.of(codex.toString(), "app-server"))
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start();
-    var answers = new java.util.HashMap<String, com.fasterxml.jackson.databind.JsonNode>();
+    var answers = new HashMap<String, JsonNode>();
     try (var in =
             new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
-        var out = new java.io.PrintStream(p.getOutputStream(), true, StandardCharsets.UTF_8)) {
+        var out = new PrintStream(p.getOutputStream(), true, StandardCharsets.UTF_8)) {
       out.println(
           "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"clientInfo\":"
               + "{\"name\":\"lotuspad\",\"version\":\"0.1\"}}}");
@@ -317,27 +335,26 @@ public final class Codex {
    * Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by
    * default.
    */
-  private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
-      s -> java.util.Optional.empty();
+  private volatile Function<String, Optional<String>> crewAt = s -> Optional.empty();
 
   /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
-  public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
-    crewAt = java.util.Objects.requireNonNull(at, "at");
+  public void crew(Function<String, Optional<String>> at) {
+    crewAt = Objects.requireNonNull(at, "at");
   }
 
   /**
    * Whether Lotuspad trusts a folder's own Codex files ({@link ProjectConfig}): none by default;
    * {@code null} when Codex's own record decides.
    */
-  private volatile java.util.function.Predicate<Path> trusted = dir -> false;
+  private volatile Predicate<Path> trusted = dir -> false;
 
   /**
    * Lets Codex load the own files ({@link ProjectConfig#FOLDER}) of the folders {@code trusts}
    * accepts, from the next run on; every other folder, and every folder above the one a run is in,
    * is handed to Codex as untrusted.
    */
-  public void trustProjects(java.util.function.Predicate<Path> trusts) {
-    trusted = java.util.Objects.requireNonNull(trusts, "trusts");
+  public void trustProjects(Predicate<Path> trusts) {
+    trusted = Objects.requireNonNull(trusts, "trusts");
   }
 
   /**
@@ -370,7 +387,7 @@ public final class Codex {
     } catch (IOException | RuntimeException missing) {
       real = dir;
     }
-    return ProjectConfig.levels(dir, real, trusted, java.io.File.separatorChar == '\\');
+    return ProjectConfig.levels(dir, real, trusted, File.separatorChar == '\\');
   }
 
   /**
@@ -418,8 +435,8 @@ public final class Codex {
       c.addAll(List.of("-m", model));
     }
     c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
-    if (lotus.agent.UiBlocks.on()) {
-      c.addAll(List.of("-c", "developer_instructions=" + lotus.agent.UiBlocks.toml()));
+    if (UiBlocks.on()) {
+      c.addAll(List.of("-c", "developer_instructions=" + UiBlocks.toml()));
     }
     crewAt
         .apply(session)
@@ -427,10 +444,10 @@ public final class Codex {
             c.addAll(
                 List.of(
                     "-c",
-                    "mcp_servers." + lotus.agent.CrewServer.NAME + ".url=\"" + url + "\"",
+                    "mcp_servers." + CrewServer.NAME + ".url=\"" + url + "\"",
                     "-c",
                     "mcp_servers."
-                        + lotus.agent.CrewServer.NAME
+                        + CrewServer.NAME
                         + ".default_tools_approval_mode=\"approve\""))); // exec never asks: the
     // user's bots are theirs
     // to start
@@ -504,8 +521,8 @@ public final class Codex {
     Process p;
     try {
       var images =
-          lotus.agent.Attachments.images(request).stream()
-              .flatMap(path -> lotus.agent.Attachments.picture(dir, path).stream())
+          Attachments.images(request).stream()
+              .flatMap(path -> Attachments.picture(dir, path).stream())
               .toList(); // pictures go as images
       var pb =
           process(
@@ -527,8 +544,7 @@ public final class Codex {
     var ended = false;
     var started = false;
     var gone = false;
-    var commands =
-        new java.util.HashMap<String, lotus.agent.scope.FolderSnapshot>(); // the folder before each
+    var commands = new HashMap<String, FolderSnapshot>(); // the folder before each
     try {
       try (var in = p.getOutputStream()) {
         in.write(request.getBytes(StandardCharsets.UTF_8));
@@ -547,7 +563,7 @@ public final class Codex {
               }
               case CodexEvents.Agent(var event) -> {
                 if (event instanceof AgentEvent.ToolCall call && call.name().equals("execute")) {
-                  commands.put(call.call(), lotus.agent.scope.FolderSnapshot.take(dir));
+                  commands.put(call.call(), FolderSnapshot.take(dir));
                 }
                 emit.accept(event);
                 if (event instanceof AgentEvent.ToolResult result
@@ -615,7 +631,7 @@ public final class Codex {
 
   /** Ends every session's run and what each started. Idempotent; any thread. */
   public void close() {
-    for (var session : java.util.List.copyOf(running.keySet())) {
+    for (var session : List.copyOf(running.keySet())) {
       var p = running.remove(session);
       if (p != null) {
         p.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -669,8 +685,7 @@ public final class Codex {
    * ten seconds).
    */
   static String committed(Path root, String rel) {
-    return lotus.agent.scope.FolderSnapshot.run(
-            List.of("git", "show", "HEAD:" + rel), root, Duration.ofSeconds(10))
+    return FolderSnapshot.run(List.of("git", "show", "HEAD:" + rel), root, Duration.ofSeconds(10))
         .orElse("");
   }
 
@@ -690,7 +705,7 @@ public final class Codex {
     var p = process(command).redirectErrorStream(true).start();
     try {
       p.getOutputStream().close();
-      var out = new java.io.ByteArrayOutputStream();
+      var out = new ByteArrayOutputStream();
       var reader =
           Thread.ofVirtual()
               .start(() -> {
@@ -724,32 +739,32 @@ public final class Codex {
    * $CODEX_HOME/AGENTS.md} (default {@code ~/.codex}), the project's {@code AGENTS.md}, and the MCP
    * servers its {@code config.toml} names; its own prompt and tools are its own and not measured.
    */
-  public static lotus.agent.Context context(Path root) {
-    var parts = new java.util.ArrayList<lotus.agent.Context.Part>();
-    var every = lotus.agent.Context.Sent.EVERY;
-    int unmeasured = lotus.agent.Context.UNMEASURED;
+  public static Context context(Path root) {
+    var parts = new ArrayList<Context.Part>();
+    var every = Context.Sent.EVERY;
+    int unmeasured = Context.UNMEASURED;
     parts.add(
-        new lotus.agent.Context.Part(
-            lotus.agent.Context.Kind.SYSTEM,
+        new Context.Part(
+            Context.Kind.SYSTEM,
             "Codex's prompt",
             "Codex",
             unmeasured,
             every,
             "Codex writes it and does not show it"));
-    parts.add(lotus.agent.UiBlocks.part(lotus.agent.UiBlocks.on()));
+    parts.add(UiBlocks.part(UiBlocks.on()));
     var home = home();
     var dir = root.toAbsolutePath().normalize();
-    for (var file : java.util.List.of(home.resolve("AGENTS.md"), dir.resolve("AGENTS.md"))) {
-      if (java.nio.file.Files.isRegularFile(file)) {
+    for (var file : List.of(home.resolve("AGENTS.md"), dir.resolve("AGENTS.md"))) {
+      if (Files.isRegularFile(file)) {
         long size;
         try {
-          size = java.nio.file.Files.size(file);
-        } catch (java.io.IOException e) {
+          size = Files.size(file);
+        } catch (IOException e) {
           size = unmeasured;
         }
         parts.add(
-            new lotus.agent.Context.Part(
-                lotus.agent.Context.Kind.INSTRUCTIONS,
+            new Context.Part(
+                Context.Kind.INSTRUCTIONS,
                 "AGENTS.md",
                 file.toString(),
                 (int) Math.min(size, Integer.MAX_VALUE),
@@ -758,25 +773,22 @@ public final class Codex {
       }
     }
     parts.add(
-        new lotus.agent.Context.Part(
-            lotus.agent.Context.Kind.TOOL,
+        new Context.Part(
+            Context.Kind.TOOL,
             "Codex's tools",
             "Codex",
             unmeasured,
             every,
             "A shell, patches, the plan, and what the settings add"));
     try {
-      var config = java.nio.file.Files.readString(config());
+      var config = Files.readString(config());
       for (var server : mcpServers(config)) {
-        parts.add(
-            new lotus.agent.Context.Part(
-                lotus.agent.Context.Kind.MCP, server, "config.toml", unmeasured, every, ""));
+        parts.add(new Context.Part(Context.Kind.MCP, server, "config.toml", unmeasured, every, ""));
       }
-    } catch (java.io.IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException e) {
       // no config: no servers
     }
-    return new lotus.agent.Context(
-        parts, "Codex keeps its thread on OpenAI's side, which caches it.");
+    return new Context(parts, "Codex keeps its thread on OpenAI's side, which caches it.");
   }
 
   /** Codex's own folder: {@code $CODEX_HOME}, else {@code ~/.codex}. */
@@ -809,7 +821,7 @@ public final class Codex {
   private static boolean absolute(String path) {
     try {
       return Path.of(path).isAbsolute();
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return false;
     }
   }
@@ -822,7 +834,7 @@ public final class Codex {
    */
   public static void allowWrites(Path dir) throws IOException {
     var root = dir.toAbsolutePath().normalize().toString();
-    lotus.agent.SandboxWrites.rewrite(
+    SandboxWrites.rewrite(
         config(),
         toml -> CodexSandbox.allow(toml, root),
         config()
@@ -837,15 +849,14 @@ public final class Codex {
    * The MCP servers a Codex {@code config.toml} names: its {@code [mcp_servers.NAME]} tables, once
    * each.
    */
-  public static java.util.List<String> mcpServers(String config) {
-    var out = new java.util.LinkedHashSet<String>();
+  public static List<String> mcpServers(String config) {
+    var out = new LinkedHashSet<String>();
     var m =
-        java.util.regex.Pattern.compile(
-                "(?m)^\\s*\\[mcp_servers\\.(\"[^\"]+\"|[A-Za-z0-9_-]+)[\\]. ]")
+        Pattern.compile("(?m)^\\s*\\[mcp_servers\\.(\"[^\"]+\"|[A-Za-z0-9_-]+)[\\]. ]")
             .matcher(config);
     while (m.find()) {
       out.add(m.group(1).replace("\"", ""));
     }
-    return java.util.List.copyOf(out);
+    return List.copyOf(out);
   }
 }

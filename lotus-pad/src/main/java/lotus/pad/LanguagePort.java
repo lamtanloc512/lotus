@@ -1,9 +1,14 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import lotus.api.Rope;
 
 /**
  * Language servers as the editor sees them: documents to follow, questions to ask, and what they
@@ -31,7 +36,7 @@ interface LanguagePort {
    * starts the server only when {@code launch}. Blocks: call it off the UI thread.
    */
   default List<Lsp.Diagnostic> check(
-      Path root, Path file, String text, java.time.Duration wait, boolean launch) throws Exception {
+      Path root, Path file, String text, Duration wait, boolean launch) throws Exception {
     return List.of();
   }
 
@@ -40,7 +45,7 @@ interface LanguagePort {
    * server only what changed (task 5.5), so this is cheap for a rope that shares most of its tree
    * with the last one.
    */
-  void change(Path root, Path file, lotus.api.Rope text, long seq) throws Exception;
+  void change(Path root, Path file, Rope text, long seq) throws Exception;
 
   /** {@code file} was saved. */
   void save(Path file, long seq) throws Exception;
@@ -56,7 +61,7 @@ interface LanguagePort {
 
   /** Opens a library source URI from documentation supplied by the server for {@code from}. */
   default Path librarySource(Path from, String uri) throws Exception {
-    throw new java.io.IOException("No language server can open this library source");
+    throw new IOException("No language server can open this library source");
   }
 
   /** Where the thing at {@code at} is defined. */
@@ -158,8 +163,8 @@ interface LanguagePort {
    * project at {@code root} knows it: a copy of a library's source, its address kept beside it, or
    * a file of the project. Empty when no Java server runs for the project or it knows no such type.
    */
-  default java.util.Optional<Path> typeSource(Path root, String qualified) throws Exception {
-    return java.util.Optional.empty();
+  default Optional<Path> typeSource(Path root, String qualified) throws Exception {
+    return Optional.empty();
   }
 
   /** Whether any server is running or starting. Does not block. */
@@ -178,7 +183,7 @@ interface LanguagePort {
    */
   default List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces)
       throws Exception {
-    throw new java.io.IOException("the language server cannot format a selection");
+    throw new IOException("the language server cannot format a selection");
   }
 
   /**
@@ -248,9 +253,9 @@ interface LanguagePort {
   record Missing(
       String language, String server, Optional<String> install, boolean managed, boolean auto) {
     public Missing {
-      java.util.Objects.requireNonNull(language, "language");
-      java.util.Objects.requireNonNull(server, "server");
-      java.util.Objects.requireNonNull(install, "install");
+      Objects.requireNonNull(language, "language");
+      Objects.requireNonNull(server, "server");
+      Objects.requireNonNull(install, "install");
     }
 
     /** A server Lotuspad cannot install itself. */
@@ -280,7 +285,7 @@ interface LanguagePort {
    * is looked for again below them (without this news, within two seconds). Quick; nothing stops.
    * Nothing by default.
    */
-  default void foldersChanged(java.util.Set<Path> folders) {}
+  default void foldersChanged(Set<Path> folders) {}
 
   /**
    * What installs and chooses the servers: what is installed, fetching, removing. Nothing by
@@ -311,7 +316,7 @@ interface LanguagePort {
         public void open(Path root, Path file, String text, long seq) {}
 
         @Override
-        public void change(Path root, Path file, lotus.api.Rope text, long seq) {}
+        public void change(Path root, Path file, Rope text, long seq) {}
 
         @Override
         public void save(Path file, long seq) {}

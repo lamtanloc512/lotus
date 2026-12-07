@@ -1,5 +1,6 @@
 package lotus.core;
 
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -38,7 +40,7 @@ public final class Watchdog implements Probe, AutoCloseable {
    * zoom), so the thread is not stuck. The stall clock starts again when such a phase begins, and
    * again when it ends and the outer work goes on.
    */
-  static final java.util.Set<String> REENTRANT = java.util.Set.of("event", "frame");
+  static final Set<String> REENTRANT = Set.of("event", "frame");
 
   /** A command this long is logged. */
   public static final long SLOW_COMMAND_MS = 3_000;
@@ -224,8 +226,7 @@ public final class Watchdog implements Probe, AutoCloseable {
       s[4] += millis >= 50 ? 1 : 0;
       s[5] += millis >= 250 ? 1 : 0;
       if (millis >= 16 && (slowest.size() < SLOWEST || millis > slowest.getLast().millis())) {
-        slowest.add(
-            new Slow(millis, phase, subject, java.time.LocalTime.now().withNano(0).toString()));
+        slowest.add(new Slow(millis, phase, subject, LocalTime.now().withNano(0).toString()));
         slowest.sort(Comparator.comparingLong(Slow::millis).reversed());
         if (slowest.size() > SLOWEST) {
           slowest.removeLast();

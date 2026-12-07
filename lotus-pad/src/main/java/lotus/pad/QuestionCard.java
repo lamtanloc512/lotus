@@ -1,15 +1,20 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Role;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -152,8 +157,8 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
   }
 
   /** The input each asked call runs with: its questions answered with what the user picked. */
-  static java.util.Map<String, String> inputs(List<Asked> asked, Chat chat) {
-    var out = new java.util.HashMap<String, String>();
+  static Map<String, String> inputs(List<Asked> asked, Chat chat) {
+    var out = new HashMap<String, String>();
     for (var a : asked) {
       out.put(a.tool().call(), a.questions().answered(a.tool().input(), a.card(chat).picks()));
     }
@@ -170,8 +175,8 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
    * command key with Return. None of them types, so what the user types still goes into the
    * composer.
    */
-  static java.util.Map<String, Pad.Msg> composerKeys(String call) {
-    return java.util.Map.of(
+  static Map<String, Pad.Msg> composerKeys(String call) {
+    return Map.of(
         "up",
         new Harness.ComposerKey("up", new Harness.Asking(call, new Move(-1))),
         "down",
@@ -399,11 +404,8 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
             .active(Style.empty().background(k.pressed()))
             .transition(Kit.COLORS)
             .onPress(press)
-            .access(
-                lotus.api.Access.of(multi ? lotus.api.Role.CHECKBOX : lotus.api.Role.RADIO)
-                    .label(name)
-                    .checked(on));
-    return row.border(1, here ? t.primary().withAlpha(0.6) : lotus.api.Color.TRANSPARENT);
+            .access(Access.of(multi ? Role.CHECKBOX : Role.RADIO).label(name).checked(on));
+    return row.border(1, here ? t.primary().withAlpha(0.6) : Color.TRANSPARENT);
   }
 
   /**

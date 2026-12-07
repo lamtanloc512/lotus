@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import javax.imageio.ImageIO;
 import lotus.api.Align;
 import lotus.api.Color;
@@ -18,9 +19,12 @@ import lotus.api.Node;
 import lotus.api.Ui;
 import lotus.core.Layout;
 import lotus.core.Measured;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.core.TreeDump;
 import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterContainer;
 
 /**
  * Pictures in snapshots: their pixels where layout puts them, decoded once, freed when dropped,
@@ -34,7 +38,7 @@ class PictureTest {
   private static final TextMeasurer TEXT = TextMeasurer.monospace();
   private static final SkiaText SKIA = SkiaText.inter();
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
@@ -100,7 +104,7 @@ class PictureTest {
     var tree = UI.column(UI.picture(image).width(40)).padding(10).align(Align.START);
     var measured = Layout.measure(tree, Size.of(100, 60), TEXT);
     var box = measured.root().children().getFirst().bounds();
-    assertThat(box).isEqualTo(new lotus.core.Rect(10, 10, 40, 20));
+    assertThat(box).isEqualTo(new Rect(10, 10, 40, 20));
     var shot = snapshot(measured);
     for (int x = 0; x < 100; x++) {
       for (int y = 0; y < 60; y++) {
@@ -211,7 +215,7 @@ class PictureTest {
   @Example
   void theCacheIsBoundedAndDropsTheLeastRecentlyDrawnFirst() throws IOException {
     var cache = new PictureCache();
-    var images = new java.util.ArrayList<Image>();
+    var images = new ArrayList<Image>();
     for (int i = 0; i < PictureCache.MAX_ENTRIES + 6; i++) {
       images.add(Image.of(solid(Image.Format.PNG, 2, 2, i)).orElseThrow());
       assertThat(cache.get(images.getLast())).isPresent();
@@ -234,7 +238,7 @@ class PictureTest {
   void aPictureShowsInTheTreeDump() throws IOException {
     var image = Image.of(solid(Image.Format.GIF, 5, 3, RED)).orElseThrow();
     var dump =
-        lotus.core.TreeDump.of(
+        TreeDump.of(
             Layout.measure(
                 UI.column(UI.picture(image).fit(Node.Picture.Fit.SCALE_DOWN)),
                 Size.of(50, 50),

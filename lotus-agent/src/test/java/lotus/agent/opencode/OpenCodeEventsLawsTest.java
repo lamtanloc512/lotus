@@ -2,12 +2,15 @@ package lotus.agent.opencode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.Catalog;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -41,7 +44,7 @@ class OpenCodeEventsLawsTest {
   private static String q(String s) {
     try {
       return JSON.writeValueAsString(s);
-    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+    } catch (JsonProcessingException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -267,9 +270,7 @@ class OpenCodeEventsLawsTest {
         expected.add("p/" + ids.get(i) + i);
       }
     }
-    assertThat(models)
-        .extracting(lotus.agent.scope.Catalog.Entry::id)
-        .containsExactlyElementsOf(expected);
+    assertThat(models).extracting(Catalog.Entry::id).containsExactlyElementsOf(expected);
     assertThat(models)
         .allSatisfy(m -> {
           assertThat(OpenCode.model(m.id())).isPresent();
@@ -320,7 +321,7 @@ class OpenCodeEventsLawsTest {
                 JSON.readTree("{\"data\":{\"attemptID\":\"a\",\"url\":\"file:///etc\"}}")))
         .isEmpty();
     for (var s : SignIn.Status.values()) {
-      var word = s.name().toLowerCase(java.util.Locale.ROOT);
+      var word = s.name().toLowerCase(Locale.ROOT);
       assertThat(SignIn.status(JSON.readTree("{\"data\":{\"status\":\"" + word + "\"}}")))
           .isEqualTo(s);
     }

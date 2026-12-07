@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
@@ -11,7 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -161,8 +164,7 @@ final class JdkSources {
    * The folder of the package {@code name} under one of the modules {@code modules} of the sources
    * at {@code zip}, found by {@code exists}: the first module holding it.
    */
-  static Optional<Path> folder(
-      Path zip, List<Path> modules, String name, java.util.function.Predicate<Path> exists) {
+  static Optional<Path> folder(Path zip, List<Path> modules, String name, Predicate<Path> exists) {
     for (var module : modules) {
       var folder = module;
       for (var part : name.split("\\.")) {
@@ -176,8 +178,7 @@ final class JdkSources {
   }
 
   /** The folders sources live in, a package's path starting right under them. */
-  private static final java.util.Set<String> SOURCE_ROOTS =
-      java.util.Set.of("java", "kotlin", "scala", "groovy");
+  private static final Set<String> SOURCE_ROOTS = Set.of("java", "kotlin", "scala", "groovy");
 
   /**
    * The folder of the package {@code name} in the project: the folder of a file of {@code index}
@@ -226,10 +227,10 @@ final class JdkSources {
                 try {
                   return FileSystems.newFileSystem(z, Map.of("accessMode", "readOnly"));
                 } catch (IOException e) {
-                  throw new java.io.UncheckedIOException(e);
+                  throw new UncheckedIOException(e);
                 }
               });
-    } catch (java.io.UncheckedIOException e) {
+    } catch (UncheckedIOException e) {
       throw e.getCause();
     }
     return Optional.of(

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -12,11 +13,16 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.git.GitCli;
+import lotus.git.GitPort;
 import lotus.kit.Fonts;
 import lotus.kit.Look;
+import lotus.kit.Theme;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -53,7 +59,7 @@ final class Showcase {
                   new Fonts("Inter, sans-serif", "JetBrains Mono, monospace", "Inter, sans-serif"));
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         var root = committed(project());
-        var app = agent(root, theme, look, skia, lotus.git.GitCli.onPath());
+        var app = agent(root, theme, look, skia, GitCli.onPath());
         var options = new RenderOptions(theme.background(), theme.foreground(), SCALE);
         String suffix = dark ? "-dark" : "-light";
         Files.write(
@@ -75,9 +81,8 @@ final class Showcase {
    * The agent screen on {@code root}: the right panel open and the scripted session asked and
    * answered.
    */
-  static Headless<Pad.Model, Pad.Msg> agent(
-      Path root, lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text) {
-    return agent(root, theme, look, text, lotus.git.GitPort.NONE);
+  static Headless<Pad.Model, Pad.Msg> agent(Path root, Theme theme, Look look, TextMeasurer text) {
+    return agent(root, theme, look, text, GitPort.NONE);
   }
 
   /**
@@ -85,11 +90,7 @@ final class Showcase {
    * the changes.
    */
   static Headless<Pad.Model, Pad.Msg> agent(
-      Path root,
-      lotus.kit.Theme theme,
-      Look look,
-      lotus.core.TextMeasurer text,
-      lotus.git.GitPort git) {
+      Path root, Theme theme, Look look, TextMeasurer text, GitPort git) {
     var env =
         new Pad.Env(
             () -> {},
@@ -126,8 +127,8 @@ final class Showcase {
    * The first launch: no folder open, so the welcome screen, with three folders kept as recent ones
    * under a new temporary home folder.
    */
-  static Headless<Pad.Model, Pad.Msg> welcome(
-      lotus.kit.Theme theme, Look look, lotus.core.TextMeasurer text) throws IOException {
+  static Headless<Pad.Model, Pad.Msg> welcome(Theme theme, Look look, TextMeasurer text)
+      throws IOException {
     var home = Files.createTempDirectory("showcase-home");
     var recent =
         List.of(
@@ -209,7 +210,7 @@ final class Showcase {
   }
 
   private static void git(Path root, String... args) throws IOException {
-    var command = new java.util.ArrayList<String>(List.of("git"));
+    var command = new ArrayList<String>(List.of("git"));
     command.addAll(List.of(args));
     try {
       var run = new ProcessBuilder(command).directory(root.toFile()).inheritIO().start();
@@ -233,9 +234,8 @@ final class Showcase {
   /** A model that plans, reads, edits, sends two sub-agents and answers, all at once. */
   static final class Scripted implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override

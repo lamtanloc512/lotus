@@ -4,9 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import lotus.api.Anchor;
+import lotus.api.Color;
+import lotus.api.Modifier;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -43,7 +48,7 @@ class MenuHandlersTest {
   @Example
   void theSecondClickOfAPairDoublePresses() {
     Node<Object> tree = UI.column(UI.row().height(30).onPress("press").onDoublePress("double"));
-    var m = Layout.measure(tree, lotus.core.Size.of(200, 100), Trees.TEXT);
+    var m = Layout.measure(tree, Size.of(200, 100), Trees.TEXT);
     var at = Point.of(50, 15);
     var s = Interaction.initial();
     var sent = new ArrayList<Object>();
@@ -67,7 +72,7 @@ class MenuHandlersTest {
         UI.column(UI.row().height(30).onContextMenu(a -> "inner"), UI.row().grow(1))
             .grow(1)
             .onContextMenu(a -> a);
-    var m = Layout.measure(UI.column(tree).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+    var m = Layout.measure(UI.column(tree).grow(1), Size.of(200, 100), Trees.TEXT);
     var inner = feed(Interaction.initial(), new Pointer.SecondaryDown(Point.of(x, 10)), m);
     assertThat(sent(inner)).containsExactly("inner");
     var outer = feed(Interaction.initial(), new Pointer.SecondaryDown(Point.of(x, y)), m);
@@ -88,7 +93,7 @@ class MenuHandlersTest {
             .onContextMenu(a -> "menu")
             .onMiddlePress("close");
     Node<Object> tree = UI.column(tab, UI.row().grow(1).onPress("rest")).grow(1);
-    var m = Layout.measure(UI.column(tree).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+    var m = Layout.measure(UI.column(tree).grow(1), Size.of(200, 100), Trees.TEXT);
     var on = feed(Interaction.initial(), new Pointer.MiddleDown(Point.of(x, 10)), m);
     assertThat(sent(on)).containsExactly("close");
     assertThat(on.state().focus()).isEmpty();
@@ -101,8 +106,7 @@ class MenuHandlersTest {
    * the platform's command key; with none held, or others, it sends its plain press.
    */
   @Property(tries = 200)
-  void aPressWithModifiersHeldSendsTheirMessage(
-      @ForAll java.util.Set<lotus.api.Modifier> held, @ForAll boolean mac) {
+  void aPressWithModifiersHeldSendsTheirMessage(@ForAll Set<Modifier> held, @ForAll boolean mac) {
     var platform = mac ? Platform.MAC : Platform.LINUX;
     Node<Object> row =
         UI.row()
@@ -110,7 +114,7 @@ class MenuHandlersTest {
             .onPress("press")
             .onPressHeld("mod", "toggle")
             .onPressHeld("shift", "range");
-    var m = Layout.measure(UI.column(row).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+    var m = Layout.measure(UI.column(row).grow(1), Size.of(200, 100), Trees.TEXT);
     var at = Point.of(50, 15);
     var s =
         Interaction.step(
@@ -127,9 +131,9 @@ class MenuHandlersTest {
             Trees.TEXT,
             platform);
     var expected =
-        held.equals(java.util.Set.of(platform.command()))
+        held.equals(Set.of(platform.command()))
             ? "toggle"
-            : held.equals(java.util.Set.of(lotus.api.Modifier.SHIFT)) ? "range" : "press";
+            : held.equals(Set.of(Modifier.SHIFT)) ? "range" : "press";
     assertThat(sent(up)).containsExactly(expected);
   }
 
@@ -143,7 +147,7 @@ class MenuHandlersTest {
         UI.row(
             UI.input("hello", "", v -> "edit:" + v).width(150),
             UI.row().width(40).height(20).onPress("close").pressKeys("mod-a"));
-    var m = Layout.measure(UI.column(tree).grow(1), lotus.core.Size.of(200, 100), Trees.TEXT);
+    var m = Layout.measure(UI.column(tree).grow(1), Size.of(200, 100), Trees.TEXT);
     var s = Interaction.initial();
     var menu = feed(s, new Pointer.SecondaryDown(Point.of(10, 5)), m); // the field takes focus
     assertThat(menu.state().focus()).isPresent();
@@ -182,17 +186,17 @@ class MenuHandlersTest {
    */
   @Example
   void aPressedBoxShowsItsActiveStyle() {
-    var hover = lotus.api.Color.rgb(1, 2, 3);
-    var down = lotus.api.Color.rgb(9, 9, 9);
+    var hover = Color.rgb(1, 2, 3);
+    var down = Color.rgb(9, 9, 9);
     Node<Object> tree =
         UI.column(
             UI.row()
                 .width(100)
                 .height(30)
                 .onPress("go")
-                .hover(lotus.api.Style.empty().background(hover))
-                .active(lotus.api.Style.empty().background(down)));
-    var m = Layout.measure(tree, lotus.core.Size.of(200, 100), Trees.TEXT);
+                .hover(Style.empty().background(hover))
+                .active(Style.empty().background(down)));
+    var m = Layout.measure(tree, Size.of(200, 100), Trees.TEXT);
     var at = Point.of(50, 15);
     var moved = feed(Interaction.initial(), new Pointer.Move(at), m);
     assertThat(background(moved.state(), m)).contains(hover);
@@ -202,8 +206,7 @@ class MenuHandlersTest {
     assertThat(background(up.state(), m)).contains(hover);
   }
 
-  private static java.util.Optional<lotus.api.Color> background(
-      Interaction.State<Object> s, Measured<Object> m) {
+  private static Optional<Color> background(Interaction.State<Object> s, Measured<Object> m) {
     var styles = Interaction.overlay(s, m, Trees.TEXT, Platform.MAC).styles();
     return styles.values().stream().flatMap(st -> st.background().stream()).findFirst();
   }

@@ -4,9 +4,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -97,7 +99,7 @@ public final class Functions {
             args.get("values")
                 .filter(v -> v instanceof Json.Arr)
                 .map(v -> ((Json.Arr) v).items())
-                .orElse(java.util.List.of());
+                .orElse(List.of());
         boolean all = name.equals("and");
         boolean out = all;
         for (int i = 0; i < values.size(); i++) {
@@ -119,7 +121,7 @@ public final class Functions {
     var out = new StringBuilder();
     while (m.find()) {
       var v = path.apply(m.group(1).strip()).flatMap(Json::scalarText).orElse("");
-      m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(v));
+      m.appendReplacement(out, Matcher.quoteReplacement(v));
     }
     m.appendTail(out);
     return out.toString();

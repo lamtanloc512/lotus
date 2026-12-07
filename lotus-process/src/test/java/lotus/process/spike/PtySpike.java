@@ -1,6 +1,7 @@
 package lotus.process.spike;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
@@ -722,7 +723,7 @@ public final class PtySpike {
       try {
         var stat = Files.readString(Path.of("/proc", Long.toString(pid), "stat"));
         return stat.charAt(stat.lastIndexOf(')') + 2) != 'Z';
-      } catch (java.io.IOException | RuntimeException e) {
+      } catch (IOException | RuntimeException e) {
         return true;
       }
     }

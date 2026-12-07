@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import lotus.agent.AtomicFile;
 
 /**
  * The {@link Trust} record on disk, {@code ~/.lotuspad/trusted.json}: read whole, and written
@@ -40,7 +41,7 @@ final class TrustFile {
     for (var s : sources) {
       trust = trust.grant(s);
     }
-    lotus.agent.AtomicFile.writeString(of(home), trust.render() + "\n");
+    AtomicFile.writeString(of(home), trust.render() + "\n");
     return trust;
   }
 }

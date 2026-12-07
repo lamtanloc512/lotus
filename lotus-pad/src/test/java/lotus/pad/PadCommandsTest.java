@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 import lotus.api.Handler;
+import lotus.api.Menu;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -41,7 +43,7 @@ class PadCommandsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -106,11 +108,9 @@ class PadCommandsTest {
     var items =
         bar.stream()
             .flatMap(m -> m.items().stream())
-            .filter(i -> i instanceof lotus.api.Menu.Command)
-            .map(i -> (lotus.api.Menu.Command) i)
-            .collect(
-                Collectors.toMap(
-                    lotus.api.Menu.Command::label, lotus.api.Menu.Command::keystroke, (a, b) -> a));
+            .filter(i -> i instanceof Menu.Command)
+            .map(i -> (Menu.Command) i)
+            .collect(Collectors.toMap(Menu.Command::label, Menu.Command::keystroke, (a, b) -> a));
     assertThat(items)
         .containsEntry("New Session", "mod-n")
         .containsEntry("Save", "mod-s")
@@ -130,7 +130,7 @@ class PadCommandsTest {
         .containsEntry("Go to Next Reference", "f4")
         .containsEntry("Go to Previous Reference", "shift-f4");
     assertThat(bar)
-        .extracting(lotus.api.Menu::title)
+        .extracting(Menu::title)
         .containsExactly("Agent", "File", "Edit", "Find", "View", "Terminal");
   }
 

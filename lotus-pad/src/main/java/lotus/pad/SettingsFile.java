@@ -1,14 +1,19 @@
 package lotus.pad;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import lotus.agent.AtomicFile;
 import lotus.agent.Json;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.kit.Kit;
 
 /**
  * The settings as a {@code settings.json} in Zed's shape: the user's in {@code
@@ -167,7 +172,7 @@ final class SettingsFile {
         case '\r' -> out.append("\\r");
         default -> {
           if (ch < 0x20) {
-            out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) ch));
+            out.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
           } else {
             out.append(ch);
           }
@@ -340,9 +345,9 @@ final class SettingsFile {
             m,
             Cmd.perform(
                 () -> {
-                  java.nio.file.Files.createDirectories(file.getParent());
-                  if (!java.nio.file.Files.exists(file)) {
-                    lotus.agent.AtomicFile.writeString(file, text);
+                  Files.createDirectories(file.getParent());
+                  if (!Files.exists(file)) {
+                    AtomicFile.writeString(file, text);
                   }
                   return file;
                 },
@@ -351,7 +356,7 @@ final class SettingsFile {
       case EditProject() when m.welcome() ->
           Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "Open a folder first",
               "A project's settings belong to its folder: choose one with Open Folder.");
       case EditProject() -> {
@@ -360,9 +365,9 @@ final class SettingsFile {
             m,
             Cmd.perform(
                 () -> {
-                  java.nio.file.Files.createDirectories(file.getParent());
-                  if (!java.nio.file.Files.exists(file)) {
-                    java.nio.file.Files.writeString(
+                  Files.createDirectories(file.getParent());
+                  if (!Files.exists(file)) {
+                    Files.writeString(
                         file,
                         "// Settings for this project, over your own. Only the"
                             + " settings Lotuspad keeps per project apply here.\n{\n}\n");
@@ -378,8 +383,8 @@ final class SettingsFile {
             m,
             Cmd.perform(
                 () -> {
-                  java.nio.file.Files.createDirectories(file.getParent());
-                  lotus.agent.AtomicFile.writeString(file, text);
+                  Files.createDirectories(file.getParent());
+                  AtomicFile.writeString(file, text);
                   return file;
                 },
                 Ready::new));
@@ -388,10 +393,8 @@ final class SettingsFile {
           file.fold(
               f ->
                   Pad.update(
-                      m.harness(m.harness().dialog(java.util.Optional.empty())),
-                      new Pad.Open(f, true),
-                      env),
-              e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the settings file", e));
+                      m.harness(m.harness().dialog(Optional.empty())), new Pad.Open(f, true), env),
+              e -> Toasts.show(m, Kit.Tone.ERROR, "Could not open the settings file", e));
       case ProjectRead(var root, var text, var trust) ->
           !root.equals(m.root())
               ? Next.of(m)
@@ -424,7 +427,7 @@ final class SettingsFile {
     var home = Path.of(System.getProperty("user.home"));
     return Cmd.perform(
         () -> {
-          var text = java.nio.file.Files.exists(file) ? java.nio.file.Files.readString(file) : "";
+          var text = Files.exists(file) ? Files.readString(file) : "";
           return Map.entry(text, TrustFile.read(home));
         },
         r ->
@@ -475,12 +478,12 @@ final class SettingsFile {
         r.problems().isEmpty()
             ? Toasts.show(
                 kept.state(),
-                lotus.kit.Kit.Tone.SUCCESS,
+                Kit.Tone.SUCCESS,
                 "Settings applied",
                 mine ? "Your settings.json is in use." : "This project's settings are in use.")
             : Toasts.show(
                 kept.state(),
-                lotus.kit.Kit.Tone.WARNING,
+                Kit.Tone.WARNING,
                 r.problems().size() == 1
                     ? "1 problem in the settings"
                     : r.problems().size() + " problems in the settings",

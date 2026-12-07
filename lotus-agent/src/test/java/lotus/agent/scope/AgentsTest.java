@@ -2,8 +2,12 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpServer;
+import io.agentscope.core.message.Base64Source;
 import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.ChatResponse;
@@ -11,20 +15,35 @@ import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
+import lotus.agent.EventOrder;
 import lotus.agent.FileChange;
+import lotus.agent.McpServers;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.api.Assertions;
+import org.assertj.core.groups.Tuple;
 import reactor.core.publisher.Flux;
 
 /**
@@ -46,20 +65,17 @@ class AgentsTest {
   }
 
   /** A server on the loopback address that counts the requests it gets, for the web_fetch tests. */
-  private com.sun.net.httpserver.HttpServer pages;
+  private HttpServer pages;
 
-  private final java.util.concurrent.atomic.AtomicInteger hits =
-      new java.util.concurrent.atomic.AtomicInteger();
+  private final AtomicInteger hits = new AtomicInteger();
 
   private String pageUrl() throws IOException {
-    pages =
-        com.sun.net.httpserver.HttpServer.create(
-            new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+    pages = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     pages.createContext(
         "/doc",
         ex -> {
           hits.incrementAndGet();
-          var body = "fetched page".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          var body = "fetched page".getBytes(StandardCharsets.UTF_8);
           ex.getResponseHeaders().add("Content-Type", "text/plain");
           ex.sendResponseHeaders(200, body.length);
           ex.getResponseBody().write(body);
@@ -76,7 +92,7 @@ class AgentsTest {
     }
     for (var folder : List.of(root, userFolder)) {
       try (var walk = Files.walk(folder)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -139,7 +155,7 @@ class AgentsTest {
       assertThat(s.phase()).isEqualTo(Session.Phase.ASKING);
       assertThat(s.asking())
           .extracting(Session.Tool::name, Session.Tool::path)
-          .containsExactly(org.assertj.core.groups.Tuple.tuple("edit_file", "Greeting.java"));
+          .containsExactly(Tuple.tuple("edit_file", "Greeting.java"));
       assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old");
 
       var more = new ArrayList<AgentEvent>();
@@ -173,7 +189,7 @@ class AgentsTest {
         int n = calls.incrementAndGet();
         seen.add(
             messages.stream()
-                .filter(m -> m.getRole() == io.agentscope.core.message.MsgRole.USER)
+                .filter(m -> m.getRole() == MsgRole.USER)
                 .map(Msg::getTextContent)
                 .toList());
         if (n == at) {
@@ -208,8 +224,8 @@ class AgentsTest {
   @Example
   void aSteerJoinsTheConversationBeforeTheNextStep() {
     var seen = new ArrayList<List<String>>();
-    var steered = new java.util.concurrent.atomic.AtomicBoolean();
-    var holder = new java.util.concurrent.atomic.AtomicReference<Agents>();
+    var steered = new AtomicBoolean();
+    var holder = new AtomicReference<Agents>();
     try (var agents =
         new Agents(
             root,
@@ -251,8 +267,8 @@ class AgentsTest {
   @Example
   void aSteerDuringTheLastStepIsLeftForTheNextRequest() {
     var seen = new ArrayList<List<String>>();
-    var steered = new java.util.concurrent.atomic.AtomicBoolean();
-    var holder = new java.util.concurrent.atomic.AtomicReference<Agents>();
+    var steered = new AtomicBoolean();
+    var holder = new AtomicReference<Agents>();
     try (var agents =
         new Agents(
             root,
@@ -320,17 +336,17 @@ class AgentsTest {
       var problems =
           agents.connect(
               List.of(
-                  new lotus.agent.McpServers.Server(
+                  new McpServers.Server(
                       "fake",
-                      lotus.agent.McpServers.Kind.STDIO,
+                      McpServers.Kind.STDIO,
                       "python3",
                       List.of(script.toString()),
                       Map.of(),
                       "",
                       Map.of()),
-                  new lotus.agent.McpServers.Server(
+                  new McpServers.Server(
                       "missing",
-                      lotus.agent.McpServers.Kind.STDIO,
+                      McpServers.Kind.STDIO,
                       "/no/such/server",
                       List.of(),
                       Map.of(),
@@ -494,7 +510,7 @@ class AgentsTest {
     Files.writeString(
         userFolder.resolve("agents/ghost.md"),
         "---\ndescription: Haunts\nmodel: no-such\n---\nBoo.\n");
-    var asked = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    var asked = new CopyOnWriteArrayList<String>();
     var mainCalls = new AtomicInteger();
     Model main =
         new Model() {
@@ -529,7 +545,7 @@ class AgentsTest {
             return "big-1";
           }
         };
-    java.util.function.Function<String, Model> models =
+    Function<String, Model> models =
         name -> {
           asked.add(name);
           if (!name.equals("small-1")) {
@@ -569,7 +585,7 @@ class AgentsTest {
                   && a.state() == Session.AgentState.FAILED
                   && a.error().contains("no-such"));
       assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
-      assertThat(lotus.agent.EventOrder.violations(events)).isEmpty();
+      assertThat(EventOrder.violations(events)).isEmpty();
     }
   }
 
@@ -577,7 +593,7 @@ class AgentsTest {
   @Example
   void aMentionedPictureGoesAsAnImage() throws Exception {
     Files.write(root.resolve("mock.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
-    var seen = new ArrayList<io.agentscope.core.message.ContentBlock>();
+    var seen = new ArrayList<ContentBlock>();
     Model model =
         new Model() {
           @Override
@@ -596,14 +612,13 @@ class AgentsTest {
       agents.run("s1", "Make it look like @mock.png and @missing.png", Session.Mode.ASK, e -> {});
     }
     assertThat(seen)
-        .filteredOn(b -> b instanceof io.agentscope.core.message.ImageBlock)
+        .filteredOn(b -> b instanceof ImageBlock)
         .hasSize(1)
         .first()
         .satisfies(b ->
-            assertThat(((io.agentscope.core.message.ImageBlock) b).getSource())
+            assertThat(((ImageBlock) b).getSource())
                 .isInstanceOfSatisfying(
-                    io.agentscope.core.message.Base64Source.class,
-                    s -> assertThat(s.getMediaType()).isEqualTo("image/png")));
+                    Base64Source.class, s -> assertThat(s.getMediaType()).isEqualTo("image/png")));
   }
 
   /** An edit rule lets the agent edit that file without asking, set on the running agent. */
@@ -670,8 +685,8 @@ class AgentsTest {
           .contains(
               new AgentEvent.Todos(
                   List.of(
-                      new lotus.agent.Todo("Read the code", lotus.agent.Todo.State.ACTIVE),
-                      new lotus.agent.Todo("Fix it", lotus.agent.Todo.State.PENDING))));
+                      new Todo("Read the code", Todo.State.ACTIVE),
+                      new Todo("Fix it", Todo.State.PENDING))));
       assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
     }
   }
@@ -727,7 +742,7 @@ class AgentsTest {
   void toolsStayInsideTheFolder() {
     var tools = new ProjectTools(root);
     assertThat(tools.resolve("a/b.txt").startsWith(root)).isTrue();
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> tools.resolve("../outside.txt"))
+    Assertions.assertThatThrownBy(() -> tools.resolve("../outside.txt"))
         .isInstanceOf(IllegalArgumentException.class);
     assertThat(Agents.pathOf("{\"path\":\"src/A.java\",\"content\":\"x\"}"))
         .isEqualTo("src/A.java");
@@ -941,7 +956,7 @@ class AgentsTest {
   /** With no command list, a fetch is treated as {@code execute} is in every mode. */
   @Example
   void aFetchIsTreatedLikeExecuteInEveryMode() throws IOException {
-    var seen = new java.util.LinkedHashMap<Session.Mode, String>();
+    var seen = new LinkedHashMap<Session.Mode, String>();
     for (var mode : Session.Mode.values()) {
       var command = new ArrayList<AgentEvent>();
       try (var agents = new Agents(root, runs("echo hello"), AgentOptions.DEFAULT, userFolder)) {
@@ -1069,7 +1084,7 @@ class AgentsTest {
   @Example
   void aToolsTextIsNotAJsonString() {
     var block = new PlainText().convert("line \"one\"\nline two", String.class);
-    assertThat(((io.agentscope.core.message.TextBlock) block.getOutput().get(0)).getText())
+    assertThat(((TextBlock) block.getOutput().get(0)).getText())
         .isEqualTo("line \"one\"\nline two");
   }
 
@@ -1117,7 +1132,7 @@ class AgentsTest {
    * The context view: what the agent puts in front of every request, measured from what it really
    * sends.
    */
-  @net.jqwik.api.Example
+  @Example
   void itListsWhatEveryRequestCarries() throws Exception {
     Files.writeString(root.resolve("AGENTS.md"), "Use tabs.\n");
     Files.writeString(userFolder.resolve("AGENTS.md"), "Answer briefly.\n");
@@ -1130,29 +1145,27 @@ class AgentsTest {
             root, scripted("Greeting.java", "old", "new"), AgentOptions.DEFAULT, userFolder)) {
       var c = agents.carried("cached");
       assertThat(c.caching()).isEqualTo("cached");
-      var kinds = c.groups().stream().map(lotus.agent.Context.Group::kind).toList();
+      var kinds = c.groups().stream().map(Context.Group::kind).toList();
       assertThat(kinds)
           .contains(
-              lotus.agent.Context.Kind.SYSTEM,
-              lotus.agent.Context.Kind.INSTRUCTIONS,
-              lotus.agent.Context.Kind.SKILL,
-              lotus.agent.Context.Kind.TOOL);
+              Context.Kind.SYSTEM,
+              Context.Kind.INSTRUCTIONS,
+              Context.Kind.SKILL,
+              Context.Kind.TOOL);
       assertThat(c.parts())
-          .filteredOn(p ->
-              p.kind() == lotus.agent.Context.Kind.INSTRUCTIONS
-                  && p.sent() == lotus.agent.Context.Sent.EVERY)
-          .extracting(lotus.agent.Context.Part::name)
+          .filteredOn(p -> p.kind() == Context.Kind.INSTRUCTIONS && p.sent() == Context.Sent.EVERY)
+          .extracting(Context.Part::name)
           .containsExactly("AGENTS.md", "AGENTS.md");
       assertThat(c.parts())
-          .filteredOn(p -> p.kind() == lotus.agent.Context.Kind.TOOL)
-          .extracting(lotus.agent.Context.Part::name)
+          .filteredOn(p -> p.kind() == Context.Kind.TOOL)
+          .extracting(Context.Part::name)
           .contains("read_file", "edit_file", "skill", "task");
       assertThat(c.parts())
           .filteredOn(p -> p.name().equals("pdf"))
           .singleElement()
-          .satisfies(p -> assertThat(p.sent()).isEqualTo(lotus.agent.Context.Sent.ON_USE));
+          .satisfies(p -> assertThat(p.sent()).isEqualTo(Context.Sent.ON_USE));
       assertThat(c.parts())
-          .filteredOn(p -> p.sent() == lotus.agent.Context.Sent.EVERY)
+          .filteredOn(p -> p.sent() == Context.Sent.EVERY)
           .allMatch(p -> p.chars() > 0);
       assertThat(c.partial()).isFalse();
     }

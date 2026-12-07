@@ -196,7 +196,7 @@ public interface GitPort {
     throw unsupported(Git.Args.UNCOMMIT);
   }
 
-  private static GitException unsupported(java.util.List<String> args) {
+  private static GitException unsupported(List<String> args) {
     return new GitException(args, -1, "not supported here", null);
   }
 

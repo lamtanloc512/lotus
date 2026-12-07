@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lotus.api.Highlighter;
@@ -76,7 +77,7 @@ final class TreeSitterEngine implements Engine {
   private final Path work;
   private Parser parser;
   private Query query;
-  private final Map<String, String> scopeOf = new java.util.HashMap<>();
+  private final Map<String, String> scopeOf = new HashMap<>();
   private Styles styles;
   private Doc doc;
   private Tree tree;

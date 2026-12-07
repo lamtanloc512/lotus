@@ -5,15 +5,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.Git;
 import lotus.kit.Theme;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -40,7 +44,7 @@ class ProjectSearchTest {
     var text =
         Arbitraries.of("ab", "a", "b\n?", "x|ab", "(a)(b)", "\\s+", "😀", "\\r|\\n", "\\n", "\\R");
     var bool = Arbitraries.of(true, false);
-    return net.jqwik.api.Combinators.combine(text, bool, bool, bool)
+    return Combinators.combine(text, bool, bool, bool)
         .as((t, regex, cas, word) ->
             new Search.Find(t, new Search.Options(regex, cas, word, Optional.empty())));
   }
@@ -61,14 +65,13 @@ class ProjectSearchTest {
     if (all.isOk() && each.isOk()) {
       var out = new StringBuilder();
       int at = 0;
-      for (var r : ((lotus.api.Result.Ok<List<Search.Replacement>>) each).value()) {
+      for (var r : ((Result.Ok<List<Search.Replacement>>) each).value()) {
         out.append(text, at, r.range().start()).append(r.text());
         at = r.range().end();
       }
       out.append(text.substring(at));
       var expected = Search.replaceAll(text, find, safe(find, with));
-      assertThat(out.toString())
-          .isEqualTo(((lotus.api.Result.Ok<Search.Replaced>) expected).value().text());
+      assertThat(out.toString()).isEqualTo(((Result.Ok<Search.Replaced>) expected).value().text());
     }
   }
 
@@ -93,8 +96,8 @@ class ProjectSearchTest {
     var edits = ProjectSearch.edits(text, find, w);
     assertThat(edits.isOk()).isEqualTo(all.isOk());
     if (all.isOk()) {
-      var applied = Lsp.apply(text, ((lotus.api.Result.Ok<List<Lsp.Edit>>) edits).value());
-      assertThat(applied).isEqualTo(((lotus.api.Result.Ok<Search.Replaced>) all).value().text());
+      var applied = Lsp.apply(text, ((Result.Ok<List<Lsp.Edit>>) edits).value());
+      assertThat(applied).isEqualTo(((Result.Ok<Search.Replaced>) all).value().text());
     }
   }
 
@@ -106,7 +109,7 @@ class ProjectSearchTest {
     if (!hits.isOk()) {
       return;
     }
-    for (var h : ((lotus.api.Result.Ok<List<ProjectSearch.Hit>>) hits).value()) {
+    for (var h : ((Result.Ok<List<ProjectSearch.Hit>>) hits).value()) {
       int i = h.range().start();
       boolean inBreak =
           i > 0 && i < text.length() && text.charAt(i - 1) == '\r' && text.charAt(i) == '\n';
@@ -127,13 +130,13 @@ class ProjectSearchTest {
     var text = "first\n\t\tlet value = 1;\n" + "x".repeat(200) + "needle" + "y".repeat(300);
     var find = new Search.Find("value", Search.Options.DEFAULT);
     var h =
-        ((lotus.api.Result.Ok<List<ProjectSearch.Hit>>) ProjectSearch.hits(text, find, 10))
+        ((Result.Ok<List<ProjectSearch.Hit>>) ProjectSearch.hits(text, find, 10))
             .value()
             .getFirst();
     assertThat(h.start()).isEqualTo(new Lsp.Pos(1, 6));
     assertThat(h.preview()).isEqualTo("let value = 1;");
     var far =
-        ((lotus.api.Result.Ok<List<ProjectSearch.Hit>>)
+        ((Result.Ok<List<ProjectSearch.Hit>>)
                 ProjectSearch.hits(text, new Search.Find("needle", Search.Options.DEFAULT), 10))
             .value()
             .getFirst();
@@ -158,7 +161,7 @@ class ProjectSearchTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -258,9 +261,7 @@ class ProjectSearchTest {
     var repo =
         Changes.Repo.of(
             root.toAbsolutePath().normalize(),
-            new lotus.git.Git.Status(
-                new lotus.git.Git.Head("abc", "main", "", 0, 0),
-                List.of(new lotus.git.Git.Ignored("src/"))),
+            new Git.Status(new Git.Head("abc", "main", "", 0, 0), List.of(new Git.Ignored("src/"))),
             List.of(),
             Optional.empty());
     var index = List.of(root.resolve("a.txt"), root.resolve("src/b.txt"));

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 import lotus.api.Color;
 import lotus.api.Highlighter;
 import lotus.api.Syntax;
@@ -72,7 +73,7 @@ class RainbowLawsTest {
     var lines = lines(RAINBOW, List.of("f(a[0], {", "\"(\" }) ]"));
     var first = lines.get(0).tokens();
     var colour =
-        (java.util.function.BiFunction<List<Highlighter.Token>, Integer, Color>)
+        (BiFunction<List<Highlighter.Token>, Integer, Color>)
             (tokens, at) ->
                 tokens.stream()
                     .filter(t -> t.start() == at && t.end() == at + 1)

@@ -2,7 +2,12 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.agentscope.core.agent.RuntimeContext;
 import java.nio.file.Files;
+import java.util.Comparator;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import lotus.process.PipeProcesses;
 import net.jqwik.api.Example;
 
 /**
@@ -15,7 +20,7 @@ class BackgroundToolsTest {
   @Example
   void startReadStop() throws Exception {
     var root = Files.createTempDirectory("background");
-    try (var tools = new BackgroundTools(root, new lotus.process.PipeProcesses())) {
+    try (var tools = new BackgroundTools(root, new PipeProcesses())) {
       var started = tools.start("echo listening on 8080; sleep 30", "server");
       assertThat(started).startsWith("server is running").contains("listening on 8080");
       assertThat(tools.start("sleep 1", "server")).startsWith("Error: server is running already");
@@ -26,7 +31,7 @@ class BackgroundToolsTest {
       assertThat(tools.start("echo done", "server")).contains("done"); // the name is free again
     } finally {
       try (var walk = Files.walk(root)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -34,7 +39,7 @@ class BackgroundToolsTest {
   @Example
   void closingKillsACommandLeftRunningAndItsChildren() throws Exception {
     var root = Files.createTempDirectory("background");
-    var tools = new BackgroundTools(root, new lotus.process.PipeProcesses());
+    var tools = new BackgroundTools(root, new PipeProcesses());
     tools.start("sleep 30 & echo started; wait", "sleeper");
     var pids =
         ProcessHandle.current()
@@ -45,7 +50,7 @@ class BackgroundToolsTest {
     tools.close();
     tools.close();
     for (var h : pids) {
-      h.onExit().get(5, java.util.concurrent.TimeUnit.SECONDS);
+      h.onExit().get(5, TimeUnit.SECONDS);
       assertThat(h.isAlive()).isFalse();
     }
   }
@@ -53,11 +58,11 @@ class BackgroundToolsTest {
   @Example
   void aRunningCommandMovedToTheBackgroundAnswersAndGoesOn() throws Exception {
     var root = Files.createTempDirectory("background");
-    var ctx = io.agentscope.core.agent.RuntimeContext.builder().userId("u").sessionId("s1").build();
-    try (var background = new BackgroundTools(root, new lotus.process.PipeProcesses())) {
+    var ctx = RuntimeContext.builder().userId("u").sessionId("s1").build();
+    try (var background = new BackgroundTools(root, new PipeProcesses())) {
       var tools = new ProjectTools(root, background);
       assertThat(tools.detach("s1")).as("nothing runs yet").isFalse();
-      var answer = new java.util.concurrent.CompletableFuture<String>();
+      var answer = new CompletableFuture<String>();
       Thread.ofVirtual()
           .start(() -> {
             try {
@@ -70,7 +75,7 @@ class BackgroundToolsTest {
       while (!tools.detach("s1") && System.currentTimeMillis() < until) {
         Thread.sleep(20);
       }
-      var text = answer.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      var text = answer.get(5, TimeUnit.SECONDS);
       assertThat(text).startsWith("The user moved it to the background as command-1");
       until = System.currentTimeMillis() + 5000;
       while (!background.read("command-1").contains("started")
@@ -82,7 +87,7 @@ class BackgroundToolsTest {
       assertThat(tools.detach("s1")).as("its call answered").isFalse();
     } finally {
       try (var walk = Files.walk(root)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

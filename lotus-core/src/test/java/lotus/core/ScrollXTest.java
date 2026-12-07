@@ -7,6 +7,7 @@ import java.util.List;
 import lotus.api.Axis;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -45,7 +46,7 @@ class ScrollXTest {
         new Node.Box<String>(
             Axis.COLUMN,
             children,
-            Style.empty().width(WIDTH).scrollX().scrollY(lotus.api.ScrollAnchor.START),
+            Style.empty().width(WIDTH).scrollX().scrollY(ScrollAnchor.START),
             List.of());
     return Layout.measure(
         new Node.Box<>(Axis.ROW, List.of(column), Style.empty(), List.of()),
@@ -67,10 +68,7 @@ class ScrollXTest {
           Math.max(
               widest,
               Trees.TEXT
-                  .measure(
-                      r,
-                      lotus.core.TextSpec.of(Style.empty()).singleLine(),
-                      Float.POSITIVE_INFINITY)
+                  .measure(r, TextSpec.of(Style.empty()).singleLine(), Float.POSITIVE_INFINITY)
                   .width());
     }
     for (var child : box.children()) {

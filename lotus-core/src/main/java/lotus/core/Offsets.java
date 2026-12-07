@@ -1,5 +1,6 @@
 package lotus.core;
 
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,7 @@ public final class Offsets {
    */
   static <M> Offsets of(Map<NodeId, LayoutBox<M>> boxes, Map<NodeId, Float> offsets) {
     Objects.requireNonNull(offsets, "offsets");
-    var byId = new java.util.HashMap<NodeId, Float>();
+    var byId = new HashMap<NodeId, Float>();
     var byBox = new IdentityHashMap<LayoutBox<?>, float[]>();
     boxes.forEach((id, box) -> {
       float y = valueOf(offsets.get(id));

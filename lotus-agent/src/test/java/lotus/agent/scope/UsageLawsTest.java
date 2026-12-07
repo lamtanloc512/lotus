@@ -3,6 +3,7 @@ package lotus.agent.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.agentscope.core.model.ChatUsage;
+import lotus.agent.AgentEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -26,7 +27,7 @@ class UsageLawsTest {
             .cachedTokens(1_000)
             .cacheCreationTokens(20)
             .build();
-    assertThat(Agents.usage(u)).isEqualTo(new lotus.agent.AgentEvent.Usage(1_023, 1_000, 9, 0));
+    assertThat(Agents.usage(u)).isEqualTo(new AgentEvent.Usage(1_023, 1_000, 9, 0));
   }
 
   @Property

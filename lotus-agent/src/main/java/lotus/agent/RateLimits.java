@@ -3,6 +3,7 @@ package lotus.agent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -90,7 +91,7 @@ public record RateLimits(List<Window> windows) {
    * resetsAt} separated by tabs, a backend's windows in their order. Law ({@code
    * RateLimitsLawsTest}): {@link #parse} of it gives back every backend that has a window.
    */
-  public static String render(java.util.Map<String, RateLimits> byBackend) {
+  public static String render(Map<String, RateLimits> byBackend) {
     var out = new StringBuilder();
     byBackend.forEach((backend, limits) ->
         limits.windows.forEach(w ->
@@ -108,7 +109,7 @@ public record RateLimits(List<Window> windows) {
   }
 
   /** The limits a file {@link #render}ed holds; a line it cannot read is passed over. */
-  public static java.util.Map<String, RateLimits> parse(String text) {
+  public static Map<String, RateLimits> parse(String text) {
     var windows = new LinkedHashMap<String, List<Window>>();
     for (var line : text.split("\n")) {
       var f = line.split("\t", -1);

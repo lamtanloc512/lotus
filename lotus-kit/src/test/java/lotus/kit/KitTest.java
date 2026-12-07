@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.Handler;
 import lotus.api.Node;
@@ -59,7 +60,7 @@ class KitTest {
         var fresh =
             k.ui()
                 .row(k.ui().spacer(), k.icon(Icons.X, m.icon()), k.ui().spacer())
-                .align(lotus.api.Align.CENTER)
+                .align(Align.CENTER)
                 .width(m.height())
                 .height(m.height())
                 .radius(m.radius())

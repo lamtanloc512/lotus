@@ -6,13 +6,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import lotus.agent.AgentEvent;
 import lotus.agent.FileChange;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.SessionCodec;
 import lotus.api.Result;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -32,7 +45,7 @@ class SessionFilesTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(dir.getParent())) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -62,16 +75,16 @@ class SessionFilesTest {
             ok ->
                 assertThat(ok.value())
                     .isEqualTo(
-                        new lotus.agent.SessionCodec.Summary(
+                        new SessionCodec.Summary(
                             "s1",
                             "Add a file",
                             "/work/app",
                             42,
                             2,
                             1))); // the request and its checkpoint
-    var back = ((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value();
+    var back = ((Result.Ok<SavedSession>) store.load(name)).value();
     assertThat(back.session().items()).hasSize(2);
-    assertThat(back.session().items().get(1)).isInstanceOf(lotus.agent.Session.Checkpoint.class);
+    assertThat(back.session().items().get(1)).isInstanceOf(Session.Checkpoint.class);
     assertThat(back.session().changes())
         .containsEntry("a.txt", new FileChange("a.txt", "", "new\n"));
     assertThat(back.root()).isEqualTo("/work/app");
@@ -89,7 +102,7 @@ class SessionFilesTest {
       assertThat(names.map(p -> p.getFileName().toString()).toList())
           .containsExactly(name + ".session");
     }
-    assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session().title())
+    assertThat(((Result.Ok<SavedSession>) store.load(name)).value().session().title())
         .isEqualTo("second");
   }
 
@@ -105,7 +118,7 @@ class SessionFilesTest {
     assertThat(store.load(name))
         .isInstanceOfSatisfying(
             Result.Ok.class,
-            ok -> assertThat(((lotus.agent.SavedSession) ok.value()).session()).isEqualTo(renamed));
+            ok -> assertThat(((SavedSession) ok.value()).session()).isEqualTo(renamed));
 
     store.delete(name);
     store.save(name, renamed, root, 3);
@@ -120,20 +133,18 @@ class SessionFilesTest {
     var store = files();
     var name = store.name("s1");
     store.save(name, asked("kept"), Path.of("/p"));
-    net.jqwik.api.Assume.that(
+    Assume.that(
         Files.getFileStore(dir).supportsFileAttributeView("posix")
             && !"root".equals(System.getProperty("user.name")));
     var target = dir.resolve(name + ".session");
     var saved = Files.readString(target);
-    Files.setPosixFilePermissions(
-        dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+    Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"));
     var nextRun = files(); // writes the whole file, as the first save of a run does
     try {
       assertThatThrownBy(() -> nextRun.save(name, asked("lost"), Path.of("/p")))
           .isInstanceOf(IOException.class);
     } finally {
-      Files.setPosixFilePermissions(
-          dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+      Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwxr-xr-x"));
     }
     assertThat(Files.readString(target)).isEqualTo(saved);
     try (var names = Files.list(dir)) {
@@ -170,20 +181,16 @@ class SessionFilesTest {
       before = size;
     }
     var last = s.titled("Title 2");
-    assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session())
-        .isEqualTo(last);
+    assertThat(((Result.Ok<SavedSession>) store.load(name)).value().session()).isEqualTo(last);
     assertThat(store.list().getFirst().summary())
         .isInstanceOfSatisfying(
             Result.Ok.class,
-            ok ->
-                assertThat(((lotus.agent.SessionCodec.Summary) ok.value()).title())
-                    .isEqualTo("Title 2"));
+            ok -> assertThat(((SessionCodec.Summary) ok.value()).title()).isEqualTo("Title 2"));
 
-    Files.writeString(
-        target, "\n", java.nio.file.StandardOpenOption.APPEND); // another hand on the file
+    Files.writeString(target, "\n", StandardOpenOption.APPEND); // another hand on the file
     store.save(name, last.titled("Rewritten"), Path.of("/p"));
     assertThat(Files.readString(target)).doesNotContain("\nblock\t");
-    assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session().title())
+    assertThat(((Result.Ok<SavedSession>) store.load(name)).value().session().title())
         .isEqualTo("Rewritten");
 
     var grown = last;
@@ -201,8 +208,7 @@ class SessionFilesTest {
       }
     }
     assertThat(wholeAgain).isPositive();
-    assertThat(((Result.Ok<lotus.agent.SavedSession>) store.load(name)).value().session())
-        .isEqualTo(grown);
+    assertThat(((Result.Ok<SavedSession>) store.load(name)).value().session()).isEqualTo(grown);
   }
 
   @Example
@@ -212,11 +218,9 @@ class SessionFilesTest {
     Files.writeString(dir.resolve("broken.session"), "lotus-session\t1\nid\ts9\n");
     Files.writeString(
         dir.resolve("future.session"),
-        "lotus-session\t" + (lotus.agent.SessionCodec.VERSION + 1) + "\nwhatever\n");
+        "lotus-session\t" + (SessionCodec.VERSION + 1) + "\nwhatever\n");
     Files.writeString(dir.resolve("notes.txt"), "not a session");
-    var listed =
-        store.list().stream()
-            .collect(java.util.stream.Collectors.toMap(SessionStore.Entry::file, e -> e));
+    var listed = store.list().stream().collect(Collectors.toMap(SessionStore.Entry::file, e -> e));
     assertThat(listed).containsOnlyKeys(store.name("s1"), "broken", "future");
     assertThat(listed.get("broken").summary())
         .isInstanceOfSatisfying(Result.Err.class, e -> assertThat(e.message()).contains("line"));
@@ -245,9 +249,9 @@ class SessionFilesTest {
     assertThatThrownBy(() -> store.delete(name)).isInstanceOf(IOException.class);
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> bad() {
-    return net.jqwik.api.Arbitraries.of("../x", "a/b", "..\\x", ".hidden", "");
+  @Provide
+  Arbitrary<String> bad() {
+    return Arbitraries.of("../x", "a/b", "..\\x", ".hidden", "");
   }
 
   /** Two runs of Lotuspad both call their first session s1: their files differ. */
@@ -272,8 +276,8 @@ class SessionFilesTest {
   void concurrentSavesOfOneSessionLeaveOneWholeFile() throws Exception {
     var store = files();
     var name = store.name("s1");
-    try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-      var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var jobs = new ArrayList<Future<?>>();
       for (int i = 0; i < 50; i++) {
         var s = asked("request " + i);
         jobs.add(

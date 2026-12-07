@@ -1,9 +1,11 @@
 package lotus.pad;
 
+import java.util.List;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -213,15 +215,9 @@ final class FindBar {
     var t = k.theme();
     var o = m.find().options();
     var found =
-        m.doc()
-            .map(d -> Search.all(d.text(), find(m), COUNTED))
-            .orElse(lotus.api.Result.ok(java.util.List.of()));
-    var error =
-        found instanceof lotus.api.Result.Err<java.util.List<TextRange>>(var message)
-            ? message
-            : null;
-    int count =
-        found instanceof lotus.api.Result.Ok<java.util.List<TextRange>>(var list) ? list.size() : 0;
+        m.doc().map(d -> Search.all(d.text(), find(m), COUNTED)).orElse(Result.ok(List.of()));
+    var error = found instanceof Result.Err<List<TextRange>>(var message) ? message : null;
+    int count = found instanceof Result.Ok<List<TextRange>>(var list) ? list.size() : 0;
     var counted =
         m.find().isEmpty() || error != null
             ? ""

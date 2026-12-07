@@ -2,6 +2,7 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
@@ -22,10 +23,14 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.EventOrder;
 import lotus.agent.Session;
+import lotus.agent.TempDirs;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -55,8 +60,8 @@ class EventOrderLawsTest {
 
   @AfterTry
   void clean() {
-    lotus.agent.TempDirs.delete(root);
-    lotus.agent.TempDirs.delete(userFolder);
+    TempDirs.delete(root);
+    TempDirs.delete(userFolder);
   }
 
   /** One thing the model says in a step. */
@@ -155,7 +160,7 @@ class EventOrderLawsTest {
         .id(id)
         .name(name)
         .input(input)
-        .content(new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(input).toString())
+        .content(new ObjectMapper().valueToTree(input).toString())
         .build();
   }
 
@@ -211,8 +216,8 @@ class EventOrderLawsTest {
             Duration.ofSeconds(30),
             Duration.ofMillis(300))) {
       var events = new CopyOnWriteArrayList<AgentEvent>();
-      var stopped = new java.util.concurrent.atomic.AtomicBoolean();
-      java.util.function.Consumer<AgentEvent> listener =
+      var stopped = new AtomicBoolean();
+      Consumer<AgentEvent> listener =
           e -> {
             events.add(e);
             if (events.size() == script.stopAt() && !stopped.getAndSet(true)) {
@@ -274,8 +279,8 @@ class EventOrderLawsTest {
             Duration.ofSeconds(30),
             Duration.ofMillis(300))) {
       var events = new CopyOnWriteArrayList<AgentEvent>();
-      var stopped = new java.util.concurrent.atomic.AtomicBoolean();
-      java.util.function.Consumer<AgentEvent> listener =
+      var stopped = new AtomicBoolean();
+      Consumer<AgentEvent> listener =
           e -> {
             events.add(e);
             if (events.size() == script.stopAt() && !stopped.getAndSet(true)) {
@@ -285,14 +290,14 @@ class EventOrderLawsTest {
       var turn = CompletableFuture.runAsync(() -> agents.run("s1", "go", script.mode(), listener));
       try {
         turn.get(2, TimeUnit.SECONDS);
-      } catch (java.util.concurrent.TimeoutException hung) {
+      } catch (TimeoutException hung) {
         if (script.stopAt() > 0 && !stopped.getAndSet(true)) {
           agents.stop("s1"); // the model hung before the generated point
         }
       }
       try {
         turn.get(10, TimeUnit.SECONDS);
-      } catch (java.util.concurrent.TimeoutException e) {
+      } catch (TimeoutException e) {
         throw new AssertionError("the run never ended: " + events, e);
       }
       // a run paused for approval goes on with the answers; one stopped stays where it paused

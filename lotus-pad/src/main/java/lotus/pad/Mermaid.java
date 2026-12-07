@@ -3,7 +3,9 @@ package lotus.pad;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +23,9 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
+import lotus.kit.TermColors;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -338,7 +343,7 @@ final class Mermaid {
     while (!open.isEmpty()) {
       groups.add(open.pop());
     }
-    var ids = new java.util.HashSet<String>();
+    var ids = new HashSet<String>();
     for (var g : groups) {
       ids.add(g.id());
     }
@@ -687,7 +692,7 @@ final class Mermaid {
   record Graph(
       Dir dir, Map<String, Box> sizes, List<Link> links, List<Group> groups, List<Beside> besides) {
     Graph {
-      sizes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sizes));
+      sizes = Collections.unmodifiableMap(new LinkedHashMap<>(sizes));
       links = List.copyOf(links);
       groups = List.copyOf(groups);
       besides = List.copyOf(besides);
@@ -761,7 +766,7 @@ final class Mermaid {
           c.id(), groups.containsKey(c.parent()) && !c.parent().equals(c.id()) ? c.parent() : "");
     }
     for (var id : groups.keySet()) {
-      var seen = new java.util.HashSet<String>();
+      var seen = new HashSet<String>();
       var x = id;
       while (!x.isEmpty() && seen.add(x)) {
         x = parent.get(x);
@@ -1175,7 +1180,7 @@ final class Mermaid {
         }
       }
       if (reversed[i]) {
-        java.util.Collections.reverse(points);
+        Collections.reverse(points);
       }
       routes.add(points);
     }
@@ -1457,8 +1462,8 @@ final class Mermaid {
      * destructive colour, series in its terminal's blue, green, yellow, magenta, cyan and red, then
      * their bright forms.
      */
-    static Palette of(lotus.kit.Theme t) {
-      var ansi = lotus.kit.TermColors.of(t).ansi();
+    static Palette of(Theme t) {
+      var ansi = TermColors.of(t).ansi();
       var series = new ArrayList<Color>();
       for (int i : new int[] {4, 2, 3, 5, 6, 1, 12, 10, 11, 13, 14, 9}) {
         series.add(ansi.get(i));
@@ -2510,8 +2515,7 @@ final class Mermaid {
       case Failed(var why) ->
           ui.column(
                   k.text(why, Type.XS).color(t.mutedForeground()).key("why"),
-                  HarnessView.codeBlock(
-                          new Markdown.Fence("mermaid", source), lotus.kit.SyntaxTheme.of(t), k)
+                  HarnessView.codeBlock(new Markdown.Fence("mermaid", source), SyntaxTheme.of(t), k)
                       .key("source"))
               .gap(t.space(1.5f));
     };

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Axis;
+import lotus.api.Cursor;
 import lotus.api.Drag;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -13,6 +14,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
+import org.assertj.core.data.Offset;
 
 /**
  * Drags: they start where the button goes down and report the distance from there until it comes
@@ -91,9 +93,8 @@ class DragTest {
   @Property(tries = 50)
   void theSplitterShowsAResizeCursor(@ForAll @IntRange(min = 200, max = 205) int x) {
     assertThat(Cursors.at(splitter(), Point.of(x, 100), _ -> false))
-        .isEqualTo(lotus.api.Cursor.RESIZE_COLUMN);
-    assertThat(Cursors.at(splitter(), Point.of(100, 100), _ -> false))
-        .isEqualTo(lotus.api.Cursor.ARROW);
+        .isEqualTo(Cursor.RESIZE_COLUMN);
+    assertThat(Cursors.at(splitter(), Point.of(100, 100), _ -> false)).isEqualTo(Cursor.ARROW);
   }
 
   /** Law: the fraction is where the pointer is across the parent, kept between 0 and 1. */
@@ -104,8 +105,7 @@ class DragTest {
     var d = new Drag(Drag.Phase.MOVE, 0, 0, x, 0, new Drag.Room(50, 0, width, 10));
     assertThat(d.fraction(Axis.ROW)).isBetween(0f, 1f);
     if (x >= 50 && x <= 50 + width) {
-      assertThat(d.fraction(Axis.ROW) * width + 50)
-          .isCloseTo(x, org.assertj.core.data.Offset.offset(0.01f));
+      assertThat(d.fraction(Axis.ROW) * width + 50).isCloseTo(x, Offset.offset(0.01f));
     }
     assertThat(new Drag(Drag.Phase.START, 0, 0, x, 0).fraction(Axis.COLUMN)).isEqualTo(0.5f);
   }

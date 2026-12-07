@@ -2,6 +2,7 @@ package lotus.a2ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -30,7 +31,7 @@ class FunctionsLawsTest {
 
   @Property
   void andAndOrOfOneAreIt(@ForAll boolean b) {
-    var values = Map.<String, Json>of("values", new Json.Arr(java.util.List.of(new Json.Bool(b))));
+    var values = Map.<String, Json>of("values", new Json.Arr(List.of(new Json.Bool(b))));
     assertThat(bool(call("and", values))).isEqualTo(b);
     assertThat(bool(call("or", values))).isEqualTo(b);
   }

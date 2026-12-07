@@ -13,10 +13,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.api.TextRange;
+import lotus.kit.Kit;
 
 /**
  * The places a language server answered with (every use of a symbol, the callers of a function, the
@@ -282,7 +286,7 @@ final class References {
      */
     View reloaded(Loaded loaded) {
       var fresh = group(loaded.hits(), query.file(), root);
-      var files = fresh.stream().map(Group::file).collect(java.util.stream.Collectors.toSet());
+      var files = fresh.stream().map(Group::file).collect(Collectors.toSet());
       var still = new HashSet<>(folded);
       still.retainAll(files);
       var next =
@@ -973,7 +977,7 @@ final class References {
                       e ->
                           Toasts.show(
                               with(m, r.view(r.view().loading(false))),
-                              lotus.kit.Kit.Tone.ERROR,
+                              Kit.Tone.ERROR,
                               "Could not ask the server again",
                               e)))
               .orElse(Next.of(m));
@@ -995,9 +999,7 @@ final class References {
               v ->
                   v.folded(
                       fold
-                          ? v.groups().stream()
-                              .map(Group::file)
-                              .collect(java.util.stream.Collectors.toSet())
+                          ? v.groups().stream().map(Group::file).collect(Collectors.toSet())
                           : Set.of()));
       case FoldSelected(var tab, var fold) ->
           edit(
@@ -1042,10 +1044,7 @@ final class References {
                       c -> Pad.update(m, new Pad.Opened(file, Result.ok(c), false), env),
                       e ->
                           Toasts.show(
-                              m,
-                              lotus.kit.Kit.Tone.ERROR,
-                              "Could not open " + file.getFileName(),
-                              e)))
+                              m, Kit.Tone.ERROR, "Could not open " + file.getFileName(), e)))
               .orElse(Next.of(m));
       case Enter(var tab, var how) ->
           find(m, tab)
@@ -1105,15 +1104,13 @@ final class References {
     };
   }
 
-  private static Next<Pad.Model, Pad.Msg> edit(
-      Pad.Model m, int tab, java.util.function.UnaryOperator<View> f) {
+  private static Next<Pad.Model, Pad.Msg> edit(Pad.Model m, int tab, UnaryOperator<View> f) {
     return find(m, tab)
         .map(r -> Next.<Pad.Model, Pad.Msg>of(with(m, r.view(f.apply(r.view())))))
         .orElse(Next.of(m));
   }
 
-  private static Next<Pad.Model, Pad.Msg> choosing(
-      Pad.Model m, java.util.function.UnaryOperator<Choice> f) {
+  private static Next<Pad.Model, Pad.Msg> choosing(Pad.Model m, UnaryOperator<Choice> f) {
     return m.menu()
         .filter(x -> x.target() instanceof Menus.Choose)
         .map(x -> {
@@ -1134,7 +1131,7 @@ final class References {
     if (distinct.isEmpty()) {
       return Toasts.show(
           m.notice(""),
-          lotus.kit.Kit.Tone.INFO,
+          Kit.Tone.INFO,
           "No "
               + plural(query.noun())
               + " found"
@@ -1428,7 +1425,7 @@ final class References {
   }
 
   /** A place for the file beside the results to select: where, and which peek asked. */
-  record Reveal(lotus.api.TextRange range, int seq) {}
+  record Reveal(TextRange range, int seq) {}
 
   /**
    * What the document {@code d}, shown beside a results tab, should select: the place of the newest
@@ -1444,7 +1441,7 @@ final class References {
         var span = r.view().peek().get().hit().span();
         int from = Lsp.index(d.text(), span.start());
         int to = Math.max(from, Lsp.index(d.text(), span.end()));
-        best = new Reveal(new lotus.api.TextRange(from, to), r.view().peek().get().seq());
+        best = new Reveal(new TextRange(from, to), r.view().peek().get().seq());
       }
     }
     return Optional.ofNullable(best);

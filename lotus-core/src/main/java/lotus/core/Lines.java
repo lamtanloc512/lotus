@@ -1,6 +1,7 @@
 package lotus.core;
 
 import java.util.Arrays;
+import lotus.api.Indent;
 import lotus.api.Rope;
 
 /**
@@ -12,7 +13,7 @@ import lotus.api.Rope;
 public final class Lines {
 
   /** Display columns one tab advances to the next multiple of. */
-  public static final int TAB = lotus.api.Indent.TAB_COLUMNS;
+  public static final int TAB = Indent.TAB_COLUMNS;
 
   private final CharSequence text;
 

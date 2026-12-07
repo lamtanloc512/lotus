@@ -13,6 +13,7 @@ import lotus.api.Next;
 import lotus.api.Node;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -129,7 +130,7 @@ final class Unsaved {
   }
 
   /** The question in the middle of the window. */
-  static Node<Pad.Msg> dialog(Pad.Model m, Ask a, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+  static Node<Pad.Msg> dialog(Pad.Model m, Ask a, Kit<Pad.Msg> k, Theme theme) {
     var ui = k.ui();
     var t = k.theme();
     var names = a.docs().stream().flatMap(id -> tab(m, id).stream()).map(Pad.Tab::name).toList();

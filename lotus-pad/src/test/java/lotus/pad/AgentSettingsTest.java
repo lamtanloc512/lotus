@@ -5,8 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Platform;
+import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -31,7 +38,7 @@ class AgentSettingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -127,8 +134,8 @@ class AgentSettingsTest {
 
   @Example
   void aFullContextIsSummedUpOnlyWhileAutoCompactIsOn() {
-    for (var on : java.util.List.of(true, false)) {
-      var asked = new java.util.concurrent.atomic.AtomicInteger();
+    for (var on : List.of(true, false)) {
+      var asked = new AtomicInteger();
       var port =
           new WorkingStatusTest.IdleAgent() {
             @Override
@@ -137,23 +144,15 @@ class AgentSettingsTest {
               return "The summary.";
             }
           };
-      var env = new Pad.Env(() -> {}, java.util.Optional::empty, p -> {}, port);
-      var base =
-          Lotuspad.program(
-              root, Theme.light(), java.util.Optional.empty(), env, PadView.Chrome.PLAIN);
+      var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, port);
+      var base = Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN);
       var init = base.init();
       var h = init.harness();
       var session = h.session().ask("go");
       var program =
-          new lotus.api.Program<>(
-              init.harness(h.put(session)), base.initCmd(), base.view(), base.update());
+          new Program<>(init.harness(h.put(session)), base.initCmd(), base.view(), base.update());
       var app =
-          Headless.start(
-                  program,
-                  Size.of(1300, 1300),
-                  TextMeasurer.monospace(),
-                  lotus.api.Platform.MAC,
-                  true)
+          Headless.start(program, Size.of(1300, 1300), TextMeasurer.monospace(), Platform.MAC, true)
               .settle();
       set(app, GitAiSettings.AUTO_COMPACT, String.valueOf(on));
       StepsFixtures.emit(
@@ -183,7 +182,7 @@ class AgentSettingsTest {
             .filter(l -> l.contains("editor") && l.contains("composer-text"))
             .findFirst()
             .orElseThrow();
-    var m = java.util.regex.Pattern.compile("x(\\d+(\\.\\d+)?)\\]").matcher(row);
+    var m = Pattern.compile("x(\\d+(\\.\\d+)?)\\]").matcher(row);
     assertThat(m.find()).as(row).isTrue();
     return Float.parseFloat(m.group(1)) - 4;
   }

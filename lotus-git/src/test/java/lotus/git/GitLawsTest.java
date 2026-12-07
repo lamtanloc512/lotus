@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,7 +237,7 @@ class GitLawsTest {
 
   @Property
   void originOfARemoteListWithOriginInItIsOrigin(@ForAll("remotes") List<Git.Remote> remotes) {
-    var withOrigin = new java.util.ArrayList<>(remotes);
+    var withOrigin = new ArrayList<>(remotes);
     withOrigin.removeIf(r -> r.name().equals("origin"));
     withOrigin.add(new Git.Remote("origin", "https://example.com/o/r.git"));
     assertThat(Git.origin(withOrigin)).get().extracting(Git.Remote::name).isEqualTo("origin");

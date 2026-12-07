@@ -1,24 +1,59 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lotus.agent.Attachments;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Json;
+import lotus.agent.Permissions;
+import lotus.agent.PlanReview;
+import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.Skills;
+import lotus.agent.Todo;
+import lotus.agent.claude.ClaudeCode;
+import lotus.agent.codex.Codex;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Axis;
 import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.FontWeight;
+import lotus.api.Icon;
+import lotus.api.Image;
+import lotus.api.Indent;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Offstage;
+import lotus.api.Platform;
+import lotus.api.Role;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Motion;
+import lotus.kit.SyntaxTheme;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -120,7 +155,7 @@ final class HarnessView {
       String name,
       String branch,
       boolean selected,
-      java.nio.file.Path folder,
+      Path folder,
       boolean root) {
     var ui = k.ui();
     var t = k.theme();
@@ -246,7 +281,7 @@ final class HarnessView {
     children.addAll(keyed);
     var transcript =
         ui.column(
-                new Node.Box<>(lotus.api.Axis.COLUMN, children, Style.empty(), List.of())
+                new Node.Box<>(Axis.COLUMN, children, Style.empty(), List.of())
                     .gap(t.space(4))
                     .maxWidth(820)
                     .padding(Insets.symmetric(t.space(6), t.space(6)))
@@ -254,7 +289,7 @@ final class HarnessView {
                     .windowed())
             .align(Align.CENTER)
             .grow(1)
-            .scrollY(lotus.api.ScrollAnchor.END);
+            .scrollY(ScrollAnchor.END);
     // what went wrong or finished shows as a notification in the corner, not as a line here
     return ui.column(
             header(m, k).key("header"),
@@ -322,7 +357,7 @@ final class HarnessView {
     var h = m.harness();
     var state = h.layout().summary(s.id());
     var line =
-        (java.util.function.Function<String, Node<Pad.Msg>>)
+        (Function<String, Node<Pad.Msg>>)
             text ->
                 ui.row(
                         k.spinner(12, t.mutedForeground()),
@@ -380,7 +415,7 @@ final class HarnessView {
                   .radius(t.radiusMd())
                   .border(1, t.border())
                   .maxHeight(320)
-                  .scrollY(lotus.api.ScrollAnchor.START)
+                  .scrollY(ScrollAnchor.START)
                   .key("text"));
         }
         parts.add(
@@ -437,7 +472,7 @@ final class HarnessView {
                           .radius(t.radiusMd())
                           .border(1, t.border())
                           .maxHeight(320)
-                          .scrollY(lotus.api.ScrollAnchor.START)
+                          .scrollY(ScrollAnchor.START)
                           .key("text"));
                 }
                 parts.add(
@@ -657,7 +692,7 @@ final class HarnessView {
       RowContext c,
       Optional<Integer> elapsed,
       Optional<String> status,
-      lotus.kit.SyntaxTheme syntax,
+      SyntaxTheme syntax,
       Kit<Pad.Msg> k) {
     var chat = m.harness().layout().chat();
     var shows = c.part().shows();
@@ -702,8 +737,7 @@ final class HarnessView {
     }
     return stack.size() == 1
         ? stack.getFirst()
-        : new Node.Box<>(lotus.api.Axis.COLUMN, stack, Style.empty(), List.of())
-            .gap(k.theme().space(4));
+        : new Node.Box<>(Axis.COLUMN, stack, Style.empty(), List.of()).gap(k.theme().space(4));
   }
 
   /**
@@ -724,8 +758,8 @@ final class HarnessView {
       Session s,
       Chat chat,
       Chat.Shows shows,
-      lotus.kit.SyntaxTheme syntax,
-      java.nio.file.Path root,
+      SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var shown =
         switch (part) {
@@ -755,10 +789,7 @@ final class HarnessView {
    * and the sub-agents' card read more of the session and are drawn every time.
    */
   private record PartKey(
-      Steps.Part part,
-      PartContext context,
-      boolean last,
-      java.util.Map<String, lotus.a2ui.Json> forms) {}
+      Steps.Part part, PartContext context, boolean last, Map<String, lotus.a2ui.Json> forms) {}
 
   /**
    * What every part of one frame's conversation is drawn from besides its own items, made once a
@@ -774,7 +805,7 @@ final class HarnessView {
       Same changes,
       Chat.Shows shows,
       Hashed syntax,
-      java.nio.file.Path root,
+      Path root,
       Hashed theme,
       Same pictures) {}
 
@@ -832,13 +863,13 @@ final class HarnessView {
    * The changes last drawn: a session's map is copied with every event, so equal changes are told
    * by this one.
    */
-  private static volatile java.util.Map<String, ?> changesDrawn = java.util.Map.of();
+  private static volatile Map<String, ?> changesDrawn = Map.of();
 
   /**
    * {@code changes}, or the equal map drawn before it, so equal changes are one instance from frame
    * to frame.
    */
-  private static java.util.Map<String, ?> lastChanges(java.util.Map<String, ?> changes) {
+  private static Map<String, ?> lastChanges(Map<String, ?> changes) {
     var known = changesDrawn;
     if (known.equals(changes)) {
       return known;
@@ -895,8 +926,8 @@ final class HarnessView {
       Session s,
       Chat chat,
       Chat.Shows shows,
-      lotus.kit.SyntaxTheme syntax,
-      java.nio.file.Path root,
+      SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -924,8 +955,8 @@ final class HarnessView {
                   k);
           case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
           case Session.Tool tool
-              when tool.name().equals(lotus.agent.Questions.TOOL)
-                  && lotus.agent.Questions.parse(tool.input()).isPresent() ->
+              when tool.name().equals(Questions.TOOL)
+                  && Questions.parse(tool.input()).isPresent() ->
               QuestionCard.record(tool, k).orElse(null);
           case Session.Tool tool -> toolCard(tool, s, chat, false, shows, syntax, root, k);
           case Session.Notice(var text, var error) ->
@@ -981,8 +1012,8 @@ final class HarnessView {
       Session s,
       Chat chat,
       Chat.Shows shows,
-      lotus.kit.SyntaxTheme syntax,
-      java.nio.file.Path root,
+      SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -1047,7 +1078,7 @@ final class HarnessView {
   /** {@code part} coming into the transcript: it fades in and rises a few pixels into place. */
   private static Node.Box<Pad.Msg> entering(Node<Pad.Msg> part, Kit<Pad.Msg> k) {
     var box = part instanceof Node.Box<Pad.Msg> b ? b : k.ui().column(part);
-    return box.enter(lotus.kit.Motion.rise());
+    return box.enter(Motion.rise());
   }
 
   /**
@@ -1204,8 +1235,8 @@ final class HarnessView {
             List.of(
                 ui.row(mark)
                     .align(Align.CENTER)
-                    .enter(lotus.kit.Motion.swap())
-                    .exit(lotus.kit.Motion.fadeOut())
+                    .enter(Motion.swap())
+                    .exit(Motion.fadeOut())
                     .key(tool.state().name())))
         .align(Align.CENTER);
   }
@@ -1306,7 +1337,7 @@ final class HarnessView {
         .ifPresent(b ->
             upper.add(
                 section(k, chat, Chat.Section.BOTS, Crews.count(m), ui.row(), b).key("bots")));
-    lotus.agent.PlanReview.latest(s.items())
+    PlanReview.latest(s.items())
         .ifPresent(p ->
             upper.add(
                 section(
@@ -1398,8 +1429,8 @@ final class HarnessView {
             .height(Pad.SPLITTER)
             .hover(Style.empty().background(k.hover()))
             .transition(Kit.COLORS)
-            .cursor(lotus.api.Cursor.RESIZE_ROW)
-            .onDrag(lotus.api.Axis.COLUMN, Harness.SplitPanel::new);
+            .cursor(Cursor.RESIZE_ROW)
+            .onDrag(Axis.COLUMN, Harness.SplitPanel::new);
     if (fits) {
       return ui.column(
               top.grow(1).key("top"),
@@ -1477,8 +1508,8 @@ final class HarnessView {
    * The plan section's count: steps done of all, and when the plan was made for an earlier request,
    * so.
    */
-  static String planCount(lotus.agent.PlanReview.Latest p) {
-    int done = p.todos().size() - lotus.agent.PlanReview.open(p.todos()).size();
+  static String planCount(PlanReview.Latest p) {
+    int done = p.todos().size() - PlanReview.open(p.todos()).size();
     return done + "/" + p.todos().size() + (p.current() ? "" : "  ·  from an earlier request");
   }
 
@@ -1487,14 +1518,13 @@ final class HarnessView {
    * newest request's turn ended with steps not done, a line in the warning colour that says how
    * many were left open.
    */
-  private static Node<Pad.Msg> planBody(
-      lotus.agent.PlanReview.Latest p, boolean busy, Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> planBody(PlanReview.Latest p, boolean busy, Kit<Pad.Msg> k) {
     var t = k.theme();
     var rows = todoRows(p.todos(), k);
     if (!p.current()) {
       return rows.opacity(0.6f);
     }
-    int open = lotus.agent.PlanReview.open(p.todos()).size();
+    int open = PlanReview.open(p.todos()).size();
     if (busy || open == 0) {
       return rows;
     }
@@ -1543,7 +1573,7 @@ final class HarnessView {
             .or(() ->
                 Optional.ofNullable(chat.took().get(s.id())).map(n -> "Last turn took " + clock(n)))
             .orElse("—");
-    var facts = new java.util.LinkedHashMap<String, String>();
+    var facts = new LinkedHashMap<String, String>();
     facts.put("Model", shownModel(h) + "  ·  " + h.effort().label() + " effort");
     facts.put("Runs on", chat.backend().isEmpty() ? "—" : chat.backend());
     facts.put("Mode", modeName(s.mode()));
@@ -1621,7 +1651,7 @@ final class HarnessView {
   }
 
   /** A plan's steps, each with its mark. */
-  private static Node.Box<Pad.Msg> todoRows(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
+  private static Node.Box<Pad.Msg> todoRows(List<Todo> todos, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -1640,10 +1670,7 @@ final class HarnessView {
           ui.row(
                   mark,
                   k.text(todo.text(), Type.XS)
-                      .color(
-                          todo.state() == lotus.agent.Todo.State.DONE
-                              ? t.mutedForeground()
-                              : t.foreground())
+                      .color(todo.state() == Todo.State.DONE ? t.mutedForeground() : t.foreground())
                       .grow(1))
               .gap(t.space(2))
               .align(Align.START)
@@ -1663,7 +1690,7 @@ final class HarnessView {
       String session,
       Same items,
       Same changes,
-      java.nio.file.Path root,
+      Path root,
       Projects.Git git,
       Optional<Harness.Branch> branch,
       Hashed theme) {}
@@ -1677,11 +1704,7 @@ final class HarnessView {
    * the folder.
    */
   private static Optional<Trees> trees(
-      Session s,
-      java.nio.file.Path root,
-      Projects.Git git,
-      Optional<Harness.Branch> branch,
-      Kit<Pad.Msg> k) {
+      Session s, Path root, Projects.Git git, Optional<Harness.Branch> branch, Kit<Pad.Msg> k) {
     var trees = SessionTrees.of(s, root, git);
     if (trees.isEmpty()) {
       return Optional.empty();
@@ -2018,7 +2041,7 @@ final class HarnessView {
    * working, quiet text buttons: copy it, and go back to before it.
    */
   private static Node<Pad.Msg> request(
-      String text, Session s, int index, java.nio.file.Path root, Kit<Pad.Msg> k) {
+      String text, Session s, int index, Path root, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var bubble =
@@ -2048,7 +2071,7 @@ final class HarnessView {
    * What the user said, as a request's or a steer's bubble holds it: the pictures it mentions above
    * its text, which no longer names them; a press opens one.
    */
-  static Node.Box<Pad.Msg> said(String text, java.nio.file.Path root, Kit<Pad.Msg> k) {
+  static Node.Box<Pad.Msg> said(String text, Path root, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var inside = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -2067,7 +2090,7 @@ final class HarnessView {
                 .radius(t.radiusMd())
                 .clip()
                 .onPress(new Harness.OpenFile(file.get().toString()))
-                .cursor(lotus.api.Cursor.HAND)
+                .cursor(Cursor.HAND)
                 .key("picture-" + mention.start()));
       }
     }
@@ -2081,7 +2104,7 @@ final class HarnessView {
   }
 
   /** A quiet text button: an icon and a label in the muted colour, the accent under the pointer. */
-  static Node.Box<Pad.Msg> quiet(Kit<Pad.Msg> k, lotus.api.Icon icon, String label, Pad.Msg msg) {
+  static Node.Box<Pad.Msg> quiet(Kit<Pad.Msg> k, Icon icon, String label, Pad.Msg msg) {
     var t = k.theme();
     return k.item(
             Kit.Size.XS,
@@ -2189,8 +2212,7 @@ final class HarnessView {
   }
 
   /** The tools that change a file. */
-  private static final java.util.Set<String> EDITS =
-      java.util.Set.of("write_file", "edit_file", "multi_edit");
+  private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
 
   /**
    * The model's thinking, set apart from the calls beside it: a header with its own icon that opens
@@ -2239,10 +2261,10 @@ final class HarnessView {
   }
 
   /** The agent's plan: each step with a mark for done, in progress or to do. */
-  static Node<Pad.Msg> plan(List<lotus.agent.Todo> todos, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> plan(List<Todo> todos, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    long done = todos.stream().filter(x -> x.state() == lotus.agent.Todo.State.DONE).count();
+    long done = todos.stream().filter(x -> x.state() == Todo.State.DONE).count();
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     int i = 0;
     for (var todo : todos) {
@@ -2257,17 +2279,12 @@ final class HarnessView {
           };
       var text =
           k.text(todo.text(), Type.SM)
-              .color(
-                  todo.state() == lotus.agent.Todo.State.DONE
-                      ? t.mutedForeground()
-                      : t.foreground())
+              .color(todo.state() == Todo.State.DONE ? t.mutedForeground() : t.foreground())
               .grow(1);
       rows.add(
           ui.row(
                   mark,
-                  todo.state() == lotus.agent.Todo.State.ACTIVE
-                      ? text.fontWeight(FontWeight.MEDIUM)
-                      : text)
+                  todo.state() == Todo.State.ACTIVE ? text.fontWeight(FontWeight.MEDIUM) : text)
               .gap(t.space(2))
               .align(Align.CENTER)
               .key(i++));
@@ -2301,12 +2318,10 @@ final class HarnessView {
       String prefix,
       Chat chat,
       GenUi.Shows shows,
-      lotus.kit.SyntaxTheme syntax,
+      SyntaxTheme syntax,
       Kit<Pad.Msg> k) {
     var forms =
-        GenUi.mayHold(text)
-            ? GenUi.of(chat.forms(), prefix)
-            : java.util.Map.<String, lotus.a2ui.Json>of();
+        GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : Map.<String, lotus.a2ui.Json>of();
     return REPLIES.get(
         new Drawn(text, k.theme(), syntax, prefix, forms, shows),
         d -> {
@@ -2320,7 +2335,7 @@ final class HarnessView {
                               ? GenUi.block(
                                   f,
                                   d.prefix() + i,
-                                  java.util.Optional.ofNullable(d.forms().get(d.prefix() + i)),
+                                  Optional.ofNullable(d.forms().get(d.prefix() + i)),
                                   d.shows(),
                                   k,
                                   () -> codeBlock(f, d.syntax(), k))
@@ -2356,10 +2371,10 @@ final class HarnessView {
       Markdown.Block block,
       int index,
       boolean writing,
-      lotus.kit.Theme theme,
-      lotus.kit.SyntaxTheme syntax,
+      Theme theme,
+      SyntaxTheme syntax,
       String prefix,
-      java.util.Map<String, lotus.a2ui.Json> forms,
+      Map<String, lotus.a2ui.Json> forms,
       GenUi.Shows shows) {}
 
   /**
@@ -2374,10 +2389,10 @@ final class HarnessView {
    */
   private record Drawn(
       String text,
-      lotus.kit.Theme theme,
-      lotus.kit.SyntaxTheme syntax,
+      Theme theme,
+      SyntaxTheme syntax,
       String prefix,
-      java.util.Map<String, lotus.a2ui.Json> forms,
+      Map<String, lotus.a2ui.Json> forms,
       GenUi.Shows shows) {}
 
   /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
@@ -2392,7 +2407,7 @@ final class HarnessView {
    * coloured by the editor's highlighter in the syntax theme, as tall as its lines, so it selects,
    * copies and scrolls sideways as code does in the editor.
    */
-  static Node<Pad.Msg> codeBlock(Markdown.Fence f, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> codeBlock(Markdown.Fence f, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var language = Languages.ofFence(f.language());
@@ -2550,17 +2565,17 @@ final class HarnessView {
   static String host(String url) {
     var text = url.strip();
     try {
-      var host = new java.net.URI(text).getHost();
+      var host = new URI(text).getHost();
       if (host != null && !host.isEmpty()) {
         return host;
       }
-    } catch (java.net.URISyntaxException e) {
+    } catch (URISyntaxException e) {
       // not an address: show what the agent wrote
     }
     return text.length() > 60 ? text.substring(0, 60) + "…" : text;
   }
 
-  private static lotus.api.Icon icon(Session.Tool tool) {
+  private static Icon icon(Session.Tool tool) {
     return switch (tool.name()) {
       case "read_file" -> Icons.FILE_TEXT;
       case "list_files" -> Icons.FOLDER_OPEN;
@@ -2595,8 +2610,8 @@ final class HarnessView {
       Chat chat,
       boolean grouped,
       Chat.Shows shows,
-      lotus.kit.SyntaxTheme syntax,
-      java.nio.file.Path root,
+      SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -2651,9 +2666,8 @@ final class HarnessView {
         && tool.state() == Session.ToolState.RUNNING
         && s.phase() == Session.Phase.RUNNING
         && (shows.parent().isEmpty()
-            ? provider != lotus.agent.scope.AgentSettings.Provider.CODEX
-            : !shows.parent().get().isEmpty()
-                && provider == lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
+            ? provider != AgentSettings.Provider.CODEX
+            : !shows.parent().get().isEmpty() && provider == AgentSettings.Provider.CLAUDE_CODE);
   }
 
   /** The quiet button that moves a running command to the background, shown on its row. */
@@ -2766,8 +2780,8 @@ final class HarnessView {
       Session s,
       Chat chat,
       String key,
-      lotus.kit.SyntaxTheme syntax,
-      java.nio.file.Path root,
+      SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -2827,7 +2841,7 @@ final class HarnessView {
         var image =
             tool.state() == Session.ToolState.DONE
                 ? kept(tool).or(() -> mentioned(root, tool.path()).flatMap(HarnessView::picture))
-                : Optional.<lotus.api.Image>empty();
+                : Optional.<Image>empty();
         var excerpt = EXCERPTS.get(output, Excerpt::parse);
         if (image.isPresent()) {
           var there = mentioned(root, tool.path()).filter(f -> held(f) != Held.NONE).isPresent();
@@ -2873,8 +2887,7 @@ final class HarnessView {
         }
       }
       default -> {
-        var image =
-            tool.state() == Session.ToolState.DONE ? kept(tool) : Optional.<lotus.api.Image>empty();
+        var image = tool.state() == Session.ToolState.DONE ? kept(tool) : Optional.<Image>empty();
         if (image.isPresent()) {
           parts.add(
               thumbnail(
@@ -3046,8 +3059,7 @@ final class HarnessView {
    * syntax theme, its long lines wrapped, so it selects and copies as code does; a button copies it
    * whole.
    */
-  private static Node.Box<Pad.Msg> command(
-      String command, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+  private static Node.Box<Pad.Msg> command(String command, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var editor =
@@ -3105,8 +3117,8 @@ final class HarnessView {
    * The tools whose approval card previews their input; one whose input is not JSON shows that text
    * as it is.
    */
-  private static final java.util.Set<String> PREVIEWED =
-      java.util.Set.of("edit_file", "multi_edit", "write_file", "execute", "web_fetch");
+  private static final Set<String> PREVIEWED =
+      Set.of("edit_file", "multi_edit", "write_file", "execute", "web_fetch");
 
   /** The card that asks the user to allow what the agent waits on, with a preview of each call. */
   private static Node<Pad.Msg> approval(Session s, Kit<Pad.Msg> k) {
@@ -3156,10 +3168,8 @@ final class HarnessView {
     }
     var rules =
         s.asking().stream()
-            .map(x ->
-                lotus.agent.Permissions.ruleFor(
-                    lotus.agent.Permissions.Call.of(x.name(), x.input())))
-            .flatMap(java.util.Optional::stream)
+            .map(x -> Permissions.ruleFor(Permissions.Call.of(x.name(), x.input())))
+            .flatMap(Optional::stream)
             .toList();
     var always =
         rules.isEmpty()
@@ -3231,19 +3241,19 @@ final class HarnessView {
    * What the paths mentioned lately hold, looked at once: the conversation and the composer are
    * drawn every frame, and a file a request names does not change under it.
    */
-  private static final Memo<java.nio.file.Path, Held> HELD = new Memo<>(8192, 8192, f -> 1);
+  private static final Memo<Path, Held> HELD = new Memo<>(8192, 8192, f -> 1);
 
   /**
    * The pictures shown lately, read once: bounded in their bytes, so a long conversation of them
    * does not read again.
    */
-  private static final Memo<java.nio.file.Path, Optional<lotus.api.Image>> PICTURES =
+  private static final Memo<Path, Optional<Image>> PICTURES =
       new Memo<>(256, 128_000_000, HarnessView::bytes);
 
-  private static int bytes(java.nio.file.Path file) {
+  private static int bytes(Path file) {
     try {
-      return (int) Math.min(Integer.MAX_VALUE, java.nio.file.Files.size(file));
-    } catch (java.io.IOException e) {
+      return (int) Math.min(Integer.MAX_VALUE, Files.size(file));
+    } catch (IOException e) {
       return 0;
     }
   }
@@ -3255,23 +3265,22 @@ final class HarnessView {
   private static final int HEAD = 64 << 10;
 
   /** What {@code file} holds, through {@link #HELD}. */
-  private static Held held(java.nio.file.Path file) {
+  private static Held held(Path file) {
     return HELD.get(
         file,
         f -> {
-          if (!java.nio.file.Files.isRegularFile(f)) {
+          if (!Files.isRegularFile(f)) {
             return Held.NONE;
           }
           try {
             byte[] head;
-            try (var in = java.nio.file.Files.newInputStream(f)) {
+            try (var in = Files.newInputStream(f)) {
               head = in.readNBytes(HEAD);
             }
-            return lotus.api.Image.of(head).isPresent()
-                    && java.nio.file.Files.size(f) <= Disk.MAX_PICTURE_BYTES
+            return Image.of(head).isPresent() && Files.size(f) <= Disk.MAX_PICTURE_BYTES
                 ? Held.PICTURE
                 : Held.FILE;
-          } catch (java.io.IOException e) {
+          } catch (IOException e) {
             return Held.FILE;
           }
         });
@@ -3281,7 +3290,7 @@ final class HarnessView {
    * The picture {@code tool}'s result carried, as the backend kept it ({@link
    * Attachments#shown(String)}).
    */
-  private static Optional<lotus.api.Image> kept(Session.Tool tool) {
+  private static Optional<Image> kept(Session.Tool tool) {
     return picture(Attachments.shown(tool.call()));
   }
 
@@ -3289,8 +3298,7 @@ final class HarnessView {
    * A card's picture, scaled down to {@link #READ_WIDE} by {@link #READ_HIGH}; a press does {@code
    * open}.
    */
-  private static Node.Keyed<Pad.Msg> thumbnail(
-      lotus.api.Image shown, Pad.Msg open, Kit<Pad.Msg> k) {
+  private static Node.Keyed<Pad.Msg> thumbnail(Image shown, Pad.Msg open, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     float scale = Math.min(1, Math.min(READ_WIDE / shown.width(), READ_HIGH / shown.height()));
@@ -3300,13 +3308,13 @@ final class HarnessView {
                 .border(1, t.border())
                 .clip()
                 .onPress(open)
-                .cursor(lotus.api.Cursor.HAND))
+                .cursor(Cursor.HAND))
         .padding(Insets.symmetric(t.space(2), t.space(3)))
         .key("picture");
   }
 
   /** The picture in {@code file} when it holds one, read through {@link #PICTURES}. */
-  static Optional<lotus.api.Image> picture(java.nio.file.Path file) {
+  static Optional<Image> picture(Path file) {
     if (held(file) != Held.PICTURE) {
       return Optional.empty();
     }
@@ -3314,9 +3322,9 @@ final class HarnessView {
         file,
         f -> {
           try {
-            return lotus.api.Image.of(java.nio.file.Files.readAllBytes(f));
-          } catch (java.io.IOException e) {
-            return Optional.<lotus.api.Image>empty();
+            return Image.of(Files.readAllBytes(f));
+          } catch (IOException e) {
+            return Optional.<Image>empty();
           }
         });
   }
@@ -3401,11 +3409,11 @@ final class HarnessView {
   }
 
   /** Where a mention's path leads: itself when absolute, else in the project's folder. */
-  private static Optional<java.nio.file.Path> mentioned(java.nio.file.Path root, String path) {
+  private static Optional<Path> mentioned(Path root, String path) {
     try {
-      var file = java.nio.file.Path.of(path);
+      var file = Path.of(path);
       return Optional.of(file.isAbsolute() ? file.normalize() : root.resolve(file).normalize());
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return Optional.empty();
     }
   }
@@ -3433,7 +3441,7 @@ final class HarnessView {
               .radius(t.radiusLg())
               .border(1, t.border())
               .background(t.muted())
-              .access(lotus.api.Access.of(lotus.api.Role.STATUS).label("Read-only session"));
+              .access(Access.of(Role.STATUS).label("Read-only session"));
       return ui.column(ui.column(line).maxWidth(820).key("gone"))
           .align(Align.CENTER)
           .padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
@@ -3449,7 +3457,7 @@ final class HarnessView {
             .lists(true)
             .wrap(true)
             .onPasteFiles(Harness.PasteFiles::new);
-    var keys = new java.util.HashMap<String, Pad.Msg>();
+    var keys = new HashMap<String, Pad.Msg>();
     if (modifierSends) { // Return breaks the line, the command key sends
       keys.put("mod-enter", new Harness.Send(s.id()));
       keys.put("mod-shift-enter", new Harness.Queue(s.id()));
@@ -3459,8 +3467,7 @@ final class HarnessView {
     }
     var history = Recall.history(s);
     var suggest = h.suggest();
-    var offered =
-        suggest.offersCommands(h.draft()) ? commands(h) : List.<lotus.agent.Skills.Command>of();
+    var offered = suggest.offersCommands(h.draft()) ? commands(h) : List.<Skills.Command>of();
     boolean files = offered.isEmpty() && suggest.offersFiles(h.draft());
     if (!offered.isEmpty()
         || files) { // the popup takes the arrows, Enter, Tab and Escape while it shows
@@ -3483,11 +3490,10 @@ final class HarnessView {
     if (!asked.isEmpty()) {
       keys.putAll(QuestionCard.composerKeys(asked.getFirst().tool().call()));
     }
-    editor = editor.captures(java.util.Map.copyOf(keys)).onCaret(p -> new Harness.Caret(p.index()));
+    editor = editor.captures(Map.copyOf(keys)).onCaret(p -> new Harness.Caret(p.index()));
     if (suggest.at() >= 0) {
       editor =
-          editor.select(
-              new lotus.api.TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
+          editor.select(new TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
     }
     editor =
         editor
@@ -3602,8 +3608,8 @@ final class HarnessView {
         ui.row(
             List.of(
                 button
-                    .enter(lotus.kit.Motion.swap())
-                    .exit(lotus.kit.Motion.leave(lotus.kit.Motion.swap()))
+                    .enter(Motion.swap())
+                    .exit(Motion.leave(Motion.swap()))
                     .key(s.busy() ? "stop" : "send")));
     var row =
         new ArrayList<Node.Keyed<Pad.Msg>>(
@@ -3717,7 +3723,7 @@ final class HarnessView {
    * GitAiSettings#MODIFIER_SENDS}).
    */
   static String queueKeys(boolean modifierSends) {
-    var platform = lotus.api.Platform.current();
+    var platform = Platform.current();
     return Keymap.Keys.parse(modifierSends ? "mod-shift-enter" : "mod-enter")
         .resolve(platform)
         .getFirst()
@@ -3731,14 +3737,13 @@ final class HarnessView {
    * The commands a draft of {@code /} and a name so far could mean: built-in first, then the
    * user's, the project's and the skills, ranked by {@link #matching}.
    */
-  static List<lotus.agent.Skills.Command> commands(Harness.State h) {
+  static List<Skills.Command> commands(Harness.State h) {
     var d = h.draft();
     if (!Suggestions.slashing(d)) {
       return List.of();
     }
     return matching(
-        java.util.stream.Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream())
-            .toList(),
+        Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream()).toList(),
         d.substring(1),
         SLASH_ROWS);
   }
@@ -3749,10 +3754,9 @@ final class HarnessView {
    * review} for {@code acme:review}), then the names that start with it, then those whose part
    * after the plugin's name does, then the rest; in {@code all}'s order within each.
    */
-  static List<lotus.agent.Skills.Command> matching(
-      List<lotus.agent.Skills.Command> all, String typed, int limit) {
+  static List<Skills.Command> matching(List<Skills.Command> all, String typed, int limit) {
     var q = typed.toLowerCase(Locale.ROOT);
-    var tiers = new ArrayList<List<lotus.agent.Skills.Command>>();
+    var tiers = new ArrayList<List<Skills.Command>>();
     for (int i = 0; i < 5; i++) {
       tiers.add(new ArrayList<>());
     }
@@ -3842,7 +3846,7 @@ final class HarnessView {
     };
   }
 
-  static lotus.api.Icon modeIcon(Session.Mode mode) {
+  static Icon modeIcon(Session.Mode mode) {
     return switch (mode) {
       case ASK -> Icons.HAND;
       case ACCEPT_EDITS -> Icons.PENCIL;
@@ -3858,19 +3862,19 @@ final class HarnessView {
     return h.layout().chat().models().entries().stream()
         .filter(e -> e.id().equals(h.model()) && !e.name().isBlank())
         .findFirst()
-        .map(lotus.agent.scope.Catalog.Entry::name)
+        .map(Catalog.Entry::name)
         .orElseGet(() -> modelName(h.model()));
   }
 
   /** {@code claude-sonnet-5-5} as "Sonnet 5.5"; other names as they are. */
   static String modelName(String model) {
-    if (model.equals(lotus.agent.codex.Codex.DEFAULT)) {
+    if (model.equals(Codex.DEFAULT)) {
       return "Codex";
     }
-    if (model.equals(lotus.agent.claude.ClaudeCode.DEFAULT)) {
+    if (model.equals(ClaudeCode.DEFAULT)) {
       return "Claude Code";
     }
-    var m = java.util.regex.Pattern.compile("claude-([a-z]+)-(\\d+)-(\\d+).*").matcher(model);
+    var m = Pattern.compile("claude-([a-z]+)-(\\d+)-(\\d+).*").matcher(model);
     if (m.matches()) {
       return Character.toUpperCase(m.group(1).charAt(0))
           + m.group(1).substring(1)
@@ -3892,8 +3896,8 @@ final class HarnessView {
     boolean claude =
         model.contains("[1m]")
             || model.startsWith("claude")
-            || model.equals(lotus.agent.claude.ClaudeCode.DEFAULT)
-            || lotus.agent.claude.ClaudeCode.ALIASES.contains(model);
+            || model.equals(ClaudeCode.DEFAULT)
+            || ClaudeCode.ALIASES.contains(model);
     return claude ? 1_000_000 : 0;
   }
 
@@ -3914,8 +3918,7 @@ final class HarnessView {
    * or diff dialog opened in the editor view offers no Open in Editor, the file opening in a tab of
    * its own there anyway.
    */
-  static Node<Pad.Msg> dialog(
-      Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, lotus.kit.Theme system) {
+  static Node<Pad.Msg> dialog(Pad.Model m, Harness.Dialog d, Kit<Pad.Msg> k, Theme system) {
     if (d instanceof Settings.Open o) {
       return SettingsView.dialog(m, o, k, system);
     }
@@ -4056,8 +4059,7 @@ final class HarnessView {
                 .gutter(
                     Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground()))
                 .highlight(Languages.highlighter(Languages.of(p), m.colours(t)))
-                .indent(
-                    lotus.api.Indent.detect(text, lotus.api.Indent.spaces(4)).guides(t.border()))
+                .indent(Indent.detect(text, Indent.spaces(4)).guides(t.border()))
                 .key("dialog-file-" + p);
       }
       case Harness.DiffView(var p) -> {
@@ -4116,7 +4118,7 @@ final class HarnessView {
    * edits.
    */
   private static Node<Pad.Msg> rewindDialog(
-      Pad.Model m, Harness.RewindView r, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+      Pad.Model m, Harness.RewindView r, Kit<Pad.Msg> k, Theme theme) {
     var ui = k.ui();
     var t = k.theme();
     var s = m.harness().byId(r.session());
@@ -4262,7 +4264,7 @@ final class HarnessView {
    * runs.
    */
   private static Node<Pad.Msg> commandDialog(
-      Pad.Model m, Harness.CommandView v, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+      Pad.Model m, Harness.CommandView v, Kit<Pad.Msg> k, Theme theme) {
     var ui = k.ui();
     var t = k.theme();
     var close = new Harness.CloseDialog();
@@ -4321,7 +4323,7 @@ final class HarnessView {
         ui.column(ui.column(parts).gap(t.space(3)).padding(t.space(5)).selectable())
             .grow(1)
             .height(0)
-            .scrollY(lotus.api.ScrollAnchor.END);
+            .scrollY(ScrollAnchor.END);
     var panel =
         ui.column(header.key("header"), k.separator().key("rule"), body.key("command-" + v.call()))
             .grow(1)
@@ -4335,13 +4337,8 @@ final class HarnessView {
     var scrim =
         ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(close);
     return ui.stack(
-        scrim
-            .enter(lotus.api.Offstage.fade(lotus.kit.Motion.ENTER))
-            .exit(lotus.kit.Motion.fadeOut()),
-        ui.column(
-                panel
-                    .enter(lotus.kit.Motion.dialog())
-                    .exit(lotus.kit.Motion.leave(lotus.kit.Motion.dialog())))
+        scrim.enter(Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
+        ui.column(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog())))
             .align(Align.CENTER)
             .padding(Insets.symmetric(t.space(8), t.space(12))));
   }
@@ -4351,11 +4348,7 @@ final class HarnessView {
    * session.
    */
   static Node.Box<Pad.Msg> diffView(
-      FileChange change,
-      Optional<String> session,
-      lotus.kit.SyntaxTheme syntax,
-      Style font,
-      Kit<Pad.Msg> k) {
+      FileChange change, Optional<String> session, SyntaxTheme syntax, Style font, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var code = DiffCode.of(change.path(), syntax, font);
@@ -4391,7 +4384,7 @@ final class HarnessView {
           row =
               ui.row(row.grow(1))
                   .onPress(new Review.OpenAt(session.get(), target))
-                  .style(Style.empty().cursor(lotus.api.Cursor.HAND))
+                  .style(Style.empty().cursor(Cursor.HAND))
                   .hover(Style.empty().background(k.hover()))
                   .transition(Kit.COLORS);
         }

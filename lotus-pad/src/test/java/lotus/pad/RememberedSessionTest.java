@@ -13,6 +13,8 @@ import io.agentscope.core.model.ToolSchema;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,7 +29,9 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.ProcessPort;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -60,7 +64,7 @@ class RememberedSessionTest {
   void clean() throws IOException {
     for (var dir : List.of(root, sessions.getParent(), settings)) {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -120,8 +124,8 @@ class RememberedSessionTest {
             List::of,
             LanguagePort.NONE,
             new SessionFiles(sessions, at, () -> at),
-            lotus.git.GitPort.NONE,
-            lotus.process.ProcessPort.NONE,
+            GitPort.NONE,
+            ProcessPort.NONE,
             HotExit.Backups.NONE,
             windows);
     return Headless.start(
@@ -144,7 +148,7 @@ class RememberedSessionTest {
     app.key("mod-a").type(request).key("enter").settle(); // in place of a draft a rewind left
     var deadline = System.nanoTime() + 20_000_000_000L;
     while (app.state().harness().session().busy() && System.nanoTime() < deadline) {
-      app.advance(java.time.Duration.ofMillis(50)).settle();
+      app.advance(Duration.ofMillis(50)).settle();
     }
     assertThat(app.state().harness().session().busy()).as("the turn ended").isFalse();
   }

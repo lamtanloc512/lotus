@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.nio.file.Path;
 import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Insets;
@@ -22,7 +23,7 @@ final class SteerView {
   /**
    * Steer {@code steer} in the transcript, the pictures it mentions in it as a request shows them.
    */
-  static Node<Pad.Msg> steer(Session.Steer steer, java.nio.file.Path root, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> steer(Session.Steer steer, Path root, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var bubble =

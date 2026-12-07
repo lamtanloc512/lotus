@@ -3,8 +3,12 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +22,7 @@ import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
+import lotus.kit.Look;
 import lotus.kit.Theme;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
@@ -32,7 +37,7 @@ import net.jqwik.api.lifecycle.BeforeTry;
  */
 class InlineDiffTest {
 
-  private static final Theme THEME = lotus.kit.Look.modern(false).theme();
+  private static final Theme THEME = Look.modern(false).theme();
 
   static final String BASE =
       """
@@ -105,14 +110,14 @@ class InlineDiffTest {
     for (var dir : List.of(root, home)) {
       if (dir != null && Files.exists(dir)) {
         try (var walk = Files.walk(dir)) {
-          walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+          walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
         }
       }
     }
   }
 
   private void git(String... args) throws IOException {
-    var command = new java.util.ArrayList<String>();
+    var command = new ArrayList<String>();
     command.add(engine.program().toString());
     command.addAll(List.of(args));
     var builder = new ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true);
@@ -231,7 +236,7 @@ class InlineDiffTest {
     assertThat(text(app)).contains("    int c = 3;\n").doesNotContain("int c = 33");
     assertThat(text(app)).contains("int added1"); // the other changes stay
     assertThat(open(app)).isEmpty();
-    app.advance(java.time.Duration.ofSeconds(1)).settle();
+    app.advance(Duration.ofSeconds(1)).settle();
     assertThat(
             app.state().projects().changes().files().get(file(app)) instanceof Changes.Based b
                 ? b.marks().size()
@@ -281,7 +286,7 @@ class InlineDiffTest {
     app.key("cmd-up").key("cmd-right").type(" // top").frame();
     assertThat(open(app)).containsExactly(3);
     assertThat(app.dump()).contains("block@5=");
-    app.advance(java.time.Duration.ofSeconds(1)).settle();
+    app.advance(Duration.ofSeconds(1)).settle();
     assertThat(open(app)).containsExactly(3);
 
     app.key("cmd-up");
@@ -291,7 +296,7 @@ class InlineDiffTest {
     app.key("cmd-right").type("4").frame();
     assertThat(text(app)).contains("int c = 33;4");
     assertThat(open(app)).containsExactly(3);
-    app.advance(java.time.Duration.ofSeconds(1)).settle();
+    app.advance(Duration.ofSeconds(1)).settle();
     assertThat(open(app)).containsExactly(3);
     assertThat(app.dump()).contains("block@5=\"    int c = 3;\"");
 
@@ -324,14 +329,13 @@ class InlineDiffTest {
   }
 
   private String gitOut(String... args) throws IOException {
-    var command = new java.util.ArrayList<String>();
+    var command = new ArrayList<String>();
     command.add(engine.program().toString());
     command.addAll(List.of(args));
     var builder = new ProcessBuilder(command).directory(root.toFile());
     builder.environment().putAll(env);
     var p = builder.start();
-    var out =
-        new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     try {
       p.waitFor(30, TimeUnit.SECONDS);
     } catch (InterruptedException e) {

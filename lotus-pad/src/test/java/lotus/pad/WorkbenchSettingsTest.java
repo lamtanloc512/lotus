@@ -5,17 +5,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import lotus.api.Axis;
 import lotus.api.Indent;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Position;
+import lotus.api.TextRange;
+import lotus.api.Ui;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.Git;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -46,7 +53,7 @@ class WorkbenchSettingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -208,7 +215,7 @@ class WorkbenchSettingsTest {
         Pad.update(Pad.update(model(text, at), new Pad.FindShow()).state(), new Pad.FindText("ab"))
             .state();
     var last = wrapping.doc(wrapping.doc().orElseThrow().caret(new Position(1, 6, 5, 2)));
-    assertThat(FindBar.next(last).found()).contains(new lotus.api.TextRange(0, 2));
+    assertThat(FindBar.next(last).found()).contains(new TextRange(0, 2));
     var stopping = last.prefs(prefs("search_wrap", "false"));
     var after = FindBar.next(stopping);
     assertThat(after.found()).isEqualTo(stopping.found());
@@ -226,14 +233,14 @@ class WorkbenchSettingsTest {
     assertThat(typed.find().text()).isEqualTo("beta");
     assertThat(typed.found()).isEmpty();
     assertThat(Pad.update(typed, new Pad.FindNext()).state().found())
-        .contains(new lotus.api.TextRange(6, 10));
+        .contains(new TextRange(6, 10));
     var typing =
         Pad.update(
                 Pad.update(model("alpha beta\n", new Position(1, 1, 0, 0)), new Pad.FindShow())
                     .state(),
                 new Pad.FindText("beta"))
             .state();
-    assertThat(typing.found()).contains(new lotus.api.TextRange(6, 10));
+    assertThat(typing.found()).contains(new TextRange(6, 10));
   }
 
   @Example
@@ -440,7 +447,7 @@ class WorkbenchSettingsTest {
             "2");
     app.send(new Pad.Open(root.resolve("notes.txt")))
         .settle()
-        .send(new Panes.SplitPane(lotus.api.Axis.ROW))
+        .send(new Panes.SplitPane(Axis.ROW))
         .settle();
     var dump = app.dump();
     assertThat(dump).contains("opacity=0.5").contains("border=2");
@@ -534,7 +541,7 @@ class WorkbenchSettingsTest {
           .containsExactly(other, root);
     } finally {
       try (var walk = Files.walk(other)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
       }
     }
   }
@@ -562,7 +569,7 @@ class WorkbenchSettingsTest {
   void indentAndGuidesFollowTheirSettings() {
     var app = pad().send(new Pad.Toggle(root.resolve("src"))).settle();
     assertThat(PadView.rows(app.state())).extracting(PadView.Row::depth).contains(1);
-    var k = new lotus.kit.Kit<Pad.Msg>(lotus.api.Ui.of(), Theme.light());
+    var k = new Kit<Pad.Msg>(Ui.of(), Theme.light());
     assertThat(PadView.guides(k, 2, 20, true).children()).hasSize(2);
     var lined =
         box(box(PadView.guides(k, 1, 20, true).children().getFirst()).children().getFirst());
@@ -614,9 +621,8 @@ class WorkbenchSettingsTest {
     assertThat(colour(line(tabStrip(app), "text \"b.txt\""))).isEqualTo(tinted);
   }
 
-  private static lotus.api.Node.Box<Pad.Msg> box(lotus.api.Node<Pad.Msg> n) {
-    return (lotus.api.Node.Box<Pad.Msg>)
-        (n instanceof lotus.api.Node.Keyed<Pad.Msg> k ? k.node() : n);
+  private static Node.Box<Pad.Msg> box(Node<Pad.Msg> n) {
+    return (Node.Box<Pad.Msg>) (n instanceof Node.Keyed<Pad.Msg> k ? k.node() : n);
   }
 
   private static String line(String dump, String what) {
@@ -627,7 +633,7 @@ class WorkbenchSettingsTest {
   }
 
   private static String colour(String line) {
-    var m = java.util.regex.Pattern.compile("color=(#[0-9A-F]{8})").matcher(line);
+    var m = Pattern.compile("color=(#[0-9A-F]{8})").matcher(line);
     return m.find() ? m.group(1) : "";
   }
 }

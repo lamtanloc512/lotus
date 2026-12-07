@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -13,10 +14,12 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
+import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Border;
 import lotus.api.Cmd;
 import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Next;
@@ -245,7 +248,7 @@ final class Review {
 
     /** With {@code more} of {@code path}'s lines unfolded. */
     Open unfold(String path, Unfold.Span more) {
-      var next = new java.util.HashMap<>(unfolded);
+      var next = new HashMap<>(unfolded);
       next.put(path, Unfold.reveal(unfolded.getOrDefault(path, List.of()), more));
       return new Open(session, notes, writing, message, working, said, focus, split, git, next);
     }
@@ -278,7 +281,7 @@ final class Review {
    * @param staged whether it is the staged side
    * @param files each changed file with its text on both sides, by path
    */
-  record GitSide(java.nio.file.Path top, boolean staged, List<FileChange> files) {
+  record GitSide(Path top, boolean staged, List<FileChange> files) {
     GitSide {
       Objects.requireNonNull(top, "top");
       files = files.stream().sorted(Comparator.comparing(FileChange::path)).toList();
@@ -883,7 +886,7 @@ final class Review {
                             .sorted(Comparator.comparing(FileChange::path))
                             .toList())
                     .orElse(List.of()));
-    boolean busy = s.map(lotus.agent.Session::busy).orElse(true);
+    boolean busy = s.map(Session::busy).orElse(true);
     int added = 0;
     int removed = 0;
     for (var c : changes) {
@@ -898,7 +901,7 @@ final class Review {
                     + (g.top().getFileName() == null
                         ? g.top().toString()
                         : g.top().getFileName().toString()))
-            .orElseGet(() -> s.map(lotus.agent.Session::title).orElse(""));
+            .orElseGet(() -> s.map(Session::title).orElse(""));
     var title =
         ui.column(
                 k.text("Review changes", Type.SM)
@@ -1491,7 +1494,7 @@ final class Review {
     return k.ui()
         .row(rendered.grow(1))
         .onPress(new Comment(note))
-        .style(Style.empty().cursor(lotus.api.Cursor.HAND))
+        .style(Style.empty().cursor(Cursor.HAND))
         .hover(Style.empty().background(k.hover()))
         .transition(Kit.COLORS);
   }
@@ -1518,7 +1521,7 @@ final class Review {
                         .wrap(true)
                         .autofocus(true)
                         .captures(
-                            java.util.Map.<String, Pad.Msg>of(
+                            Map.<String, Pad.Msg>of(
                                 "mod-enter", new SaveNote(), "escape", new CancelNote()))
                         .style(
                             Style.empty()

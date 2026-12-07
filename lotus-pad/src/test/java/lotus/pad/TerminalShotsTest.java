@@ -5,10 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.process.ProcessEvent;
 import lotus.render.RenderOptions;
@@ -55,7 +57,7 @@ class TerminalShotsTest {
                 List::of,
                 LanguagePort.NONE,
                 SessionStore.NONE,
-                lotus.git.GitPort.NONE,
+                GitPort.NONE,
                 port,
                 HotExit.Backups.NONE,
                 Consoles.immediate(port));
@@ -105,8 +107,7 @@ class TerminalShotsTest {
         app.send(new Terminals.FindClose(id)).settle();
         for (var section : List.of(Settings.Section.TERMINAL, Settings.Section.PANELS)) {
           app.send(new Settings.Show(section)).settle();
-          var name =
-              "settings-" + section.name().toLowerCase(java.util.Locale.ROOT) + suffix + ".png";
+          var name = "settings-" + section.name().toLowerCase(Locale.ROOT) + suffix + ".png";
           Files.write(out.resolve(name), Snapshot.png(app.overlay(), text, options));
         }
       }

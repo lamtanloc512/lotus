@@ -3,6 +3,7 @@ package lotus.process;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +75,7 @@ public final class PipeProcesses implements ProcessPort {
         int n;
         while ((n = in.read(buffer)) >= 0) {
           if (n > 0) {
-            emit.accept(new ProcessEvent.Output(id, java.util.Arrays.copyOf(buffer, n)));
+            emit.accept(new ProcessEvent.Output(id, Arrays.copyOf(buffer, n)));
           }
         }
       } catch (IOException e) {

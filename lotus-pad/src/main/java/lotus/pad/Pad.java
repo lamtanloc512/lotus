@@ -1,5 +1,8 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,15 +13,33 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import lotus.api.Change;
 import lotus.api.Cmd;
+import lotus.api.Delta;
+import lotus.api.Drag;
+import lotus.api.Image;
+import lotus.api.Indent;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Position;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
+import lotus.desktop.Desktop;
+import lotus.git.GitPort;
 import lotus.git.Patch;
+import lotus.kit.Kit;
+import lotus.kit.Look;
+import lotus.kit.SyntaxTheme;
+import lotus.kit.Theme;
 import lotus.pad.Disk.Entry;
 import lotus.pad.Disk.Eol;
+import lotus.process.ProcessPort;
 
 /**
  * Lotuspad's state and how it changes: pure. Every file operation is a command that reports back as
@@ -108,13 +129,7 @@ public final class Pad {
    * @param pinned see {@link Tab#pinned}
    */
   public record Picture(
-      int id,
-      Path file,
-      String name,
-      lotus.api.Image image,
-      long size,
-      boolean preview,
-      boolean pinned)
+      int id, Path file, String name, Image image, long size, boolean preview, boolean pinned)
       implements Tab {
 
     @Override
@@ -373,8 +388,7 @@ public final class Pad {
    * A tab for {@code file}, holding what it was read as: a new text document opens with its caret
    * at the start and the indent its lines use ({@code fallback} when they say nothing).
    */
-  static Tab tab(
-      int id, Path file, Disk.Contents contents, boolean preview, lotus.api.Indent fallback) {
+  static Tab tab(int id, Path file, Disk.Contents contents, boolean preview, Indent fallback) {
     var name = file.getFileName().toString();
     return switch (contents) {
       case Disk.Text(var text, var eol, var encoding) -> {
@@ -387,7 +401,7 @@ public final class Pad {
             text,
             eol,
             new Position(1, 1, 0, 0),
-            lotus.api.Indent.detect(text, fallback),
+            Indent.detect(text, fallback),
             preview,
             false,
             encoding);
@@ -404,7 +418,7 @@ public final class Pad {
    * file now is, and stays the same instance when nothing changed (a picture's pixels then stay
    * decoded).
    */
-  static Tab reloaded(Tab tab, Path file, Disk.Contents now, lotus.api.Indent fallback) {
+  static Tab reloaded(Tab tab, Path file, Disk.Contents now, Indent fallback) {
     if (tab.dirty()) {
       return tab;
     }
@@ -444,7 +458,7 @@ public final class Pad {
       Rope saved,
       Eol eol,
       Position caret,
-      lotus.api.Indent indent,
+      Indent indent,
       boolean preview,
       boolean pinned,
       String encoding)
@@ -464,7 +478,7 @@ public final class Pad {
         CharSequence saved,
         Eol eol,
         Position caret,
-        lotus.api.Indent indent,
+        Indent indent,
         boolean preview,
         boolean pinned) {
       this(
@@ -480,7 +494,7 @@ public final class Pad {
         CharSequence saved,
         Eol eol,
         Position caret,
-        lotus.api.Indent indent) {
+        Indent indent) {
       this(id, path, name, text, saved, eol, caret, indent, false, false);
     }
 
@@ -493,7 +507,7 @@ public final class Pad {
         CharSequence saved,
         Eol eol,
         Position caret,
-        lotus.api.Indent indent,
+        Indent indent,
         boolean preview) {
       this(id, path, name, text, saved, eol, caret, indent, preview, false);
     }
@@ -524,15 +538,11 @@ public final class Pad {
     }
 
     /** New files indent with four spaces. */
-    static final lotus.api.Indent DEFAULT_INDENT = lotus.api.Indent.spaces(4);
+    static final Indent DEFAULT_INDENT = Indent.spaces(4);
 
     /** The units {@link #nextIndent} steps through, as the status bar shows them. */
-    static final List<lotus.api.Indent> INDENTS =
-        List.of(
-            lotus.api.Indent.spaces(4),
-            lotus.api.Indent.spaces(2),
-            lotus.api.Indent.TABS,
-            lotus.api.Indent.spaces(8));
+    static final List<Indent> INDENTS =
+        List.of(Indent.spaces(4), Indent.spaces(2), Indent.TABS, Indent.spaces(8));
 
     /** {@code true} when the text differs from what is on disk. */
     @Override
@@ -569,7 +579,7 @@ public final class Pad {
     }
 
     /** This document indented by {@code i} (an {@code .editorconfig} says how). */
-    Doc indent(lotus.api.Indent i) {
+    Doc indent(Indent i) {
       return new Doc(id, path, name, text, saved, eol, caret, i, preview, pinned, encoding);
     }
 
@@ -720,7 +730,7 @@ public final class Pad {
       int nextId,
       Set<Integer> closing,
       boolean quitArmed,
-      Optional<lotus.kit.SyntaxTheme> syntax,
+      Optional<SyntaxTheme> syntax,
       Harness.State harness,
       Prefs prefs,
       Optional<Menus.Menu> menu,
@@ -731,17 +741,17 @@ public final class Pad {
       Terminals.State terminals,
       UserKeys keys,
       Panes panes,
-      Optional<lotus.kit.Look> imported,
+      Optional<Look> imported,
       Workspace.Live live,
       int quick,
       boolean welcome) {
 
     public Model {
-      java.util.Objects.requireNonNull(keys, "keys");
-      java.util.Objects.requireNonNull(panes, "panes");
-      java.util.Objects.requireNonNull(projects, "projects");
-      java.util.Objects.requireNonNull(terminals, "terminals");
-      java.util.Objects.requireNonNull(live, "live");
+      Objects.requireNonNull(keys, "keys");
+      Objects.requireNonNull(panes, "panes");
+      Objects.requireNonNull(projects, "projects");
+      Objects.requireNonNull(terminals, "terminals");
+      Objects.requireNonNull(live, "live");
       listings = Map.copyOf(listings);
       expanded = Set.copyOf(expanded);
       index = List.copyOf(index);
@@ -857,7 +867,7 @@ public final class Pad {
     }
 
     /** The look in use: the user's choice at {@code system}'s appearance, fonts and size. */
-    lotus.kit.Look look(lotus.kit.Theme system) {
+    Look look(Theme system) {
       return prefs.look(system, imported);
     }
 
@@ -865,11 +875,11 @@ public final class Pad {
      * The syntax colours code gets, drawn under {@code t} (the theme the view resolved): the file
      * the user opened with ⇧⌘T when there is one, else the look's own.
      */
-    lotus.kit.SyntaxTheme colours(lotus.kit.Theme t) {
+    SyntaxTheme colours(Theme t) {
       return syntax.orElseGet(() -> prefs.look(t, imported).syntax());
     }
 
-    Model imported(Optional<lotus.kit.Look> look) {
+    Model imported(Optional<Look> look) {
       return new Model(
           root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
           token, notice, sidebar, nextId, closing, quitArmed, syntax, harness, prefs, menu, code,
@@ -904,7 +914,7 @@ public final class Pad {
           nameFor, projects, terminals, keys, panes, imported, live, quick, welcome);
     }
 
-    Model syntax(Optional<lotus.kit.SyntaxTheme> colours) {
+    Model syntax(Optional<SyntaxTheme> colours) {
       return new Model(
           root, listings, expanded, index, docs, active, panel, find, replace, query, saveAs, found,
           token, notice, sidebar, nextId, closing, quitArmed, colours, harness, prefs, menu, code,
@@ -1404,9 +1414,9 @@ public final class Pad {
    * @param lead the room left of the sidebar in its row: the activity bar, or the margin from the
    *     window's edge
    */
-  public record ResizeSidebar(lotus.api.Drag drag, float lead) implements Msg {
+  public record ResizeSidebar(Drag drag, float lead) implements Msg {
     /** A sidebar at the row's left edge. */
-    public ResizeSidebar(lotus.api.Drag drag) {
+    public ResizeSidebar(Drag drag) {
       this(drag, 0);
     }
   }
@@ -1427,12 +1437,12 @@ public final class Pad {
   public record WatchEnded(Result<Void> end) implements Msg {}
 
   /** The shown document's text changed. */
-  public record Edit(lotus.api.Change change) implements Msg {
+  public record Edit(Change change) implements Msg {
 
     /** The text became {@code text}, as a whole: for a program or a test that sets it. */
     public static Edit of(String text) {
       var after = Rope.of(text);
-      return new Edit(lotus.api.Change.of(Rope.empty(), lotus.api.Delta.replace(0, 0, 0, after)));
+      return new Edit(Change.of(Rope.empty(), Delta.replace(0, 0, 0, after)));
     }
   }
 
@@ -1529,7 +1539,7 @@ public final class Pad {
   }
 
   /** The empty editor on {@code root}, code coloured by {@code syntax} when given. */
-  static Model initial(Path root, Optional<lotus.kit.SyntaxTheme> syntax) {
+  static Model initial(Path root, Optional<SyntaxTheme> syntax) {
     return initial(root).syntax(syntax);
   }
 
@@ -1602,7 +1612,7 @@ public final class Pad {
   static Cmd<Msg> list(Path folder) {
     return Cmd.perform(
         () ->
-            java.nio.file.Files.isDirectory(folder)
+            Files.isDirectory(folder)
                 ? Optional.of(Disk.list(folder))
                 : Optional.<List<Entry>>empty(),
         r ->
@@ -1657,17 +1667,17 @@ public final class Pad {
    */
   record Env(
       Runnable quit,
-      java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-      java.util.function.Consumer<Path> remember,
+      Callable<Optional<Path>> chooseFolder,
+      Consumer<Path> remember,
       AgentPort agent,
-      java.util.function.Consumer<Prefs> savePrefs,
+      Consumer<Prefs> savePrefs,
       Watcher watcher,
       Shell shell,
-      java.util.concurrent.Callable<List<Path>> chooseFiles,
+      Callable<List<Path>> chooseFiles,
       LanguagePort languages,
       SessionStore sessions,
-      lotus.git.GitPort git,
-      lotus.process.ProcessPort terminals,
+      GitPort git,
+      ProcessPort terminals,
       HotExit.Backups backups,
       Consoles consoles,
       HotExit.Backups workspaces,
@@ -1677,17 +1687,17 @@ public final class Pad {
     /** Finding no themes to install. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals,
+        GitPort git,
+        ProcessPort terminals,
         HotExit.Backups backups,
         Consoles consoles,
         HotExit.Backups workspaces,
@@ -1715,17 +1725,17 @@ public final class Pad {
     /** Keeping no extensions. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals,
+        GitPort git,
+        ProcessPort terminals,
         HotExit.Backups backups,
         Consoles consoles,
         HotExit.Backups workspaces) {
@@ -1751,17 +1761,17 @@ public final class Pad {
     /** Keeping no windows between launches. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals,
+        GitPort git,
+        ProcessPort terminals,
         HotExit.Backups backups,
         Consoles consoles) {
       this(
@@ -1788,17 +1798,17 @@ public final class Pad {
      */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals,
+        GitPort git,
+        ProcessPort terminals,
         HotExit.Backups backups,
         HotExit.Backups workspaces) {
       this(
@@ -1822,17 +1832,17 @@ public final class Pad {
     /** Keeping no windows between launches, and screens handed over at every read. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals,
+        GitPort git,
+        ProcessPort terminals,
         HotExit.Backups backups) {
       this(
           quit,
@@ -1855,17 +1865,17 @@ public final class Pad {
     /** Keeping no unsaved files at quit. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git,
-        lotus.process.ProcessPort terminals) {
+        GitPort git,
+        ProcessPort terminals) {
       this(
           quit,
           chooseFolder,
@@ -1885,16 +1895,16 @@ public final class Pad {
     /** Without terminals. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions,
-        lotus.git.GitPort git) {
+        GitPort git) {
       this(
           quit,
           chooseFolder,
@@ -1907,19 +1917,19 @@ public final class Pad {
           languages,
           sessions,
           git,
-          lotus.process.ProcessPort.NONE);
+          ProcessPort.NONE);
     }
 
     /** Without git. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages,
         SessionStore sessions) {
       this(
@@ -1933,19 +1943,19 @@ public final class Pad {
           chooseFiles,
           languages,
           sessions,
-          lotus.git.GitPort.NONE);
+          GitPort.NONE);
     }
 
     /** Keeping no sessions between launches. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles,
+        Callable<List<Path>> chooseFiles,
         LanguagePort languages) {
       this(
           quit,
@@ -1963,13 +1973,13 @@ public final class Pad {
     /** Without language servers. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs,
+        Consumer<Prefs> savePrefs,
         Watcher watcher,
         Shell shell,
-        java.util.concurrent.Callable<List<Path>> chooseFiles) {
+        Callable<List<Path>> chooseFiles) {
       this(
           quit,
           chooseFolder,
@@ -1987,10 +1997,10 @@ public final class Pad {
      */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent,
-        java.util.function.Consumer<Prefs> savePrefs) {
+        Consumer<Prefs> savePrefs) {
       this(
           quit,
           chooseFolder,
@@ -2006,8 +2016,8 @@ public final class Pad {
     /** With settings that are not saved anywhere. */
     Env(
         Runnable quit,
-        java.util.concurrent.Callable<Optional<Path>> chooseFolder,
-        java.util.function.Consumer<Path> remember,
+        Callable<Optional<Path>> chooseFolder,
+        Consumer<Path> remember,
         AgentPort agent) {
       this(quit, chooseFolder, remember, agent, p -> {});
     }
@@ -2029,7 +2039,7 @@ public final class Pad {
     void watch(Set<Path> folders) throws Exception;
 
     /** Blocks, sending the folders in which something changed, a batch after each quiet moment. */
-    void run(java.util.function.Consumer<Set<Path>> changed) throws Exception;
+    void run(Consumer<Set<Path>> changed) throws Exception;
 
     /** Watches nothing; {@link #run} returns at once. */
     Watcher NONE =
@@ -2038,7 +2048,7 @@ public final class Pad {
           public void watch(Set<Path> folders) {}
 
           @Override
-          public void run(java.util.function.Consumer<Set<Path>> changed) {}
+          public void run(Consumer<Set<Path>> changed) {}
         };
   }
 
@@ -2084,13 +2094,12 @@ public final class Pad {
                 .directory(folder.toFile())
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start();
-      } catch (java.io.IOException e) {
+      } catch (IOException e) {
         return Optional.empty(); // no git
       }
       p.getOutputStream().close();
-      var out =
-          new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-      if (!p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+      var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      if (!p.waitFor(10, TimeUnit.SECONDS)) {
         p.destroy();
         return Optional.empty();
       }
@@ -2229,7 +2238,7 @@ public final class Pad {
    * The folders to follow: the root, the open folders shown in the panel, and those of open files.
    */
   static Set<Path> watched(Model m) {
-    var out = new java.util.TreeSet<Path>();
+    var out = new TreeSet<Path>();
     out.add(m.root());
     for (var f : m.expanded()) {
       if (m.listings().containsKey(f) && !JdkSources.holds(f)) {
@@ -2350,7 +2359,7 @@ public final class Pad {
               model,
               Cmd.perform(
                   () -> {
-                    lotus.desktop.Desktop.minimize();
+                    Desktop.minimize();
                     return true;
                   },
                   r -> new WindowDone()));
@@ -2359,7 +2368,7 @@ public final class Pad {
               model,
               Cmd.perform(
                   () -> {
-                    lotus.desktop.Desktop.toggleMaximize();
+                    Desktop.toggleMaximize();
                     return true;
                   },
                   r -> new WindowDone()));
@@ -2391,7 +2400,7 @@ public final class Pad {
         yield Next.of(
             m,
             Cmd.perform(
-                () -> choose.call().filter(java.nio.file.Files::isDirectory),
+                () -> choose.call().filter(Files::isDirectory),
                 FolderChosen::new)); // the stat here: on a slow mount it must not stall the window
       }
       case FolderChosen(var chosen) when m.welcome() ->
@@ -2400,7 +2409,7 @@ public final class Pad {
                   folder
                       .map(f -> Welcome.open(m, f.toAbsolutePath().normalize(), env))
                       .orElse(Next.of(m)),
-              err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the folder", err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, "Could not open the folder", err));
       case FolderChosen(var chosen) ->
           chosen.fold(
               folder ->
@@ -2409,13 +2418,13 @@ public final class Pad {
                           folderOpened(
                               Workspace.switched(m, f.toAbsolutePath().normalize(), env), env))
                       .orElse(Next.of(m)),
-              err -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open the folder", err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, "Could not open the folder", err));
       case Remembered() -> Next.of(m);
       case UseSyntax() ->
           Next.of(
               m.doc()
                   .map(d ->
-                      lotus.kit.SyntaxTheme.parse(d.text().toString(), baseName(d.name()))
+                      SyntaxTheme.parse(d.text().toString(), baseName(d.name()))
                           .fold(
                               theme ->
                                   m.syntax(Optional.of(theme))
@@ -2446,9 +2455,7 @@ public final class Pad {
                 listings.put(folder, list);
                 return Next.of(m.tree(listings, m.expanded()));
               },
-              err ->
-                  Toasts.show(
-                      m, lotus.kit.Kit.Tone.ERROR, "Cannot list " + folder.getFileName(), err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, "Cannot list " + folder.getFileName(), err));
       case Vanished(var folder) -> {
         boolean known = m.listings().containsKey(folder);
         var listings = new HashMap<>(m.listings());
@@ -2459,7 +2466,7 @@ public final class Pad {
         yield folder.equals(m.root()) && known
             ? Toasts.show(
                 next,
-                lotus.kit.Kit.Tone.WARNING,
+                Kit.Tone.WARNING,
                 folder.getFileName() + " is gone",
                 "The open folder was deleted or moved. Open another with \u2318O.")
             : Next.of(next);
@@ -2472,7 +2479,7 @@ public final class Pad {
       case Open(var file, var asked) when m.welcome() ->
           Toasts.show(
               m,
-              lotus.kit.Kit.Tone.INFO,
+              Kit.Tone.INFO,
               "Open a folder first",
               file.getFileName() + " opens in a folder's window: choose one with Open Folder.");
       case Open(var file, var asked) when JdkSources.holds(file) ->
@@ -2510,10 +2517,7 @@ public final class Pad {
               },
               err ->
                   Toasts.show(
-                      m.notice(""),
-                      lotus.kit.Kit.Tone.ERROR,
-                      "Could not open " + file.getFileName(),
-                      err));
+                      m.notice(""), Kit.Tone.ERROR, "Could not open " + file.getFileName(), err));
       case ResizeSidebar(
               var drag,
               var lead) -> { // narrower than the least width it closes; the same drag can open it
@@ -2532,7 +2536,7 @@ public final class Pad {
                 ? m.prefs(m.prefs().sidebar(fit.getAsInt())).sidebar(true)
                 : m.sidebar(false);
         var prefs = next.prefs();
-        yield drag.phase() != lotus.api.Drag.Phase.END
+        yield drag.phase() != Drag.Phase.END
             ? Next.of(next)
             : Next.of(
                 next,
@@ -2661,7 +2665,7 @@ public final class Pad {
               ? close(m, m.active())
               : m.docs().isEmpty()
                       && m.harness().view() == Harness.View.EDITOR
-                      && Workbench.closesWindow(m, lotus.api.Platform.current())
+                      && Workbench.closesWindow(m, Platform.current())
                   ? react(m, new Quit(), env)
                   : Next.of(m);
       case NewDoc() -> {
@@ -2689,7 +2693,7 @@ public final class Pad {
               .map(d -> d.path().isPresent() ? Saves.save(m, d, d.path().get()) : saveAsShow(m, d))
               .orElse(Next.of(m));
       case Saved(var id, var file, var text, var result) when m.closing().contains(id) -> {
-        var rest = new java.util.HashSet<>(m.closing());
+        var rest = new HashSet<>(m.closing());
         rest.remove(id);
         var after = update(m.closing(rest), msg, env);
         yield result.fold(p -> Unsaved.closeSaved(after, id), e -> after);
@@ -2718,7 +2722,7 @@ public final class Pad {
                     text,
                     env);
               },
-              err -> Toasts.show(m.notice(""), lotus.kit.Kit.Tone.ERROR, "Could not save", err));
+              err -> Toasts.show(m.notice(""), Kit.Tone.ERROR, "Could not save", err));
       case SaveAsShow() -> m.doc().map(d -> saveAsShow(m, d)).orElse(Next.of(m));
       case SaveAsPath(var p) -> Next.of(m.texts(m.find(), m.replace(), m.query(), p));
       case SaveAsConfirm() -> {
@@ -2759,7 +2763,7 @@ public final class Pad {
                               ? m.closing()
                               : m.closing().stream()
                                   .filter(id -> m.doc().filter(d -> d.id() == id).isEmpty())
-                                  .collect(java.util.stream.Collectors.toSet())));
+                                  .collect(Collectors.toSet())));
       case QuickShow() ->
           Next.of(m.panel(Panel.QUICK_OPEN).texts(m.find(), m.replace(), "", m.saveAs()).quick(0));
       case GoToLineShow() ->
@@ -2808,7 +2812,7 @@ public final class Pad {
   static Next<Model, Msg> refuse(Model m) {
     return Toasts.show(
         m,
-        lotus.kit.Kit.Tone.INFO,
+        Kit.Tone.INFO,
         m.doc().map(Doc::name).orElse("This file") + " is read-only",
         "It is a library's source. Save As keeps a copy you can edit.");
   }

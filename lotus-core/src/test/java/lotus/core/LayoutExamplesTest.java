@@ -4,15 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import lotus.api.Align;
+import lotus.api.Node;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
+import org.assertj.core.api.Assertions;
 
 /** Small hand-computed layouts. Monospace text: 7 x 17.5 per character at the default 14 px. */
 class LayoutExamplesTest {
 
   private final Ui<String> ui = Ui.of();
 
-  private LayoutBox<String> place(lotus.api.Node<String> node, float w, float h) {
+  private LayoutBox<String> place(Node<String> node, float w, float h) {
     return Layout.measure(node, Size.of(w, h), Trees.TEXT).root();
   }
 
@@ -96,7 +98,7 @@ class LayoutExamplesTest {
     float a = root.children().get(0).bounds().width();
     float b = root.children().get(1).bounds().width();
     assertThat(a + b).isEqualTo(91f);
-    assertThat(a / b).isCloseTo(119f / 77f, org.assertj.core.api.Assertions.within(0.01f));
+    assertThat(a / b).isCloseTo(119f / 77f, Assertions.within(0.01f));
   }
 
   @Example

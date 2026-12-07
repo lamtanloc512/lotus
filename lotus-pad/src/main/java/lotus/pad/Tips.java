@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.util.Map;
 import java.util.Optional;
+import lotus.api.Platform;
 
 /**
  * What a control's tooltip says, from the message it sends: the title of the command that sends the
@@ -66,7 +67,7 @@ final class Tips {
 
   /** {@code title}, then command {@code id}'s key in the user's key map when it has one. */
   private static String keyed(Pad.Model m, String id, String title) {
-    return PadCommands.keyLabel(id, m.keymap(), lotus.api.Platform.current())
+    return PadCommands.keyLabel(id, m.keymap(), Platform.current())
         .map(key -> title + "  " + key)
         .orElse(title);
   }

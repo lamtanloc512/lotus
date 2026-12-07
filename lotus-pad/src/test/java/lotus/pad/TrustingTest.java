@@ -11,6 +11,7 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -55,7 +56,7 @@ class TrustingTest {
             List::of,
             port,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             new TerminalsTest.Recorded());
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),

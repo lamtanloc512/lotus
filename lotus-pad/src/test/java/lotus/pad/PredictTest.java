@@ -6,20 +6,27 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -40,16 +47,15 @@ class PredictTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
   /** A model that always guesses the same. */
   static final class Guess implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     final List<String> asked = new ArrayList<>();
@@ -208,15 +214,15 @@ class PredictTest {
   @Property(tries = 300)
   void aRepeatedStartOfTheLineIsDropped(
       @ForAll("words") String typed, @ForAll("words") String rest) {
-    net.jqwik.api.Assume.that(!rest.startsWith(typed)); // else stripping it twice is right
+    Assume.that(!rest.startsWith(typed)); // else stripping it twice is right
     var text = "x = 1\n    " + typed;
     int at = text.length();
     assertThat(Predict.clean(typed + rest, text, at)).isEqualTo(Predict.clean(rest, text, at));
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<String> words() {
-    return net.jqwik.api.Arbitraries.strings()
+  @Provide
+  Arbitrary<String> words() {
+    return Arbitraries.strings()
         .withCharRange('a', 'z')
         .withChars('(', ')', '.', '_')
         .ofMinLength(1)

@@ -3,17 +3,23 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import lotus.agent.AgentEvent;
+import lotus.agent.FileChange;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -24,10 +30,14 @@ import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.data.Offset;
 
 /**
  * Reviewing a session (task 4.11), headless: comments on lines go to the agent as one request, the
@@ -81,7 +91,7 @@ class ReviewTest {
   void clean() throws IOException {
     if (base != null && Files.exists(base)) {
       try (var walk = Files.walk(base)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -106,14 +116,13 @@ class ReviewTest {
   /** Changes "old" to "new" in Greeting.java at once, and records what it was asked. */
   static final class Editing implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     final List<String> requests = new ArrayList<>();
     String summary = "Say new instead of old";
-    java.util.function.UnaryOperator<String> change = text -> text.replace("old", "new");
+    UnaryOperator<String> change = text -> text.replace("old", "new");
 
     @Override
     public void run(
@@ -128,7 +137,7 @@ class ReviewTest {
           emit.accept(new AgentEvent.FileChanged("Greeting.java", before, after));
         }
       } catch (IOException e) {
-        throw new java.io.UncheckedIOException(e);
+        throw new UncheckedIOException(e);
       }
       emit.accept(new AgentEvent.Text("b1", "Done."));
       emit.accept(new AgentEvent.Finished("", false));
@@ -216,8 +225,7 @@ class ReviewTest {
       var panel = reviewPanel(app);
       var bounds = panel.bounds();
       assertThat(bounds.width()).isGreaterThan(size.width() - 220).isLessThan(size.width() - 60);
-      assertThat(bounds.x())
-          .isCloseTo(size.width() - bounds.right(), org.assertj.core.data.Offset.offset(1f));
+      assertThat(bounds.x()).isCloseTo(size.width() - bounds.right(), Offset.offset(1f));
       assertThat(bounds.height()).isGreaterThan(size.height() - 60);
       assertThat(bounds.x()).isPositive();
       assertThat(bounds.y()).isPositive();
@@ -349,8 +357,7 @@ class ReviewTest {
     assertThat(git(root, "log", "-1", "--format=%s")).isEqualTo("Say new instead of old\n");
     assertThat(git(root, "show", "--name-only", "--format=", "HEAD")).isEqualTo("Greeting.java\n");
     assertThat(git(root, "status", "--porcelain")).isEqualTo(" M notes.txt\n");
-    assertThat(app.state().harness().session().changes().values())
-        .allMatch(lotus.agent.FileChange::reviewed);
+    assertThat(app.state().harness().session().changes().values()).allMatch(FileChange::reviewed);
     assertThat(app.dump())
         .contains("Everything the agent changed is reviewed")
         .contains("Committed ");
@@ -390,7 +397,7 @@ class ReviewTest {
     }
     var out = Files.createDirectories(Path.of(dir));
     for (var theme : List.of(Theme.light(), Theme.dark())) {
-      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
         var agent = new Editing();
         agent.change =
             t ->
@@ -423,11 +430,10 @@ class ReviewTest {
             .send(new Review.Show())
             .settle();
         app.clickOn("Split").settle().idle();
-        var options =
-            new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
         Files.write(
             out.resolve("review-gap" + (theme.darkMode() ? "-dark" : "") + ".png"),
-            lotus.render.Snapshot.png(app.overlay(), text, options));
+            Snapshot.png(app.overlay(), text, options));
       }
     }
   }

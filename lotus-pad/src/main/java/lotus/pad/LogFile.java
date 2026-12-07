@@ -3,9 +3,11 @@ package lotus.pad;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import lotus.api.Platform;
 
 /**
  * The log file of a packaged run on Windows, where no launcher script redirects the app's output:
@@ -24,8 +26,8 @@ final class LogFile {
   private LogFile() {}
 
   /** Whether this process is a packaged Windows launcher whose output goes nowhere. */
-  static boolean packagedOnWindows(lotus.api.Platform platform, String appPath) {
-    return platform == lotus.api.Platform.WINDOWS && appPath != null && !appPath.isBlank();
+  static boolean packagedOnWindows(Platform platform, String appPath) {
+    return platform == Platform.WINDOWS && appPath != null && !appPath.isBlank();
   }
 
   /**
@@ -33,7 +35,7 @@ final class LogFile {
    * says so; never throws.
    */
   static void attachIfPackaged() {
-    if (!packagedOnWindows(lotus.api.Platform.current(), System.getProperty("jpackage.app-path"))) {
+    if (!packagedOnWindows(Platform.current(), System.getProperty("jpackage.app-path"))) {
       return;
     }
     try {
@@ -41,10 +43,7 @@ final class LogFile {
       Files.createDirectories(file.getParent());
       rotate(file, LIMIT);
       var out =
-          new PrintStream(
-              new FileOutputStream(file.toFile(), true),
-              true,
-              java.nio.charset.StandardCharsets.UTF_8);
+          new PrintStream(new FileOutputStream(file.toFile(), true), true, StandardCharsets.UTF_8);
       System.setOut(out);
       System.setErr(out);
     } catch (IOException | RuntimeException e) {

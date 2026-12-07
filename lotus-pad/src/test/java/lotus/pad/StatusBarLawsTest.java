@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lotus.api.Indent;
 import lotus.api.Position;
 import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
@@ -46,7 +47,7 @@ class StatusBarLawsTest {
                 FILE,
                 new Disk.Text(Rope.of(text), Disk.Eol.LF, "UTF-8"),
                 false,
-                lotus.api.Indent.spaces(4));
+                Indent.spaces(4));
     return Pad.initial(ROOT).docs(List.of(doc.caret(caret)), 0);
   }
 

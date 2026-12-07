@@ -8,6 +8,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -496,7 +497,7 @@ public final class PluginStore {
    */
   public static McpServers.Read servers(List<Installed> plugins) {
     var servers = new ArrayList<McpServers.Server>();
-    var names = new java.util.HashSet<String>();
+    var names = new HashSet<String>();
     var problems = new ArrayList<String>();
     for (var p : plugins) {
       var found = new ArrayList<McpServers.Server>();

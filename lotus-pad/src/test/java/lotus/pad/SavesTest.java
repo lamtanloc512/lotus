@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -169,7 +170,7 @@ class SavesTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -230,8 +231,8 @@ class SavesTest {
     assertThat(Files.readAllBytes(root.resolve("a.txt")))
         .isEqualTo("café\n".getBytes("ISO-8859-1"));
     assertThat(app.state().doc().orElseThrow().encoding()).isEqualTo("ISO-8859-1");
-    assertThat(EditorConfig.charset(java.util.Map.of("charset", "utf-16le"))).contains("UTF-16LE");
-    assertThat(EditorConfig.charset(java.util.Map.of("charset", "ebcdic"))).isEmpty();
+    assertThat(EditorConfig.charset(Map.of("charset", "utf-16le"))).contains("UTF-16LE");
+    assertThat(EditorConfig.charset(Map.of("charset", "ebcdic"))).isEmpty();
   }
 
   @Example

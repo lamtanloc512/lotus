@@ -7,10 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 import lotus.api.Anchor;
 import lotus.api.Handler;
 import lotus.api.Node;
+import lotus.api.Offstage;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
@@ -56,7 +59,7 @@ class MenuPlacementTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -93,7 +96,7 @@ class MenuPlacementTest {
     return box.bounds();
   }
 
-  private static lotus.api.Offstage grows(Headless<Model, Msg> app) {
+  private static Offstage grows(Headless<Model, Msg> app) {
     var layer =
         find(
             app.measured().root(),
@@ -103,8 +106,7 @@ class MenuPlacementTest {
     return ((Node.Box<Msg>) box.content()).style().enter().orElseThrow();
   }
 
-  private static LayoutBox<Msg> find(
-      LayoutBox<Msg> box, java.util.function.Predicate<LayoutBox<Msg>> test) {
+  private static LayoutBox<Msg> find(LayoutBox<Msg> box, Predicate<LayoutBox<Msg>> test) {
     if (test.test(box)) {
       return box;
     }
@@ -117,8 +119,7 @@ class MenuPlacementTest {
     return null;
   }
 
-  private static void collect(
-      LayoutBox<Msg> box, java.util.function.Predicate<Handler<Msg>> test, List<Rect> out) {
+  private static void collect(LayoutBox<Msg> box, Predicate<Handler<Msg>> test, List<Rect> out) {
     if (box.content() instanceof Node.Box<Msg> b && b.handlers().stream().anyMatch(test)) {
       out.add(box.bounds());
     }
@@ -127,8 +128,7 @@ class MenuPlacementTest {
     }
   }
 
-  private static List<Rect> boxesWith(
-      Headless<Model, Msg> app, java.util.function.Predicate<Handler<Msg>> test) {
+  private static List<Rect> boxesWith(Headless<Model, Msg> app, Predicate<Handler<Msg>> test) {
     var out = new ArrayList<Rect>();
     collect(app.measured().root(), test, out);
     return out;
@@ -138,7 +138,7 @@ class MenuPlacementTest {
   // ------------------------------------------------------------------
 
   /** Where the origin of the panel's growing is, 0 to 1 across and down it. */
-  private static float[] origin(lotus.api.Offstage in, Rect panel) {
+  private static float[] origin(Offstage in, Rect panel) {
     float k = 1 - in.scale();
     return new float[] {
       k == 0 ? 0.5f : in.dx() / (k * panel.width()) + 0.5f,

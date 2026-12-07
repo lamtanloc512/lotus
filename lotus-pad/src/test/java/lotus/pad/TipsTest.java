@@ -3,9 +3,14 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import lotus.api.Handler;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
@@ -41,7 +46,7 @@ class TipsTest {
   @Example
   void everyIconButtonInTheWindowSaysWhatItDoes() throws Exception {
     var app = app().send(new Harness.ShowView(Harness.View.EDITOR)).settle();
-    var bare = new java.util.ArrayList<String>();
+    var bare = new ArrayList<String>();
     walk(app.measured().root(), bare);
     assertThat(bare).as("icon buttons with no tooltip").isEmpty();
   }
@@ -50,18 +55,16 @@ class TipsTest {
   @Example
   void everyIconButtonOfTheAgentViewSaysWhatItDoes() throws Exception {
     var app = app();
-    var bare = new java.util.ArrayList<String>();
+    var bare = new ArrayList<String>();
     walk(app.measured().root(), bare);
     assertThat(bare).as("icon buttons with no tooltip").isEmpty();
   }
 
   /** The pressable boxes that hold an icon and no text, and set no tooltip. */
-  private static void walk(lotus.core.LayoutBox<?> box, java.util.List<String> bare) {
-    if (box.content() instanceof lotus.api.Node.Box<?> b
+  private static void walk(LayoutBox<?> box, List<String> bare) {
+    if (box.content() instanceof Node.Box<?> b
         && b.handlers().stream()
-            .anyMatch(h ->
-                h instanceof lotus.api.Handler.OnPress<?>
-                    || h instanceof lotus.api.Handler.OnPressAt<?>)
+            .anyMatch(h -> h instanceof Handler.OnPress<?> || h instanceof Handler.OnPressAt<?>)
         && icon(box)
         && !text(box)
         && b.style().tooltip().isEmpty()) {
@@ -72,13 +75,13 @@ class TipsTest {
     }
   }
 
-  private static boolean icon(lotus.core.LayoutBox<?> box) {
-    return box.content() instanceof lotus.api.Node.Graphic<?>
+  private static boolean icon(LayoutBox<?> box) {
+    return box.content() instanceof Node.Graphic<?>
         || box.children().stream().anyMatch(TipsTest::icon);
   }
 
-  private static boolean text(lotus.core.LayoutBox<?> box) {
-    return box.content() instanceof lotus.api.Node.Text<?>
+  private static boolean text(LayoutBox<?> box) {
+    return box.content() instanceof Node.Text<?>
         || box.children().stream().anyMatch(TipsTest::text);
   }
 }

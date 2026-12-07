@@ -17,6 +17,8 @@ import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.core.vt.Screen;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.process.ProcessEvent;
 import lotus.render.SkiaText;
@@ -192,7 +194,7 @@ class SoakTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port);
     var app =
         Headless.start(
@@ -231,7 +233,7 @@ class SoakTest {
     var screen = app.state().terminals().shown().orElseThrow().term().screen();
     assertThat(screen.scrollbackSize())
         .as("scrollback rows")
-        .isLessThanOrEqualTo(lotus.core.vt.Screen.DEFAULT_SCROLLBACK);
+        .isLessThanOrEqualTo(Screen.DEFAULT_SCROLLBACK);
     assertThat(end - start).as("heap grown by printing").isLessThan(16L << 20);
   }
 }

@@ -1,11 +1,13 @@
 package lotus.core.vt;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.UnaryOperator;
 
 /**
  * A terminal fed from the thread that reads its program's output, which hands the UI the newest
@@ -124,7 +126,7 @@ public final class TermFeed implements AutoCloseable {
   }
 
   /** A feed with the system clock. */
-  public static TermFeed of(Terminal start, java.time.Duration interval, Consumer<Frame> publish) {
+  public static TermFeed of(Terminal start, Duration interval, Consumer<Frame> publish) {
     return new TermFeed(start, interval.toNanos(), System::nanoTime, publish);
   }
 
@@ -234,7 +236,7 @@ public final class TermFeed implements AutoCloseable {
    * Replaces the screen with {@code change}'s and publishes at once (⌘K's clear, which the program
    * never sees).
    */
-  public void change(java.util.function.UnaryOperator<Screen> change) {
+  public void change(UnaryOperator<Screen> change) {
     lock.lock();
     try {
       if (closed) {
@@ -330,7 +332,7 @@ public final class TermFeed implements AutoCloseable {
           .name("term-feed-flush")
           .start(() -> {
             try {
-              Thread.sleep(java.time.Duration.ofNanos(sleep));
+              Thread.sleep(Duration.ofNanos(sleep));
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
             }

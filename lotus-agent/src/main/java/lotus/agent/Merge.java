@@ -3,6 +3,7 @@ package lotus.agent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -147,7 +148,7 @@ public final class Merge {
     return out;
   }
 
-  private static String tokens(List<String> lines, java.util.Map<String, Integer> ids) {
+  private static String tokens(List<String> lines, Map<String, Integer> ids) {
     var out = new StringBuilder();
     for (var l : lines) {
       out.append(ids.computeIfAbsent(l, k -> ids.size())).append('\n');

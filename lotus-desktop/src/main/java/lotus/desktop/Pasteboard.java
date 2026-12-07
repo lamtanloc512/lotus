@@ -2,6 +2,7 @@ package lotus.desktop;
 
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -125,6 +126,6 @@ final class Pasteboard {
       return Optional.empty();
     }
     var bytes = Objc.send(data, "bytes").reinterpret(length);
-    return Optional.of(bytes.toArray(java.lang.foreign.ValueLayout.JAVA_BYTE));
+    return Optional.of(bytes.toArray(ValueLayout.JAVA_BYTE));
   }
 }

@@ -2,6 +2,7 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Locale;
 import lotus.api.Platform;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -28,7 +29,7 @@ class AppearanceTest {
     // accident
     for (var p : Platform.values()) {
       if (Appearance.dark(p, noise)) {
-        assertThat(noise.strip().toLowerCase(java.util.Locale.ROOT)).isIn("dark", "'prefer-dark'");
+        assertThat(noise.strip().toLowerCase(Locale.ROOT)).isIn("dark", "'prefer-dark'");
       }
     }
   }

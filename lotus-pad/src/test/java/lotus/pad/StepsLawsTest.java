@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -426,8 +427,8 @@ class StepsLawsTest {
     assertThat(said).isEqualTo(verbs);
   }
 
-  private static final java.util.Map<String, List<String>> VERBS =
-      java.util.Map.of(
+  private static final Map<String, List<String>> VERBS =
+      Map.of(
           "command",
           List.of("ran", "running", "run"),
           "read",

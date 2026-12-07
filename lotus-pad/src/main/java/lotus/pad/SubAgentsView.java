@@ -1,17 +1,26 @@
 package lotus.pad;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lotus.agent.Json;
 import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Offstage;
+import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Motion;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 
 /**
@@ -186,8 +195,8 @@ final class SubAgentsView {
             List.of(
                 ui.row(mark)
                     .align(Align.CENTER)
-                    .enter(lotus.kit.Motion.swap())
-                    .exit(lotus.kit.Motion.fadeOut())
+                    .enter(Motion.swap())
+                    .exit(Motion.fadeOut())
                     .key(a.state().name() + (asking ? "-asking" : ""))))
         .align(Align.CENTER);
   }
@@ -238,12 +247,11 @@ final class SubAgentsView {
         a.session(),
         i ->
             i instanceof Session.Tool t && t.name().equals("ask_parent")
-                ? lotus.agent.Json.object(t.input()).flatMap(o -> o.text("question"))
+                ? Json.object(t.input()).flatMap(o -> o.text("question"))
                 : Optional.empty());
   }
 
-  private static Optional<String> last(
-      Session s, java.util.function.Function<Session.Item, Optional<String>> pick) {
+  private static Optional<String> last(Session s, Function<Session.Item, Optional<String>> pick) {
     for (var item : s.items().reversed()) {
       var found = pick.apply(item);
       if (found.isPresent()) {
@@ -357,8 +365,7 @@ final class SubAgentsView {
    * cards that open and close), which follows what comes in while it is scrolled to the end.
    * Escape, the close button or the dimmed page closes it.
    */
-  static Node<Pad.Msg> dialog(
-      Pad.Model m, Harness.AgentView v, Kit<Pad.Msg> k, lotus.kit.Theme theme) {
+  static Node<Pad.Msg> dialog(Pad.Model m, Harness.AgentView v, Kit<Pad.Msg> k, Theme theme) {
     var ui = k.ui();
     var t = k.theme();
     var found = m.harness().byId(v.session()).flatMap(s -> s.agent(v.agent()));
@@ -471,7 +478,7 @@ final class SubAgentsView {
                       .align(Align.CENTER))
               .grow(1)
               .height(0)
-              .scrollY(lotus.api.ScrollAnchor.END);
+              .scrollY(ScrollAnchor.END);
     }
     header =
         header
@@ -498,13 +505,8 @@ final class SubAgentsView {
             .onPress(new Harness.CloseDialog());
     // most of the window, whatever its size: the panel fills it but for a margin
     return ui.stack(
-        scrim
-            .enter(lotus.api.Offstage.fade(lotus.kit.Motion.ENTER))
-            .exit(lotus.kit.Motion.fadeOut()),
-        ui.column(
-                panel
-                    .enter(lotus.kit.Motion.dialog())
-                    .exit(lotus.kit.Motion.leave(lotus.kit.Motion.dialog())))
+        scrim.enter(Offstage.fade(Motion.ENTER)).exit(Motion.fadeOut()),
+        ui.column(panel.enter(Motion.dialog()).exit(Motion.leave(Motion.dialog())))
             .padding(Insets.symmetric(t.space(8), t.space(12))));
   }
 
@@ -516,7 +518,7 @@ final class SubAgentsView {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-    var keys = new java.util.HashSet<String>();
+    var keys = new HashSet<String>();
     for (var e : all(s)) {
       var key = keys.add(e.path()) ? e.path() : e.path() + "#" + rows.size();
       keys.add(key);
@@ -525,10 +527,9 @@ final class SubAgentsView {
       lines.add(k.text(a.label(), Type.XS).color(t.foreground()).maxLines(1).key("name"));
       lines.add(k.text(latest(a), Type.XS).color(t.mutedForeground()).maxLines(1).key("now"));
       var about =
-          java.util.stream.Stream.of(
-                  a.model().isBlank() ? "" : HarnessView.modelName(a.model()), spent(a))
+          Stream.of(a.model().isBlank() ? "" : HarnessView.modelName(a.model()), spent(a))
               .filter(x -> !x.isEmpty())
-              .collect(java.util.stream.Collectors.joining(" · "));
+              .collect(Collectors.joining(" · "));
       if (!about.isEmpty()) {
         lines.add(k.text(about, Type.XS).color(t.mutedForeground()).maxLines(1).key("about"));
       }

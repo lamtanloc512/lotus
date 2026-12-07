@@ -1,10 +1,13 @@
 package lotus.pad;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import lotus.api.Viewport;
 import lotus.git.Gutter;
 
@@ -123,7 +126,7 @@ record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int blurs)
       return file.startsWith(base) && !file.equals(base)
           ? base.relativize(file).toString().replace('\\', '/')
           : file.toString().replace('\\', '/');
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return text;
     }
   }
@@ -183,7 +186,7 @@ record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int blurs)
       var oldest =
           list.stream()
               .filter(t -> !t.path().equals(path))
-              .min(java.util.Comparator.comparingInt(Tab::used))
+              .min(Comparator.comparingInt(Tab::used))
               .orElseThrow();
       list.remove(oldest);
     }
@@ -273,7 +276,7 @@ record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int blurs)
     return new FilePreview(tabs, shown, clock, blurs + 1);
   }
 
-  private FilePreview map(String path, java.util.function.UnaryOperator<Tab> change) {
+  private FilePreview map(String path, UnaryOperator<Tab> change) {
     if (find(path).isEmpty()) {
       return this;
     }

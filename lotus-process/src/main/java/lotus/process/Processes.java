@@ -1,6 +1,7 @@
 package lotus.process;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -61,7 +62,7 @@ public final class Processes implements ProcessPort, AutoCloseable {
   }
 
   /** How long {@link #close} waits for processes to end after hanging them up. */
-  static final java.time.Duration CLOSE_GRACE = java.time.Duration.ofSeconds(3);
+  static final Duration CLOSE_GRACE = Duration.ofSeconds(3);
 
   /**
    * Ends every process on either port with its descendants ({@link ProcessPort#stopAll}).

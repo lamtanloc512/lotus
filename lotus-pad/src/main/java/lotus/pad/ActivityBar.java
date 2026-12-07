@@ -2,12 +2,16 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Role;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Type;
 
 /**
  * The Editor view's activity bar: a column of icons at the window's left edge, one per page of the
@@ -54,7 +58,7 @@ final class ActivityBar {
         .align(Align.CENTER)
         .width(WIDTH)
         .padding(Insets.of(t.space(1), 0, t.space(2), 0))
-        .access(lotus.api.Access.of(lotus.api.Role.TOOLBAR).label("Activity bar"));
+        .access(Access.of(Role.TOOLBAR).label("Activity bar"));
   }
 
   /** How many files the git page lists: what its icon's badge says. */
@@ -63,10 +67,7 @@ final class ActivityBar {
         .changes()
         .repo()
         .map(r ->
-            (int)
-                r.status().entries().stream()
-                    .filter(e -> !(e instanceof lotus.git.Git.Ignored))
-                    .count())
+            (int) r.status().entries().stream().filter(e -> !(e instanceof Git.Ignored)).count())
         .orElse(0);
   }
 
@@ -87,11 +88,7 @@ final class ActivityBar {
     if (count > 0) {
       var label = count > 99 ? "99+" : String.valueOf(count);
       var badge =
-          ui.row(
-                  k.text(label, lotus.kit.Type.XS)
-                      .fontSize(9)
-                      .color(t.primaryForeground())
-                      .maxLines(1))
+          ui.row(k.text(label, Type.XS).fontSize(9).color(t.primaryForeground()).maxLines(1))
               .padding(Insets.symmetric(0, 3))
               .height(13)
               .radius(7)

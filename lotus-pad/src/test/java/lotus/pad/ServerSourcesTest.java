@@ -3,6 +3,8 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.File;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
@@ -127,7 +129,7 @@ class ServerSourcesTest {
               case "https://download.eclipse.org/jdtls/snapshots/latest.txt" ->
                   "jdt-language-server-1.64.0-202612022318.tar.gz";
               case "https://api.github.com/repos/Kotlin/kotlin-lsp/releases/latest" -> KOTLIN;
-              default -> throw new java.io.IOException("offline");
+              default -> throw new IOException("offline");
             };
     assertThat(ServerSources.latestVersion(ServerSources.of("java").orElseThrow(), MAC, fetch))
         .isEqualTo("1.64.0-202612022318");
@@ -135,11 +137,11 @@ class ServerSourcesTest {
         .isEqualTo("271.3588.0");
     assertThatThrownBy(
             () -> ServerSources.latestVersion(ServerSources.of("rust").orElseThrow(), MAC, fetch))
-        .isInstanceOf(java.io.IOException.class);
+        .isInstanceOf(IOException.class);
     ServerSources.Fetch garbage = uri -> "<html>captive portal</html>";
     assertThatThrownBy(() ->
             ServerSources.latestVersion(ServerSources.of("kotlin").orElseThrow(), MAC, garbage))
-        .isInstanceOf(java.io.IOException.class)
+        .isInstanceOf(IOException.class)
         .hasMessageContaining("Kotlin");
   }
 
@@ -275,8 +277,7 @@ class ServerSourcesTest {
             .orElseThrow();
     assertThat(cmd).contains("scala.meta.metals.Main", "-cp");
     assertThat(cmd.get(cmd.indexOf("-cp") + 1))
-        .isEqualTo(
-            DIR.resolve("cache/a.jar") + java.io.File.pathSeparator + DIR.resolve("cache/b.jar"));
+        .isEqualTo(DIR.resolve("cache/a.jar") + File.pathSeparator + DIR.resolve("cache/b.jar"));
     assertThat(
             ServerSources.command(
                 ServerSources.of("scala").orElseThrow(),

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -40,7 +41,7 @@ class ExcerptLawsTest {
   @Provide
   Arbitrary<List<Excerpt.Line>> lines() {
     var line =
-        net.jqwik.api.Combinators.combine(
+        Combinators.combine(
                 Arbitraries.integers().between(1, 999_999),
                 Arbitraries.strings()
                     .withCharRange(' ', '~')

@@ -1,5 +1,6 @@
 package lotus.agent.scope;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -569,7 +570,7 @@ final class HtmlText {
 
   /** The attributes of one start tag: where each name and value lies in the page. */
   private static final class Attrs {
-    private final java.util.ArrayList<int[]> found = new java.util.ArrayList<>();
+    private final ArrayList<int[]> found = new ArrayList<>();
 
     /**
      * Reads the attributes after the tag name at {@code from}; returns the index after the closing

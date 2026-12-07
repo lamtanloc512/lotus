@@ -5,14 +5,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cmd;
+import lotus.api.Indent;
 import lotus.api.Next;
 import lotus.api.Position;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.kit.Kit;
 
 /**
  * Autosave and hot exit (task 2.9). With Settings' "Save as you type" a file is written as it is a
@@ -28,7 +34,7 @@ final class HotExit {
   private HotExit() {}
 
   /** How long typing rests before a file is saved as it is. */
-  static final java.time.Duration AUTOSAVE = java.time.Duration.ofSeconds(1);
+  static final Duration AUTOSAVE = Duration.ofSeconds(1);
 
   /** The first line of a backup: its format and version. */
   static final String HEADER = "lotuspad-unsaved 2";
@@ -119,11 +125,11 @@ final class HotExit {
     private Path file(Path root) {
       try {
         var hash =
-            java.security.MessageDigest.getInstance("SHA-256")
+            MessageDigest.getInstance("SHA-256")
                 .digest(
                     root.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
         return folder.resolve(HexFormat.of().formatHex(hash, 0, 12) + suffix);
-      } catch (java.security.NoSuchAlgorithmException e) {
+      } catch (NoSuchAlgorithmException e) {
         throw new IllegalStateException(e); // every Java has SHA-256
       }
     }
@@ -231,7 +237,7 @@ final class HotExit {
   sealed interface Msg extends Pad.Msg permits Autosave, Restored, Forgotten, KeepFailed {}
 
   /** Typing rested in document {@code id} while it held {@code text}: save it if it still does. */
-  record Autosave(int id, lotus.api.Rope text) implements Msg {}
+  record Autosave(int id, Rope text) implements Msg {}
 
   /** What the backup for the folder held at launch, each with the text of its file on disk now. */
   record Restored(Result<List<Found>> found) implements Msg {
@@ -243,7 +249,7 @@ final class HotExit {
   /**
    * A kept document and its file's text on disk now (empty when it has none, or it cannot be read).
    */
-  record Found(Kept kept, Optional<lotus.api.Rope> disk) {}
+  record Found(Kept kept, Optional<Rope> disk) {}
 
   /** The backup was forgotten once its documents were open again. */
   record Forgotten(Result<Boolean> done) implements Msg {}
@@ -281,7 +287,7 @@ final class HotExit {
           }
           var out = new ArrayList<Found>();
           for (var k : ((Result.Ok<List<Kept>>) kept).value()) {
-            Optional<lotus.api.Rope> disk = Optional.empty();
+            Optional<Rope> disk = Optional.empty();
             if (k.path().isPresent() && Files.isRegularFile(k.path().get())) {
               var read =
                   k.encoding().equals(Disk.UTF_8)
@@ -334,7 +340,7 @@ final class HotExit {
                 var shown =
                     Toasts.show(
                         model,
-                        lotus.kit.Kit.Tone.INFO,
+                        Kit.Tone.INFO,
                         n == 1
                             ? "1 unsaved file is open again"
                             : n + " unsaved files are open again",
@@ -353,15 +359,12 @@ final class HotExit {
               },
               err ->
                   Toasts.show(
-                      m,
-                      lotus.kit.Kit.Tone.ERROR,
-                      "Could not open the unsaved files kept at quit",
-                      err));
+                      m, Kit.Tone.ERROR, "Could not open the unsaved files kept at quit", err));
       case Forgotten(var done) -> Next.of(m);
       case KeepFailed(var why) ->
           Toasts.show(
               m.quit(true),
-              lotus.kit.Kit.Tone.ERROR,
+              Kit.Tone.ERROR,
               "Could not keep the unsaved files",
               why + ". ⌘Q again quits without them.");
     };
@@ -386,11 +389,11 @@ final class HotExit {
             m.nextId(),
             k.path(),
             k.name(),
-            lotus.api.Rope.of(k.text()),
-            f.disk().orElse(lotus.api.Rope.empty()),
+            Rope.of(k.text()),
+            f.disk().orElse(Rope.empty()),
             k.eol(),
             caret,
-            lotus.api.Indent.detect(k.text(), m.prefs().indent()),
+            Indent.detect(k.text(), m.prefs().indent()),
             false,
             false,
             k.encoding());

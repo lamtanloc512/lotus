@@ -2,6 +2,7 @@ package lotus.agent;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -533,7 +534,7 @@ public final class Plugins {
         o.get("owner").orElse(null) instanceof Json.Obj ow ? ow.text("name").orElse("") : "";
     var description = oneLine(o.text("description").or(() -> meta.text("description")).orElse(""));
     var entries = new ArrayList<Entry>();
-    var seen = new java.util.HashSet<String>();
+    var seen = new HashSet<String>();
     for (var item : o.array("plugins")) {
       if (!(item instanceof Json.Obj e)) {
         problems.add("a plugin that is not an object");

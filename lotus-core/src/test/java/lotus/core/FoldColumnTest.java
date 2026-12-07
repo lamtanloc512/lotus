@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -63,7 +64,7 @@ class FoldColumnTest {
   void chevronsAreOnlyOnTheLinesThatHeadAFold(@ForAll("programs") String text) {
     var app = editor(text).frame();
     var v = view(app);
-    var lines = Lines.of(lotus.api.Rope.of(text));
+    var lines = Lines.of(Rope.of(text));
     for (var row : v.rows()) {
       boolean head = Folds.foldable(lines, row.number() - 1);
       assertThat(row.fold() != Interaction.FoldMark.NONE)

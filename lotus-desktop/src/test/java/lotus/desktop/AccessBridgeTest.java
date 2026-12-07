@@ -7,6 +7,8 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Ui;
@@ -23,11 +25,11 @@ import org.junit.jupiter.api.Test;
 @SuppressWarnings("restricted")
 class AccessBridgeTest {
 
-  private static final java.lang.invoke.MethodHandle CALL_FACTORY =
+  private static final MethodHandle CALL_FACTORY =
       Linker.nativeLinker().downcallHandle(AccessKit.FACTORY);
-  private static final java.lang.invoke.MethodHandle CALL_ACTION =
+  private static final MethodHandle CALL_ACTION =
       Linker.nativeLinker().downcallHandle(AccessKit.ACTION_HANDLER);
-  private static final java.lang.invoke.MethodHandle CALL_DEACTIVATION =
+  private static final MethodHandle CALL_DEACTIVATION =
       Linker.nativeLinker().downcallHandle(AccessKit.DEACTIVATION_HANDLER);
 
   /** Records what the bridge asks of an adapter, and calls its callbacks as a reader would. */
@@ -280,7 +282,7 @@ class AccessBridgeTest {
     var app = AccessUpdateLawsTest.app(ui.column(ui.button("Save", "save")).grow(1));
     var recorder = new Recorder(kit.get());
     recorder.onUiThread = false;
-    var queue = new java.util.ArrayDeque<Runnable>();
+    var queue = new ArrayDeque<Runnable>();
     var bridge =
         new AccessBridge(
             kit.get(),

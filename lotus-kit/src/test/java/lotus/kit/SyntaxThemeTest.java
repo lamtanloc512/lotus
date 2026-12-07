@@ -2,6 +2,7 @@ package lotus.kit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Color;
@@ -101,7 +102,7 @@ class SyntaxThemeTest {
   }
 
   private static String fontStyle(SyntaxTheme.Rule r) {
-    var parts = new java.util.ArrayList<String>();
+    var parts = new ArrayList<String>();
     if (r.weight().orElse(FontWeight.REGULAR) == FontWeight.BOLD) {
       parts.add("bold");
     }

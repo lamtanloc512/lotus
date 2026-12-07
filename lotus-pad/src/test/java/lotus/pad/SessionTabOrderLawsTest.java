@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.Session;
 import lotus.api.Drag;
 import net.jqwik.api.ForAll;
@@ -66,9 +67,7 @@ class SessionTabOrderLawsTest {
         Harness.dropping(h, id, new Drag(Drag.Phase.MOVE, 10, 0, 50, 5, Drag.Room.NONE, over));
     assertThat(dragging.drop())
         .contains(
-            new Harness.TabDrop(
-                id,
-                target.equals(id) ? java.util.Optional.empty() : java.util.Optional.of(target)));
+            new Harness.TabDrop(id, target.equals(id) ? Optional.empty() : Optional.of(target)));
     var dropped =
         Harness.dropping(
             dragging, id, new Drag(Drag.Phase.END, 10, 0, 50, 5, Drag.Room.NONE, over));
@@ -141,6 +140,6 @@ class SessionTabOrderLawsTest {
                 Drag.Room.NONE,
                 List.of(PadView.sessionKey(tabs.get(second % count)))));
     assertThat(next.drop())
-        .contains(new Harness.TabDrop(tabs.get(second % count), java.util.Optional.empty()));
+        .contains(new Harness.TabDrop(tabs.get(second % count), Optional.empty()));
   }
 }

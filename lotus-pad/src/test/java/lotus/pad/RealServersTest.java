@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -113,7 +115,7 @@ class RealServersTest {
       while (System.nanoTime() < until && found.isEmpty()) {
         try {
           found = clients.definition(file, at(text, word, use));
-        } catch (TimeoutException | java.util.concurrent.ExecutionException e) {
+        } catch (TimeoutException | ExecutionException e) {
           found = List.of();
         }
         if (found.isEmpty()) {
@@ -169,7 +171,7 @@ class RealServersTest {
         "[%s] installed %s in %.1f s, %.1f MB on disk%n",
         id, version, (System.nanoTime() - t0) / 1e9, size(dir) / 1e6);
     var command =
-        new java.util.ArrayList<>(
+        new ArrayList<>(
             clients.command(LspClients.spec(Path.of(file)).orElseThrow()).orElseThrow());
     command.add("--version");
     var process = new ProcessBuilder(command).redirectErrorStream(true).start();

@@ -4,10 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
+import lotus.api.Color;
 import lotus.api.EditorOptions;
+import lotus.api.Ghost;
 import lotus.api.Modifier;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.api.Program;
 import net.jqwik.api.Example;
 
@@ -27,12 +33,10 @@ class EditorOptionsTest {
 
   record Hover(int at) implements Msg {}
 
-  record Caret(lotus.api.Position at) implements Msg {}
+  record Caret(Position at) implements Msg {}
 
   static final String CODE =
-      String.join(
-          "\n",
-          java.util.stream.IntStream.range(0, 60).mapToObj(i -> "line " + i + "  x").toList());
+      String.join("\n", IntStream.range(0, 60).mapToObj(i -> "line " + i + "  x").toList());
 
   static Headless<Model, Msg> editor(String text, EditorOptions options) {
     return editor(text, options, false);
@@ -42,8 +46,7 @@ class EditorOptionsTest {
     return editor(text, e -> e.wrap(wrap).options(options));
   }
 
-  static Headless<Model, Msg> editor(
-      String text, java.util.function.UnaryOperator<lotus.api.Node.Editor<Msg>> more) {
+  static Headless<Model, Msg> editor(String text, UnaryOperator<Node.Editor<Msg>> more) {
     Program<Model, Msg> p =
         Program.of(
             new Model(text, 0, 0),
@@ -254,17 +257,17 @@ class EditorOptionsTest {
 
   @Example
   void notesStandAfterTheirLinesTheFirstOfALineWinning() {
-    var red = lotus.api.Color.hex(0xFF0000);
+    var red = Color.hex(0xFF0000);
     var app =
         editor(
             "ab\ncdef\ng",
             e ->
                 e.notes(
                     List.of(
-                        new lotus.api.Ghost(4, "first", red),
-                        new lotus.api.Ghost(3, "second", red),
-                        new lotus.api.Ghost(0, "top", red),
-                        new lotus.api.Ghost(99, "past", red))));
+                        new Ghost(4, "first", red),
+                        new Ghost(3, "second", red),
+                        new Ghost(0, "top", red),
+                        new Ghost(99, "past", red))));
     var v = view(app);
     var notes = v.decorations().notes();
     assertThat(notes).extracting(Interaction.GhostText::text).containsExactly("top", "first");

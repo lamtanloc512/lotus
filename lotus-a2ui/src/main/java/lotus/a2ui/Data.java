@@ -3,6 +3,7 @@ package lotus.a2ui;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -19,7 +20,7 @@ public final class Data {
   private Data() {}
 
   /** The empty model, an object with no member. */
-  public static final Json EMPTY = new Json.Obj(java.util.Map.of());
+  public static final Json EMPTY = new Json.Obj(Map.of());
 
   /** The value at {@code path} in {@code model}, if there is one. */
   public static Optional<Json> get(Json model, String path) {

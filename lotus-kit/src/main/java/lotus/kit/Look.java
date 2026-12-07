@@ -2,6 +2,7 @@ package lotus.kit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -91,7 +92,7 @@ public record Look(String id, String name, Theme theme, SyntaxTheme syntax, Term
       try (var in = Look.class.getResourceAsStream("themes/" + name)) {
         return in == null
             ? Optional.empty()
-            : Optional.of(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            : Optional.of(new String(in.readAllBytes(), StandardCharsets.UTF_8));
       } catch (IOException e) {
         throw new UncheckedIOException("could not read bundled theme " + name, e);
       }

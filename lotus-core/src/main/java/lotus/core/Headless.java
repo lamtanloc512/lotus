@@ -1,11 +1,18 @@
 package lotus.core;
 
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.api.Cursor;
 import lotus.api.Fault;
 import lotus.api.Keystroke;
+import lotus.api.Modifier;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -56,12 +63,12 @@ public final class Headless<S, M> {
   private final Platform platform;
   private Interaction.State<M> input;
   private String clipboard = "";
-  private List<java.nio.file.Path> clipboardFiles = List.of();
-  private lotus.api.Cursor cursor = lotus.api.Cursor.ARROW;
+  private List<Path> clipboardFiles = List.of();
+  private Cursor cursor = Cursor.ARROW;
   private boolean pointerHidden;
   private boolean lenient;
   private FaultLog faultLog = FaultLog.EMPTY;
-  private final java.util.List<Fault> faults = new java.util.ArrayList<>();
+  private final List<Fault> faults = new ArrayList<>();
   private Interaction.Overlay lastOverlay;
   private AccessTree access = AccessTree.EMPTY;
 
@@ -90,8 +97,8 @@ public final class Headless<S, M> {
   }
 
   /** The faults survived so far, oldest first (only kept when {@link #lenient()}). */
-  public java.util.List<Fault> faults() {
-    return java.util.List.copyOf(faults);
+  public List<Fault> faults() {
+    return List.copyOf(faults);
   }
 
   /** Takes the loop's faults: kept and told when lenient, else thrown. */
@@ -227,7 +234,7 @@ public final class Headless<S, M> {
                         lines.line(line),
                         Math.clamp(e.anchor() - lines.start(line), 0, lines.line(line).length()),
                         e.caret() - lines.start(line),
-                        java.util.Optional.empty()));
+                        Optional.empty()));
             out.append(" ").append(p.line()).append(":").append(p.column());
             if (p.selected() > 0) {
               out.append(" selected=").append(p.selected());
@@ -271,7 +278,7 @@ public final class Headless<S, M> {
    * Puts {@code files} on the clipboard beside its text, as if copied in the file manager or a
    * screenshot.
    */
-  public Headless<S, M> clipboardFiles(List<java.nio.file.Path> files) {
+  public Headless<S, M> clipboardFiles(List<Path> files) {
     clipboardFiles = List.copyOf(files);
     return this;
   }
@@ -300,7 +307,7 @@ public final class Headless<S, M> {
   /**
    * The strokes of a binding of several that wait for the rest of their keys, empty when none does.
    */
-  public java.util.List<Keystroke> chord() {
+  public List<Keystroke> chord() {
     return input.chord();
   }
 
@@ -384,7 +391,7 @@ public final class Headless<S, M> {
   }
 
   /** The pointer's shape as the last cursor effect set it: what a window would show now. */
-  public lotus.api.Cursor cursor() {
+  public Cursor cursor() {
     return cursor;
   }
 
@@ -393,9 +400,9 @@ public final class Headless<S, M> {
    * go on with them held, as the keys on a keyboard would. The host learns of them at once, as a
    * window does on a key event.
    */
-  public Headless<S, M> hold(lotus.api.Modifier... modifiers) {
-    var held = java.util.EnumSet.noneOf(lotus.api.Modifier.class);
-    held.addAll(java.util.Arrays.asList(modifiers));
+  public Headless<S, M> hold(Modifier... modifiers) {
+    var held = EnumSet.noneOf(Modifier.class);
+    held.addAll(Arrays.asList(modifiers));
     feed(new Interaction.Held(held));
     return this;
   }
@@ -430,7 +437,7 @@ public final class Headless<S, M> {
    * move to where they would be, and delayed messages ({@link lotus.api.Cmd#after}) that come due
    * are queued. Messages still wait for {@link #frame()}.
    */
-  public Headless<S, M> advance(java.time.Duration time) {
+  public Headless<S, M> advance(Duration time) {
     if (time.isNegative()) {
       throw new IllegalArgumentException("time goes forward, got " + time);
     }
@@ -454,7 +461,7 @@ public final class Headless<S, M> {
    */
   public Headless<S, M> idle() {
     for (int i = 0; i < 600 && moving(); i++) {
-      advance(java.time.Duration.ofNanos(1_000_000_000L / 60));
+      advance(Duration.ofNanos(1_000_000_000L / 60));
     }
     if (moving()) {
       throw new IllegalStateException("still moving after 10 s of virtual time");
@@ -556,7 +563,7 @@ public final class Headless<S, M> {
 
   private Rect boundsOf(String label) {
     Objects.requireNonNull(label, "label");
-    var found = new java.util.ArrayList<Rect>();
+    var found = new ArrayList<Rect>();
     find(measured().root(), label, found);
     if (found.isEmpty()) {
       throw new NoSuchElementException("no node shows \"" + label + "\"\n" + dump());
@@ -564,8 +571,8 @@ public final class Headless<S, M> {
     return found.getFirst();
   }
 
-  private static void find(LayoutBox<?> box, String label, java.util.List<Rect> found) {
-    if (box.content() instanceof lotus.api.Node.Text<?> t && t.content().equals(label)) {
+  private static void find(LayoutBox<?> box, String label, List<Rect> found) {
+    if (box.content() instanceof Node.Text<?> t && t.content().equals(label)) {
       found.add(box.bounds());
     }
     for (var child : box.children()) {

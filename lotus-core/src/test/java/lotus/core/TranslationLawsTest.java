@@ -2,6 +2,7 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Keystroke;
 import lotus.api.Node;
@@ -111,7 +112,7 @@ class TranslationLawsTest {
       @ForAll("gestures") List<Interaction.Event> events) {
     var placed = placed(tree, viewport, events);
     var copy = Scrolling.copy(placed);
-    var ids = new java.util.ArrayList<NodeId>(Scrolling.boxes(placed).keySet());
+    var ids = new ArrayList<NodeId>(Scrolling.boxes(placed).keySet());
     FocusTree.focusables(placed).forEach(t -> ids.add(t.id()));
     for (var id : ids) {
       var target = FocusTree.find(placed, id).orElseThrow();

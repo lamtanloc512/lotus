@@ -3,8 +3,10 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +15,10 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.Exit;
+import lotus.process.ProcessEvent;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -157,7 +162,7 @@ class TasksTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      for (var p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : files.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -176,7 +181,7 @@ class TasksTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port);
     return Headless.start(
             Lotuspad.program(root, Theme.dark(), Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -227,8 +232,7 @@ class TasksTest {
     var process = Terminals.Tab.pid(build);
     port.emit(
         process,
-        new lotus.process.ProcessEvent.Output(
-            process, "build output\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        new ProcessEvent.Output(process, "build output\n".getBytes(StandardCharsets.UTF_8)));
     app.send(new Terminals.Toggle()).settle();
     assertThat(app.dump()).contains("build output");
 
@@ -263,16 +267,14 @@ class TasksTest {
     app.send(new Tasks.Show()).settle().type("build").settle().key("enter").settle();
     int build = app.state().terminals().tabs().getFirst().id();
     var process = Terminals.Tab.pid(build);
-    port.emit(
-        process, new lotus.process.ProcessEvent.Ended(process, new lotus.process.Exit.Exited(2)));
+    port.emit(process, new ProcessEvent.Ended(process, new Exit.Exited(2)));
     app.settle();
     assertThat(app.access().dump())
         .contains("status \"make: build, exited with code 2\" live=assertive");
     app.send(new Tasks.RerunLast()).settle();
     int again = app.state().terminals().tabs().getLast().id();
     var second = Terminals.Tab.pid(again);
-    port.emit(
-        second, new lotus.process.ProcessEvent.Ended(second, new lotus.process.Exit.Exited(0)));
+    port.emit(second, new ProcessEvent.Ended(second, new Exit.Exited(0)));
     app.settle();
     assertThat(app.access().dump()).contains("status \"make: build, done\" live=polite");
   }

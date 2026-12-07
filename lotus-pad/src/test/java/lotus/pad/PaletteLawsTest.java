@@ -2,9 +2,11 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Platform;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -13,6 +15,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import org.junit.jupiter.api.Assumptions;
 
 /** What the palette lists and in what order, over small registries: pure, no window. */
 class PaletteLawsTest {
@@ -100,7 +103,7 @@ class PaletteLawsTest {
       @ForAll @IntRange(min = 0, max = 12) int state,
       @ForAll("recents") List<Command.Id> recent,
       @ForAll("queries") String typed) {
-    org.junit.jupiter.api.Assumptions.assumeTrue(!typed.isBlank());
+    Assumptions.assumeTrue(!typed.isBlank());
     assertThat(Palette.listed(registry, state, recent, typed))
         .isEqualTo(Palette.listed(registry, state, List.of(), typed));
   }
@@ -169,7 +172,7 @@ class PaletteLawsTest {
     var found =
         Palette.listed(
             PadCommands.REGISTRY,
-            Pad.initial(java.nio.file.Path.of("."), java.util.Optional.empty()),
+            Pad.initial(Path.of("."), Optional.empty()),
             List.of(),
             "find reg");
     assertThat(ids(found)).contains(Command.Id.of("find.regex"));

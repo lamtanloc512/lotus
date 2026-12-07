@@ -1,10 +1,13 @@
 package lotus.agent.claude;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import lotus.agent.Json;
 
 /**
@@ -167,7 +170,7 @@ public final class ProjectSettings {
         });
   }
 
-  private static void each(Json array, java.util.function.Consumer<Json> f) {
+  private static void each(Json array, Consumer<Json> f) {
     if (array instanceof Json.Arr a) {
       a.items().forEach(f);
     }
@@ -186,7 +189,7 @@ public final class ProjectSettings {
 
   /** {@code texts} by file (of {@link #FILES}), as what they would run, in {@link #FILES} order. */
   public static Map<String, List<Run>> runs(Map<String, String> texts) {
-    var out = new java.util.LinkedHashMap<String, List<Run>>();
+    var out = new LinkedHashMap<String, List<Run>>();
     for (var f : FILES) {
       var t = texts.get(f);
       if (t != null) {
@@ -196,6 +199,6 @@ public final class ProjectSettings {
         }
       }
     }
-    return java.util.Collections.unmodifiableMap(out);
+    return Collections.unmodifiableMap(out);
   }
 }

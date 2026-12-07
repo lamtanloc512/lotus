@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -24,7 +25,7 @@ class PasteFilesTest {
     Program<List<Object>, Object> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) -> {
               var editor = UI.editor("", t -> t).lineNumbers(false).autofocus(true);
               return UI.column((files ? editor.onPasteFiles(f -> (Object) f) : editor).grow(1))

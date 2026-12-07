@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.util.HashSet;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
@@ -16,7 +17,7 @@ import net.jqwik.api.Example;
 class EditorWidthTest {
 
   private static float editorWidth(LayoutBox<?> b) {
-    if (b.content() instanceof lotus.api.Node.Editor<?> e && e.lineNumbers()) {
+    if (b.content() instanceof Node.Editor<?> e && e.lineNumbers()) {
       return b.bounds().width();
     }
     for (var c : b.children()) {

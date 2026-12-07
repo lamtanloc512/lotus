@@ -8,14 +8,18 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
@@ -125,7 +129,7 @@ public final class AcpServer {
           error(id, -32603, String.valueOf(e.getMessage()));
           return;
         }
-        var sid = "lotus-" + java.util.UUID.randomUUID();
+        var sid = "lotus-" + UUID.randomUUID();
         sessions.put(sid, new Open(root, engine));
         var r = Wire.JSON.createObjectNode().put("sessionId", sid);
         modes(r.putObject("modes"), Session.Mode.ASK);
@@ -191,8 +195,8 @@ public final class AcpServer {
    */
   private void prompt(JsonNode id, String sid, Open s, String request) {
     s.cancelled = false;
-    var paused = new java.util.ArrayList<AgentEvent.Approval>();
-    java.util.function.Consumer<AgentEvent> emit =
+    var paused = new ArrayList<AgentEvent.Approval>();
+    Consumer<AgentEvent> emit =
         e -> {
           if (e instanceof AgentEvent.ToolCall c) {
             s.titles.put(c.call(), c.name() + (c.path().isEmpty() ? "" : " " + c.path()));
@@ -304,7 +308,7 @@ public final class AcpServer {
   /** A file URI as a path relative to {@code root} when inside it, else as it is. */
   private static String path(Path root, String uri) {
     try {
-      var p = uri.startsWith("file:") ? Path.of(java.net.URI.create(uri)) : Path.of(uri);
+      var p = uri.startsWith("file:") ? Path.of(URI.create(uri)) : Path.of(uri);
       return p.startsWith(root) ? root.relativize(p).toString() : p.toString();
     } catch (RuntimeException e) {
       return uri;

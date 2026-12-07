@@ -13,6 +13,7 @@ import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
 
 /** The bots' text and what a session sees of them. */
 class BotsLawsTest {
@@ -35,7 +36,7 @@ class BotsLawsTest {
                 Arbitraries.of(AgentSettings.Effort.values()),
                 Arbitraries.of(Session.Mode.values()),
                 Arbitraries.of(true, false))
-            .as(net.jqwik.api.Tuple::of);
+            .as(Tuple::of);
     return Combinators.combine(id, line, line, text, how, Arbitraries.of("", "Set up a team"))
         .as((i, n, r, ins, h, o) ->
             new Bots.Bot(

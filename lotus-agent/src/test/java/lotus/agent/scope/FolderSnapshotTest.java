@@ -2,17 +2,25 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.agentscope.core.agent.RuntimeContext;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.AlphaChars;
 import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.StringLength;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -29,7 +37,7 @@ class FolderSnapshotTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -45,19 +53,15 @@ class FolderSnapshotTest {
     assertThat(FolderSnapshot.changed(before, before)).isEmpty();
     var changed = FolderSnapshot.changed(before, after);
     for (var k :
-        java.util.stream.Stream.concat(before.keySet().stream(), after.keySet().stream())
-            .distinct()
-            .toList()) {
-      assertThat(changed.contains(k))
-          .isEqualTo(!java.util.Objects.equals(before.get(k), after.get(k)));
+        Stream.concat(before.keySet().stream(), after.keySet().stream()).distinct().toList()) {
+      assertThat(changed.contains(k)).isEqualTo(!Objects.equals(before.get(k), after.get(k)));
     }
     assertThat(changed).doesNotHaveDuplicates().isSorted();
   }
 
   private void git(String... args) throws IOException, InterruptedException {
     var command =
-        new java.util.ArrayList<>(
-            List.of("git", "-c", "user.name=t", "-c", "user.email=t@example.com"));
+        new ArrayList<>(List.of("git", "-c", "user.name=t", "-c", "user.email=t@example.com"));
     command.addAll(List.of(args));
     var p = new ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true).start();
     p.getInputStream().readAllBytes();
@@ -97,9 +101,9 @@ class FolderSnapshotTest {
   void theExecuteToolReportsWhatItsCommandChanged() throws Exception {
     Files.writeString(root.resolve("x.txt"), "");
     var tools = new ProjectTools(root);
-    var events = new java.util.ArrayList<AgentEvent>();
+    var events = new ArrayList<AgentEvent>();
     tools.listen("s1", events::add);
-    var ctx = io.agentscope.core.agent.RuntimeContext.builder().userId("u").sessionId("s1").build();
+    var ctx = RuntimeContext.builder().userId("u").sessionId("s1").build();
     var out = tools.execute(ctx, "printf 'made\\n' > made.txt", 30);
     assertThat(events).containsExactly(new AgentEvent.FileChanged("made.txt", "", "made\n"));
     assertThat(out).contains("Files changed by the command: made.txt");
@@ -111,12 +115,8 @@ class FolderSnapshotTest {
    */
   @Property(tries = 300)
   void aNotesNamesReadBack(
-      @ForAll
-          List<
-                  @net.jqwik.api.constraints.AlphaChars
-                  @net.jqwik.api.constraints.StringLength(min = 1, max = 8) String>
-              names,
-      @ForAll @net.jqwik.api.constraints.AlphaChars String output) {
+      @ForAll List<@AlphaChars @StringLength(min = 1, max = 8) String> names,
+      @ForAll @AlphaChars String output) {
     var note = new FolderSnapshot.Changes(List.of(), names).note();
     assertThat(FolderSnapshot.Changes.named("Exit code 0\n" + output + "\n" + note))
         .isEqualTo(names);
@@ -144,18 +144,15 @@ class FolderSnapshotTest {
   @Example
   void aHungCommandIsKilledAtItsLimitAndCannotHoldTheCallerUp() {
     long t0 = System.nanoTime();
-    assertThat(FolderSnapshot.run(List.of("sleep", "30"), root, java.time.Duration.ofMillis(300)))
-        .isEmpty();
+    assertThat(FolderSnapshot.run(List.of("sleep", "30"), root, Duration.ofMillis(300))).isEmpty();
     assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(5_000);
     assertThat(
             FolderSnapshot.run(
                 List.of("sh", "-c", "printf 'a%.0s' $(seq 1 100000)"),
                 root,
-                java.time.Duration.ofSeconds(10)))
+                Duration.ofSeconds(10)))
         .hasValueSatisfying(t -> assertThat(t).hasSize(100_000));
-    assertThat(
-            FolderSnapshot.run(
-                List.of("sh", "-c", "exit 1"), root, java.time.Duration.ofSeconds(10)))
+    assertThat(FolderSnapshot.run(List.of("sh", "-c", "exit 1"), root, Duration.ofSeconds(10)))
         .isEmpty();
   }
 }

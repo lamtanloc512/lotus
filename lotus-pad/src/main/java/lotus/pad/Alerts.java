@@ -3,6 +3,7 @@ package lotus.pad;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.kit.Kit;
 
 /**
@@ -87,7 +88,7 @@ final class Alerts {
   record Answered(Pad.Model model, Optional<Pad.Msg> run) {}
 
   /** The open alert, as a layer over everything, dialogs included. */
-  static Optional<lotus.api.Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
+  static Optional<Node<Pad.Msg>> layer(Pad.Model m, Kit<Pad.Msg> k) {
     return m.toasts()
         .alert()
         .map(a ->

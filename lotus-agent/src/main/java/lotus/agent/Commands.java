@@ -2,6 +2,7 @@ package lotus.agent;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Which shell commands the agent may run without asking: patterns the user allowed, such as
@@ -17,8 +18,8 @@ import java.util.Objects;
  */
 public final class Commands {
 
-  private static final java.util.regex.Pattern QUIET =
-      java.util.regex.Pattern.compile("\\s*(?:2>&1|[12&]?>\\s*/dev/null)(?![^\\s;&|])");
+  private static final Pattern QUIET =
+      Pattern.compile("\\s*(?:2>&1|[12&]?>\\s*/dev/null)(?![^\\s;&|])");
 
   private Commands() {}
 

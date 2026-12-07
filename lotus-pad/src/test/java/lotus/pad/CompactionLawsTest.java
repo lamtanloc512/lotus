@@ -3,6 +3,8 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
 import lotus.agent.AgentEvent;
 import lotus.agent.CompactAt;
 import lotus.agent.Session;
@@ -87,16 +89,14 @@ class CompactionLawsTest {
       @ForAll("sessions") Session s, @ForAll @IntRange(max = 40) int at) {
     Assume.that(!s.busy() && Compaction.start(s, Compaction.Reason.FULL).isPresent());
     var requests =
-        java.util.stream.IntStream.range(0, s.items().size())
+        IntStream.range(0, s.items().size())
             .filter(i -> s.items().get(i) instanceof Session.User)
             .toArray();
     int index = requests[at % requests.length];
     var r = ready(s, Compaction.Reason.FULL);
     var rewound = s.rewind(index).session();
     assertThat(Compaction.fits(r.upTo(), r.last(), rewound)).isEqualTo(index >= r.upTo());
-    assertThat(
-            Compaction.waiting(new Compaction.Declined(0, java.util.Optional.of(r)), rewound)
-                .isPresent())
+    assertThat(Compaction.waiting(new Compaction.Declined(0, Optional.of(r)), rewound).isPresent())
         .isEqualTo(index >= r.upTo());
     if (index < r.upTo()) {
       assertThat(Compaction.take(r, rewound)).isSameAs(rewound);
@@ -153,8 +153,7 @@ class CompactionLawsTest {
     assertThat(undone.summary().take()).isFalse();
     assertThat(
             Compaction.waiting(
-                new Compaction.Declined(0, java.util.Optional.of(undone.summary())),
-                undone.session()))
+                new Compaction.Declined(0, Optional.of(undone.summary())), undone.session()))
         .contains(undone.summary());
     assertThat(Compaction.take(Compaction.chosen(undone.summary()), undone.session()).items())
         .isEqualTo(taken.items());

@@ -6,10 +6,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.api.Cmd;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -42,7 +48,7 @@ class WorkingStatusTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -203,8 +209,7 @@ class WorkingStatusTest {
   @Property
   void theClockReadsBackItsSeconds(@ForAll @IntRange(max = 30_000) int seconds) {
     var shown = HarnessView.clock(seconds);
-    var m =
-        java.util.regex.Pattern.compile("(?:(\\d+)h )?(?:(\\d+)m )?(\\d+)([sm])").matcher(shown);
+    var m = Pattern.compile("(?:(\\d+)h )?(?:(\\d+)m )?(\\d+)([sm])").matcher(shown);
     assertThat(m.matches()).as(shown).isTrue();
     if (seconds < 60) {
       assertThat(shown).isEqualTo(seconds + "s");
@@ -220,9 +225,8 @@ class WorkingStatusTest {
   /** A model that is set up but never asked anything here. */
   static class IdleAgent implements AgentPort {
     @Override
-    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
-        lotus.agent.scope.AgentSettings s) {
-      return java.util.List.of();
+    public List<Catalog.Entry> models(AgentSettings s) {
+      return List.of();
     }
 
     @Override
@@ -231,15 +235,15 @@ class WorkingStatusTest {
         String session,
         String request,
         Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {}
+        Consumer<AgentEvent> emit) {}
 
     @Override
     public void answer(
         Path folder,
         String session,
-        java.util.Map<String, Boolean> allowed,
+        Map<String, Boolean> allowed,
         Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {}
+        Consumer<AgentEvent> emit) {}
 
     @Override
     public void stop(String session) {}

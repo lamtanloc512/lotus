@@ -9,9 +9,12 @@ import lotus.agent.codex.Codex;
 import lotus.agent.opencode.OpenCode;
 import lotus.agent.scope.ConsoleLogin;
 import lotus.api.Platform;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 
 /**
  * Each backend's install line is one its platform's shell runs: on Windows, Command Prompt and
@@ -65,8 +68,8 @@ class InstallLinesTest {
     assertThat(OpenCode.install(Platform.WINDOWS)).doesNotContain("opencode-ai");
   }
 
-  @net.jqwik.api.Provide
-  net.jqwik.api.Arbitrary<Function<Platform, String>> lines() {
-    return net.jqwik.api.Arbitraries.of(LINES);
+  @Provide
+  Arbitrary<Function<Platform, String>> lines() {
+    return Arbitraries.of(LINES);
   }
 }

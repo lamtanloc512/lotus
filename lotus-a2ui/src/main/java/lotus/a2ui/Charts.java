@@ -11,6 +11,7 @@ import lotus.api.Drawing.Anchor;
 import lotus.api.Drawing.Label;
 import lotus.api.Drawing.Path;
 import lotus.api.FontWeight;
+import lotus.kit.TermColors;
 import lotus.kit.Theme;
 
 /**
@@ -93,7 +94,7 @@ public final class Charts {
 
   /** The series colours of {@code t}, in order. */
   static List<Color> palette(Theme t) {
-    var ansi = lotus.kit.TermColors.of(t).ansi();
+    var ansi = TermColors.of(t).ansi();
     var out = new ArrayList<Color>();
     for (int i : new int[] {4, 2, 3, 5, 6, 1, 12, 10, 11, 13, 14, 9}) {
       out.add(ansi.get(i));

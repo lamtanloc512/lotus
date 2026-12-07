@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Platform;
@@ -12,7 +13,10 @@ import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.process.Exit;
+import lotus.process.ProcessEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -54,7 +58,7 @@ class RunnablesTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -71,7 +75,7 @@ class RunnablesTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port);
     return Headless.start(
             Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
@@ -120,8 +124,7 @@ class RunnablesTest {
     assertThat(port.stopped).containsExactly(Terminals.Tab.pid(task));
     port.emit(
         Terminals.Tab.pid(task),
-        new lotus.process.ProcessEvent.Ended(
-            Terminals.Tab.pid(task), new lotus.process.Exit.Killed(15)));
+        new ProcessEvent.Ended(Terminals.Tab.pid(task), new Exit.Killed(15)));
     app.settle();
     app.click(cell.x() + cell.width() / 2, cell.y() + cell.height() / 2).settle();
     assertThat(port.launches).hasSize(2);

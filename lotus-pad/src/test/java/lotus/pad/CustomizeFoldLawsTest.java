@@ -2,6 +2,7 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Optional;
 import java.util.Set;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -45,7 +46,7 @@ class CustomizeFoldLawsTest {
   @Property
   void thePointerEnteringARowAndLeavingItLeavesNoRow(
       @ForAll("shown") Customize.Shown shown, @ForAll("rows") String row) {
-    var cleared = new Customize.Shown(shown.turned(), java.util.Optional.empty());
+    var cleared = new Customize.Shown(shown.turned(), Optional.empty());
     assertThat(cleared.hot(row, true).hot()).contains(row);
     assertThat(cleared.hot(row, true).hot(row, false)).isEqualTo(cleared);
   }
@@ -76,9 +77,7 @@ class CustomizeFoldLawsTest {
   Arbitrary<Customize.Shown> shown() {
     return Arbitraries.subsetOf(Customize.Group.values())
         .flatMap(groups ->
-            Arbitraries.oneOf(
-                    Arbitraries.just(java.util.Optional.<String>empty()),
-                    rows().map(java.util.Optional::of))
+            Arbitraries.oneOf(Arbitraries.just(Optional.<String>empty()), rows().map(Optional::of))
                 .map(hot -> new Customize.Shown(Set.copyOf(groups), hot)));
   }
 }

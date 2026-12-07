@@ -6,20 +6,29 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Selection;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
+import lotus.core.Point;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.data.Offset;
 
 /** The Agent view's right-hand panel shows the files opened in it, beside the conversation. */
 class FilePreviewTest {
@@ -43,7 +52,7 @@ class FilePreviewTest {
   @AfterTry
   void clean() throws IOException {
     try (var files = Files.walk(root)) {
-      files.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -94,7 +103,7 @@ class FilePreviewTest {
   }
 
   private static List<LayoutBox<Pad.Msg>> find(
-      LayoutBox<Pad.Msg> box, java.util.function.Predicate<LayoutBox<Pad.Msg>> test) {
+      LayoutBox<Pad.Msg> box, Predicate<LayoutBox<Pad.Msg>> test) {
     var out = new ArrayList<LayoutBox<Pad.Msg>>();
     if (test.test(box)) {
       out.add(box);
@@ -224,10 +233,9 @@ class FilePreviewTest {
     int start = editor.text().lineStart(11);
     assertThat(editor.select())
         .get()
-        .extracting(lotus.api.Selection::range)
-        .isEqualTo(new lotus.api.TextRange(start, start));
-    assertThat(editor.marks())
-        .containsExactly(new lotus.api.TextRange(start, editor.text().lineEnd(11)));
+        .extracting(Selection::range)
+        .isEqualTo(new TextRange(start, start));
+    assertThat(editor.marks()).containsExactly(new TextRange(start, editor.text().lineEnd(11)));
     app.advance(Previews.MARK.plusMillis(100)).settle();
     assertThat(editor(app).marks()).isEmpty();
     assertThat(preview(app).current().orElseThrow().line()).isEmpty();
@@ -341,9 +349,7 @@ class FilePreviewTest {
         before.replace("line 4\n", "First change\n").replace("line 40\n", "Second change\n");
     Files.writeString(root.resolve("Long.txt"), after);
     var id = app.state().harness().session().id();
-    app.send(
-            new Harness.Event(
-                id, new lotus.agent.AgentEvent.FileChanged("Long.txt", before, after)))
+    app.send(new Harness.Event(id, new AgentEvent.FileChanged("Long.txt", before, after)))
         .send(new Harness.OpenDiff("Long.txt"))
         .settle();
 
@@ -354,7 +360,7 @@ class FilePreviewTest {
                 b.content() instanceof Node.Box<Pad.Msg> box
                     && box.handlers().stream()
                         .anyMatch(h ->
-                            h instanceof lotus.api.Handler.OnPress<?> press
+                            h instanceof Handler.OnPress<?> press
                                 && press.message() instanceof Review.OpenAt at
                                 && !at.target().range().isEmpty()));
     assertThat(links).hasSize(2);
@@ -397,9 +403,7 @@ class FilePreviewTest {
         before.replace("line 40\n", "First change\n").replace("line 90\n", "Second change\n");
     Files.writeString(root.resolve("Long.txt"), after);
     var id = app.state().harness().session().id();
-    app.send(
-            new Harness.Event(
-                id, new lotus.agent.AgentEvent.FileChanged("Long.txt", before, after)))
+    app.send(new Harness.Event(id, new AgentEvent.FileChanged("Long.txt", before, after)))
         .send(new Harness.OpenFile("Long.txt"))
         .settle()
         .send(new Harness.PreviewMode("Long.txt", FilePreview.Mode.FILE))
@@ -442,7 +446,7 @@ class FilePreviewTest {
                     b.content() instanceof Node.Box<Pad.Msg> x
                         && x.handlers().stream()
                             .anyMatch(h ->
-                                h instanceof lotus.api.Handler.OnPress<?> p
+                                h instanceof Handler.OnPress<?> p
                                     && p.message() instanceof Harness.PreviewClose))
             .stream()
             .findFirst()
@@ -595,16 +599,15 @@ class FilePreviewTest {
                     b.content() instanceof Node.Box<Pad.Msg> x
                         && x.style().width().isPresent()
                         && x.style().width().getAsDouble() == Pad.SPLITTER
-                        && x.handlers().stream()
-                            .anyMatch(h -> h instanceof lotus.api.Handler.OnDrag<?>))
+                        && x.handlers().stream().anyMatch(h -> h instanceof Handler.OnDrag<?>))
             .getLast(); // the right panel's
     float x = splitter.bounds().x() + splitter.bounds().width() / 2;
     float y = splitter.bounds().y() + 100;
     app.feedDrag(x, y, x - 120, y).settle();
     assertThat(app.state().prefs().panel()).isEqualTo(before + 120);
-    assertThat(panelWidth(app)).isEqualTo(before + 120, org.assertj.core.data.Offset.offset(0.5f));
+    assertThat(panelWidth(app)).isEqualTo(before + 120, Offset.offset(0.5f));
     app.press("Overview").settle();
-    assertThat(panelWidth(app)).isEqualTo(before + 120, org.assertj.core.data.Offset.offset(0.5f));
+    assertThat(panelWidth(app)).isEqualTo(before + 120, Offset.offset(0.5f));
   }
 
   @Example
@@ -755,13 +758,13 @@ class FilePreviewTest {
   }
 
   /** The centre of the text {@code label} shows, wherever it is laid out. */
-  private static lotus.core.Point at(Headless<Pad.Model, Pad.Msg> app, String label) {
-    var found = new ArrayList<lotus.core.Rect>();
+  private static Point at(Headless<Pad.Model, Pad.Msg> app, String label) {
+    var found = new ArrayList<Rect>();
     find(app.measured().root(), label, found);
     return found.getFirst().center();
   }
 
-  private static void find(lotus.core.LayoutBox<?> box, String label, List<lotus.core.Rect> found) {
+  private static void find(LayoutBox<?> box, String label, List<Rect> found) {
     if (box.content() instanceof Node.Text<?> t && t.content().equals(label)) {
       found.add(box.bounds());
     }

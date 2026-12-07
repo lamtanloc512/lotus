@@ -2,27 +2,39 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpServer;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.ChatResponse;
+import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.api.Assertions;
 import reactor.core.publisher.Flux;
 
 /** The main agent on AgentScope's harness: what it sends the model, and what it leaves on disk. */
@@ -43,7 +55,7 @@ class HarnessAgentTest {
   void clean() throws IOException {
     for (var folder : List.of(root, userFolder)) {
       try (var walk = Files.walk(folder)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -167,23 +179,17 @@ class HarnessAgentTest {
   void anotherObjectOnTheSameSettingsFolderRemembersTheConversation() {
     var first = new CopyOnWriteArrayList<Call>();
     try (var agents = new Agents(root, reading(first), AgentOptions.DEFAULT, userFolder)) {
-      agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> {});
+      agents.run("s1", "file-a", "Read it", Optional.empty(), Session.Mode.AUTO, e -> {});
     }
     var second = new CopyOnWriteArrayList<Call>();
     try (var agents = new Agents(root, reading(second), AgentOptions.DEFAULT, userFolder)) {
       agents.run(
-          "s7",
-          "file-a",
-          "Again",
-          java.util.Optional.of("REPLAYED Again"),
-          Session.Mode.AUTO,
-          e -> {});
+          "s7", "file-a", "Again", Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> {});
     }
     assertThat(roles(second, 0)).isEqualTo(SECOND_RUN);
     var tool = second.getFirst().messages().get(3);
     assertThat(tool.getContent())
-        .anySatisfy(
-            b -> assertThat(b).isInstanceOf(io.agentscope.core.message.ToolResultBlock.class));
+        .anySatisfy(b -> assertThat(b).isInstanceOf(ToolResultBlock.class));
     assertThat(second.getFirst().messages().getLast().getTextContent()).isEqualTo("Again");
     assertThat(second.getFirst().messages())
         .noneMatch(m -> m.getTextContent().contains("REPLAYED"));
@@ -195,12 +201,7 @@ class HarnessAgentTest {
     var calls = new CopyOnWriteArrayList<Call>();
     try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
       agents.run(
-          "s1",
-          "old-file",
-          "Again",
-          java.util.Optional.of("REPLAYED Again"),
-          Session.Mode.AUTO,
-          e -> {});
+          "s1", "old-file", "Again", Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> {});
     }
     assertThat(roles(calls, 0)).containsExactly(MsgRole.SYSTEM, MsgRole.USER);
     assertThat(calls.getFirst().messages().getLast().getTextContent()).isEqualTo("REPLAYED Again");
@@ -211,7 +212,7 @@ class HarnessAgentTest {
   void aForgottenConversationStaysForgottenAfterARestart() {
     try (var agents =
         new Agents(root, reading(new CopyOnWriteArrayList<>()), AgentOptions.DEFAULT, userFolder)) {
-      agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> {});
+      agents.run("s1", "file-a", "Read it", Optional.empty(), Session.Mode.AUTO, e -> {});
       agents.forget("s1", "file-a");
       assertThat(agents.remembers("file-a")).isFalse();
     }
@@ -219,12 +220,7 @@ class HarnessAgentTest {
     try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
       assertThat(agents.remembers("file-a")).isFalse();
       agents.run(
-          "s1",
-          "file-a",
-          "Again",
-          java.util.Optional.of("REPLAYED Again"),
-          Session.Mode.AUTO,
-          e -> {});
+          "s1", "file-a", "Again", Optional.of("REPLAYED Again"), Session.Mode.AUTO, e -> {});
       assertThat(agents.remembers("file-a")).isTrue();
     }
     assertThat(roles(calls, 0)).containsExactly(MsgRole.SYSTEM, MsgRole.USER);
@@ -240,20 +236,13 @@ class HarnessAgentTest {
     try (var agents =
         new Agents(root, AgentsTest.runs("echo hello"), AgentOptions.DEFAULT, userFolder)) {
       var events = new ArrayList<AgentEvent>();
-      agents.run(
-          "s1", "file-a", "Say hello", java.util.Optional.empty(), Session.Mode.ASK, events::add);
+      agents.run("s1", "file-a", "Say hello", Optional.empty(), Session.Mode.ASK, events::add);
       assertThat(events.getLast()).isInstanceOf(AgentEvent.Approval.class);
     }
     var calls = new CopyOnWriteArrayList<Call>();
     var events = new ArrayList<AgentEvent>();
     try (var agents = new Agents(root, reading(calls), AgentOptions.DEFAULT, userFolder)) {
-      agents.run(
-          "s1",
-          "file-a",
-          "Something else",
-          java.util.Optional.empty(),
-          Session.Mode.ASK,
-          events::add);
+      agents.run("s1", "file-a", "Something else", Optional.empty(), Session.Mode.ASK, events::add);
     }
     assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
     var first = calls.getFirst().messages();
@@ -269,10 +258,10 @@ class HarnessAgentTest {
   void aDiscardedSessionLeavesNothing() throws IOException {
     try (var agents =
         new Agents(root, reading(new CopyOnWriteArrayList<>()), AgentOptions.DEFAULT, userFolder)) {
-      agents.run("s1", "file-a", "Read it", java.util.Optional.empty(), Session.Mode.AUTO, e -> {});
+      agents.run("s1", "file-a", "Read it", Optional.empty(), Session.Mode.AUTO, e -> {});
       agents.forget("s1", "file-a");
-      agents.run("s1", "file-a", "Again", java.util.Optional.empty(), Session.Mode.AUTO, e -> {});
-      agents.run("s2", "file-b", "Other", java.util.Optional.empty(), Session.Mode.AUTO, e -> {});
+      agents.run("s1", "file-a", "Again", Optional.empty(), Session.Mode.AUTO, e -> {});
+      agents.run("s2", "file-b", "Other", Optional.empty(), Session.Mode.AUTO, e -> {});
     }
     Agents.discard(userFolder, "file-a");
     assertThat(Memories.of(userFolder).remembers("file-a")).isFalse();
@@ -283,16 +272,13 @@ class HarnessAgentTest {
   /**
    * A page of {@code lines} numbered lines, served on the loopback address while {@code body} runs.
    */
-  private static void serving(int lines, java.util.function.Consumer<String> body)
-      throws IOException {
+  private static void serving(int lines, Consumer<String> body) throws IOException {
     var text = new StringBuilder();
     for (int i = 1; i <= lines; i++) {
       text.append("page line ").append(i).append('\n');
     }
-    var bytes = text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-    var server =
-        com.sun.net.httpserver.HttpServer.create(
-            new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+    var bytes = text.toString().getBytes(StandardCharsets.UTF_8);
+    var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext(
         "/big",
         ex -> {
@@ -330,9 +316,7 @@ class HarnessAgentTest {
           return Flux.just(new ChatResponse("r", List.of(fetch), null, null, null));
         }
         if (calls.size() == 2) {
-          var m =
-              java.util.regex.Pattern.compile("large_tool_results/[^`\\s]+")
-                  .matcher(toolText(last));
+          var m = Pattern.compile("large_tool_results/[^`\\s]+").matcher(toolText(last));
           var path = m.find() ? m.group() : "missing";
           var read =
               ToolUseBlock.builder()
@@ -358,7 +342,7 @@ class HarnessAgentTest {
   private static String toolText(Msg msg) {
     var out = new StringBuilder();
     for (var b : msg.getContent()) {
-      if (b instanceof io.agentscope.core.message.ToolResultBlock r) {
+      if (b instanceof ToolResultBlock r) {
         for (var o : r.getOutput()) {
           if (o instanceof TextBlock t) {
             out.append(t.getText());
@@ -420,7 +404,7 @@ class HarnessAgentTest {
         userFolder.resolve("agents/fetcher.md"),
         "---\ndescription: Fetches pages\n---\nFetch what you are told.\n");
     var sub = new CopyOnWriteArrayList<Call>();
-    var main = new java.util.concurrent.atomic.AtomicInteger();
+    var main = new AtomicInteger();
     var events = new ArrayList<AgentEvent>();
     serving(
         4_000,
@@ -490,7 +474,7 @@ class HarnessAgentTest {
         .contains("kept");
     assertThat(tools.evicted(Harness.EVICTED + "/../secret")).isEmpty();
     assertThat(tools.evicted("Greeting.java")).isEmpty();
-    org.assertj.core.api.Assertions.assertThatThrownBy(
+    Assertions.assertThatThrownBy(
             () -> tools.readFile(null, Harness.EVICTED + "/../../../../secret", null, null))
         .isInstanceOf(IllegalArgumentException.class);
     Files.createDirectories(root.resolve(Harness.EVICTED));
@@ -529,8 +513,7 @@ class HarnessAgentTest {
                   null,
                   null));
         }
-        var usage =
-            new io.agentscope.core.model.ChatUsage((int) (WindowGuard.chars(messages) / 4), 10, 0);
+        var usage = new ChatUsage((int) (WindowGuard.chars(messages) / 4), 10, 0);
         if (n.get() < reads) {
           var read =
               ToolUseBlock.builder()
@@ -693,8 +676,7 @@ class HarnessAgentTest {
         .filteredOn(e -> e instanceof AgentEvent.Todos)
         .last()
         .isEqualTo(
-            new AgentEvent.Todos(
-                lotus.agent.Todo.parse("[x] Read Greeting.java\n[x] Change the greeting")));
+            new AgentEvent.Todos(Todo.parse("[x] Read Greeting.java\n[x] Change the greeting")));
     assertThat(events)
         .filteredOn(e -> e instanceof AgentEvent.Finished)
         .containsExactly(new AgentEvent.Finished("", false));

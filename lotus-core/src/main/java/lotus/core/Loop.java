@@ -1,10 +1,18 @@
 package lotus.core;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import lotus.api.Cmd;
 import lotus.api.Fault;
 import lotus.api.Node;
@@ -62,8 +70,7 @@ public final class Loop<S, M> implements AutoCloseable {
   private final ConcurrentLinkedQueue<M> queue = new ConcurrentLinkedQueue<>();
   private final ExecutorService executor; // null when commands run inline
   private final Runnable wake;
-  private final java.util.PriorityQueue<Timer<M>> timers =
-      new java.util.PriorityQueue<>(); // inline mode only
+  private final PriorityQueue<Timer<M>> timers = new PriorityQueue<>(); // inline mode only
   private double clock; // inline mode: virtual seconds, moved by advance()
   private long timersMade;
   private S state;
@@ -76,10 +83,8 @@ public final class Loop<S, M> implements AutoCloseable {
 
   private Windows windows = Windows.NONE;
   private final ConcurrentLinkedQueue<Fault> faults = new ConcurrentLinkedQueue<>();
-  private final java.util.Set<Object> telling =
-      java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-  private final java.util.Set<Fault> quiet =
-      java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+  private final Set<Object> telling = Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Set<Fault> quiet = Collections.newSetFromMap(new IdentityHashMap<>());
   private volatile Probe probe = Probe.NONE;
   private String last = "init";
   private volatile Fault stale;
@@ -157,8 +162,8 @@ public final class Loop<S, M> implements AutoCloseable {
    * The faults since the last call, oldest first; each is taken once. The host logs them and hands
    * the program the ones worth telling with {@link #tell}. Safe from any thread.
    */
-  public java.util.List<Fault> faults() {
-    var out = new java.util.ArrayList<Fault>();
+  public List<Fault> faults() {
+    var out = new ArrayList<Fault>();
     for (Fault f; (f = faults.poll()) != null; ) {
       out.add(f);
     }
@@ -353,7 +358,7 @@ public final class Loop<S, M> implements AutoCloseable {
    * Moves an inline loop's virtual clock on by {@code time}, queuing the delayed messages that come
    * due, in order. Background loops keep real time and ignore this.
    */
-  public void advance(java.time.Duration time) {
+  public void advance(Duration time) {
     clock += time.toNanos() / 1e9;
     while (!timers.isEmpty() && timers.peek().due() <= clock + 1e-9) {
       queue.add(timers.poll().message());
@@ -397,7 +402,7 @@ public final class Loop<S, M> implements AutoCloseable {
   }
 
   /** Runs one leaf; whatever escapes it becomes a fault, and the host is woken to take it. */
-  private void guarded(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out) {
+  private void guarded(Cmd.Leaf<M> leaf, Consumer<M> out) {
     try {
       run(leaf, out, probe);
     } catch (RuntimeException | Error e) {
@@ -413,7 +418,7 @@ public final class Loop<S, M> implements AutoCloseable {
   }
 
   /** Runs one leaf, handing each message it produces to {@code out}, in order. */
-  private static <M> void run(Cmd.Leaf<M> leaf, java.util.function.Consumer<M> out, Probe probe) {
+  private static <M> void run(Cmd.Leaf<M> leaf, Consumer<M> out, Probe probe) {
     switch (leaf) {
       case Cmd.Perform<?, M> p -> {
         long began = System.nanoTime();

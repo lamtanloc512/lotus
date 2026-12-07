@@ -1,10 +1,13 @@
 package lotus.agent;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * One conversation with the coding agent, as data: what was said and done ({@link #items}), the
@@ -154,7 +157,7 @@ public record Session(
     items = List.copyOf(items);
     Objects.requireNonNull(phase, "phase");
     Objects.requireNonNull(reply, "reply");
-    changes = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(changes));
+    changes = Collections.unmodifiableMap(new LinkedHashMap<>(changes));
     Objects.requireNonNull(mode, "mode");
     Objects.requireNonNull(usage, "usage");
     Objects.requireNonNull(backend, "backend");
@@ -527,11 +530,11 @@ public record Session(
   }
 
   /** Sub-agent {@code agent} of this session, at any depth. */
-  public java.util.Optional<SubAgent> agent(String agent) {
+  public Optional<SubAgent> agent(String agent) {
     for (var item : items) {
       if (item instanceof SubAgent a) {
         if (a.id().equals(agent)) {
-          return java.util.Optional.of(a);
+          return Optional.of(a);
         }
         var inner = a.session().agent(agent);
         if (inner.isPresent()) {
@@ -539,7 +542,7 @@ public record Session(
         }
       }
     }
-    return java.util.Optional.empty();
+    return Optional.empty();
   }
 
   /** The sub-agents this session started itself, in the order started. */
@@ -1123,7 +1126,7 @@ public record Session(
     return false;
   }
 
-  private static int lastIndex(List<Item> items, java.util.function.Predicate<Item> test) {
+  private static int lastIndex(List<Item> items, Predicate<Item> test) {
     for (int i = items.size() - 1; i >= 0; i--) {
       if (test.test(items.get(i))) {
         return i;

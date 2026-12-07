@@ -3,7 +3,9 @@ package lotus.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -36,7 +38,7 @@ class Win32LawsTest {
       windows.add(new Win32.Seen(next++, i % 2 == 0 ? "IME" : "MSCTFIME UI", i % 3 == 0, 0));
     }
     windows.add(new Win32.Seen(next++, Win32.JWM_CLASS, false, 0)); // JWM's hidden helper window
-    java.util.Collections.shuffle(windows, new java.util.Random(seed));
+    Collections.shuffle(windows, new Random(seed));
     var picked = Win32.pick(windows, 0);
     if (hiddenJwm == 1) {
       assertThat(picked).contains(hidden);
@@ -65,7 +67,7 @@ class Win32LawsTest {
       windows.add(new Win32.Seen(100 + i, Win32.JWM_CLASS, shown || i % 2 == 0, 0x1000L * (i + 1)));
     }
     windows.add(new Win32.Seen(99, Win32.JWM_CLASS, false, 0)); // JWM's hidden helper window
-    java.util.Collections.shuffle(windows, new java.util.Random(seed));
+    Collections.shuffle(windows, new Random(seed));
     int at = which % count;
     assertThat(Win32.pick(windows, 0x1000L * (at + 1))).contains(100L + at);
   }

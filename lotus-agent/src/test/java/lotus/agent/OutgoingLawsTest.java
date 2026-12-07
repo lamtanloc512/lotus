@@ -2,6 +2,7 @@ package lotus.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Optional;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -37,10 +38,7 @@ class OutgoingLawsTest {
   void theReplayStandsInForTheRequest(@ForAll("outgoing") Outgoing out) {
     assertThat(out.text()).isEqualTo(out.replay().isEmpty() ? out.request() : out.replay());
     assertThat(out.given())
-        .isEqualTo(
-            out.replay().isEmpty()
-                ? java.util.Optional.empty()
-                : java.util.Optional.of(out.replay()));
+        .isEqualTo(out.replay().isEmpty() ? Optional.empty() : Optional.of(out.replay()));
   }
 
   /** Only a backend that names the conversation and an id on it says a backend knows it. */
@@ -58,10 +56,9 @@ class OutgoingLawsTest {
       @ForAll String request,
       @ForAll String replay,
       @ForAll("id") String id,
-      @ForAll("heard") java.util.Optional<String> heard) {
+      @ForAll("heard") Optional<String> heard) {
     var out = new Outgoing(request, replay, new Session.Backend("CLAUDE_CODE", id));
-    assertThat(out.resumes("CLAUDE_CODE", heard))
-        .isEqualTo(heard.or(() -> java.util.Optional.of(id)));
+    assertThat(out.resumes("CLAUDE_CODE", heard)).isEqualTo(heard.or(() -> Optional.of(id)));
   }
 
   /**
@@ -70,14 +67,14 @@ class OutgoingLawsTest {
    */
   @Property
   void aReplayWithoutAConversationStartsAfresh(
-      @ForAll("outgoing") Outgoing out, @ForAll("heard") java.util.Optional<String> heard) {
+      @ForAll("outgoing") Outgoing out, @ForAll("heard") Optional<String> heard) {
     var other =
         new Outgoing(
             out.request(),
             out.replay(),
             out.backend().name().equals("CLAUDE_CODE") ? Session.Backend.NONE : out.backend());
     assertThat(other.resumes("CLAUDE_CODE", heard))
-        .isEqualTo(other.replay().isEmpty() ? heard : java.util.Optional.empty());
+        .isEqualTo(other.replay().isEmpty() ? heard : Optional.empty());
   }
 
   /**
@@ -114,7 +111,7 @@ class OutgoingLawsTest {
   }
 
   @Provide
-  Arbitrary<java.util.Optional<String>> heard() {
+  Arbitrary<Optional<String>> heard() {
     return id().optional();
   }
 

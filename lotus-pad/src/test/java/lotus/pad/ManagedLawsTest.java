@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -30,7 +31,7 @@ class ManagedLawsTest {
     return Arbitraries.oneOf(
         Arbitraries.just(new Managed.Missing()),
         versions().map(Managed.Installed::new),
-        net.jqwik.api.Combinators.combine(versions(), versions()).as(Managed.UpdateAvailable::new),
+        Combinators.combine(versions(), versions()).as(Managed.UpdateAvailable::new),
         versions().optional().map(p -> new Managed.Fetching(p, SOME)),
         versions().optional().map(p -> new Managed.Failed("no network", p)));
   }

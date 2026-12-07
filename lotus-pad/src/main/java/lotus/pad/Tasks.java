@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -247,7 +248,7 @@ final class Tasks {
   /**
    * Reads the build files at {@code root}: the text of those there, an empty text for the scripts.
    */
-  static Map<String, String> read(Path root) throws java.io.IOException {
+  static Map<String, String> read(Path root) throws IOException {
     var out = new HashMap<String, String>();
     for (var name : FILES) {
       var p = root.resolve(name);

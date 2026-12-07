@@ -1,6 +1,9 @@
 package lotus.pad;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
+import lotus.agent.AtomicFile;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.SessionCodec;
@@ -113,9 +117,9 @@ final class SessionFiles implements SessionStore {
     }
     var whole = SessionCodec.write(saved);
     var text = whole.text();
-    lotus.agent.AtomicFile.privateFolders(folder.getParent());
-    lotus.agent.AtomicFile.privateFolders(folder);
-    lotus.agent.AtomicFile.writePrivateString(target, text);
+    AtomicFile.privateFolders(folder.getParent());
+    AtomicFile.privateFolders(folder);
+    AtomicFile.writePrivateString(target, text);
     long size = Files.size(target);
     kept.put(file, new Kept(whole.written(), size, size));
   }
@@ -164,10 +168,10 @@ final class SessionFiles implements SessionStore {
    * {@link #TAIL} bytes.
    */
   private static String lastLine(Path file) throws IOException {
-    try (var channel = java.nio.channels.FileChannel.open(file, StandardOpenOption.READ)) {
+    try (var channel = FileChannel.open(file, StandardOpenOption.READ)) {
       long size = channel.size();
       int n = (int) Math.min(size, TAIL);
-      var buffer = java.nio.ByteBuffer.allocate(n);
+      var buffer = ByteBuffer.allocate(n);
       channel.read(buffer, size - n);
       var bytes = buffer.array();
       int end = n;
@@ -191,8 +195,8 @@ final class SessionFiles implements SessionStore {
     var bytes = Files.readAllBytes(path(file));
     try {
       return SessionCodec.decode(
-          StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString());
-    } catch (java.nio.charset.CharacterCodingException e) {
+          StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+    } catch (CharacterCodingException e) {
       return Result.err(file + " is not UTF-8 text");
     }
   }

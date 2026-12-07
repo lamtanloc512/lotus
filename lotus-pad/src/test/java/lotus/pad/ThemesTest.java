@@ -6,22 +6,28 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Color;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Fonts;
 import lotus.kit.Look;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.api.Assertions;
 
 /**
  * Looks in Lotuspad: VS Code's Modern is the default, the choice is saved and applies at once to
@@ -40,11 +46,11 @@ class ThemesTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
-  private static String hex(lotus.api.Color c) {
+  private static String hex(Color c) {
     return String.format("#%08X", c.argb());
   }
 
@@ -56,7 +62,7 @@ class ThemesTest {
   }
 
   private Headless<Pad.Model, Pad.Msg> startWith(
-      Theme system, Prefs prefs, Optional<lotus.kit.SyntaxTheme> syntax) {
+      Theme system, Prefs prefs, Optional<SyntaxTheme> syntax) {
     var shell =
         new Pad.Shell() {
           @Override
@@ -99,7 +105,7 @@ class ThemesTest {
             .ofMinLength(1)
             .ofMaxLength(8)
             .map(n -> (ThemeChoice) new ThemeChoice.Imported(Path.of("/tmp/themes", n + ".json"))),
-        net.jqwik.api.Combinators.combine(
+        Combinators.combine(
                 Arbitraries.of("sdras.night-owl", "acme.midnight", "a.b"),
                 Arbitraries.strings()
                     .withCharRange(' ', '~')
@@ -178,7 +184,7 @@ class ThemesTest {
               .theme(new ThemeChoice.Bundled(look.id()))
               .look(Theme.light(), Optional.empty())
               .theme();
-      assertThat(drawn.fonts()).isEqualTo(lotus.kit.Fonts.auvyx());
+      assertThat(drawn.fonts()).isEqualTo(Fonts.auvyx());
       assertThat(drawn.textScale()).isEqualTo(16 / 14f);
       assertThat(drawn.background()).isEqualTo(look.theme().background());
     }
@@ -190,7 +196,7 @@ class ThemesTest {
   void anImportedLookIsModernUntilItHasBeenRead() {
     var prefs = Prefs.DEFAULT.theme(new ThemeChoice.Imported(Path.of("/nowhere/x.json")));
     assertThat(prefs.look(Theme.dark(), Optional.empty()).id()).isEqualTo("dark-modern");
-    var read = new Look("", "Mine", Theme.light(), lotus.kit.SyntaxTheme.of(Theme.light()));
+    var read = new Look("", "Mine", Theme.light(), SyntaxTheme.of(Theme.light()));
     assertThat(prefs.look(Theme.dark(), Optional.of(read)).name()).isEqualTo("Mine");
   }
 
@@ -221,7 +227,7 @@ class ThemesTest {
     var t = app.state().look(Theme.light()).theme();
     assertThat(app.state().colours(t)).isEqualTo(Look.modern(false).syntax());
     assertThat(app.state().colours(t).style("source.java", "keyword.control").color())
-        .contains(lotus.api.Color.hex(0xAF00DB));
+        .contains(Color.hex(0xAF00DB));
   }
 
   @Example
@@ -273,7 +279,7 @@ class ThemesTest {
 
   @Example
   void choosingALookDropsTheSyntaxFileOpenedWithShiftCommandT() {
-    var own = lotus.kit.SyntaxTheme.of(Theme.dark());
+    var own = SyntaxTheme.of(Theme.dark());
     var app = startWith(Theme.light(), Prefs.DEFAULT, Optional.of(own));
     assertThat(app.state().colours(Theme.light())).isEqualTo(own);
     app.send(new Settings.Show(Settings.Section.APPEARANCE)).settle().press("Light+").settle();
@@ -322,9 +328,9 @@ class ThemesTest {
     var look = app.state().imported().orElseThrow();
     assertThat(look.name()).isEqualTo("Mine");
     assertThat(look.theme().darkMode()).isTrue();
-    assertThat(look.theme().background()).isEqualTo(lotus.api.Color.hex(0x102030));
-    assertThat(look.theme().ring()).isEqualTo(lotus.api.Color.hex(0x00FF00));
-    assertThat(look.syntax().style("keyword").color()).contains(lotus.api.Color.hex(0xFF8800));
+    assertThat(look.theme().background()).isEqualTo(Color.hex(0x102030));
+    assertThat(look.theme().ring()).isEqualTo(Color.hex(0x00FF00));
+    assertThat(look.syntax().style("keyword").color()).contains(Color.hex(0xFF8800));
     assertThat(app.dump())
         .contains("background=" + hex(look.theme().background()))
         .contains("background=" + hex(look.theme().muted()))
@@ -368,7 +374,7 @@ class ThemesTest {
     var app = start(Theme.light(), Prefs.DEFAULT.theme(new ThemeChoice.Imported(child)));
     assertThat(app.state().imported()).isPresent();
     assertThat(app.state().imported().orElseThrow().name()).isEqualTo("mine");
-    assertThat(app.dump()).contains("background=" + hex(lotus.api.Color.hex(0x102030)));
+    assertThat(app.dump()).contains("background=" + hex(Color.hex(0x102030)));
   }
 
   @Example
@@ -388,7 +394,7 @@ class ThemesTest {
     Files.writeString(outer, BASE);
     var child = write("escape.json", "{ \"include\": \"../" + outer.getFileName() + "\" }");
     try {
-      assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> Themes.read(child)))
+      assertThat(Assertions.catchThrowable(() -> Themes.read(child)))
           .isInstanceOf(IOException.class)
           .hasMessageContaining("could not be read");
     } finally {

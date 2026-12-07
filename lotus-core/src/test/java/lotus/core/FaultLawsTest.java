@@ -3,8 +3,12 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import lotus.api.Cmd;
@@ -14,6 +18,7 @@ import lotus.api.Node;
 import lotus.api.Program;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -49,7 +54,7 @@ class FaultLawsTest {
     }
   }
 
-  private static Program<State, Msg> program(java.util.Set<Integer> badViews) {
+  private static Program<State, Msg> program(Set<Integer> badViews) {
     return Program.<State, Msg>of(
             new State(List.of(), List.of()),
             (s, ui) -> {
@@ -81,7 +86,7 @@ class FaultLawsTest {
   @Provide
   Arbitrary<List<Step>> scripts() {
     var step =
-        net.jqwik.api.Combinators.combine(
+        Combinators.combine(
                 Arbitraries.integers().between(0, 99),
                 Arbitraries.of(true, false, false, false),
                 Arbitraries.of(true, false, false, false))
@@ -92,7 +97,7 @@ class FaultLawsTest {
   @Property
   void theLoopKeepsAnsweringAndTheStateIsTheLastGoodOne(
       @ForAll("scripts") List<Step> script, @ForAll @IntRange(min = 1, max = 4) int perFrame) {
-    var badViews = new java.util.HashSet<Integer>();
+    var badViews = new HashSet<Integer>();
     var loop = Loop.inline(program(badViews), Size.of(400, 300), TextMeasurer.monospace());
     var expected = new ArrayList<Integer>();
     int faults = 0;
@@ -316,7 +321,7 @@ class FaultLawsTest {
     }
     assertThat(app.faults()).hasSize(repeats);
     assertThat(told[0]).isEqualTo(1);
-    app.advance(java.time.Duration.ofSeconds((long) FaultLog.QUIET)).send(-1).settle();
+    app.advance(Duration.ofSeconds((long) FaultLog.QUIET)).send(-1).settle();
     assertThat(told[0]).as("told again after a quiet while").isEqualTo(2);
   }
 
@@ -326,8 +331,8 @@ class FaultLawsTest {
           List<@IntRange(min = 0, max = 80) Integer> kinds,
       @ForAll @IntRange(min = 0, max = 5) int secondsApart) {
     var log = FaultLog.EMPTY;
-    var counts = new java.util.HashMap<Integer, Integer>();
-    var lastTold = new java.util.HashMap<Integer, Double>();
+    var counts = new HashMap<Integer, Integer>();
+    var lastTold = new HashMap<Integer, Double>();
     double now = 0;
     for (int kind : kinds) {
       now += secondsApart;

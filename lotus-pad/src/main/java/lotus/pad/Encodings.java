@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import lotus.api.Align;
@@ -8,6 +9,7 @@ import lotus.api.FontWeight;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 
@@ -75,7 +77,7 @@ final class Encodings {
               contents ->
                   switch (contents) {
                     case Disk.Text(var text, var eol, var _) -> {
-                      var docs = new java.util.ArrayList<Pad.Tab>();
+                      var docs = new ArrayList<Pad.Tab>();
                       for (var t : m.docs()) {
                         docs.add(
                             t.id() == id
@@ -131,7 +133,7 @@ final class Encodings {
    * {@code d} with its file's text as read in {@code charset}, the caret kept as near as the text
    * allows.
    */
-  static Pad.Doc reopened(Pad.Doc d, lotus.api.Rope text, Disk.Eol eol, String charset) {
+  static Pad.Doc reopened(Pad.Doc d, Rope text, Disk.Eol eol, String charset) {
     var caret = HotExit.at(text, d.caret().index());
     return new Pad.Doc(
         d.id(),

@@ -1,15 +1,31 @@
 package lotus.pad;
 
+import java.io.File;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Axis;
 import lotus.api.Cells;
 import lotus.api.Cmd;
+import lotus.api.Drag;
+import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
@@ -21,17 +37,20 @@ import lotus.api.Result;
 import lotus.api.Style;
 import lotus.core.vt.Mode;
 import lotus.core.vt.TermCells;
+import lotus.core.vt.TermFeed;
 import lotus.core.vt.TermFind;
 import lotus.core.vt.TermKeys;
 import lotus.core.vt.Terminal;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.TermColors;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.process.Exit;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;
 import lotus.process.ProcessId;
+import lotus.process.ProcessPort;
 import lotus.process.WindowSize;
 
 /**
@@ -348,7 +367,7 @@ final class Terminals {
    * editor area there, as a file's tab dropped there would. While it moves, the panes show where it
    * would land ({@link Panes.Drop}, the terminal named by {@link Panes#terminalDoc}).
    */
-  record DragTerminal(int id, lotus.api.Drag drag) implements Msg {}
+  record DragTerminal(int id, Drag drag) implements Msg {}
 
   /** Open tab {@code id}'s find bar, holding the selected text when one row of it is selected. */
   record FindOpen(int id) implements Msg {}
@@ -386,8 +405,7 @@ final class Terminals {
    * What {@link DragTerminal} does: {@code m} with terminal {@code id}'s tab dragged by {@code
    * drag}.
    */
-  private static Next<Pad.Model, Pad.Msg> dragged(
-      Pad.Model m, int id, lotus.api.Drag drag, Pad.Env env) {
+  private static Next<Pad.Model, Pad.Msg> dragged(Pad.Model m, int id, Drag drag, Pad.Env env) {
     var p = m.panes();
     int doc = Panes.terminalDoc(id);
     var zone = p.zoneAt(drag.over()).filter(z -> p.leaf(z.leaf()).isPresent());
@@ -396,7 +414,7 @@ final class Terminals {
         zone.isEmpty() && strip.isEmpty()
             ? Panes.dockedAt(drag.over()).flatMap(Panes::terminalOf).filter(t -> t != id)
             : Optional.<Integer>empty();
-    if (drag.phase() != lotus.api.Drag.Phase.END) {
+    if (drag.phase() != Drag.Phase.END) {
       var drop =
           new Panes.Drop(
               Panes.DOCK,
@@ -445,8 +463,8 @@ final class Terminals {
   }
 
   /** The terminals shown as tabs of the editor area: each {@link Pad.Term}'s terminal. */
-  static java.util.Set<Integer> inEditor(Pad.Model m) {
-    var out = new java.util.HashSet<Integer>();
+  static Set<Integer> inEditor(Pad.Model m) {
+    var out = new HashSet<Integer>();
     for (var d : m.docs()) {
       if (d instanceof Pad.Term t) {
         out.add(t.terminal());
@@ -533,7 +551,7 @@ final class Terminals {
    * Tab {@code id}'s screen now, parsed off the UI thread ({@link Consoles}), and what it owes the
    * program.
    */
-  record Shown(int id, lotus.core.vt.TermFeed.Frame frame) implements Msg {}
+  record Shown(int id, TermFeed.Frame frame) implements Msg {}
 
   /** The port let go of tab {@code id}'s program. */
   record Gone(int id, Result<Void> result) implements Msg {}
@@ -558,7 +576,7 @@ final class Terminals {
   record SizeRested(int id, int columns, int rows) implements Msg {}
 
   /** How long a grid's new size rests before its program is told. */
-  static final java.time.Duration SIZE_REST = java.time.Duration.ofMillis(120);
+  static final Duration SIZE_REST = Duration.ofMillis(120);
 
   /** The mouse on tab {@code id}'s grid. */
   record Mouse(int id, Cells.Mouse mouse) implements Msg {}
@@ -576,7 +594,7 @@ final class Terminals {
   record Wrote(int id, Result<Boolean> result) implements Msg {}
 
   /** The panel's top edge was dragged. */
-  record Resize(lotus.api.Drag drag) implements Msg {}
+  record Resize(Drag drag) implements Msg {}
 
   /** Whether {@code msg} comes from work in the background. */
   static boolean background(Pad.Msg msg) {
@@ -674,7 +692,7 @@ final class Terminals {
    * out. Pure.
    */
   static Map<String, String> variables(String list) {
-    var out = new java.util.LinkedHashMap<String, String>();
+    var out = new LinkedHashMap<String, String>();
     for (var item : list.split(",")) {
       int eq = item.indexOf('=');
       var name = eq < 0 ? "" : item.substring(0, eq).strip();
@@ -723,7 +741,7 @@ final class Terminals {
   static Optional<String> venv(Path folder, List<String> shell) {
     return VENVS.stream()
         .map(folder::resolve)
-        .filter(v -> java.nio.file.Files.isRegularFile(script(v, shell)))
+        .filter(v -> Files.isRegularFile(script(v, shell)))
         .findFirst()
         .map(v -> activation(v, shell));
   }
@@ -738,9 +756,9 @@ final class Terminals {
    * LANG}, and programs would then print accents as {@code ?}). Pure.
    */
   static Map<String, String> environment(Map<String, String> inherited) {
-    var out = new java.util.HashMap<>(ENVIRONMENT);
+    var out = new HashMap<>(ENVIRONMENT);
     boolean locale =
-        java.util.stream.Stream.of("LC_ALL", "LC_CTYPE", "LANG")
+        Stream.of("LC_ALL", "LC_CTYPE", "LANG")
             .anyMatch(k -> inherited.getOrDefault(k, "").strip().length() > 0);
     if (!locale) {
       out.put("LANG", "en_US.UTF-8");
@@ -752,13 +770,12 @@ final class Terminals {
    * {@link #environment(Map)} with {@code extra} over it: the variables the user adds win. Pure.
    */
   static Map<String, String> environment(Map<String, String> inherited, Map<String, String> extra) {
-    var out = new java.util.HashMap<>(environment(inherited));
+    var out = new HashMap<>(environment(inherited));
     out.putAll(extra);
     return Map.copyOf(out);
   }
 
-  private static final java.util.regex.Pattern FILE_AT =
-      java.util.regex.Pattern.compile("^(.+?)(?::(\\d+)(?::\\d+)?)?$");
+  private static final Pattern FILE_AT = Pattern.compile("^(.+?)(?::(\\d+)(?::\\d+)?)?$");
 
   /**
    * Where a link in a terminal goes, as {@link Code.OpenLink} reads it: an address as it is, a file
@@ -776,7 +793,7 @@ final class Terminals {
     try {
       var file = here.resolve(m.group(1)).toAbsolutePath().normalize();
       return file.toUri() + (m.group(2) == null ? "" : "#L" + m.group(2));
-    } catch (java.nio.file.InvalidPathException e) {
+    } catch (InvalidPathException e) {
       return link;
     }
   }
@@ -795,8 +812,7 @@ final class Terminals {
     }
     try {
       var path =
-          java.net.URLDecoder.decode(
-              cwd.substring(slash).replace("+", "%2B"), StandardCharsets.UTF_8);
+          URLDecoder.decode(cwd.substring(slash).replace("+", "%2B"), StandardCharsets.UTF_8);
       return Optional.of(Path.of(path));
     } catch (IllegalArgumentException e) { // a bad escape, or a path this system cannot name
       return Optional.empty();
@@ -818,7 +834,7 @@ final class Terminals {
     boolean open =
         m.prefs().options().bool(TerminalSettings.STARTS_OPEN)
             && m.terminals().tabs().isEmpty()
-            && env.terminals() != lotus.process.ProcessPort.NONE;
+            && env.terminals() != ProcessPort.NONE;
     return open ? Cmd.perform(() -> true, r -> new NewShell(Optional.empty())) : Cmd.none();
   }
 
@@ -1107,8 +1123,7 @@ final class Terminals {
         float base = s.grab().orElse(shown);
         float most = room.height() > 0 ? Math.max(base, room.y() + room.height() - TOP_ROOM) : MAX;
         float to = Math.max(MIN, Math.min(Math.min(MAX, most), base - drag.dy()));
-        var grab =
-            drag.phase() == lotus.api.Drag.Phase.END ? Optional.<Float>empty() : Optional.of(base);
+        var grab = drag.phase() == Drag.Phase.END ? Optional.<Float>empty() : Optional.of(base);
         yield Next.of(
             m.terminals(
                 new State(
@@ -1262,7 +1277,7 @@ final class Terminals {
    * shows while output goes on below (until the scrollback drops them).
    */
   private static Next<Pad.Model, Pad.Msg> shown(
-      Pad.Model m, Pad.Env env, Tab tab, lotus.core.vt.TermFeed.Frame frame) {
+      Pad.Model m, Pad.Env env, Tab tab, TermFeed.Frame frame) {
     var term = frame.terminal();
     long pushed = term.screen().scrolledOff() - tab.term().screen().scrolledOff();
     var s = m.terminals();
@@ -1347,8 +1362,7 @@ final class Terminals {
           case Exit.Killed _ -> false;
           case Exit.NotStarted _ -> true;
         };
-    return Cmd.announce(
-        text, failed ? lotus.api.Access.Politeness.ASSERTIVE : lotus.api.Access.Politeness.POLITE);
+    return Cmd.announce(text, failed ? Access.Politeness.ASSERTIVE : Access.Politeness.POLITE);
   }
 
   /**
@@ -1436,7 +1450,7 @@ final class Terminals {
       float rest = total - lines;
       var scrolling = modes;
       if (options.text(TerminalSettings.ALTERNATE_SCROLL).equals("on")) {
-        var more = java.util.EnumSet.of(Mode.ALTERNATE_SCROLL);
+        var more = EnumSet.of(Mode.ALTERNATE_SCROLL);
         more.addAll(modes);
         scrolling = more;
       }
@@ -1490,13 +1504,13 @@ final class Terminals {
    * light page.
    */
   static TermCells.Palette palette(Theme t) {
-    return palette(lotus.kit.TermColors.of(t));
+    return palette(TermColors.of(t));
   }
 
   /**
    * The colours of terminals in a look ({@code terminal.*} keys), keeping VS Code's least contrast.
    */
-  static TermCells.Palette palette(lotus.kit.TermColors c) {
+  static TermCells.Palette palette(TermColors c) {
     return new TermCells.Palette(
         c.foreground(), c.background(), c.ansi(), c.cursor(), c.selection());
   }
@@ -1527,7 +1541,7 @@ final class Terminals {
    * The panel, when it is open: tab pills over the shown terminal, under an edge that drags its
    * height.
    */
-  static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, lotus.kit.TermColors colours) {
+  static Optional<Node<Pad.Msg>> view(Pad.Model m, Kit<Pad.Msg> k, TermColors colours) {
     var s = m.terminals();
     var dock = m.panes().dock();
     var docked = m.docs().stream().filter(d -> dock.tabs().contains(d.id())).toList();
@@ -1562,7 +1576,7 @@ final class Terminals {
                   new Pick(tab.id()))
               .onMiddlePress(new Close(tab.id()))
               .onContextMenu(a -> new Menus.ShowMenu(new Menus.TerminalTab(tab.id(), false), a))
-              .onDrag(lotus.api.Axis.ROW, drag -> new DragTerminal(tab.id(), drag));
+              .onDrag(Axis.ROW, drag -> new DragTerminal(tab.id(), drag));
       int self = Panes.terminalDoc(tab.id());
       var dragging = m.panes().drop();
       if (dragging.filter(x -> x.doc() == self).isPresent()) {
@@ -1601,7 +1615,7 @@ final class Terminals {
                   new Panes.DockShow(d.id()))
               .onMiddlePress(new Pad.Close(index))
               .onContextMenu(a -> new Menus.ShowMenu(new Menus.Tab(index), a))
-              .onDrag(lotus.api.Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag));
+              .onDrag(Axis.ROW, drag -> new Panes.DragTab(Panes.DOCK, d.id(), drag));
       if (drop.filter(x -> x.from() == Panes.DOCK && x.doc() == d.id()).isPresent()) {
         pill =
             pill.opacity(
@@ -1647,7 +1661,7 @@ final class Terminals {
             .gap(t.space(2))
             .align(Align.CENTER)
             .padding(Insets.symmetric(t.space(1), t.space(2)));
-    var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(lotus.api.Axis.COLUMN, Resize::new);
+    var edge = ui.row().height(Pad.SPLITTER / 2).onDrag(Axis.COLUMN, Resize::new);
     var panel =
         ui.column(
                 edge,
@@ -1708,7 +1722,7 @@ final class Terminals {
               ui.spacer())
           .grow(1);
     }
-    var grid = withFind(k, tab.get(), grid(m, k, tab.get(), lotus.kit.TermColors.of(t), sizes));
+    var grid = withFind(k, tab.get(), grid(m, k, tab.get(), TermColors.of(t), sizes));
     var note = note(k, tab.get());
     return ui.column(ui.row(ui.spacer(), note).padding(Insets.symmetric(0, t.space(2))), grid)
         .grow(1)
@@ -1757,8 +1771,7 @@ final class Terminals {
    * Terminal {@code tab}'s screen as a grid that takes its keys, text, mouse and size, in {@code
    * colours}.
    */
-  private static Node.Grid<Pad.Msg> grid(
-      Pad.Model m, Kit<Pad.Msg> k, Tab tab, lotus.kit.TermColors colours) {
+  private static Node.Grid<Pad.Msg> grid(Pad.Model m, Kit<Pad.Msg> k, Tab tab, TermColors colours) {
     return grid(m, k, tab, colours, true);
   }
 
@@ -1767,7 +1780,7 @@ final class Terminals {
    * sizes}.
    */
   private static Node.Grid<Pad.Msg> grid(
-      Pad.Model m, Kit<Pad.Msg> k, Tab tab, lotus.kit.TermColors colours, boolean sizes) {
+      Pad.Model m, Kit<Pad.Msg> k, Tab tab, TermColors colours, boolean sizes) {
     var ui = k.ui();
     var t = k.theme();
     var options = m.prefs().options();
@@ -1897,7 +1910,7 @@ final class Terminals {
     var o = m.prefs().options();
     var family = o.text(TerminalSettings.FONT_FAMILY);
     int size = o.integer(TerminalSettings.FONT_SIZE);
-    var weights = lotus.api.FontWeight.values();
+    var weights = FontWeight.values();
     var weight =
         weights[
             Math.clamp(
@@ -1925,8 +1938,7 @@ final class Terminals {
             : String.join(" ", command);
     var home = System.getProperty("user.home", "");
     var where = folder.toString();
-    if (!home.isEmpty()
-        && (where.equals(home) || where.startsWith(home + java.io.File.separator))) {
+    if (!home.isEmpty() && (where.equals(home) || where.startsWith(home + File.separator))) {
       where = "~" + where.substring(home.length());
     }
     return "\u001b[2m" + where + "\u001b[0m\r\n\u001b[1m$ " + line + "\u001b[0m\r\n";

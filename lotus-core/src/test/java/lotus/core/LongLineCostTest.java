@@ -3,10 +3,12 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Highlighter;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
 
@@ -55,8 +57,7 @@ class LongLineCostTest {
     @Override
     public Line line(String line, int state) {
       longest = Math.max(longest, line.length());
-      return new Line(
-          List.of(new Token(0, Math.min(4, line.length()), lotus.api.Style.empty())), state);
+      return new Line(List.of(new Token(0, Math.min(4, line.length()), Style.empty())), state);
     }
   }
 
@@ -64,7 +65,7 @@ class LongLineCostTest {
     Program<String, String> program =
         Program.of(
             "short line\n" + LINE + "\nlast line\n",
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (s, ui) ->
                 Ui.<String>of()
                     .column(

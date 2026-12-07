@@ -1,10 +1,18 @@
 package lotus.pad;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import lotus.agent.FileChange;
 import lotus.api.Align;
 import lotus.api.Anchor;
 import lotus.api.Cmd;
@@ -20,6 +28,7 @@ import lotus.git.GitPort;
 import lotus.git.Patch;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 
@@ -125,7 +134,7 @@ final class GitPanel {
       Optional<String> branch,
       Listing listing,
       Grouping grouping,
-      java.util.Set<String> folded,
+      Set<String> folded,
       Tab tab,
       Optional<List<Git.Commit>> log,
       Optional<Expanded> expanded,
@@ -135,7 +144,7 @@ final class GitPanel {
       Objects.requireNonNull(branch, "branch");
       Objects.requireNonNull(listing, "listing");
       Objects.requireNonNull(grouping, "grouping");
-      folded = java.util.Set.copyOf(folded);
+      folded = Set.copyOf(folded);
       Objects.requireNonNull(tab, "tab");
       log = log.map(List::copyOf);
       Objects.requireNonNull(expanded, "expanded");
@@ -151,7 +160,7 @@ final class GitPanel {
             Optional.empty(),
             Listing.LIST,
             Grouping.STAGED,
-            java.util.Set.of(),
+            Set.of(),
             Tab.CHANGES,
             Optional.empty(),
             Optional.empty(),
@@ -192,7 +201,7 @@ final class GitPanel {
           shown, message, amend, busy, branch, listing, g, folded, tab, log, expanded, syncing);
     }
 
-    State folded(java.util.Set<String> f) {
+    State folded(Set<String> f) {
       return new State(
           shown, message, amend, busy, branch, listing, grouping, f, tab, log, expanded, syncing);
     }
@@ -453,7 +462,7 @@ final class GitPanel {
    * Pure.
    */
   static Discarding discarding(Git.Status status, List<String> paths) {
-    var wanted = new java.util.HashSet<>(paths);
+    var wanted = new HashSet<>(paths);
     var tracked = new ArrayList<String>();
     var untracked = new ArrayList<String>();
     for (var e : status.entries()) {
@@ -615,10 +624,10 @@ final class GitPanel {
   }
 
   /** A discard ended; the open files in {@code folders} are read again. */
-  record Discarded(java.util.Set<Path> folders, Result<Boolean> result, Optional<Diff> reopen)
+  record Discarded(Set<Path> folders, Result<Boolean> result, Optional<Diff> reopen)
       implements Msg {
     Discarded {
-      folders = java.util.Set.copyOf(folders);
+      folders = Set.copyOf(folders);
     }
   }
 
@@ -650,7 +659,7 @@ final class GitPanel {
   record OpenTouched(Git.Commit commit, Git.Touched file) implements Msg {}
 
   /** The file was read as it was before and after the commit. */
-  record TouchedFileRead(Git.Commit commit, Result<lotus.agent.FileChange> result) implements Msg {}
+  record TouchedFileRead(Git.Commit commit, Result<FileChange> result) implements Msg {}
 
   /** Talk to the remote as {@code sync} says. */
   record SyncNow(Sync sync) implements Msg {}
@@ -694,7 +703,7 @@ final class GitPanel {
   /** A change to the repository, run in a command. */
   @FunctionalInterface
   interface Work {
-    void run() throws java.io.IOException;
+    void run() throws IOException;
   }
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -854,7 +863,7 @@ final class GitPanel {
                         .path()
                         .filter(f -> deleted.stream().anyMatch(f::startsWith))
                         .isPresent());
-        var folders = new java.util.HashSet<Path>();
+        var folders = new HashSet<Path>();
         for (var p : plan.tracked()) {
           folders.add(root.resolve(p).normalize().getParent());
         }
@@ -909,7 +918,7 @@ final class GitPanel {
       case SetGrouping(var grouping) ->
           Next.of(with(m.menu(Optional.empty()), s.grouping(grouping)));
       case Fold(var key) -> {
-        var folded = new java.util.HashSet<>(s.folded());
+        var folded = new HashSet<>(s.folded());
         if (!folded.remove(key)) {
           folded.add(key);
         }
@@ -965,7 +974,7 @@ final class GitPanel {
                       file.code() == 'D'
                           ? ""
                           : git.show(root, new Git.Ref(commit.oid()), file.path()).orElse("");
-                  return new lotus.agent.FileChange(file.path(), before, after);
+                  return new FileChange(file.path(), before, after);
                 },
                 r -> new TouchedFileRead(commit, r)));
       }
@@ -1047,8 +1056,8 @@ final class GitPanel {
    * and the disk: call it in a command.
    */
   static Review.GitSide side(GitPort git, Path root, Git.Status status, boolean staged)
-      throws java.io.IOException {
-    var files = new ArrayList<lotus.agent.FileChange>();
+      throws IOException {
+    var files = new ArrayList<FileChange>();
     for (var e : status.entries()) {
       if (files.size() >= REVIEW_FILES
           || e.path().endsWith("/")
@@ -1068,9 +1077,8 @@ final class GitPanel {
             e instanceof Git.Untracked ? "" : git.show(root, Git.Rev.INDEX, e.path()).orElse("");
         var file = root.resolve(e.path());
         after =
-            java.nio.file.Files.isRegularFile(file)
-                    && java.nio.file.Files.size(file) <= REVIEW_BYTES
-                ? text(java.nio.file.Files.readAllBytes(file))
+            Files.isRegularFile(file) && Files.size(file) <= REVIEW_BYTES
+                ? text(Files.readAllBytes(file))
                 : "";
       }
       if (before.length() > REVIEW_BYTES
@@ -1080,13 +1088,13 @@ final class GitPanel {
           || before.equals(after)) {
         continue;
       }
-      files.add(new lotus.agent.FileChange(e.path(), before, after));
+      files.add(new FileChange(e.path(), before, after));
     }
     return new Review.GitSide(root, staged, files);
   }
 
   private static String text(byte[] bytes) {
-    return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+    return new String(bytes, StandardCharsets.UTF_8);
   }
 
   private static Cmd<Pad.Msg> readDiff(GitPort git, Path root, String path, boolean staged) {
@@ -1481,7 +1489,7 @@ final class GitPanel {
                     .lineHeight(1.5f)
                     .color(t.foreground())
                     .height(lines * size * 1.5f + 2))
-            .captures(java.util.Map.of("mod-enter", new Commit()))
+            .captures(Map.of("mod-enter", new Commit()))
             .key("commit-message");
     var hint =
         !s.message().isEmpty()
@@ -1526,7 +1534,7 @@ final class GitPanel {
     var entries = section.entries();
     var head =
         ui.row(
-                k.text(section.title().toUpperCase(java.util.Locale.ROOT), Type.XS)
+                k.text(section.title().toUpperCase(Locale.ROOT), Type.XS)
                     .fontWeight(FontWeight.SEMI_BOLD)
                     .color(t.mutedForeground())
                     .grow(1),
@@ -1541,7 +1549,7 @@ final class GitPanel {
         rows.add(row(k, e, section.side(), 0, true).key(e.path()));
       }
     } else {
-      var folded = new java.util.HashSet<String>();
+      var folded = new HashSet<String>();
       for (var f : s.folded()) {
         if (f.startsWith(section.key() + ":")) {
           folded.add(f.substring(section.key().length() + 1));
@@ -1787,7 +1795,7 @@ final class GitPanel {
    * {@code d} as a tab of the editor: the same hunks, wide, read-only; staging stays in the dialog
    * and the page.
    */
-  static Node<Pad.Msg> tab(Pad.Diff d, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> tab(Pad.Diff d, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var counts = tally(d.patch());
@@ -1821,7 +1829,7 @@ final class GitPanel {
    * when {@code actions} (a tab of its own shows them as they are). Scrolled under {@code key}.
    */
   private static Node<Pad.Msg> body(
-      Diff d, boolean actions, String key, lotus.kit.SyntaxTheme syntax, Kit<Pad.Msg> k) {
+      Diff d, boolean actions, String key, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();

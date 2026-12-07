@@ -11,6 +11,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.AlphaChars;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
 import net.jqwik.api.constraints.StringLength;
@@ -209,7 +210,7 @@ class IndentLawsTest {
   void aNewLineInAListStartsTheNextItem(
       @ForAll("markers") String marker,
       @ForAll @IntRange(max = 3) int depth,
-      @ForAll @StringLength(min = 1, max = 10) @net.jqwik.api.constraints.AlphaChars String item) {
+      @ForAll @StringLength(min = 1, max = 10) @AlphaChars String item) {
     var lead = "  ".repeat(depth);
     var line = lead + marker + " " + item;
     var edit = TextEdit.multiline(line).select(line.length(), line.length()).newlineInList();

@@ -3,14 +3,37 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import lotus.api.Anchor;
+import lotus.api.Axis;
+import lotus.api.Change;
+import lotus.api.Cmd;
+import lotus.api.Cursor;
+import lotus.api.Delta;
+import lotus.api.Handler;
+import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.TextRange;
 import lotus.core.Headless;
+import lotus.core.Interaction;
+import lotus.core.LayoutBox;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
@@ -33,7 +56,7 @@ class CodeTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -61,7 +84,7 @@ class CodeTest {
     boolean undefined;
 
     /** What definition answers instead of the one place in lib.py, given the file asked in. */
-    java.util.function.Function<Path, List<Lsp.Location>> defined;
+    Function<Path, List<Lsp.Location>> defined;
 
     @Override
     public Optional<String> language(Path file) {
@@ -74,7 +97,7 @@ class CodeTest {
     }
 
     @Override
-    public void change(Path r, Path file, lotus.api.Rope text, long seq) {
+    public void change(Path r, Path file, Rope text, long seq) {
       log.add("change " + text.length());
       order.add("change " + text.length());
     }
@@ -82,7 +105,7 @@ class CodeTest {
     /**
      * What the server was sent, in the order it was sent: texts, commands, files changed on disk.
      */
-    final List<String> order = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> order = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public void changedOnDisk(List<Path> files) {
@@ -109,7 +132,7 @@ class CodeTest {
     }
 
     /** The labels of the completions resolved, in order. */
-    final List<String> resolves = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> resolves = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public Lsp.Completion resolve(Path file, Lsp.Completion c) {
@@ -135,7 +158,7 @@ class CodeTest {
     String hoverText = "```python\n(module) os\n```";
 
     /** Where hover was asked, as {@code line:character}. */
-    final List<String> hovers = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> hovers = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public Optional<String> hover(Path file, Lsp.Pos at) {
@@ -283,7 +306,7 @@ class CodeTest {
 
   /** A desktop that only remembers which addresses were sent to the browser. */
   static final class Browser implements Pad.Shell {
-    final List<String> browsed = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> browsed = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public void reveal(Path file) {}
@@ -291,7 +314,7 @@ class CodeTest {
     @Override
     public void trash(Path file) {}
 
-    final List<String> copied = java.util.Collections.synchronizedList(new ArrayList<>());
+    final List<String> copied = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public void copy(String text) {
@@ -390,10 +413,10 @@ class CodeTest {
                             .findFirst()
                             .orElseThrow())))
         .settle();
-    app.send(new Code.Hovered(10, new lotus.api.Anchor(100, 100, 1200, 800, 0, 20))).settle();
+    app.send(new Code.Hovered(10, new Anchor(100, 100, 1200, 800, 0, 20))).settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
     assertThat(app.dump()).contains("is incomplete").contains("(module) os");
-    app.send(new Code.Hovered(-1, new lotus.api.Anchor(0, 0, 1200, 800))).settle();
+    app.send(new Code.Hovered(-1, new Anchor(0, 0, 1200, 800))).settle();
     assertThat(app.state().code().popup())
         .containsInstanceOf(Code.Hover.class); // the pointer left: a moment's grace
     app.advance(Code.HOVER_GRACE.plusMillis(1)).settle();
@@ -406,7 +429,7 @@ class CodeTest {
     app.key("f12").settle();
     var d = app.state().doc().orElseThrow();
     assertThat(d.name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    assertThat(app.state().found()).contains(new TextRange(4, 9));
   }
 
   /**
@@ -426,12 +449,12 @@ class CodeTest {
     var app = pad(port).doubleClick("main.py").settle();
     app.key(TestKeys.of("code.implementation")).settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(17, 21));
+    assertThat(app.state().found()).contains(new TextRange(17, 21));
     app.key("ctrl-minus").settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("main.py");
     app.key(TestKeys.of("code.type-definition")).settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    assertThat(app.state().found()).contains(new TextRange(4, 9));
   }
 
   /**
@@ -544,10 +567,10 @@ class CodeTest {
     app.send(
             new Code.Signed(
                 doc.id(),
-                lotus.api.Rope.of("import os\nos.\n"),
+                Rope.of("import os\nos.\n"),
                 doc.caret().index(),
                 true,
-                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", "")))))
+                Result.ok(Optional.of(new Lsp.Signature("other", "")))))
         .settle();
     assertThat(app.state().code().popup()).isEqualTo(before);
     app.type("p").frame().settle();
@@ -559,7 +582,7 @@ class CodeTest {
                 now.text(),
                 now.caret().index(),
                 true,
-                lotus.api.Result.ok(Optional.of(new Lsp.Signature("other", "")))))
+                Result.ok(Optional.of(new Lsp.Signature("other", "")))))
         .settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
   }
@@ -577,7 +600,7 @@ class CodeTest {
     assertThat(app.state().code().highlights()).isEmpty(); // not before the caret has rested
     app.advance(Code.HIGHLIGHT_REST).settle();
     assertThat(app.state().code().highlights().orElseThrow().ranges())
-        .containsExactly(new lotus.api.TextRange(7, 9), new lotus.api.TextRange(10, 12));
+        .containsExactly(new TextRange(7, 9), new TextRange(10, 12));
     assertThat(app.overlay().editors().values().iterator().next().marks()).hasSize(2);
   }
 
@@ -612,14 +635,9 @@ class CodeTest {
     var late = List.of(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)));
     app.send(
             new Code.Highlighted(
-                doc.id(),
-                lotus.api.Rope.of("import os\nos.x\n"),
-                doc.caret().index(),
-                lotus.api.Result.ok(late)))
+                doc.id(), Rope.of("import os\nos.x\n"), doc.caret().index(), Result.ok(late)))
         .settle();
-    app.send(
-            new Code.Highlighted(
-                doc.id(), doc.text(), doc.caret().index() + 1, lotus.api.Result.ok(late)))
+    app.send(new Code.Highlighted(doc.id(), doc.text(), doc.caret().index() + 1, Result.ok(late)))
         .settle();
     assertThat(before).isPresent();
     assertThat(app.state().code().highlights()).isEqualTo(before);
@@ -694,7 +712,7 @@ class CodeTest {
   /** The edit that renames {@code os} in main.py and {@code greet} in lib.py, which is not open. */
   private Lsp.WorkspaceEdit osAndGreet() {
     return new Lsp.WorkspaceEdit(
-        java.util.Map.of(
+        Map.of(
             root.resolve("main.py"), List.of(edit(0, 7, 0, 9, "sys"), edit(1, 0, 1, 2, "sys")),
             root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "hello"))),
         List.of());
@@ -849,10 +867,8 @@ class CodeTest {
     assertThat(app.dump()).contains("Rename cancelled");
 
     var main = root.resolve("main.py");
-    var olderTexts = java.util.Map.of(main, "import os\nos.\n");
-    app.send(
-            new Code.Edited(
-                "Rename", olderTexts, lotus.api.Result.ok(osAndGreet()), Optional.empty()))
+    var olderTexts = Map.of(main, "import os\nos.\n");
+    app.send(new Code.Edited("Rename", olderTexts, Result.ok(osAndGreet()), Optional.empty()))
         .settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.x\n");
     assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
@@ -861,9 +877,7 @@ class CodeTest {
         .contains("main.py changed")
         .contains("Try again");
     // a file that was not open when asked and is now (or the reverse) is stale too
-    app.send(
-            new Code.Edited(
-                "Rename", java.util.Map.of(), lotus.api.Result.ok(osAndGreet()), Optional.empty()))
+    app.send(new Code.Edited("Rename", Map.of(), Result.ok(osAndGreet()), Optional.empty()))
         .settle();
     assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
   }
@@ -874,21 +888,19 @@ class CodeTest {
     var port = new Scripted();
     var app = pad(port).doubleClick("main.py").settle();
     var main = root.resolve("main.py");
-    var asked = java.util.Map.of(main, "import os\nos.\n");
+    var asked = Map.of(main, "import os\nos.\n");
     var withCreate =
         new Lsp.WorkspaceEdit(
-            java.util.Map.of(root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "x"))),
+            Map.of(root.resolve("lib.py"), List.of(edit(0, 4, 0, 9, "x"))),
             List.of("create new.py"));
-    app.send(new Code.Edited("Rename", asked, lotus.api.Result.ok(withCreate), Optional.empty()))
-        .settle();
+    app.send(new Code.Edited("Rename", asked, Result.ok(withCreate), Optional.empty())).settle();
     assertThat(app.dump())
         .contains("Rename refused")
         .contains("create new.py")
         .contains("nothing was changed");
     assertThat(disk("lib.py")).isEqualTo("def greet():\n    pass\n");
     var twice = Lsp.WorkspaceEdit.of(main, List.of(edit(0, 7, 0, 9, "a"), edit(0, 8, 1, 0, "b")));
-    app.send(new Code.Edited("Quick fix", asked, lotus.api.Result.ok(twice), Optional.empty()))
-        .settle();
+    app.send(new Code.Edited("Quick fix", asked, Result.ok(twice), Optional.empty())).settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.\n");
     assertThat(app.dump()).contains("Quick fix refused").contains("same text of main.py twice");
   }
@@ -900,7 +912,7 @@ class CodeTest {
     var main = root.resolve("main.py");
     var edit =
         new Lsp.WorkspaceEdit(
-            java.util.Map.of(
+            Map.of(
                 main,
                 List.of(edit(1, 0, 1, 2, "sys")),
                 root.resolve("lib.py"),
@@ -910,10 +922,7 @@ class CodeTest {
             List.of());
     app.send(
             new Code.Edited(
-                "Rename",
-                java.util.Map.of(main, "import os\nos.\n"),
-                lotus.api.Result.ok(edit),
-                Optional.empty()))
+                "Rename", Map.of(main, "import os\nos.\n"), Result.ok(edit), Optional.empty()))
         .settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nsys.\n");
     assertThat(disk("lib.py")).isEqualTo("def hello():\n    pass\n");
@@ -922,10 +931,7 @@ class CodeTest {
         .contains("Rename: 2 places in 2 files")
         .contains("Could not change gone.py");
     var allGone = Lsp.WorkspaceEdit.of(root.resolve("gone.py"), List.of(edit(0, 0, 0, 0, "x")));
-    app.send(
-            new Code.Edited(
-                "Rename", java.util.Map.of(), lotus.api.Result.ok(allGone), Optional.empty()))
-        .settle();
+    app.send(new Code.Edited("Rename", Map.of(), Result.ok(allGone), Optional.empty())).settle();
     assertThat(app.dump()).contains("Rename failed");
   }
 
@@ -936,15 +942,13 @@ class CodeTest {
   }
 
   private static byte[] utf8(String s) {
-    return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    return s.getBytes(StandardCharsets.UTF_8);
   }
 
   /** Applies {@code edit} to files that are not open, as a server's answer. */
   private Headless<Pad.Model, Pad.Msg> change(
       Headless<Pad.Model, Pad.Msg> app, Lsp.WorkspaceEdit edit) {
-    return app.send(
-            new Code.Edited(
-                "Rename", java.util.Map.of(), lotus.api.Result.ok(edit), Optional.empty()))
+    return app.send(new Code.Edited("Rename", Map.of(), Result.ok(edit), Optional.empty()))
         .settle();
   }
 
@@ -1016,8 +1020,8 @@ class CodeTest {
     app.send(
             new Code.Edited(
                 "Quick fix",
-                java.util.Map.of(main, "import os\nos.\n"),
-                lotus.api.Result.ok(
+                Map.of(main, "import os\nos.\n"),
+                Result.ok(
                     Lsp.WorkspaceEdit.of(
                         main, List.of(edit(0, 0, 0, 0, "import re\r\nimport io\rimport sys\r\n")))),
                 Optional.empty()))
@@ -1082,7 +1086,7 @@ class CodeTest {
   @Example
   void changesToFilesOnDiskRunOneAtATime() throws Exception {
     var file = root.resolve("lib.py");
-    var edits = java.util.Map.of(file, List.of(edit(0, 0, 0, 0, "x")));
+    var edits = Map.of(file, List.of(edit(0, 0, 0, 0, "x")));
     Code.DISK.lock();
     var second = Thread.ofVirtual().start(() -> Code.writeFiles(root, edits, new Scripted()));
     try {
@@ -1108,14 +1112,14 @@ class CodeTest {
     app.send(
             new Code.Event(
                 new Lsp.ApplyEdit(
-                    "Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.\n"))))
+                    "Organize imports", sysImport(), Map.of(main, "import os\nos.\n"))))
         .settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).isEqualTo("import os\nos.x\n");
     assertThat(app.dump()).contains("Organize imports dropped").contains("main.py changed");
     app.send(
             new Code.Event(
                 new Lsp.ApplyEdit(
-                    "Organize imports", sysImport(), java.util.Map.of(main, "import os\nos.x\n"))))
+                    "Organize imports", sysImport(), Map.of(main, "import os\nos.x\n"))))
         .settle();
     assertThat(app.state().doc().orElseThrow().text().toString())
         .isEqualTo("import sys\nimport os\nos.x\n");
@@ -1128,10 +1132,7 @@ class CodeTest {
     var before = app.state().doc().orElseThrow().text();
     app.send(
             new Code.Edited(
-                "Rename",
-                java.util.Map.of(),
-                lotus.api.Result.ok(Lsp.WorkspaceEdit.EMPTY),
-                Optional.empty()))
+                "Rename", Map.of(), Result.ok(Lsp.WorkspaceEdit.EMPTY), Optional.empty()))
         .settle();
     assertThat(app.state().doc().orElseThrow().text()).isEqualTo(before);
     assertThat(app.dump()).contains("Rename: nothing to change");
@@ -1143,8 +1144,7 @@ class CodeTest {
     var port = new Scripted();
     port.renaming = osAndGreet();
     var app = pad(port).doubleClick("main.py").settle();
-    app.send(new Menus.ShowMenu(new Menus.Text(), new lotus.api.Anchor(300, 300, 1200, 800)))
-        .settle();
+    app.send(new Menus.ShowMenu(new Menus.Text(), new Anchor(300, 300, 1200, 800))).settle();
     assertThat(app.dump()).contains("Rename Symbol\u2026").contains("Quick Fix\u2026");
     app.press("Rename Symbol\u2026").settle();
     assertThat(app.state().panel()).isEqualTo(Pad.Panel.RENAME_SYMBOL);
@@ -1282,7 +1282,7 @@ class CodeTest {
   @Example
   void aRefusedEditSendsNoCommandAndAServersApplyEditIsApplied() {
     var port = new Scripted();
-    var refused = new Lsp.WorkspaceEdit(java.util.Map.of(), List.of("delete lib.py"));
+    var refused = new Lsp.WorkspaceEdit(Map.of(), List.of("delete lib.py"));
     port.actions = List.of(action(1, "Dangerous", "quickfix", refused, true));
     var app = pad(port).doubleClick("main.py").settle();
     app.key(TestKeys.of("code.quick-fix")).settle();
@@ -1310,11 +1310,7 @@ class CodeTest {
     var list = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
     app.send(
             new Code.ActionsFound(
-                doc.id(),
-                lotus.api.Rope.of("other text"),
-                doc.caret().index(),
-                java.util.Map.of(),
-                lotus.api.Result.ok(list)))
+                doc.id(), Rope.of("other text"), doc.caret().index(), Map.of(), Result.ok(list)))
         .settle();
     assertThat(app.state().code().popup()).isEmpty();
     app.send(
@@ -1322,8 +1318,8 @@ class CodeTest {
                 doc.id(),
                 doc.text(),
                 doc.caret().index(),
-                java.util.Map.of(root.resolve("main.py"), "older"),
-                lotus.api.Result.ok(list)))
+                Map.of(root.resolve("main.py"), "older"),
+                Result.ok(list)))
         .settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
     app.key("enter").settle(); // the text is not what the list was made for
@@ -1338,7 +1334,7 @@ class CodeTest {
     port.actions = List.of(action(1, "Import sys", "quickfix", sysImport(), false));
     var app = pad(port).doubleClick("main.py").settle();
     app.key(TestKeys.of("code.quick-fix")).settle();
-    app.send(new Code.Hovered(3, new lotus.api.Anchor(100, 100, 1200, 800, 0, 20))).settle();
+    app.send(new Code.Hovered(3, new Anchor(100, 100, 1200, 800, 0, 20))).settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Actions.class);
     app.key("right").settle();
     assertThat(app.state().code().popup()).isEmpty();
@@ -1346,9 +1342,9 @@ class CodeTest {
 
   // ---- the hover card -------------------------------------------------------------------------
 
-  private static final java.time.Duration REST = java.time.Duration.ofMillis(600);
+  private static final Duration REST = Duration.ofMillis(600);
 
-  private static final java.time.Duration SECOND = java.time.Duration.ofSeconds(1);
+  private static final Duration SECOND = Duration.ofSeconds(1);
 
   /**
    * A file for hover tests: {@code value} is on line 1, columns 0 to 5; {@code total} lines in all.
@@ -1387,11 +1383,10 @@ class CodeTest {
     return app.hover(at[0], at[1]).settle();
   }
 
-  private static java.util.Optional<lotus.core.LayoutBox<Pad.Msg>> find(
-      lotus.core.LayoutBox<Pad.Msg> box,
-      java.util.function.Predicate<lotus.api.Node.Box<Pad.Msg>> test) {
-    if (box.content() instanceof lotus.api.Node.Box<Pad.Msg> b && test.test(b)) {
-      return java.util.Optional.of(box);
+  private static Optional<LayoutBox<Pad.Msg>> find(
+      LayoutBox<Pad.Msg> box, Predicate<Node.Box<Pad.Msg>> test) {
+    if (box.content() instanceof Node.Box<Pad.Msg> b && test.test(b)) {
+      return Optional.of(box);
     }
     for (var child : box.children()) {
       var found = find(child, test);
@@ -1399,20 +1394,18 @@ class CodeTest {
         return found;
       }
     }
-    return java.util.Optional.empty();
+    return Optional.empty();
   }
 
   /** The hover card on screen. */
-  private static lotus.core.LayoutBox<Pad.Msg> card(Headless<Pad.Model, Pad.Msg> app) {
+  private static LayoutBox<Pad.Msg> card(Headless<Pad.Model, Pad.Msg> app) {
     return find(
             app.measured().root(),
-            b ->
-                b.handlers().stream()
-                    .anyMatch(h -> h instanceof lotus.api.Handler.OnHoverChange<Pad.Msg>))
+            b -> b.handlers().stream().anyMatch(h -> h instanceof Handler.OnHoverChange<Pad.Msg>))
         .orElseThrow(() -> new AssertionError("no hover card on screen:\n" + app.dump()));
   }
 
-  private static float[] centreOf(lotus.core.Rect r) {
+  private static float[] centreOf(Rect r) {
     return new float[] {r.x() + r.width() / 2, r.y() + r.height() / 2};
   }
 
@@ -1423,9 +1416,9 @@ class CodeTest {
   }
 
   /** The texts inside {@code box}, in order. */
-  private static List<lotus.api.Node.Text<Pad.Msg>> texts(lotus.core.LayoutBox<Pad.Msg> box) {
-    var out = new ArrayList<lotus.api.Node.Text<Pad.Msg>>();
-    if (box.content() instanceof lotus.api.Node.Text<Pad.Msg> t) {
+  private static List<Node.Text<Pad.Msg>> texts(LayoutBox<Pad.Msg> box) {
+    var out = new ArrayList<Node.Text<Pad.Msg>>();
+    if (box.content() instanceof Node.Text<Pad.Msg> t) {
       out.add(t);
     }
     box.children().forEach(c -> out.addAll(texts(c)));
@@ -1440,7 +1433,7 @@ class CodeTest {
     var shell = new Browser();
     var app = open(hoverPad(port, shell, 3));
     var card = card(app);
-    assertThat(((lotus.api.Node.Box<Pad.Msg>) card.content()).style().selectable())
+    assertThat(((Node.Box<Pad.Msg>) card.content()).style().selectable())
         .contains(true); // drag over it, ⌘C
     var shown = texts(card);
     assertThat(shown)
@@ -1456,7 +1449,7 @@ class CodeTest {
                 b ->
                     b.handlers().stream()
                         .anyMatch(h ->
-                            h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                            h instanceof Handler.OnPress<Pad.Msg> p
                                 && p.message() instanceof Menus.Copy))
             .orElseThrow();
     var at = centreOf(copy.bounds());
@@ -1466,9 +1459,9 @@ class CodeTest {
   }
 
   /** The laid-out boxes of the texts inside {@code box}. */
-  private static List<lotus.core.LayoutBox<Pad.Msg>> textBoxes(lotus.core.LayoutBox<Pad.Msg> box) {
-    var out = new ArrayList<lotus.core.LayoutBox<Pad.Msg>>();
-    if (box.content() instanceof lotus.api.Node.Text<Pad.Msg>) {
+  private static List<LayoutBox<Pad.Msg>> textBoxes(LayoutBox<Pad.Msg> box) {
+    var out = new ArrayList<LayoutBox<Pad.Msg>>();
+    if (box.content() instanceof Node.Text<Pad.Msg>) {
       out.add(box);
     }
     box.children().forEach(c -> out.addAll(textBoxes(c)));
@@ -1496,7 +1489,7 @@ class CodeTest {
     var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
     var opened = (Code.Hover) app.state().code().popup().orElseThrow();
     for (int col : new int[] {3, 4, 5, 3, 1}) { // along the word, forwards and back
-      moveTo(app, 1, col).advance(java.time.Duration.ofMillis(200)).settle();
+      moveTo(app, 1, col).advance(Duration.ofMillis(200)).settle();
       assertThat(app.state().code().popup())
           .contains(opened); // not closed, not reopened, not changed
     }
@@ -1515,31 +1508,29 @@ class CodeTest {
     assertThat(app.dump()).contains("(module) os");
   }
 
-  private static lotus.core.Interaction.EditorView editorView(Headless<Pad.Model, Pad.Msg> app) {
+  private static Interaction.EditorView editorView(Headless<Pad.Model, Pad.Msg> app) {
     return app.overlay().editors().values().iterator().next();
   }
 
-  private static final java.time.Duration STEP = java.time.Duration.ofMillis(10);
+  private static final Duration STEP = Duration.ofMillis(10);
 
   @Example
   void aNameIsTintedAtTheRestInTheSameStepThatAsksTheServer() throws IOException {
     var port = new Scripted();
     var app = hoverPad(port, Pad.Shell.NONE, 3);
     var at = pointAt(app, 1, 2); // "value"
-    var anchor = new lotus.api.Anchor(at[0], at[1], 1200, 800, 0, 20);
+    var anchor = new Anchor(at[0], at[1], 1200, 800, 0, 20);
     var step = Code.update(app.state(), new Code.Hovered(12, anchor), env(port, Pad.Shell.NONE));
     var hover = (Code.Hover) step.state().code().popup().orElseThrow();
     assertThat(hover.ready()).as("the server has not answered").isFalse();
     assertThat(hover.visible()).as("no card yet").isFalse();
-    assertThat(hover.tinted())
-        .as("the name is tinted already")
-        .contains(new lotus.api.TextRange(10, 15));
-    assertThat(step.cmd()).as("and the server is asked").isNotEqualTo(lotus.api.Cmd.none());
+    assertThat(hover.tinted()).as("the name is tinted already").contains(new TextRange(10, 15));
+    assertThat(step.cmd()).as("and the server is asked").isNotEqualTo(Cmd.none());
     assertThat(port.hovers).as("asked by the command, not by the step").isEmpty();
     var gone =
         Code.update(
             step.state(),
-            new Code.Hovered(-1, new lotus.api.Anchor(0, 0, 1200, 800)),
+            new Code.Hovered(-1, new Anchor(0, 0, 1200, 800)),
             env(port, Pad.Shell.NONE));
     assertThat(((Code.Hover) gone.state().code().popup().orElseThrow()).tinted())
         .as("off the word: no tint")
@@ -1583,8 +1574,7 @@ class CodeTest {
             + " ms, rest -> card "
             + cardAt
             + " ms");
-    assertThat(tintAt)
-        .isBetween((int) Math.round(lotus.core.Interaction.HOVER_REST * 1000) - 10, 320);
+    assertThat(tintAt).isBetween((int) Math.round(Interaction.HOVER_REST * 1000) - 10, 320);
     assertThat(cardAt)
         .isEqualTo(tintAt); // a server that answers at once: the card is no later than the tint
   }
@@ -1639,7 +1629,7 @@ class CodeTest {
     app.advance(Code.HOVER_GRACE.minusMillis(50)).settle();
     assertThat(app.state().code().popup())
         .containsInstanceOf(Code.Hover.class); // a new count, not the old one
-    app.advance(java.time.Duration.ofMillis(100)).settle();
+    app.advance(Duration.ofMillis(100)).settle();
     assertThat(app.state().code().popup()).isEmpty();
   }
 
@@ -1651,7 +1641,7 @@ class CodeTest {
     app.hover(5, 790).settle(); // the status bar
     app.advance(Code.HOVER_GRACE.minusMillis(50)).settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Hover.class);
-    app.advance(java.time.Duration.ofMillis(100)).settle();
+    app.advance(Duration.ofMillis(100)).settle();
     assertThat(app.state().code().popup()).isEmpty();
   }
 
@@ -1675,8 +1665,7 @@ class CodeTest {
   @Example
   void scrollingTheEditorClosesTheCardButScrollingTheCardDoesNot() throws IOException {
     var port = new Scripted();
-    port.hoverText =
-        String.join("\n\n", java.util.Collections.nCopies(40, "A paragraph of documentation."));
+    port.hoverText = String.join("\n\n", Collections.nCopies(40, "A paragraph of documentation."));
     var app = open(hoverPad(port, Pad.Shell.NONE, 120));
     var card = card(app).bounds();
     assertThat(card.height()).isLessThanOrEqualTo(360f); // bounded, not off the window
@@ -1731,7 +1720,7 @@ class CodeTest {
         List.of(
             new Lsp.Completion(
                 "path", "module", "path", Lsp.Kind.MODULE, Optional.empty(), "path"));
-    app.send(new Code.Completed(doc.id(), 0, lotus.api.Result.ok(items))).settle();
+    app.send(new Code.Completed(doc.id(), 0, Result.ok(items))).settle();
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
     rest(app, 2, 1);
     assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
@@ -1753,7 +1742,7 @@ class CodeTest {
                 Lsp.Kind.FUNCTION,
                 Optional.empty(),
                 "z")); // listed by the sort key: path, pathsep, getcwd
-    app.send(new Code.Completed(doc.id(), 0, lotus.api.Result.ok(items))).settle();
+    app.send(new Code.Completed(doc.id(), 0, Result.ok(items))).settle();
 
     assertThat(port.resolves).containsExactly("path");
     var list = (Code.Completions) app.state().code().popup().orElseThrow();
@@ -1784,7 +1773,7 @@ class CodeTest {
                 new Lsp.Span(Lsp.pos(doc.text(), line), Lsp.pos(doc.text(), line))))
         .settle();
     var items = List.of(unresolved("pathlib", 1));
-    app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(items)));
+    app.send(new Code.Completed(doc.id(), line, Result.ok(items)));
     app.send(new Code.Accept()); // before the list's resolve came back
     app.settle();
 
@@ -1819,32 +1808,30 @@ class CodeTest {
             "",
             0,
             read.stops());
-    app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(List.of(item)))).settle();
+    app.send(new Code.Completed(doc.id(), line, Result.ok(List.of(item)))).settle();
     app.send(new Code.Accept()).settle();
 
     assertThat(app.state().doc().orElseThrow().text().toString())
         .contains("\njoin(a, b)print(value)");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 6));
+    assertThat(app.state().found()).contains(new TextRange(line + 5, line + 6));
     var text = app.state().doc().orElseThrow().text();
     app.send(
             new Pad.Edit(
-                lotus.api.Change.of(
-                    text,
-                    lotus.api.Delta.replace(
-                        text.length(), line + 5, line + 6, lotus.api.Rope.of("first")))))
+                Change.of(
+                    text, Delta.replace(text.length(), line + 5, line + 6, Rope.of("first")))))
         .settle();
     app.key("tab").settle(); // the editor's Tab, taken while the snippet is filled in
     assertThat(app.state().doc().orElseThrow().text().toString())
         .contains("\njoin(first, b)print(value)");
     assertThat(app.state().found())
         .as("the second place, moved by what was typed")
-        .contains(new lotus.api.TextRange(line + 12, line + 13));
+        .contains(new TextRange(line + 12, line + 13));
     app.send(new Code.PreviousStop()).settle();
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 10));
+    assertThat(app.state().found()).contains(new TextRange(line + 5, line + 10));
     app.send(new Code.NextStop()).send(new Code.NextStop()).settle();
     assertThat(app.state().found())
         .as("the final place")
-        .contains(new lotus.api.TextRange(line + 14, line + 14));
+        .contains(new TextRange(line + 14, line + 14));
     app.send(new Code.NextStop()).settle();
     assertThat(app.state().code().tabstops())
         .as("Tab at the final place ends the snippet")
@@ -1877,10 +1864,10 @@ class CodeTest {
             0,
             read.stops(),
             "editor.action.triggerParameterHints");
-    app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(List.of(call)))).settle();
+    app.send(new Code.Completed(doc.id(), line, Result.ok(List.of(call)))).settle();
     app.send(new Code.Accept()).settle();
 
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 5));
+    assertThat(app.state().found()).contains(new TextRange(line + 5, line + 5));
     assertThat(app.state().code().popup())
         .as("the signature of the call it opened")
         .containsInstanceOf(Code.Signature.class);
@@ -1897,8 +1884,7 @@ class CodeTest {
     var at = pointAt(app, 1, 2);
     app.hover(at[0], at[1]).advance(REST); // asked, not yet answered
     moveTo(app, 0, 3);
-    app.advance(java.time.Duration.ofMillis(400))
-        .settle(); // the answer shows, then the grace time ends it
+    app.advance(Duration.ofMillis(400)).settle(); // the answer shows, then the grace time ends it
     assertThat(app.state().code().popup()).isEmpty();
   }
 
@@ -1940,7 +1926,7 @@ class CodeTest {
                 b ->
                     b.handlers().stream()
                         .anyMatch(h ->
-                            h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                            h instanceof Handler.OnPress<Pad.Msg> p
                                 && p.message() instanceof Code.OpenLink))
             .orElseThrow(() -> new AssertionError("no link on screen:\n" + app.dump()));
     var at = centreOf(link.bounds());
@@ -1954,7 +1940,7 @@ class CodeTest {
     clickLink(app);
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
     assertThat(app.state().found())
-        .contains(new lotus.api.TextRange(13, 13)); // line 2 of "def greet():\n    pass\n"
+        .contains(new TextRange(13, 13)); // line 2 of "def greet():\n    pass\n"
     assertThat(app.state().code().popup()).isEmpty();
     app.key("ctrl-minus").settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
@@ -1969,13 +1955,12 @@ class CodeTest {
       var app = withLink("[handler](" + file.toUri() + "#L3)", Pad.Shell.NONE);
       clickLink(app);
       assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Handler.java");
-      assertThat(app.state().found())
-          .contains(new lotus.api.TextRange(4, 4)); // the start of line 3
+      assertThat(app.state().found()).contains(new TextRange(4, 4)); // the start of line 3
       app.key("ctrl-minus").settle();
       assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
     } finally {
       try (var walk = Files.walk(outside)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
       }
     }
   }
@@ -2017,7 +2002,7 @@ class CodeTest {
     app.holdCommand().click(at[0], at[1]).settle();
     assertThat(port.definitions).containsExactly("hover.py 1:2");
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
-    assertThat(app.state().found()).contains(new lotus.api.TextRange(4, 9));
+    assertThat(app.state().found()).contains(new TextRange(4, 9));
     app.release().key("ctrl-minus").settle();
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
     assertThat(app.state().doc().orElseThrow().caret().index())
@@ -2152,7 +2137,7 @@ class CodeTest {
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("hover.py");
   }
 
-  private static final java.time.Duration PROBE = Code.LINK_REST.plusMillis(50);
+  private static final Duration PROBE = Code.LINK_REST.plusMillis(50);
 
   @Example
   void theNameUnderThePointerIsTheLinkWhileTheKeyIsHeldAndOnlyWhereAServerAnswers()
@@ -2168,28 +2153,26 @@ class CodeTest {
     app.settle().advance(PROBE).settle();
     var doc = app.state().doc().orElseThrow();
     assertThat(port.definitions).containsExactly("hover.py 1:0");
-    assertThat(app.state().code().link())
-        .contains(new Code.Link(doc.id(), new lotus.api.TextRange(10, 15)));
+    assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new TextRange(10, 15)));
     assertThat(app.overlay().editors().values().iterator().next().links()).hasSize(1);
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     var next = spot(app, 1, 8); // "os"
     app.hover(next[0], next[1]).settle().advance(PROBE).settle();
-    assertThat(app.state().code().link())
-        .contains(new Code.Link(doc.id(), new lotus.api.TextRange(18, 20)));
+    assertThat(app.state().code().link()).contains(new Code.Link(doc.id(), new TextRange(18, 20)));
     var space = spot(app, 1, 5);
     app.hover(space[0], space[1]).settle();
     assertThat(app.state().code().link()).as("a space is no name").isEmpty();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
     app.hover(at[0], at[1]).settle();
     assertThat(app.state().code().link()).as("answered before: shown at once").isNotEmpty();
     assertThat(port.definitions).as("and not asked again for the same text").hasSize(2);
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     app.release().settle();
     assertThat(app.state().code().link()).isEmpty();
     assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
     assertThat(app.cursor())
         .as("the key is up: the I-beam, with the pointer where it was")
-        .isEqualTo(lotus.api.Cursor.TEXT);
+        .isEqualTo(Cursor.TEXT);
   }
 
   @Example
@@ -2200,7 +2183,7 @@ class CodeTest {
     app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
     assertThat(app.state().code().link()).isEmpty();
     assertThat(app.overlay().editors().values().iterator().next().links()).isEmpty();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
     assertThat(port.definitions).isEmpty();
     app.release().click(at[0], at[1]).holdCommand().click(at[0], at[1]).settle();
     assertThat(port.definitions).as("a command-click on a keyword is a plain click").isEmpty();
@@ -2217,7 +2200,7 @@ class CodeTest {
         new int[][] {{0, 4}, {1, 10}, {2, 5}, {3, 7}}) { // comment, string, number, True
       var at = spot(app, spot[0], spot[1]);
       app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
-      assertThat(app.state().code().link()).as("%s", java.util.Arrays.toString(spot)).isEmpty();
+      assertThat(app.state().code().link()).as("%s", Arrays.toString(spot)).isEmpty();
       app.release().settle();
     }
     assertThat(port.definitions).isEmpty();
@@ -2235,7 +2218,7 @@ class CodeTest {
     app.hover(at[0], at[1]).holdCommand().settle().advance(PROBE).settle();
     assertThat(port.definitions).hasSize(1);
     assertThat(app.state().code().link()).isEmpty();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
     var other = spot(app, 1, 8);
     app.hover(other[0], other[1]).hover(at[0], at[1]).settle();
     assertThat(port.definitions).as("what the server said is kept for the same text").hasSize(1);
@@ -2269,24 +2252,23 @@ class CodeTest {
     var app = hoverPad(new Scripted(), Pad.Shell.NONE, 3);
     var at = spot(app, 1, 2);
     app.hover(at[0], at[1]).settle();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
     var editor = app.overlay().editors().values().iterator().next();
     app.hover(editor.left() / 2, at[1]).settle();
-    assertThat(app.cursor()).as("over the line numbers").isEqualTo(lotus.api.Cursor.ARROW);
+    assertThat(app.cursor()).as("over the line numbers").isEqualTo(Cursor.ARROW);
     var splitter =
         find(
                 app.measured().root(),
                 b ->
                     b.handlers().stream()
-                            .anyMatch(h ->
-                                h instanceof lotus.api.Handler.OnDrag<Pad.Msg> d
-                                    && d.axis() == lotus.api.Axis.ROW)
+                            .anyMatch(
+                                h -> h instanceof Handler.OnDrag<Pad.Msg> d && d.axis() == Axis.ROW)
                         && b.style().width().isPresent()
                         && b.style().width().getAsDouble() == Pad.SPLITTER)
             .orElseThrow(() -> new AssertionError("no splitter:\n" + app.dump()));
     var middle = centreOf(splitter.bounds());
     app.hover(middle[0], middle[1]).settle();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.RESIZE_COLUMN);
+    assertThat(app.cursor()).isEqualTo(Cursor.RESIZE_COLUMN);
   }
 
   @Example
@@ -2301,15 +2283,15 @@ class CodeTest {
                 b ->
                     b.handlers().stream()
                         .anyMatch(h ->
-                            h instanceof lotus.api.Handler.OnPress<Pad.Msg> p
+                            h instanceof Handler.OnPress<Pad.Msg> p
                                 && p.message() instanceof Code.OpenLink))
             .orElseThrow(() -> new AssertionError("no link on screen:\n" + app.dump()));
     var on = centreOf(link.bounds());
     app.hover(on[0], on[1]).settle();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.HAND);
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
     var card = card(app).bounds();
     app.hover(card.x() + card.width() - 2, card.y() + card.height() - 2).settle();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.ARROW);
+    assertThat(app.cursor()).isEqualTo(Cursor.ARROW);
   }
 
   @Example
@@ -2319,7 +2301,7 @@ class CodeTest {
     var at = spot(app, 0, 2);
     app.hover(at[0], at[1]).holdCommand().settle();
     assertThat(app.state().code().link()).isEmpty();
-    assertThat(app.cursor()).isEqualTo(lotus.api.Cursor.TEXT);
+    assertThat(app.cursor()).isEqualTo(Cursor.TEXT);
   }
 
   /**
@@ -2360,7 +2342,7 @@ class CodeTest {
             "unused",
             "Pyright");
     app.send(new Code.Event(new Lsp.Diagnostics(file, List.of(error, hint)))).settle();
-    java.util.function.Supplier<lotus.core.Interaction.EditorView> view =
+    Supplier<Interaction.EditorView> view =
         () -> app.overlay().editors().values().iterator().next();
     assertThat(view.get().squiggles()).hasSize(2);
     assertThat(view.get().decorations().notes()).isEmpty();
@@ -2368,7 +2350,7 @@ class CodeTest {
     assertThat(view.get().squiggles()).hasSize(1);
     app.send(new Settings.Set("diagnostics.inline.enabled", "true")).settle();
     assertThat(view.get().decorations().notes())
-        .extracting(lotus.core.Interaction.GhostText::text)
+        .extracting(Interaction.GhostText::text)
         .containsExactly("\"os.\" is incomplete");
     app.send(new Settings.Set("diagnostics_max_severity", "off")).settle();
     assertThat(view.get().squiggles()).isEmpty();
@@ -2378,10 +2360,8 @@ class CodeTest {
   @Example
   void hoverCardsCanBeTurnedOffAndWaitTheirDelay() {
     var app = pad(new Scripted()).doubleClick("main.py").settle();
-    java.util.function.Supplier<lotus.api.Node.Editor<?>> editor =
-        () ->
-            (lotus.api.Node.Editor<?>)
-                app.overlay().editors().values().iterator().next().box().content();
+    Supplier<Node.Editor<?>> editor =
+        () -> (Node.Editor<?>) app.overlay().editors().values().iterator().next().box().content();
     assertThat(editor.get().assist().onHover()).isPresent();
     assertThat(editor.get().assist().options().hoverDelay()).isEqualTo(0.3);
     app.send(new Settings.Set("hover_popover_delay", "800")).settle();

@@ -2,8 +2,10 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -22,7 +24,7 @@ class HoverChangeTest {
     Program<List<String>, String> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.stack(
                     UI.column(UI.row().grow(1)).grow(1),
@@ -74,7 +76,7 @@ class HoverChangeTest {
     Program<List<String>, String> program =
         Program.of(
             List.of(),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (log, ui) ->
                 UI.stack(
                     UI.column(
@@ -102,12 +104,12 @@ class HoverChangeTest {
             });
     var app = Headless.start(program, Size.of(400, 200), Trees.TEXT, Platform.MAC).settle();
     float left = app.overlay().editors().values().iterator().next().left();
-    app.hover(left + 2, 8).advance(java.time.Duration.ofMillis(600)).frame();
+    app.hover(left + 2, 8).advance(Duration.ofMillis(600)).frame();
     assertThat(app.state()).containsExactly("hover:0");
     app.hover(350, 185).frame();
     assertThat(app.state())
         .containsExactly("hover:0", "in"); // onto the card: the hover is still open
-    app.advance(java.time.Duration.ofSeconds(2)).frame();
+    app.advance(Duration.ofSeconds(2)).frame();
     app.click(350, 185).frame();
     assertThat(app.state())
         .containsExactly("hover:0", "in"); // a click on the card does not end the hover

@@ -1,23 +1,32 @@
 package lotus.pad;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The language servers Lotuspad keeps itself, in {@code ~/.lotuspad/servers/<language>/<version>/}:
@@ -87,7 +96,7 @@ final class ManagedServers {
             throw new IOException(
                 command.getFirst() + " exited with " + code + (tail.isEmpty() ? "" : ": " + tail));
           }
-          return new String(out, java.nio.charset.StandardCharsets.UTF_8);
+          return new String(out, StandardCharsets.UTF_8);
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
           throw new IOException("interrupted", e);
@@ -137,7 +146,7 @@ final class ManagedServers {
         Path.of(System.getProperty("java.home")),
         ProcessHandle.current().info().command(),
         Files::isExecutable,
-        System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows"));
+        System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows"));
   }
 
   /**
@@ -145,10 +154,7 @@ final class ManagedServers {
    * pure.
    */
   static Path ownJava(
-      Path javaHome,
-      Optional<String> running,
-      java.util.function.Predicate<Path> executable,
-      boolean windows) {
+      Path javaHome, Optional<String> running, Predicate<Path> executable, boolean windows) {
     var inHome = javaHome.resolve("bin").resolve(windows ? "java.exe" : "java");
     if (executable.test(inHome)) {
       return inHome;
@@ -259,7 +265,7 @@ final class ManagedServers {
               folder(language).resolve(".lock"),
               StandardOpenOption.CREATE,
               StandardOpenOption.WRITE)) {
-        java.nio.channels.FileLock held;
+        FileLock held;
         try {
           held = channel.tryLock();
         } catch (OverlappingFileLockException e) {
@@ -326,7 +332,7 @@ final class ManagedServers {
             try {
               classpath(tree, coordinates);
             } catch (IOException e) {
-              throw new java.io.UncheckedIOException(e);
+              throw new UncheckedIOException(e);
             }
           });
       if (ServerSources.command(source, target, installation(tree), jvm).isEmpty()) {
@@ -337,7 +343,7 @@ final class ManagedServers {
       started.remove(language);
       removeOthers(folder, release.version());
       return release.version();
-    } catch (java.io.UncheckedIOException e) {
+    } catch (UncheckedIOException e) {
       throw e.getCause();
     } finally {
       delete(work);
@@ -374,11 +380,7 @@ final class ManagedServers {
         var jar = tree.resolve(LOMBOK_JAR);
         transport.download(release.jar(), jar, (done, total) -> {});
         var expected =
-            transport
-                .text(release.sha1())
-                .strip()
-                .split("\\s+", 2)[0]
-                .toLowerCase(java.util.Locale.ROOT);
+            transport.text(release.sha1()).strip().split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
         var actual = sha1(jar);
         if (!actual.equals(expected)) {
           throw new IOException(
@@ -420,13 +422,13 @@ final class ManagedServers {
 
   private static String sha1(Path file) throws IOException {
     try (var in = Files.newInputStream(file)) {
-      var digest = java.security.MessageDigest.getInstance("SHA-1");
+      var digest = MessageDigest.getInstance("SHA-1");
       var buffer = new byte[1 << 16];
       for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
         digest.update(buffer, 0, n);
       }
-      return java.util.HexFormat.of().formatHex(digest.digest());
-    } catch (java.security.NoSuchAlgorithmException e) {
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("every Java has SHA-1", e);
     }
   }
@@ -491,8 +493,7 @@ final class ManagedServers {
     try {
       Files.writeString(
           tree.resolve(ServerSources.CLASSPATH_FILE),
-          ServerSources.relativize(
-              line, tree.toAbsolutePath().normalize(), java.io.File.pathSeparator));
+          ServerSources.relativize(line, tree.toAbsolutePath().normalize(), File.pathSeparator));
     } catch (IllegalArgumentException e) {
       throw new IOException(e.getMessage(), e);
     }

@@ -6,16 +6,24 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cells;
+import lotus.api.Color;
+import lotus.api.Drag;
+import lotus.api.FontWeight;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.process.ProcessEvent;
 import net.jqwik.api.Arbitraries;
@@ -26,6 +34,7 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.assertj.core.data.Offset;
 
 /** The Terminal page's settings, each doing what it says in the terminal panel. */
 class TerminalSettingsTest {
@@ -46,7 +55,7 @@ class TerminalSettingsTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      for (var p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+      for (var p : walk.sorted(Comparator.reverseOrder()).toList()) {
         Files.deleteIfExists(p);
       }
     }
@@ -87,7 +96,7 @@ class TerminalSettingsTest {
             List::of,
             LanguagePort.NONE,
             SessionStore.NONE,
-            lotus.git.GitPort.NONE,
+            GitPort.NONE,
             port,
             HotExit.Backups.NONE,
             Consoles.immediate(port));
@@ -123,12 +132,12 @@ class TerminalSettingsTest {
   }
 
   /** The shown terminal's grid. */
-  private static lotus.api.Node.Grid<Pad.Msg> grid(Headless<Pad.Model, Pad.Msg> app) {
-    var stack = new java.util.ArrayDeque<lotus.core.LayoutBox<Pad.Msg>>();
+  private static Node.Grid<Pad.Msg> grid(Headless<Pad.Model, Pad.Msg> app) {
+    var stack = new ArrayDeque<LayoutBox<Pad.Msg>>();
     stack.push(app.laidOut().root());
     while (!stack.isEmpty()) {
       var box = stack.pop();
-      if (box.content() instanceof lotus.api.Node.Grid<Pad.Msg> g) {
+      if (box.content() instanceof Node.Grid<Pad.Msg> g) {
         return g;
       }
       box.children().forEach(stack::push);
@@ -230,8 +239,7 @@ class TerminalSettingsTest {
     var app = open(pad());
     var style = grid(app).style();
     assertThat(style.fontSize().getAsDouble()).isEqualTo(app.state().prefs().codeSize());
-    assertThat(style.lineHeight().getAsDouble())
-        .isCloseTo(1.3, org.assertj.core.data.Offset.offset(1e-6));
+    assertThat(style.lineHeight().getAsDouble()).isCloseTo(1.3, Offset.offset(1e-6));
     app =
         open(
             pad(
@@ -246,9 +254,8 @@ class TerminalSettingsTest {
     style = grid(app).style();
     assertThat(style.fontFamily()).contains("Menlo");
     assertThat(style.fontSize().getAsDouble()).isEqualTo(17);
-    assertThat(style.fontWeight()).contains(lotus.api.FontWeight.MEDIUM);
-    assertThat(style.lineHeight().getAsDouble())
-        .isCloseTo(1.618, org.assertj.core.data.Offset.offset(1e-6));
+    assertThat(style.fontWeight()).contains(FontWeight.MEDIUM);
+    assertThat(style.lineHeight().getAsDouble()).isCloseTo(1.618, Offset.offset(1e-6));
   }
 
   @Example
@@ -264,7 +271,7 @@ class TerminalSettingsTest {
 
   @Example
   void minimumContrastZeroLeavesTheProgramsColours() {
-    var dim = lotus.api.Color.hex(0x202020);
+    var dim = Color.hex(0x202020);
     var app = open(pad(TerminalSettings.MINIMUM_CONTRAST, "0"));
     out(app, "\u001b[38;2;32;32;32mdim\u001b[0m");
     assertThat(grid(app).cells().lines().getFirst().runs().getFirst().look().foreground())
@@ -385,8 +392,8 @@ class TerminalSettingsTest {
   void thePanelOpensAtItsDefaultHeight() {
     var app = open(pad(TerminalSettings.DEFAULT_HEIGHT, "400"));
     assertThat(app.state().terminals().height()).isEqualTo(400);
-    app.send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 0, 500)))
-        .send(new Terminals.Resize(new lotus.api.Drag(lotus.api.Drag.Phase.END, 0, 50, 0, 550)))
+    app.send(new Terminals.Resize(new Drag(Drag.Phase.START, 0, 0, 0, 500)))
+        .send(new Terminals.Resize(new Drag(Drag.Phase.END, 0, 50, 0, 550)))
         .settle();
     app.send(new Terminals.NewShell(Optional.empty())).settle();
     assertThat(app.state().terminals().height())

@@ -1,11 +1,19 @@
 package lotus.pad;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import lotus.agent.AtomicFile;
+import lotus.api.Cmd;
+import lotus.api.Keystroke;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.kit.Kit;
 
 /**
  * The user's key map (task 2.5): {@code ~/.lotuspad/keymap}, laid over the defaults as {@code
@@ -33,8 +41,7 @@ import lotus.api.Result;
  * @param waiting the strokes of a key sequence typed so far, which the window waits for the rest
  *     of; empty when none
  */
-record UserKeys(
-    Optional<Path> file, Keymap keys, List<String> problems, List<lotus.api.Keystroke> waiting) {
+record UserKeys(Optional<Path> file, Keymap keys, List<String> problems, List<Keystroke> waiting) {
 
   UserKeys {
     problems = List.copyOf(problems);
@@ -49,7 +56,7 @@ record UserKeys(
   static final UserKeys NONE = new UserKeys(Optional.empty(), Keymap.empty(), List.of());
 
   /** These keys with {@code typed} waiting for the rest of a sequence. */
-  UserKeys waiting(List<lotus.api.Keystroke> typed) {
+  UserKeys waiting(List<Keystroke> typed) {
     return new UserKeys(file, keys, problems, typed);
   }
 
@@ -60,10 +67,7 @@ record UserKeys(
     return waiting.isEmpty()
         ? Optional.empty()
         : Optional.of(
-            waiting.stream()
-                    .map(k -> k.label(platform))
-                    .collect(java.util.stream.Collectors.joining(" "))
-                + " …");
+            waiting.stream().map(k -> k.label(platform)).collect(Collectors.joining(" ")) + " …");
   }
 
   /** The user's own file, in their home folder. */
@@ -102,7 +106,7 @@ record UserKeys(
    * The strokes of a key sequence the window now waits for the rest of; none when it stopped
    * waiting.
    */
-  record Waiting(List<lotus.api.Keystroke> typed) implements Msg {
+  record Waiting(List<Keystroke> typed) implements Msg {
     public Waiting {
       typed = List.copyOf(typed);
     }
@@ -115,26 +119,26 @@ record UserKeys(
   record ShowDefaults() implements Msg {}
 
   /** The key map file is there to open, or could not be made. */
-  record Ready(Result<java.nio.file.Path> file) implements Msg {}
+  record Ready(Result<Path> file) implements Msg {}
 
   static boolean background(Msg msg) {
     return msg instanceof Ready || msg instanceof Waiting;
   }
 
-  static lotus.api.Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
+  static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
     return switch (msg) {
-      case Waiting(var typed) -> lotus.api.Next.of(m.keys(m.keys().waiting(typed)));
+      case Waiting(var typed) -> Next.of(m.keys(m.keys().waiting(typed)));
       case Edit() ->
           m.keys()
               .file()
-              .<lotus.api.Next<Pad.Model, Pad.Msg>>map(f ->
-                  lotus.api.Next.of(
+              .<Next<Pad.Model, Pad.Msg>>map(f ->
+                  Next.of(
                       m,
-                      lotus.api.Cmd.<java.nio.file.Path, Pad.Msg>perform(
+                      Cmd.<Path, Pad.Msg>perform(
                           () -> {
-                            if (!java.nio.file.Files.exists(f)) {
-                              java.nio.file.Files.createDirectories(f.getParent());
-                              java.nio.file.Files.writeString(f, TEMPLATE);
+                            if (!Files.exists(f)) {
+                              Files.createDirectories(f.getParent());
+                              Files.writeString(f, TEMPLATE);
                             }
                             return f;
                           },
@@ -142,7 +146,7 @@ record UserKeys(
               .orElseGet(() ->
                   Toasts.show(
                       m,
-                      lotus.kit.Kit.Tone.WARNING,
+                      Kit.Tone.WARNING,
                       "No key map file here",
                       "This Lotuspad was started without one."));
       case ShowDefaults() -> {
@@ -152,12 +156,12 @@ record UserKeys(
                 + " (Settings \u25b8 Keymap) to change it.\n"
                 + "# This file is written again each time it is opened.\n"
                 + render(PadCommands.KEYS);
-        yield lotus.api.Next.of(
+        yield Next.of(
             m,
-            lotus.api.Cmd.<java.nio.file.Path, Pad.Msg>perform(
+            Cmd.<Path, Pad.Msg>perform(
                 () -> {
-                  java.nio.file.Files.createDirectories(file.getParent());
-                  lotus.agent.AtomicFile.writeString(file, text);
+                  Files.createDirectories(file.getParent());
+                  AtomicFile.writeString(file, text);
                   return file;
                 },
                 Ready::new));
@@ -167,8 +171,7 @@ record UserKeys(
               f ->
                   Pad.update(
                       m.harness(m.harness().dialog(Optional.empty())), new Pad.Open(f, true), env),
-              err ->
-                  Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not make the key map file", err));
+              err -> Toasts.show(m, Kit.Tone.ERROR, "Could not make the key map file", err));
     };
   }
 
@@ -177,12 +180,12 @@ record UserKeys(
    * from now on and a notification says how it went. The menu bar shows the new keys after a
    * restart.
    */
-  static lotus.api.Next<Pad.Model, Pad.Msg> saved(Pad.Model m, Path file, CharSequence text) {
+  static Next<Pad.Model, Pad.Msg> saved(Pad.Model m, Path file, CharSequence text) {
     if (m.keys()
         .file()
         .filter(f -> f.toAbsolutePath().normalize().equals(file.toAbsolutePath().normalize()))
         .isEmpty()) {
-      return lotus.api.Next.of(m);
+      return Next.of(m);
     }
     var read = read(m.keys().file(), text.toString(), Platform.current());
     var next = m.keys(read);
@@ -190,12 +193,12 @@ record UserKeys(
     return read.problems().isEmpty()
         ? Toasts.show(
             next,
-            lotus.kit.Kit.Tone.SUCCESS,
+            Kit.Tone.SUCCESS,
             "Key map applied",
             rules == 1 ? "1 rule over the " + "defaults." : rules + " rules over the defaults.")
         : Toasts.show(
             next,
-            lotus.kit.Kit.Tone.WARNING,
+            Kit.Tone.WARNING,
             read.problems().size() == 1
                 ? "1 problem in the key map"
                 : read.problems().size() + " problems in the key map",
@@ -232,7 +235,7 @@ record UserKeys(
       return List.of();
     }
     var before =
-        new java.util.HashSet<>(
+        new HashSet<>(
             PadCommands.REGISTRY.problems(PadCommands.KEYS, PadCommands.MENU_BAR, platform));
     return PadCommands.REGISTRY
         .problems(PadCommands.KEYS.then(user), PadCommands.MENU_BAR, platform)

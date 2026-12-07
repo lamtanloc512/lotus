@@ -2,16 +2,26 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.TreeSet;
+import java.util.function.IntFunction;
+import lotus.agent.CompactAt;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
 import lotus.agent.scope.Services;
 import lotus.api.Align;
 import lotus.api.Color;
+import lotus.api.Cursor;
 import lotus.api.FontWeight;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.api.Style;
+import lotus.kit.Colors;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Look;
@@ -315,11 +325,11 @@ final class SettingsView {
    * first.
    */
   static List<String> matching(List<String> fonts, String typed) {
-    var q = typed.strip().toLowerCase(java.util.Locale.ROOT);
+    var q = typed.strip().toLowerCase(Locale.ROOT);
     var starts = new ArrayList<String>();
     var holds = new ArrayList<String>();
     for (var f : fonts) {
-      var name = f.toLowerCase(java.util.Locale.ROOT);
+      var name = f.toLowerCase(Locale.ROOT);
       if (name.startsWith(q)) {
         starts.add(f);
       } else if (name.contains(q)) {
@@ -436,8 +446,7 @@ final class SettingsView {
     }
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (var c : PadCommands.REGISTRY.palette("")) {
-      var label =
-          PadCommands.keyLabel(c.id().value(), m.keymap(), lotus.api.Platform.current()).orElse("");
+      var label = PadCommands.keyLabel(c.id().value(), m.keymap(), Platform.current()).orElse("");
       rows.add(
           ui.row(
                   k.text(c.category() + ": " + c.title(), Type.SM)
@@ -753,8 +762,8 @@ final class SettingsView {
                 about(s),
                 s.local() ? Icons.SERVER : Icons.LOCK,
                 status,
-                draftService.equals(java.util.Optional.of(s)),
-                savedService.equals(java.util.Optional.of(s)),
+                draftService.equals(Optional.of(s)),
+                savedService.equals(Optional.of(s)),
                 new Settings.SetService(s)));
       }
     }
@@ -806,8 +815,8 @@ final class SettingsView {
               .padding(Insets.symmetric(t.space(2), t.space(3)))
               .radius(t.radiusMd())
               .onPress(c.pick())
-              .cursor(lotus.api.Cursor.HAND)
-              .hover(lotus.api.Style.empty().background(k.hover()));
+              .cursor(Cursor.HAND)
+              .hover(Style.empty().background(k.hover()));
       rows.add((c.chosen() ? line.background(t.selected()) : line).key(c.name()));
       if (c.chosen()) {
         var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -851,8 +860,7 @@ final class SettingsView {
             ? ui.row(
                 k.button(
                     "Install in a terminal",
-                    new Settings.InTerminal(
-                        "Install Claude Code", lotus.agent.claude.ClaudeCode.INSTALL),
+                    new Settings.InTerminal("Install Claude Code", ClaudeCode.INSTALL),
                     Kit.Variant.SECONDARY,
                     Kit.Size.SM),
                 again)
@@ -989,8 +997,7 @@ final class SettingsView {
       }
       return ui.column(parts).gap(t.space(2));
     }
-    int usable =
-        (int) list.entries().stream().filter(lotus.agent.scope.Catalog.Entry::usable).count();
+    int usable = (int) list.entries().stream().filter(Catalog.Entry::usable).count();
     var shown = list.matching(d.model());
     var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (var e : shown) {
@@ -1014,8 +1021,7 @@ final class SettingsView {
    * A model of the list: its id, its name and how much it reads; greyed when Lotuspad cannot run
    * it.
    */
-  private static Node.Box<Pad.Msg> modelRow(
-      lotus.agent.scope.Catalog.Entry e, boolean chosen, Kit<Pad.Msg> k) {
+  private static Node.Box<Pad.Msg> modelRow(Catalog.Entry e, boolean chosen, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var ink = e.usable() ? t.foreground() : t.mutedForeground();
@@ -1044,7 +1050,7 @@ final class SettingsView {
       var m = tokens / 1_000_000.0;
       return (m == Math.floor(m) || tokens % 1_048_576 == 0
               ? String.valueOf((int) Math.round(m))
-              : String.format(java.util.Locale.ROOT, "%.1f", m))
+              : String.format(Locale.ROOT, "%.1f", m))
           + "M";
     }
     return Math.round(tokens / 1000.0) + "K";
@@ -1101,17 +1107,17 @@ final class SettingsView {
             "Sum up strong models at",
             "Opus, GPT-5, a Pro model and the like read a long context well, but"
                 + " each step of it costs most. "
-                + (lotus.agent.CompactAt.strong(model)
+                + (CompactAt.strong(model)
                     ? model + " counts as strong."
                     : "The model you use now does not count as strong."),
-            shares(k, STRONG_SHARES, at.strong(), s -> new lotus.agent.CompactAt(s, at.other()))));
+            shares(k, STRONG_SHARES, at.strong(), s -> new CompactAt(s, at.other()))));
     out.add(
         row(
             k,
             "Sum up other models at",
             "When the conversation fills this much of the model's window, a summary is made in the"
                 + " background and offered in the chat; you choose whether the model reads it.",
-            shares(k, OTHER_SHARES, at.other(), s -> new lotus.agent.CompactAt(at.strong(), s))));
+            shares(k, OTHER_SHARES, at.other(), s -> new CompactAt(at.strong(), s))));
     return out;
   }
 
@@ -1126,11 +1132,8 @@ final class SettingsView {
    * offered.
    */
   private static Node<Pad.Msg> shares(
-      Kit<Pad.Msg> k,
-      List<Integer> offered,
-      int chosen,
-      java.util.function.IntFunction<lotus.agent.CompactAt> pick) {
-    var all = new java.util.TreeSet<>(offered);
+      Kit<Pad.Msg> k, List<Integer> offered, int chosen, IntFunction<CompactAt> pick) {
+    var all = new TreeSet<>(offered);
     all.add(chosen);
     return k.segmented(
         all.stream()
@@ -1156,8 +1159,7 @@ final class SettingsView {
             "Syntax colours",
             "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and run"
                 + " Use Tab's Theme for Syntax Colours"
-                + PadCommands.keyLabel(
-                        "view.syntax-from-theme", m.keymap(), lotus.api.Platform.current())
+                + PadCommands.keyLabel("view.syntax-from-theme", m.keymap(), Platform.current())
                     .map(key -> " (" + key + ")")
                     .orElse("")
                 + ".",
@@ -1666,7 +1668,7 @@ final class SettingsView {
             .width(t.space(66))
             .radius(t.radiusSm())
             .background(th.background())
-            .border(1, lotus.kit.Colors.mix(th.background(), th.foreground(), 0.2))
+            .border(1, Colors.mix(th.background(), th.foreground(), 0.2))
             .clip();
     var kind =
         switch (p.theme().ui()) {
@@ -1696,15 +1698,15 @@ final class SettingsView {
 
   private static String bytes(long n) {
     return n >= 1 << 20
-        ? String.format(java.util.Locale.ROOT, "%.1f MB", n / (double) (1 << 20))
-        : String.format(java.util.Locale.ROOT, "%d KB", Math.max(1, n >> 10));
+        ? String.format(Locale.ROOT, "%.1f MB", n / (double) (1 << 20))
+        : String.format(Locale.ROOT, "%d KB", Math.max(1, n >> 10));
   }
 
   private static String downloads(long n) {
     return n >= 1_000_000
-        ? String.format(java.util.Locale.ROOT, "%.1fM downloads", n / 1e6)
+        ? String.format(Locale.ROOT, "%.1fM downloads", n / 1e6)
         : n >= 1_000
-            ? String.format(java.util.Locale.ROOT, "%.0fK downloads", n / 1e3)
+            ? String.format(Locale.ROOT, "%.0fK downloads", n / 1e3)
             : n + (n == 1 ? " download" : " downloads");
   }
 
@@ -1736,7 +1738,7 @@ final class SettingsView {
             .padding(Insets.symmetric(0, t.space(1.5f)))
             .radius(t.radiusSm())
             .background(p.background())
-            .border(1, lotus.kit.Colors.mix(p.background(), p.foreground(), 0.25));
+            .border(1, Colors.mix(p.background(), p.foreground(), 0.25));
     var parts = new ArrayList<Node<Pad.Msg>>();
     parts.add(preview);
     parts.add(
@@ -1778,7 +1780,7 @@ final class SettingsView {
                 servers.inventory().autoInstall(),
                 new Servers.SetAuto(!servers.inventory().autoInstall()),
                 "Install built-in servers automatically")));
-    var rows = Servers.rows(servers, lotus.api.Platform.current());
+    var rows = Servers.rows(servers, Platform.current());
     if (rows.isEmpty()) {
       out.add(k.text("Looking at what is installed…", Type.SM).color(k.theme().mutedForeground()));
     }

@@ -1,11 +1,16 @@
 package lotus.pad;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,7 +57,7 @@ record Trust(Map<Path, String> grants) {
   Trust {
     var copy = new TreeMap<Path, String>();
     grants.forEach((file, hash) -> copy.put(normal(file), Objects.requireNonNull(hash, "hash")));
-    grants = java.util.Collections.unmodifiableMap(copy);
+    grants = Collections.unmodifiableMap(copy);
   }
 
   /**
@@ -105,9 +110,9 @@ record Trust(Map<Path, String> grants) {
   /** The SHA-256 of {@code text}'s UTF-8 bytes, lower-case hex. */
   static String hash(String text) {
     try {
-      var digest = java.security.MessageDigest.getInstance("SHA-256");
+      var digest = MessageDigest.getInstance("SHA-256");
       return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
-    } catch (java.security.NoSuchAlgorithmException e) {
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("every Java has SHA-256", e);
     }
   }
@@ -195,7 +200,7 @@ record Trust(Map<Path, String> grants) {
         }
         try {
           out.put(Path.of(file.getAsString()), hash.getAsString());
-        } catch (java.nio.file.InvalidPathException bad) {
+        } catch (InvalidPathException bad) {
           continue;
         }
       }
@@ -220,10 +225,6 @@ record Trust(Map<Path, String> grants) {
         "Project configuration files you trusted to run programs, by the SHA-256 of the"
             + " text you trusted. A file that changed is asked about again.");
     root.add("trusted", list);
-    return new com.google.gson.GsonBuilder()
-        .setPrettyPrinting()
-        .disableHtmlEscaping()
-        .create()
-        .toJson(root);
+    return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
   }
 }

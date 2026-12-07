@@ -1,9 +1,16 @@
 package lotus.api;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import lotus.motion.Spring;
 
 /**
  * An immutable element of a UI tree. Build nodes with a {@link Ui}.
@@ -217,7 +224,7 @@ public sealed interface Node<M>
     }
 
     /** Animates this box's colour changes on {@code spring}; see {@link Style#transition}. */
-    public Box<M> transition(lotus.motion.Spring spring) {
+    public Box<M> transition(Spring spring) {
       return style(Style.empty().transition(spring));
     }
 
@@ -299,7 +306,7 @@ public sealed interface Node<M>
     }
 
     /** Sends {@code toMessage} of each step as this box is dragged; see {@link Handler.OnDrag}. */
-    public Box<M> onDrag(Axis axis, java.util.function.Function<Drag, ? extends M> toMessage) {
+    public Box<M> onDrag(Axis axis, Function<Drag, ? extends M> toMessage) {
       var more = new ArrayList<Handler<M>>(handlers.size() + 1);
       more.addAll(handlers);
       more.add(new Handler.OnDrag<>(axis, toMessage));
@@ -331,14 +338,14 @@ public sealed interface Node<M>
      * Sends {@code toMessage} of the point when the user asks for a menu here; see {@link
      * Handler.OnContextMenu}.
      */
-    public Box<M> onContextMenu(java.util.function.Function<Anchor, ? extends M> toMessage) {
+    public Box<M> onContextMenu(Function<Anchor, ? extends M> toMessage) {
       return handler(new Handler.OnContextMenu<>(toMessage));
     }
 
     /**
      * This box, sending {@code toMessage} of its place when pressed; see {@link Handler.OnPressAt}.
      */
-    public Box<M> onPressAt(java.util.function.Function<Anchor, ? extends M> toMessage) {
+    public Box<M> onPressAt(Function<Anchor, ? extends M> toMessage) {
       return handler(new Handler.OnPressAt<>(toMessage));
     }
 
@@ -346,7 +353,7 @@ public sealed interface Node<M>
      * Sends {@code toMessage} of whether the pointer is on this box as it comes and goes; see
      * {@link Handler.OnHoverChange}.
      */
-    public Box<M> onHoverChange(java.util.function.Function<Boolean, ? extends M> toMessage) {
+    public Box<M> onHoverChange(Function<Boolean, ? extends M> toMessage) {
       return handler(new Handler.OnHoverChange<>(toMessage));
     }
 
@@ -354,7 +361,7 @@ public sealed interface Node<M>
      * Sends {@code toMessage} of each step of a zoom gesture over this box; see {@link
      * Handler.OnZoom}.
      */
-    public Box<M> onZoom(java.util.function.Function<Pinch, ? extends M> toMessage) {
+    public Box<M> onZoom(Function<Pinch, ? extends M> toMessage) {
       return handler(new Handler.OnZoom<>(toMessage));
     }
 
@@ -399,8 +406,7 @@ public sealed interface Node<M>
      * Sends what {@code toMessage} makes of the keystrokes a binding of several strokes is waiting
      * for; see {@link Handler.OnChord}.
      */
-    public Box<M> onChord(
-        java.util.function.Function<java.util.List<Keystroke>, ? extends M> toMessage) {
+    public Box<M> onChord(Function<List<Keystroke>, ? extends M> toMessage) {
       var more = new ArrayList<Handler<M>>(handlers.size() + 1);
       more.addAll(handlers);
       more.add(new Handler.OnChord<>(toMessage));
@@ -632,16 +638,16 @@ public sealed interface Node<M>
       Style style,
       Style gutter,
       Function<? super Change, ? extends M> onChange,
-      java.util.Optional<Function<? super Position, ? extends M>> onCaret,
+      Optional<Function<? super Position, ? extends M>> onCaret,
       List<TextRange> marks,
       Style markStyle,
       Style matchStyle,
-      java.util.Optional<Selection> select,
+      Optional<Selection> select,
       boolean lineNumbers,
       boolean autofocus,
       Highlighter highlighter,
       Indent indent,
-      java.util.Optional<M> submit,
+      Optional<M> submit,
       boolean lists,
       Assist<M> assist,
       Syntax syntax)
@@ -698,27 +704,27 @@ public sealed interface Node<M>
      */
     public record Assist<M>(
         List<Squiggle> squiggles,
-        java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
-        java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHover,
-        java.util.Map<String, M> captures,
+        Optional<Function<Anchor, ? extends M>> onCaretAt,
+        Optional<BiFunction<Integer, Anchor, ? extends M>> onHover,
+        Map<String, M> captures,
         boolean minimap,
-        java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onHoverMove,
+        Optional<BiFunction<Integer, Anchor, ? extends M>> onHoverMove,
         Links<M> links,
         List<GutterMark> gutterMarks,
-        java.util.Optional<Ghost> ghost,
+        Optional<Ghost> ghost,
         boolean wrap,
         boolean folding,
         boolean readOnly,
-        java.util.Optional<Tint> tint,
-        java.util.Optional<Function<? super Viewport, ? extends M>> onView,
+        Optional<Tint> tint,
+        Optional<Function<? super Viewport, ? extends M>> onView,
         Inline<M> inline,
-        java.util.Optional<Function<? super List<java.nio.file.Path>, ? extends M>> onPasteFiles,
+        Optional<Function<? super List<Path>, ? extends M>> onPasteFiles,
         EditorOptions options,
-        java.util.Optional<Function<Integer, ? extends M>> onZoom,
+        Optional<Function<Integer, ? extends M>> onZoom,
         List<Ghost> notes,
-        java.util.Optional<Object> document) {
+        Optional<Object> document) {
       public Assist {
-        java.util.Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(document, "document");
         notes = List.copyOf(notes);
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(onZoom, "onZoom");
@@ -733,7 +739,7 @@ public sealed interface Node<M>
         Objects.requireNonNull(onCaretAt, "onCaretAt");
         Objects.requireNonNull(onHover, "onHover");
         Objects.requireNonNull(onHoverMove, "onHoverMove");
-        captures = java.util.Map.copyOf(captures);
+        captures = Map.copyOf(captures);
         for (var k : captures.keySet()) {
           Keystroke.parse(k, Platform.MAC); // fail now, not at the first key press
         }
@@ -749,25 +755,25 @@ public sealed interface Node<M>
       public static <M> Assist<M> none() {
         return new Assist<>(
             List.of(),
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            java.util.Map.of(),
+            Optional.empty(),
+            Optional.empty(),
+            Map.of(),
             false,
-            java.util.Optional.empty(),
+            Optional.empty(),
             Links.none(),
             List.of(),
-            java.util.Optional.empty(),
+            Optional.empty(),
             false,
             false,
             false,
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
             Inline.none(),
-            java.util.Optional.empty(),
+            Optional.empty(),
             EditorOptions.DEFAULT,
-            java.util.Optional.empty(),
+            Optional.empty(),
             List.of(),
-            java.util.Optional.empty());
+            Optional.empty());
       }
     }
 
@@ -789,7 +795,7 @@ public sealed interface Node<M>
     public record Inline<M>(
         List<InlineBlock<M>> blocks,
         List<LineTint> lineTints,
-        java.util.Optional<Function<? super GutterMark, ? extends M>> onGutterMark,
+        Optional<Function<? super GutterMark, ? extends M>> onGutterMark,
         List<Inlay> inlays,
         Paints paints,
         List<GutterButton<M>> buttons) {
@@ -800,8 +806,8 @@ public sealed interface Node<M>
         Objects.requireNonNull(onGutterMark, "onGutterMark");
         Objects.requireNonNull(paints, "paints");
         if (!sorted(inlays)) {
-          var copy = new java.util.ArrayList<>(inlays);
-          copy.sort(java.util.Comparator.comparingInt(Inlay::at));
+          var copy = new ArrayList<>(inlays);
+          copy.sort(Comparator.comparingInt(Inlay::at));
           inlays = copy;
         }
         inlays = List.copyOf(inlays);
@@ -819,7 +825,7 @@ public sealed interface Node<M>
       /** Nothing inline. */
       public static <M> Inline<M> none() {
         return new Inline<>(
-            List.of(), List.of(), java.util.Optional.empty(), List.of(), Paints.NONE, List.of());
+            List.of(), List.of(), Optional.empty(), List.of(), Paints.NONE, List.of());
       }
 
       /**
@@ -863,9 +869,9 @@ public sealed interface Node<M>
      * @param <M> the message type
      */
     public record Links<M>(
-        java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onClick,
-        java.util.Optional<java.util.function.BiFunction<Integer, Anchor, ? extends M>> onOver,
-        java.util.Optional<TextRange> shown,
+        Optional<BiFunction<Integer, Anchor, ? extends M>> onClick,
+        Optional<BiFunction<Integer, Anchor, ? extends M>> onOver,
+        Optional<TextRange> shown,
         Style look) {
       public Links {
         Objects.requireNonNull(onClick, "onClick");
@@ -879,11 +885,7 @@ public sealed interface Node<M>
 
       /** Nothing asked: the editor treats the command key as no key at all. */
       public static <M> Links<M> none() {
-        return new Links<>(
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            Style.empty());
+        return new Links<>(Optional.empty(), Optional.empty(), Optional.empty(), Style.empty());
       }
 
       /** {@code true} when the program wants to hear about the command key at all. */
@@ -973,7 +975,7 @@ public sealed interface Node<M>
           style,
           gutter,
           onChange,
-          java.util.Optional.of(onCaret),
+          Optional.of(onCaret),
           marks,
           markStyle,
           matchStyle,
@@ -1047,7 +1049,7 @@ public sealed interface Node<M>
           marks,
           markStyle,
           matchStyle,
-          java.util.Optional.of(new Selection(range, token)),
+          Optional.of(new Selection(range, token)),
           lineNumbers,
           autofocus,
           highlighter,
@@ -1202,7 +1204,7 @@ public sealed interface Node<M>
      * Shows {@code ghost} (none: nothing) faintly after the caret, without holding it; see {@link
      * Ghost}.
      */
-    public Editor<M> ghost(java.util.Optional<Ghost> ghost) {
+    public Editor<M> ghost(Optional<Ghost> ghost) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
@@ -1260,7 +1262,7 @@ public sealed interface Node<M>
       return withAssist(
           new Assist<>(
               assist.squiggles(),
-              java.util.Optional.of(onCaretAt),
+              Optional.of(onCaretAt),
               assist.onHover(),
               assist.captures(),
               assist.minimap(),
@@ -1282,12 +1284,12 @@ public sealed interface Node<M>
     }
 
     /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
-    public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
+    public Editor<M> onHover(BiFunction<Integer, Anchor, ? extends M> onHover) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
               assist.onCaretAt(),
-              java.util.Optional.of(onHover),
+              Optional.of(onHover),
               assist.captures(),
               assist.minimap(),
               assist.onHoverMove(),
@@ -1311,8 +1313,7 @@ public sealed interface Node<M>
      * Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see
      * {@link Assist}.
      */
-    public Editor<M> onHoverMove(
-        java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
+    public Editor<M> onHoverMove(BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
@@ -1320,7 +1321,7 @@ public sealed interface Node<M>
               assist.onHover(),
               assist.captures(),
               assist.minimap(),
-              java.util.Optional.of(onHoverMove),
+              Optional.of(onHoverMove),
               assist.links(),
               assist.gutterMarks(),
               assist.ghost(),
@@ -1338,28 +1339,24 @@ public sealed interface Node<M>
     }
 
     /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
-    public Editor<M> onCommandClick(
-        java.util.function.BiFunction<Integer, Anchor, ? extends M> onClick) {
+    public Editor<M> onCommandClick(BiFunction<Integer, Anchor, ? extends M> onClick) {
       var l = assist.links();
-      return withLinks(
-          new Links<>(java.util.Optional.of(onClick), l.onOver(), l.shown(), l.look()));
+      return withLinks(new Links<>(Optional.of(onClick), l.onOver(), l.shown(), l.look()));
     }
 
     /**
      * Sends {@code onOver} of the index under the pointer while the command key is held; see {@link
      * Links}.
      */
-    public Editor<M> onCommandOver(
-        java.util.function.BiFunction<Integer, Anchor, ? extends M> onOver) {
+    public Editor<M> onCommandOver(BiFunction<Integer, Anchor, ? extends M> onOver) {
       var l = assist.links();
-      return withLinks(
-          new Links<>(l.onClick(), java.util.Optional.of(onOver), l.shown(), l.look()));
+      return withLinks(new Links<>(l.onClick(), Optional.of(onOver), l.shown(), l.look()));
     }
 
     /**
      * Shows {@code range} as a link in {@code look}'s colour (none: no link); see {@link Links}.
      */
-    public Editor<M> link(java.util.Optional<TextRange> range, Style look) {
+    public Editor<M> link(Optional<TextRange> range, Style look) {
       var l = assist.links();
       return withLinks(new Links<>(l.onClick(), l.onOver(), range, l.look().combine(look)));
     }
@@ -1395,7 +1392,7 @@ public sealed interface Node<M>
      * platform writes to a file of its own first; with neither, the text is pasted as always. See
      * {@link Assist}.
      */
-    public Editor<M> onPasteFiles(Function<? super List<java.nio.file.Path>, ? extends M> onFiles) {
+    public Editor<M> onPasteFiles(Function<? super List<Path>, ? extends M> onFiles) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
@@ -1413,7 +1410,7 @@ public sealed interface Node<M>
               assist.tint(),
               assist.onView(),
               assist.inline(),
-              java.util.Optional.of(onFiles),
+              Optional.of(onFiles),
               assist.options(),
               assist.onZoom(),
               assist.notes(),
@@ -1470,7 +1467,7 @@ public sealed interface Node<M>
               assist.inline(),
               assist.onPasteFiles(),
               assist.options(),
-              java.util.Optional.of(onZoom),
+              Optional.of(onZoom),
               assist.notes(),
               assist.document()));
     }
@@ -1506,7 +1503,7 @@ public sealed interface Node<M>
     }
 
     /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
-    public Editor<M> captures(java.util.Map<String, M> keys) {
+    public Editor<M> captures(Map<String, M> keys) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
@@ -1680,14 +1677,14 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              java.util.Optional.of(java.util.Objects.requireNonNull(id, "id"))));
+              Optional.of(Objects.requireNonNull(id, "id"))));
     }
 
     /**
      * Tints {@code tint}'s span (none: nothing) behind its text, as the name under the pointer is;
      * see {@link Tint}.
      */
-    public Editor<M> tint(java.util.Optional<Tint> tint) {
+    public Editor<M> tint(Optional<Tint> tint) {
       return withAssist(
           new Assist<>(
               assist.squiggles(),
@@ -1733,7 +1730,7 @@ public sealed interface Node<M>
               assist.folding(),
               assist.readOnly(),
               assist.tint(),
-              java.util.Optional.of(onView),
+              Optional.of(onView),
               assist.inline(),
               assist.onPasteFiles(),
               assist.options(),
@@ -1767,7 +1764,7 @@ public sealed interface Node<M>
           new Inline<>(
               i.blocks(),
               i.lineTints(),
-              java.util.Optional.of(onPress),
+              Optional.of(onPress),
               i.inlays(),
               i.paints(),
               i.buttons()));
@@ -1837,8 +1834,7 @@ public sealed interface Node<M>
           marks,
           markStyle,
           matchStyle,
-          java.util.Optional.of(
-              new Selection(range, token, backwards, java.util.Optional.of(view))),
+          Optional.of(new Selection(range, token, backwards, Optional.of(view))),
           lineNumbers,
           autofocus,
           highlighter,
@@ -1886,7 +1882,7 @@ public sealed interface Node<M>
           autofocus,
           highlighter,
           indent,
-          java.util.Optional.of(message),
+          Optional.of(message),
           lists,
           assist,
           syntax);
@@ -2105,14 +2101,14 @@ public sealed interface Node<M>
      * @param <M> the message type
      */
     public record On<M>(
-        java.util.Optional<Function<Keystroke, java.util.Optional<M>>> key,
-        java.util.Optional<Function<String, M>> text,
-        java.util.Optional<Function<String, M>> paste,
-        java.util.Optional<java.util.function.BiFunction<Integer, Integer, M>> resize,
-        java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse,
+        Optional<Function<Keystroke, Optional<M>>> key,
+        Optional<Function<String, M>> text,
+        Optional<Function<String, M>> paste,
+        Optional<BiFunction<Integer, Integer, M>> resize,
+        Optional<Function<Cells.Mouse, Optional<M>>> mouse,
         boolean autofocus,
-        java.util.Optional<Function<Boolean, M>> focus,
-        java.util.Optional<Function<String, M>> compose) {
+        Optional<Function<Boolean, M>> focus,
+        Optional<Function<String, M>> compose) {
       public On {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(text, "text");
@@ -2125,31 +2121,23 @@ public sealed interface Node<M>
 
       /** Without focus or composition handlers. */
       public On(
-          java.util.Optional<Function<Keystroke, java.util.Optional<M>>> key,
-          java.util.Optional<Function<String, M>> text,
-          java.util.Optional<Function<String, M>> paste,
-          java.util.Optional<java.util.function.BiFunction<Integer, Integer, M>> resize,
-          java.util.Optional<Function<Cells.Mouse, java.util.Optional<M>>> mouse,
+          Optional<Function<Keystroke, Optional<M>>> key,
+          Optional<Function<String, M>> text,
+          Optional<Function<String, M>> paste,
+          Optional<BiFunction<Integer, Integer, M>> resize,
+          Optional<Function<Cells.Mouse, Optional<M>>> mouse,
           boolean autofocus) {
-        this(
-            key,
-            text,
-            paste,
-            resize,
-            mouse,
-            autofocus,
-            java.util.Optional.empty(),
-            java.util.Optional.empty());
+        this(key, text, paste, resize, mouse, autofocus, Optional.empty(), Optional.empty());
       }
 
       /** No handlers: the grid only shows. */
       public static <M> On<M> none() {
         return new On<>(
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
-            java.util.Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
             false);
       }
 
@@ -2173,11 +2161,11 @@ public sealed interface Node<M>
     }
 
     /** This grid hearing each key first, while focused. */
-    public Grid<M> onKey(Function<Keystroke, java.util.Optional<M>> f) {
+    public Grid<M> onKey(Function<Keystroke, Optional<M>> f) {
       return new Grid<>(
           cells,
           new On<>(
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.text(),
               on.paste(),
               on.resize(),
@@ -2194,7 +2182,7 @@ public sealed interface Node<M>
           cells,
           new On<>(
               on.key(),
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.paste(),
               on.resize(),
               on.mouse(),
@@ -2211,7 +2199,7 @@ public sealed interface Node<M>
           new On<>(
               on.key(),
               on.text(),
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.resize(),
               on.mouse(),
               on.autofocus(),
@@ -2224,14 +2212,14 @@ public sealed interface Node<M>
      * This grid told its size in whole cells, (columns, rows), when its box holds other than its
      * cells.
      */
-    public Grid<M> onResize(java.util.function.BiFunction<Integer, Integer, M> f) {
+    public Grid<M> onResize(BiFunction<Integer, Integer, M> f) {
       return new Grid<>(
           cells,
           new On<>(
               on.key(),
               on.text(),
               on.paste(),
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.mouse(),
               on.autofocus(),
               on.focus(),
@@ -2240,7 +2228,7 @@ public sealed interface Node<M>
     }
 
     /** This grid hearing the pointer, in cells. */
-    public Grid<M> onMouse(Function<Cells.Mouse, java.util.Optional<M>> f) {
+    public Grid<M> onMouse(Function<Cells.Mouse, Optional<M>> f) {
       return new Grid<>(
           cells,
           new On<>(
@@ -2248,7 +2236,7 @@ public sealed interface Node<M>
               on.text(),
               on.paste(),
               on.resize(),
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.autofocus(),
               on.focus(),
               on.compose()),
@@ -2284,7 +2272,7 @@ public sealed interface Node<M>
               on.resize(),
               on.mouse(),
               on.autofocus(),
-              java.util.Optional.of(f),
+              Optional.of(f),
               on.compose()),
           style);
     }
@@ -2305,7 +2293,7 @@ public sealed interface Node<M>
               on.mouse(),
               on.autofocus(),
               on.focus(),
-              java.util.Optional.of(f)),
+              Optional.of(f)),
           style);
     }
   }
@@ -2347,8 +2335,7 @@ public sealed interface Node<M>
    *     instead)
    * @param <M> the message type
    */
-  record Bind<M>(Object value, java.util.function.Function<Object, Node<M>> render)
-      implements Node<M> {
+  record Bind<M>(Object value, Function<Object, Node<M>> render) implements Node<M> {
 
     public Bind {
       Objects.requireNonNull(value, "value");
@@ -2380,8 +2367,8 @@ public sealed interface Node<M>
       List<?> items,
       Function<Object, ?> key,
       Object context,
-      java.util.function.Predicate<Object> redraws,
-      java.util.function.BiFunction<Object, Object, Node<M>> render)
+      Predicate<Object> redraws,
+      BiFunction<Object, Object, Node<M>> render)
       implements Node<M> {
 
     public Split {

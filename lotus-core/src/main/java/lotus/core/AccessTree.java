@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -351,7 +352,7 @@ public final class AccessTree {
 
   private void dump(StringBuilder out, long id, int depth) {
     var n = nodes.get(id);
-    out.append("  ".repeat(depth)).append(n.role().name().toLowerCase(java.util.Locale.ROOT));
+    out.append("  ".repeat(depth)).append(n.role().name().toLowerCase(Locale.ROOT));
     if (!n.name().isEmpty()) {
       var name = n.name().replace('\n', ' ');
       out.append(" \"").append(name.length() > 80 ? name.substring(0, 79) + "…" : name).append('"');
@@ -362,15 +363,12 @@ public final class AccessTree {
             out.append(" value=\"")
                 .append(v.length() > 40 ? v.substring(0, 39) + "…" : v)
                 .append('"'));
-    a.checked()
-        .ifPresent(
-            c -> out.append(" checked=").append(c.name().toLowerCase(java.util.Locale.ROOT)));
+    a.checked().ifPresent(c -> out.append(" checked=").append(c.name().toLowerCase(Locale.ROOT)));
     a.expanded().ifPresent(e -> out.append(" expanded=").append(e));
     a.selected().filter(s -> s).ifPresent(_ -> out.append(" selected"));
     a.disabled().filter(d -> d).ifPresent(_ -> out.append(" disabled"));
     a.level().ifPresent(l -> out.append(" level=").append(l));
-    a.live()
-        .ifPresent(l -> out.append(" live=").append(l.name().toLowerCase(java.util.Locale.ROOT)));
+    a.live().ifPresent(l -> out.append(" live=").append(l.name().toLowerCase(Locale.ROOT)));
     if (n.position() > 0) {
       out.append(' ').append(n.position()).append('/').append(n.setSize());
     }

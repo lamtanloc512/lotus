@@ -1,10 +1,27 @@
 package lotus.core;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.concurrent.ConcurrentHashMap;
+import lotus.api.EditorOptions;
+import lotus.api.Ghost;
+import lotus.api.GutterButton;
+import lotus.api.GutterMark;
+import lotus.api.Highlighter;
+import lotus.api.Inlay;
+import lotus.api.InlineBlock;
 import lotus.api.Node;
+import lotus.api.Paints;
 import lotus.api.Position;
+import lotus.api.TextRange;
+import lotus.api.Tint;
 
 /**
  * An editor's geometry, pure: rows, gutter, where the caret and selection are drawn, which index a
@@ -43,9 +60,9 @@ final class Editors {
       boolean wrap,
       boolean folding,
       boolean minimap,
-      List<? extends lotus.api.InlineBlock<?>> blocks,
-      lotus.api.EditorOptions options,
-      List<lotus.api.Inlay> inlays,
+      List<? extends InlineBlock<?>> blocks,
+      EditorOptions options,
+      List<Inlay> inlays,
       DisplayMap.Widths widths) {
     /**
      * The rows the blocks take above their lines, in the order given, their lines wrapped at {@code
@@ -124,11 +141,10 @@ final class Editors {
    * The widths kept by measurer and font: the same instance each frame, so the wrapped map stays
    * cached.
    */
-  private static final java.util.Map<List<Object>, DisplayMap.Widths> WIDTHS =
-      new java.util.LinkedHashMap<>(16, 0.75f, true) {
+  private static final Map<List<Object>, DisplayMap.Widths> WIDTHS =
+      new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(
-            java.util.Map.Entry<List<Object>, DisplayMap.Widths> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<List<Object>, DisplayMap.Widths> eldest) {
           return size() > 16;
         }
       };
@@ -159,14 +175,13 @@ final class Editors {
     private final TextSpec spec;
     private final float advance;
     private final float[] ascii = new float[128];
-    private final java.util.concurrent.ConcurrentHashMap<String, Float> known =
-        new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Float> known = new ConcurrentHashMap<>();
 
     Proportional(TextMeasurer text, TextSpec spec, float advance) {
       this.text = text;
       this.spec = spec;
       this.advance = advance;
-      java.util.Arrays.fill(ascii, Float.NaN);
+      Arrays.fill(ascii, Float.NaN);
     }
 
     @Override
@@ -271,10 +286,10 @@ final class Editors {
    * The longest lines found last, by text (the same instance): finding one reads every line of the
    * text.
    */
-  private static final java.util.Map<Same, Integer> LONGEST =
-      new java.util.LinkedHashMap<>(16, 0.75f, true) {
+  private static final Map<Same, Integer> LONGEST =
+      new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<Same, Integer> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Same, Integer> eldest) {
           return size() > 8;
         }
       };
@@ -350,7 +365,7 @@ final class Editors {
       boolean tabs,
       int[] marks,
       int[] sizes,
-      List<lotus.api.Inlay> inlays,
+      List<Inlay> inlays,
       int lead) {
     private static final int[] NONE = new int[0];
 
@@ -368,7 +383,7 @@ final class Editors {
         boolean tabs,
         int[] marks,
         int[] sizes,
-        List<lotus.api.Inlay> inlays) {
+        List<Inlay> inlays) {
       this(raw, base, from, shown, tabs, marks, sizes, inlays, 0);
     }
 
@@ -397,8 +412,8 @@ final class Editors {
     }
 
     /**
-     * Index {@code k} of {@code shown} as an index of the row's text without inlays; in the lead, the
-     * row's start.
+     * Index {@code k} of {@code shown} as an index of the row's text without inlays; in the lead,
+     * the row's start.
      */
     int plain(int k) {
       k = Math.max(0, k - lead);
@@ -487,8 +502,15 @@ final class Editors {
         lead == 0
             ? new Segment(raw, base, e0, own, known.tabs())
             : new Segment(
-                raw, base, e0, " ".repeat(lead) + own, known.tabs(), Segment.NONE, Segment.NONE,
-                List.of(), lead);
+                raw,
+                base,
+                e0,
+                " ".repeat(lead) + own,
+                known.tabs(),
+                Segment.NONE,
+                Segment.NONE,
+                List.of(),
+                lead);
     var inlays = map.inlays(row);
     if (inlays.isEmpty() || plain.inCells()) {
       return plain;
@@ -551,19 +573,16 @@ final class Editors {
    * The runs a row is drawn with: its highlighter's, the paints laid over them, and its inlays'
    * text in their own looks.
    */
-  static List<lotus.api.Highlighter.Token> drawn(
-      List<lotus.api.Highlighter.Token> runs,
-      Segment seg,
-      DisplayMap.Row row,
-      lotus.api.Paints paints) {
+  static List<Highlighter.Token> drawn(
+      List<Highlighter.Token> runs, Segment seg, DisplayMap.Row row, Paints paints) {
     var painted = paints.between(row.start(), row.end());
     if (!painted.isEmpty()) {
-      var top = new ArrayList<lotus.api.Highlighter.Token>(painted.size());
+      var top = new ArrayList<Highlighter.Token>(painted.size());
       for (var p : painted) {
         int a = seg.at(Math.max(p.start(), row.start()));
         int z = seg.at(Math.min(p.end(), row.end()));
         if (z > a) {
-          top.add(new lotus.api.Highlighter.Token(a, z, p.style()));
+          top.add(new Highlighter.Token(a, z, p.style()));
         }
       }
       runs = Runs.over(runs, top, true);
@@ -571,10 +590,10 @@ final class Editors {
     if (seg.marks().length == 0) {
       return runs;
     }
-    var own = new ArrayList<lotus.api.Highlighter.Token>(seg.marks().length);
+    var own = new ArrayList<Highlighter.Token>(seg.marks().length);
     for (int j = 0; j < seg.marks().length; j++) {
       int a = seg.place(j);
-      own.add(new lotus.api.Highlighter.Token(a, a + seg.sizes()[j], seg.inlays().get(j).look()));
+      own.add(new Highlighter.Token(a, a + seg.sizes()[j], seg.inlays().get(j).look()));
     }
     return Runs.over(runs, own, false);
   }
@@ -614,8 +633,7 @@ final class Editors {
    * The syntax colours of a row, in indices of its shown text (inlays spliced in): the tokens of
    * its line that reach into it (found by halving, since a line's tokens are in order), cut to it.
    */
-  static List<lotus.api.Highlighter.Token> rowRuns(
-      List<lotus.api.Highlighter.Token> line, Segment seg) {
+  static List<Highlighter.Token> rowRuns(List<Highlighter.Token> line, Segment seg) {
     int rawFrom = seg.offset(0) - seg.base();
     int lo = 0;
     int hi = line.size();
@@ -627,7 +645,7 @@ final class Editors {
         hi = mid;
       }
     }
-    var runs = new ArrayList<lotus.api.Highlighter.Token>();
+    var runs = new ArrayList<Highlighter.Token>();
     for (int i = lo; i < line.size(); i++) {
       var t = line.get(i);
       int a = seg.spliced(Math.max(0, seg.expanded(t.start()) - seg.from()));
@@ -636,7 +654,7 @@ final class Editors {
       }
       int z = Math.min(seg.shown().length(), seg.spliced(seg.expanded(t.end()) - seg.from()));
       if (z > a) {
-        runs.add(new lotus.api.Highlighter.Token(a, z, t.style()));
+        runs.add(new Highlighter.Token(a, z, t.style()));
       }
     }
     return runs;
@@ -684,20 +702,20 @@ final class Editors {
    * #indexAt}, which gives the nearest caret position, the character is the one whose cell holds
    * the point. It is always inside the text.
    */
-  static java.util.OptionalInt charAt(
+  static OptionalInt charAt(
       DisplayMap map, Interaction.Area area, Metrics m, Rect box, Point p, TextMeasurer text) {
     float y = p.y() - box.y() + area.scrollY();
     float x = p.x() - box.x() - m.textLeft() + area.scrollX();
     int row = y < 0 ? -1 : map.rowOnScreen((int) Math.floor(y / m.lineHeight()));
     if (x < 0 || row < 0) {
-      return java.util.OptionalInt.empty();
+      return OptionalInt.empty();
     }
     var r = map.row(row);
     var seg = segment(map, r);
     int nearest = Math.clamp(seg.offset(indexOf(seg, x, m, text)), r.start(), r.end());
     float edge = caretX(seg, seg.at(nearest), m, text);
     if (x >= edge) {
-      return nearest < r.end() ? java.util.OptionalInt.of(nearest) : java.util.OptionalInt.empty();
+      return nearest < r.end() ? OptionalInt.of(nearest) : OptionalInt.empty();
     }
     int before = r.start();
     for (int b : Graphemes.boundaries(seg.raw())) {
@@ -708,7 +726,7 @@ final class Editors {
         before = seg.base() + b;
       }
     }
-    return java.util.OptionalInt.of(before);
+    return OptionalInt.of(before);
   }
 
   /**
@@ -839,7 +857,7 @@ final class Editors {
     var rows = new ArrayList<Interaction.Row>();
     int firstLine = map.row(first).line();
     var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
-    var closed = new java.util.HashSet<Integer>();
+    var closed = new HashSet<Integer>();
     map.folds().forEach(f -> closed.add(f.header()));
     var ellipses = new ArrayList<Rect>();
     var pills = new ArrayList<Interaction.Band>();
@@ -849,7 +867,7 @@ final class Editors {
       var seg = segment(map, r);
       var runs =
           colours.isEmpty()
-              ? List.<lotus.api.Highlighter.Token>of()
+              ? List.<Highlighter.Token>of()
               : rowRuns(colours.get(r.line() - firstLine).tokens(), seg);
       runs = drawn(runs, seg, r, paints);
       boolean firstRow = r.first(lines);
@@ -878,12 +896,12 @@ final class Editors {
           c0--;
         }
         c1 = Math.max(c0, c1);
-        var cut = new ArrayList<lotus.api.Highlighter.Token>();
+        var cut = new ArrayList<Highlighter.Token>();
         for (var t : runs) {
           int a = Math.max(t.start(), c0);
           int z = Math.min(t.end(), c1);
           if (z > a) {
-            cut.add(new lotus.api.Highlighter.Token(a - c0, z - c0, t.style()));
+            cut.add(new Highlighter.Token(a - c0, z - c0, t.style()));
           }
         }
         rows.add(
@@ -1013,7 +1031,7 @@ final class Editors {
         for (int c = 0, level = 0; c < depth; c += step, level++) {
           if (level >= known) {
             if (level >= at.length) {
-              at = java.util.Arrays.copyOf(at, Math.max(at.length * 2, level + 1));
+              at = Arrays.copyOf(at, Math.max(at.length * 2, level + 1));
             }
             at[level] = text.caretX(" ".repeat(c), m.spec(), c);
             known = level + 1;
@@ -1038,7 +1056,7 @@ final class Editors {
     var tints = new ArrayList<Rect>();
     ed.assist()
         .tint()
-        .map(lotus.api.Tint::range)
+        .map(Tint::range)
         .filter(r -> r.end() <= edit.shown().length() && r.end() > r.start())
         .ifPresent(
             r -> spans(map, r.start(), r.end(), first, last, m, b, area, text, tints, false));
@@ -1099,7 +1117,7 @@ final class Editors {
     float x = b.x() + m.textLeft() - area.scrollX() + x(map, row, at, m, text);
     float y = b.y() + top(map, row, m) - area.scrollY();
     var shape = m.options().caret();
-    if (shape == lotus.api.EditorOptions.Caret.BAR) {
+    if (shape == EditorOptions.Caret.BAR) {
       return new Rect(x, y, Interaction.CARET_WIDTH, m.lineHeight());
     }
     var r = map.row(row);
@@ -1110,7 +1128,7 @@ final class Editors {
       width = m.advance();
     }
     float under = Math.max(2, m.lineHeight() / 12);
-    return shape == lotus.api.EditorOptions.Caret.UNDERLINE
+    return shape == EditorOptions.Caret.UNDERLINE
         ? new Rect(x, y + m.lineHeight() - under, width, under)
         : new Rect(x, y, width, m.lineHeight());
   }
@@ -1141,8 +1159,7 @@ final class Editors {
       float y = b.y() + top(map, caretRow, m) - area.scrollY();
       var how = options.currentLine();
       if (single
-          && (how == lotus.api.EditorOptions.LineHighlight.LINE
-              || how == lotus.api.EditorOptions.LineHighlight.ALL)) {
+          && (how == EditorOptions.LineHighlight.LINE || how == EditorOptions.LineHighlight.ALL)) {
         line =
             Optional.of(
                 new Rect(
@@ -1153,25 +1170,25 @@ final class Editors {
       }
       if (single
           && m.gutter() > 0
-          && (how == lotus.api.EditorOptions.LineHighlight.GUTTER
-              || how == lotus.api.EditorOptions.LineHighlight.ALL)) {
+          && (how == EditorOptions.LineHighlight.GUTTER
+              || how == EditorOptions.LineHighlight.ALL)) {
         gutterLine = Optional.of(new Rect(b.x(), y, m.gutter(), m.lineHeight()));
       }
     }
     var labels =
-        m.gutter() > 0 && options.numbers() != lotus.api.EditorOptions.Numbers.ABSOLUTE
+        m.gutter() > 0 && options.numbers() != EditorOptions.Numbers.ABSOLUTE
             ? Decor.labels(map, first, last, edit.shownCaret(), options.numbers())
             : List.<String>of();
     var spaces = new ArrayList<Rect>();
     var tabs = new ArrayList<Rect>();
-    if (options.whitespace() != lotus.api.EditorOptions.Whitespace.NONE) {
-      var selected = new ArrayList<lotus.api.TextRange>();
+    if (options.whitespace() != EditorOptions.Whitespace.NONE) {
+      var selected = new ArrayList<TextRange>();
       if (edit.hasSelection() && !edit.composing()) {
-        selected.add(new lotus.api.TextRange(edit.selectionStart(), edit.selectionEnd()));
+        selected.add(new TextRange(edit.selectionStart(), edit.selectionEnd()));
       }
       for (var r : area.extra()) {
         if (!r.empty() && r.end() <= edit.shown().length()) {
-          selected.add(new lotus.api.TextRange(r.start(), r.end()));
+          selected.add(new TextRange(r.start(), r.end()));
         }
       }
       var lines = map.lines();
@@ -1237,7 +1254,7 @@ final class Editors {
     }
     var lines = map.lines();
     int length = lines.text().length();
-    var byLine = new java.util.HashMap<Integer, lotus.api.Ghost>();
+    var byLine = new HashMap<Integer, Ghost>();
     for (var n : notes) {
       if (n.at() <= length && !n.text().isEmpty()) {
         byLine.putIfAbsent(lines.lineOf(n.at()), n);
@@ -1358,11 +1375,11 @@ final class Editors {
               .findFirst()
               .orElse(Float.POSITIVE_INFINITY);
       var color = block.style().color();
-      int state = lotus.api.Highlighter.START;
+      int state = Highlighter.START;
       int screen = p.top();
       for (var raw : block.lines()) {
         var line = raw.length() > LONG_ROW ? raw.substring(0, LONG_ROW) : raw;
-        var tokens = List.<lotus.api.Highlighter.Token>of();
+        var tokens = List.<Highlighter.Token>of();
         if (color.isEmpty()) {
           var lit = ed.highlighter().line(line, state);
           state = lit.end();
@@ -1383,8 +1400,15 @@ final class Editors {
           int lead = k == 0 ? 0 : DisplayMap.hang(line, 0, line.length(), map.wrap());
           var seg =
               new Segment(
-                  line, 0, e0, " ".repeat(lead) + full.substring(e0, e1), tabs, Segment.NONE,
-                  Segment.NONE, List.of(), lead);
+                  line,
+                  0,
+                  e0,
+                  " ".repeat(lead) + full.substring(e0, e1),
+                  tabs,
+                  Segment.NONE,
+                  Segment.NONE,
+                  List.of(),
+                  lead);
           var runs = tokens.isEmpty() ? tokens : rowRuns(tokens, seg);
           float y = b.y() + screen * m.lineHeight() - area.scrollY();
           out.add(
@@ -1463,7 +1487,7 @@ final class Editors {
   private static boolean over(
       DisplayMap map,
       DisplayMap.Placed p,
-      lotus.api.InlineBlock<?> block,
+      InlineBlock<?> block,
       Metrics m,
       Rect b,
       Interaction.Area area,
@@ -1604,7 +1628,7 @@ final class Editors {
   }
 
   /** The gutter button under {@code at}, if any. */
-  static <M> Optional<lotus.api.GutterButton<M>> buttonAt(
+  static <M> Optional<GutterButton<M>> buttonAt(
       Node.Editor<M> ed, Interaction.Area area, Metrics m, Rect b, Point at) {
     if (ed.assist().inline().buttons().isEmpty()
         || m.gutter() <= 0
@@ -1686,7 +1710,7 @@ final class Editors {
    * Whether {@code mark} lies beyond the text: a removal may sit just below the last line, a bar
    * may not.
    */
-  private static boolean past(lotus.api.GutterMark mark, Lines lines) {
+  private static boolean past(GutterMark mark, Lines lines) {
     return mark.point() ? mark.from() > lines.count() : mark.from() >= lines.count();
   }
 
@@ -1833,7 +1857,7 @@ final class Editors {
   }
 
   /** The mark whose bar is under {@code at}, when the editor takes presses on its bars. */
-  static Optional<lotus.api.GutterMark> markAt(
+  static Optional<GutterMark> markAt(
       Node.Editor<?> ed, Interaction.Area area, Metrics m, Rect b, Point at) {
     if (ed.assist().inline().onGutterMark().isEmpty()
         || m.gutter() <= 0
@@ -1900,7 +1924,7 @@ final class Editors {
       float y = a.y() + map.top(i) * MINI_LINE - scroll;
       var runs =
           colours.isEmpty()
-              ? List.<lotus.api.Highlighter.Token>of()
+              ? List.<Highlighter.Token>of()
               : rowRuns(
                   colours.get(row.line() - firstLine).tokens(),
                   new Segment(

@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * The laws of the parser, the screen and their composition, over streams that look like terminal
@@ -21,9 +24,9 @@ class VtLawsTest {
 
   private static final Arbitrary<String> NUMBER =
       Arbitraries.frequencyOf(
-          net.jqwik.api.Tuple.of(3, Arbitraries.just("")),
-          net.jqwik.api.Tuple.of(6, Arbitraries.integers().between(0, 30).map(String::valueOf)),
-          net.jqwik.api.Tuple.of(1, Arbitraries.integers().between(0, 70000).map(String::valueOf)));
+          Tuple.of(3, Arbitraries.just("")),
+          Tuple.of(6, Arbitraries.integers().between(0, 30).map(String::valueOf)),
+          Tuple.of(1, Arbitraries.integers().between(0, 70000).map(String::valueOf)));
 
   private static final Arbitrary<String> TEXT =
       Arbitraries.of(
@@ -140,15 +143,15 @@ class VtLawsTest {
   @Provide
   Arbitrary<byte[]> streams() {
     return Arbitraries.frequencyOf(
-            net.jqwik.api.Tuple.of(8, encoded(TEXT)),
-            net.jqwik.api.Tuple.of(4, encoded(CONTROL)),
-            net.jqwik.api.Tuple.of(4, encoded(SGR)),
-            net.jqwik.api.Tuple.of(8, encoded(CSI)),
-            net.jqwik.api.Tuple.of(2, encoded(SCREEN_MODES)),
-            net.jqwik.api.Tuple.of(2, encoded(ALT_MODES)),
-            net.jqwik.api.Tuple.of(2, encoded(ESCAPES)),
-            net.jqwik.api.Tuple.of(1, encoded(RESET)),
-            net.jqwik.api.Tuple.of(3, raw()))
+            Tuple.of(8, encoded(TEXT)),
+            Tuple.of(4, encoded(CONTROL)),
+            Tuple.of(4, encoded(SGR)),
+            Tuple.of(8, encoded(CSI)),
+            Tuple.of(2, encoded(SCREEN_MODES)),
+            Tuple.of(2, encoded(ALT_MODES)),
+            Tuple.of(2, encoded(ESCAPES)),
+            Tuple.of(1, encoded(RESET)),
+            Tuple.of(3, raw()))
         .list()
         .ofMaxSize(40)
         .map(VtLawsTest::concat);
@@ -161,13 +164,13 @@ class VtLawsTest {
   @Provide
   Arbitrary<byte[]> contentStreams() {
     return Arbitraries.frequencyOf(
-            net.jqwik.api.Tuple.of(8, encoded(TEXT)),
-            net.jqwik.api.Tuple.of(4, encoded(CONTROL)),
-            net.jqwik.api.Tuple.of(4, encoded(SGR)),
-            net.jqwik.api.Tuple.of(8, encoded(CSI)),
-            net.jqwik.api.Tuple.of(2, encoded(SCREEN_MODES)),
-            net.jqwik.api.Tuple.of(2, encoded(ESCAPES)),
-            net.jqwik.api.Tuple.of(3, rawWithoutEsc()))
+            Tuple.of(8, encoded(TEXT)),
+            Tuple.of(4, encoded(CONTROL)),
+            Tuple.of(4, encoded(SGR)),
+            Tuple.of(8, encoded(CSI)),
+            Tuple.of(2, encoded(SCREEN_MODES)),
+            Tuple.of(2, encoded(ESCAPES)),
+            Tuple.of(3, rawWithoutEsc()))
         .list()
         .ofMaxSize(40)
         .map(VtLawsTest::concat);
@@ -235,11 +238,11 @@ class VtLawsTest {
   void parserChunkingGivesTheSameActions(
       @ForAll("streams") byte[] data, @ForAll("cuts") List<Integer> cuts) {
     var whole = VtParser.INITIAL.feed(data).actions();
-    var points = new java.util.ArrayList<Integer>(List.of(0, data.length));
+    var points = new ArrayList<Integer>(List.of(0, data.length));
     cuts.forEach(c -> points.add(Math.floorMod(c, data.length + 1)));
     points.sort(null);
     var parser = VtParser.INITIAL;
-    var all = new java.util.ArrayList<VtAction>();
+    var all = new ArrayList<VtAction>();
     for (int i = 0; i + 1 < points.size(); i++) {
       var parsed = parser.feed(data, points.get(i), points.get(i + 1) - points.get(i));
       parser = parsed.parser();
@@ -341,7 +344,7 @@ class VtLawsTest {
 
   /** Each logical line of {@code s}'s whole text, its trailing blanks dropped. */
   private static List<String> logical(Screen s) {
-    var out = new java.util.ArrayList<String>();
+    var out = new ArrayList<String>();
     for (var line : s.transcript().split("\n", -1)) {
       out.add(line.stripTrailing());
     }
@@ -403,7 +406,7 @@ class VtLawsTest {
   @Property(tries = 300)
   void reflowKeepsTheCursorOnItsCharacter(
       @ForAll("reflowText") String text,
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 30) int back,
+      @ForAll @IntRange(max = 30) int back,
       @ForAll("sizes") int[] to) {
     var s =
         Terminal.of(Screen.blank(9, 5, 1000))

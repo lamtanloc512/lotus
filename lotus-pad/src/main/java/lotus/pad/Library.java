@@ -1,10 +1,13 @@
 package lotus.pad;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -157,7 +160,7 @@ final class Library {
    * The decoded path segments of {@code uri}, without its scheme, authority, query and fragment;
    * blank ones left out.
    */
-  private static java.util.List<String> segments(String uri) {
+  private static List<String> segments(String uri) {
     var rest = uri;
     int colon = rest.indexOf(':');
     if (colon > 0) {
@@ -172,7 +175,7 @@ final class Library {
       int slash = rest.indexOf('/', 2);
       rest = slash < 0 ? "" : rest.substring(slash);
     }
-    var out = new java.util.ArrayList<String>();
+    var out = new ArrayList<String>();
     for (var part : rest.split("/")) {
       var decoded = decode(part);
       if (!decoded.isBlank()) {
@@ -196,7 +199,7 @@ final class Library {
     if (s.indexOf('%') < 0) {
       return s;
     }
-    var bytes = new java.io.ByteArrayOutputStream();
+    var bytes = new ByteArrayOutputStream();
     for (int i = 0; i < s.length(); ) {
       int cp = s.codePointAt(i);
       if (cp == '%'

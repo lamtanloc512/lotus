@@ -1,11 +1,13 @@
 package lotus.pad;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import lotus.agent.Crew;
 
 /**
  * Where an agent's {@link lotus.agent.Crew} calls meet the window: each call becomes a {@link
@@ -13,7 +15,7 @@ import java.util.function.Consumer;
  * The window takes the requests with {@link #serve}, a command that runs for the window's life.
  * Engine (OOP): thread-safe, any thread.
  */
-class CrewDesk implements lotus.agent.Crew {
+class CrewDesk implements Crew {
 
   /**
    * How long a call waits for the window before it gives up; one the user answers in a dialog,
@@ -47,11 +49,10 @@ class CrewDesk implements lotus.agent.Crew {
       implements Request {}
 
   /** {@link lotus.agent.Crew#saveBot}: the fields as the agent gave them. */
-  record SaveBot(
-      String session, java.util.Map<String, String> fields, CompletableFuture<String> answer)
+  record SaveBot(String session, Map<String, String> fields, CompletableFuture<String> answer)
       implements Request {
     SaveBot {
-      fields = java.util.Map.copyOf(fields);
+      fields = Map.copyOf(fields);
     }
   }
 
@@ -89,7 +90,7 @@ class CrewDesk implements lotus.agent.Crew {
   }
 
   @Override
-  public String saveBot(String session, java.util.Map<String, String> fields) {
+  public String saveBot(String session, Map<String, String> fields) {
     return ask(new SaveBot(session, fields, new CompletableFuture<>()));
   }
 
@@ -121,32 +122,32 @@ class CrewDesk implements lotus.agent.Crew {
 
         @Override
         public String bots(String session) {
-          return lotus.agent.Crew.NONE.bots(session);
+          return Crew.NONE.bots(session);
         }
 
         @Override
         public String spawn(String session, String bot, String title, String prompt) {
-          return lotus.agent.Crew.NONE.spawn(session, bot, title, prompt);
+          return Crew.NONE.spawn(session, bot, title, prompt);
         }
 
         @Override
         public String status(String session, String child) {
-          return lotus.agent.Crew.NONE.status(session, child);
+          return Crew.NONE.status(session, child);
         }
 
         @Override
         public String message(String session, String child, String text) {
-          return lotus.agent.Crew.NONE.message(session, child, text);
+          return Crew.NONE.message(session, child, text);
         }
 
         @Override
-        public String saveBot(String session, java.util.Map<String, String> fields) {
-          return lotus.agent.Crew.NONE.saveBot(session, fields);
+        public String saveBot(String session, Map<String, String> fields) {
+          return Crew.NONE.saveBot(session, fields);
         }
 
         @Override
         public String deleteBot(String session, String id) {
-          return lotus.agent.Crew.NONE.deleteBot(session, id);
+          return Crew.NONE.deleteBot(session, id);
         }
       };
 }

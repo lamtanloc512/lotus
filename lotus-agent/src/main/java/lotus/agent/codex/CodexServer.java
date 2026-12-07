@@ -11,25 +11,39 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
+import lotus.agent.Attachments;
+import lotus.agent.CrewServer;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
 import lotus.agent.Session;
+import lotus.agent.UiBlocks;
+import lotus.agent.scope.FolderSnapshot;
 import lotus.core.Report;
 
 /**
@@ -62,8 +76,8 @@ public final class CodexServer implements AutoCloseable {
   private static final JsonNode ENDED = JSON.createObjectNode().put("method", "lotus/ended");
 
   /** An HTTP 401 standing as a status of its own, never inside a word, a number or a path. */
-  private static final java.util.regex.Pattern UNAUTHORIZED =
-      java.util.regex.Pattern.compile("(?<![\\w/\\\\.-])401(?![\\w/\\\\.-])");
+  private static final Pattern UNAUTHORIZED =
+      Pattern.compile("(?<![\\w/\\\\.-])401(?![\\w/\\\\.-])");
 
   /**
    * Whether an error says Codex refused the account: a 401 status, not a 401 that a temporary
@@ -98,8 +112,8 @@ public final class CodexServer implements AutoCloseable {
   static final int KNOWN = 256;
 
   private final Map<Path, String> known =
-      java.util.Collections.synchronizedMap(
-          new java.util.LinkedHashMap<Path, String>(64, 0.75f, true) {
+      Collections.synchronizedMap(
+          new LinkedHashMap<Path, String>(64, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Path, String> eldest) {
               return size() > KNOWN;
@@ -116,11 +130,9 @@ public final class CodexServer implements AutoCloseable {
         new ConcurrentHashMap<>(); // by thread
     final Map<String, String> parents =
         new ConcurrentHashMap<>(); // a sub-agent's thread → the thread that started it
-    final java.util.Set<String> busy =
-        ConcurrentHashMap.newKeySet(); // threads with a turn in progress
+    final Set<String> busy = ConcurrentHashMap.newKeySet(); // threads with a turn in progress
     volatile boolean limitsRead; // the account's limits were asked for
-    final java.util.Set<String> loaded =
-        ConcurrentHashMap.newKeySet(); // threads this process knows
+    final Set<String> loaded = ConcurrentHashMap.newKeySet(); // threads this process knows
     final Map<String, Boolean> trust =
         new ConcurrentHashMap<>(); // whether each loaded thread loads its project's own files
     final StringBuilder err = new StringBuilder(); // the end of its standard error
@@ -170,8 +182,7 @@ public final class CodexServer implements AutoCloseable {
       var reader = errReader;
       if (!process.isAlive() && reader != null) {
         try {
-          reader.join(
-              java.time.Duration.ofMillis(500)); // what it said last may still be on its way
+          reader.join(Duration.ofMillis(500)); // what it said last may still be on its way
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
         }
@@ -184,9 +195,7 @@ public final class CodexServer implements AutoCloseable {
       if (last.length() > 200) {
         last = last.substring(0, 200) + "…";
       }
-      var detail =
-          String.join(
-              ": ", java.util.stream.Stream.of(exit, last).filter(x -> !x.isEmpty()).toList());
+      var detail = String.join(": ", Stream.of(exit, last).filter(x -> !x.isEmpty()).toList());
       return "Codex's app server stopped unexpectedly"
           + (detail.isEmpty() ? "" : " (" + detail + ")");
     }
@@ -287,7 +296,7 @@ public final class CodexServer implements AutoCloseable {
                   method + ": " + reply.path("error").path("message").asText("failed"));
             }
             return reply.path("result");
-          } catch (java.util.concurrent.TimeoutException e) {
+          } catch (TimeoutException e) {
             if (cancelled.getAsBoolean()) {
               throw new Stopped();
             }
@@ -301,7 +310,7 @@ public final class CodexServer implements AutoCloseable {
             }
           }
         }
-      } catch (java.util.concurrent.ExecutionException e) {
+      } catch (ExecutionException e) {
         throw new IOException("Codex's app server ended");
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -344,21 +353,15 @@ public final class CodexServer implements AutoCloseable {
     final Map<String, String> inputs = new HashMap<>(); // call → its input, for "always allow"
     final Map<String, Map<String, String>> before =
         new HashMap<>(); // patch → each file's text before
-    final Map<String, lotus.agent.scope.FolderSnapshot> commands =
-        new HashMap<>(); // the folder before each
-    final java.util.Set<String> shown = new java.util.HashSet<>(); // calls already on a card
-    final java.util.Set<String> pending =
-        new java.util.LinkedHashSet<>(); // reported calls awaiting results
-    final java.util.Set<String> running =
-        ConcurrentHashMap.newKeySet(); // sub-agents' threads at work
+    final Map<String, FolderSnapshot> commands = new HashMap<>(); // the folder before each
+    final Set<String> shown = new HashSet<>(); // calls already on a card
+    final Set<String> pending = new LinkedHashSet<>(); // reported calls awaiting results
+    final Set<String> running = ConcurrentHashMap.newKeySet(); // sub-agents' threads at work
     final Map<String, String> childTurns =
         new ConcurrentHashMap<>(); // a sub-agent's thread → its turn
-    final java.util.Set<String> described =
-        new java.util.HashSet<>(); // sub-agents whose thread was read
-    final java.util.Set<String> tasked =
-        new java.util.HashSet<>(); // sub-agents whose task is known
-    final java.util.Set<String> steers =
-        ConcurrentHashMap.newKeySet(); // steers taken, not yet in the thread
+    final Set<String> described = new HashSet<>(); // sub-agents whose thread was read
+    final Set<String> tasked = new HashSet<>(); // sub-agents whose task is known
+    final Set<String> steers = ConcurrentHashMap.newKeySet(); // steers taken, not yet in the thread
     boolean ended; // the turn's own thread finished; its sub-agents still work
 
     Turn(Path root, Predicate<Permissions.Call> allowed) {
@@ -703,8 +706,8 @@ public final class CodexServer implements AutoCloseable {
       }
       var input = params.putArray("input");
       input.addObject().put("type", "text").put("text", request);
-      for (var image : lotus.agent.Attachments.images(request)) { // pictures the request mentions
-        lotus.agent.Attachments.picture(dir, image)
+      for (var image : Attachments.images(request)) { // pictures the request mentions
+        Attachments.picture(dir, image)
             .ifPresent(
                 file -> input.addObject().put("type", "localImage").put("path", file.toString()));
       }
@@ -764,12 +767,11 @@ public final class CodexServer implements AutoCloseable {
    * Where each session reaches Lotuspad's crew ({@link lotus.agent.CrewServer#url}); nowhere by
    * default.
    */
-  private volatile java.util.function.Function<String, java.util.Optional<String>> crewAt =
-      s -> java.util.Optional.empty();
+  private volatile Function<String, Optional<String>> crewAt = s -> Optional.empty();
 
   /** Gives each session's runs Lotuspad's crew, at the address {@code at} names for it. */
-  public void crew(java.util.function.Function<String, java.util.Optional<String>> at) {
-    crewAt = java.util.Objects.requireNonNull(at, "at");
+  public void crew(Function<String, Optional<String>> at) {
+    crewAt = Objects.requireNonNull(at, "at");
   }
 
   /**
@@ -799,8 +801,8 @@ public final class CodexServer implements AutoCloseable {
                   case PLAN, ASK -> "read-only";
                   case ACCEPT_EDITS, AUTO -> "workspace-write";
                 });
-    if (lotus.agent.UiBlocks.on()) {
-      params.put("developerInstructions", lotus.agent.UiBlocks.INSTRUCTIONS);
+    if (UiBlocks.on()) {
+      params.put("developerInstructions", UiBlocks.INSTRUCTIONS);
     }
     if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
       params.put("model", model);
@@ -810,10 +812,8 @@ public final class CodexServer implements AutoCloseable {
         .apply(session)
         .ifPresent(url ->
             config
-                .put("mcp_servers." + lotus.agent.CrewServer.NAME + ".url", url)
-                .put(
-                    "mcp_servers." + lotus.agent.CrewServer.NAME + ".default_tools_approval_mode",
-                    "approve"));
+                .put("mcp_servers." + CrewServer.NAME + ".url", url)
+                .put("mcp_servers." + CrewServer.NAME + ".default_tools_approval_mode", "approve"));
     var project = codex.trusts(dir).orElse(false);
     var projects =
         config.putObject("projects"); // decided here, so Codex never records a trust of its own
@@ -1158,7 +1158,7 @@ public final class CodexServer implements AutoCloseable {
               turn,
               "",
               new AppServerEvents.Agent(
-                  AgentEvent.SubAgent.state(agent, lotus.agent.Session.AgentState.RUNNING)),
+                  AgentEvent.SubAgent.state(agent, Session.AgentState.RUNNING)),
               emit)) {
             return;
           }
@@ -1246,7 +1246,7 @@ public final class CodexServer implements AutoCloseable {
           if (!sub.task().isEmpty()) {
             turn.tasked.add(sub.id());
           }
-          if (sub.state() == lotus.agent.Session.AgentState.RUNNING) {
+          if (sub.state() == Session.AgentState.RUNNING) {
             turn.running.add(sub.id());
             if (turn.described.add(sub.id())) {
               describe(p, turn, sub.id(), emit);
@@ -1265,7 +1265,7 @@ public final class CodexServer implements AutoCloseable {
         return false;
       }
       case AppServerEvents.CommandStarted(var call) -> {
-        turn.commands.put(call, lotus.agent.scope.FolderSnapshot.take(turn.root));
+        turn.commands.put(call, FolderSnapshot.take(turn.root));
         return false;
       }
       case AppServerEvents.Patching(var call, var changes) -> {
@@ -1418,7 +1418,7 @@ public final class CodexServer implements AutoCloseable {
         status = "";
       }
       if (!status.equals("active")) {
-        emit.accept(AgentEvent.SubAgent.state(agent, lotus.agent.Session.AgentState.DONE));
+        emit.accept(AgentEvent.SubAgent.state(agent, Session.AgentState.DONE));
         turn.running.remove(agent);
       }
     }
@@ -1446,13 +1446,7 @@ public final class CodexServer implements AutoCloseable {
       if (!(d.name() + d.role() + d.task() + d.model()).isEmpty()) {
         emit.accept(
             new AgentEvent.SubAgent(
-                agent,
-                d.name(),
-                d.role(),
-                d.task(),
-                d.model(),
-                lotus.agent.Session.AgentState.RUNNING,
-                ""));
+                agent, d.name(), d.role(), d.task(), d.model(), Session.AgentState.RUNNING, ""));
       }
     } catch (IOException e) {
       // an older Codex, or the thread is gone, or it is slow: the agent keeps the name it has
@@ -1475,7 +1469,7 @@ public final class CodexServer implements AutoCloseable {
       for (var change : changes) {
         patches
             .addObject()
-            .put("kind", change.kind().name().toLowerCase(java.util.Locale.ROOT))
+            .put("kind", change.kind().name().toLowerCase(Locale.ROOT))
             .put("diff", change.diff().orElseThrow());
       }
     }

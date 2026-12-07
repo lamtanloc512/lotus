@@ -3,6 +3,7 @@ package lotus.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import lotus.api.Axis;
 import lotus.api.Node;
@@ -184,7 +185,7 @@ class PanTest {
   @Property
   void aViewBuiltAgainDuringAPanChangesNothingOfWhereItGoes(
       @ForAll("moves") List<float[]> moves, @ForAll("rebuilds") List<Boolean> rebuilds) {
-    var never = java.util.Collections.nCopies(10, false);
+    var never = Collections.nCopies(10, false);
     var s = panned(moves, rebuilds);
     assertThat(offsets(s, laid(true))).containsExactly(offsets(panned(moves, never), laid(true)));
     assertThat(s.pointer()).isInstanceOf(Pointer.Panning.class);

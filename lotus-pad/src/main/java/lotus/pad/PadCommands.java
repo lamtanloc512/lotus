@@ -5,8 +5,11 @@ import static lotus.pad.MenuBar.menu;
 import static lotus.pad.MenuBar.separator;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.Session;
+import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
@@ -107,12 +110,12 @@ final class PadCommands {
    * a {@code Send} command in {@code app}; nothing when it has none (a command reached by a chord,
    * or by menu and palette only).
    */
-  static Optional<String> keyLabel(String id, lotus.api.Platform platform) {
+  static Optional<String> keyLabel(String id, Platform platform) {
     return keyLabel(id, KEYS, platform);
   }
 
   /** The keys that run command {@code id} in {@code keymap}, written for {@code platform}. */
-  static Optional<String> keyLabel(String id, Keymap keymap, lotus.api.Platform platform) {
+  static Optional<String> keyLabel(String id, Keymap keymap, Platform platform) {
     var command = Command.Id.of(id);
     return REGISTRY
         .find(command)
@@ -351,35 +354,23 @@ final class PadCommands {
                 Command.send("view.terminal", "Terminal", "View", new Terminals.Toggle()),
                 Command.send("view.outline", "Show Outline", "View", new Outline.Show()),
                 Command.send(
-                    "view.split-right",
-                    "Split Right",
-                    "View",
-                    new Panes.SplitPane(lotus.api.Axis.ROW)),
+                    "view.split-right", "Split Right", "View", new Panes.SplitPane(Axis.ROW)),
                 Command.send(
-                    "view.split-down",
-                    "Split Down",
-                    "View",
-                    new Panes.SplitPane(lotus.api.Axis.COLUMN)),
+                    "view.split-down", "Split Down", "View", new Panes.SplitPane(Axis.COLUMN)),
                 Command.send(
-                    "view.layout-single",
-                    "Single Pane",
-                    "View",
-                    new Panes.Layout(1, lotus.api.Axis.ROW)),
+                    "view.layout-single", "Single Pane", "View", new Panes.Layout(1, Axis.ROW)),
                 Command.send(
                     "view.layout-two-columns",
                     "Two Columns",
                     "View",
-                    new Panes.Layout(2, lotus.api.Axis.ROW)),
+                    new Panes.Layout(2, Axis.ROW)),
                 Command.send(
                     "view.layout-three-columns",
                     "Three Columns",
                     "View",
-                    new Panes.Layout(3, lotus.api.Axis.ROW)),
+                    new Panes.Layout(3, Axis.ROW)),
                 Command.send(
-                    "view.layout-two-rows",
-                    "Two Rows",
-                    "View",
-                    new Panes.Layout(2, lotus.api.Axis.COLUMN)),
+                    "view.layout-two-rows", "Two Rows", "View", new Panes.Layout(2, Axis.COLUMN)),
                 Command.when(
                     "markdown.preview",
                     "Open Markdown Preview",
@@ -807,7 +798,7 @@ final class PadCommands {
   }
 
   private static boolean asking(Model m) {
-    return m.harness().session().phase() == lotus.agent.Session.Phase.ASKING;
+    return m.harness().session().phase() == Session.Phase.ASKING;
   }
 
   /**
@@ -817,7 +808,7 @@ final class PadCommands {
   private static Command<Model, Msg> press(String id, String title, String category) {
     var row = ZedKeys.find(id).orElseThrow(() -> new IllegalStateException("no keys for " + id));
     var mac = row.on(Platform.MAC);
-    var others = new java.util.EnumMap<Platform, Optional<String>>(Platform.class);
+    var others = new EnumMap<Platform, Optional<String>>(Platform.class);
     for (var p : List.of(Platform.LINUX, Platform.WINDOWS)) {
       var keys = row.on(p);
       others.put(p, keys.isEmpty() ? Optional.empty() : Optional.of(keys.getFirst().toString()));

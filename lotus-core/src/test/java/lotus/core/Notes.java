@@ -1,9 +1,12 @@
 package lotus.core;
 
+import java.util.List;
+import lotus.api.Color;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Position;
 import lotus.api.Program;
+import lotus.api.Style;
 import lotus.api.Syntax;
 import lotus.api.TextRange;
 import lotus.api.Ui;
@@ -52,9 +55,7 @@ final class Notes {
       editor =
           editor
               .select(m.found(), m.searches())
-              .marks(
-                  java.util.List.of(m.found()),
-                  lotus.api.Style.empty().background(lotus.api.Color.hex(0xFDE68A)));
+              .marks(List.of(m.found()), Style.empty().background(Color.hex(0xFDE68A)));
     }
     var status = m.caret() == null ? "" : "Ln " + m.caret().line() + ", Col " + m.caret().column();
     return ui.column(editor, ui.text(status))

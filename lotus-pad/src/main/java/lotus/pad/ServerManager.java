@@ -2,6 +2,8 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -46,7 +48,7 @@ interface ServerManager {
    */
   record Inventory(Map<String, Entry> entries, boolean autoInstall) {
     public Inventory {
-      entries = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(entries));
+      entries = Collections.unmodifiableMap(new LinkedHashMap<>(entries));
     }
 
     /** Nothing known. */

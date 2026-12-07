@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.RateLimits;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 
@@ -122,22 +124,21 @@ public final class AppServerEvents {
    * not reported.
    */
   static List<Event> limits(JsonNode snapshot) {
-    var windows = new ArrayList<lotus.agent.RateLimits.Window>();
+    var windows = new ArrayList<RateLimits.Window>();
     for (var key : List.of("primary", "secondary")) {
       var w = snapshot.path(key);
       if (w.path("usedPercent").isNumber()) {
         windows.add(
-            new lotus.agent.RateLimits.Window(
+            new RateLimits.Window(
                 key,
-                lotus.agent.RateLimits.label(w.path("windowDurationMins").asLong(0)),
+                RateLimits.label(w.path("windowDurationMins").asLong(0)),
                 w.path("usedPercent").asDouble() / 100,
                 w.path("resetsAt").asLong(0)));
       }
     }
     return windows.isEmpty()
         ? List.of()
-        : List.of(
-            new Agent(new AgentEvent.Limits(Codex.NAME, new lotus.agent.RateLimits(windows))));
+        : List.of(new Agent(new AgentEvent.Limits(Codex.NAME, new RateLimits(windows))));
   }
 
   /**
@@ -448,9 +449,7 @@ public final class AppServerEvents {
           };
       changes.add(
           new CodexEvents.Change(
-              c.path("path").asText(),
-              kind,
-              java.util.Optional.ofNullable(c.path("diff").textValue())));
+              c.path("path").asText(), kind, Optional.ofNullable(c.path("diff").textValue())));
     }
     return changes;
   }

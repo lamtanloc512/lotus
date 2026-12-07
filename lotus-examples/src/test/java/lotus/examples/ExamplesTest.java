@@ -2,6 +2,8 @@ package lotus.examples;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
+import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Theme;
@@ -57,10 +59,10 @@ class ExamplesTest {
   void theComposerTypesSendsAndGetsAnAnswer() {
     var app =
         Headless.start(
-            AgentPanel.program(Theme.light(), java.time.Duration.ZERO),
+            AgentPanel.program(Theme.light(), Duration.ZERO),
             Size.of(1200, 780),
             TEXT,
-            lotus.api.Platform.MAC);
+            Platform.MAC);
     assertThat(app.editing()).isPresent(); // autofocus
     app.type("Run the auth suite").frame();
     assertThat(app.state().current().draft()).isEqualTo("Run the auth suite");
@@ -81,10 +83,10 @@ class ExamplesTest {
   void draftsBelongToTheirWorktreeAndShortcutsSwitch() {
     var app =
         Headless.start(
-            AgentPanel.program(Theme.dark(), java.time.Duration.ZERO),
+            AgentPanel.program(Theme.dark(), Duration.ZERO),
             Size.of(1200, 780),
             TEXT,
-            lotus.api.Platform.MAC);
+            Platform.MAC);
     app.type("half a thought").frame();
     app.key("alt-down").frame();
     assertThat(app.state().selected()).isEqualTo("search");

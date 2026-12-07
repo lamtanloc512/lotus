@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Node;
+import lotus.kit.Kit;
+import lotus.kit.Theme;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -64,9 +67,7 @@ class SubAgentsViewLawsTest {
       s = Session.apply(s, e);
     }
     var placed = SubAgentsView.all(s);
-    var panel =
-        (lotus.api.Node.Box<Pad.Msg>)
-            SubAgentsView.panelRows(s, lotus.kit.Kit.of(lotus.kit.Theme.light()));
+    var panel = (Node.Box<Pad.Msg>) SubAgentsView.panelRows(s, Kit.of(Theme.light()));
     assertThat(panel.children()).hasSize(placed.size());
   }
 
@@ -94,9 +95,7 @@ class SubAgentsViewLawsTest {
     assertThat(SubAgentsView.all(s))
         .extracting(SubAgentsView.Placed::path)
         .containsExactly("a", "a/root", "b", "b/root");
-    var panel =
-        (lotus.api.Node.Box<Pad.Msg>)
-            SubAgentsView.panelRows(s, lotus.kit.Kit.of(lotus.kit.Theme.light()));
+    var panel = (Node.Box<Pad.Msg>) SubAgentsView.panelRows(s, Kit.of(Theme.light()));
     assertThat(panel.children()).hasSize(4);
   }
 

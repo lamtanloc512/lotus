@@ -2,13 +2,18 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.a2ui.Data;
 import lotus.a2ui.Json;
 import lotus.a2ui.Signal;
+import lotus.a2ui.Surface;
 import lotus.api.Node;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.kit.Type;
 import org.junit.jupiter.api.Test;
 
 /** A reply's {@code ```a2ui} block in the conversation ({@link GenUi}). */
@@ -44,10 +49,10 @@ class GenUiTest {
                     Optional.empty(),
                     GenUi.Shows.NONE,
                     K,
-                    () -> K.text("code", lotus.kit.Type.XS)),
+                    () -> K.text("code", Type.XS)),
                 "Ann"))
         .isTrue();
-    var entered = lotus.a2ui.Data.set(lotus.a2ui.Data.EMPTY, "/name", new Json.Str("Bo"));
+    var entered = Data.set(Data.EMPTY, "/name", new Json.Str("Bo"));
     assertThat(
             has(
                 GenUi.block(
@@ -56,7 +61,7 @@ class GenUiTest {
                     Optional.of(entered),
                     GenUi.Shows.NONE,
                     K,
-                    () -> K.text("code", lotus.kit.Type.XS)),
+                    () -> K.text("code", Type.XS)),
                 "Bo"))
         .isTrue();
   }
@@ -72,28 +77,22 @@ class GenUiTest {
                     Optional.empty(),
                     GenUi.Shows.NONE,
                     K,
-                    () -> K.text("code", lotus.kit.Type.XS)),
+                    () -> K.text("code", Type.XS)),
                 "code"))
         .isTrue();
   }
 
   @Test
   void aBlockContinuesTheSurfaceAnEarlierReplyMade() {
-    var before = lotus.a2ui.Surface.all(java.util.List.of(BLOCK));
+    var before = Surface.all(List.of(BLOCK));
     var update =
         new Markdown.Fence(
             "a2ui",
             "{\"updateDataModel\":{\"surfaceId\":\"s\",\"path\":\"/name\",\"value\":\"Cy\"}}");
-    var shows = new GenUi.Shows(before, Map.of(), java.nio.file.Path.of("."));
+    var shows = new GenUi.Shows(before, Map.of(), Path.of("."));
     assertThat(
             has(
-                GenUi.block(
-                    update,
-                    "k",
-                    Optional.empty(),
-                    shows,
-                    K,
-                    () -> K.text("code", lotus.kit.Type.XS)),
+                GenUi.block(update, "k", Optional.empty(), shows, K, () -> K.text("code", Type.XS)),
                 "Cy"))
         .isTrue();
   }
@@ -102,13 +101,7 @@ class GenUiTest {
   void aBlockStillBeingWrittenIsDrawnAsFarAsItGoes() {
     var cut = new Markdown.Fence("a2ui", BLOCK.substring(0, BLOCK.indexOf("\"value\"")));
     var drawn =
-        GenUi.block(
-            cut,
-            "k",
-            Optional.empty(),
-            GenUi.Shows.NONE,
-            K,
-            () -> K.text("code", lotus.kit.Type.XS));
+        GenUi.block(cut, "k", Optional.empty(), GenUi.Shows.NONE, K, () -> K.text("code", Type.XS));
     assertThat(has(drawn, "Still being written, or cut short")).isTrue();
     assertThat(has(drawn, "code")).isFalse();
   }
@@ -118,17 +111,17 @@ class GenUiTest {
     var forms =
         Map.<String, Json>of(
             GenUi.prefix("a", 3) + "0",
-            lotus.a2ui.Data.EMPTY,
+            Data.EMPTY,
             GenUi.prefix("a", 30) + "0",
-            lotus.a2ui.Data.EMPTY,
+            Data.EMPTY,
             GenUi.prefix("b", 3) + "0",
-            lotus.a2ui.Data.EMPTY);
+            Data.EMPTY);
     assertThat(GenUi.of(forms, GenUi.prefix("a", 3))).containsOnlyKeys(GenUi.prefix("a", 3) + "0");
   }
 
   @Test
   void aPartSeesTheFormsOfItsOwnItems() {
-    var e = lotus.a2ui.Data.EMPTY;
+    var e = Data.EMPTY;
     var forms =
         Map.<String, Json>of(
             GenUi.prefix("a", 2) + "0",

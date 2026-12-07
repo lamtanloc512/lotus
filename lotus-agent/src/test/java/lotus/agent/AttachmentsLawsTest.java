@@ -2,6 +2,8 @@ package lotus.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -78,14 +80,14 @@ class AttachmentsLawsTest {
    * file, may not.
    */
   @Example
-  void aPictureGoesFromTheProjectOrThePastedOnesOnly() throws java.io.IOException {
-    var base = java.nio.file.Files.createTempDirectory("attachments").toRealPath();
-    var root = java.nio.file.Files.createDirectories(base.resolve("project"));
-    var pasted = java.nio.file.Files.createDirectories(base.resolve("pasted"));
-    var inside = java.nio.file.Files.writeString(root.resolve("shot.png"), "png");
-    var kept = java.nio.file.Files.writeString(pasted.resolve("Pasted 1.png"), "png");
-    var elsewhere = java.nio.file.Files.writeString(base.resolve("secret.png"), "png");
-    java.nio.file.Files.writeString(root.resolve("notes.md"), "md");
+  void aPictureGoesFromTheProjectOrThePastedOnesOnly() throws IOException {
+    var base = Files.createTempDirectory("attachments").toRealPath();
+    var root = Files.createDirectories(base.resolve("project"));
+    var pasted = Files.createDirectories(base.resolve("pasted"));
+    var inside = Files.writeString(root.resolve("shot.png"), "png");
+    var kept = Files.writeString(pasted.resolve("Pasted 1.png"), "png");
+    var elsewhere = Files.writeString(base.resolve("secret.png"), "png");
+    Files.writeString(root.resolve("notes.md"), "md");
     assertThat(Attachments.picture(root, pasted, "shot.png")).contains(inside);
     assertThat(Attachments.picture(root, pasted, inside.toString())).contains(inside);
     assertThat(Attachments.picture(root, pasted, kept.toString())).contains(kept);

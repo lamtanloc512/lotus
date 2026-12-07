@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -7,11 +8,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import lotus.api.Access;
 import lotus.api.Align;
+import lotus.api.Anchor;
+import lotus.api.Color;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Role;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
@@ -71,7 +77,7 @@ final class StatusBar {
    * The problems of the project last counted, and the count: the map is immutable, so the same map
    * is the same count.
    */
-  private record Tally(Map<java.nio.file.Path, List<Lsp.Diagnostic>> of, Counts project) {}
+  private record Tally(Map<Path, List<Lsp.Diagnostic>> of, Counts project) {}
 
   private static final AtomicReference<Tally> TALLY = new AtomicReference<>();
 
@@ -104,7 +110,7 @@ final class StatusBar {
   }
 
   /** Errors and warnings in {@code file}. */
-  static Counts file(Pad.Model m, java.nio.file.Path file) {
+  static Counts file(Pad.Model m, Path file) {
     return count(m.code().problems().getOrDefault(file, List.of()));
   }
 
@@ -253,7 +259,7 @@ final class StatusBar {
   record Page(Workspace.Page page) implements Msg {}
 
   /** The menu of the language servers: each with how it is, and the ways to restart them. */
-  record ServerMenu(lotus.api.Anchor at) implements Msg {}
+  record ServerMenu(Anchor at) implements Msg {}
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
     return switch (msg) {
@@ -355,7 +361,7 @@ final class StatusBar {
               }
             });
     m.keys()
-        .waitingLabel(lotus.api.Platform.current())
+        .waitingLabel(Platform.current())
         .ifPresent(label -> right.add(text(k, label, t.foreground(), 0).key("chord")));
     m.tab().filter(_ -> !agent).ifPresent(tab -> facts(m, k, tab, right));
     if (Workbench.on(m, "terminal.button")) {
@@ -389,7 +395,7 @@ final class StatusBar {
             .height(t.space(7))
             .padding(Insets.symmetric(0, t.space(1)))
             .background(t.statusBar())
-            .access(lotus.api.Access.of(lotus.api.Role.REGION).label("Status bar")));
+            .access(Access.of(Role.REGION).label("Status bar")));
   }
 
   /** An icon toggle: dim until the pointer comes, tinted while its panel shows. */
@@ -431,8 +437,7 @@ final class StatusBar {
   }
 
   /** One line of {@code label} in {@code tone}. */
-  private static Node.Box<Pad.Msg> text(
-      Kit<Pad.Msg> k, String label, lotus.api.Color tone, int rank) {
+  private static Node.Box<Pad.Msg> text(Kit<Pad.Msg> k, String label, Color tone, int rank) {
     return item(k, k.text(label, Type.XS).color(tone).noWrap(), rank);
   }
 
@@ -464,7 +469,7 @@ final class StatusBar {
   }
 
   private static Node.Box<Pad.Msg> pressText(
-      Kit<Pad.Msg> k, String label, lotus.api.Color tone, Pad.Msg onPress, int rank) {
+      Kit<Pad.Msg> k, String label, Color tone, Pad.Msg onPress, int rank) {
     return press(k, List.of(k.text(label, Type.XS).color(tone).noWrap()), onPress, rank);
   }
 

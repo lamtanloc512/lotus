@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -43,7 +44,7 @@ final class SettingsShots {
                 new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
             var name =
                 "settings-"
-                    + section.name().toLowerCase(java.util.Locale.ROOT)
+                    + section.name().toLowerCase(Locale.ROOT)
                     + "-"
                     + (int) size.width()
                     + (theme.darkMode() ? "-dark" : "")

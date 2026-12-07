@@ -3,7 +3,9 @@ package lotus.agent.claude;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
 import java.util.Map;
+import java.util.UUID;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -82,7 +84,7 @@ class ControlLawsTest {
             .put("state", state)
             .put("uuid", "x")
             .toString();
-    assertThat(ClaudeEvents.parse(lifecycle, java.nio.file.Path.of("/w")))
+    assertThat(ClaudeEvents.parse(lifecycle, Path.of("/w")))
         .containsExactly(new ClaudeEvents.Queued(uuid, state));
     var cancel = JSON.readTree(Control.cancel("r1", uuid));
     assertThat(cancel.path("request").path("subtype").asText()).isEqualTo("cancel_async_message");
@@ -91,7 +93,7 @@ class ControlLawsTest {
 
   @Provide
   Arbitrary<String> uuids() {
-    return Arbitraries.create(() -> java.util.UUID.randomUUID().toString());
+    return Arbitraries.create(() -> UUID.randomUUID().toString());
   }
 
   @Provide

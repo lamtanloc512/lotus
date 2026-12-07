@@ -2,14 +2,19 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import javax.imageio.ImageIO;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -38,7 +43,7 @@ class SteeringTest {
   @AfterTry
   void clean() throws IOException {
     try (var walk = Files.walk(root)) {
-      walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
   }
 
@@ -50,11 +55,7 @@ class SteeringTest {
 
     @Override
     public void run(
-        Path folder,
-        String session,
-        String request,
-        Session.Mode mode,
-        java.util.function.Consumer<AgentEvent> emit) {
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       requests.add(request);
     }
 
@@ -326,14 +327,11 @@ class SteeringTest {
    */
   @Example
   void claudeCodeOffersTheBackgroundAndCodexDoesNot() {
-    for (var provider :
-        List.of(
-            lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE,
-            lotus.agent.scope.AgentSettings.Provider.CODEX)) {
+    for (var provider : List.of(AgentSettings.Provider.CLAUDE_CODE, AgentSettings.Provider.CODEX)) {
       var agent = new Steerable();
       var app =
           working(agent, true, Optional.of(new ModelMenu.Backend(provider.name(), provider, "")));
-      if (provider == lotus.agent.scope.AgentSettings.Provider.CODEX) {
+      if (provider == AgentSettings.Provider.CODEX) {
         assertThat(app.dump()).doesNotContain(HarnessView.TO_BACKGROUND);
       } else {
         app.clickOn(HarnessView.TO_BACKGROUND).settle();
@@ -347,7 +345,7 @@ class SteeringTest {
    * runs a command.
    */
   private Headless<Pad.Model, Pad.Msg> delegating(
-      Steerable agent, lotus.agent.scope.AgentSettings.Provider provider) {
+      Steerable agent, AgentSettings.Provider provider) {
     var app =
         working(agent, false, Optional.of(new ModelMenu.Backend(provider.name(), provider, "")));
     emit(
@@ -375,7 +373,7 @@ class SteeringTest {
   @Example
   void enterWhileASubAgentWorksReachesTheAgentAndTheSubAgentGoesOn() {
     var agent = new Steerable();
-    var app = delegating(agent, lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
+    var app = delegating(agent, AgentSettings.Provider.CLAUDE_CODE);
     var id = session(app).id();
     app.type("Also check the docs").key("enter").settle();
     assertThat(agent.steers).hasSize(1);
@@ -386,7 +384,7 @@ class SteeringTest {
     assertThat(agent.backgrounded).containsExactly(id + " t1");
 
     var other = new Steerable();
-    var own = delegating(other, lotus.agent.scope.AgentSettings.Provider.ANTHROPIC);
+    var own = delegating(other, AgentSettings.Provider.ANTHROPIC);
     own.type("Also check the docs").key("enter").settle();
     assertThat(other.steers).hasSize(1);
     assertThat(other.backgrounded).isEmpty();
@@ -400,14 +398,14 @@ class SteeringTest {
   @Example
   void inASubAgentsViewTheSubAgentGoesToTheBackground() {
     var agent = new Steerable();
-    var app = delegating(agent, lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE);
+    var app = delegating(agent, AgentSettings.Provider.CLAUDE_CODE);
     var id = session(app).id();
     app.send(new Harness.OpenAgent(id, "t1")).settle();
     assertThat(app.dump()).contains(HarnessView.AGENT_TO_BACKGROUND);
     app.clickOn(HarnessView.AGENT_TO_BACKGROUND).settle();
     assertThat(agent.backgrounded).containsExactly(id + " t1");
 
-    var own = delegating(new Steerable(), lotus.agent.scope.AgentSettings.Provider.ANTHROPIC);
+    var own = delegating(new Steerable(), AgentSettings.Provider.ANTHROPIC);
     own.send(new Harness.OpenAgent(session(own).id(), "t1")).settle();
     assertThat(own.dump()).doesNotContain(HarnessView.AGENT_TO_BACKGROUND);
   }
@@ -423,8 +421,7 @@ class SteeringTest {
             agent,
             true,
             Optional.of(
-                new ModelMenu.Backend(
-                    "CLAUDE_CODE", lotus.agent.scope.AgentSettings.Provider.CLAUDE_CODE, "")));
+                new ModelMenu.Backend("CLAUDE_CODE", AgentSettings.Provider.CLAUDE_CODE, "")));
     app.send(new Harness.Backgrounded(session(app).id(), false)).settle();
     assertThat(app.dump()).contains("Claude Code would not move it").doesNotContain("Codex");
   }
@@ -436,10 +433,7 @@ class SteeringTest {
   @Example
   void aSteerShowsThePictureItMentions() throws IOException {
     try (var out = Files.newOutputStream(root.resolve("Pasted shot.png"))) {
-      javax.imageio.ImageIO.write(
-          new java.awt.image.BufferedImage(40, 20, java.awt.image.BufferedImage.TYPE_INT_RGB),
-          "png",
-          out);
+      ImageIO.write(new BufferedImage(40, 20, BufferedImage.TYPE_INT_RGB), "png", out);
     }
     var app = working(new Steerable());
     app.type("Look at this @\"" + root.resolve("Pasted shot.png") + "\"").key("enter").settle();

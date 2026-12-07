@@ -3,6 +3,7 @@ package lotus.core.vt;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cells;
@@ -24,7 +25,7 @@ class TermFindLawsTest {
       new TermCells.Palette(
           Color.hex(0xCCCCCC),
           Color.hex(0x1E1E1E),
-          java.util.Collections.nCopies(16, Color.hex(0x808080)),
+          Collections.nCopies(16, Color.hex(0x808080)),
           Color.WHITE,
           Color.hex(0x264F78));
 

@@ -1,9 +1,11 @@
 package lotus.api;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -53,7 +55,7 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
   @FunctionalInterface
   interface Work<M> {
     /** Runs, sending messages through {@code emit}. */
-    void run(java.util.function.Consumer<? super M> emit) throws Exception;
+    void run(Consumer<? super M> emit) throws Exception;
   }
 
   /**
@@ -115,7 +117,7 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
    * @param message what to send then
    * @param <M> the message type
    */
-  record After<M>(java.time.Duration delay, M message) implements Leaf<M> {
+  record After<M>(Duration delay, M message) implements Leaf<M> {
     public After {
       Objects.requireNonNull(delay, "delay");
       Objects.requireNonNull(message, "message");
@@ -158,7 +160,7 @@ public sealed interface Cmd<M> permits Cmd.None, Cmd.Batch, Cmd.Leaf {
   }
 
   /** Sends {@code message} after {@code delay}; see {@link After}. */
-  static <M> Cmd<M> after(java.time.Duration delay, M message) {
+  static <M> Cmd<M> after(Duration delay, M message) {
     return new After<>(delay, message);
   }
 

@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Cmd;
 import lotus.api.Cursor;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Style;
 import lotus.api.Ui;
 import net.jqwik.api.Example;
 
@@ -28,13 +30,13 @@ class TextSelectionTest {
     Program<Model, String> program =
         Program.of(
             new Model(List.of(), ""),
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (m, ui) ->
                 UI.column(
                     UI.column(
                             UI.row(UI.text("Hello "), UI.text("world."), UI.text(m.tail())).wraps(),
                             UI.text("Next line"),
-                            UI.text("aaaa bbbb cccc").style(lotus.api.Style.empty().width(70)),
+                            UI.text("aaaa bbbb cccc").style(Style.empty().width(70)),
                             UI.button("Go", "go"),
                             m.log().contains("drop") ? UI.spacer() : UI.text("Last"))
                         .selectable(),

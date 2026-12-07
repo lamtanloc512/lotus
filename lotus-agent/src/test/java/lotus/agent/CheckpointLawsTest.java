@@ -13,6 +13,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * Rewinding a session to a request puts every file back as it was before it, and the session as it
@@ -56,8 +57,7 @@ class CheckpointLawsTest {
 
   @Property(tries = 500)
   void rewindingPutsTheFilesAndTheSessionBack(
-      @ForAll("turns") List<List<Edit>> turns,
-      @ForAll @net.jqwik.api.constraints.IntRange(max = 4) int pick) {
+      @ForAll("turns") List<List<Edit>> turns, @ForAll @IntRange(max = 4) int pick) {
     var disk = new HashMap<String, String>();
     var before = new ArrayList<Map<String, String>>();
     var s = run(turns, disk, before);

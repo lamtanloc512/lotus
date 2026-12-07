@@ -1,7 +1,19 @@
 package lotus.pad;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -11,7 +23,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
+import lotus.agent.AtomicFile;
+import lotus.api.Image;
+import lotus.api.Rope;
 
 /**
  * The editor's file work, as plain blocking functions. The program never calls them: it returns
@@ -86,16 +104,16 @@ public final class Disk {
    * @param encoding a Java charset name: {@link #UTF_8}, or the one a file that is not UTF-8 was
    *     read in
    */
-  public record Text(lotus.api.Rope text, Eol eol, String encoding) implements Contents {
+  public record Text(Rope text, Eol eol, String encoding) implements Contents {
     public Text {
-      java.util.Objects.requireNonNull(text, "text");
-      java.util.Objects.requireNonNull(eol, "eol");
-      java.util.Objects.requireNonNull(encoding, "encoding");
+      Objects.requireNonNull(text, "text");
+      Objects.requireNonNull(eol, "eol");
+      Objects.requireNonNull(encoding, "encoding");
     }
 
     /** {@code text}, a string, read in {@code encoding}. */
     public Text(String text, Eol eol, String encoding) {
-      this(lotus.api.Rope.of(text), eol, encoding);
+      this(Rope.of(text), eol, encoding);
     }
 
     /** UTF-8 text. */
@@ -123,7 +141,7 @@ public final class Disk {
 
   /** The character sets offered, Unicode first, those this Java lacks left out. */
   static final List<Encoding> ENCODINGS =
-      java.util.stream.Stream.of(
+      Stream.of(
               new Encoding(UTF_8, "Unicode (UTF-8)"),
               new Encoding("UTF-16LE", "Unicode (UTF-16 LE)"),
               new Encoding("UTF-16BE", "Unicode (UTF-16 BE)"),
@@ -148,7 +166,7 @@ public final class Disk {
               new Encoding("GBK", "Simplified Chinese (GBK)"),
               new Encoding("Big5", "Traditional Chinese (Big5)"),
               new Encoding("EUC-KR", "Korean (EUC-KR)"))
-          .filter(e -> java.nio.charset.Charset.isSupported(e.charset()))
+          .filter(e -> Charset.isSupported(e.charset()))
           .toList();
 
   /**
@@ -169,7 +187,7 @@ public final class Disk {
    * @param image the picture, read once
    * @param size the file's size in bytes
    */
-  public record Picture(lotus.api.Image image, long size) implements Contents {}
+  public record Picture(Image image, long size) implements Contents {}
 
   /**
    * A file Lotuspad does not show: not UTF-8 text and not a picture it knows (an archive, a font, a
@@ -209,7 +227,7 @@ public final class Disk {
           .map(p -> new Entry(p, Files.isDirectory(p)))
           .sorted(
               Comparator.comparing((Entry e) -> !e.folder())
-                  .thenComparing(e -> e.name().toLowerCase(java.util.Locale.ROOT)))
+                  .thenComparing(e -> e.name().toLowerCase(Locale.ROOT)))
           .toList();
     }
   }
@@ -230,7 +248,7 @@ public final class Disk {
       try (var in = Files.newInputStream(file)) {
         head = in.readNBytes(HEAD);
       }
-      var big = lotus.api.Image.of(head);
+      var big = Image.of(head);
       if (big.isPresent()) {
         return new Other(
             size,
@@ -243,7 +261,7 @@ public final class Disk {
       return fits(size) ? decode(file, head, size) : tooLarge(size);
     }
     var bytes = Files.readAllBytes(file);
-    var picture = lotus.api.Image.of(bytes);
+    var picture = Image.of(bytes);
     if (picture.isPresent()) {
       var i = picture.get();
       return (long) i.width() * i.height() > MAX_PICTURE_PIXELS
@@ -270,9 +288,9 @@ public final class Disk {
    */
   static Contents decode(byte[] bytes, long size) {
     try {
-      return decode(() -> new java.io.ByteArrayInputStream(bytes), bytes, size);
+      return decode(() -> new ByteArrayInputStream(bytes), bytes, size);
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e); // memory does not fail to read
+      throw new UncheckedIOException(e); // memory does not fail to read
     }
   }
 
@@ -285,7 +303,7 @@ public final class Disk {
 
   /** Bytes that can be read again from their start. */
   private interface Source {
-    java.io.InputStream open() throws IOException;
+    InputStream open() throws IOException;
   }
 
   private static Contents decode(Source source, byte[] head, long size) throws IOException {
@@ -311,9 +329,9 @@ public final class Disk {
    */
   static Contents decoded(byte[] bytes, String charset, long size) {
     try {
-      return decoded(() -> new java.io.ByteArrayInputStream(bytes), charset, size);
+      return decoded(() -> new ByteArrayInputStream(bytes), charset, size);
     } catch (IOException e) {
-      throw new java.io.UncheckedIOException(e);
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -324,19 +342,19 @@ public final class Disk {
    * @throws IOException if the bytes cannot be read
    */
   private static Contents decoded(Source source, String charset, long size) throws IOException {
-    java.nio.charset.CharsetDecoder decoder;
+    CharsetDecoder decoder;
     try {
       decoder =
-          java.nio.charset.Charset.forName(charset)
+          Charset.forName(charset)
               .newDecoder()
-              .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-              .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT);
     } catch (IllegalArgumentException e) {
       return new Other(size, CANNOT_SHOW);
     }
-    try (var in = new java.io.InputStreamReader(source.open(), decoder)) {
+    try (var in = new InputStreamReader(source.open(), decoder)) {
       var lines = new LineEnds(in);
-      var text = lotus.api.Rope.read(lines);
+      var text = Rope.read(lines);
       if (lines.nul) {
         return new Other(size, CANNOT_SHOW);
       }
@@ -350,12 +368,12 @@ public final class Disk {
    * A reader that turns {@code \r\n} and a lone {@code \r} into {@code \n} as it reads, noting
    * whether it saw {@code \r\n} and whether it saw a NUL. Mutable, confined to one read.
    */
-  static final class LineEnds extends java.io.Reader {
-    private final java.io.Reader in;
+  static final class LineEnds extends Reader {
+    private final Reader in;
     private boolean afterCr;
     boolean crlf, nul;
 
-    LineEnds(java.io.Reader in) {
+    LineEnds(Reader in) {
       this.in = in;
     }
 
@@ -438,10 +456,10 @@ public final class Disk {
     if (file.getParent() != null) {
       Files.createDirectories(file.getParent());
     }
-    lotus.agent.AtomicFile.write(
+    AtomicFile.write(
         file,
         stream -> {
-          var out = new java.io.OutputStreamWriter(stream, encoder(cs));
+          var out = new OutputStreamWriter(stream, encoder(cs));
           for (int i = 0; i < text.length(); ) {
             int j = sliceEnd(text, i);
             var part = text.subSequence(i, j).toString();
@@ -461,8 +479,8 @@ public final class Disk {
   static byte[] encode(CharSequence text, String charset) throws IOException {
     var cs = charset(charset);
     check(text, cs);
-    var bytes = new java.io.ByteArrayOutputStream();
-    try (var out = new java.io.OutputStreamWriter(bytes, encoder(cs))) {
+    var bytes = new ByteArrayOutputStream();
+    try (var out = new OutputStreamWriter(bytes, encoder(cs))) {
       for (int i = 0; i < text.length(); ) {
         int j = sliceEnd(text, i);
         out.write(text.subSequence(i, j).toString());
@@ -472,18 +490,18 @@ public final class Disk {
     return bytes.toByteArray();
   }
 
-  private static java.nio.charset.Charset charset(String charset) throws IOException {
+  private static Charset charset(String charset) throws IOException {
     try {
-      return java.nio.charset.Charset.forName(charset);
+      return Charset.forName(charset);
     } catch (IllegalArgumentException e) {
       throw new IOException("Java does not know the character set " + charset);
     }
   }
 
-  private static java.nio.charset.CharsetEncoder encoder(java.nio.charset.Charset cs) {
+  private static CharsetEncoder encoder(Charset cs) {
     return cs.newEncoder()
-        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT);
   }
 
   /**
@@ -502,7 +520,7 @@ public final class Disk {
    * Fails, naming the character and its line, unless {@code cs} can hold every character of {@code
    * text}. A slice at a time; only a slice that fails is looked at character by character.
    */
-  private static void check(CharSequence text, java.nio.charset.Charset cs) throws IOException {
+  private static void check(CharSequence text, Charset cs) throws IOException {
     var encoder = encoder(cs);
     for (int i = 0; i < text.length(); ) {
       int j = sliceEnd(text, i);
@@ -544,12 +562,12 @@ public final class Disk {
       raw =
           StandardCharsets.UTF_8
               .newDecoder()
-              .decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(file)))
+              .decode(ByteBuffer.wrap(Files.readAllBytes(file)))
               .toString();
     } catch (CharacterCodingException e) {
       throw new IOException("not valid UTF-8 text");
     }
-    lotus.agent.AtomicFile.writeBytes(file, Lsp.apply(raw, edits).getBytes(StandardCharsets.UTF_8));
+    AtomicFile.writeBytes(file, Lsp.apply(raw, edits).getBytes(StandardCharsets.UTF_8));
   }
 
   /**
@@ -660,7 +678,7 @@ public final class Disk {
     }
     var out =
         text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
-    lotus.agent.AtomicFile.writeString(file, out);
+    AtomicFile.writeString(file, out);
     return file;
   }
 
@@ -693,7 +711,7 @@ public final class Disk {
     }
     var out =
         text.isEmpty() || text.endsWith("\n") ? text + line + "\n" : text + "\n" + line + "\n";
-    lotus.agent.AtomicFile.writeString(file, out);
+    AtomicFile.writeString(file, out);
     return file;
   }
 }

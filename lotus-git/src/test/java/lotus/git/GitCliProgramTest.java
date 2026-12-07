@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import lotus.git.Git.Compare;
 import lotus.git.Git.Rev;
 import net.jqwik.api.Arbitraries;
@@ -180,7 +181,7 @@ class GitCliProgramTest {
     assertThat(lines.get(0)).isEqualTo(root.toRealPath().toString());
     assertThat(lines.subList(1, 1 + 4 + Git.Args.STATUS.size()))
         .containsExactlyElementsOf(
-            java.util.stream.Stream.concat(
+            Stream.concat(
                     List.of("-c", "color.ui=false", "-c", "core.quotePath=false").stream(),
                     Git.Args.STATUS.stream())
                 .toList());

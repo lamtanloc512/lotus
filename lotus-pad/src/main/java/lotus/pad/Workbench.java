@@ -1,11 +1,14 @@
 package lotus.pad;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -87,7 +90,7 @@ final class Workbench {
    * With {@code close_on_file_delete}, a command per open file in {@code folders} that asks whether
    * it is gone.
    */
-  static Cmd<Pad.Msg> askGone(Model m, java.util.Set<Path> folders) {
+  static Cmd<Pad.Msg> askGone(Model m, Set<Path> folders) {
     if (!on(m, "close_on_file_delete")) {
       return Cmd.none();
     }
@@ -98,7 +101,7 @@ final class Workbench {
         all =
             all.combine(
                 Cmd.perform(
-                    () -> java.nio.file.Files.notExists(file),
+                    () -> Files.notExists(file),
                     r -> new Gone(d.id(), r.fold(b -> b, e -> false))));
       }
     }
@@ -236,8 +239,7 @@ final class Workbench {
       }
       out.add(e);
     }
-    Comparator<Disk.Entry> byName =
-        Comparator.comparing(e -> e.name().toLowerCase(java.util.Locale.ROOT));
+    Comparator<Disk.Entry> byName = Comparator.comparing(e -> e.name().toLowerCase(Locale.ROOT));
     var order =
         switch (options(m).choice("project_panel.sort_mode", Sort.class)) {
           case DIRECTORIES_FIRST ->

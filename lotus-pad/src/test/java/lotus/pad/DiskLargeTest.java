@@ -7,6 +7,8 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Comparator;
 import lotus.api.Rope;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -15,6 +17,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import org.assertj.core.api.Assertions;
 
 /**
  * Large files (task 1.14): text is decoded as it is read, into a rope, and written a slice at a
@@ -78,7 +81,7 @@ class DiskLargeTest {
       assertThat(Files.mismatch(file, copy)).isEqualTo(-1);
     } finally {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -89,7 +92,7 @@ class DiskLargeTest {
     try {
       var file = dir.resolve("latin.txt");
       var bytes = new byte[(int) Disk.MAX_PICTURE_BYTES + 10];
-      java.util.Arrays.fill(bytes, (byte) 'a');
+      Arrays.fill(bytes, (byte) 'a');
       bytes[bytes.length - 2] = (byte) 0xe9; // é in Windows 1252, malformed in UTF-8
       bytes[bytes.length - 1] = '\n';
       Files.write(file, bytes);
@@ -99,7 +102,7 @@ class DiskLargeTest {
       assertThat(((Disk.Text) read).text().charAt(bytes.length - 2)).isEqualTo('é');
     } finally {
       try (var walk = Files.walk(dir)) {
-        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }
@@ -114,7 +117,7 @@ class DiskLargeTest {
   @Example
   void aCharacterTheCharsetCannotHoldIsNamedWithItsLineInARope() {
     var text = Rope.of("ok\n".repeat(70_000) + "日\n");
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Disk.encode(text, "windows-1252"))
+    Assertions.assertThatThrownBy(() -> Disk.encode(text, "windows-1252"))
         .hasMessageContaining("line 70001");
   }
 }

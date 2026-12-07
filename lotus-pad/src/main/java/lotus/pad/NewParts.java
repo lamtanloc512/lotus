@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -68,7 +69,7 @@ final class NewParts {
     var target = line.strip();
     if (target.startsWith("http://") || target.startsWith("https://")) {
       try {
-        var uri = java.net.URI.create(target);
+        var uri = URI.create(target);
         if (uri.getHost() == null || target.chars().anyMatch(Character::isWhitespace)) {
           return Result.err("That address has no host");
         }

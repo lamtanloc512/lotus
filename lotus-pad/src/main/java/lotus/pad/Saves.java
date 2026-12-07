@@ -7,6 +7,7 @@ import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.api.Rope;
 
 /**
  * What a save does before it writes (task 5.11): reads the file's {@code .editorconfig}, has the
@@ -34,11 +35,7 @@ final class Saves {
    * file}.
    */
   record Formatted(
-      int id,
-      Path file,
-      lotus.api.Rope before,
-      Map<String, String> config,
-      Result<List<Lsp.Edit>> edits)
+      int id, Path file, Rope before, Map<String, String> config, Result<List<Lsp.Edit>> edits)
       implements Msg {
     Formatted {
       config = Map.copyOf(config);

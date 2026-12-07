@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Set;
+import lotus.process.Programs;
 import net.jqwik.api.Example;
 
 /**
@@ -28,9 +31,7 @@ class LspSearchLawsTest {
    * only.
    */
   private static String named(String program) {
-    return lotus.process.Programs.Rules.current() == lotus.process.Programs.Rules.WINDOWS
-        ? program + ".exe"
-        : program;
+    return Programs.Rules.current() == Programs.Rules.WINDOWS ? program + ".exe" : program;
   }
 
   /**
@@ -105,17 +106,16 @@ class LspSearchLawsTest {
       assertThat(clients.language(file))
           .as("the folders above were walked already")
           .contains("java");
-      clients.foldersChanged(java.util.Set.of(folder(root, "elsewhere")));
+      clients.foldersChanged(Set.of(folder(root, "elsewhere")));
       assertThat(clients.language(file))
           .as("a change beside the project changes nothing")
           .contains("java");
-      clients.foldersChanged(java.util.Set.of(settings.getParent()));
+      clients.foldersChanged(Set.of(settings.getParent()));
       assertThat(clients.language(file))
           .as("the watcher's news of .lotuspad finds the file")
           .isEmpty();
       Files.writeString(settings, "{\"languageServers\": {\"java\": {\"disabled\": false}}}");
-      Files.setLastModifiedTime(
-          settings, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 5000));
+      Files.setLastModifiedTime(settings, FileTime.fromMillis(System.currentTimeMillis() + 5000));
       assertThat(clients.language(file))
           .as("the file found is read again when it changes")
           .contains("java");

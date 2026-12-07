@@ -6,18 +6,22 @@ import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Month;
 import java.time.ZoneOffset;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lotus.api.Color;
 import lotus.api.Drawing;
@@ -511,7 +515,7 @@ final class MermaidGantt {
   /** The pattern a date format's tokens make, with one group per token and the tokens in order. */
   private record Format(Pattern pattern, List<String> tokens) {}
 
-  private static final Map<String, Format> MADE = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final Map<String, Format> MADE = new ConcurrentHashMap<>();
 
   private static Format format(String format) {
     if (MADE.size() > 64) {
@@ -608,7 +612,7 @@ final class MermaidGantt {
     }
   }
 
-  private static OptionalLong fields(java.util.regex.Matcher m, List<String> tokens) {
+  private static OptionalLong fields(Matcher m, List<String> tokens) {
     int year = 1970;
     int month = 1;
     int day = 1;
@@ -677,7 +681,7 @@ final class MermaidGantt {
   }
 
   private static Optional<Integer> month(String name) {
-    for (var mo : java.time.Month.values()) {
+    for (var mo : Month.values()) {
       var full = mo.getDisplayName(TextStyle.FULL, Locale.ENGLISH);
       if (full.equalsIgnoreCase(name) || full.substring(0, 3).equalsIgnoreCase(name)) {
         return Optional.of(mo.getValue());
@@ -942,7 +946,7 @@ final class MermaidGantt {
     float plot = Math.max(PLOT_MIN, WIDTH - MARGIN * 2 - column);
     var probe = new Laid(x0, plot, g.from(), g.to(), top, List.of(), Map.of(), column, 0, 0);
     var bars = new ArrayList<Box>();
-    var bands = new java.util.LinkedHashMap<Integer, Box>();
+    var bands = new LinkedHashMap<Integer, Box>();
     var rows = g.rows();
     float right = x0 + plot + AXIS_TEXT * 2.5f;
     for (int i = 0; i < rows.size(); i++) {

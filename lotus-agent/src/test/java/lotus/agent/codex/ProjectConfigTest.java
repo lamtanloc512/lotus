@@ -3,6 +3,7 @@ package lotus.agent.codex;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -131,7 +132,7 @@ class ProjectConfigTest {
 
   @Example
   void theDecisionsAreATomlInlineTable() {
-    var levels = new java.util.LinkedHashMap<String, String>();
+    var levels = new LinkedHashMap<String, String>();
     levels.put("C:\\Users\\a \"b\"", "trusted");
     levels.put("/", "untrusted");
     assertThat(ProjectConfig.toml(levels))

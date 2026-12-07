@@ -6,15 +6,19 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import javax.imageio.ImageIO;
+import lotus.api.Cmd;
 import lotus.api.Color;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.core.Headless;
 import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterContainer;
 
 /**
  * A fold's chevron is drawn in its column after the numbers: open ones only under the pointer,
@@ -26,7 +30,7 @@ class FoldColumnPaintTest {
   private static final Ui<String> UI = Ui.of();
   private static final SkiaText SKIA = SkiaText.inter();
 
-  @net.jqwik.api.lifecycle.AfterContainer
+  @AfterContainer
   static void closeFonts() {
     SKIA.close();
   }
@@ -35,17 +39,17 @@ class FoldColumnPaintTest {
     Program<String, String> program =
         Program.of(
             "",
-            lotus.api.Cmd.none(),
+            Cmd.none(),
             (s, ui) ->
                 UI.column(
                         UI.editor("def f():\n    a = 1\n    b = 2\nx = 1\n", t -> t)
                             .lineNumbers(true)
                             .minimap(false)
                             .folding(true)
-                            .style(lotus.api.Style.empty().background(PAPER))
+                            .style(Style.empty().background(PAPER))
                             .grow(1))
                     .grow(1),
-            (s, msg) -> lotus.api.Next.of(s));
+            (s, msg) -> Next.of(s));
     return Headless.start(program, Size.of(400, 200), TextMeasurer.monospace(), Platform.MAC)
         .settle();
   }

@@ -2,6 +2,7 @@ package lotus.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -38,8 +39,7 @@ class HooksLawsTest {
   void aPathIsOneShellWord(@ForAll("names") String name) throws Exception {
     var command = "printf %s " + Hooks.quote(name);
     var p = new ProcessBuilder("/bin/sh", "-c", command).redirectErrorStream(true).start();
-    var out =
-        new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     p.waitFor();
     assertThat(out).isEqualTo(name);
   }

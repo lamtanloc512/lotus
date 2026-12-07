@@ -1,5 +1,6 @@
 package lotus.desktop;
 
+import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -7,6 +8,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.util.Map;
 
 /**
  * The Objective-C runtime through the Foreign Function API, macOS only: just enough to send
@@ -20,7 +22,7 @@ final class Objc {
   private Objc() {}
 
   private static final ValueLayout.OfLong LONG = ValueLayout.JAVA_LONG;
-  private static final java.lang.foreign.AddressLayout PTR = ValueLayout.ADDRESS;
+  private static final AddressLayout PTR = ValueLayout.ADDRESS;
   private static final Linker LINKER = Linker.nativeLinker();
   private static final SymbolLookup OBJC =
       SymbolLookup.libraryLookup("/usr/lib/libobjc.A.dylib", Arena.global());
@@ -193,7 +195,7 @@ final class Objc {
    * implementation, each taking one object and returning nothing) run their implementations; made
    * once per process.
    */
-  static MemorySegment defineClass(String name, java.util.Map<String, MemorySegment> methods) {
+  static MemorySegment defineClass(String name, Map<String, MemorySegment> methods) {
     var existing = cls(name);
     if (!existing.equals(MemorySegment.NULL)) {
       return existing;

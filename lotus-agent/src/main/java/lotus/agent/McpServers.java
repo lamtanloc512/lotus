@@ -3,8 +3,12 @@ package lotus.agent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Consumer;
 
 /**
  * The MCP servers the agent may use, read from a settings file in the shape other agents share
@@ -110,7 +114,7 @@ public final class McpServers {
       }
       var command = s.text("command").orElse("");
       var url = s.text("url").orElse("");
-      var type = s.text("type").orElse("").toLowerCase(java.util.Locale.ROOT);
+      var type = s.text("type").orElse("").toLowerCase(Locale.ROOT);
       var args = new ArrayList<String>();
       for (var a : s.array("args")) {
         if (a instanceof Json.Str(var v)) {
@@ -136,7 +140,7 @@ public final class McpServers {
     return new Read(out, problems);
   }
 
-  private static Map<String, String> strings(java.util.Optional<Json> value) {
+  private static Map<String, String> strings(Optional<Json> value) {
     var out = new LinkedHashMap<String, String>();
     if (value.orElse(null) instanceof Json.Obj o) {
       o.fields()
@@ -182,28 +186,27 @@ public final class McpServers {
    * file then reads the server; putting twice is putting once; {@link #remove} of its name gives
    * the other members back.
    */
-  public static java.util.Optional<String> put(String json, Server server) {
+  public static Optional<String> put(String json, Server server) {
     return edit(json, servers -> servers.put(server.name(), json(server)));
   }
 
   /** The settings file {@code json} without the server {@code name}; empty as for {@link #put}. */
-  public static java.util.Optional<String> remove(String json, String name) {
+  public static Optional<String> remove(String json, String name) {
     return edit(json, servers -> servers.remove(name));
   }
 
-  private static java.util.Optional<String> edit(
-      String json, java.util.function.Consumer<Map<String, Json>> change) {
-    var file = json.isBlank() ? java.util.Optional.of(new Json.Obj(Map.of())) : Json.object(json);
+  private static Optional<String> edit(String json, Consumer<Map<String, Json>> change) {
+    var file = json.isBlank() ? Optional.of(new Json.Obj(Map.of())) : Json.object(json);
     return file.flatMap(f -> {
       var fields = new LinkedHashMap<>(f.fields());
       var old = fields.getOrDefault("mcpServers", new Json.Obj(Map.of()));
       if (!(old instanceof Json.Obj o)) {
-        return java.util.Optional.empty();
+        return Optional.empty();
       }
       var servers = new LinkedHashMap<>(o.fields());
       change.accept(servers);
       fields.put("mcpServers", new Json.Obj(servers));
-      return java.util.Optional.of(new Json.Obj(fields).render() + "\n");
+      return Optional.of(new Json.Obj(fields).render() + "\n");
     });
   }
 
@@ -227,14 +230,14 @@ public final class McpServers {
 
   private static Json strings(Map<String, String> map) {
     var fields = new LinkedHashMap<String, Json>();
-    new java.util.TreeMap<>(map).forEach((k, v) -> fields.put(k, new Json.Str(v)));
+    new TreeMap<>(map).forEach((k, v) -> fields.put(k, new Json.Str(v)));
     return new Json.Obj(fields);
   }
 
   private static String object(Map<String, String> map) {
     var out = new StringBuilder("{");
     int i = 0;
-    for (var e : new java.util.TreeMap<>(map).entrySet()) {
+    for (var e : new TreeMap<>(map).entrySet()) {
       out.append(i++ == 0 ? "" : ", ")
           .append(quote(e.getKey()))
           .append(": ")

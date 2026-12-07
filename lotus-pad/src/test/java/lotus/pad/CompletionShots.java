@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Theme;
@@ -46,7 +48,7 @@ final class CompletionShots {
     public void open(Path root, Path file, String text, long seq) {}
 
     @Override
-    public void change(Path root, Path file, lotus.api.Rope text, long seq) {}
+    public void change(Path root, Path file, Rope text, long seq) {}
 
     @Override
     public void save(Path file, long seq) {}
@@ -163,7 +165,7 @@ final class CompletionShots {
                 "",
                 0,
                 read.stops());
-        app.send(new Code.Completed(doc.id(), end, lotus.api.Result.ok(List.of(call)))).settle();
+        app.send(new Code.Completed(doc.id(), end, Result.ok(List.of(call)))).settle();
         app.send(new Code.Accept()).settle();
         write(out, "snippet-first-place" + suffix, app, text, theme);
       }

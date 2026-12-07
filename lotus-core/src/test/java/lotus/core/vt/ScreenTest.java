@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import lotus.core.vt.Cursor.Shape;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class ScreenTest {
@@ -435,12 +436,9 @@ class ScreenTest {
 
   @Test
   void badSizesAreRefused() {
-    org.junit.jupiter.api.Assertions.assertThrows(
-        IllegalArgumentException.class, () -> Screen.blank(0, 5));
-    org.junit.jupiter.api.Assertions.assertThrows(
-        IllegalArgumentException.class, () -> Screen.blank(5, 0));
-    org.junit.jupiter.api.Assertions.assertThrows(
-        IllegalArgumentException.class, () -> Screen.blank(5, 5).resize(0, 1));
+    Assertions.assertThrows(IllegalArgumentException.class, () -> Screen.blank(0, 5));
+    Assertions.assertThrows(IllegalArgumentException.class, () -> Screen.blank(5, 0));
+    Assertions.assertThrows(IllegalArgumentException.class, () -> Screen.blank(5, 5).resize(0, 1));
   }
 
   @Test
