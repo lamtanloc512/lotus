@@ -957,12 +957,27 @@ final class HarnessView {
                         ui.row(ui.row().width(0).grow(used).background(Menus.levelColor(use.level(), t)),
                                 ui.row().width(0).grow(1 - used)).height(4).radius(2).background(t.muted()).clip())
                 .gap(t.space(1.5f)).key("context"));
+        rows.add(idRow(k, "Session", s.id(), "Copy the session's id").key("session-id"));
+        if (s.backend().known() && !s.backend().id().equals(s.id())) {
+            rows.add(idRow(k, "Backend", s.backend().id(), "Copy " + s.backend().name() + "'s id for this conversation")
+                    .key("backend-id"));
+        }
         for (var e : facts.entrySet()) {
             rows.add(ui.row(k.text(e.getKey(), Type.XS).color(t.mutedForeground()).width(t.space(16)),
                             k.text(e.getValue(), Type.XS).color(t.foreground()).grow(1))
                     .align(Align.START).key(e.getKey()));
         }
         return ui.column(rows).gap(t.space(2.5f));
+    }
+
+    /** An id in the Overview's facts: its label, the id in the code font, and a button that copies it. */
+    private static Node.Box<Pad.Msg> idRow(Kit<Pad.Msg> k, String label, String id, String copy) {
+        var ui = k.ui();
+        var t = k.theme();
+        return ui.row(k.text(label, Type.XS).color(t.mutedForeground()).width(t.space(16)),
+                        k.text(id, Type.XS).color(t.foreground()).fontFamily(t.fonts().mono()).maxLines(1).grow(1),
+                        k.iconButton(Icons.COPY, new Menus.Copy(id), Kit.Size.XS, copy))
+                .align(Align.CENTER);
     }
 
     /** A plan's steps, each with its mark. */

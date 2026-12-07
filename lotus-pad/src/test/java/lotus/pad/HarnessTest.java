@@ -908,6 +908,19 @@ class HarnessTest {
         assertThat(app.dump()).doesNotContain("Ask the agent to do something");
     }
 
+    /** The Overview names the shown session by its id, with a button that copies it, and follows the shown tab. */
+    @Example
+    void theOverviewShowsTheSessionsId() {
+        var app = harness(new Scripted());
+        app.type("Say one").key("enter").settle();
+        app.key("mod-n").settle();
+        app.type("Say two").key("enter").settle();
+        app.key("mod-alt-b").settle();
+        assertThat(app.dump()).contains("text \"Session\"").contains("text \"s2\"");
+        app.send(new Harness.PickSession(0)).settle();
+        assertThat(app.dump()).contains("text \"s1\"").doesNotContain("text \"s2\"");
+    }
+
     /** Without a model, the card offers to sign in with a Console account; it waits for the browser, then works. */
     @Example
     void signingInWithTheConsoleSetsUpTheModel() {
