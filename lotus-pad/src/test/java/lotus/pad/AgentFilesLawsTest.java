@@ -12,7 +12,10 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
-/** Laws of {@link AgentFiles}: a file is found however the model spells its path, and its folders are listed again. */
+/**
+ * Laws of {@link AgentFiles}: a file is found however the model spells its
+ * path, and its folders are listed again.
+ */
 class AgentFilesLawsTest {
 
     @Provide
@@ -22,6 +25,7 @@ class AgentFilesLawsTest {
     }
 
     private static Session changed(List<String> paths) {
+        System.out.println("Heey?");
         var s = Session.start("s", Session.Mode.ASK);
         for (var p : paths) {
             s = Session.apply(s, new AgentEvent.FileChanged(p, "", "text\n"));
@@ -29,11 +33,15 @@ class AgentFilesLawsTest {
         return s;
     }
 
-    /** However the path is written (as it is, with ./ in front, with a detour, in full) it finds the change it names. */
+    /**
+     * However the path is written (as it is, with ./ in front, with a detour, in
+     * full) it finds the change it names.
+     */
     @Property
     void aChangeIsFoundByAnySpellingOfItsPath(@ForAll("paths") String path) {
         var s = changed(List.of(path));
-        for (var spelling : List.of(path, "./" + path, "x/../" + path, "/work/project/" + path, path.replace("/", "//"))) {
+        for (var spelling : List.of(path, "./" + path, "x/../" + path, "/work/project/" + path,
+                path.replace("/", "//"))) {
             assertThat(AgentFiles.changed(s, spelling)).as(spelling).contains(path);
         }
     }
@@ -46,7 +54,10 @@ class AgentFilesLawsTest {
         assertThat(AgentFiles.changed(s, "")).isEmpty();
     }
 
-    /** Every folder from the root down to a changed file is listed again, and none outside the root. */
+    /**
+     * Every folder from the root down to a changed file is listed again, and none
+     * outside the root.
+     */
     @Property
     void everyFolderOnTheWayToAFileIsListed(@ForAll("paths") String path) {
         var root = Path.of("/work/project");
