@@ -80,7 +80,7 @@ class QuestionCardTest {
                 emit.accept(new AgentEvent.ToolCall("q1", Questions.TOOL, inputs.get("q1"), ""));
                 emit.accept(new AgentEvent.ToolResult("q1", "answered", AgentEvent.Outcome.DONE));
             } else {
-                emit.accept(new AgentEvent.ToolResult("q1", "dismissed", AgentEvent.Outcome.DENIED));
+                emit.accept(new AgentEvent.ToolResult("q1", Questions.SKIPPED, AgentEvent.Outcome.DENIED));
             }
             emit.accept(new AgentEvent.Text("b1", "Thanks."));
             emit.accept(new AgentEvent.Finished("", false));
@@ -200,5 +200,81 @@ class QuestionCardTest {
         app.type("x").settle().key("down").key("enter").settle();
         assertThat(app.state().harness().layout().chat().asks()).isEmpty();
         assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+    }
+
+    private static Session.Tool call(Session.ToolState state, String input, String output) {
+        return new Session.Tool("q1", Questions.TOOL, input, "", state, output);
+    }
+
+    @Example
+    void eachStateOfTheCallReadsAsWhatHappened() {
+        var q = Questions.parse(INPUT).orElseThrow().questions().getFirst();
+        var answered = Questions.parse(INPUT).orElseThrow().answered(INPUT,
+                List.of(Questions.Pick.NONE.toggle(1, false), Questions.Pick.NONE.toggle(0, true)));
+        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, INPUT, ""), q)).isEqualTo(QuestionCard.WAITING);
+        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, answered, ""), q)).isEqualTo("Redis");
+        assertThat(QuestionCard.shown(call(Session.ToolState.DONE, answered, "answered"), q)).isEqualTo("Redis");
+        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, Questions.SKIPPED), q))
+                .isEqualTo(QuestionCard.SKIPPED);
+        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, "Stopped"), q))
+                .isEqualTo(QuestionCard.NOT_ANSWERED);
+        assertThat(QuestionCard.shown(call(Session.ToolState.FAILED, INPUT, "boom"), q))
+                .isEqualTo(QuestionCard.NOT_ANSWERED);
+    }
+
+    /** Asks, and on an answer reports nothing more for now: what the card leaves behind at once. */
+    static final class Slow implements AgentPort {
+        @Override
+        public List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return List.of();
+        }
+
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.ToolCall("q1", Questions.TOOL, INPUT, ""));
+            emit.accept(new AgentEvent.Approval("r1", List.of("q1")));
+        }
+
+        @Override
+        public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode,
+                           Consumer<AgentEvent> emit) {
+        }
+
+        @Override
+        public void stop(String session) {
+        }
+
+        @Override
+        public boolean ready() {
+            return true;
+        }
+
+        @Override
+        public String model() {
+            return "test";
+        }
+
+        @Override
+        public String saveKey(String key) {
+            return "";
+        }
+    }
+
+    @Example
+    void theAnswersShowAtOnceAfterSubmit() {
+        var app = harness(root, new Slow());
+        app.type("Set it up").key("enter").settle();
+        app.press("Redis").settle().press("Auth").settle().press(QuestionCard.SUBMIT).settle();
+        assertThat(app.dump()).doesNotContain("The agent asks you").contains("text \"Redis\"")
+                .doesNotContain(QuestionCard.SKIPPED).doesNotContain(QuestionCard.WAITING);
+    }
+
+    @Example
+    void aStoppedRunReadsNotAnswered() {
+        var app = harness(root, new Slow());
+        app.type("Set it up").key("enter").settle();
+        app.send(new Harness.Event(app.state().harness().session().id(), new AgentEvent.Finished("", true))).settle();
+        assertThat(app.dump()).doesNotContain("The agent asks you").contains(QuestionCard.NOT_ANSWERED)
+                .doesNotContain("text \"" + QuestionCard.SKIPPED + "\"");
     }
 }

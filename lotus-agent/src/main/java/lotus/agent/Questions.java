@@ -36,6 +36,10 @@ public record Questions(List<Question> questions) {
     /** Claude Code's name for the tool that asks. */
     public static final String TOOL = "AskUserQuestion";
 
+    /** What the agent is told when the user dismisses its questions, and what the dismissed call gives back. */
+    public static final String SKIPPED = "The user dismissed the questions without answering. Go on without their"
+            + " answers, or ask in your reply.";
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public Questions {

@@ -184,6 +184,26 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                 "enter", new Harness.Asking(call, new Here()), "mod-enter", new Harness.Answer(true));
     }
 
+    /** What an answer reads as while the user has not given it, once they dismissed it, and once the run ended. */
+    static final String WAITING = "Waiting for your answer", SKIPPED = "Skipped", NOT_ANSWERED = "Not answered";
+
+    /**
+     * What the transcript says {@code tool} was answered to {@code q}: the answer once the call carries one; else
+     * {@link #WAITING} while it runs, {@link #SKIPPED} when the user dismissed it, {@link #NOT_ANSWERED} when the run
+     * stopped or failed first.
+     */
+    static String shown(Session.Tool tool, Questions.Question q) {
+        var answer = Questions.answers(tool.input()).getOrDefault(q.text(), "");
+        if (!answer.isEmpty()) {
+            return answer;
+        }
+        return switch (tool.state()) {
+            case RUNNING, ASKING -> WAITING;
+            case DENIED -> tool.output().contains(Questions.SKIPPED) ? SKIPPED : NOT_ANSWERED;
+            case DONE, FAILED -> NOT_ANSWERED;
+        };
+    }
+
     /** What the card's Submit and Skip buttons say. */
     static final String SUBMIT = "Submit", SKIP = "Skip";
 
@@ -288,8 +308,8 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     }
 
     /**
-     * An answered question call in the transcript: each question and what the user answered, or that they skipped
-     * it; nothing while it waits, since the card shows it then.
+     * A question call in the transcript: each question and what the user answered ({@link #shown}); nothing while it
+     * asks, since the card shows it then.
      */
     static Optional<Node<Pad.Msg>> record(Session.Tool tool, Kit<Pad.Msg> k) {
         if (tool.state() == Session.ToolState.ASKING) {
@@ -301,14 +321,14 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         }
         var ui = k.ui();
         var t = k.theme();
-        var answers = Questions.answers(tool.input());
         var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var question : q.get().questions()) {
-            var answer = answers.getOrDefault(question.text(), "");
+            var answer = shown(tool, question);
+            boolean given = !answer.equals(WAITING) && !answer.equals(SKIPPED) && !answer.equals(NOT_ANSWERED);
             lines.add(ui.row(k.text(question.text(), Type.SM).color(t.mutedForeground()).giveUp(1),
                             k.icon(Icons.ARROW_RIGHT, 12).color(t.mutedForeground()),
-                            k.text(answer.isEmpty() ? "Skipped" : answer, Type.SM).fontWeight(FontWeight.MEDIUM)
-                                    .color(answer.isEmpty() ? t.mutedForeground() : t.foreground()))
+                            k.text(answer, Type.SM).fontWeight(given ? FontWeight.MEDIUM : FontWeight.REGULAR)
+                                    .color(given ? t.foreground() : t.mutedForeground()))
                     .gap(t.space(2)).align(Align.CENTER).key(question.text()));
         }
         return Optional.of(ui.row(k.icon(Icons.MESSAGE_SQUARE, 14).color(t.mutedForeground()),

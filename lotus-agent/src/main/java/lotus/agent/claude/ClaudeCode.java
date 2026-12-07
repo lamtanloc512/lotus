@@ -1073,8 +1073,7 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /** What Lotuspad tells the model when the user dismisses its questions. */
-    static final String SKIPPED = "The user dismissed the questions without answering. Go on without their answers,"
-            + " or ask in your reply.";
+    static final String SKIPPED = Questions.SKIPPED;
 
     /** Acts on one event; {@code true} when the run ends here (finished, or waiting for an answer). */
     private boolean handle(String session, Proc p, ClaudeEvents.Event e, Consumer<AgentEvent> emit) {

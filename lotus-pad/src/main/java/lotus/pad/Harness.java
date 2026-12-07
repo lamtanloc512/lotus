@@ -1484,7 +1484,12 @@ final class Harness {
                 var root = h.layout().root(id, m.root());
                 var mode = s.mode();
                 long run = RUNS.incrementAndGet();
-                yield Next.of(m.harness(h.put(s.answered()).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
+                var next = s.answered();
+                for (var e : inputs.entrySet()) {
+                    boolean own = next.items().stream().anyMatch(i -> i instanceof Session.Tool t && t.call().equals(e.getKey()));
+                    next = !own ? next : Session.apply(next, new AgentEvent.ToolCall(e.getKey(), lotus.agent.Questions.TOOL, e.getValue(), ""));
+                }
+                yield Next.of(m.harness(h.put(next).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
                         Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, inputs, mode,
                                 e -> emit.accept(new Ran(run, new Event(id, e)))), r -> new Ran(run, new Ended(id, r))));
             }
