@@ -147,8 +147,16 @@ class SnapshotTest {
         }
         float inkCentre = (top + bottom + 1) / 2f / 4;
         assertThat(inkCentre).as("ink centre for %s px at %s", size, leading)
-                .isCloseTo(24f, org.assertj.core.api.Assertions.within(0.5f)); // hinting snaps cap edges to the pixel grid
+                .isCloseTo(24f, org.assertj.core.api.Assertions.within(CAP_CENTRE_TOLERANCE));
     }
+
+    /**
+     * How far the capitals' ink centre may sit from the row's middle. Inter's cap height is twice the distance from
+     * the centre of its line box to its baseline, so the centre is exact in layout; what is left is drawing. FreeType
+     * (Linux) hints the glyphs, snapping cap edges to the pixel grid: half a pixel. CoreText (macOS) draws them
+     * unhinted, with the round letters' overshoot and edges between pixels: 23.375 to 24.25 measured over these sizes.
+     */
+    private static final float CAP_CENTRE_TOLERANCE = System.getProperty("os.name", "").startsWith("Mac") ? 0.75f : 0.5f;
 
     @net.jqwik.api.Provide
     net.jqwik.api.Arbitrary<Float> sizes() {
