@@ -80,7 +80,10 @@ class DisplayMapLawsTest {
     for (var row : map.all()) {
       var s = lines.line(row.line());
       int base = lines.start(row.line());
-      int width = Lines.column(s, row.end() - base) - Lines.column(s, row.start() - base);
+      int width =
+          map.indent(row)
+              + Lines.column(s, row.end() - base)
+              - Lines.column(s, row.start() - base);
       int chars = Graphemes.boundaries(text.substring(row.start(), row.end())).length - 1;
       if (chars > 1) {
         assertThat(width).isLessThanOrEqualTo(wrap);
@@ -145,6 +148,7 @@ class DisplayMapLawsTest {
    * The cuts with each row's first column counted from the line's start, as they were found before.
    */
   private static int[] cutsCountedAfresh(String s, int wrap) {
+    int hang = indentation(s) == s.length() ? 0 : Math.min(Lines.column(s, indentation(s)), wrap / 2);
     var out = new ArrayList<Integer>(List.of(0));
     int rowStart = 0;
     int col = 0;
@@ -156,7 +160,7 @@ class DisplayMapLawsTest {
         continue;
       }
       int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
-      while (col + width - rowCol > wrap && prev > rowStart) {
+      while (col + width - rowCol > (rowStart == 0 ? wrap : wrap - hang) && prev > rowStart) {
         int cut = space > rowStart && space <= prev ? space : prev;
         out.add(cut);
         rowStart = cut;
@@ -164,12 +168,58 @@ class DisplayMapLawsTest {
         space = -1;
       }
       col += width;
-      if (Character.isWhitespace(s.charAt(prev))) {
+      if (Character.isWhitespace(s.charAt(prev))
+          && (b > indentation(s) || indentation(s) == s.length())) {
         space = b;
       }
       prev = b;
     }
     return out.stream().mapToInt(Integer::intValue).toArray();
+  }
+
+  /** Where the leading spaces and tabs of {@code s} end. */
+  private static int indentation(String s) {
+    int i = 0;
+    while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) {
+      i++;
+    }
+    return i;
+  }
+
+  /**
+   * A line's first row is not indented; the rows it wraps onto are, by its own indentation at most
+   * half the wrap, and none of a blank line's.
+   */
+  @Property
+  void laterRowsHangUnderTheLinesIndentation(
+      @ForAll("texts") String text, @ForAll @IntRange(min = 0, max = 12) int wrap) {
+    var map = map(text, List.of(), wrap);
+    var lines = map.lines();
+    for (int r = 0; r < map.rows(); r++) {
+      var row = map.row(r);
+      var s = lines.line(row.line());
+      int own = indentation(s) == s.length() ? 0 : Lines.column(s, indentation(s));
+      int expected = wrap <= 0 || row.first(lines) ? 0 : Math.min(own, wrap / 2);
+      assertThat(map.indent(r)).as("row %d of %s", r, s).isEqualTo(expected);
+    }
+  }
+
+  @Example
+  void aLineIsNotCutInsideItsIndentation() {
+    assertThat(DisplayMap.cuts("    call(alpha, beta)", 14)).containsExactly(0, 14);
+    assertThat(DisplayMap.cuts("          ", 4)).containsExactly(0, 4, 8); // a blank line: where full
+  }
+
+  @Example
+  void aWrappedStatementStaysInsideItsBlock() {
+    var map = map("    call(alpha, beta)\n", List.of(), 16);
+    assertThat(map.all())
+        .containsExactly(
+            new DisplayMap.Row(0, 0, 16), new DisplayMap.Row(0, 16, 21), new DisplayMap.Row(1, 22, 22));
+    assertThat(map.indent(1)).isEqualTo(4);
+    assertThat(map.column(16)).isEqualTo(4); // the caret at the cut stands under the indent
+    assertThat(map.offset(1, 0)).isEqualTo(16); // a column inside the indent is the row's start
+    assertThat(map.offset(1, 6)).isEqualTo(18);
   }
 
   /** A proportional font's widths: 'a' half a column, a space a third, anything else one. */
@@ -216,13 +266,14 @@ class DisplayMapLawsTest {
       @ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
     var line = text.replace("\n", "");
     int[] cuts = DisplayMap.cuts(line, wrap, NARROW);
+    float hang = DisplayMap.hang(line, 0, line.length(), wrap) * NARROW.of(" ", 0, 1);
     var joined = new StringBuilder();
     for (int k = 0; k < cuts.length; k++) {
       int end = k + 1 < cuts.length ? cuts[k + 1] : line.length();
       joined.append(line, cuts[k], end);
       if (Graphemes.boundaries(line.substring(cuts[k], end)).length
           > 2) { // more than one character
-        assertThat(narrowWidth(line, cuts[k], end))
+        assertThat((k == 0 ? 0 : hang) + narrowWidth(line, cuts[k], end))
             .as("row %d", k)
             .isLessThanOrEqualTo(wrap + 1e-4f);
       }

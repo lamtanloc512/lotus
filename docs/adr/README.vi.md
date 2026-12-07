@@ -19,7 +19,7 @@ tất cả trong cùng một commit. `CLAUDE.md` chỉ trỏ tới đây.
 | [0007](0007-window-chrome.vi.md) | Khung cửa sổ | 2026-12-02 | icon vector (`Icons`, Lucide), thanh tiêu đề tự vẽ (macOS và Windows, `WindowFrame`/`WindowsFrame`; khung hệ thống đầy đủ ở nơi khác), menu bar macOS là dữ liệu (`MacApp`) |
 | [0008](0008-agent-harness.vi.md) | Harness cho agent | 2026-12-02 | `ReActAgent` của AgentScope với tool của ta trong `lotus-agent`; model phiên thuần sau `AgentPort` |
 | [0009](0009-sessions-on-disk.vi.md) | Phiên trên đĩa | 2026-12-02 | `SessionCodec`, replay, checkpoint và rewind, review, nén, hàng đợi, plan, quyền, MCP, hook, skill, subagent, inline assist, đoán dòng, CLI và ACP, worktree; backend Codex và Claude Code. Stop được ưu tiên hơn các sự kiện Codex đang chờ và kết thúc trạng thái chờ duyệt |
-| [0010](0010-editors.vi.md) | Editor | 2026-12-02 | dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`) |
+| [0010](0010-editors.vi.md) | Editor | 2026-12-02 | dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`); hàng wrap thụt theo phần thụt lề của dòng (`DisplayMap.hang`) |
 | [0011](0011-editor-menu.vi.md) | Menu của editor | 2026-12-02 | bốn nhóm của Zed; mục không dùng được thì vẫn hiện, bị tắt; phím lấy từ `PadCommands.keyLabel` |
 | [0012](0012-command-click.vi.md) | Command-click | 2026-12-02 | `Assist.Links` và `Interaction.Held`; `Code.click` quyết định nhảy, liệt kê tham chiếu hay hiện popup |
 | [0013](0013-minimap.vi.md) | Minimap | 2026-12-02 | nắm băng, hoặc nhấn để tới dòng dưới con trỏ, rồi kéo cả ra ngoài dải; `MiniScale` |

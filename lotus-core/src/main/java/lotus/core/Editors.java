@@ -339,6 +339,8 @@ final class Editors {
    * @param shown the row's text, expanded
    * @param tabs whether the line has a tab: without one, indices in the line and the expanded line
    *     are the same
+   * @param lead how many spaces {@code shown} begins with that are not the text: the hanging indent
+   *     of a wrapped line's later row ({@link DisplayMap#indent}), which no offset falls inside
    */
   record Segment(
       String raw,
@@ -348,12 +350,26 @@ final class Editors {
       boolean tabs,
       int[] marks,
       int[] sizes,
-      List<lotus.api.Inlay> inlays) {
+      List<lotus.api.Inlay> inlays,
+      int lead) {
     private static final int[] NONE = new int[0];
 
-    /** A row with no inlay. */
+    /** A row with no inlay and no indent. */
     Segment(String raw, int base, int from, String shown, boolean tabs) {
-      this(raw, base, from, shown, tabs, NONE, NONE, List.of());
+      this(raw, base, from, shown, tabs, NONE, NONE, List.of(), 0);
+    }
+
+    /** A row with inlays and no indent. */
+    Segment(
+        String raw,
+        int base,
+        int from,
+        String shown,
+        boolean tabs,
+        int[] marks,
+        int[] sizes,
+        List<lotus.api.Inlay> inlays) {
+      this(raw, base, from, shown, tabs, marks, sizes, inlays, 0);
     }
 
     /** The index in {@code shown} of text offset {@code i}: before the inlays that stand there. */
@@ -373,15 +389,19 @@ final class Editors {
 
     /** Index {@code k} of the row's text without inlays as an index of {@code shown}. */
     int spliced(int k) {
-      int out = k;
+      int out = k + lead;
       for (int j = 0; j < marks.length && marks[j] < k; j++) {
         out += sizes[j];
       }
       return out;
     }
 
-    /** Index {@code k} of {@code shown} as an index of the row's text without inlays. */
+    /**
+     * Index {@code k} of {@code shown} as an index of the row's text without inlays; in the lead, the
+     * row's start.
+     */
     int plain(int k) {
+      k = Math.max(0, k - lead);
       int before = 0;
       for (int j = 0; j < marks.length; j++) {
         int start = marks[j] + before;
@@ -398,7 +418,7 @@ final class Editors {
 
     /** Where inlay {@code j} begins in {@code shown}, the room kept before it included. */
     int place(int j) {
-      int before = 0;
+      int before = lead;
       for (int i = 0; i < j; i++) {
         before += sizes[i];
       }
@@ -461,19 +481,26 @@ final class Editors {
     int base = lines.start(row.line());
     int e0 = known.tabs() ? Lines.expandedIndex(raw, row.start() - base) : row.start() - base;
     int e1 = known.tabs() ? Lines.expandedIndex(raw, row.end() - base) : row.end() - base;
-    var plain = new Segment(raw, base, e0, known.full().substring(e0, e1), known.tabs());
+    int lead = map.indent(row);
+    var own = known.full().substring(e0, e1);
+    var plain =
+        lead == 0
+            ? new Segment(raw, base, e0, own, known.tabs())
+            : new Segment(
+                raw, base, e0, " ".repeat(lead) + own, known.tabs(), Segment.NONE, Segment.NONE,
+                List.of(), lead);
     var inlays = map.inlays(row);
     if (inlays.isEmpty() || plain.inCells()) {
       return plain;
     }
-    var shown = new StringBuilder(plain.shown().length() + 16);
+    var shown = new StringBuilder(plain.shown().length() + 16).append(plain.shown(), 0, lead);
     var marks = new int[inlays.size()];
     var sizes = new int[inlays.size()];
     int done = 0;
     for (int j = 0; j < inlays.size(); j++) {
       var inlay = inlays.get(j);
-      int k = Math.clamp(plain.expanded(inlay.at() - base) - e0, 0, plain.shown().length());
-      shown.append(plain.shown(), done, k);
+      int k = Math.clamp(plain.expanded(inlay.at() - base) - e0, 0, own.length());
+      shown.append(own, done, k);
       done = k;
       if (inlay.left()) {
         shown.append(' ');
@@ -485,8 +512,8 @@ final class Editors {
       marks[j] = k;
       sizes[j] = inlay.columns();
     }
-    shown.append(plain.shown(), done, plain.shown().length());
-    return new Segment(raw, base, e0, shown.toString(), known.tabs(), marks, sizes, inlays);
+    shown.append(own, done, own.length());
+    return new Segment(raw, base, e0, shown.toString(), known.tabs(), marks, sizes, inlays, lead);
   }
 
   /** Row {@code row}'s part of its line without its inlays, as the minimap shows it. */
@@ -496,9 +523,18 @@ final class Editors {
       return seg;
     }
     return new Segment(
-        seg.raw(), seg.base(), seg.from(), seg.raw().isEmpty() ? "" : plainText(seg), seg.tabs());
+        seg.raw(),
+        seg.base(),
+        seg.from(),
+        seg.raw().isEmpty() ? "" : plainText(seg),
+        seg.tabs(),
+        Segment.NONE,
+        Segment.NONE,
+        List.of(),
+        seg.lead());
   }
 
+  /** The row's shown text without its inlays, its lead kept. */
   private static String plainText(Segment seg) {
     var out = new StringBuilder(seg.shown().length());
     int k = 0;
@@ -969,11 +1005,11 @@ final class Editors {
       int known = 0;
       for (int i = first; i <= last; i++) {
         var r = map.row(i);
-        if (!r.first(lines)) {
-          continue; // a wrapped line's later rows carry no guides
-        }
         float y = b.y() + top(map, i, m) - area.scrollY();
-        int depth = guideDepth(lines, r.line());
+        int depth =
+            r.first(lines)
+                ? guideDepth(lines, r.line())
+                : Math.min(guideDepth(lines, r.line()), map.indent(r)); // under its own indent
         for (int c = 0, level = 0; c < depth; c += step, level++) {
           if (level >= known) {
             if (level >= at.length) {
@@ -1344,7 +1380,11 @@ final class Editors {
               k + 1 < cuts.length
                   ? (tabs ? Lines.expandedIndex(line, cuts[k + 1]) : cuts[k + 1])
                   : full.length();
-          var seg = new Segment(line, 0, e0, full.substring(e0, e1), tabs);
+          int lead = k == 0 ? 0 : DisplayMap.hang(line, 0, line.length(), map.wrap());
+          var seg =
+              new Segment(
+                  line, 0, e0, " ".repeat(lead) + full.substring(e0, e1), tabs, Segment.NONE,
+                  Segment.NONE, List.of(), lead);
           var runs = tokens.isEmpty() ? tokens : rowRuns(tokens, seg);
           float y = b.y() + screen * m.lineHeight() - area.scrollY();
           out.add(

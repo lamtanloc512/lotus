@@ -14,8 +14,11 @@ import java.util.Objects;
  * <p>A folded line stays as its fold's header row; the lines after it, to the fold's last, have no
  * rows. A wrapped line is cut into rows of at most {@code wrap} display columns (tabs counted as
  * {@link Lines} counts them), after the last space that fits, or where the row is full when no
- * space does; a character is never split, nor a row left empty. A caret at the place a line is cut
- * is on the row that begins there.
+ * space does (the spaces that indent a line are no place to cut it); a character is never split,
+ * nor a row left empty. A caret at the place a line is cut
+ * is on the row that begins there. A wrapped line's later rows hang under its first: each is
+ * indented by the line's own indentation ({@link #hang}, at most half the wrap), which counts
+ * against its width, so a wrapped statement stays inside its block.
  *
  * <p>Rows that are not text ({@link Space}: an {@link lotus.api.InlineBlock}'s) can stand above a
  * line. They are counted apart: {@link #rows()} and everything about a row are the text's rows
@@ -32,8 +35,10 @@ import java.util.Objects;
  *
  * <p>Laws ({@code DisplayMapLawsTest}): with no folds and no wrap, row {@code r} is line {@code r};
  * the rows of a shown line, put together, are the line, and no row shows a hidden line; no row is
- * wider than {@code wrap} unless it holds one character; {@code rowOf} of a row's start is that
- * row, and rows go down as offsets go up; {@code offset(rowOf(o), column(o))} is {@code o}. With
+ * wider than {@code wrap}, its {@link #indent} counted, unless it holds one character; a line's
+ * first row has no indent and its later rows the line's {@link #hang}; {@code rowOf} of a row's
+ * start is that row, and rows go down as offsets go up; {@code offset(rowOf(o), column(o))} is
+ * {@code o}. With
  * spaces ({@code SpacesLawsTest}): the text rows are the same as without; each stands on its own
  * screen row, in order; a screen row is a text row's or a space's, never both; the screen rows are
  * the text rows and the shown spaces' rows; with no spaces a row's top is the row.
@@ -418,8 +423,40 @@ public final class DisplayMap {
     return cuts(s, wrap, NO_INLAYS, widths);
   }
 
+  /**
+   * How many columns the later rows of a line wrapped at {@code wrap} are indented by: the line's
+   * indentation ({@code text} from {@code from} to {@code to}, tabs to their stops), at most half
+   * the wrap; none for a blank line or when nothing wraps.
+   */
+  public static int hang(CharSequence text, int from, int to, int wrap) {
+    if (wrap <= 0) {
+      return 0;
+    }
+    int col = 0;
+    for (int i = from; i < to; i++) {
+      char c = text.charAt(i);
+      if (c == ' ') {
+        col++;
+      } else if (c == '\t') {
+        col += Lines.TAB - col % Lines.TAB;
+      } else {
+        return Math.min(col, wrap / 2);
+      }
+    }
+    return 0;
+  }
+
   /** As {@link #cuts(String, int, int[][])}, its characters as wide as {@code widths} says. */
   static int[] cuts(String s, int wrap, int[][] inlays, Widths widths) {
+    int hang = hang(s, 0, s.length(), wrap);
+    int indented = 0; // where the line's indentation ends, when it has text after it
+    while (indented < s.length() && (s.charAt(indented) == ' ' || s.charAt(indented) == '\t')) {
+      indented++;
+    }
+    if (indented == s.length()) {
+      indented = 0;
+    }
+    float later = wrap - (hang == 0 ? 0 : widths == CELLS ? hang : hang * widths.of(" ", 0, 1));
     var out = new IntList(1);
     out.add(0);
     int rowStart = 0;
@@ -447,7 +484,8 @@ public final class DisplayMap {
         }
         next++;
       }
-      while (col + width + extra + before - rowCol - rowExtra > wrap && prev > rowStart) {
+      while (col + width + extra + before - rowCol - rowExtra > (rowStart == 0 ? wrap : later)
+          && prev > rowStart) {
         boolean atSpace = space > rowStart && space <= prev; // after a space, else where full
         int cut = atSpace ? space : prev;
         out.add(cut);
@@ -458,7 +496,7 @@ public final class DisplayMap {
       }
       col += width;
       extra += before;
-      if (Character.isWhitespace(s.charAt(prev))) {
+      if (Character.isWhitespace(s.charAt(prev)) && b > indented) {
         space = b;
         spaceCol = col;
         spaceExtra = extra;
@@ -616,13 +654,29 @@ public final class DisplayMap {
     return r;
   }
 
-  /** The display column of {@code offset} on its row: 0 at the row's start. */
+  /**
+   * How many columns row {@code r} is indented by before its text: none for a line's first row, the
+   * line's {@link #hang} for the rows it wraps onto.
+   */
+  public int indent(int r) {
+    return rowLine == null || wrap <= 0 ? 0 : indent(row(r));
+  }
+
+  /** As {@link #indent(int)}, for a row of this map. */
+  public int indent(Row row) {
+    int start = lines.start(row.line());
+    return wrap <= 0 || row.start() == start
+        ? 0
+        : hang(lines.text(), start, lines.end(row.line()), wrap);
+  }
+
+  /** The display column of {@code offset} on its row: its {@link #indent} at the row's start. */
   public int column(int offset) {
     var row = row(rowOf(offset));
     int line = row.line();
     var s = lines.line(line);
     int at = Math.clamp(offset - lines.start(line), 0, s.length());
-    return Lines.column(s, at) - Lines.column(s, row.start() - lines.start(line));
+    return indent(row) + Lines.column(s, at) - Lines.column(s, row.start() - lines.start(line));
   }
 
   /**
@@ -632,6 +686,7 @@ public final class DisplayMap {
    */
   public int offset(int r, int column) {
     var row = row(r);
+    column -= indent(row);
     var s = lines.line(row.line());
     int base = lines.start(row.line());
     int from = row.start() - base;

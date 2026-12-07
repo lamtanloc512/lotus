@@ -19,7 +19,7 @@ row to this index, all in the same commit. `CLAUDE.md` only points here.
 | [0007](0007-window-chrome.md) | Window chrome | 2026-12-02 | vector icons (`Icons`, Lucide), a drawn title bar (macOS and Windows, `WindowFrame`/`WindowsFrame`; the full system frame otherwise), the macOS menu bar as data (`MacApp`) |
 | [0008](0008-agent-harness.md) | Agent harness | 2026-12-02 | AgentScope's `ReActAgent` with our tools in `lotus-agent`; a pure session model behind `AgentPort` |
 | [0009](0009-sessions-on-disk.md) | Sessions on disk | 2026-12-02 | `SessionCodec`, replay, checkpoints and rewind, review, compaction, queue, plan, permissions, MCP, hooks, skills, subagents, inline assist, prediction, CLI and ACP, worktrees; the Codex and Claude Code backends. Stop takes priority over queued Codex events and ends approval pauses |
-| [0010](0010-editors.md) | Editors | 2026-12-02 | `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`) |
+| [0010](0010-editors.md) | Editors | 2026-12-02 | `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`); wrapped rows hang under their line's indentation (`DisplayMap.hang`) |
 | [0011](0011-editor-menu.md) | Editor menu | 2026-12-02 | Zed's four groups; items that cannot work stay disabled; keys from `PadCommands.keyLabel` |
 | [0012](0012-command-click.md) | Command-click | 2026-12-02 | `Assist.Links` and `Interaction.Held`; `Code.click` decides a jump, the references or a popup |
 | [0013](0013-minimap.md) | Minimap | 2026-12-02 | grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale` |
