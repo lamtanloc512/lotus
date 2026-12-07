@@ -447,12 +447,8 @@
   /* Downloads */
   const REPO = "lamtanloc512/lotus-ui";
   const TARGETS = [
-    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip", tab: "tab-mac" },
-    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip", tab: "tab-mac" },
-    { id: "linux-x86_64", os: "Linux", name: "Linux · x86_64", suffix: "-linux-x86_64.AppImage", tab: "tab-linux" },
-    { id: "linux-aarch64", os: "Linux", name: "Linux · aarch64", suffix: "-linux-aarch64.AppImage", tab: "tab-linux" },
-    { id: "windows-x64", os: "Windows", name: "Windows x64 · installer", suffix: "-windows-x64-setup.exe", fallback: "-windows-x64.zip", tab: "tab-win" },
-    { id: "windows-x64-zip", os: "Windows", name: "Windows x64 · zip", suffix: "-windows-x64.zip", tab: "tab-win" }
+    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip" },
+    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip" }
   ];
 
   document.addEventListener("click", e => {
@@ -468,12 +464,9 @@
     const uad = navigator.userAgentData;
     if (/iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return null;
     let os = uad?.platform || "";
-    os = /Win/i.test(os || ua) ? "windows" : /Mac/i.test(os || ua) ? "macos" : /Linux|X11|CrOS/i.test(os || ua) ? "linux" : null;
-    if (!os) return null;
+    if (!/Mac/i.test(os || ua)) return /Win|Linux|X11|CrOS/i.test(os || ua) ? "other" : null;
     let arch = "";
     try { arch = (await uad?.getHighEntropyValues?.(["architecture"]))?.architecture || ""; } catch { arch = ""; }
-    if (os === "windows") return "windows-x64";
-    if (os === "linux") return /arm/i.test(arch) || /aarch64|arm64/i.test(ua) ? "linux-aarch64" : "linux-x86_64";
     if (arch) return /arm/i.test(arch) ? "macos-arm64" : "macos-x64";
     try {
       const gl = document.createElement("canvas").getContext("webgl");
@@ -495,12 +488,9 @@
 
   (async () => {
     const mine = await detect();
-    const target = TARGETS.find(t => t.id === mine);
-    if (target) {
-      $(".js-dl-for").textContent = `Detected: ${target.name}`;
-      const tab = $("#" + target.tab);
-      if (tab) select(tab);
-    }
+    const target = TARGETS.find(t => t.id === mine) || (mine === "other" ? TARGETS[0] : undefined);
+    if (mine === "other") $(".js-dl-for").textContent = "For macOS. Linux and Windows builds are not ready yet.";
+    else if (target) $(".js-dl-for").textContent = `Detected: ${target.name}`;
     let rel;
     try { rel = await release(); } catch { return; }
     const rows = $(".js-rows");
@@ -516,9 +506,8 @@
       return;
     }
     const version = (rel.tag_name || "").replace(/^v/, "").replace(/-beta\b/, " beta");
-    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix))
-      || (t.fallback && rel.assets.find(a => a.name.endsWith(t.fallback)));
-    rows.innerHTML = TARGETS.filter(t => !t.fallback || rel.assets.some(a => a.name.endsWith(t.suffix))).map(t => {
+    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix));
+    rows.innerHTML = TARGETS.map(t => {
       const a = asset(t);
       const file = a ? `<a href="${a.browser_download_url}"><code>${esc(a.name)}</code></a>` : "<code>not in this release</code>";
       const size = a ? mb(a.size) : "—";
