@@ -80,6 +80,9 @@ class ExtensionThemesTest {
         assertThat(app.state().imported()).isPresent();
 
         app.press("Remove").settle();
+        assertThat(store.list().installed()).isNotEmpty(); // removing asks first
+        assertThat(app.state().toasts().alert()).map(Alerts.Alert::title).contains("Remove this extension?");
+        app.send(new Alerts.Confirm()).settle();
         assertThat(store.list().installed()).isEmpty();
         assertThat(app.state().prefs().theme()).isEqualTo(ThemeChoice.AUTO);
         assertThat(app.dump()).doesNotContain("text \"Night Owl\"")

@@ -725,9 +725,10 @@ final class Review {
                                     : "Everything the agent changed is reviewed. Commit it, or push it for a pull request.")))
                     .padding(Insets.all(t.space(6))).grow(1).scrollY();
         } else {
-            body = ui.column(files(d, visible, m.colours(t), m.prefs().codeSize(),
-                    d.git().isEmpty() && s.isPresent() && !busy, k)).gap(t.space(4)).padding(Insets.all(t.space(4))).grow(1)
-                    .scrollY().key(d.focus().map(Review::place).orElse("review-" + d.session()));
+            body = ui.column(ui.column(files(d, visible, m.colours(t), m.prefs().codeSize(),
+                            d.git().isEmpty() && s.isPresent() && !busy, k)).gap(t.space(4))
+                            .padding(Insets.all(t.space(4))).windowed())
+                    .grow(1).scrollY().key(d.focus().map(Review::place).orElse("review-" + d.session()));
         }
         var panel = ui.column(header, k.separator(), body, k.separator(), footer(d, s.isPresent() && !busy, k))
                 .radius(t.radiusLg()).border(1, t.border()).background(t.background())
@@ -753,86 +754,12 @@ final class Review {
         var out = new ArrayList<Node.Keyed<Pad.Msg>>();
         int budget = MAX_LINES;
         for (var c : changes) {
-            var counts = Diffs.counts(c);
-            var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
-            var code = DiffCode.dense(c.path(), syntax, size);
-            var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
-                            k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
-                                    .grow(1),
-                            k.text("+" + counts[0], Type.XS).color(t.success()), k.text("−" + counts[1], Type.XS)
-                                    .color(t.destructive()),
-                            k.button("Open", d.git().isPresent() ? new GitPanel.OpenFile(c.path())
-                                    : new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST, Kit.Size.XS))
-                    .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
-                    .background(t.muted().withAlpha(0.5));
-            var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-            rows.add(head.key("head"));
-            var all = Diffs.hunks(c);
-            var hunks = new ArrayList<Diff.Hunk>();
-            var indices = new ArrayList<Integer>();
-            for (int i = 0; i < all.size(); i++) {
-                var hunk = all.get(i);
-                if (d.focus().filter(n -> !n.file()).map(n -> n.includes(hunk)).orElse(true)) {
-                    hunks.add(hunk);
-                    indices.add(i);
-                }
-            }
-            var file = Note.file(c.path());
-            if (d.writing().filter(file::sameLine).isPresent() || hunks.isEmpty()) {
-                d.writing().filter(n -> n.path().equals(c.path())).ifPresent(n -> rows.add(writing(n, k).key("file-note")));
-            }
-            if (d.split() && !hunks.isEmpty()) {
-                rows.add(ui.row(sideTitle("Before", k), ui.row().width(GUTTER), sideTitle("After", k))
-                        .background(t.muted().withAlpha(0.5)).key("sides"));
-            }
-            var lines = Diffs.lines(c);
-            var pieces = hunks.isEmpty() ? List.<Unfold.Piece>of() : Unfold.pieces(lines.size(),
-                    Unfold.spans(lines, hunks), d.unfolded().getOrDefault(c.path(), List.of()));
-            for (var piece : pieces) {
-                switch (piece) {
-                    case Unfold.Hunk(var i, var span) -> {
-                        var hunk = hunks.get(i);
-                        var at = Note.hunk(c.path(), hunk);
-                        var hunkKey = "hunk-" + at.range();
-                        var act = actions ? Optional.of(indices.get(i)) : Optional.<Integer>empty();
-                        var top = new ArrayList<Node.Keyed<Pad.Msg>>();
-                        top.add(k.text(at.range(), Type.XS).fontFamily(t.fonts().mono()).color(t.info()).key("range"));
-                        top.add(ui.spacer().key("space"));
-                        if (!d.split()) {
-                            act.ifPresent(index -> top.addAll(hunkActions(d, c.path(), index, k)));
-                        }
-                        top.add(k.button("Comment on hunk", new Comment(at), Kit.Variant.GHOST, Kit.Size.XS).key("comment"));
-                        rows.add(ui.row(top).gap(t.space(1)).align(Align.CENTER)
-                                .padding(Insets.symmetric(t.space(0.5f), t.space(3)))
-                                .background(t.info().withAlpha(0.10)).key(hunkKey));
-                        d.writing().filter(at::sameLine).ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note")));
-                        var shown = hunk.lines().subList(0, Math.min(hunk.lines().size(), budget));
-                        if (d.split()) {
-                            ribbonRows(rows, d, c.path(), hunkKey, code, shown, act, k);
-                        } else {
-                            unifiedRows(rows, d, c.path(), hunkKey, code, shown, k);
-                        }
-                        budget -= shown.size();
-                    }
-                    case Unfold.Shown(var span) -> {
-                        var shown = lines.subList(span.from(), Math.min(span.to(), span.from() + Math.max(0, budget)));
-                        var key = "unfolded-" + span.from();
-                        if (d.split()) {
-                            alignedRows(rows, d, c.path(), key, code, shown, k);
-                        } else {
-                            unifiedRows(rows, d, c.path(), key, code, shown, k);
-                        }
-                        budget -= shown.size();
-                    }
-                    case Unfold.Hidden hidden -> rows.add(folded(c.path(), hidden, code.row(), k)
-                            .key("folded-" + hidden.span().from()));
-                }
-                if (budget <= 0) {
-                    rows.add(k.muted("… more lines: open the file to see them").key("more"));
-                    break;
-                }
-            }
-            out.add(ui.column(rows).background(code.page(k)).radius(t.radiusMd()).border(1, t.border()).clip().key(c.path()));
+            var key = new FileKey(c, budget, d.session(), d.git().isPresent(), d.split(), d.focus(),
+                    d.writing().filter(n -> n.path().equals(c.path())), d.unfolded().getOrDefault(c.path(), List.of()),
+                    syntax, size, actions, k.theme());
+            var drawn = DRAWN.get(key, x -> file(d, c, x.budget(), syntax, size, actions, k));
+            out.add(drawn.node());
+            budget = drawn.left();
             if (budget <= 0) {
                 break;
             }
@@ -840,12 +767,123 @@ final class Review {
         return out;
     }
 
+    /**
+     * What one file's drawing reads: its change, the lines left to show, and the parts of the review about it. Two
+     * frames with equal keys draw the same file, so the same nodes are handed back and laid out once.
+     */
+    private record FileKey(FileChange change, int budget, String session, boolean git, boolean split,
+                           Optional<Note> focus, Optional<Note> writing, List<Unfold.Span> unfolded, SyntaxTheme syntax,
+                           float size, boolean actions, Theme theme) {
+    }
+
+    /** A file drawn, and the lines still left to show after it. */
+    private record Drawn(Node.Keyed<Pad.Msg> node, int left) {
+    }
+
+    /** The files drawn lately, bounded in entries and in the characters of their changes. */
+    private static final Memo<FileKey, Drawn> DRAWN = new Memo<>(1024, 16_000_000,
+            key -> key.change().before().length() + key.change().after().length());
+
+    /** File {@code c} drawn with {@code budget} lines left to show. */
+    private static Drawn file(Open d, FileChange c, int budget, SyntaxTheme syntax, float size, boolean actions,
+                              Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var t = k.theme();
+        var counts = Diffs.counts(c);
+        var name = c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
+        var code = DiffCode.dense(c.path(), syntax, size);
+        var head = ui.row(PadView.fileGlyph(k, name, PadView.GLYPH),
+                        k.text(c.path(), Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()).maxLines(1)
+                                .grow(1),
+                        k.text("+" + counts[0], Type.XS).color(t.success()), k.text("−" + counts[1], Type.XS)
+                                .color(t.destructive()),
+                        k.button("Open", d.git().isPresent() ? new GitPanel.OpenFile(c.path())
+                                : new Harness.OpenInEditor(c.path()), Kit.Variant.GHOST, Kit.Size.XS))
+                .gap(t.space(1.5f)).align(Align.CENTER).height(t.space(9)).padding(Insets.symmetric(0, t.space(3)))
+                .background(t.muted().withAlpha(0.5));
+        var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+        rows.add(head.key("head"));
+        var all = Diffs.hunks(c);
+        var hunks = new ArrayList<Diff.Hunk>();
+        var indices = new ArrayList<Integer>();
+        for (int i = 0; i < all.size(); i++) {
+            var hunk = all.get(i);
+            if (d.focus().filter(n -> !n.file()).map(n -> n.includes(hunk)).orElse(true)) {
+                hunks.add(hunk);
+                indices.add(i);
+            }
+        }
+        var file = Note.file(c.path());
+        if (d.writing().filter(file::sameLine).isPresent() || hunks.isEmpty()) {
+            d.writing().filter(n -> n.path().equals(c.path())).ifPresent(n -> rows.add(writing(n, k).key("file-note")));
+        }
+        if (d.split() && !hunks.isEmpty()) {
+            rows.add(ui.row(sideTitle("Before", k), ui.row().width(GUTTER), sideTitle("After", k))
+                    .background(t.muted().withAlpha(0.5)).key("sides"));
+        }
+        var lines = Diffs.lines(c);
+        var pieces = hunks.isEmpty() ? List.<Unfold.Piece>of() : Unfold.pieces(lines.size(),
+                Unfold.spans(lines, hunks), d.unfolded().getOrDefault(c.path(), List.of()));
+        for (var piece : pieces) {
+            switch (piece) {
+                case Unfold.Hunk(var i, var span) -> {
+                    var hunk = hunks.get(i);
+                    var at = Note.hunk(c.path(), hunk);
+                    var hunkKey = "hunk-" + at.range();
+                    var act = actions ? Optional.of(indices.get(i)) : Optional.<Integer>empty();
+                    var top = new ArrayList<Node.Keyed<Pad.Msg>>();
+                    top.add(k.text(at.range(), Type.XS).fontFamily(t.fonts().mono()).color(t.info()).key("range"));
+                    top.add(ui.spacer().key("space"));
+                    if (!d.split()) {
+                        act.ifPresent(index -> top.addAll(hunkActions(d, c.path(), index, k)));
+                    }
+                    top.add(k.button("Comment on hunk", new Comment(at), Kit.Variant.GHOST, Kit.Size.XS).key("comment"));
+                    rows.add(ui.row(top).gap(t.space(1)).align(Align.CENTER)
+                            .padding(Insets.symmetric(t.space(0.5f), t.space(3)))
+                            .background(t.info().withAlpha(0.10)).key(hunkKey));
+                    d.writing().filter(at::sameLine).ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note")));
+                    var shown = hunk.lines().subList(0, Math.min(hunk.lines().size(), budget));
+                    if (d.split()) {
+                        ribbonRows(rows, d, c.path(), hunkKey, code, shown, act, k);
+                    } else {
+                        unifiedRows(rows, d, c.path(), hunkKey, code, shown, k);
+                    }
+                    budget -= shown.size();
+                }
+                case Unfold.Shown(var span) -> {
+                    var shown = lines.subList(span.from(), Math.min(span.to(), span.from() + Math.max(0, budget)));
+                    var key = "unfolded-" + span.from();
+                    if (d.split()) {
+                        alignedRows(rows, d, c.path(), key, code, shown, k);
+                    } else {
+                        unifiedRows(rows, d, c.path(), key, code, shown, k);
+                    }
+                    budget -= shown.size();
+                }
+                case Unfold.Hidden hidden -> rows.add(folded(c.path(), hidden, code.row(), k)
+                        .key("folded-" + hidden.span().from()));
+            }
+            if (budget <= 0) {
+                rows.add(k.muted("… more lines: open the file to see them").key("more"));
+                break;
+            }
+        }
+        return new Drawn(ui.column(rows).background(code.page(k)).radius(t.radiusMd()).border(1, t.border()).clip()
+                .key(c.path()), budget);
+    }
+
+    /** Asks before the agent's change in hunk {@code index} of {@code path} is reverted. */
+    private static Pad.Msg revertAsk(Open d, String path, int index) {
+        return new Alerts.Ask(new Alerts.Alert("Revert this hunk?", "Its lines in " + path + " go back to what they were"
+                + " before the agent changed them.", "Revert", new Harness.RejectHunk(d.session(), path, index)));
+    }
+
     /** Keep and Revert for hunk {@code index} of {@code path}: the agent's change stays, or goes from the file. */
     private static List<Node.Keyed<Pad.Msg>> hunkActions(Open d, String path, int index, Kit<Pad.Msg> k) {
         return List.of(
                 k.iconButton(Icons.CHECK, new Harness.AcceptHunk(d.session(), path, index), Kit.Size.XS, "Keep this hunk")
                         .key("keep"),
-                k.iconButton(Icons.UNDO, new Harness.RejectHunk(d.session(), path, index), Kit.Size.XS,
+                k.iconButton(Icons.UNDO, revertAsk(d, path, index), Kit.Size.XS,
                         "Revert this hunk").key("revert"));
     }
 
@@ -980,17 +1018,40 @@ final class Review {
             float y = Math.max(0, Math.min(Math.min(first.left(), first.right()) * row + (row - button) / 2,
                     tall * row - button));
             int index = act.get();
-            var revert = k.iconButton(Icons.CHEVRONS_RIGHT, new Harness.RejectHunk(d.session(), path, index),
+            var revert = k.iconButton(Icons.CHEVRONS_RIGHT, revertAsk(d, path, index),
                     Kit.Size.XS, "Revert this hunk").passThrough(false);
             var keep = k.iconButton(Icons.CHECK, new Harness.AcceptHunk(d.session(), path, index), Kit.Size.XS,
                     "Keep this hunk").passThrough(false);
             gutter = ui.stack(gutter, ui.column(ui.row().height(y), ui.row(revert, ui.spacer(), keep))
                     .passThrough(true));
         }
-        rows.add(ui.row(ui.column(left).width(0).grow(1).clip(), ui.column(gutter).width(GUTTER),
-                ui.column(right).width(0).grow(1).clip()).key(hunkKey + "-sides"));
+        rows.add(ui.row(gapped(left, Ribbons.gaps(blocks, true, inks), row, k).width(0).grow(1).clip(),
+                ui.column(gutter).width(GUTTER),
+                gapped(right, Ribbons.gaps(blocks, false, inks), row, k).width(0).grow(1).clip()).key(hunkKey + "-sides"));
         d.writing().filter(n -> lines.stream().anyMatch(line -> Note.line(path, line).sameLine(n)))
                 .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
+    }
+
+    /**
+     * A side's rows with a line across them at each gap, where the other side's lines go in; the lines take no room
+     * and no pointer.
+     */
+    private static Node.Box<Pad.Msg> gapped(List<Node.Keyed<Pad.Msg>> rows, List<Ribbons.Gap> gaps, float row,
+                                           Kit<Pad.Msg> k) {
+        var ui = k.ui();
+        var column = ui.column(rows);
+        if (gaps.isEmpty()) {
+            return column;
+        }
+        var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
+        float at = 0;
+        for (var gap : gaps) {
+            float y = Math.max(at, gap.row() * row - 0.5f);
+            lines.add(ui.row().height(y - at).key("space-" + lines.size()));
+            lines.add(ui.row().height(1).background(gap.ink()).key("gap-" + gap.row()));
+            at = y + 1;
+        }
+        return ui.stack(column, ui.column(lines).passThrough(true));
     }
 
     private static Node.Box<Pad.Msg> commentCell(Node.Box<Pad.Msg> rendered, Note note, Kit<Pad.Msg> k) {

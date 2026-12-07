@@ -422,6 +422,8 @@ class ServersInstallTest {
         port.managed.remove("java");
         app.send(new Servers.Scan()).settle();
         app.press("Remove").settle();
+        assertThat(manager.log).doesNotContain("remove kotlin"); // removing asks first
+        app.send(new Alerts.Confirm()).settle();
         assertThat(manager.log).contains("remove kotlin");
     }
 

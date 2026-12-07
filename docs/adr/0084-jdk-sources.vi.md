@@ -45,6 +45,7 @@ Hỏi lỗi thì quay về `Unknown`, để lần báo sẵn sàng sau hỏi l�
   - rồi tới các module của JDK (`JdkSources.folder`).
 
   Việc reveal dùng `Menus.RevealInPanel`, giờ nhận cả đường dẫn trong mã nguồn JDK và mở luôn panel.
+- Giữ phím ⌘ trên một package như vậy thì nó được gạch chân ngay, không hỏi server, vì server không có definition cho package (2026-12-07).
 
 **Luật** (jqwik):
 
@@ -61,7 +62,8 @@ Hỏi lỗi thì quay về `Unknown`, để lần báo sẵn sàng sau hỏi l�
   - các thư mục của nó liệt kê được;
   - một file mở ra chỉ đọc, là mã nguồn của kiểu tương ứng;
   - ⌘-click vào một package được import thì reveal thư mục trong JDK, vào package của chính file thì reveal thư mục trong project;
-  - ⌘-click vào tên kiểu được import thì vẫn hỏi definition.
+  - ⌘-click vào tên kiểu được import thì vẫn hỏi definition;
+  - giữ ⌘ trên một package được import thì nó được gạch chân ngay.
 - `drawsThePanelWhenAskedTo` vẽ panel ở giao diện sáng và tối.
 
 ## Hệ quả

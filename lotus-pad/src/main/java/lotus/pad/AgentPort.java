@@ -261,6 +261,14 @@ public interface AgentPort {
     }
 
     /**
+     * The slash commands this backend runs itself in {@code root}, by name (Claude Code's skills, plugin commands and
+     * MCP prompts); none by default, and none before the backend has started there.
+     */
+    default java.util.List<String> commands(Path root) {
+        return java.util.List.of();
+    }
+
+    /**
      * What a request in {@code root} carries before its conversation (prompt, instruction files, skills, tools, MCP
      * servers), as far as this backend tells; nothing by default. May start the agent; call it in a command.
      */

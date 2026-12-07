@@ -42,7 +42,10 @@ tool của riêng chúng và chỉ nhận tool khác từ các MCP server đư�
   yêu cầu, session của bên gọi vẫn đang hiện, gốc ở thư mục của bên gọi, chạy theo settings của bot với key đang dùng
   (`Bots.Bot.settings`, `AgentSettings.sendingAs`, lựa chọn theo session của ADR 0029), theo mode của bot, và gửi cho
   nó chỉ dẫn của bot rồi tới việc cần làm. Bot có worktree thì trước hết tạo `../<folder>-<stamp>-<session>` trên một
-  nhánh mới (`Crews.TreeMade`). Message được đưa vào lượt đang chạy của session dưới dạng steer, hoặc gửi thành yêu
+  nhánh mới (`Crews.TreeMade`), và từ đó session làm việc trong worktree (`Layout.moved`: nó được đặt ở thư mục của
+  session cha cho tới khi git tạo xong worktree; trước 2026-12-07 nó ở luôn đó, nên bot chạy trong thư mục cha và tab
+  của nó hiện thư mục cha; `CrewTest.aSessionInAWorktreeWorksThereAndItsTabShowsThatWorktree`). Chọn tab của nó thì
+  cửa sổ chuyển sang worktree đó, chọn tab của session cha thì cửa sổ quay về. Message được đưa vào lượt đang chạy của session dưới dạng steer, hoặc gửi thành yêu
   cầu tiếp theo khi session đang rảnh. Cửa sổ nhớ ai khởi tạo mỗi session (`Bots.Spawned`, và `session-by <place>
   <parent> <bot>` trong workspace); chỉ session khởi tạo mới đọc hay gửi message cho nó, và session do bot chạy không
   tự khởi tạo session nào.

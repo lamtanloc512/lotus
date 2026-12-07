@@ -27,7 +27,9 @@ thành một khối, và ở đó không có giữ hay hoàn tác từng hunk.
   trong một cột riêng, và một rãnh rộng `Review.GUTTER` (56 px) ở giữa vẽ một dải cong cho mỗi cụm thay đổi
   (`Ribbons.blocks`), từ các dòng của nó bên trái sang các dòng của nó bên phải, bằng một `Node.Drawing`. Cụm chỉ xoá
   màu đỏ, cụm chỉ thêm màu xanh lá, cụm thay thế màu xám. Chiều cao dòng cố định nên các dòng của hình vẽ khớp với code.
-  Dòng đã mở vẫn căn theo từng dòng với rãnh để trống.
+  Dòng đã mở vẫn căn theo từng dòng với rãnh để trống. Chỗ một dải chạm vào bên không có dòng nào (chèn ở bên trái, xoá
+  ở bên phải), một vạch 1 px cùng màu viền của dải chạy ngang code bên đó, giữa hai dòng, để thấy chỗ các dòng của bên kia
+  được chèn vào (`Ribbons.gaps`, 2026-12-07); vạch không chiếm chỗ và không nhận con trỏ.
 - **Giữ và hoàn tác từng hunk**: với thay đổi của một session (không phải của trang Git, không phải khi agent đang
   chạy), Split đặt hai icon nhỏ không có khung nền ở hai mép rãnh, ngang với dòng đầu của dải đầu tiên trong hunk:
   Revert (», lấy bên trước đè lên) ở mép trái và Keep (✓, giữ bên sau) ở mép phải; còn Unified đặt Keep (✓) và Revert (↶) ở header của hunk. Chúng gửi

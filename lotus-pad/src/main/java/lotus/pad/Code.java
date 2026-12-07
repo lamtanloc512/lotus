@@ -1355,8 +1355,9 @@ final class Code {
     }
 
     /**
-     * The pointer, with the command key held, is over character {@code index}, or off the text. A name becomes a link
-     * only when a server has said it has a definition: a name not asked about yet is asked about after
+     * The pointer, with the command key held, is over character {@code index}, or off the text. A package's name on a
+     * Java {@code package} or {@code import} line is a link at once (a click reveals its folder); another name becomes
+     * a link only when a server has said it has a definition: a name not asked about yet is asked about after
      * {@link #LINK_REST} (the answer is kept for the text it was about), and nothing is shown meanwhile.
      */
     private static Next<Pad.Model, Pad.Msg> linked(Pad.Model m, int index, Pad.Env env) {
@@ -1368,6 +1369,10 @@ final class Code {
                     : m.code(c.links(new Links(Optional.empty(), Optional.empty(), c.links().known()))));
         }
         var link = name.get();
+        if (packageClicked(doc.get(), link.range().start()).isPresent()) {
+            return name.equals(c.links().shown()) && c.links().asking().isEmpty() ? Next.of(m)
+                    : Next.of(m.code(c.links(new Links(name, Optional.empty(), c.links().known()))));
+        }
         var said = c.links().known().of(doc.get(), link.range().start());
         if (said.isPresent()) {
             var shown = said.get() ? name : Optional.<Link>empty();

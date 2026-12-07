@@ -51,12 +51,14 @@ class CrewTest {
     static final class Crewed extends SteeringTest.Steerable {
         final List<Bots.Bot> kept = new ArrayList<>();
         final List<String> sessions = new ArrayList<>();
+        final List<Path> folders = new ArrayList<>();
         List<Bots.Bot> bots = List.of(REVIEWER);
 
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode,
                         java.util.function.Consumer<AgentEvent> emit) {
             sessions.add(session + " " + mode);
+            folders.add(folder);
             super.run(folder, session, request, mode, emit);
             emit.accept(new AgentEvent.Text("b" + sessions.size(), "Line 12 of A.java is wrong."));
             emit.accept(new AgentEvent.Finished("", false));
@@ -125,6 +127,37 @@ class CrewTest {
         assertThat(ask(app, f -> new CrewDesk.Status(main, "s99", f))).contains("not a session you started");
         assertThat(ask(app, f -> new CrewDesk.Spawn(main, "writer", "", "Write", f))).contains("No bot writer")
                 .contains("There are: reviewer");
+    }
+
+    /**
+     * A bot that works in a worktree: once the worktree is made, the session works there, and showing its tab moves
+     * the window to that worktree; showing the agent's own tab moves it back.
+     */
+    @Example
+    void aSessionInAWorktreeWorksThereAndItsTabShowsThatWorktree() throws IOException {
+        var agent = new Crewed();
+        var inTree = new Bots.Bot("reviewer", "Reviewer", "Reads a diff", "Be terse.",
+                AgentSettings.Provider.CLAUDE_CODE, "", "claude-sonnet-4-6", AgentSettings.Effort.HIGH,
+                Session.Mode.AUTO, true);
+        agent.bots = List.of(inTree);
+        var app = pad(agent);
+        app.type("Ship the feature").key("enter").settle();
+        var main = app.state().harness().session().id();
+        var request = new CrewDesk.Spawn(main, "reviewer", "Review", "Review the diff", new CompletableFuture<>());
+        app.send(new Crews.Asked(request)).settle();
+        var child = app.state().harness().layout().tabs().getLast();
+        var tree = Files.createDirectories(root.resolve("trees").resolve(child));
+        app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+
+        assertThat(app.state().harness().layout().root(child, root)).isEqualTo(tree);
+        assertThat(agent.folders.getLast()).as("the bot works in its worktree").isEqualTo(tree);
+
+        var h = app.state().harness();
+        app.send(new Harness.PickSession(h.sessions().indexOf(h.byId(child).orElseThrow()))).settle();
+        assertThat(app.state().root()).isEqualTo(tree.toAbsolutePath().normalize());
+        h = app.state().harness();
+        app.send(new Harness.PickSession(h.sessions().indexOf(h.byId(main).orElseThrow()))).settle();
+        assertThat(app.state().root()).isEqualTo(root.toAbsolutePath().normalize());
     }
 
     /** A session turns a bot off, or gives it another model for itself; the agent then sees the bot as the session has it. */

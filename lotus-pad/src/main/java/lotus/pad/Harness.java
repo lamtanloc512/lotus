@@ -531,6 +531,19 @@ final class Harness {
             return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
+        /**
+         * Session {@code id} working in {@code root} from now on, whatever it was given before: a session a bot starts
+         * in a worktree is placed in its parent's folder, then moved into the worktree once git has made it.
+         */
+        Layout moved(String id, java.nio.file.Path root) {
+            if (root.equals(roots.get(id))) {
+                return this;
+            }
+            var map = new java.util.HashMap<>(roots);
+            map.put(id, root);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+        }
+
         Layout opened(String id) {
             if (tabs.contains(id)) {
                 return this;
@@ -677,6 +690,9 @@ final class Harness {
     /** The custom commands were read again (when a {@code /} is typed), or could not be. */
     record CommandsListed(Result<List<lotus.agent.Skills.Command>> commands) implements Msg {
     }
+
+    /** The names {@link #slash} answers itself, whatever the backend offers under them. */
+    static final java.util.Set<String> ANSWERED = java.util.Set.of("compact", "new", "clear", "mode", "model", "help");
 
     /** The commands Lotuspad itself answers, with what each does. */
     static final List<lotus.agent.Skills.Command> BUILT_IN = List.of(
@@ -2068,12 +2084,20 @@ final class Harness {
         };
     }
 
-    /** Reads the custom commands of the user and of the folder the shown session works in. */
+    /**
+     * Reads the commands the backend runs itself in the folder the shown session works in, then the custom commands
+     * and skills of the user and of that folder.
+     */
     static Cmd<Pad.Msg> listCommands(Pad.Model m, Pad.Env env) {
         var h = m.harness();
         var root = h.layout().root(h.session().id(), m.root());
         var home = lotus.agent.scope.AgentSettings.file().getParent();
-        return Cmd.perform(() -> new lotus.agent.scope.SkillFiles(home, root).commands(), CommandsListed::new);
+        var agent = env.agent();
+        return Cmd.perform(() -> {
+            var files = new lotus.agent.scope.SkillFiles(home, root);
+            return lotus.agent.Skills.withNative(agent.commands(root),
+                    lotus.agent.Skills.invocable(files.commands(), files.skills()), ANSWERED);
+        }, CommandsListed::new);
     }
 
     /** What {@code /name arguments} does: a built-in command, a custom one sent as its request, or a warning. */

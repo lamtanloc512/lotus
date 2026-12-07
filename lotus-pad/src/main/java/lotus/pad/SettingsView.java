@@ -241,7 +241,9 @@ final class SettingsView {
                         k.button("Defaults", new SettingsFile.ShowDefaults(), Kit.Variant.GHOST, Kit.Size.SM))
                         .gap(t.space(1))),
                 row(k, "Reset all settings", "Every setting here goes back to its default. Your models, keys and"
-                        + " project list stay.", k.button("Reset", new Settings.ResetAll(), Kit.Variant.OUTLINE, Kit.Size.SM)));
+                        + " project list stay.", k.button("Reset", new Alerts.Ask(new Alerts.Alert(
+                        "Reset all settings?", "Every setting here goes back to its default. Your models, keys and"
+                        + " project list stay.", "Reset", new Settings.ResetAll())), Kit.Variant.OUTLINE, Kit.Size.SM)));
     }
 
     /**
@@ -738,7 +740,9 @@ final class SettingsView {
                                     .gap(t.space(1.5f)).align(Align.CENTER),
                             k.text(about, Type.XS).color(t.mutedForeground()).keepEnd())
                             .gap(t.space(0.5f)).grow(1).clip(),
-                    k.button("Remove", new Settings.UninstallExtension(i.entry().id()), Kit.Variant.GHOST, Kit.Size.SM))
+                    k.button("Remove", new Alerts.Ask(new Alerts.Alert("Remove this extension?",
+                            "Its files are deleted; you can install it again.", "Remove",
+                            new Settings.UninstallExtension(i.entry().id()))), Kit.Variant.GHOST, Kit.Size.SM))
                     .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)))
                     .key(i.entry().id()));
         }
@@ -1019,7 +1023,9 @@ final class SettingsView {
                         .key("install"));
                 case UPDATE -> buttons.add(k.button("Update", new Servers.Install(r.id()), Kit.Variant.SECONDARY, Kit.Size.SM)
                         .key("update"));
-                case REMOVE -> buttons.add(k.button("Remove", new Servers.Remove(r.id()), Kit.Variant.GHOST, Kit.Size.SM)
+                case REMOVE -> buttons.add(k.button("Remove", new Alerts.Ask(new Alerts.Alert("Remove this language server?",
+                        "Its files are deleted; Lotuspad fetches it again when you ask.", "Remove",
+                        new Servers.Remove(r.id()))), Kit.Variant.GHOST, Kit.Size.SM)
                         .key("remove"));
                 case COPY -> buttons.add(k.button("Copy command", new Menus.Copy(r.command().orElse("")), Kit.Variant.GHOST,
                         Kit.Size.SM).key("copy"));

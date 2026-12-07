@@ -232,10 +232,11 @@ class GitEndToEndTest {
         dialog = (GitPanel.Diff) app.state().harness().dialog().orElseThrow();
         assertThat(dialog.patch().hunks()).as("the dialog reads the file again").hasSize(1);
 
-        // a discard takes two presses
-        app.send(new GitPanel.Hunk(0, lotus.git.GitPort.Apply.DISCARD)).settle();
+        // a discard asks first
+        app.press("Discard").settle();
+        assertThat(app.state().toasts().alert()).map(Alerts.Alert::title).contains("Discard this hunk?");
         assertThat(Files.readString(root.resolve("long.txt"))).contains("line two");
-        app.send(new GitPanel.ArmDiscard(0)).send(new GitPanel.Hunk(0, lotus.git.GitPort.Apply.DISCARD)).settle();
+        app.send(new Alerts.Confirm()).settle();
         assertThat(Files.readString(root.resolve("long.txt"))).doesNotContain("line two").contains("line nineteen");
         assertThat(app.state().harness().dialog()).as("nothing left unstaged: the dialog closes").isEmpty();
 
@@ -416,6 +417,9 @@ class GitEndToEndTest {
         app.send(new Pad.Changed(Set.of(root))).settle();
         options(app);
         pick(app, "Force Push");
+        assertThat(app.state().toasts().alert()).map(Alerts.Alert::title).contains("Force push?");
+        assertThat(gitOut("log", "-1", "--format=%s", "origin/main").strip()).isEqualTo("second");
+        app.send(new Alerts.Confirm()).settle();
         assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Force pushed"));
         assertThat(gitOut("log", "-1", "--format=%s", "origin/main").strip()).isEqualTo("second, reworded");
         options(app);
@@ -462,14 +466,13 @@ class GitEndToEndTest {
                 .contains("text \"Add to .git/info/exclude\"");
         app.press("Discard Changes…").settle();
         assertThat(app.state().menu()).isEmpty();
-        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Discard changes to a.txt?"));
+        assertThat(app.state().toasts().alert()).map(Alerts.Alert::title).contains("Discard changes to a.txt?");
         assertThat(Files.readString(root.resolve("a.txt"))).as("nothing happens before the answer")
                 .isEqualTo("one\nTWO\nthree\nfour\n");
 
         // the answer: the file is as committed, its tab shows it, and git lists it no more
-        app.press("Discard").settle();
-        assertThat(app.state().toasts().shown()).as("an answered question goes away")
-                .noneMatch(t -> t.title().equals("Discard changes to a.txt?"));
+        app.send(new Alerts.Confirm()).settle();
+        assertThat(app.state().toasts().alert()).as("an answered question goes away").isEmpty();
         assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\ntwo\nthree\n");
         assertThat(lists(app).unstaged()).extracting(GitPanel::pathOf).containsExactly("fresh.txt");
         assertThat(app.state().docs().stream().filter(d -> d.path().equals(Optional.of(root.resolve("a.txt"))))
@@ -479,8 +482,8 @@ class GitEndToEndTest {
         rightClickInPanel(app, "fresh.txt");
         assertThat(app.dump()).contains("text \"Delete File…\"").contains("text \"Add to .gitignore\"");
         app.press("Delete File…").settle();
-        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Delete fresh.txt?"));
-        app.press("Discard").settle();
+        assertThat(app.state().toasts().alert()).map(Alerts.Alert::title).contains("Delete fresh.txt?");
+        app.send(new Alerts.Confirm()).settle();
         assertThat(root.resolve("fresh.txt")).doesNotExist();
         assertThat(app.state().docs()).noneMatch(d -> d.path().equals(Optional.of(root.resolve("fresh.txt"))));
         assertThat(lists(app).size()).isZero();
@@ -526,10 +529,11 @@ class GitEndToEndTest {
         assertThat(app.dump()).contains("text \"Discard File…\"");
         // the group's own button asks for every file in it
         app.send(new GitPanel.DiscardAsk(lists(app).unstaged().stream().map(GitPanel::pathOf).toList())).settle();
-        assertThat(app.state().toasts().shown()).anyMatch(t -> t.title().equals("Discard changes to 2 files?")
-                && t.message().contains("1 untracked file is deleted"));
-        // the toast's answer (the dialog's hunks have Discard buttons of their own)
-        app.send(app.state().toasts().shown().getLast().action().orElseThrow().message()).settle();
+        assertThat(app.state().toasts().alert()).hasValueSatisfying(a -> {
+            assertThat(a.title()).isEqualTo("Discard changes to 2 files?");
+            assertThat(a.message()).contains("1 untracked file is deleted");
+        });
+        app.send(new Alerts.Confirm()).settle();
         assertThat(Files.readString(root.resolve("a.txt"))).isEqualTo("one\nSTAGED\nthree\n");
         assertThat(root.resolve("fresh.txt")).doesNotExist();
         assertThat(lists(app).staged()).extracting(GitPanel::pathOf).containsExactly("a.txt");

@@ -17,8 +17,9 @@ import lotus.render.SkiaText;
 /**
  * What a long agent session costs, against its length: the time and the bytes allocated per frame, per input event
  * and per message, {@code Session.apply} per streamed delta, and what one save encodes. Not a test: {@code mvn verify}
- * never runs it. Modes {@code frames} ({@code -Dbench.items=100,500,2000}), {@code apply}, {@code codec} and
- * {@code grow} ({@code -Dbench.grow=3000}).
+ * never runs it. Modes {@code frames} ({@code -Dbench.items=100,500,2000}), {@code apply}, {@code codec},
+ * {@code grow} ({@code -Dbench.grow=3000}) and {@code review} (a session's review of {@code -Dbench.files=127} changed
+ * files of 40 lines: opening it, a frame after a message, the wheel through it).
  *
  * <pre>
  * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.LongBench frames apply codec
@@ -50,6 +51,11 @@ final class LongBench {
         if (which.contains("frames")) {
             try (var skia = SkiaText.of(theme.fonts().sans())) {
                 for (var n : System.getProperty("bench.items", "100,500,2000").split(",")) frames(theme, skia, Integer.parseInt(n));
+            }
+        }
+        if (which.contains("review")) {
+            try (var skia = SkiaText.of(theme.fonts().sans())) {
+                for (var n : System.getProperty("bench.files", "127").split(",")) review(theme, skia, Integer.parseInt(n));
             }
         }
         if (which.contains("apply")) apply();
@@ -117,6 +123,50 @@ final class LongBench {
                 items, nodes, heap >> 20);
         for (var a : List.of(tick, overlay, next, move, wheel, update, view, layout, refresh, through)) System.out.println("  " + a.toString2());
         System.out.printf(Locale.ROOT, "  laid out again for the windows %d times in %d wheel steps (max %.2f ms)%n", windowed, 240, through.max());
+    }
+
+    static void review(Theme theme, SkiaText skia, int files) throws Exception {
+        var root = Files.createTempDirectory("lbr");
+        var rig = FrameBench.Rig.start(root, theme, skia, h -> { });
+        rig.paint = false;
+        rig.state = rig.state.harness(rig.state.harness().put(FrameBench.transcript(10, Session.Phase.IDLE)));
+        for (int f = 0; f < files; f++) {
+            var after = new StringBuilder();
+            for (int i = 0; i < 40; i++) {
+                after.append("    int field").append(i).append(" = ").append(f * 40 + i).append("; // line ").append(i).append('\n');
+            }
+            rig.state = rig.program.step(rig.state, new Harness.Event("s1", new AgentEvent.FileChanged(
+                    "src/main/java/app/File" + f + ".java", "", "class File" + f + " {\n" + after + "}\n"))).state();
+        }
+        var open = new Acc("open: update"); var openView = new Acc("open: view"); var openLayout = new Acc("open: layout+refresh");
+        time(open, () -> rig.state = rig.program.step(rig.state, new Review.Show()).state());
+        time(openView, () -> rig.tree = rig.render());
+        time(openLayout, () -> {
+            rig.measured = Layout.measure(rig.tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured, rig.windows);
+            rig.feed(new Interaction.Refresh());
+        });
+        rig.warm(10);
+        int nodes = count(rig.measured.root());
+        Acc view = new Acc("view"), layout = new Acc("layout"), refresh = new Acc("refresh(tick+refresh)"),
+                wheel = new Acc("wheel(tick+wheel)");
+        for (int i = 0; i < 60; i++) {
+            rig.now += 1.0 / 60;
+            rig.state = rig.program.step(rig.state, new Harness.ChooseMode(rig.state.harness().session().mode())).state();
+            var node = new Object[1];
+            time(view, () -> node[0] = rig.render());
+            @SuppressWarnings("unchecked") var tree = (lotus.api.Node<Pad.Msg>) node[0];
+            rig.tree = tree;
+            time(layout, () -> rig.measured = Layout.measure(tree, lotus.core.Size.of(1200, 800), rig.text, rig.measured, rig.windows));
+            time(refresh, () -> rig.feed(new Interaction.Refresh()));
+        }
+        for (int i = 0; i < 120; i++) {
+            rig.now += 1.0 / 60;
+            time(wheel, () -> rig.feed(new Interaction.Wheel(Point.of(600, 400), 0, 80)));
+            Interaction.overlay(rig.input, rig.measured, rig.text, Platform.MAC);
+        }
+        System.out.printf(Locale.ROOT, "review: %d files, %,d layout boxes, dialog %s (median/p95, alloc per call)%n",
+                files, nodes, rig.state.harness().dialog().map(d -> d.getClass().getSimpleName()).orElse("none"));
+        for (var a : List.of(open, openView, openLayout, view, layout, refresh, wheel)) System.out.println("  " + a.toString2());
     }
 
     static int count(lotus.core.LayoutBox<?> b) { int n = 1; for (var c : b.children()) n += count(c); return n; }

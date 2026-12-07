@@ -209,4 +209,37 @@ class MentionPopupTest {
         app.send(new Harness.Draft("/mode")).settle();
         assertThat(HarnessView.commands(app.state().harness())).extracting(c -> c.name()).startsWith("mode", "model");
     }
+
+    @net.jqwik.api.Property(tries = 300)
+    void everyCommandOfferedHoldsWhatIsTypedAndTheOneNamedWholeLeads(
+            @net.jqwik.api.ForAll("commandNames") java.util.List<String> names,
+            @net.jqwik.api.ForAll("typed") String typed) {
+        var all = names.stream().distinct().map(n -> new lotus.agent.Skills.Command(n, "", "")).toList();
+        var offered = HarnessView.matching(all, typed, HarnessView.SLASH_ROWS);
+        var q = typed.toLowerCase(java.util.Locale.ROOT);
+        assertThat(offered).hasSizeLessThanOrEqualTo(HarnessView.SLASH_ROWS).allMatch(c -> c.name().contains(q));
+        assertThat(offered.size()).isEqualTo(Math.min(HarnessView.SLASH_ROWS,
+                (int) all.stream().filter(c -> c.name().contains(q)).count()));
+        all.stream().filter(c -> c.name().equals(q)).findFirst()
+                .ifPresent(whole -> assertThat(offered.getFirst()).isEqualTo(whole));
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<java.util.List<String>> commandNames() {
+        return net.jqwik.api.Arbitraries.of("tdd", "pstack:tdd", "review", "code-review:code-review", "re", "model",
+                "mode", "simplify", "deslop", "pstack:deslop").list().ofMaxSize(12);
+    }
+
+    @net.jqwik.api.Provide
+    net.jqwik.api.Arbitrary<String> typed() {
+        return net.jqwik.api.Arbitraries.of("", "t", "td", "tdd", "re", "review", "mod", "slop", "pstack:", "x");
+    }
+
+    @Example
+    void aPluginsSkillIsFoundByItsOwnName() {
+        var all = java.util.List.of(new lotus.agent.Skills.Command("tdd-lite", "", ""),
+                new lotus.agent.Skills.Command("pstack:tdd", "", ""));
+        assertThat(HarnessView.matching(all, "tdd", 8)).extracting(lotus.agent.Skills.Command::name)
+                .containsExactly("pstack:tdd", "tdd-lite");
+    }
 }

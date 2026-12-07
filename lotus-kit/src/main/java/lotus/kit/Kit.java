@@ -825,6 +825,31 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                         .padding(Insets.all(theme.space(6))).role(Role.NONE)).role(Role.DIALOG);
     }
 
+    /**
+     * An alert as a layer for {@link Ui#stack}: a {@link #modal} that asks before an action that cannot easily be
+     * undone, with {@code title}, {@code message} (what goes and what stays) and two buttons, Cancel and
+     * {@code confirm} in {@code variant}. Escape and a press on the scrim send {@code cancel}; only the button sends
+     * {@code go}, so Enter never runs what the alert guards. A reader hears one dialog named by its title.
+     */
+    public Node.Box<M> alert(String title, String message, String confirm, Variant variant, M go, M cancel) {
+        var parts = new ArrayList<Node.Keyed<M>>();
+        parts.add(ui.row(icon(variant == Variant.DESTRUCTIVE ? Icons.WARNING : Icons.INFO, 18)
+                                .color(variant == Variant.DESTRUCTIVE ? theme.destructive() : theme.foreground()),
+                        heading(title, Type.LG).grow(1).width(0))
+                .gap(theme.space(2)).align(Align.CENTER).key("title"));
+        if (!message.isBlank()) {
+            parts.add(text(message, Type.SM).color(theme.mutedForeground()).key("message"));
+        }
+        parts.add(ui.row(ui.spacer(), button("Cancel", cancel, Variant.GHOST, Size.SM),
+                        button(confirm, go, variant, Size.SM))
+                .gap(theme.space(2)).align(Align.CENTER).key("buttons"));
+        var panel = ui.column(parts).gap(theme.space(4)).padding(theme.space(6)).width(theme.space(110)).shrinkTo(0)
+                .radius(theme.radiusLg()).border(1, theme.border()).background(theme.background()).shadow(shadowLg())
+                .onKey("escape", cancel).label(title);
+        var scrim = ui.row().background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90)).onPress(cancel);
+        return modal(scrim, panel);
+    }
+
     private static final float MENU_PADDING = 4;
 
     /**

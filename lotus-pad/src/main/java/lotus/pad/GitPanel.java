@@ -191,9 +191,8 @@ final class GitPanel {
      * @param path   the file, relative to the repository's top folder
      * @param staged the index against HEAD; otherwise the file on disk against the index
      * @param patch  its hunks, read when the dialog opened or after the last change to them
-     * @param armed  the hunk whose Discard was pressed once and waits for the second press, or -1
      */
-    record Diff(String path, boolean staged, Patch patch, int armed) implements Harness.Dialog {
+    record Diff(String path, boolean staged, Patch patch) implements Harness.Dialog {
         Diff {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(patch, "patch");
@@ -410,7 +409,7 @@ final class GitPanel {
     /** Messages of the git panel. */
     sealed interface Msg extends Pad.Msg permits Show, Message, Amend, Stage, Unstage, Commit, Committed, Wrote,
             ShowBranches, BranchesRead, SwitchTo, NewBranch, BranchName, CreateBranch, CancelBranch, OpenDiff,
-            DiffRead, Hunk, ArmDiscard, OpenFile, DiscardAsk, Discard, Discarded, ShowOptions, SetListing,
+            DiffRead, Hunk, OpenFile, DiscardAsk, Discard, Discarded, ShowOptions, SetListing,
             SetGrouping, Fold, ShowTab, LogRead, Expand, TouchedRead, OpenTouched, TouchedFileRead, SyncNow, Synced,
             OpenInTab, ReviewAt {
     }
@@ -506,10 +505,6 @@ final class GitPanel {
 
     /** Open {@code path}, relative to the repository's top folder, in the editor (closing a dialog). */
     record OpenFile(String path) implements Msg {
-    }
-
-    /** Ask for a second press before discarding hunk {@code index}. */
-    record ArmDiscard(int index) implements Msg {
     }
 
     /** Ask before discarding the changes of {@code paths} that are not staged. */
@@ -723,7 +718,7 @@ final class GitPanel {
                         return Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.empty())));
                     }
                     return Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.of(
-                            new Diff(path, staged, patch, -1)))));
+                            new Diff(path, staged, patch)))));
                 }, e -> Toasts.show(m, Kit.Tone.ERROR, "Could not read the diff", e));
             }
             case DiscardAsk(var paths) -> {
@@ -732,8 +727,7 @@ final class GitPanel {
                 if (plan.isEmpty() || plan.get().isEmpty()) {
                     yield Next.of(closed);
                 }
-                yield Toasts.show(closed, Kit.Tone.WARNING, askTitle(plan.get()), askDetail(plan.get()),
-                        Optional.of(new Toasts.Action("Discard", new Discard(paths))));
+                yield Alerts.ask(closed, askTitle(plan.get()), askDetail(plan.get()), "Discard", new Discard(paths));
             }
             case Discard(var paths) when top.isPresent() -> {
                 var plan = discarding(repo(m).orElseThrow().status(), paths);
@@ -765,17 +759,10 @@ final class GitPanel {
                 var reread = Pad.update(next.state(), new Pad.Changed(folders), env); // open files show the disk again
                 yield Next.of(reread.state(), next.cmd().combine(reread.cmd()));
             }
-            case ArmDiscard(var index) -> m.harness().dialog().filter(d -> d instanceof Diff)
-                    .map(d -> Next.<Pad.Model, Pad.Msg>of(m.harness(m.harness().dialog(Optional.of(
-                            new Diff(((Diff) d).path(), ((Diff) d).staged(), ((Diff) d).patch(), index))))))
-                    .orElse(Next.of(m));
             case Hunk(var index, var how) -> {
                 if (!(m.harness().dialog().orElse(null) instanceof Diff d) || top.isEmpty()
                         || index < 0 || index >= d.patch().hunks().size()) {
                     yield Next.of(m);
-                }
-                if (how == GitPort.Apply.DISCARD && d.armed() != index) {
-                    yield Next.of(m); // a discard takes two presses
                 }
                 var root = top.get();
                 var one = hunk(d.patch(), index);
@@ -784,7 +771,7 @@ final class GitPanel {
                     case UNSTAGE -> "Could not unstage the hunk";
                     case DISCARD -> "Could not discard the hunk";
                 };
-                var shown = new Diff(d.path(), d.staged(), d.patch(), -1);
+                var shown = new Diff(d.path(), d.staged(), d.patch());
                 yield Next.of(m.harness(m.harness().dialog(Optional.of(shown))),
                         write(what, Optional.of(shown), () -> git.apply(root, d.path(), one, how)));
             }
@@ -1372,7 +1359,7 @@ final class GitPanel {
                 .gap(t.space(2)).align(Align.CENTER).height(t.space(10)).padding(Insets.symmetric(0, t.space(4)))
                 .background(t.muted().withAlpha(0.4f));
         return ui.column(header, k.separator(),
-                        body(new Diff(d.file(), d.staged(), d.patch(), -1), false, "diff-tab-" + d.id(), syntax, k))
+                        body(new Diff(d.file(), d.staged(), d.patch()), false, "diff-tab-" + d.id(), syntax, k))
                 .grow(1).key("diff-tab-" + d.id());
     }
 
@@ -1396,10 +1383,9 @@ final class GitPanel {
             } else if (d.staged()) {
                 buttons = k.button("Unstage", new Hunk(i, GitPort.Apply.UNSTAGE), Kit.Variant.SECONDARY, Kit.Size.XS);
             } else {
-                buttons = ui.row(d.armed() == i
-                                ? k.button("Discard for good", new Hunk(i, GitPort.Apply.DISCARD), Kit.Variant.DESTRUCTIVE,
-                                Kit.Size.XS)
-                                : k.button("Discard", new ArmDiscard(i), Kit.Variant.GHOST, Kit.Size.XS),
+                buttons = ui.row(k.button("Discard", new Alerts.Ask(new Alerts.Alert("Discard this hunk?",
+                                        "Its lines go back to what the index has; the change is not kept anywhere.",
+                                        "Discard", new Hunk(i, GitPort.Apply.DISCARD))), Kit.Variant.GHOST, Kit.Size.XS),
                         k.button("Stage", new Hunk(i, GitPort.Apply.STAGE), Kit.Variant.SECONDARY, Kit.Size.XS))
                         .gap(t.space(1));
             }

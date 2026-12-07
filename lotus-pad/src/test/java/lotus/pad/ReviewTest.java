@@ -110,6 +110,7 @@ class ReviewTest {
 
         final List<String> requests = new ArrayList<>();
         String summary = "Say new instead of old";
+        java.util.function.UnaryOperator<String> change = text -> text.replace("old", "new");
 
         @Override
         public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
@@ -117,7 +118,7 @@ class ReviewTest {
             try {
                 var file = folder.resolve("Greeting.java");
                 var before = Files.readString(file);
-                var after = before.replace("old", "new");
+                var after = change.apply(before);
                 if (!after.equals(before)) {
                     Files.writeString(file, after);
                     emit.accept(new AgentEvent.FileChanged("Greeting.java", before, after));
@@ -334,5 +335,30 @@ class ReviewTest {
         app.send(new Review.Message("Nothing")).press("Commit").settle();
         assertThat(app.dump()).contains("Could not commit: Git sees no changes in the files the agent");
         assertThat(git(root, "log", "--format=%s")).isEqualTo("first\n");
+    }
+
+    @Example
+    void drawsALineWhereTheOtherSidesLinesGoInWhenAskedTo() throws IOException {
+        var dir = System.getenv("LOTUS_SHOTS");
+        if (dir == null || dir.isBlank()) {
+            return;
+        }
+        var out = Files.createDirectories(Path.of(dir));
+        for (var theme : List.of(Theme.light(), Theme.dark())) {
+            try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
+                var agent = new Editing();
+                agent.change = t -> t.replace("class Greeting {\n", "class Greeting {\n    int count;\n    int more;\n");
+                var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
+                        new Browsing(), List::of, LanguagePort.NONE, SessionStore.NONE, engine);
+                var app = Headless.start(Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
+                        Size.of(1500, 700), text, Platform.MAC).settle();
+                app.send(new Harness.Draft("Count")).settle().send(new Harness.Send()).settle()
+                        .send(new Review.Show()).settle();
+                app.clickOn("Split").settle().idle();
+                var options = new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+                Files.write(out.resolve("review-gap" + (theme.darkMode() ? "-dark" : "") + ".png"),
+                        lotus.render.Snapshot.png(app.overlay(), text, options));
+            }
+        }
     }
 }

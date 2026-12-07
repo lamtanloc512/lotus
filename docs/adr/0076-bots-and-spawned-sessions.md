@@ -44,7 +44,10 @@ tools and take others only from MCP servers they are told about.
   asked, the caller's session staying shown, rooted in the caller's folder, on the bot's settings with the keys in
   use (`Bots.Bot.settings`, `AgentSettings.sendingAs`, the per-session pick of ADR 0029), in the bot's mode, and sends
   it the bot's instructions followed by the task. A worktree bot first makes `../<folder>-<stamp>-<session>` on a new
-  branch (`Crews.TreeMade`). A message goes into a working session's turn as a steer, or is sent as its next request
+  branch (`Crews.TreeMade`), and the session works there from then on (`Layout.moved`: it was placed in its
+  parent's folder until git made the worktree; before 2026-12-07 it stayed there, so the bot ran in the parent's folder
+  and its tab showed that folder; `CrewTest.aSessionInAWorktreeWorksThereAndItsTabShowsThatWorktree`). Showing its tab
+  moves the window to its worktree, and showing the parent's moves it back. A message goes into a working session's turn as a steer, or is sent as its next request
   when it is idle. The window keeps who started each session (`Bots.Spawned`, and `session-by <place> <parent>
   <bot>` in the workspace); only the session that started one reads or messages it, and a session a bot runs starts
   none of its own.

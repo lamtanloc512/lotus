@@ -959,6 +959,15 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
     /**
+     * The slash commands Claude Code listed at its last start in {@code root}: skills, plugins' commands and MCP
+     * prompts; none before it has started there.
+     */
+    public java.util.List<String> commands(Path root) {
+        var l = listed.get(root.toAbsolutePath().normalize());
+        return l == null ? java.util.List.of() : l.commands();
+    }
+
+    /**
      * What Claude Code puts in front of a request in {@code root}: the memory files it reads (the user's
      * {@code ~/.claude/CLAUDE.md}, the project's {@code CLAUDE.md}, {@code .claude/CLAUDE.md} and
      * {@code CLAUDE.local.md}) and what its last start in that folder listed; its own prompt and the tools' schemas

@@ -63,4 +63,27 @@ class RibbonsLawsTest {
         assertThat(drawing.height()).isEqualTo(4 * 18);
         assertThat(drawing.shapes()).hasSize(3);
     }
+
+    @Property
+    void aSideHasAGapWhereABandMeetsItWithNoRows(@ForAll("source") String before, @ForAll("source") String after) {
+        var inks = new Ribbons.Inks(Color.rgb(255, 0, 0), Color.rgb(0, 255, 0), Color.rgb(128, 128, 128));
+        for (var hunk : Diff.hunks(Diff.lines(before, after), 3)) {
+            var blocks = Ribbons.blocks(hunk.lines());
+            var left = Ribbons.gaps(blocks, true, inks);
+            var right = Ribbons.gaps(blocks, false, inks);
+            assertThat(left).extracting(Ribbons.Gap::row).containsExactlyElementsOf(
+                    blocks.stream().filter(b -> b.leftCount() == 0).map(Ribbons.Block::left).toList());
+            assertThat(right).extracting(Ribbons.Gap::row).containsExactlyElementsOf(
+                    blocks.stream().filter(b -> b.rightCount() == 0).map(Ribbons.Block::right).toList());
+        }
+    }
+
+    @Example
+    void anInsertionIsALineOnTheLeftAboveTheRowAfterIt() {
+        var lines = Diff.lines("a\nb", "a\nnew\nb");
+        var inks = new Ribbons.Inks(Color.rgb(255, 0, 0), Color.rgb(0, 255, 0), Color.rgb(128, 128, 128));
+        var blocks = Ribbons.blocks(lines);
+        assertThat(Ribbons.gaps(blocks, true, inks)).containsExactly(new Ribbons.Gap(1, inks.added().withAlpha(0.75)));
+        assertThat(Ribbons.gaps(blocks, false, inks)).isEmpty();
+    }
 }

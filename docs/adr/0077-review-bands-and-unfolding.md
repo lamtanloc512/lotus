@@ -27,7 +27,10 @@ changes and the place it went to were never drawn as one thing, and keeping or r
   in a column of its own, and a gutter of `Review.GUTTER` (56 px) between them draws a curved band for each run of
   changes (`Ribbons.blocks`), from its rows on the left to its rows on the right, as a `Node.Drawing`. A run that only
   removes is red, one that only adds green, one that replaces grey. The rows' height is fixed, so the drawing's rows
-  match the code's. Unfolded lines stay aligned row by row with an empty gutter.
+  match the code's. Unfolded lines stay aligned row by row with an empty gutter. Where a band meets a side with no
+  rows (an insertion on the left, a deletion on the right), a 1 px line in the band's edge colour crosses that side's
+  code between the two rows, so the place the other side's lines go in shows (`Ribbons.gaps`, 2026-12-07); it takes
+  no room and no pointer.
 - **Keep and Revert per hunk**: on a session's changes (not the Git page's, not while the agent works), Split puts
   two small icons with no box behind them on the gutter's edges, level with the first row of the hunk's first band:
   Revert (», take the before side over) at the left edge and Keep (✓, keep the after side) at the right; Unified puts

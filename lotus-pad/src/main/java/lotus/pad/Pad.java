@@ -823,7 +823,7 @@ public final class Pad {
             GoToLineShow, GoToLineText, GoToLineConfirm,
             ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
             Servers.Msg, StatusBar.Msg,
-            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, SetupView.Msg, ModelMenu.Msg, Toasts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
+            Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, SetupView.Msg, ModelMenu.Msg, Toasts.Msg, Alerts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
 
     /** Ask for a folder to show in the panel (⌘O). */
@@ -1641,6 +1641,11 @@ public final class Pad {
             case Code.Msg c -> Code.update(m, c, env);
             case Toasts.Act(var id, var message) -> update(Toasts.update(m, new Toasts.Close(id)).state(), message, env);
             case Toasts.Msg t -> Toasts.update(m, t);
+            case Alerts.Msg a -> {
+                var answered = Alerts.answer(m, a);
+                yield answered.run().map(run -> update(answered.model(), run, env))
+                        .orElseGet(() -> Next.of(answered.model()));
+            }
             case Unsaved.Msg u -> Unsaved.update(m, u, env);
             case Trusting.Msg t -> Trusting.update(m, t, env);
             case MdPreview.Msg u -> MdPreview.update(m, u, env);

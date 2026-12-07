@@ -12,7 +12,8 @@ import lotus.api.Drawing;
  * own, and each run of changes is joined from its rows on the left to its rows on the right by a curved band. Pure.
  *
  * <p>Laws: the blocks of a hunk count every removed line once on the left and every added line once on the right, in
- * order; a block's left rows are its removed lines and its right rows its added lines; blocks never overlap on a side.
+ * order; a block's left rows are its removed lines and its right rows its added lines; blocks never overlap on a side;
+ * a side has a gap, a line between two rows, for each block with no rows on it, where its band meets that side.
  */
 final class Ribbons {
 
@@ -55,6 +56,29 @@ final class Ribbons {
             out.add(new Block(left, removed, right, added));
             left += removed;
             right += added;
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * A place on one side where the other side's lines go in: {@code row}, the row it lies above (the side's row count
+     * for its end), and the ink of its band.
+     */
+    record Gap(int row, Color ink) {
+    }
+
+    /**
+     * The gaps of {@code blocks} on the left side ({@code left}) or the right: one for each block with no rows there,
+     * at the row its band meets that side, in the ink of the band's edges.
+     */
+    static List<Gap> gaps(List<Block> blocks, boolean left, Inks inks) {
+        var out = new ArrayList<Gap>();
+        for (var b : blocks) {
+            if (left && b.leftCount() == 0) {
+                out.add(new Gap(b.left(), inks.added().withAlpha(0.75)));
+            } else if (!left && b.rightCount() == 0) {
+                out.add(new Gap(b.right(), inks.removed().withAlpha(0.75)));
+            }
         }
         return List.copyOf(out);
     }

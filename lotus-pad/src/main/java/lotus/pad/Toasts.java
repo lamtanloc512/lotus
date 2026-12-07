@@ -46,13 +46,24 @@ final class Toasts {
     record Action(String label, Pad.Msg message) {
     }
 
-    /** The notifications shown, oldest first, and the next id. */
-    record State(List<Toast> shown, int next) {
+    /** The notifications shown, oldest first, the next id, and the {@link Alerts alert} open, if any. */
+    record State(List<Toast> shown, int next, Optional<Alerts.Alert> alert) {
         State {
             shown = List.copyOf(shown);
+            Objects.requireNonNull(alert, "alert");
         }
 
-        static final State EMPTY = new State(List.of(), 1);
+        static final State EMPTY = new State(List.of(), 1, Optional.empty());
+
+        /** With {@code shown} and {@code next}, the alert as it is. */
+        State shown(List<Toast> list, int id) {
+            return new State(list, id, alert);
+        }
+
+        /** With {@code a} open, or none. */
+        State alert(Optional<Alerts.Alert> a) {
+            return new State(shown, next, a);
+        }
     }
 
     /** Messages of the notifications. */
@@ -110,7 +121,7 @@ final class Toasts {
         while (list.size() > MAX) {
             list.removeFirst();
         }
-        var next = m.toasts(new State(list, s.next() + 1));
+        var next = m.toasts(s.shown(list, s.next() + 1));
         var say = said(tone, title, message);
         return Next.of(next, stays(tone).map(d -> say.combine(Cmd.after(d, new Close(toast.id())))).orElse(say));
     }
@@ -126,7 +137,7 @@ final class Toasts {
         while (list.size() > MAX) {
             list.removeFirst();
         }
-        return Next.of(m.toasts(new State(list, s.next() + 1)), said(tone, title, message));
+        return Next.of(m.toasts(s.shown(list, s.next() + 1)), said(tone, title, message));
     }
 
     /**
@@ -148,7 +159,7 @@ final class Toasts {
             return pinned ? Next.of(m) : show(m, tone, title, message, action);
         }
         list.set(at, new Toast(id, tone, title, message, action));
-        var next = m.toasts(new State(list, s.next()));
+        var next = m.toasts(s.shown(list, s.next()));
         if (pinned) {
             return Next.of(next);
         }
@@ -184,7 +195,7 @@ final class Toasts {
     private static Pad.Model closed(Pad.Model m, int id) {
         var list = new ArrayList<>(m.toasts().shown());
         list.removeIf(t -> t.id() == id);
-        return m.toasts(new State(list, m.toasts().next()));
+        return m.toasts(m.toasts().shown(list, m.toasts().next()));
     }
 
     /** The notifications, as a layer over everything, if any show. */

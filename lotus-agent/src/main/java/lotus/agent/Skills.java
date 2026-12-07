@@ -103,6 +103,49 @@ public final class Skills {
         }
     }
 
+    /**
+     * What the user may type as {@code /name}: the commands, then each skill no command already names, sent as a
+     * request to use that skill. Laws: every command is kept, first and in order; every skill's name is offered
+     * exactly once; no two share a name.
+     */
+    public static List<Command> invocable(List<Command> commands, List<Skill> skills) {
+        var out = new LinkedHashMap<String, Command>();
+        commands.forEach(c -> out.putIfAbsent(c.name(), c));
+        skills.forEach(s -> out.putIfAbsent(s.name(), new Command(s.name(), s.description(),
+                "Use the `" + s.name() + "` skill for this request.\n\n$ARGUMENTS")));
+        return List.copyOf(out.values());
+    }
+
+    /**
+     * The commands a backend runs itself ({@code nativeNames}, as Claude Code lists them: its skills, its plugins'
+     * commands and its MCP servers' prompts as {@code mcp__server__prompt}), each sent as typed, {@code /name} and
+     * the arguments; then {@code own} under the names left. A name in {@code reserved} (what Lotuspad answers itself)
+     * is not taken from the backend. Laws: every native name not reserved is offered once and expands to itself and
+     * the arguments; every name of {@code own} is offered; no two share a name.
+     */
+    public static List<Command> withNative(List<String> nativeNames, List<Command> own, java.util.Set<String> reserved) {
+        var described = new LinkedHashMap<String, String>();
+        own.forEach(c -> described.putIfAbsent(c.name(), c.description()));
+        var out = new LinkedHashMap<String, Command>();
+        for (var name : nativeNames) {
+            if (!reserved.contains(name) && !name.isBlank()) {
+                out.putIfAbsent(name, new Command(name, described.getOrDefault(name, nativeDescription(name)),
+                        "/" + name + " $ARGUMENTS"));
+            }
+        }
+        own.forEach(c -> out.putIfAbsent(c.name(), c));
+        return List.copyOf(out.values());
+    }
+
+    private static String nativeDescription(String name) {
+        if (name.startsWith("mcp__")) {
+            var rest = name.substring(5);
+            int cut = rest.indexOf("__");
+            return cut < 0 ? "An MCP prompt" : "MCP prompt of " + rest.substring(0, cut);
+        }
+        return "Claude Code's";
+    }
+
     /** {@code text} split into its front matter (when it opens with a {@code ---} line) and its body. */
     public static Doc read(String text) {
         var t = text.replace("\r\n", "\n");

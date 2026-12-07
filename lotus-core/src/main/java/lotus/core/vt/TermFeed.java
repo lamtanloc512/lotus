@@ -17,9 +17,10 @@ import java.util.function.LongSupplier;
  * parser thread of the feed's own takes everything waiting in one go, so reading and parsing overlap and a parse
  * covers many reads. When the buffer is full, {@code accept} waits: the reader stops reading, the pseudo-terminal's
  * own buffer fills and the program waits, which is the back-pressure; so a Ctrl-C finds at most a buffer's worth
- * of output still to parse. After a parse the frame goes out at once if the last went out {@code interval} ago or
- * more, else from a flush when the interval is up: a flood costs the UI one frame per interval, and a lone
- * keystroke's echo goes out at once.
+ * of output still to parse. After a parse the frame goes out from a flush when the interval since the last is up, and
+ * never sooner than {@code settle} after the parse: a flood costs the UI one frame per interval, and a program that
+ * redraws in several writes (a shell that clears the lines under its prompt, then writes them again) is shown whole,
+ * never with the lines it is about to write again cleared.
  *
  * <p>With an interval of zero, every {@code accept} parses and publishes on the caller's thread, in order: no
  * thread, no buffer, deterministic (tests and the headless host).
@@ -32,6 +33,9 @@ public final class TermFeed implements AutoCloseable {
 
     /** The bytes read but not yet parsed that a feed holds before its reader waits. */
     public static final int BUFFER = 256 * 1024;
+
+    /** How long a frame waits for the rest of what a program writes at once, in nanoseconds: 3 ms. */
+    public static final long SETTLE = 3_000_000L;
 
     /** The longest a program's synchronized update (mode 2026) holds the frame back, in nanoseconds. */
     static final long SYNC_LIMIT = 150_000_000L;
@@ -59,6 +63,7 @@ public final class TermFeed implements AutoCloseable {
     private final Condition waiting = buffer.newCondition();
     private final Condition room = buffer.newCondition();
     private final long interval;
+    private final long settle;
     private final LongSupplier clock;
     private final Consumer<Frame> publish;
     private final Thread parser;
@@ -81,6 +86,21 @@ public final class TermFeed implements AutoCloseable {
      * @param publish  takes each frame; called under the feed's lock
      */
     public TermFeed(Terminal start, long interval, LongSupplier clock, Consumer<Frame> publish) {
+        this(start, interval, Math.min(interval, SETTLE), clock, publish);
+    }
+
+    /**
+     * @param start    the terminal before any output
+     * @param interval the least time between two frames, in nanoseconds; 0 parses and publishes in every accept
+     * @param settle   the least time from a parse to its frame, in nanoseconds; ignored with no interval
+     * @param clock    nanoseconds, as {@link System#nanoTime()}
+     * @param publish  takes each frame; called under the feed's lock
+     */
+    public TermFeed(Terminal start, long interval, long settle, LongSupplier clock, Consumer<Frame> publish) {
+        if (settle < 0) {
+            throw new IllegalArgumentException("settle " + settle);
+        }
+        this.settle = settle;
         this.term = Objects.requireNonNull(start, "start");
         if (interval < 0) {
             throw new IllegalArgumentException("interval " + interval);
@@ -279,7 +299,7 @@ public final class TermFeed implements AutoCloseable {
             return;
         }
         long now = clock.getAsLong();
-        long wait = last + interval - now;
+        long wait = interval > 0 ? Math.max(last + interval - now, settle) : 0;
         if (interval > 0 && syncSince >= 0) {
             wait = Math.max(wait, syncSince + SYNC_LIMIT - now);
         }

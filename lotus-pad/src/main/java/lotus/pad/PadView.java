@@ -105,6 +105,7 @@ final class PadView {
         m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
         Code.layer(m, k).ifPresent(l -> layers.add(l.key("code")));
         Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
+        Alerts.layer(m, k).ifPresent(l -> layers.add(l.key("alert")));
         dragGhost(m, k).ifPresent(l -> layers.add(l.key("drag")));
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
         Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
@@ -125,6 +126,7 @@ final class PadView {
         layers.add(Welcome.page(m, k, chrome, terminal).key("welcome"));
         m.harness().dialog().ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
         Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
+        Alerts.layer(m, k).ifPresent(l -> layers.add(l.key("alert")));
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
         return Welcome.keys(stacked(layers), m);
     }
@@ -146,9 +148,12 @@ final class PadView {
 
     /**
      * The app's shortcuts, on the window's root so they work with nothing focused, and the program told which
-     * strokes of a sequence wait for the rest.
+     * strokes of a sequence wait for the rest; while an {@link Alerts alert} is open, only Escape, which cancels it.
      */
     private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
+        if (m.toasts().alert().isPresent()) { // an alert is answered before anything else: the app's keys wait
+            return box.onKey("escape", new Alerts.Cancel());
+        }
         return contextKeys(box, m, Keymap.Context.APP).onChord(UserKeys.Waiting::new);
     }
 

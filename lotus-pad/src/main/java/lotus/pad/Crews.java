@@ -175,7 +175,7 @@ final class Crews {
                     e -> Toasts.show(m, Kit.Tone.ERROR, "Could not keep your bots", e));
             case Asked(var request) -> asked(m, request, env);
             case TreeMade(var request, var child, var bot, var folder) -> folder.fold(path -> {
-                var placed = m.harness(h.layout(h.layout().rooted(child, path)));
+                var placed = m.harness(h.layout(h.layout().moved(child, path)));
                 var b = bots(m).bot(bot).orElse(null);
                 var sent = Harness.send(placed, child, b == null ? request.prompt() : task(b, request.prompt()), env);
                 return Next.of(sent.state(), sent.cmd().combine(answer(request, started(child, request, b)
@@ -704,7 +704,9 @@ final class Crews {
                 : k.button(e.isNew() ? "Add" : "Save", save, b.name().isBlank() ? Kit.Variant.SECONDARY
                         : Kit.Variant.PRIMARY, Kit.Size.SM);
         parts.add(ui.row(e.isNew() || deleting || e.proposal().isPresent() ? ui.row()
-                                : k.button("Delete", new DeleteBot(b.id()), Kit.Variant.DESTRUCTIVE, Kit.Size.SM),
+                                : k.button("Delete", new Alerts.Ask(new Alerts.Alert("Delete the bot " + b.name() + "?",
+                                        "Sessions it ran stay; it starts no more.", "Delete", new DeleteBot(b.id()))),
+                                        Kit.Variant.DESTRUCTIVE, Kit.Size.SM),
                         ui.spacer(), k.button(deleting ? "Keep" : e.proposal().isPresent() ? "Discard" : "Cancel",
                                 cancel, Kit.Variant.GHOST, Kit.Size.SM), go)
                 .gap(t.space(2)).align(Align.CENTER).key("buttons"));

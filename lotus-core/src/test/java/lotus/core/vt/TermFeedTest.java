@@ -77,6 +77,22 @@ class TermFeedTest {
     }
 
     @Example
+    void aRedrawWrittenInTwoPiecesIsShownWhole() throws InterruptedException {
+        var frames = new CopyOnWriteArrayList<TermFeed.Frame>();
+        var shown = Terminal.of(20, 4).feed(bytes("$ g\r\nlist"));
+        var feed = new TermFeed(shown, 8_000_000L, 200_000_000L, System::nanoTime, frames::add);
+        feed.accept(bytes("\u001b[A\r$ gi\r\n\u001b[J"), 0, bytes("\u001b[A\r$ gi\r\n\u001b[J").length);
+        Thread.sleep(20);
+        feed.accept(bytes("list"), 0, 4);
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (frames.isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        feed.close();
+        assertThat(frames).extracting(f -> f.terminal().screen().text()).containsOnly("$ gi\nlist");
+    }
+
+    @Example
     void aResizeIsHandedOverAtOnce() {
         var frames = new ArrayList<TermFeed.Frame>();
         var clock = new AtomicLong();

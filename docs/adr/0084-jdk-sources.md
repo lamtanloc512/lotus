@@ -41,6 +41,7 @@ A failed ask goes back to `Unknown`, so the next ready status asks again.
 - A file there opens its type's source through the server (`Code.OpenJdkFile`, `typeSource`), so the tab is a read-only library copy in which hover and Go to Definition work. A tab is never a path inside the archive: `Pad.Open` of one is turned into `OpenJdkFile`.
 - Rows of the JDK have no git tint, no context menu, and no multiple selection (paths of another file system cannot be relativized against the project). The folder watcher follows only the disk's folders.
 - A command-click on a package of a `package` or `import` line (`JdkSources.packageAt`: the segments up to the one clicked; a type's segment of an import, one starting with a capital, still goes to its definition) reveals the folder. It looks in the project first: the folder of an indexed file whose path ends with the package's, preferring one right under `java`, `kotlin`, `scala` or `groovy`. Then it looks in the JDK's modules (`JdkSources.folder`). The reveal is `Menus.RevealInPanel`, which now also takes a path of the JDK's sources and opens the panel.
+- Holding the command key over such a package underlines it at once, without asking the server, which has no definition for a package (2026-12-07).
 
 **Laws** (jqwik):
 
@@ -57,7 +58,8 @@ A failed ask goes back to `Unknown`, so the next ready status asks again.
   - its folders list;
   - a file opens read-only as its type's source;
   - a command-click on an imported package reveals the JDK's folder, and on the file's own package the project's;
-  - a command-click on an imported type still asks for its definition.
+  - a command-click on an imported type still asks for its definition;
+  - holding the command key over an imported package underlines it at once.
 - `drawsThePanelWhenAskedTo` renders the panel light and dark.
 
 ## Consequences

@@ -432,9 +432,8 @@ final class Menus {
                 };
             }
             case Duplicate(var path) -> Next.of(m, file("Duplicate " + path.getFileName(), path, () -> Disk.duplicate(path)));
-            case DeleteAsk(var path) -> Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "Delete " + path.getFileName() + "?",
-                    "It is deleted for good, not moved to the Trash.",
-                    Optional.of(new Toasts.Action("Delete", new Delete(path))));
+            case DeleteAsk(var path) -> Alerts.ask(m.menu(Optional.empty()), "Delete " + path.getFileName() + "?",
+                    "It is deleted for good, not moved to the Trash.", "Delete", new Delete(path));
             case Delete(var path) -> {
                 var after = closeWhere(m, i -> m.docs().get(i).path().filter(p -> p.startsWith(path)).isPresent());
                 yield Next.of(after, file("Delete " + path.getFileName(), path, () -> Disk.delete(path)));
@@ -973,7 +972,10 @@ final class Menus {
                         .enabled(idle && tracking));
                 out.add(item(tracking ? "Push" : "Publish Branch", new GitPanel.SyncNow(tracking ? GitPanel.Sync.PUSH
                         : GitPanel.Sync.PUBLISH)).icon(Icons.ARROW_UP).enabled(idle && remote));
-                out.add(item("Force Push", new GitPanel.SyncNow(GitPanel.Sync.FORCE_PUSH)).destructive()
+                out.add(item("Force Push", new Alerts.Ask(new Alerts.Alert("Force push?",
+                        "The remote branch is set to yours, and commits on it that you do not have are lost. It is refused"
+                                + " if someone pushed since you last fetched.", "Force Push",
+                        new GitPanel.SyncNow(GitPanel.Sync.FORCE_PUSH)))).destructive()
                         .enabled(idle && remote && tracking));
                 var entries = repo.map(r -> r.status().entries()).orElse(List.of()).stream()
                         .filter(e -> !(e instanceof lotus.git.Git.Ignored) && !(e instanceof lotus.git.Git.Unmerged))
@@ -1034,7 +1036,9 @@ final class Menus {
                 }
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
                 out.add(MenuEntry.separator());
-                out.add(item("Delete Session", new DeleteSession(i)).icon(Icons.TRASH).destructive()
+                out.add(item("Delete Session", new Alerts.Ask(new Alerts.Alert("Delete this session?",
+                        "Its conversation and what the agent remembers of it are deleted; the files it changed stay as"
+                                + " they are.", "Delete", new DeleteSession(i)))).icon(Icons.TRASH).destructive()
                         .enabled(i < m.harness().sessions().size() && !m.harness().sessions().get(i).busy()));
             }
         }

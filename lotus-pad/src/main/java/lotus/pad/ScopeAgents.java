@@ -797,6 +797,16 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     }
 
     @Override
+    public java.util.List<String> commands(Path root) {
+        AgentSettings now;
+        synchronized (this) {
+            now = settings;
+        }
+        return now.provider() == AgentSettings.Provider.CLAUDE_CODE
+                ? claude().map(c -> c.commands(root)).orElse(java.util.List.of()) : java.util.List.of();
+    }
+
+    @Override
     public lotus.agent.Context context(Path root) throws IOException {
         AgentSettings now;
         synchronized (this) {

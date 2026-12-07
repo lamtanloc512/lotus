@@ -2274,20 +2274,44 @@ final class HarnessView {
                 .label(platform);
     }
 
+    /** The most commands the popup offers at once. */
+    static final int SLASH_ROWS = 8;
+
     /**
-     * The commands a draft of {@code /} and a name so far could mean: the one it names whole first, then built-in,
-     * then the user's and the project's.
+     * The commands a draft of {@code /} and a name so far could mean: built-in first, then the user's, the project's
+     * and the skills, ranked by {@link #matching}.
      */
     static List<lotus.agent.Skills.Command> commands(Harness.State h) {
         var d = h.draft();
         if (!Suggestions.slashing(d)) {
             return List.of();
         }
-        var typed = d.substring(1).toLowerCase(Locale.ROOT);
-        return java.util.stream.Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream())
-                .filter(c -> c.name().toLowerCase(Locale.ROOT).startsWith(typed))
-                .sorted(java.util.Comparator.comparing(c -> !c.name().toLowerCase(Locale.ROOT).equals(typed)))
-                .limit(8).toList();
+        return matching(java.util.stream.Stream.concat(Harness.BUILT_IN.stream(), h.library().commands().stream())
+                .toList(), d.substring(1), SLASH_ROWS);
+    }
+
+    /**
+     * The commands of {@code all} whose name holds {@code typed}, ignoring case, at most {@code limit}: first the
+     * one it names whole, then a plugin's it names after the plugin's name ({@code review} for {@code acme:review}),
+     * then the names that start
+     * with it, then those whose part after the plugin's name does, then the rest; in {@code all}'s order within each.
+     */
+    static List<lotus.agent.Skills.Command> matching(List<lotus.agent.Skills.Command> all, String typed, int limit) {
+        var q = typed.toLowerCase(Locale.ROOT);
+        var tiers = new ArrayList<List<lotus.agent.Skills.Command>>();
+        for (int i = 0; i < 5; i++) {
+            tiers.add(new ArrayList<>());
+        }
+        for (var c : all) {
+            var name = c.name().toLowerCase(Locale.ROOT);
+            var bare = name.substring(name.lastIndexOf(':') + 1);
+            int tier = name.equals(q) ? 0 : bare.equals(q) ? 1 : name.startsWith(q) ? 2 : bare.startsWith(q) ? 3
+                    : name.contains(q) ? 4 : -1;
+            if (tier >= 0) {
+                tiers.get(tier).add(c);
+            }
+        }
+        return tiers.stream().flatMap(List::stream).limit(limit).toList();
     }
 
     /** The popup over the composer, for commands and for files alike: its rows on a card. */

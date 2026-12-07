@@ -217,6 +217,19 @@ class ExternalLibrariesTest {
     }
 
     @Example
+    void holdingTheCommandKeyOverAPackageUnderlinesItAtOnce() {
+        var port = new Port();
+        var app = pad(port);
+        app.send(new Pad.Open(root.resolve("src/main/java/app/Main.java"), true)).settle();
+        int at = MAIN.indexOf("util") + 1;
+        app.send(new Code.LinkOver(at, new Anchor(0, 0, 0, 0))).settle();
+        var shown = app.state().code().links().shown();
+        assertThat(shown).isPresent();
+        assertThat(MAIN.substring(shown.get().range().start(), shown.get().range().end())).isEqualTo("util");
+        assertThat(app.state().code().links().asking()).isEmpty();
+    }
+
+    @Example
     void aCommandClickOnAnImportedTypeStillAsksForItsDefinition() {
         var port = new Port();
         var app = pad(port);
