@@ -39,7 +39,7 @@ final class Menus {
     }
 
     /** What a menu is about. */
-    sealed interface Target permits File, Folder, Tab, Text, Session, Plus, ModePick, ModelPick, Usage, History,
+    sealed interface Target permits File, Folder, Tab, Text, Session, Group, Plus, ModePick, ModelPick, Usage, History,
             Project, Branches, GitFile, GitFolder, GitBulk, GitOptions, Choose, Reference, ServerStatus, EffortPick, Layout,
             TerminalTab, Selection, Controls, AddToAgent, AgentRow, Pick {
     }
@@ -203,6 +203,10 @@ final class Menus {
 
     /** The agent's session {@code index}. */
     record Session(int index) implements Target {
+    }
+
+    /** The chip of the session tab group headed by session {@code root}. */
+    record Group(String root) implements Target {
     }
 
     /** Every session, newest first: the way back to one whose tab was closed. */
@@ -1028,6 +1032,15 @@ final class Menus {
                 out.add(MenuEntry.separator());
                 out.add(item("New Branch…", new GitPanel.NewBranch()).icon(Icons.PLUS));
             }
+            case Group(var root) -> {
+                boolean folded = m.harness().layout().groups().collapsed(root);
+                out.add(item(folded ? "Expand Group" : "Collapse Group", new Harness.ToggleGroup(root)));
+                out.add(item("Ungroup", new Harness.Ungroup(root)));
+                out.add(MenuEntry.separator());
+                out.add(item("Close Group", new Alerts.Ask(new Alerts.Alert("Close this group's tabs?",
+                        "Its sessions are kept: open them again from the History menu.", "Close Group",
+                        new Harness.CloseGroup(root)))).icon(Icons.X).destructive());
+            }
             case Session(var i) -> {
                 out.add(item("Open", new Harness.PickSession(i)));
                 if (i >= 0 && i < m.harness().sessions().size()) {
@@ -1035,6 +1048,12 @@ final class Menus {
                             .icon(Icons.PENCIL));
                 }
                 out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
+                if (i >= 0 && i < m.harness().sessions().size()) {
+                    var id = m.harness().sessions().get(i).id();
+                    if (m.harness().layout().groupOf(id).filter(g -> !g.equals(id)).isPresent()) {
+                        out.add(item("Remove from Group", new Harness.RemoveFromGroup(id)));
+                    }
+                }
                 out.add(MenuEntry.separator());
                 out.add(item("Delete Session", new Alerts.Ask(new Alerts.Alert("Delete this session?",
                         "Its conversation and what the agent remembers of it are deleted; the files it changed stay as"

@@ -48,7 +48,7 @@ class CrewTest {
             AgentSettings.Effort.HIGH, Session.Mode.AUTO, false);
 
     /** A backend that never ends a turn by itself, with the user's bots and what it was asked. */
-    static final class Crewed extends SteeringTest.Steerable {
+    static class Crewed extends SteeringTest.Steerable {
         final List<Bots.Bot> kept = new ArrayList<>();
         final List<String> sessions = new ArrayList<>();
         final List<Path> folders = new ArrayList<>();

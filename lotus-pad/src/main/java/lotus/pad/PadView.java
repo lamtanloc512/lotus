@@ -649,55 +649,143 @@ final class PadView {
      * The sessions open as tabs: a pill each, the shown one raised, with a close button, its title cut to
      * {@code longest} characters. The Agent view shows them in the title bar, where they shrink; the Editor view atop
      * its right panel in a row that scrolls sideways, where each keeps its whole title ({@code whole}) and the shown
-     * one scrolls into view when it becomes the shown one.
+     * one scrolls into view when it becomes the shown one. Sessions started by another stand in a group with their
+     * starter's ({@link TabGroups}): a chip in the group's hue, then its tabs, joined by a line of that hue; a folded
+     * group shows its chip and its root's tab, the chip counting the tabs folded away, how many of them work, and
+     * pulsing while one waits for the user. A session whose worktree is gone is muted.
      */
     static Node.Box<Msg> sessionTabs(Model m, Kit<Msg> k, int longest, boolean whole) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
         var pills = new ArrayList<Node.Keyed<Msg>>();
-        var drop = h.drop();
-        for (var id : Harness.shownTabs(m)) {
-            int index = -1;
-            for (int i = 0; i < h.sessions().size(); i++) {
-                if (h.sessions().get(i).id().equals(id)) {
-                    index = i;
-                }
+        var shownTabs = Harness.shownTabs(m);
+        var index = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < h.sessions().size(); i++) {
+            index.put(h.sessions().get(i).id(), i);
+        }
+        for (var seg : h.layout().segments(shownTabs)) {
+            switch (seg) {
+                case TabGroups.Plain p -> sessionPill(m, k, p.id(), index, longest, whole).ifPresent(pills::add);
+                case TabGroups.Group g -> pills.add(group(m, k, g, index, longest, whole));
             }
-            if (index < 0) {
-                continue;
-            }
-            var s = h.sessions().get(index);
-            boolean shown = index == h.current();
-            Node<Msg> lead = switch (s.phase()) {
-                case RUNNING -> k.tabSpinner();
-                case ASKING -> k.pulse(k.tabDot(t.warning()));
-                case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
-            };
-            var fullTitle = s.title();
-            var title = fullTitle.codePointCount(0, fullTitle.length()) > longest
-                    ? fullTitle.substring(0, fullTitle.offsetByCodePoints(0, longest - 1)) + "…" : fullTitle;
-            var label = whole ? k.tabLabel(title, shown).noWrap() : k.tabLabel(title, shown);
-            var pill = k.tab(lead, label, shown, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
-                            new Harness.PickSession(index))
-                    .onMiddlePress(new Harness.CloseTab(id))
-                    .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(h.sessions().indexOf(s)), a))
-                    .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
-                    .tooltip(fullTitle);
-            if (drop.filter(d -> d.id().equals(id)).isPresent()) {
-                pill = pill.opacity(0.45f);
-            }
-            var keyed = whole && shown ? pill.revealed().key(sessionKey(id) + ":shown") : pill.key(sessionKey(id));
-            if (drop.flatMap(Harness.TabDrop::onto).filter(id::equals).isEmpty()) {
-                pills.add(keyed);
-                continue;
-            }
-            var tabs = h.layout().tabs();
-            boolean after = tabs.indexOf(drop.get().id()) < tabs.indexOf(id);
-            pills.add((after ? ui.row(keyed, dropBar(k)) : ui.row(dropBar(k), keyed)).gap(t.space(0.5f))
-                    .align(Align.CENTER).key("drop-" + sessionKey(id)));
         }
         return ui.row(pills).gap(t.space(1)).align(Align.CENTER).access(lotus.api.Access.of(lotus.api.Role.TAB_LIST).label("Sessions"));
+    }
+
+    /** A session tab group: its chip and its shown tabs, the line of its hue under them. */
+    private static Node.Keyed<Msg> group(Model m, Kit<Msg> k, TabGroups.Group g, Map<String, Integer> index,
+                                         int longest, boolean whole) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var hue = TabGroups.hue(h.library().files().getOrDefault(g.root(), g.root()), k.hues());
+        var title = Optional.ofNullable(index.get(g.root())).map(i -> h.sessions().get(i).title()).orElse("Group");
+        var hidden = g.hidden();
+        int running = 0;
+        boolean asking = false;
+        for (var id : hidden) {
+            var at = index.get(id);
+            if (at == null) {
+                continue;
+            }
+            var phase = h.sessions().get(at).phase();
+            running += phase == lotus.agent.Session.Phase.RUNNING ? 1 : 0;
+            asking |= phase == lotus.agent.Session.Phase.ASKING;
+        }
+        var ink = k.groupInk(hue);
+        var content = new ArrayList<Node<Msg>>();
+        content.add(ui.icon(g.collapsed() ? Icons.CHEVRON_RIGHT : Icons.CHEVRON_DOWN).size(k.metrics(Kit.Size.XS).icon())
+                .color(ink));
+        content.add(k.text(TabGroups.label(title, Math.min(longest, 16)), Type.XS).color(ink)
+                .fontWeight(FontWeight.SEMI_BOLD).maxLines(1).noWrap());
+        if (!hidden.isEmpty()) {
+            content.add(k.text("+" + hidden.size(), Type.XS).color(ink).maxLines(1).noWrap());
+        }
+        if (running > 0) {
+            float icon = k.metrics(Kit.Size.XS).icon();
+            content.add(ui.row(k.spinner(icon, ink), k.text(String.valueOf(running), Type.XS).color(ink).noWrap())
+                    .gap(t.space(0.5f)).align(Align.CENTER));
+        }
+        if (asking) {
+            content.add(k.tabDot(ink));
+        }
+        var name = title + (hidden.isEmpty() ? "" : ", " + hidden.size() + " hidden")
+                + (running > 0 ? ", " + running + " working" : "") + (asking ? ", one waits for you" : "");
+        Node.Box<Msg> chip = k.groupChip(hue, name, content, new Harness.ToggleGroup(g.root()))
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Group(g.root()), a))
+                .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragGroup(g.root(), drag))
+                .tooltip(g.collapsed() ? "Expand " + title : "Collapse " + title);
+        if (asking) {
+            chip = k.pulse(chip);
+        }
+        var drop = h.drop();
+        if (drop.filter(d -> d.group() && d.id().equals(g.root())).isPresent()) {
+            chip = chip.opacity(0.45f);
+        }
+        var row = new ArrayList<Node.Keyed<Msg>>();
+        row.add(k.groupMember(chip.key(groupKey(g.root()))).key("group-chip-" + g.root()));
+        for (var id : g.shown()) {
+            var pill = sessionPill(m, k, id, index, longest, whole);
+            if (pill.isPresent()) {
+                var at = index.get(id);
+                boolean current = at != null && at == h.current();
+                row.add((current ? k.groupCurrent(hue, pill.get()) : k.groupMember(pill.get()))
+                        .key("group-tab-" + id));
+            }
+        }
+        return k.group(hue, row).key("session-group-" + g.root());
+    }
+
+    /** Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there. */
+    private static Optional<Node.Keyed<Msg>> sessionPill(Model m, Kit<Msg> k, String id, Map<String, Integer> index,
+                                                         int longest, boolean whole) {
+        var ui = k.ui();
+        var t = k.theme();
+        var h = m.harness();
+        var drop = h.drop();
+        var at = index.get(id);
+        if (at == null) {
+            return Optional.empty();
+        }
+        var s = h.sessions().get(at);
+        boolean shown = at == h.current();
+        boolean gone = h.layout().gone(id);
+        Node<Msg> lead = gone ? k.tabIcon(Icons.LOCK, false) : switch (s.phase()) {
+            case RUNNING -> k.tabSpinner();
+            case ASKING -> k.pulse(k.tabDot(t.warning()));
+            case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
+        };
+        var fullTitle = s.title();
+        var title = fullTitle.codePointCount(0, fullTitle.length()) > longest
+                ? fullTitle.substring(0, fullTitle.offsetByCodePoints(0, longest - 1)) + "…" : fullTitle;
+        var label = whole ? k.tabLabel(title, shown && !gone).noWrap() : k.tabLabel(title, shown && !gone);
+        var pill = k.tab(lead, label, shown, k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
+                        new Harness.PickSession(at))
+                .onMiddlePress(new Harness.CloseTab(id))
+                .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
+                .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
+                .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
+        if (gone) {
+            pill = pill.opacity(0.6f);
+        }
+        if (drop.filter(d -> !d.group() && d.id().equals(id)).isPresent()) {
+            pill = pill.opacity(0.45f);
+        }
+        var keyed = whole && shown ? pill.revealed().key(sessionKey(id) + ":shown") : pill.key(sessionKey(id));
+        if (drop.flatMap(Harness.TabDrop::onto).filter(id::equals).isEmpty()) {
+            return Optional.of(keyed);
+        }
+        var tabs = h.layout().tabs();
+        var from = drop.get().id();
+        boolean after = tabs.indexOf(from) < tabs.indexOf(id);
+        return Optional.of((after ? ui.row(keyed, dropBar(k)) : ui.row(dropBar(k), keyed)).gap(t.space(0.5f))
+                .align(Align.CENTER).key("drop-" + sessionKey(id)));
+    }
+
+    /** The key of the chip of the session tab group headed by {@code root}. */
+    static String groupKey(String root) {
+        return "session-chip-" + root;
     }
 
     /** The key of session {@code id}'s pill in the session tabs: what a dragged session tab lands on. */

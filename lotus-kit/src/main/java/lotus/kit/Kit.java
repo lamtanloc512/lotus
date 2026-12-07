@@ -484,6 +484,102 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return spinner(metrics(Size.SM).icon(), theme.info());
     }
 
+    /**
+     * Six colours that tell categories apart, in this order: blue, magenta, cyan, green, yellow, red, as the
+     * terminal's ANSI colours are for the theme's mode ({@link TermColors#defaultAnsi}). For marks and tints, never
+     * for text.
+     */
+    public List<Color> hues() {
+        var ansi = TermColors.defaultAnsi(theme.darkMode());
+        return List.of(ansi.get(4), ansi.get(5), ansi.get(6), ansi.get(2), ansi.get(3), ansi.get(1));
+    }
+
+    /**
+     * The chip that heads a group of tabs: a pill of {@link Size#SM} filled with {@code hue}, holding {@code content}
+     * (a label, a count) drawn in {@link #groupInk}, a step darker or lighter on hover and press. {@code name} is
+     * what a screen reader says.
+     */
+    public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
+        var m = metrics(Size.SM);
+        var ink = groupInk(hue);
+        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 4)
+                .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(m.radius())
+                .background(hue)
+                .hover(Style.empty().background(Colors.mix(hue, ink, 0.14)))
+                .active(Style.empty().background(Colors.mix(hue, ink, 0.26))).transition(COLORS).onPress(onPress)
+                .access(Access.of(Role.BUTTON).label(name));
+    }
+
+    /** What reads on {@code hue}: the page colour or the text colour, whichever stands out more. */
+    public Color groupInk(Color hue) {
+        return Colors.contrast(theme.background(), hue) >= Colors.contrast(theme.foreground(), hue)
+                ? theme.background() : theme.foreground();
+    }
+
+    /** How wide the line of a tab group is, and the outline of its shown tab. */
+    public static final float GROUP_STROKE = 2;
+
+    /** The line {@code hue} coloured that runs under the tabs of one group and joins them. */
+    public Node.Box<M> groupLine(Color hue) {
+        return ui.row().height(GROUP_STROKE).background(hue);
+    }
+
+    /**
+     * {@code members} side by side over one line {@code hue} coloured that joins them: a tab group. Each member is a
+     * {@link #groupMember} or a {@link #groupCurrent}.
+     */
+    public Node.Box<M> group(Color hue, List<Node.Keyed<M>> members) {
+        return ui.stack(ui.column(ui.spacer(), groupLine(hue)).align(Align.STRETCH),
+                        ui.row(members).align(Align.END))
+                .align(Align.STRETCH).padding(Insets.of(GROUP_STROKE + groupGap(), 0, 0, 0));
+    }
+
+    /** {@code item} (a group's chip or one of its tabs) over the group's line, a gap between. */
+    public Node.Box<M> groupMember(Node<M> item) {
+        return ui.column(ui.row(item).padding(Insets.symmetric(0, theme.space(0.5f))),
+                ui.row().height(groupGap() + GROUP_STROKE));
+    }
+
+    /**
+     * {@code tab}, a group's shown tab of {@link Size#SM}, framed as a browser draws it: outlined in {@code hue} on
+     * its top and sides, open at the bottom over the group's line, its sides curving out into the line on either
+     * hand.
+     */
+    public Node.Box<M> groupCurrent(Color hue, Node<M> tab) {
+        var m = metrics(Size.SM);
+        float w = GROUP_STROKE;
+        float r = m.radius();
+        float tall = m.height() + groupGap() + w;
+        float rho = theme.space(2.5f);
+        float wide = rho - w / 2;
+        float high = rho + w / 2;
+        var under = theme.selected();
+        float sides = tall - high;
+        var inner = ui.column().radius(Math.max(0, r - w)).background(under).height(sides + r - w);
+        var outline = ui.column(ui.column(inner).padding(Insets.of(w, w, 0, w)).radius(r).background(hue)
+                .height(sides + r).align(Align.STRETCH).clip()).height(sides).align(Align.STRETCH).clip();
+        var shape = ui.column(outline, ui.row(ui.row().grow(1).background(under)).height(high)
+                .padding(Insets.symmetric(0, w))).align(Align.STRETCH);
+        var frame = ui.stack(shape, ui.column(tab).padding(Insets.of(w, w, 0, w))).align(Align.STRETCH).height(tall);
+        var left = new lotus.api.Drawing(wide, high, List.of(
+                lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L "
+                        + (rho + w) + " 0 L " + (rho + w) + " " + high + " L 0 " + high + " Z", under),
+                lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
+        var right = new lotus.api.Drawing(wide, high, List.of(
+                lotus.api.Drawing.Path.filled("M " + (-1.5f * w) + " 0 L " + (-w / 2) + " 0 A " + rho + " " + rho
+                        + " 0 0 0 " + wide + " " + rho + " L " + wide + " " + high + " L " + (-1.5f * w) + " " + high
+                        + " Z",
+                        under),
+                lotus.api.Drawing.Path.line("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " " + rho,
+                        hue, w)));
+        return ui.row(ui.column(ui.spacer(), ui.drawing(left)).height(tall), frame,
+                ui.column(ui.spacer(), ui.drawing(right)).height(tall)).align(Align.END);
+    }
+
+    private float groupGap() {
+        return theme.space(0.75f);
+    }
+
     // ---- signs of work ----------------------------------------------------------------------------
 
     /**
