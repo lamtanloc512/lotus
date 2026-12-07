@@ -2125,6 +2125,16 @@ final class HarnessView {
         var t = k.theme();
         var h = m.harness();
         var s = h.session();
+        if (h.layout().gone(s.id())) {
+            var line = ui.row(k.icon(Icons.LOCK, 14).color(t.mutedForeground()),
+                            k.text(Harness.goneLine(h.layout().root(s.id(), m.root())), Type.SM)
+                                    .color(t.mutedForeground()).grow(1))
+                    .gap(t.space(2)).align(Align.CENTER).padding(Insets.symmetric(t.space(3), t.space(4)))
+                    .radius(t.radiusLg()).border(1, t.border()).background(t.muted())
+                    .access(lotus.api.Access.of(lotus.api.Role.STATUS).label("Read-only session"));
+            return ui.column(ui.column(line).maxWidth(820).key("gone")).align(Align.CENTER)
+                    .padding(Insets.of(0, t.space(6), t.space(5), t.space(6)));
+        }
         var attachments = attached(m, h.draft(), k);
         var options = m.prefs().options();
         int least = Math.min(options.integer(GitAiSettings.MIN_LINES), MAX_LINES);

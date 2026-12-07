@@ -107,10 +107,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
 
     /**
      * A session tab: the file its conversation is kept in, empty while nothing was asked in it, the model it runs
-     * on when it has its own ({@link Harness.Layout#picks}), and the request written in its composer and not sent.
+     * on when it has its own ({@link Harness.Layout#picks}), the request written in its composer and not sent,
+     * whether the tab group it heads is folded ({@code collapsed}) and whether it was taken out of its group
+     * ({@code apart}, ADR 0087).
      */
     record SessionTab(Optional<String> file, Optional<Model> model, Map<String, Bots.Override> bots,
-                      Optional<By> by, String draft) {
+                      Optional<By> by, String draft, boolean collapsed, boolean apart) {
         SessionTab {
             Objects.requireNonNull(file, "file");
             Objects.requireNonNull(draft, "draft");
@@ -123,6 +125,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                     throw new IllegalArgumentException("not a bot's id: " + b);
                 }
             });
+        }
+
+        /** Heading no folded tab group, and in its group if it has one. */
+        SessionTab(Optional<String> file, Optional<Model> model, Map<String, Bots.Override> bots, Optional<By> by,
+                   String draft) {
+            this(file, model, bots, by, draft, false, false);
         }
 
         /** With nothing written in its composer. */
@@ -322,8 +330,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             var model = h.layout().pick(id).filter(Workspace::plain).map(Model::of);
             var by = Optional.ofNullable(crew.spawned().get(id)).filter(x -> placeOf.containsKey(x.parent()))
                     .map(x -> new By(placeOf.get(x.parent()), x.bot()));
+            var groups = h.layout().groups();
             sessions.add(new SessionTab(kept ? Optional.of(Harness.file(h, id, store)) : Optional.empty(), model,
-                    crew.overrides().getOrDefault(id, Map.of()), by, h.drafts().getOrDefault(id, "")));
+                    crew.overrides().getOrDefault(id, Map.of()), by, h.drafts().getOrDefault(id, ""),
+                    groups.collapsed(id), groups.apart().contains(id)));
         }
         var terminals = m.terminals();
         var shells = new ArrayList<Path>();
@@ -463,6 +473,12 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                 out.append("session-by ").append(i).append(' ').append(by.get().parent()).append(' ')
                         .append(by.get().bot()).append('\n');
             }
+            if (w.sessions().get(i).collapsed()) {
+                out.append("session-group ").append(i).append(" collapsed\n");
+            }
+            if (w.sessions().get(i).apart()) {
+                out.append("session-group ").append(i).append(" apart\n");
+            }
             var draft = w.sessions().get(i).draft();
             if (!draft.isEmpty()) {
                 out.append("session-draft ").append(i).append(' ').append(escaped(draft)).append('\n');
@@ -562,6 +578,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         var botsOf = new HashMap<Integer, Map<String, Bots.Override>>();
         var byOf = new HashMap<Integer, By>();
         var draftOf = new HashMap<Integer, String>();
+        var collapsedAt = new java.util.HashSet<Integer>();
+        var apartAt = new java.util.HashSet<Integer>();
         var panes = new ArrayList<String>();
         var docked = new ArrayList<Integer>();
         int dockShown = -1;
@@ -613,6 +631,15 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         var words = rest.split(" ", 3);
                         byOf.put(Integer.parseInt(words[0]), new By(Integer.parseInt(words[1]), words[2]));
                     }
+                    case "session-group" -> {
+                        var words = rest.strip().split(" +");
+                        var place = Integer.parseInt(words[0]);
+                        if (words.length > 1 && words[1].equals("collapsed")) {
+                            collapsedAt.add(place);
+                        } else if (words.length > 1 && words[1].equals("apart")) {
+                            apartAt.add(place);
+                        }
+                    }
                     case "session-draft" -> {
                         var words = rest.split(" ", 2);
                         draftOf.put(Integer.parseInt(words[0]), unescaped(words.length > 1 ? words[1] : ""));
@@ -638,7 +665,8 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             for (int i = 0; i < sessions.size(); i++) {
                 var by = Optional.ofNullable(byOf.get(i)).filter(b -> b.parent() < sessions.size());
                 sessions.set(i, new SessionTab(sessions.get(i).file(), Optional.ofNullable(models.get(i)),
-                        botsOf.getOrDefault(i, Map.of()), by, draftOf.getOrDefault(i, "")));
+                        botsOf.getOrDefault(i, Map.of()), by, draftOf.getOrDefault(i, ""), collapsedAt.contains(i),
+                        apartAt.contains(i)));
             }
             number = -1;
             var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
@@ -1174,13 +1202,33 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         new Bots.Spawned(ids.get(by.get().parent()), by.get().bot()))));
             }
         }
+        var collapsed = new java.util.HashSet<String>();
+        var apart = new java.util.HashSet<String>();
+        for (int i = 0; i < ids.size(); i++) {
+            var tab = f.sessions().get(i).tab();
+            if (!ids.get(i).isEmpty() && tab.collapsed()) {
+                collapsed.add(ids.get(i));
+            }
+            if (!ids.get(i).isEmpty() && tab.apart()) {
+                apart.add(ids.get(i));
+            }
+        }
+        h = h.layout(h.layout().groups(new TabGroups.State(collapsed, apart)));
         if (untouched && !taken.contains(first.id())) {
             h = h.without(0, m.prefs().defaultMode());
         }
-        int order = 0;
+        var order = new ArrayList<String>();
         for (var id : ids.stream().filter(x -> !x.isEmpty()).distinct().toList()) {
-            h = h.layout(h.layout().moved(id, order++));
+            if (h.layout().tabs().contains(id)) {
+                order.add(id);
+            }
         }
+        for (var id : h.layout().tabs()) {
+            if (!order.contains(id)) {
+                order.add(id);
+            }
+        }
+        h = h.layout(h.layout().arranged(order));
         if (target.isEmpty() && w.session() >= 0) { // the shown one is gone: the last that came back
             target = h.sessions().getLast().id();
         }

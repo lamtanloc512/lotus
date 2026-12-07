@@ -405,6 +405,8 @@ final class Harness {
      *                was answered and asks no more this run ({@code false}) ({@link #askGit})
      * @param limits  what each backend's account has used of its usage limits, by the backend's name, as its sessions
      *                last reported it ({@link AgentEvent.Limits}); kept for the run only
+     * @param groups  the tab groups folded and the sessions taken out of theirs ({@link TabGroups}, ADR 0087)
+     * @param gone    the sessions whose working folder was gone when last shown: read-only until it is back
      */
     record Layout(List<String> tabs, boolean right, Chat chat, int base, Map<String, java.nio.file.Path> roots,
                   Map<String, List<String>> queued, Map<String, Integer> elapsed, Map<String, String> status,
@@ -412,9 +414,11 @@ final class Harness {
                   Map<String, List<String>> steers, boolean otherRight,
                   Map<String, lotus.agent.scope.AgentSettings> picks, Map<String, Long> runs,
                   Map<String, Boolean> gitAsks, Map<String, lotus.agent.RateLimits> limits,
-                  Map<String, Branch> branches, Bots.State bots) {
+                  Map<String, Branch> branches, Bots.State bots, TabGroups.State groups, Set<String> gone) {
         Layout {
             Objects.requireNonNull(bots, "bots");
+            Objects.requireNonNull(groups, "groups");
+            gone = Set.copyOf(gone);
             branches = Map.copyOf(branches);
             gitAsks = Map.copyOf(gitAsks);
             limits = Map.copyOf(limits);
@@ -446,13 +450,54 @@ final class Harness {
         /** No session has a folder yet. */
         Layout(List<String> tabs, boolean right, Chat chat, int base) {
             this(tabs, right, chat, base, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), false,
-                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Bots.State.EMPTY);
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Bots.State.EMPTY, TabGroups.State.EMPTY, Set.of());
         }
 
-        /** The bots and the sessions they run in place of {@code b}'s. */
+        /**
+         * The bots and the sessions they run in place of {@code b}'s; a session just started by another moves to the
+         * end of its group ({@link TabGroups#ordered}).
+         */
         Layout bots(Bots.State b) {
-            return b.equals(bots) ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending,
-                    summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, b);
+            return b.equals(bots) ? this : new Layout(TabGroups.ordered(tabs, b.spawned(), groups), right, chat, base,
+                    roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits,
+                    branches, b, groups, gone);
+        }
+
+        /** What the user did to the tab groups in place of {@code g}'s, the tabs kept beside their group's. */
+        Layout groups(TabGroups.State g) {
+            return g.equals(groups) ? this : new Layout(TabGroups.ordered(tabs, bots.spawned(), g), right, chat, base,
+                    roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits,
+                    branches, bots, g, gone);
+        }
+
+        /** The session tabs {@code shown} as plain tabs and groups ({@link TabGroups#segments}). */
+        List<TabGroups.Segment> segments(List<String> shown) {
+            return TabGroups.segments(shown, bots.spawned(), groups);
+        }
+
+        /** The root of the group tab {@code id} is in, if it is in one. */
+        Optional<String> groupOf(String id) {
+            return TabGroups.groupOf(id, tabs, bots.spawned(), groups);
+        }
+
+        /** Whether session {@code id}'s working folder was found gone when it was last shown. */
+        boolean gone(String id) {
+            return gone.contains(id);
+        }
+
+        /** Session {@code id}'s working folder found gone ({@code true}) or there. */
+        Layout gone(String id, boolean missing) {
+            if (missing == gone.contains(id)) {
+                return this;
+            }
+            var set = new java.util.HashSet<>(gone);
+            if (missing) {
+                set.add(id);
+            } else {
+                set.remove(id);
+            }
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
+                    otherRight, picks, runs, gitAsks, limits, branches, bots, groups, set);
         }
 
         /** The branch of session {@code id}'s own checkout as it was when it first ran and as last seen, if it ran. */
@@ -468,7 +513,7 @@ final class Harness {
             var map = new HashMap<>(branches);
             map.put(id, b);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, runs, gitAsks, limits, map, bots);
+                    otherRight, picks, runs, gitAsks, limits, map, bots, groups, gone);
         }
 
         /** The model settings session {@code id} runs on, if it chose or ran on any. */
@@ -484,7 +529,7 @@ final class Harness {
             var map = new HashMap<>(picks);
             map.put(id, settings);
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, map, runs, gitAsks, limits, branches, bots);
+                    otherRight, map, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
@@ -500,7 +545,7 @@ final class Harness {
             var map = new HashMap<>(runs);
             run.ifPresentOrElse(r -> map.put(id, r), () -> map.remove(id));
             return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-                    otherRight, picks, map, gitAsks, limits, branches, bots);
+                    otherRight, picks, map, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /**
@@ -509,7 +554,7 @@ final class Harness {
          */
         Layout swapped() {
             return otherRight == right ? this : new Layout(tabs, otherRight, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, right, picks, runs, gitAsks, limits, branches, bots);
+                    sending, summaries, steers, right, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -523,7 +568,7 @@ final class Harness {
             seconds.ifPresentOrElse(n -> map.put(id, n), () -> map.remove(id));
             var was = elapsed.get(id);
             var c = seconds.isEmpty() && was != null ? chat.took(id, was) : chat;
-            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, c, base, roots, queued, map, seconds.isEmpty() ? withoutStatus(id) : status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         private Map<String, String> withoutStatus(String id) {
@@ -546,7 +591,7 @@ final class Harness {
             if (!text.isEmpty()) {
                 map.put(id, text);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, map, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** The folder session {@code id} works in: the one it started in, or {@code fallback} before it starts. */
@@ -561,7 +606,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /**
@@ -574,7 +619,7 @@ final class Harness {
             }
             var map = new java.util.HashMap<>(roots);
             map.put(id, root);
-            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, map, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         Layout opened(String id) {
@@ -583,46 +628,61 @@ final class Harness {
             }
             var list = new ArrayList<>(tabs);
             list.add(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         Layout closed(String id) {
             var list = new ArrayList<>(tabs);
             list.remove(id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /**
-         * Tab {@code id} moved to place {@code to} (clamped to the tabs), the others keeping their order. Laws: the tabs
-         * are a permutation of what they were; a tab moved to its own place, or one not open, leaves them as they were.
+         * Tab {@code id} moved to place {@code to} (clamped to the tabs), the others keeping their order, and kept inside
+         * its tab group ({@link TabGroups#movedTab}). Laws: the tabs are a permutation of what they were; a tab moved to
+         * its own place, or one not open, leaves them as they were.
          */
         Layout moved(String id, int to) {
             int from = tabs.indexOf(id);
             if (from < 0 || from == Math.clamp(to, 0, tabs.size() - 1)) {
                 return this;
             }
-            var list = new ArrayList<>(tabs);
-            list.remove(from);
-            list.add(Math.clamp(to, 0, list.size()), id);
-            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            var list = TabGroups.movedTab(tabs, id, to, bots.spawned(), groups);
+            if (list.equals(tabs)) {
+                return this;
+            }
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
+        }
+
+        /**
+         * The tabs in the order {@code order} gives, each group's kept side by side; {@code this} when {@code order} is
+         * not the tabs in another order.
+         */
+        Layout arranged(List<String> order) {
+            if (order.equals(tabs) || order.size() != tabs.size() || !new java.util.HashSet<>(order).containsAll(tabs)) {
+                return this;
+            }
+            return new Layout(TabGroups.ordered(order, bots.spawned(), groups), right, chat, base, roots, queued, elapsed,
+                    status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups,
+                    gone);
         }
 
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
-                    sending, summaries, steers, on, picks, runs, gitAsks, limits, branches, bots);
+                    sending, summaries, steers, on, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         Layout right(boolean on) {
-            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, on, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         Layout chat(Chat c) {
-            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, c, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         Layout base(int b) {
-            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, b, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -634,7 +694,7 @@ final class Harness {
         Layout queue(String id, List<String> list) {
             var map = new HashMap<>(queued);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, map, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /**
@@ -649,7 +709,7 @@ final class Harness {
         Layout steers(String id, List<String> list) {
             var map = new HashMap<>(steers);
             map.put(id, list);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, map, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -661,7 +721,7 @@ final class Harness {
         Layout sending(String id, Optional<String> steer) {
             var map = new HashMap<>(sending);
             steer.ifPresentOrElse(x -> map.put(id, x), () -> map.remove(id));
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, map, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
     
         /** Where the summary of session {@code id} stands. */
@@ -677,7 +737,7 @@ final class Harness {
             } else {
                 map.put(id, s);
             }
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, map, steers, otherRight, picks, runs, gitAsks, limits, branches, bots, groups, gone);
         }
 
         /** What backend {@code backend}'s account has used of its limits, as last reported; none when never. */
@@ -696,7 +756,7 @@ final class Harness {
             }
             var map = new HashMap<>(limits);
             map.put(backend, merged);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, map, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, map, branches, bots, groups, gone);
         }
 
         /** Whether session {@code id} asks to let its backend's sandbox write the repository's {@code .git}. */
@@ -708,15 +768,23 @@ final class Harness {
         Layout gitAsk(String id, boolean asking) {
             var map = new HashMap<>(gitAsks);
             map.put(id, asking);
-            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map, limits, branches, bots);
+            return new Layout(tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, map, limits, branches, bots, groups, gone);
         }
     }
 
-    /** Session tab {@code id} dragged, to land in place of the tab {@code onto} when there is one under the pointer. */
-    record TabDrop(String id, Optional<String> onto) {
+    /**
+     * Session tab {@code id} dragged, to land in place of the tab {@code onto} when there is one under the pointer;
+     * with {@code group}, {@code id} is the root of the tab group whose chip is dragged.
+     */
+    record TabDrop(String id, Optional<String> onto, boolean group) {
         TabDrop {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(onto, "onto");
+        }
+
+        /** A tab, not a group. */
+        TabDrop(String id, Optional<String> onto) {
+            this(id, onto, false);
         }
     }
 
@@ -975,6 +1043,33 @@ final class Harness {
 
     /** Show session {@code index}: in the right panel beside the code when it is open, else in the Agent view. */
     record PickSession(int index) implements Msg {
+    }
+
+    /**
+     * Whether session {@code id}'s working folder {@code root} is there, asked as it was shown: there, the window
+     * follows it there; gone, the session is read-only and the window stays.
+     */
+    record FolderChecked(String id, Path root, Result<Boolean> there) implements Msg {
+    }
+
+    /** The tab group headed by {@code root} folded to its chip and root tab, or opened again. */
+    record ToggleGroup(String root) implements Msg {
+    }
+
+    /** The tab group headed by {@code root} undone: its tabs stay, as plain tabs. */
+    record Ungroup(String root) implements Msg {
+    }
+
+    /** The tabs of the group headed by {@code root} closed (asked first); the sessions are kept. */
+    record CloseGroup(String root) implements Msg {
+    }
+
+    /** Session {@code id} taken out of its tab group, its tab staying open. */
+    record RemoveFromGroup(String id) implements Msg {
+    }
+
+    /** The chip of the group headed by {@code root} dragged along the tab row: the whole group moves. */
+    record DragGroup(String root, lotus.api.Drag drag) implements Msg {
     }
 
     /** Open the title editor for a session, even when another tab is selected. */
@@ -1584,6 +1679,49 @@ final class Harness {
                 var n = dropping(h, id, drag);
                 yield Next.of(n == h ? m : m.harness(n));
             }
+            case DragGroup(var root, var drag) -> {
+                var n = droppingGroup(h, root, drag);
+                yield Next.of(n == h ? m : m.harness(n));
+            }
+            case ToggleGroup _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
+            case ToggleGroup(var root) -> {
+                var groups = h.layout().groups();
+                var next = h.layout().groups(groups.collapsed(root, !groups.collapsed(root)));
+                var hidden = h.layout().groupOf(h.session().id()).filter(root::equals).isPresent()
+                        && !h.session().id().equals(root) && next.groups().collapsed(root);
+                var laid = h.layout(next);
+                if (!hidden) {
+                    yield Next.of(m.harness(laid));
+                }
+                var at = h.byId(root).map(x -> laid.sessions().indexOf(x));
+                yield at.filter(i -> i >= 0 && laid.layout().tabs().contains(root))
+                        .map(i -> showSession(m, laid.current(i), env)).orElseGet(() -> Next.of(m.harness(laid)));
+            }
+            case Ungroup(var root) -> {
+                var members = h.layout().segments(h.layout().tabs()).stream()
+                        .filter(x -> x instanceof TabGroups.Group g && g.root().equals(root))
+                        .map(TabGroups.Group.class::cast).findFirst().map(TabGroups.Group::tabs).orElse(List.of());
+                var others = members.stream().filter(x -> !x.equals(root)).toList();
+                yield Next.of(m.harness(h.layout(h.layout().groups(h.layout().groups().apart(others)
+                        .collapsed(root, false)))));
+            }
+            case RemoveFromGroup(var id) -> Next.of(h.layout().groupOf(id).filter(g -> !g.equals(id))
+                    .map(g -> m.harness(h.layout(h.layout().groups(h.layout().groups().apart(List.of(id))))))
+                    .orElse(m));
+            case CloseGroup(var root) -> {
+                var members = h.layout().segments(h.layout().tabs()).stream()
+                        .filter(x -> x instanceof TabGroups.Group g && g.root().equals(root))
+                        .map(TabGroups.Group.class::cast).findFirst().map(TabGroups.Group::tabs).orElse(List.of());
+                Next<Pad.Model, Pad.Msg> next = Next.of(m.harness(h.layout(h.layout().groups(
+                        h.layout().groups().collapsed(root, false)))));
+                for (var id : members) {
+                    var after = update(next.state(), new CloseTab(id), env);
+                    next = Next.of(after.state(), Cmd.batch(next.cmd(), after.cmd()));
+                }
+                yield next;
+            }
+            case FolderChecked(var id, var root, var there) -> folderChecked(m, id, root,
+                    there.fold(b -> b, e -> false), env);
             case PickSession _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case CloseTab _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case PickSession(var i) -> showSession(m, h.current(i).view(h.beside() ? View.EDITOR : View.AGENT), env);
@@ -2319,9 +2457,14 @@ final class Harness {
         return m.projects().owner(root).orElse(root).equals(workingProject(m));
     }
 
-    /** The session tabs of the working project, in their order: the only ones the window shows. */
+    /**
+     * The session tabs of the working project, in their order: the only ones the window shows. A session another
+     * started shows with its starter's, wherever it works.
+     */
     static List<String> shownTabs(Pad.Model m) {
-        return m.harness().layout().tabs().stream().filter(id -> belongs(m, id)).toList();
+        var spawned = m.harness().layout().bots().spawned();
+        return m.harness().layout().tabs().stream().filter(id -> belongs(m, id)
+                || spawned.containsKey(id) && belongs(m, TabGroups.rootOf(id, spawned))).toList();
     }
 
     /**
@@ -2345,12 +2488,64 @@ final class Harness {
 
     /** Show a session with its working folder: the editor's tabs become that folder's, the panels stay. */
     private static Next<Pad.Model, Pad.Msg> showSession(Pad.Model m, State shown, Pad.Env env) {
-        var root = shown.layout().root(shown.session().id(), m.root()).toAbsolutePath().normalize();
-        var selected = m.harness(shown);
+        var id = shown.session().id();
+        var group = shown.layout().groupOf(id).filter(g -> !g.equals(id));
+        var open = group.map(g -> shown.layout(shown.layout().groups(shown.layout().groups().collapsed(g, false))))
+                .orElse(shown);
+        var root = open.layout().root(id, m.root()).toAbsolutePath().normalize();
+        var selected = m.harness(open);
         if (root.equals(m.root())) {
             return Next.of(selected);
         }
-        return Pad.folderOpened(Workspace.followed(selected, root, env), env);
+        return Next.of(selected, Cmd.perform(() -> Files.isDirectory(root), there -> new FolderChecked(id, root, there)));
+    }
+
+    /**
+     * {@code m} told whether session {@code id}'s folder {@code root} is there: gone, the session is read-only and the
+     * window stays; there, the window moves to it if the session is still shown and still works there.
+     */
+    private static Next<Pad.Model, Pad.Msg> folderChecked(Pad.Model m, String id, Path root, boolean there,
+                                                          Pad.Env env) {
+        var h = m.harness();
+        var checked = m.harness(h.layout(h.layout().gone(id, !there)));
+        if (!there || !h.session().id().equals(id) || root.equals(m.root())
+                || !root.equals(h.layout().root(id, m.root()).toAbsolutePath().normalize())) {
+            return Next.of(checked);
+        }
+        return Pad.folderOpened(Workspace.followed(checked, root, env), env);
+    }
+
+    /** What a read-only session says about itself: its worktree is gone. */
+    static String goneLine(Path root) {
+        return "This session's worktree was removed (" + root + "). Its conversation is read-only.";
+    }
+
+    /** {@code m} refusing to send in session {@code id}, whose folder is gone. */
+    private static Next<Pad.Model, Pad.Msg> refused(Pad.Model m, String id) {
+        return Toasts.show(m, lotus.kit.Kit.Tone.WARNING, "This session is read-only",
+                goneLine(m.harness().layout().root(id, m.root())));
+    }
+
+    /**
+     * {@code h} as the chip of the group headed by {@code root} is dragged: while it moves, the pill under the pointer
+     * it would land beside; once let go, the whole group beside it ({@link TabGroups#movedGroup}). Pure.
+     */
+    static State droppingGroup(State h, String root, lotus.api.Drag drag) {
+        var tabs = h.layout().tabs();
+        var layout = h.layout();
+        var members = layout.segments(tabs).stream().filter(x -> x instanceof TabGroups.Group g && g.root().equals(root))
+                .map(TabGroups.Group.class::cast).findFirst().map(TabGroups.Group::tabs).orElse(List.of());
+        var onto = drag.over().stream().map(PadView::sessionOf).flatMap(Optional::stream)
+                .filter(tabs::contains).findFirst().filter(x -> !members.contains(x));
+        if (drag.phase() != lotus.api.Drag.Phase.END) {
+            return h.drop(Optional.of(new TabDrop(root, onto, true)));
+        }
+        var dropped = h.drop(Optional.empty());
+        if (onto.isEmpty()) {
+            return dropped;
+        }
+        var moved = TabGroups.movedGroup(tabs, root, onto.get(), layout.bots().spawned(), layout.groups());
+        return dropped.layout(dropped.layout().arranged(moved));
     }
 
     /** Whether {@code session} names a session other than the shown one, open or gone. */
@@ -2405,6 +2600,9 @@ final class Harness {
     static Next<Pad.Model, Pad.Msg> submit(Pad.Model m, String request, Pad.Env env) {
         var h = m.harness();
         var s = h.session();
+        if (h.layout().gone(s.id())) {
+            return refused(m, s.id());
+        }
         if (s.busy()) {
             var steers = new ArrayList<>(h.layout().steers(s.id()));
             steers.add(request);
@@ -2441,6 +2639,9 @@ final class Harness {
     /** {@code m} sending {@code request} in session {@code id}, which is idle. */
     static Next<Pad.Model, Pad.Msg> send(Pad.Model m, String id, String request, Pad.Env env) {
         var h = m.harness();
+        if (h.layout().gone(id)) {
+            return refused(m, id);
+        }
         var s = h.byId(id).orElseThrow();
         var port = env.agent();
         var now = port.settings();

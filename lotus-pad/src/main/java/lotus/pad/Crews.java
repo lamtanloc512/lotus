@@ -535,6 +535,10 @@ final class Crews {
         if (text.isBlank()) {
             return Next.of(m, answer(r, "Give the text to tell it."));
         }
+        if (h.layout().gone(child)) {
+            return Next.of(m, answer(r, "Session " + child + " cannot take it: its worktree was removed, so it is"
+                    + " read-only."));
+        }
         if (s.get().busy()) {
             var steers = new ArrayList<>(h.layout().steers(child));
             steers.add(text);

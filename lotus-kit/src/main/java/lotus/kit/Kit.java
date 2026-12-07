@@ -484,6 +484,36 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return spinner(metrics(Size.SM).icon(), theme.info());
     }
 
+    /**
+     * Six colours that tell categories apart, in this order: blue, magenta, cyan, green, yellow, red, as the
+     * terminal's ANSI colours are for the theme's mode ({@link TermColors#defaultAnsi}). For marks and tints, never
+     * for text.
+     */
+    public List<Color> hues() {
+        var ansi = TermColors.defaultAnsi(theme.darkMode());
+        return List.of(ansi.get(4), ansi.get(5), ansi.get(6), ansi.get(2), ansi.get(3), ansi.get(1));
+    }
+
+    /**
+     * The chip that heads a group of tabs: a pill of {@link Size#SM} tinted with {@code hue} holding {@code content}
+     * (a label, a count) in the text colour, a step stronger on hover and press. {@code name} is what a screen
+     * reader says.
+     */
+    public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
+        var m = metrics(Size.SM);
+        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
+                .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
+                .background(hue.withAlpha(0.22)).border(1, hue.withAlpha(0.6))
+                .hover(Style.empty().background(hue.withAlpha(0.34)))
+                .active(Style.empty().background(hue.withAlpha(0.46))).transition(COLORS).onPress(onPress)
+                .access(Access.of(Role.BUTTON).label(name));
+    }
+
+    /** A line {@code hue} coloured, as thick as a focus ring, that joins the tabs of one group. */
+    public Node.Box<M> groupLine(Color hue) {
+        return ui.row().height(2).radius(1).background(hue);
+    }
+
     // ---- signs of work ----------------------------------------------------------------------------
 
     /**
