@@ -44,3 +44,11 @@
   đi qua (rỗng khi điểm dừng duy nhất là cuối), thay cho `Lsp.flatten`. Luật trong `SnippetLawsTest` (chữ thường đọc ra
   chính nó; snippet ghép từ các phần đọc ra đúng chữ của chúng, điểm dừng đánh số tăng dần với điểm cuối đứng cuối,
   các khoảng của một điểm dừng theo thứ tự và chứa cùng một chữ).
+- **Tab đi qua các chỗ của snippet.** Chọn một mục có điểm dừng thì chỗ đầu tiên được bôi đen và `Code.State` giữ một
+  `Tabstops` (thuần: khoảng đầu tiên của mỗi điểm dừng theo thứ tự ghé, và người dùng đang ở chỗ nào). Khi nó còn và
+  không có danh sách nào mở, editor nhường Tab (`Code.NextStop`), Shift-Tab (`Code.PreviousStop`) và Escape
+  (`Code.Dismiss`) cho nó; Tab ở chỗ cuối đặt con trỏ ở đó và kết thúc, con trỏ rời khỏi snippet cũng vậy. Mỗi lần sửa
+  mang nó qua `Delta` của lần sửa (`Tabstops.through`): chỗ đang đứng nhận chữ gõ ở hai đầu, các chỗ khác thì không;
+  import đến muộn dịch nó nguyên khối (`Tabstops.shifted`). Điểm dừng viết nhiều lần chỉ được chọn ở chỗ đầu tiên:
+  editor chỉ có một vùng chọn nên các bản lặp không được gõ cùng lúc. Luật trong `TabstopsLawsTest`; qua phím Tab thật
+  trong `CodeTest` (`aSnippetSelectsItsPlacesOneTabAtATime`).

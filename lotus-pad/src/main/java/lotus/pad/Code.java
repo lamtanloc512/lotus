@@ -52,13 +52,14 @@ final class Code {
      * @param palette    the command palette: whether it is open and the commands run from it
      * @param servers    the language servers Lotuspad installs itself: what is installed, and fetches under way
      * @param decor      the servers' inlay hints and classed names of each open document ({@link Decor})
+     * @param tabstops   the snippet a completion typed, while Tab walks its places
      */
     record State(Map<Path, List<Lsp.Diagnostic>> problems, Optional<Popup> popup, Optional<Anchor> caretAt,
                  Map<String, String> status, boolean typed, Optional<Lsp.Location> reveal, long seq, Listing refs,
                  List<Lsp.Location> back, List<Lsp.Location> forward, Optional<Highlights> highlights,
                  Optional<Renaming> renaming, Symbols.Picker symbols, Links links, Palette.State palette,
                  Optional<InlineEdit.Pending> inline, Optional<Predict.Shown> predict, Servers.State servers,
-                 Decor.State decor) {
+                 Decor.State decor, Optional<Tabstops> tabstops) {
 
         State {
             Objects.requireNonNull(links, "links");
@@ -77,79 +78,86 @@ final class Code {
             Objects.requireNonNull(predict, "predict");
             Objects.requireNonNull(servers, "servers");
             Objects.requireNonNull(decor, "decor");
+            Objects.requireNonNull(tabstops, "tabstops");
         }
 
         /** With the servers' inlay hints and classed names {@code d}. */
         State decor(Decor.State d) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, inline, predict, servers, d);
+                    renaming, symbols, links, palette, inline, predict, servers, d, tabstops);
         }
 
         /** With the language servers' installs {@code s}. */
         State servers(Servers.State s) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, inline, predict, s, decor);
+                    renaming, symbols, links, palette, inline, predict, s, decor, tabstops);
         }
 
         /** With the predicted rest of the line {@code p}, or none. */
         State predict(Optional<Predict.Shown> p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, inline, p, servers, decor);
+                    renaming, symbols, links, palette, inline, p, servers, decor, tabstops);
         }
 
         /** With the inline assist {@code i} under way, or none. */
         State inline(Optional<InlineEdit.Pending> i) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, links, palette, i, predict, servers, decor);
+                    renaming, symbols, links, palette, i, predict, servers, decor, tabstops);
         }
 
         static final State EMPTY = new State(Map.of(), Optional.empty(), Optional.empty(), Map.of(), false,
                 Optional.empty(), 0, Nothing.NONE, List.of(), List.of(), Optional.empty(), Optional.empty(),
-                Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY, Decor.State.EMPTY);
+                Symbols.Picker.IDLE, Links.NONE, Palette.State.CLOSED, Optional.empty(), Optional.empty(), Servers.State.EMPTY, Decor.State.EMPTY, Optional.empty());
 
         State refs(Listing r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, r, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State history(List<Lsp.Location> b, List<Lsp.Location> f) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, b, f, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State seq(long s) {
-            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, s, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
+        }
+
+        /** The snippet being filled in, if one is. */
+        State tabstops(Optional<Tabstops> t) {
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
+                    renaming, symbols, links, palette, inline, predict, servers, decor, t);
         }
 
         State popup(Optional<Popup> p) {
-            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, p, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State caretAt(Anchor a) {
-            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, Optional.of(a), status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State typed(boolean t) {
-            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, t, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State highlights(Optional<Highlights> h) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, h, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State symbols(Symbols.Picker p) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, p, links, palette, inline, predict, servers, decor);
+                    renaming, p, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State palette(Palette.State p) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, p, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, p, inline, predict, servers, decor, tabstops);
         }
 
         State renaming(Optional<Renaming> r) {
-            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, r, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State reveal(Optional<Lsp.Location> r) {
-            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, status, typed, r, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State problems(Path file, List<Lsp.Diagnostic> found) {
@@ -159,27 +167,27 @@ final class Code {
             } else {
                 map.put(file, found);
             }
-            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(map, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State statuses(Map<String, String> all) {
-            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, all, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         /** With no problems listed: the servers that found them are gone. */
         State problemsCleared() {
-            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(Map.of(), popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State status(String language, String text) {
             var map = new HashMap<>(status);
             map.put(language, text);
-            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor);
+            return new State(problems, popup, caretAt, map, typed, reveal, seq, refs, back, forward, highlights, renaming, symbols, links, palette, inline, predict, servers, decor, tabstops);
         }
 
         State links(Links l) {
             return new State(problems, popup, caretAt, status, typed, reveal, seq, refs, back, forward, highlights,
-                    renaming, symbols, l, palette, inline, predict, servers, decor);
+                    renaming, symbols, l, palette, inline, predict, servers, decor, tabstops);
         }
 
         /** The name shown as a link: one a server has said has a definition. */
@@ -441,7 +449,7 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Resolved,
-            Imports, Move, Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
+            Imports, NextStop, PreviousStop, Move, Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
             Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
@@ -557,6 +565,14 @@ final class Code {
      * typing left it, moved by them.
      */
     record Imports(int doc, int start, int caret, lotus.api.Rope accepted, Result<Lsp.Completion> item) implements Msg {
+    }
+
+    /** Go to the next place of the snippet being filled in (Tab); past the final one, the snippet is done. */
+    record NextStop() implements Msg {
+    }
+
+    /** Go back to the place before (Shift-Tab). */
+    record PreviousStop() implements Msg {
     }
 
     /** Move the completion list's choice by {@code delta}. */
@@ -1045,7 +1061,13 @@ final class Code {
                     .map(p -> accept(m, (Completions) p, i, env)).orElse(Next.of(m));
             case Imports(var doc, var start, var caret, var accepted, var item) ->
                     imports(m, doc, start, caret, accepted, item);
-            case Dismiss() -> Next.of(m.code(c.popup(Optional.empty())));
+            case Dismiss() -> Next.of(m.code(c.popup().isPresent() ? c.popup(Optional.empty())
+                    : c.tabstops(Optional.empty())));
+            case NextStop() -> c.tabstops().map(t -> t.next().map(n -> visit(m, n))
+                    .orElseGet(() -> Next.of(m.code(c.tabstops(Optional.empty()))
+                            .found(Optional.of(new TextRange(t.current().end(), t.current().end()))))))
+                    .orElse(Next.of(m));
+            case PreviousStop() -> c.tabstops().map(t -> visit(m, t.previous())).orElse(Next.of(m));
             case Hovered(var index, var at) -> hovered(m, index, at, env);
             case HoverMoved(var index, var _) -> {
                 var h = hover(c);
@@ -1976,13 +1998,14 @@ final class Code {
         var item = shown.get(i);
         var done = Lsp.accept(d.get().text().toString(), list.from(), d.get().caret().index(), item);
         var text = lotus.api.Rope.of(done.text());
-        var typed = m.doc(d.get().text(text)).code(m.code().popup(Optional.empty()).typed(false))
-                .found(Optional.of(new TextRange(done.caret(), done.caret())));
+        int start = done.caret() - item.insert().length();
+        var stops = Tabstops.of(list.doc(), start, item.stops());
+        var typed = m.doc(d.get().text(text)).code(m.code().popup(Optional.empty()).typed(false).tabstops(stops))
+                .found(Optional.of(stops.map(Tabstops::current).orElse(new TextRange(done.caret(), done.caret()))));
         if (!item.unresolved() || !item.also().isEmpty() || d.get().path().isEmpty()) {
             return Next.of(typed);
         }
         var file = d.get().path().get();
-        int start = done.caret() - item.insert().length();
         return Next.of(typed, Cmd.perform(() -> env.languages().resolve(file, item),
                 r -> new Imports(list.doc(), start, done.caret(), text, r)));
     }
@@ -2001,8 +2024,21 @@ final class Code {
         if (done.text().length() == d.get().text().length() && done.text().contentEquals(d.get().text())) {
             return Next.of(m);
         }
-        return Next.of(m.doc(d.get().text(lotus.api.Rope.of(done.text())))
-                .found(Optional.of(new TextRange(done.caret(), done.caret()))));
+        int by = done.text().length() - d.get().text().length();
+        var stops = m.code().tabstops().filter(t -> t.doc() == doc).map(t -> t.shifted(by));
+        var shown = m.doc(d.get().text(lotus.api.Rope.of(done.text())));
+        if (stops.isPresent()) { // the snippet keeps its place selected
+            return Next.of(shown.code(m.code().tabstops(stops)).found(Optional.of(stops.get().current())));
+        }
+        return Next.of(shown.found(Optional.of(new TextRange(done.caret(), done.caret()))));
+    }
+
+    /** Selects place {@code t.current()} of the snippet being filled in. */
+    private static Next<Pad.Model, Pad.Msg> visit(Pad.Model m, Tabstops t) {
+        if (m.doc().filter(d -> d.id() == t.doc()).isEmpty()) {
+            return Next.of(m.code(m.code().tabstops(Optional.empty())));
+        }
+        return Next.of(m.code(m.code().tabstops(Optional.of(t))).found(Optional.of(t.current())));
     }
 
     /** Selects a place waiting for its file, once that file is shown. */
@@ -2036,13 +2072,16 @@ final class Code {
                 var text = change.after();
                 var pairs = before.doc().filter(_ -> before.prefs().autoClose())
                         .map(d -> Languages.of(d.name()).syntax()).orElse(lotus.api.Syntax.NONE);
-                m = m.code(c.typed(typedOne(was, text, pairs)).highlights(Optional.empty())); // the old uses are stale
+                m = m.code(c.typed(typedOne(was, text, pairs)).highlights(Optional.empty()) // the old uses are stale
+                        .tabstops(c.tabstops().filter(t -> before.doc().filter(d -> d.id() == t.doc()).isPresent())
+                                .map(t -> t.through(change.delta()))));
                 m = hover(m.code()).isPresent() ? m.code(m.code().popup(Optional.empty())) : m; // typing closes a hover card
             }
             case Pad.Caret(var at) -> {
                 var d = m.doc();
                 boolean typed = c.typed();
-                m = m.code(c.typed(false));
+                m = m.code(c.typed(false).tabstops(c.tabstops().filter(t -> d.filter(x -> x.id() == t.doc()).isPresent()
+                        && t.holds(at.index()))));
                 if (d.isPresent() && served(d.get(), env)) { // the other uses of what the caret is on, once it rests
                     cmd = cmd.combine(Cmd.after(HIGHLIGHT_REST,
                             new HighlightDue(d.get().id(), d.get().caret().index())));
@@ -2264,6 +2303,8 @@ final class Code {
         } else if (m.code().popup().filter(p -> p instanceof Actions).isPresent()) { // the action list, likewise
             keys.putAll(Map.of("up", new ActionMove(-1), "down", new ActionMove(1), "enter", new ActionPick(),
                     "tab", new ActionPick(), "escape", new Dismiss()));
+        } else if (m.code().tabstops().filter(s -> s.doc() == d.id()).isPresent()) { // Tab walks the snippet
+            keys.putAll(Map.of("tab", new NextStop(), "shift-tab", new PreviousStop(), "escape", new Dismiss()));
         } else if (LspPolicy.waiting(m.notice())) { // a question the user asked for waits: Escape cancels it
             keys.put("escape", new CancelAsk());
         }

@@ -1444,6 +1444,36 @@ class CodeTest {
         assertThat(after.caret().index()).isEqualTo(after.text().toString().indexOf("pathlibprint") + "pathlib".length());
     }
 
+    @Example
+    void aSnippetSelectsItsPlacesOneTabAtATime() throws IOException {
+        var app = open(hoverPad(new Scripted(), Pad.Shell.NONE, 3));
+        var doc = app.state().doc().orElseThrow();
+        int line = doc.text().toString().indexOf("print");
+        app.send(new Code.GoTo(doc.path().orElseThrow(), new Lsp.Span(Lsp.pos(doc.text(), line),
+                Lsp.pos(doc.text(), line)))).settle();
+        var read = Snippet.parse("join(${1:a}, ${2:b})$0");
+        var item = new Lsp.Completion("join", "", read.text(), Lsp.Kind.FUNCTION, Optional.empty(), "join", List.of(),
+                "", 0, read.stops());
+        app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(List.of(item)))).settle();
+        app.send(new Code.Accept()).settle();
+
+        assertThat(app.state().doc().orElseThrow().text().toString()).contains("\njoin(a, b)print(value)");
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 6));
+        var text = app.state().doc().orElseThrow().text();
+        app.send(new Pad.Edit(lotus.api.Change.of(text, lotus.api.Delta.replace(text.length(), line + 5, line + 6,
+                lotus.api.Rope.of("first"))))).settle();
+        app.key("tab").settle(); // the editor's Tab, taken while the snippet is filled in
+        assertThat(app.state().doc().orElseThrow().text().toString()).contains("\njoin(first, b)print(value)");
+        assertThat(app.state().found()).as("the second place, moved by what was typed")
+                .contains(new lotus.api.TextRange(line + 12, line + 13));
+        app.send(new Code.PreviousStop()).settle();
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 10));
+        app.send(new Code.NextStop()).send(new Code.NextStop()).settle();
+        assertThat(app.state().found()).as("the final place").contains(new lotus.api.TextRange(line + 14, line + 14));
+        app.send(new Code.NextStop()).settle();
+        assertThat(app.state().code().tabstops()).as("Tab at the final place ends the snippet").isEmpty();
+    }
+
     private static Lsp.Completion unresolved(String label, long ref) {
         return new Lsp.Completion(label, "", label, Lsp.Kind.MODULE, Optional.empty(), label, List.of(), "", ref);
     }

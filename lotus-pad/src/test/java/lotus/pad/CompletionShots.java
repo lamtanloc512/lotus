@@ -118,6 +118,14 @@ final class CompletionShots {
                 write(out, "completion-doc" + suffix, app, text, theme);
                 app.send(new Code.Accept()).settle();
                 write(out, "completion-accepted" + suffix, app, text, theme);
+                var doc = app.state().doc().orElseThrow();
+                int end = doc.text().toString().indexOf("ArrayList\n") + "ArrayList".length();
+                var read = Snippet.parse("(${1:initialCapacity})$0;");
+                var call = new Lsp.Completion("ArrayList(int initialCapacity)", "", read.text(), Lsp.Kind.METHOD,
+                        Optional.empty(), "a", List.of(), "", 0, read.stops());
+                app.send(new Code.Completed(doc.id(), end, lotus.api.Result.ok(List.of(call)))).settle();
+                app.send(new Code.Accept()).settle();
+                write(out, "snippet-first-place" + suffix, app, text, theme);
             }
         }
     }

@@ -45,3 +45,11 @@
   only stop is the end), replacing `Lsp.flatten`. Laws in `SnippetLawsTest` (plain text reads as itself; a snippet
   built from parts reads as their text, its stops numbered upwards with the final one last, each stop's ranges in order
   and holding the same text).
+- **Tab walks a snippet's places.** Accepting an item with stops selects its first place and keeps a `Tabstops` in
+  `Code.State` (pure: the first range of each stop, in visiting order, and which one the user is at). While it is
+  there and no list is open, the editor gives Tab (`Code.NextStop`), Shift-Tab (`Code.PreviousStop`) and Escape
+  (`Code.Dismiss`) to it; Tab from the final place puts the caret there and ends it, as does the caret leaving the
+  snippet. Every edit carries it through the edit's `Delta` (`Tabstops.through`): the place the user is at takes in
+  text typed at its ends, the others do not; a late import moves it whole (`Tabstops.shifted`). A stop written more than
+  once is selected at its first place only: the editor has one selection, so mirrors are not typed into together. Laws
+  in `TabstopsLawsTest`; through the real Tab key in `CodeTest` (`aSnippetSelectsItsPlacesOneTabAtATime`).
