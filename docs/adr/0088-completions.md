@@ -23,6 +23,12 @@
   that ref, so an item goes back whole (its `data` too) and nothing piles up; an item of an older list is not asked.
   `LanguagePort.resolve(file, completion)` asks (`LspPolicy.Kind.RESOLVE`, passive: a newer one supersedes it) and
   `Lsp.resolved(listed, answer)` keeps what goes in and where from the listing (the list was filtered by it), takes
-  the answer's documentation, its detail when the listing had none and its edits when the listing had none, and sets
-  `ref` to 0. Laws in `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); through a real process in
+  the answer's documentation, its detail when it gave one (a whole signature or type, fuller than a listing's) and its
+  edits when the listing had none, and sets `ref` to 0. Laws in `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); through a real process in
   `LspCompletionTest` (`ScriptedServer` lists and resolves).
+- **The chosen item, explained.** When the list opens, the choice moves or typing changes what is shown, the chosen
+  row is resolved if it can be (`Code.resolveChosen`, a `Code.Resolved` answer for that list and ref; a failed answer
+  settles the item as it is, so it is not asked again). A chosen item with documentation shows a card beside the list
+  (`Code.DOC_WIDTH`, scrolling past `Code.DOC_HEIGHT`): its detail in the code's font, then its documentation read as
+  Markdown, as the hover card reads it. Test in `CodeTest` (`theChosenCompletionIsResolvedAndItsDocumentationShownBesideTheList`);
+  pictures from `CompletionShots`.

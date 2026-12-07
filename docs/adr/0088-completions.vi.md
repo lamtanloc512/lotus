@@ -22,6 +22,12 @@
   mục được gửi lại nguyên vẹn (cả `data`) và không có gì dồn lại; mục của danh sách cũ hơn thì không hỏi.
   `LanguagePort.resolve(file, completion)` hỏi server (`LspPolicy.Kind.RESOLVE`, thụ động: câu hỏi mới hơn thay câu
   cũ) và `Lsp.resolved(listed, answer)` giữ phần chèn gì và chèn ở đâu từ danh sách (danh sách đã được lọc theo nó),
-  lấy tài liệu từ câu trả lời, lấy chi tiết khi danh sách không có và các sửa đổi khi danh sách không có, rồi đặt
-  `ref` về 0. Luật trong `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); qua một process thật trong
+  lấy tài liệu từ câu trả lời, lấy chi tiết của câu trả lời khi có (cả chữ ký hoặc kiểu, đầy đủ hơn của danh sách)
+  và các sửa đổi khi danh sách không có, rồi đặt `ref` về 0. Luật trong `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); qua một process thật trong
   `LspCompletionTest` (`ScriptedServer` liệt kê và trả lời resolve).
+- **Giải thích mục đang chọn.** Khi danh sách mở, khi lựa chọn di chuyển hoặc khi gõ làm thay đổi những gì hiện ra,
+  dòng đang chọn được hỏi resolve nếu được (`Code.resolveChosen`, câu trả lời `Code.Resolved` cho danh sách và ref đó;
+  câu trả lời lỗi thì giữ mục như cũ và không hỏi lại). Mục đang chọn có tài liệu thì hiện một thẻ bên cạnh danh sách
+  (`Code.DOC_WIDTH`, cuộn khi cao quá `Code.DOC_HEIGHT`): chi tiết bằng font của code, rồi tài liệu đọc như Markdown,
+  giống thẻ hover. Test trong `CodeTest` (`theChosenCompletionIsResolvedAndItsDocumentationShownBesideTheList`); ảnh từ
+  `CompletionShots`.

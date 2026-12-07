@@ -128,13 +128,13 @@ final class Lsp {
     }
 
     /**
-     * {@code listed} with what the server filled in when asked ({@code answer}): its detail when the listing had none,
-     * its documentation, and its edits when the listing had none. What goes in and where stays the listing's, since the
+     * {@code listed} with what the server filled in when asked ({@code answer}): its detail (fuller than a listing's, a
+     * whole signature or type) when it gave one, its documentation, and its edits when the listing had none. What goes in and where stays the listing's, since the
      * list was filtered and is accepted by it. Laws: the result has nothing more to ask; resolving it again with the same
      * answer gives it back.
      */
     static Completion resolved(Completion listed, Completion answer) {
-        return new Completion(listed.label(), listed.detail().isBlank() ? answer.detail() : listed.detail(),
+        return new Completion(listed.label(), answer.detail().isBlank() ? listed.detail() : answer.detail(),
                 listed.insert(), listed.kind(), listed.edit(), listed.sort(),
                 listed.also().isEmpty() ? answer.also() : listed.also(),
                 answer.doc().isBlank() ? listed.doc() : answer.doc(), 0);

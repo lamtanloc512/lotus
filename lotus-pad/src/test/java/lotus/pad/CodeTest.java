@@ -98,6 +98,16 @@ class CodeTest {
             return new Lsp.Completion(name, "module", name, Lsp.Kind.MODULE, Optional.empty(), name);
         }
 
+        /** The labels of the completions resolved, in order. */
+        final List<String> resolves = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public Lsp.Completion resolve(Path file, Lsp.Completion c) {
+            resolves.add(c.label());
+            return Lsp.resolved(c, new Lsp.Completion(c.label(), "module os." + c.label(), c.insert(), c.kind(),
+                    Optional.empty(), c.sort(), List.of(), "The **" + c.label() + "** module.", 0));
+        }
+
         /** What hover answers. */
         String hoverText = "```python\n(module) os\n```";
 
@@ -1388,6 +1398,34 @@ class CodeTest {
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
         rest(app, 2, 1);
         assertThat(app.state().code().popup()).containsInstanceOf(Code.Completions.class);
+    }
+
+    @Example
+    void theChosenCompletionIsResolvedAndItsDocumentationShownBesideTheList() throws IOException {
+        var port = new Scripted();
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        var doc = app.state().doc().orElseThrow();
+        var items = List.of(unresolved("path", 1), unresolved("pathsep", 2), new Lsp.Completion("getcwd", "", "getcwd",
+                Lsp.Kind.FUNCTION, Optional.empty(), "z")); // listed by the sort key: path, pathsep, getcwd
+        app.send(new Code.Completed(doc.id(), 0, lotus.api.Result.ok(items))).settle();
+
+        assertThat(port.resolves).containsExactly("path");
+        var list = (Code.Completions) app.state().code().popup().orElseThrow();
+        assertThat(list.all().getFirst().doc()).isEqualTo("The **path** module.");
+        assertThat(list.all().getFirst().unresolved()).isFalse();
+        assertThat(app.dump()).contains("completion-doc").contains("text \"path \"");
+
+        app.send(new Code.Move(1)).settle();
+        assertThat(port.resolves).containsExactly("path", "pathsep");
+        app.send(new Code.Move(-1)).settle();
+        assertThat(port.resolves).as("a resolved item is not asked again").containsExactly("path", "pathsep");
+        app.send(new Code.Move(2)).settle();
+        assertThat(port.resolves).as("an item the server cannot resolve is not asked").hasSize(2);
+        assertThat(app.dump()).as("no documentation, no card").doesNotContain("completion-doc");
+    }
+
+    private static Lsp.Completion unresolved(String label, long ref) {
+        return new Lsp.Completion(label, "", label, Lsp.Kind.MODULE, Optional.empty(), label, List.of(), "", ref);
     }
 
     @Example

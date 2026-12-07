@@ -26,6 +26,12 @@ final class Code {
     /** How many completions the list shows. */
     static final int SHOWN = 10;
 
+    /** How wide the card of a chosen completion's documentation is, beside the list. */
+    static final float DOC_WIDTH = 340;
+
+    /** How tall that card may grow before it scrolls. */
+    static final float DOC_HEIGHT = 240;
+
     /**
      * The language features' state.
      *
@@ -343,6 +349,23 @@ final class Code {
             var typed = caret >= from && caret <= text.length() ? Chars.substring(text, from, caret) : "";
             return Lsp.filter(all, typed, 200);
         }
+
+        /** The row chosen among those {@link #shown}, if any is. */
+        Optional<Lsp.Completion> chosen(CharSequence text, int caret) {
+            var shown = shown(text, caret);
+            return selected >= 0 && selected < shown.size() ? Optional.of(shown.get(selected)) : Optional.empty();
+        }
+
+        /** This list with item {@code ref} as the server filled it in; the same list when it holds no such item. */
+        Completions resolved(long ref, Lsp.Completion item) {
+            var out = new ArrayList<Lsp.Completion>(all.size());
+            boolean found = false;
+            for (var c : all) {
+                found |= c.ref() == ref;
+                out.add(c.ref() == ref ? item : c);
+            }
+            return found ? new Completions(doc, from, out, selected, at) : this;
+        }
     }
 
     /**
@@ -417,8 +440,8 @@ final class Code {
     }
 
     /** Messages of the language features. */
-    sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Move,
-            Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
+    sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Resolved,
+            Move, Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
             Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
@@ -521,6 +544,10 @@ final class Code {
 
     /** Completions arrived for document {@code doc}, word starting at {@code from}. */
     record Completed(int doc, int from, Result<List<Lsp.Completion>> items) implements Msg {
+    }
+
+    /** The server filled in completion {@code ref} of the list shown in document {@code doc}. */
+    record Resolved(int doc, long ref, Result<Lsp.Completion> item) implements Msg {
     }
 
     /** Move the completion list's choice by {@code delta}. */
@@ -981,15 +1008,28 @@ final class Code {
                 var list = new Completions(doc, from, items.fold(x -> x, e -> List.of()), 0,
                         c.caretAt().orElse(new Anchor(0, 0, 0, 0)));
                 boolean any = !list.shown(d.get().text(), d.get().caret().index()).isEmpty();
-                yield Next.of(m.code(c.popup(any ? Optional.of(list) : Optional.empty())));
+                var shown = m.code(c.popup(any ? Optional.of(list) : Optional.empty()));
+                yield Next.of(shown, resolveChosen(shown, env));
             }
-            case Move(var delta) -> Next.of(c.popup().filter(p -> p instanceof Completions).map(p -> {
-                var list = (Completions) p;
-                var d = m.doc().orElseThrow();
-                int n = Math.min(SHOWN, list.shown(d.text(), d.caret().index()).size());
-                int next = n == 0 ? 0 : Math.floorMod(list.selected() + delta, n);
-                return m.code(c.popup(Optional.of(new Completions(list.doc(), list.from(), list.all(), next, list.at()))));
-            }).orElse(m));
+            case Resolved(var doc, var ref, var item) -> {
+                if (!(c.popup().orElse(null) instanceof Completions list) || list.doc() != doc) {
+                    yield Next.of(m);
+                }
+                var settled = item.fold(x -> x, e -> list.all().stream().filter(x -> x.ref() == ref).findFirst()
+                        .map(x -> Lsp.resolved(x, x)).orElse(null));
+                yield settled == null ? Next.of(m) : Next.of(m.code(c.popup(Optional.of(list.resolved(ref, settled)))));
+            }
+            case Move(var delta) -> {
+                var moved = c.popup().filter(p -> p instanceof Completions).map(p -> {
+                    var list = (Completions) p;
+                    var d = m.doc().orElseThrow();
+                    int n = Math.min(SHOWN, list.shown(d.text(), d.caret().index()).size());
+                    int next = n == 0 ? 0 : Math.floorMod(list.selected() + delta, n);
+                    return m.code(c.popup(Optional.of(new Completions(list.doc(), list.from(), list.all(), next,
+                            list.at()))));
+                }).orElse(m);
+                yield Next.of(moved, resolveChosen(moved, env));
+            }
             case Accept() -> c.popup().filter(p -> p instanceof Completions)
                     .map(p -> accept(m, (Completions) p, ((Completions) p).selected())).orElse(Next.of(m));
             case AcceptAt(var i) -> c.popup().filter(p -> p instanceof Completions)
@@ -1891,6 +1931,24 @@ final class Code {
         return Next.of(m, Cmd.perform(() -> env.languages().complete(file, pos), r -> new Completed(d.id(), from, r)));
     }
 
+    /**
+     * Asks the server to fill in the completion chosen in the list {@code m} shows, when it can say more of it: its
+     * documentation and detail, beside the list, and the edits that go with it.
+     */
+    private static Cmd<Pad.Msg> resolveChosen(Pad.Model m, Pad.Env env) {
+        if (!(m.code().popup().orElse(null) instanceof Completions list)) {
+            return Cmd.none();
+        }
+        var d = m.doc().filter(x -> x.id() == list.doc() && x.path().isPresent());
+        var chosen = d.flatMap(x -> list.chosen(x.text(), x.caret().index())).filter(Lsp.Completion::unresolved);
+        if (chosen.isEmpty()) {
+            return Cmd.none();
+        }
+        var file = d.get().path().get();
+        var item = chosen.get();
+        return Cmd.perform(() -> env.languages().resolve(file, item), r -> new Resolved(list.doc(), item.ref(), r));
+    }
+
     private static Next<Pad.Model, Pad.Msg> accept(Pad.Model m, Completions list, int i) {
         var d = m.doc().filter(x -> x.id() == list.doc());
         if (d.isEmpty()) {
@@ -1964,6 +2022,9 @@ final class Code {
                     }
                 } else if (c.popup().isPresent() && !(typed && c.popup().get() instanceof Completions)) {
                     m = m.code(m.code().popup(Optional.empty())); // the caret moved on its own: close
+                }
+                if (typed && m.code().popup().orElse(null) instanceof Completions) { // another row may be chosen now
+                    cmd = cmd.combine(resolveChosen(m, env));
                 }
                 if (d.isPresent() && typed && (prev == '(' || prev == ',') && served(d.get(), env)
                         && m.prefs().options().bool("auto_signature_help")
@@ -2297,7 +2358,23 @@ final class Code {
                 float height = n * k.metrics(lotus.kit.Kit.Size.DEFAULT).height() + 10;
                 var panel = ui.column(rows).width(width).padding(lotus.api.Insets.all(4)).radius(t.radiusMd())
                         .border(1, t.border()).background(t.card()).shadow(k.shadowLg()).clip();
-                yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
+                var chosen = list.selected() < shown.size() ? shown.get(list.selected()) : null;
+                if (chosen == null || chosen.doc().isBlank()) {
+                    yield Optional.of(k.popover(list.at(), width, height, panel, new Dismiss()));
+                }
+                var font = codeFont(m, k);
+                var parts = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
+                if (!chosen.detail().isBlank()) {
+                    parts.add(k.text(chosen.detail(), lotus.kit.Type.SM).style(font).color(t.mutedForeground())
+                            .key("detail"));
+                }
+                parts.add(markdown(chosen.doc(), font, k).key("doc"));
+                var docs = ui.column(parts).gap(t.space(2)).width(DOC_WIDTH).maxHeight(Math.max(height, DOC_HEIGHT))
+                        .scrollY().padding(lotus.api.Insets.all(t.space(3))).radius(t.radiusMd()).border(1, t.border())
+                        .background(t.card()).shadow(k.shadowLg()).selectable().key("completion-doc");
+                var both = ui.row(panel.key("completion-list"), docs).gap(t.space(1)).align(lotus.api.Align.START);
+                yield Optional.of(k.popover(list.at(), width + t.space(1) + DOC_WIDTH, Math.max(height, DOC_HEIGHT),
+                        both, new Dismiss()));
             }
             case Actions list -> Optional.of(actionList(list, k));
             case Signature shown -> Optional.of(signatureCard(shown, codeFont(m, k), k));
