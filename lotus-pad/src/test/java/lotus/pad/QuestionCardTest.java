@@ -309,4 +309,19 @@ class QuestionCardTest {
         assertThat(app.dump()).doesNotContain("The agent asks you").contains(QuestionCard.NOT_ANSWERED)
                 .doesNotContain("text \"" + QuestionCard.SKIPPED + "\"");
     }
+
+    @Example
+    void alwaysAllowSavesNoRuleForAQuestion() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        var before = app.state().prefs();
+        app.send(new Harness.AnswerAlways()).settle();
+        assertThat(agent.allowed).isEmpty();
+        assertThat(app.state().prefs()).isEqualTo(before);
+        app.press("Redis").settle().press("Auth").settle();
+        app.send(new Harness.AnswerAlways()).settle();
+        assertThat(agent.allowed).containsExactly(Map.of("q1", true));
+        assertThat(app.state().prefs().agent().allowedCommands()).noneMatch(r -> r.contains(Questions.TOOL));
+    }
 }

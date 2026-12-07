@@ -669,7 +669,8 @@ final class Harness {
 
     /**
      * Allow the waiting calls, and from now on calls like them without asking: each command, each file, each
-     * site ({@link lotus.agent.Permissions#ruleFor}), added to the settings.
+     * site ({@link lotus.agent.Permissions#ruleFor}), added to the settings. The agent's questions get no rule: they
+     * are answered with what the user picked, and nothing is allowed or saved until every one has an answer.
      */
     record AnswerAlways() implements Msg {
     }
@@ -1504,11 +1505,15 @@ final class Harness {
             }
             case AnswerAlways() -> {
                 var s = h.session();
-                if (s.phase() != Session.Phase.ASKING) {
+                if (s.phase() != Session.Phase.ASKING
+                        || !QuestionCard.complete(QuestionCard.asked(s), h.layout().chat())) {
                     yield Next.of(m);
                 }
                 var rules = new ArrayList<String>();
                 for (var t : s.asking()) {
+                    if (t.name().equals(lotus.agent.Questions.TOOL)) {
+                        continue;
+                    }
                     lotus.agent.Permissions.ruleFor(lotus.agent.Permissions.Call.of(t.name(), t.input()))
                             .ifPresent(rules::add);
                 }
