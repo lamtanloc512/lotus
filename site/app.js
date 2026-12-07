@@ -447,8 +447,12 @@
   /* Downloads */
   const REPO = "lamtanloc512/lotus-ui";
   const TARGETS = [
-    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip" },
-    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip" }
+    { id: "macos-arm64", os: "macOS", name: "macOS 12+ · Apple silicon", suffix: "-macos-arm64.zip", tab: "tab-mac" },
+    { id: "macos-x64", os: "macOS", name: "macOS 12+ · Intel", suffix: "-macos-x64.zip", tab: "tab-mac" },
+    { id: "linux-x86_64", os: "Linux", name: "Linux · x86_64", suffix: "-linux-x86_64.AppImage", tab: "tab-linux", preview: true },
+    { id: "linux-aarch64", os: "Linux", name: "Linux · aarch64", suffix: "-linux-aarch64.AppImage", tab: "tab-linux", preview: true },
+    { id: "windows-x64", os: "Windows", name: "Windows x64 · installer", suffix: "-windows-x64-setup.exe", fallback: "-windows-x64.zip", tab: "tab-win", preview: true },
+    { id: "windows-x64-zip", os: "Windows", name: "Windows x64 · zip", suffix: "-windows-x64.zip", tab: "tab-win", preview: true }
   ];
 
   document.addEventListener("click", e => {
@@ -464,9 +468,12 @@
     const uad = navigator.userAgentData;
     if (/iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return null;
     let os = uad?.platform || "";
-    if (!/Mac/i.test(os || ua)) return /Win|Linux|X11|CrOS/i.test(os || ua) ? "other" : null;
+    os = /Win/i.test(os || ua) ? "windows" : /Mac/i.test(os || ua) ? "macos" : /Linux|X11|CrOS/i.test(os || ua) ? "linux" : null;
+    if (!os) return null;
     let arch = "";
     try { arch = (await uad?.getHighEntropyValues?.(["architecture"]))?.architecture || ""; } catch { arch = ""; }
+    if (os === "windows") return "windows-x64";
+    if (os === "linux") return /arm/i.test(arch) || /aarch64|arm64/i.test(ua) ? "linux-aarch64" : "linux-x86_64";
     if (arch) return /arm/i.test(arch) ? "macos-arm64" : "macos-x64";
     try {
       const gl = document.createElement("canvas").getContext("webgl");
@@ -488,9 +495,13 @@
 
   (async () => {
     const mine = await detect();
-    const target = TARGETS.find(t => t.id === mine) || (mine === "other" ? TARGETS[0] : undefined);
-    if (mine === "other") $(".js-dl-for").textContent = "For macOS. Linux and Windows builds are not ready yet.";
-    else if (target) $(".js-dl-for").textContent = `Detected: ${target.name}`;
+    const target = TARGETS.find(t => t.id === mine);
+    if (target) {
+      $(".js-dl-for").textContent = `Detected: ${target.name}`;
+      if (target.preview) $(".js-preview").hidden = false;
+      const tab = $("#" + target.tab);
+      if (tab) select(tab);
+    }
     let rel;
     try { rel = await release(); } catch { return; }
     const rows = $(".js-rows");
@@ -506,12 +517,13 @@
       return;
     }
     const version = (rel.tag_name || "").replace(/^v/, "").replace(/-beta\b/, " beta");
-    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix));
-    rows.innerHTML = TARGETS.map(t => {
+    const asset = t => rel.assets.find(a => a.name.endsWith(t.suffix))
+      || (t.fallback && rel.assets.find(a => a.name.endsWith(t.fallback)));
+    rows.innerHTML = TARGETS.filter(t => !t.fallback || rel.assets.some(a => a.name.endsWith(t.suffix))).map(t => {
       const a = asset(t);
       const file = a ? `<a href="${a.browser_download_url}"><code>${esc(a.name)}</code></a>` : "<code>not in this release</code>";
       const size = a ? mb(a.size) : "—";
-      return `<tr class="${t.id === mine ? "mine" : ""}"><td>${t.name}</td><td>${file}</td><td class="num">${size}</td></tr>`;
+      return `<tr class="${t.id === mine ? "mine" : ""}"><td>${t.name}${t.preview ? ' <span class="badge">Preview</span>' : ""}</td><td>${file}</td><td class="num">${size}</td></tr>`;
     }).join("");
     const sums = rel.assets.find(a => a.name === "SHA256SUMS");
     if (sums) $(".js-sums").href = sums.browser_download_url;
@@ -520,12 +532,13 @@
     const shown = a && (TARGETS.find(t => a.name.endsWith(t.suffix)) || target);
     if (a) {
       $$(".js-dl").forEach(link => { link.href = a.browser_download_url; });
-      $$(".js-dl-label").forEach(s => { s.textContent = `Download for ${target.os}`; });
+      $$(".js-dl-label").forEach(s => { s.textContent = target.preview ? `Download the ${target.os} preview` : `Download for ${target.os}`; });
       const other = target.id === "macos-arm64" ? TARGETS[1] : target.id === "macos-x64" ? TARGETS[0] : null;
       const otherAsset = other && asset(other);
       $(".js-dl-meta").innerHTML = `${esc(shown.name)} · ${mb(a.size)} · v${esc(version)}` +
         (otherAsset ? ` · <a href="${otherAsset.browser_download_url}">${other.id === "macos-x64" ? "Intel Mac?" : "Apple silicon?"}</a>` : "");
-      $(".js-dl-note").textContent = `Version ${version} · ${shown.name} · ${mb(a.size)}. Free and Apache-2.0.`;
+      $(".js-dl-note").textContent = `Version ${version} · ${shown.name} · ${mb(a.size)}. ` +
+        (target.preview ? "An early preview, not yet tested: expect bugs." : "Free and Apache-2.0.");
     } else {
       $$(".js-dl").forEach(link => { link.href = "#download"; });
       $(".js-dl-meta").textContent = `Version ${version}: choose your build from the list.`;

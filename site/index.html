@@ -52,7 +52,7 @@
 <section class="hero" id="top">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-    <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Public beta · Open source · macOS</p>
+    <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Public beta · Open source · macOS; Linux and Windows in preview</p>
     <h1>The agent is the <br>main view.</h1>
     <p class="lede">Lotuspad is a code editor built around a coding agent. You ask; it plans, edits and runs commands in your
       folder, and every change comes back as a diff you accept hunk by hunk. Native, pure Java, drawn on the GPU.
@@ -361,7 +361,7 @@
     <div class="section-head">
       <p class="kicker">Download</p>
       <h2 id="download-h">Get Lotuspad.</h2>
-      <p class="sub js-release-line">Builds for macOS on Apple silicon and Intel, each with its own Java runtime.</p>
+      <p class="sub js-release-line">Builds for macOS, and early previews for Linux and Windows, each with its own Java runtime.</p>
     </div>
 
     <div class="dl-grid">
@@ -372,6 +372,7 @@
           <span class="js-dl-label">Download Lotuspad</span>
         </a>
         <p class="dl-meta js-dl-meta">From the newest release on GitHub.</p>
+        <p class="dl-warn js-preview" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><b>Linux and Windows are an early preview.</b> They are not yet tested on real machines, so expect bugs. macOS is the build we test; tell us what breaks in <a href="https://github.com/lamtanloc512/lotus-ui/issues">GitHub Issues</a>.</span></p>
         <p class="dl-notice js-notice" hidden>The first release is on its way. Until it lands, Lotuspad builds from
           source in three commands, shown below.</p>
       </div>
@@ -383,6 +384,10 @@
           <tbody class="js-rows">
             <tr><td>macOS 12+ · Apple silicon</td><td><code>Lotuspad-…-macos-arm64.zip</code></td><td class="num">—</td></tr>
             <tr><td>macOS 12+ · Intel</td><td><code>Lotuspad-…-macos-x64.zip</code></td><td class="num">—</td></tr>
+            <tr><td>Linux · x86_64 <span class="badge">Preview</span></td><td><code>Lotuspad-…-linux-x86_64.AppImage</code></td><td class="num">—</td></tr>
+            <tr><td>Linux · aarch64 <span class="badge">Preview</span></td><td><code>Lotuspad-…-linux-aarch64.AppImage</code></td><td class="num">—</td></tr>
+            <tr><td>Windows x64 · installer <span class="badge">Preview</span></td><td><code>Lotuspad-…-windows-x64-setup.exe</code></td><td class="num">—</td></tr>
+            <tr><td>Windows x64 · zip <span class="badge">Preview</span></td><td><code>Lotuspad-…-windows-x64.zip</code></td><td class="num">—</td></tr>
           </tbody>
         </table>
         <p class="table-foot"><a class="link js-sums" href="https://github.com/lamtanloc512/lotus-ui/releases">SHA256SUMS and release notes</a></p>
@@ -393,14 +398,30 @@
       <h3>First launch</h3>
       <div class="tabs" role="tablist" aria-label="Operating system">
         <button type="button" role="tab" id="tab-mac" aria-controls="pane-mac" aria-selected="true">macOS</button>
+        <button type="button" role="tab" id="tab-linux" aria-controls="pane-linux" aria-selected="false" tabindex="-1">Linux</button>
+        <button type="button" role="tab" id="tab-win" aria-controls="pane-win" aria-selected="false" tabindex="-1">Windows</button>
         <button type="button" role="tab" id="tab-src" aria-controls="pane-src" aria-selected="false" tabindex="-1">From source</button>
       </div>
       <div class="pane" role="tabpanel" id="pane-mac" aria-labelledby="tab-mac" tabindex="0">
         <p>The app is not signed yet. Unzip it, move <b>Lotuspad.app</b> to Applications, then run this once:</p>
         <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/Lotuspad.app</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
       </div>
+      <div class="pane" role="tabpanel" id="pane-linux" aria-labelledby="tab-linux" tabindex="0" hidden>
+        <p class="dl-warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><b>Early preview, not yet tested on real machines.</b> Expect bugs; report them in <a href="https://github.com/lamtanloc512/lotus-ui/issues">GitHub Issues</a>.</span></p>
+        <p>Make the AppImage executable and run it. It needs OpenGL and EGL, which any desktop has.</p>
+        <div class="cmd"><code>chmod +x Lotuspad-*.AppImage &amp;&amp; ./Lotuspad-*.AppImage</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
+        <p class="small"><code>./Lotuspad-*.AppImage agent "fix the failing test"</code> runs the agent in a terminal.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-win" aria-labelledby="tab-win" tabindex="0" hidden>
+        <p class="dl-warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><b>Early preview, not yet tested on real machines.</b> Expect bugs; report them in <a href="https://github.com/lamtanloc512/lotus-ui/issues">GitHub Issues</a>.</span></p>
+        <p>Run the installer and follow its steps: it puts Lotuspad in Program Files, or in your own folder if you choose
+          to install it for yourself alone, and adds it to the Start menu and to <i>Installed apps</i>. It is not signed
+          yet, so SmartScreen asks once: choose <i>More info › Run anyway</i>.</p>
+        <p class="small">The zip holds the same folder to run from anywhere. Windows is a preview: the terminal panel
+          waits for ConPTY.</p>
+      </div>
       <div class="pane" role="tabpanel" id="pane-src" aria-labelledby="tab-src" tabindex="0" hidden>
-        <p>You need JDK 25 and Maven 3.9. Then, in a clone of the repository:</p>
+        <p>You need JDK 25 and Maven 3.9 (on Linux, also <code>libegl1</code>). Then, in a clone of the repository:</p>
         <div class="cmd"><code>mvn -q install -DskipTests</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
         <div class="cmd"><code>mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
         <div class="cmd"><code>java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.Lotuspad .</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>

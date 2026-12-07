@@ -40,6 +40,9 @@ Monochrome by intent: colour comes from the screenshots and the diff, not the ch
   2 px `--ring` outline.
 - Segmented control (Unified / Split, themes): a `--muted` track with the chosen item on `--card`.
 - Code and the diff use the chosen editor theme's colours; the page chrome stays monochrome.
+- A build not yet tested carries a `Preview` badge (an outline pill in `--fg-muted`) in the download table, and a
+  warning (`.dl-warn`: a `--muted` box with Lucide's triangle-alert) in its first-launch pane and under the download
+  button when the visitor's computer gets it. Linux and Windows are previews until they are tested on real machines.
 - HTML demos of the app (the Review dialog, the session tabs) say so in a caption under them. The session tabs
   demo uses the page's own tokens, so it follows light and dark; a pulsing dot marks a working session, `--add` a
   finished one.

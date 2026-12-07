@@ -395,6 +395,15 @@ h1 { font-size: 64px; line-height: 1.02; letter-spacing: -0.035em; max-width: 14
 .dl-main .btn { width: 100%; }
 .dl-meta { margin-top: 12px; font-size: 14px; color: var(--fg-muted); }
 .dl-meta a { color: var(--fg); }
+.badge { display: inline-block; margin-left: 4px; padding: 0 7px; border: 1px solid var(--input); border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 18px; color: var(--fg-muted); vertical-align: 1px; white-space: nowrap; }
+.dl-warn { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--input);
+  border-radius: var(--r-lg); background: var(--muted); color: var(--fg); font-size: 14px; line-height: 1.5; text-align: left; }
+.dl-warn[hidden] { display: none; }
+.dl-warn svg { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dl-warn a { color: var(--fg); text-decoration: underline; }
+.pane .dl-warn { margin: 0 0 14px; color: var(--fg); }
 .dl-notice { margin-top: 16px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--muted); font-size: 14px; }
 .table-wrap { overflow-x: auto; }
 .dl-table { width: 100%; border-collapse: collapse; font-size: 15px; }
