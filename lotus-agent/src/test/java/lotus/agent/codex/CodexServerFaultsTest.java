@@ -85,6 +85,19 @@ class CodexServerFaultsTest {
         assertThat(calls()).containsSubsequence("thread/unsubscribe", "thread/resume");
     }
 
+    /**
+     * A turn that ends before {@code turn/start}'s answer is read leaves its thread idle: the next request runs on the
+     * same process at once, never abandoning a turn that already ended.
+     */
+    @Test
+    void aQuickTurnLeavesItsThreadIdleForTheNext() throws IOException {
+        for (int i = 0; i < 20; i++) {
+            assertThat(run("quick hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
+        }
+        assertThat(calls()).filteredOn("initialize"::equals).hasSize(1);
+        assertThat(calls()).doesNotContain("thread/resume");
+    }
+
     @Test
     void aProcessThatDiesMidTurnEndsItWithANoticeAndTheNextRequestResumesTheThread() throws IOException {
         assertThat(run("say hello").getLast()).isEqualTo(new AgentEvent.Finished("", false));
@@ -252,6 +265,36 @@ class CodexServerFaultsTest {
             dead.run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", c -> false, events::add);
             assertThat(error(events)).startsWith("Codex: Codex's app server stopped unexpectedly").contains("exit 2")
                     .contains("bad config");
+        } finally {
+            dead.close();
+        }
+    }
+
+    /**
+     * An app server that answers {@code initialize}, closes its input and then ends: the write of {@code initialized}
+     * fails while the process is still alive, and the notice still names why it ended, not the broken pipe.
+     */
+    @Test
+    void anAppServerThatClosesItsInputAsItDiesIsReportedWithItsReason() throws IOException {
+        var broken = dir.resolve("closing");
+        Files.writeString(broken, """
+                #!/bin/sh
+                read line
+                exec 0<&-
+                id=$(printf '%s' "$line" | sed 's/.*"id":\\([0-9]*\\).*/\\1/')
+                printf '{"id":%s,"result":{}}\\n' "$id"
+                sleep 0.3
+                echo 'codex: bad config' >&2
+                exit 2
+                """);
+        Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
+        var dead = new CodexServer(new Codex(broken), Duration.ofSeconds(30), Patience.DEFAULT, Duration.ofSeconds(5),
+                Duration.ofMillis(400));
+        try {
+            var events = new ArrayList<AgentEvent>();
+            dead.run(root, "s1", Outgoing.of("hi"), Session.Mode.ASK, "", "low", c -> false, events::add);
+            assertThat(error(events)).startsWith("Codex: Codex's app server stopped unexpectedly").contains("exit 2")
+                    .contains("bad config").doesNotContainIgnoringCase("broken pipe");
         } finally {
             dead.close();
         }

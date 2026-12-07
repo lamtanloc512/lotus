@@ -125,6 +125,22 @@ public final class CodexServer implements AutoCloseable {
             return alive && process.isAlive();
         }
 
+        /**
+         * Whether the process ended, waiting up to {@code grace} for it: a write that failed because it closed its input
+         * as it died fails before its reader sees the end.
+         */
+        boolean ended(Duration grace) {
+            if (!alive) {
+                return true;
+            }
+            try {
+                return process.waitFor(grace.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return !process.isAlive();
+            }
+        }
+
         /** Why the process ended, for a notice: {@code stopped unexpectedly (exit 1: the last line it said)}. */
         String endedWhy() {
             try {
@@ -366,7 +382,7 @@ public final class CodexServer implements AutoCloseable {
                 p.process.destroyForcibly();
                 throw e;
             } catch (IOException e) {
-                var why = p.alive ? e.getMessage() : p.endedWhy();
+                var why = p.ended(Duration.ofMillis(500)) ? p.endedWhy() : e.getMessage();
                 p.process.destroyForcibly();
                 throw new IOException(why, e);
             }
@@ -593,8 +609,14 @@ public final class CodexServer implements AutoCloseable {
                 lotus.agent.Attachments.picture(dir, image).ifPresent(file ->
                         input.addObject().put("type", "localImage").put("path", file.toString()));
             }
-            turn.id = p.call("turn/start", params, answerLimit, () -> turn.stopped).path("turn").path("id").asText("");
             p.busy.add(thread);
+            try {
+                turn.id = p.call("turn/start", params, answerLimit, () -> turn.stopped).path("turn").path("id")
+                        .asText("");
+            } catch (IOException e) {
+                p.busy.remove(thread);
+                throw e;
+            }
         } catch (Stopped e) {
             turns.remove(session, turn);
             emit.accept(new AgentEvent.Finished("", true));

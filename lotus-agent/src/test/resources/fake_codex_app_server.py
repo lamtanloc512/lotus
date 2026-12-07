@@ -7,7 +7,9 @@ abruptly with a line on stderr; "stall" says one thing and then nothing, and ign
 `turn/start`; "steer" runs `sleep 1` and waits for a `turn/steer` (with "compact", refusing it as a compact turn), then
 answers what it heard; "script [..]" runs the JSON list's steps in order ({"text": t}, {"think": t}, a command
 {"tool": id, "ok": b, "ask": b} asked of the client when "ask" and failing when not "ok", {"hang": true} waiting for an
-interrupt); anything else answers "hello". A `turn/steer` naming another turn, or none running, is refused. With FAKE_CODEX_STATE set to a folder, every method it gets is appended
+interrupt); "quick" answers "hello" in one write, the whole turn before `turn/start`'s answer (as a
+client whose reader runs ahead of the caller sees it); anything else answers
+"hello". A `turn/steer` naming another turn, or none running, is refused. With FAKE_CODEX_STATE set to a folder, every method it gets is appended
 to `fake.log` there and threads are kept in `threads` there, so a process started again can resume them. The approvals it asks
 for are answered by the client on the same input.
 """
@@ -18,7 +20,13 @@ import sys
 THREAD = "th1"
 
 
+HELD = None  # a "quick" turn's lines, written at once when it ends
+
+
 def send(msg):
+    if HELD is not None:
+        HELD.append(json.dumps(msg) + "\n")
+        return
     sys.stdout.write(json.dumps(msg) + "\n")
     sys.stdout.flush()
 
@@ -185,6 +193,8 @@ while True:
         if "hang" in text and not text.startswith("script "):
             while True:
                 read()  # never answers turn/start
+        if "quick" in text:
+            HELD = []
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"turn": {"id": turn, "status": "inProgress", "items": []}}})
         note("turn/started", turn={"id": turn})
         if text.startswith("script "):
@@ -305,5 +315,9 @@ while True:
             note("item/completed", turnId=turn, item=item)
         note("item/agentMessage/delta", turnId=turn, itemId="m%d" % turns, delta="hello")
         finish(turn)
+        if HELD is not None:
+            sys.stdout.write("".join(HELD[1:] + HELD[:1]))
+            sys.stdout.flush()
+            HELD = None
     else:
         send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "unknown " + str(method)}})
