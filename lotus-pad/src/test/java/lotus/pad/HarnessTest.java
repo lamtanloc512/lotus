@@ -32,7 +32,7 @@ class HarnessTest {
 
     @BeforeTry
     void folder() throws IOException {
-        root = Files.createTempDirectory("harness");
+        root = Files.createTempDirectory("harness").toRealPath();
         Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
     }
 
