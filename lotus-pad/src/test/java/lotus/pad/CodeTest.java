@@ -104,8 +104,9 @@ class CodeTest {
         @Override
         public Lsp.Completion resolve(Path file, Lsp.Completion c) {
             resolves.add(c.label());
+            var importing = new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "import " + c.label() + "\n");
             return Lsp.resolved(c, new Lsp.Completion(c.label(), "module os." + c.label(), c.insert(), c.kind(),
-                    Optional.empty(), c.sort(), List.of(), "The **" + c.label() + "** module.", 0));
+                    Optional.empty(), c.sort(), List.of(importing), "The **" + c.label() + "** module.", 0));
         }
 
         /** What hover answers. */
@@ -1422,6 +1423,25 @@ class CodeTest {
         app.send(new Code.Move(2)).settle();
         assertThat(port.resolves).as("an item the server cannot resolve is not asked").hasSize(2);
         assertThat(app.dump()).as("no documentation, no card").doesNotContain("completion-doc");
+    }
+
+    @Example
+    void aCompletionTypedBeforeItWasResolvedGetsItsImportWhenTheAnswerComes() throws IOException {
+        var port = new Scripted();
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        var doc = app.state().doc().orElseThrow();
+        int line = doc.text().toString().indexOf("print");
+        app.send(new Code.GoTo(doc.path().orElseThrow(), new Lsp.Span(Lsp.pos(doc.text(), line),
+                Lsp.pos(doc.text(), line)))).settle();
+        var items = List.of(unresolved("pathlib", 1));
+        app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(items)));
+        app.send(new Code.Accept()); // before the list's resolve came back
+        app.settle();
+
+        var after = app.state().doc().orElseThrow();
+        assertThat(after.text().toString()).startsWith("import pathlib\nimport os\n")
+                .contains("\npathlibprint(value)\n");
+        assertThat(after.caret().index()).isEqualTo(after.text().toString().indexOf("pathlibprint") + "pathlib".length());
     }
 
     private static Lsp.Completion unresolved(String label, long ref) {

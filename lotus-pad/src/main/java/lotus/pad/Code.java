@@ -441,7 +441,7 @@ final class Code {
 
     /** Messages of the language features. */
     sealed interface Msg extends Pad.Msg permits Event, EventsEnded, Synced, CaretAt, Complete, Completed, Resolved,
-            Move, Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
+            Imports, Move, Accept, AcceptAt, Dismiss, Hovered, HoverMoved, CardOver, HoverGrace, OpenLink, LibraryLinkOpened, HoverShown,
             Define, Defined, Declare, Declared, Implement, Implemented, TypeDefine,
             TypeDefined, AskSignature, Signed, Format, FormatSelection, Formatted, ShowProblems, GoTo, FindReferences, ShowCalls, Back,
             Forward, HighlightDue, Highlighted, RenameSymbol, RenamePrepared, RenameText, RenameConfirm, QuickFix,
@@ -548,6 +548,15 @@ final class Code {
 
     /** The server filled in completion {@code ref} of the list shown in document {@code doc}. */
     record Resolved(int doc, long ref, Result<Lsp.Completion> item) implements Msg {
+    }
+
+    /**
+     * The server filled in a completion accepted in document {@code doc} before it said what goes with it: its edits
+     * before {@code start}, where the word began, are made if the text up to there is still as {@code accepted} has it.
+     * The caret goes after the word ({@code caret}, moved by them) while nothing was typed since; else it stays where the
+     * typing left it, moved by them.
+     */
+    record Imports(int doc, int start, int caret, lotus.api.Rope accepted, Result<Lsp.Completion> item) implements Msg {
     }
 
     /** Move the completion list's choice by {@code delta}. */
@@ -1031,9 +1040,11 @@ final class Code {
                 yield Next.of(moved, resolveChosen(moved, env));
             }
             case Accept() -> c.popup().filter(p -> p instanceof Completions)
-                    .map(p -> accept(m, (Completions) p, ((Completions) p).selected())).orElse(Next.of(m));
+                    .map(p -> accept(m, (Completions) p, ((Completions) p).selected(), env)).orElse(Next.of(m));
             case AcceptAt(var i) -> c.popup().filter(p -> p instanceof Completions)
-                    .map(p -> accept(m, (Completions) p, i)).orElse(Next.of(m));
+                    .map(p -> accept(m, (Completions) p, i, env)).orElse(Next.of(m));
+            case Imports(var doc, var start, var caret, var accepted, var item) ->
+                    imports(m, doc, start, caret, accepted, item);
             case Dismiss() -> Next.of(m.code(c.popup(Optional.empty())));
             case Hovered(var index, var at) -> hovered(m, index, at, env);
             case HoverMoved(var index, var _) -> {
@@ -1949,7 +1960,11 @@ final class Code {
         return Cmd.perform(() -> env.languages().resolve(file, item), r -> new Resolved(list.doc(), item.ref(), r));
     }
 
-    private static Next<Pad.Model, Pad.Msg> accept(Pad.Model m, Completions list, int i) {
+    /**
+     * Types completion {@code i} of the list shown. One the server has not yet said everything of (the import a Java
+     * class needs comes only when it is resolved) is typed at once and resolved after, its edits made by {@link Imports}.
+     */
+    private static Next<Pad.Model, Pad.Msg> accept(Pad.Model m, Completions list, int i, Pad.Env env) {
         var d = m.doc().filter(x -> x.id() == list.doc());
         if (d.isEmpty()) {
             return Next.of(m.code(m.code().popup(Optional.empty())));
@@ -1958,9 +1973,36 @@ final class Code {
         if (i < 0 || i >= shown.size()) {
             return Next.of(m.code(m.code().popup(Optional.empty())));
         }
-        var done = Lsp.accept(d.get().text().toString(), list.from(), d.get().caret().index(), shown.get(i));
-        var typed = m.doc(d.get().text(done.text())).code(m.code().popup(Optional.empty()).typed(false));
-        return Next.of(typed.found(Optional.of(new TextRange(done.caret(), done.caret()))));
+        var item = shown.get(i);
+        var done = Lsp.accept(d.get().text().toString(), list.from(), d.get().caret().index(), item);
+        var text = lotus.api.Rope.of(done.text());
+        var typed = m.doc(d.get().text(text)).code(m.code().popup(Optional.empty()).typed(false))
+                .found(Optional.of(new TextRange(done.caret(), done.caret())));
+        if (!item.unresolved() || !item.also().isEmpty() || d.get().path().isEmpty()) {
+            return Next.of(typed);
+        }
+        var file = d.get().path().get();
+        int start = done.caret() - item.insert().length();
+        return Next.of(typed, Cmd.perform(() -> env.languages().resolve(file, item),
+                r -> new Imports(list.doc(), start, done.caret(), text, r)));
+    }
+
+    /** Makes the edits a late answer gives for a completion already typed (see {@link Imports}). */
+    private static Next<Pad.Model, Pad.Msg> imports(Pad.Model m, int doc, int start, int caret,
+                                                    lotus.api.Rope accepted, Result<Lsp.Completion> item) {
+        var d = m.doc().filter(x -> x.id() == doc);
+        var also = item.fold(Lsp.Completion::also, e -> List.<Lsp.Edit>of());
+        if (d.isEmpty() || also.isEmpty() || start > d.get().text().length()
+                || d.get().text().commonPrefix(accepted) < start) {
+            return Next.of(m);
+        }
+        int at = d.get().text().equals(accepted) ? caret : d.get().caret().index();
+        var done = Lsp.late(d.get().text().toString(), start, at, also);
+        if (done.text().length() == d.get().text().length() && done.text().contentEquals(d.get().text())) {
+            return Next.of(m);
+        }
+        return Next.of(m.doc(d.get().text(lotus.api.Rope.of(done.text())))
+                .found(Optional.of(new TextRange(done.caret(), done.caret()))));
     }
 
     /** Selects a place waiting for its file, once that file is shown. */

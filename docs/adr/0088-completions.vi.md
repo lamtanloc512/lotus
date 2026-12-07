@@ -31,3 +31,9 @@
   (`Code.DOC_WIDTH`, cuộn khi cao quá `Code.DOC_HEIGHT`): chi tiết bằng font của code, rồi tài liệu đọc như Markdown,
   giống thẻ hover. Test trong `CodeTest` (`theChosenCompletionIsResolvedAndItsDocumentationShownBesideTheList`); ảnh từ
   `CompletionShots`.
+- **Chọn trước khi kịp resolve.** Một mục được chọn khi vẫn còn resolve được và chưa có sửa đổi đi kèm (jdtls chỉ đưa
+  import của một class khi được hỏi) thì được gõ ngay rồi resolve sau (`Code.Imports`): các sửa đổi kết thúc trước hoặc
+  đúng chỗ chữ bắt đầu được thực hiện (`Lsp.late`), nếu đoạn chữ tới đó chưa đổi từ lúc chọn; con trỏ đứng sau chữ nếu
+  từ lúc đó chưa gõ gì, ngược lại ở chỗ đang gõ, dịch theo các sửa đổi đó. Chữ và import là hai bước undo. Luật trong
+  `LspLawsTest` (`lateEditsLeaveTheTypedWordAndWhatFollows`); test trong `CodeTest`
+  (`aCompletionTypedBeforeItWasResolvedGetsItsImportWhenTheAnswerComes`).

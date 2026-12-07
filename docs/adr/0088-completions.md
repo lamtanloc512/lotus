@@ -32,3 +32,9 @@
   (`Code.DOC_WIDTH`, scrolling past `Code.DOC_HEIGHT`): its detail in the code's font, then its documentation read as
   Markdown, as the hover card reads it. Test in `CodeTest` (`theChosenCompletionIsResolvedAndItsDocumentationShownBesideTheList`);
   pictures from `CompletionShots`.
+- **Accepted before it was resolved.** An item typed while it can still be resolved and with no edits of its own (jdtls
+  gives a class's import only when asked) is typed at once and resolved after (`Code.Imports`): its edits that end at
+  or before where the word began are made (`Lsp.late`), if the text up to there is unchanged since; the caret goes after
+  the word while nothing was typed since, else stays where typing left it, moved by those edits. The word and its
+  import are two steps of undo. Laws in `LspLawsTest` (`lateEditsLeaveTheTypedWordAndWhatFollows`); test in `CodeTest`
+  (`aCompletionTypedBeforeItWasResolvedGetsItsImportWhenTheAnswerComes`).

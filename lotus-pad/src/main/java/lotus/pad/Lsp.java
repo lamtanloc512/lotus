@@ -641,6 +641,27 @@ final class Lsp {
         return new Accepted(apply(text, edits), start + shift + c.insert().length());
     }
 
+    /**
+     * The edits that go with a completion accepted before the server gave them ({@code also}), made once they arrive:
+     * only those that end at or before {@code start}, where the accepted word began, since only the text before it is
+     * known to be as the server saw it. The caret, at {@code caret} past {@code start}, moves by what they changed.
+     *
+     * <p>Laws: the text from {@code start} on is the same after; with no edit before {@code start}, nothing changes.
+     */
+    static Accepted late(String text, int start, int caret, List<Edit> also) {
+        var before = new ArrayList<Edit>();
+        int shift = 0;
+        for (var e : also) {
+            int a = index(text, e.span().start());
+            int b = Math.max(a, index(text, e.span().end()));
+            if (b <= start) {
+                before.add(e);
+                shift += e.text().length() - (b - a);
+            }
+        }
+        return before.isEmpty() ? new Accepted(text, caret) : new Accepted(apply(text, before), caret + shift);
+    }
+
     /** A text and where its caret goes. */
     record Accepted(String text, int caret) {
     }

@@ -675,6 +675,28 @@ class LspLawsTest {
         assertThat(done.also()).isEqualTo(listed.also().isEmpty() ? answer.also() : listed.also());
     }
 
+    /**
+     * Edits that come after the word was typed touch only the text before it: from {@code start} on the text is the same,
+     * the caret moves by what they changed, and with none before {@code start} nothing changes.
+     */
+    @Property
+    void lateEditsLeaveTheTypedWordAndWhatFollows(@ForAll("completable") String text, @ForAll long seed) {
+        var r = new Random(seed);
+        int start = r.nextInt(text.length() + 1);
+        int caret = start + r.nextInt(text.length() - start + 1);
+        var before = spans(text, r, 0, start);
+        var also = new ArrayList<>(before);
+        also.addAll(spans(text, r, start, text.length()).stream()
+                .filter(e -> Lsp.index(text, e.span().end()) > start).toList());
+        var done = Lsp.late(text, start, caret, also);
+        assertThat(done.text()).endsWith(text.substring(start));
+        assertThat(done.caret() - caret).isEqualTo(done.text().length() - text.length());
+        assertThat(done.text()).isEqualTo(Lsp.apply(text, before));
+        if (before.isEmpty()) {
+            assertThat(done).isEqualTo(new Lsp.Accepted(text, caret));
+        }
+    }
+
     @Provide
     Arbitrary<Lsp.Completion> items() {
         var words = Arbitraries.of("", "List", "java.util", "An ordered collection.");
