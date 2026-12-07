@@ -130,28 +130,33 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         var out = new ArrayList<Asked>();
         for (var t : s.asking()) {
             if (t.name().equals(Questions.TOOL)) {
-                Questions.parse(t.input()).ifPresent(q -> out.add(new Asked(t, q)));
+                Questions.parse(t.input()).ifPresent(q -> out.add(new Asked(s.id(), t, q)));
             }
         }
         return out;
     }
 
-    /** A call that asks, and its questions. */
-    record Asked(Session.Tool tool, Questions questions) {
+    /** A call of session {@code session} that asks, and its questions. */
+    record Asked(String session, Session.Tool tool, Questions questions) {
+
+        /** What the user picked on it so far. */
+        QuestionCard card(Chat chat) {
+            return chat.ask(session, tool.call());
+        }
     }
 
     /** The input each asked call runs with: its questions answered with what the user picked. */
     static java.util.Map<String, String> inputs(List<Asked> asked, Chat chat) {
         var out = new java.util.HashMap<String, String>();
         for (var a : asked) {
-            out.put(a.tool().call(), a.questions().answered(a.tool().input(), chat.ask(a.tool().call()).picks()));
+            out.put(a.tool().call(), a.questions().answered(a.tool().input(), a.card(chat).picks()));
         }
         return out;
     }
 
     /** Whether the user answered every question of every asked call. */
     static boolean complete(List<Asked> asked, Chat chat) {
-        return asked.stream().allMatch(a -> a.questions().complete(chat.ask(a.tool().call()).picks()));
+        return asked.stream().allMatch(a -> a.questions().complete(a.card(chat).picks()));
     }
 
     /**
@@ -200,7 +205,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var a : asked) {
             var call = a.tool().call();
-            var card = chat.ask(call);
+            var card = a.card(chat);
             for (int i = 0; i < a.questions().questions().size(); i++) {
                 blocks.add(question(a, i, card, k).key(call + ":" + i));
             }

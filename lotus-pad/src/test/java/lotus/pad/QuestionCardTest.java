@@ -192,7 +192,7 @@ class QuestionCardTest {
         app.key("tab").settle(); // the first row of the second question
         assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("key:q1:1");
         app.key("2").settle().key("space").settle();
-        var card = app.state().harness().layout().chat().ask("q1");
+        var card = card(app);
         assertThat(Questions.pick(card.picks(), 0).chosen()).isEmpty();
         assertThat(Questions.pick(card.picks(), 1).chosen()).containsExactlyInAnyOrder(0, 1);
     }
@@ -208,7 +208,7 @@ class QuestionCardTest {
         }
         assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("submit");
         app.key("space").settle().key("2").settle();
-        assertThat(app.state().harness().layout().chat().ask("q1").picks()).allMatch(p -> p.chosen().isEmpty());
+        assertThat(card(app).picks()).allMatch(p -> p.chosen().isEmpty());
         assertThat(agent.allowed).isEmpty();
     }
 
@@ -221,7 +221,7 @@ class QuestionCardTest {
         app.type("SQLite").settle().key("escape").settle();
         assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
         assertThat(agent.allowed).isEmpty();
-        assertThat(Questions.pick(app.state().harness().layout().chat().ask("q1").picks(), 0).other()).isEqualTo("SQLite");
+        assertThat(Questions.pick(card(app).picks(), 0).other()).isEqualTo("SQLite");
     }
 
     @Example
@@ -323,5 +323,29 @@ class QuestionCardTest {
         app.send(new Harness.AnswerAlways()).settle();
         assertThat(agent.allowed).containsExactly(Map.of("q1", true));
         assertThat(app.state().prefs().agent().allowedCommands()).noneMatch(r -> r.contains(Questions.TOOL));
+    }
+
+    private static QuestionCard card(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().harness().layout().chat().ask(app.state().harness().session().id(), "q1");
+    }
+
+    @Example
+    void whatWasPickedIsDroppedWhenTheRunStops() {
+        var app = harness(root, new Slow());
+        app.type("Set it up").key("enter").settle();
+        app.press("Redis").settle();
+        assertThat(app.state().harness().layout().chat().asks()).hasSize(1);
+        app.send(new Harness.Event(app.state().harness().session().id(), new AgentEvent.Finished("", true))).settle();
+        assertThat(app.state().harness().layout().chat().asks()).isEmpty();
+    }
+
+    @Example
+    void whatWasPickedIsDroppedWithItsSession() {
+        var card = QuestionCard.step(QuestionCard.NONE, Questions.parse(INPUT).orElseThrow(),
+                new QuestionCard.Toggle(0, 1));
+        var chat = Chat.EMPTY.ask("s1", "q1", card).ask("s2", "q1", card);
+        assertThat(chat.forgotten("s1").asks()).containsOnlyKeys(Chat.card("s2", "q1"));
+        assertThat(chat.settled("s2", java.util.Set.of()).asks()).containsOnlyKeys(Chat.card("s1", "q1"));
+        assertThat(chat.settled("s2", java.util.Set.of("q1"))).isSameAs(chat);
     }
 }

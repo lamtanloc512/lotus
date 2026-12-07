@@ -35,8 +35,8 @@ import lotus.agent.Session;
  * @param setups    what the agent may use in each folder ({@link AgentSetup}), as last read
  * @param forms     what the user entered on each generated surface ({@link GenUi}), by its key
  * @param pictures  the pictures generated surfaces show from the web, by address, as fetched
- * @param asks      what the user picked so far on each card of an agent's questions ({@link QuestionCard}), by the
- *                  call that asks; a call answered is not kept
+ * @param asks      what the user picked so far on each card of an agent's questions ({@link QuestionCard}), by
+ *                  {@link #card} of the session and the call that asks; kept only while the call asks
  */
 record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, Customize.Shown customize, float split,
             Map<String, Settings.Models> catalogs, ModelMenu.Backend running, Map<String, Integer> took,
@@ -293,12 +293,12 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, Cus
         return new Chat(flipped, unclipped, folded, customize, split, catalogs, running, took, previews, map, overview, setups, forms, pictures, asks);
     }
 
-    /** Without what session {@code id} had open: the session is gone. */
+    /** Without what session {@code id} had open or picked: the session is gone. */
     Chat forgotten(String id) {
         var map = new HashMap<>(previews);
         map.remove(id);
         return new Chat(flipped, unclipped, folded, customize, split, catalogs, running, took, map, reviews, overview, setups, forms, pictures, asks)
-                .review(id, List.of());
+                .review(id, List.of()).settled(id, Set.of());
     }
 
     /** The Editor view's panel showing the overview ({@code true}) or the conversation. */
@@ -346,23 +346,38 @@ record Chat(Set<String> flipped, Set<String> unclipped, Set<Section> folded, Cus
                 forms, map, asks);
     }
 
-    /** What the user picked so far on the card of call {@code call}'s questions. */
-    QuestionCard ask(String call) {
-        return asks.getOrDefault(call, QuestionCard.NONE);
+    /** What the user picked so far on the card of session {@code session}'s call {@code call}. */
+    QuestionCard ask(String session, String call) {
+        return asks.getOrDefault(card(session, call), QuestionCard.NONE);
     }
 
-    /** This with {@code card} as what the user picked on call {@code call}'s questions; {@link QuestionCard#NONE} forgets it. */
-    Chat ask(String call, QuestionCard card) {
-        if (card.equals(ask(call))) {
+    /**
+     * This with {@code card} as what the user picked on session {@code session}'s call {@code call};
+     * {@link QuestionCard#NONE} forgets it.
+     */
+    Chat ask(String session, String call, QuestionCard card) {
+        if (card.equals(ask(session, call))) {
             return this;
         }
         var map = new HashMap<>(asks);
         if (card.equals(QuestionCard.NONE)) {
-            map.remove(call);
+            map.remove(card(session, call));
         } else {
-            map.put(call, card);
+            map.put(card(session, call), card);
         }
+        return withAsks(map);
+    }
+
+    private Chat withAsks(Map<String, QuestionCard> map) {
         return new Chat(flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews, overview, setups,
                 forms, pictures, map);
+    }
+
+    /** This keeping of session {@code session}'s picks only those of calls in {@code asking}, the calls still asking. */
+    Chat settled(String session, java.util.Set<String> asking) {
+        var prefix = card(session, "");
+        var map = new HashMap<>(asks);
+        map.keySet().removeIf(k -> k.startsWith(prefix) && !asking.contains(k.substring(prefix.length())));
+        return map.size() == asks.size() ? this : withAsks(map);
     }
 }

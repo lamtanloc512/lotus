@@ -1479,7 +1479,7 @@ final class Harness {
                 s.asking().forEach(t -> answers.put(t.call(), allow));
                 var inputs = allow ? QuestionCard.inputs(asked, chat) : Map.<String, String>of();
                 for (var a : asked) {
-                    chat = chat.ask(a.tool().call(), QuestionCard.NONE);
+                    chat = chat.ask(a.session(), a.tool().call(), QuestionCard.NONE);
                 }
                 var id = s.id();
                 var root = h.layout().root(id, m.root());
@@ -1500,8 +1500,9 @@ final class Harness {
                     yield Next.of(m);
                 }
                 var chat = h.layout().chat();
-                var card = QuestionCard.step(chat.ask(call), asked.get().questions(), step);
-                yield Next.of(m.harness(h.layout(h.layout().chat(chat.ask(call, card)))));
+                var a = asked.get();
+                var card = QuestionCard.step(a.card(chat), a.questions(), step);
+                yield Next.of(m.harness(h.layout(h.layout().chat(chat.ask(a.session(), call, card)))));
             }
             case AnswerAlways() -> {
                 var s = h.session();
@@ -2366,6 +2367,7 @@ final class Harness {
         var unread = new ArrayList<>(over.requests());
         unread.addAll(h.layout().steers(id));
         var layout = h.layout().status(id, "").sending(id, Optional.empty()).steers(id, List.of());
+        layout = layout.chat(layout.chat().settled(id, java.util.Set.of()));
         var next = h.put(over.session());
         if (end.stopped() && h.session().id().equals(id) && !unread.isEmpty()) {
             return next.layout(layout).draft(given(unread, h.draft()));
