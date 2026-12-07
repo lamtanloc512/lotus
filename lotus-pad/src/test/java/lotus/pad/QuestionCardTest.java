@@ -243,14 +243,14 @@ class QuestionCardTest {
         var q = Questions.parse(INPUT).orElseThrow().questions().getFirst();
         var answered = Questions.parse(INPUT).orElseThrow().answered(INPUT,
                 List.of(Questions.Pick.NONE.toggle(1, false), Questions.Pick.NONE.toggle(0, true)));
-        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, INPUT, ""), q)).isEqualTo(QuestionCard.WAITING);
-        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, answered, ""), q)).isEqualTo("Redis");
-        assertThat(QuestionCard.shown(call(Session.ToolState.DONE, answered, "answered"), q)).isEqualTo("Redis");
-        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, Questions.SKIPPED), q))
+        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, INPUT, ""), q).text()).isEqualTo(QuestionCard.WAITING);
+        assertThat(QuestionCard.shown(call(Session.ToolState.RUNNING, answered, ""), q).text()).isEqualTo("Redis");
+        assertThat(QuestionCard.shown(call(Session.ToolState.DONE, answered, "answered"), q).text()).isEqualTo("Redis");
+        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, Questions.SKIPPED), q).text())
                 .isEqualTo(QuestionCard.SKIPPED);
-        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, "Stopped"), q))
+        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, "Stopped"), q).text())
                 .isEqualTo(QuestionCard.NOT_ANSWERED);
-        assertThat(QuestionCard.shown(call(Session.ToolState.FAILED, INPUT, "boom"), q))
+        assertThat(QuestionCard.shown(call(Session.ToolState.FAILED, INPUT, "boom"), q).text())
                 .isEqualTo(QuestionCard.NOT_ANSWERED);
     }
 
@@ -374,5 +374,28 @@ class QuestionCardTest {
         app.type("x").key("enter").settle();
         assertThat(card(app).picks()).allMatch(p -> p.chosen().isEmpty());
         assertThat(app.state().harness().draft()).isEmpty();
+    }
+
+    @Example
+    void returnTypedInTheSameFrameBreaksTheLineWhenReturnBreaksLines() {
+        var app = harness(root, new Asker());
+        app.send(new Settings.Set(GitAiSettings.MODIFIER_SENDS, "true")).settle();
+        app.type("Set it up").key("mod-enter").settle();
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+        app.type("x").key("enter").settle();
+        assertThat(app.state().harness().draft()).isEqualTo("x\n");
+        assertThat(card(app).picks()).allMatch(p -> p.chosen().isEmpty());
+    }
+
+    @Example
+    void anOwnWordsAnswerThatReadsLikeAStatusIsStillAnAnswer() {
+        var q = Questions.parse(INPUT).orElseThrow();
+        var input = q.answered(INPUT, List.of(Questions.Pick.NONE.typed("Skipped", q.questions().getFirst()),
+                Questions.Pick.NONE.toggle(0, true)));
+        var shown = QuestionCard.shown(call(Session.ToolState.DONE, input, "answered"), q.questions().getFirst());
+        assertThat(shown.text()).isEqualTo("Skipped");
+        assertThat(shown.given()).isTrue();
+        assertThat(QuestionCard.shown(call(Session.ToolState.DENIED, INPUT, Questions.SKIPPED), q.questions().getFirst())
+                .given()).isFalse();
     }
 }

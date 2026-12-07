@@ -885,8 +885,10 @@ final class Harness {
 
     /**
      * Key {@code key} that the composer handed the questions' card while it looked empty: {@code card} when it still
-     * is, else what the composer does with the key (Return sends, the command key with Return queues or sends as
-     * the settings say, the arrows nothing), since the text typed before it may not have been drawn yet.
+     * is, else what the composer does with the key: Return sends, or breaks the line when the settings say Return
+     * breaks lines (at the draft's end: the key was taken while the composer was empty, so all of the draft was typed
+     * since, before the caret); the command key with Return queues or sends as the settings say; the arrows go through
+     * the requests sent while the composer is browsing them. The text typed before it may not have been drawn yet.
      */
     record ComposerKey(String key, Msg card) implements Msg {
     }
@@ -1507,9 +1509,18 @@ final class Harness {
                     yield update(m, card, env);
                 }
                 boolean modifierSends = m.prefs().options().bool(GitAiSettings.MODIFIER_SENDS);
+                var history = Recall.history(h.session());
+                boolean browsing = Recall.browsing(history, h.draft());
                 yield switch (key) {
-                    case "enter" -> modifierSends ? Next.of(m) : update(m, new Send(), env);
+                    case "enter" -> {
+                        if (!modifierSends) {
+                            yield update(m, new Send(), env);
+                        }
+                        yield update(m, new Draft(h.draft() + "\n"), env);
+                    }
                     case "mod-enter" -> update(m, modifierSends ? new Send() : new Queue(), env);
+                    case "up" -> browsing ? update(m, new RecallOlder(), env) : Next.of(m);
+                    case "down" -> browsing ? update(m, new RecallNewer(), env) : Next.of(m);
                     default -> Next.of(m);
                 };
             }

@@ -161,7 +161,7 @@ final class HarnessView {
         if (s.phase() == Session.Phase.ASKING) {
             var asked = QuestionCard.asked(s);
             if (!asked.isEmpty()) {
-                keyed.add(entering(QuestionCard.view(asked, h.layout().chat(), k), k).key("questions"));
+                keyed.add(entering(QuestionCard.view(asked, h.layout().chat(), h.draft().isEmpty(), k), k).key("questions"));
             }
             if (asked.size() < s.asking().size() || s.asking().isEmpty()) {
                 keyed.add(entering(approval(s, k), k).key("asking"));

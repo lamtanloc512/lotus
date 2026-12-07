@@ -396,6 +396,7 @@ class ClaudeCodeTest {
 
     @Example
     void aQuestionThatDoesNotReadIsRefusedAndTheRunGoesOn() {
+        claude.answerQuestions(true);
         var events = run("bad question", Session.Mode.ASK, c -> false);
         assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
         assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().startsWith("denied: Ask the user"));

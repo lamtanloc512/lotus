@@ -174,21 +174,25 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     /** What an answer reads as while the user has not given it, once they dismissed it, and once the run ended. */
     static final String WAITING = "Waiting for your answer", SKIPPED = "Skipped", NOT_ANSWERED = "Not answered";
 
+    /** What the transcript shows for one question: its {@code text}, and whether that is the user's answer or a status. */
+    record Shown(String text, boolean given) {
+    }
+
     /**
      * What the transcript says {@code tool} was answered to {@code q}: the answer once the call carries one; else
      * {@link #WAITING} while it runs, {@link #SKIPPED} when the user dismissed it, {@link #NOT_ANSWERED} when the run
      * stopped or failed first.
      */
-    static String shown(Session.Tool tool, Questions.Question q) {
+    static Shown shown(Session.Tool tool, Questions.Question q) {
         var answer = Questions.answers(tool.input()).getOrDefault(q.text(), "");
         if (!answer.isEmpty()) {
-            return answer;
+            return new Shown(answer, true);
         }
-        return switch (tool.state()) {
+        return new Shown(switch (tool.state()) {
             case RUNNING, ASKING -> WAITING;
             case DENIED -> tool.output().contains(Questions.SKIPPED) ? SKIPPED : NOT_ANSWERED;
             case DONE, FAILED -> NOT_ANSWERED;
-        };
+        }, false);
     }
 
     /** What the card's Submit and Skip buttons say. */
@@ -200,9 +204,10 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     /**
      * The card: per question its header as a chip and its text, the options as rows (a round mark for a single
      * choice, a square one for several) with each label and description, and a field for the user's own words;
-     * then Submit, which waits until every question has an answer, and Skip.
+     * then Submit, which waits until every question has an answer, and Skip. With {@code cursor} (the composer hands
+     * the card its keys) the composer's row is outlined in the primary colour, apart from the pointer's hover.
      */
-    static Node<Pad.Msg> view(List<Asked> asked, Chat chat, Kit<Pad.Msg> k) {
+    static Node<Pad.Msg> view(List<Asked> asked, Chat chat, boolean cursor, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var blocks = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -210,7 +215,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
             var call = a.tool().call();
             var card = a.card(chat);
             for (int i = 0; i < a.questions().questions().size(); i++) {
-                blocks.add(question(a, i, card, k).key(call + ":" + i));
+                blocks.add(question(a, i, card, cursor, k).key(call + ":" + i));
             }
         }
         boolean done = complete(asked, chat);
@@ -231,7 +236,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         return box;
     }
 
-    private static Node.Box<Pad.Msg> question(Asked a, int i, QuestionCard card, Kit<Pad.Msg> k) {
+    private static Node.Box<Pad.Msg> question(Asked a, int i, QuestionCard card, boolean cursor, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var q = a.questions().questions().get(i);
@@ -254,13 +259,13 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                 words.add(k.text(option.description(), Type.XS).color(t.mutedForeground()).key("description"));
             }
             var named = option.description().isBlank() ? option.label() : option.label() + ", " + option.description();
-            rows.add(option(q.multi(), pick.chosen().contains(o), card.row() == row(a.questions(), i, o),
+            rows.add(option(q.multi(), pick.chosen().contains(o), cursor && card.row() == row(a.questions(), i, o),
                     ui.column(words).gap(t.space(0.5f)).grow(1), o + 1, named, new Harness.Asking(call, new Toggle(i, o)), k)
                     .key(o));
         }
         var other = k.input(pick.other(), "Other…", text -> new Harness.Asking(call, new Typed(i, text)),
                 Kit.Size.SM, q.text()).grow(1);
-        rows.add(option(q.multi(), pick.chosen().contains(q.other()), card.row() == row(a.questions(), i, q.other()),
+        rows.add(option(q.multi(), pick.chosen().contains(q.other()), cursor && card.row() == row(a.questions(), i, q.other()),
                 other, 0, "Other", new Harness.Asking(call, new Toggle(i, q.other())), k).key("other"));
         var block = ui.column(ui.row(head).gap(t.space(2)).align(Align.CENTER), ui.column(rows).gap(t.space(0.5f)))
                 .gap(t.space(2));
@@ -293,7 +298,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
                 .radius(t.radiusMd()).hover(Style.empty().background(k.hover()))
                 .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(press)
                 .access(lotus.api.Access.of(multi ? lotus.api.Role.CHECKBOX : lotus.api.Role.RADIO).label(name).checked(on));
-        return here ? row.background(k.hover()) : row;
+        return row.border(1, here ? t.primary().withAlpha(0.6) : lotus.api.Color.TRANSPARENT);
     }
 
     /**
@@ -312,8 +317,9 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         var t = k.theme();
         var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
         for (var question : q.get().questions()) {
-            var answer = shown(tool, question);
-            boolean given = !answer.equals(WAITING) && !answer.equals(SKIPPED) && !answer.equals(NOT_ANSWERED);
+            var shown = shown(tool, question);
+            var answer = shown.text();
+            boolean given = shown.given();
             lines.add(ui.row(k.text(question.text(), Type.SM).color(t.mutedForeground()).giveUp(1),
                             k.icon(Icons.ARROW_RIGHT, 12).color(t.mutedForeground()),
                             k.text(answer, Type.SM).fontWeight(given ? FontWeight.MEDIUM : FontWeight.REGULAR)
