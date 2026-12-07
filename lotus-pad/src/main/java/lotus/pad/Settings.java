@@ -1014,7 +1014,7 @@ final class Settings {
                 var options = p.agent();
                 var setUp = m.harness().setUp(settings.model());
                 var h = setUp.layout(setUp.layout().chat(setUp.layout().chat().running(ModelMenu.Backend.of(settings))));
-                var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.draft(),
+                var ready = settings.ready() ? h : new Harness.State(h.view(), h.sessions(), h.current(), h.drafts(),
                         h.dialog(), false, h.keyDraft(), settings.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest());
                 var next = m.harness(ready.dialog(Optional.of(o.draft(ModelDraft.of(settings)).saved(settings))));
                 var listed = ModelMenu.fetch(Next.of(next), port, settings,

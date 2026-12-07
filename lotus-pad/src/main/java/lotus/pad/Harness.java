@@ -96,7 +96,9 @@ final class Harness {
      * @param view     what the main area shows
      * @param sessions the sessions, oldest first; never empty
      * @param current  the shown session
-     * @param draft    the request being written
+     * @param drafts   the request being written in each session, by its id; a session with none written has no entry.
+     *                 Laws: writing one session's draft leaves every other's as it was; a session made, read back or
+     *                 shown keeps the others' drafts; closing a session forgets its own
      * @param dialog   the dialog open over the conversation, if any
      * @param ready    a model is set up
      * @param keyDraft the API key being typed in the setup card
@@ -107,7 +109,7 @@ final class Harness {
      * @param library  the sessions kept on disk
      * @param suggest  the composer's caret and what its popup offers for the {@code @} or {@code /} typed there
      */
-    record State(View view, List<Session> sessions, int current, String draft, Optional<Dialog> dialog, boolean ready,
+    record State(View view, List<Session> sessions, int current, Map<String, String> drafts, Optional<Dialog> dialog, boolean ready,
                  String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout,
                  Library library, Suggestions.State suggest) {
 
@@ -118,7 +120,7 @@ final class Harness {
             }
             current = Math.clamp(current, 0, sessions.size() - 1);
             Objects.requireNonNull(view, "view");
-            Objects.requireNonNull(draft, "draft");
+            drafts = Map.copyOf(drafts);
             Objects.requireNonNull(dialog, "dialog");
             Objects.requireNonNull(keyDraft, "keyDraft");
             Objects.requireNonNull(model, "model");
@@ -133,18 +135,18 @@ final class Harness {
         }
 
         static State initial(boolean ready, String model, Session.Mode mode) {
-            return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, "", Optional.empty(), ready, "", model, 1,
+            return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, Map.of(), Optional.empty(), ready, "", model, 1,
                     lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, Chat.EMPTY, 0),
                     Library.EMPTY, Suggestions.State.NONE);
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, m, made, e, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library, suggest);
         }
 
         State layout(Layout l) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
         }
 
         Session session() {
@@ -159,29 +161,50 @@ final class Harness {
         /** {@code v} shown; another view brings back its own right-hand panel ({@link Layout#swapped}). */
         State view(View v) {
             var l = v == view ? layout : layout.swapped();
-            return new State(v, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
+            return new State(v, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
         }
 
+        /** The request being written in the shown session. */
+        String draft() {
+            return drafts.getOrDefault(session().id(), "");
+        }
+
+        /** The shown session's request {@code d}; the other sessions' are kept. */
         State draft(String d) {
-            return new State(view, sessions, current, d, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return draft(session().id(), d);
+        }
+
+        /** Session {@code id}'s request {@code d}; the other sessions' are kept. */
+        State draft(String id, String d) {
+            if (d.equals(drafts.getOrDefault(id, ""))) {
+                return this;
+            }
+            var map = new HashMap<>(drafts);
+            if (d.isEmpty()) {
+                map.remove(id);
+            } else {
+                map.put(id, d);
+            }
+            return new State(view, sessions, current, map, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, draft, d, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, d, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, draft, dialog, ready, k, model, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, k, model, made, effort, layout, library, suggest);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, draft, dialog, true, "", modelName, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, true, "", modelName, made, effort, layout, library, suggest);
         }
 
-        /** Session {@code i} shown, opened as a tab if it was not. */
+        /** Session {@code i} shown with its own draft, opened as a tab if it was not; another session's popup closes. */
         State current(int i) {
             var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
-            return new State(view, sessions, i, draft, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, suggest);
+            var s = id.equals(session().id()) ? suggest : Suggestions.State.NONE;
+            return new State(view, sessions, i, drafts, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, s);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -192,7 +215,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return new State(view, list, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
         }
 
         Optional<Session> byId(String id) {
@@ -207,16 +230,16 @@ final class Harness {
             list.add(new Session(id, s.title(), s.items(), s.phase(), s.reply(), s.changes(), s.mode(), s.usage(),
                     s.backend()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
-            return new State(View.AGENT, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1,
-                    effort, tabs, library.readBack(id, file, s.items().size()), suggest);
+            return new State(View.AGENT, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1,
+                    effort, tabs, library.readBack(id, file, s.items().size()), Suggestions.State.NONE);
         }
 
         State suggest(Suggestions.State s) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, library, s);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, s);
         }
 
         State library(Library l) {
-            return new State(view, sessions, current, draft, dialog, ready, keyDraft, model, made, effort, layout, l, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest);
         }
 
         /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
@@ -228,9 +251,12 @@ final class Harness {
                 list.add(Session.start("s" + (++n), mode));
             }
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
-            var tabs = layout.closed(sessions.get(i).id()).chat(layout.chat().forgotten(sessions.get(i).id()))
-                    .opened(list.get(shown).id());
-            return new State(view, list, shown, draft, dialog, ready, keyDraft, model, n, effort, tabs, library, suggest);
+            var gone = sessions.get(i).id();
+            var tabs = layout.closed(gone).chat(layout.chat().forgotten(gone)).opened(list.get(shown).id());
+            var kept = new HashMap<>(drafts);
+            kept.remove(gone);
+            return new State(view, list, shown, kept, dialog, ready, keyDraft, model, n, effort, tabs, library,
+                    i == current ? Suggestions.State.NONE : suggest);
         }
 
         /** A new, empty session in {@code mode}, shown. */
@@ -241,8 +267,8 @@ final class Harness {
             if (view != View.AGENT) {
                 opened = opened.right(true).chat(opened.chat().overview(false));
             }
-            return new State(view, list, list.size() - 1, "", Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    opened, library, suggest);
+            return new State(view, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1, effort,
+                    opened, library, Suggestions.State.NONE);
         }
     }
 
@@ -1803,7 +1829,7 @@ final class Harness {
                 return true;
             }, SignedOut::new));
             case SignedOut(var done) -> done.fold(ok -> {
-                var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.draft(), h.dialog(),
+                var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.drafts(), h.dialog(),
                         false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest());
                 return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
                         lotus.kit.Kit.Tone.INFO, "Signed out",

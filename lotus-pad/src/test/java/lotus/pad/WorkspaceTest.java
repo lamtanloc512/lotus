@@ -317,6 +317,24 @@ class WorkspaceTest {
     }
 
     @Example
+    void whatIsTypedAndNotSentComesBackWithEachSession() {
+        var app = launch();
+        app.type("first request").key("enter").settle();
+        app.type("not sent yet, second part").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.type("in a blank one").settle();
+        app.send(new Harness.NewSession()).settle();
+        app.send(new Harness.PickSession(0)).settle();
+        app.send(new Pad.Quit()).settle();
+
+        var h = launch().state().harness();
+        assertThat(h.layout().tabs()).as("a blank tab with a draft is kept, the empty one is not").hasSize(2);
+        assertThat(h.draft()).isEqualTo("not sent yet, second part");
+        var other = h.layout().tabs().stream().filter(id -> !id.equals(h.session().id())).findFirst().orElseThrow();
+        assertThat(h.drafts()).containsEntry(other, "in a blank one");
+    }
+
+    @Example
     void aFileThatIsGoneIsSkippedAndOneThatChangedOpensAsItIsNow() throws IOException {
         var app = worked();
         app.send(new Pad.Quit()).settle();
