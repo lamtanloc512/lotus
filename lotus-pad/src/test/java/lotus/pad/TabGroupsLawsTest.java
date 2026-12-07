@@ -111,19 +111,46 @@ class TabGroupsLawsTest {
         }
     }
 
-    /** Law: a folded group shows its root's tab when open and hides the others; together they are its tabs. */
+    /**
+     * Law: a folded group shows its root's tab when open and the shown session's, and hides the others; together they
+     * are its tabs. Folding never hides the shown session's tab, whoever is shown.
+     */
     @Property
-    void aFoldedGroupShowsItsRootOnly(@ForAll("strips") Strip s) {
+    void aFoldedGroupShowsItsRootAndTheShownTabOnly(@ForAll("strips") Strip s, @ForAll("shown") String current) {
         for (var g : groups(segments(s))) {
-            var shown = new ArrayList<>(g.shown());
-            shown.addAll(g.hidden());
+            var shown = new ArrayList<>(g.shown(current));
+            shown.addAll(g.hidden(current));
             assertThat(shown).containsExactlyInAnyOrderElementsOf(g.tabs());
+            if (g.tabs().contains(current)) {
+                assertThat(g.shown(current)).contains(current);
+            }
             if (g.collapsed()) {
-                assertThat(g.shown()).allMatch(g.root()::equals);
+                assertThat(g.shown(current)).allMatch(x -> x.equals(g.root()) || x.equals(current));
             } else {
-                assertThat(g.hidden()).isEmpty();
+                assertThat(g.hidden(current)).isEmpty();
             }
         }
+    }
+
+    @Provide
+    Arbitrary<String> shown() {
+        return Arbitraries.integers().between(1, 11).map(i -> "s" + i);
+    }
+
+    /** Law: kept holds what the open sessions name of the state and nothing else; keeping everything is the identity. */
+    @Property
+    void keptForgetsOnlyTheSessionsNotOpen(@ForAll("strips") Strip s) {
+        var open = new HashSet<>(s.tabs());
+        var kept = s.state().kept(open);
+        var collapsed = new HashSet<>(s.state().collapsed());
+        collapsed.retainAll(open);
+        var apart = new HashSet<>(s.state().apart());
+        apart.retainAll(open);
+        assertThat(kept.collapsed()).isEqualTo(collapsed);
+        assertThat(kept.apart()).isEqualTo(apart);
+        var all = new HashSet<>(s.state().collapsed());
+        all.addAll(s.state().apart());
+        assertThat(s.state().kept(all)).isSameAs(s.state());
     }
 
     /** Law: a session taken out of its group is a plain tab; one nobody started and who started none is too. */

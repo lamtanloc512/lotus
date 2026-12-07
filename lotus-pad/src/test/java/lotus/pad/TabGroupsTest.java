@@ -171,7 +171,7 @@ class TabGroupsTest {
         app.send(new Harness.ToggleGroup(main)).settle();
         var group = (TabGroups.Group) segments(app).getFirst();
         assertThat(group.collapsed()).isTrue();
-        assertThat(group.shown()).containsExactly(main);
+        assertThat(group.shown(app.state().harness().session().id())).containsExactly(main);
         var dump = app.dump();
         assertThat(dump).contains("text \"+3\"").contains("text \"1\"")
                 .doesNotContain(PadView.sessionKey(asking)).doesNotContain(PadView.sessionKey(working));
@@ -398,5 +398,56 @@ class TabGroupsTest {
         app.send(new Harness.Compact()).settle();
 
         assertThat(agent.summed).isEmpty();
+    }
+
+    /** Folding the shown child's group after its root's tab was closed keeps the child's tab in the strip. */
+    @Example
+    void foldingAGroupWhoseRootIsClosedKeepsTheShownTab() {
+        var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+        app.send(new Harness.PickSession(index(app, "s2"))).settle();
+        app.send(new Harness.CloseTab("s1")).settle();
+
+        app.send(new Harness.ToggleGroup("s1")).settle();
+
+        assertThat(app.state().harness().session().id()).isEqualTo("s2");
+        assertThat(app.dump()).contains(PadView.sessionKey("s2")).doesNotContain(PadView.sessionKey("s3"))
+                .doesNotContain(PadView.sessionKey("s4"));
+    }
+
+    static final class Listing extends CrewTest.Crewed {
+        final List<AgentSettings.Provider> listed = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public List<String> commands(Path root, AgentSettings.Provider provider) {
+            listed.add(provider);
+            return List.of();
+        }
+    }
+
+    /** The backend's own slash commands are read for the provider the shown session runs on, not the global one. */
+    @Example
+    void slashCommandsAreReadForTheSessionsOwnProvider() throws IOException {
+        var agent = new Listing();
+        var c = spawnedInATree(agent);
+        var app = c.app();
+        assertThat(agent.settings().provider()).isNotEqualTo(AgentSettings.Provider.CLAUDE_CODE);
+        app.send(new Harness.PickSession(index(app, c.child()))).settle();
+        agent.listed.clear();
+
+        app.send(new Harness.Draft(Optional.empty(), "/")).settle();
+
+        assertThat(agent.listed).containsExactly(AgentSettings.Provider.CLAUDE_CODE);
+    }
+
+    /** Deleting the root of a folded group forgets its fold. */
+    @Example
+    void deletingAFoldedGroupsRootForgetsTheFold() {
+        var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+        app.send(new Harness.ToggleGroup("s1")).settle();
+        assertThat(app.state().harness().layout().groups().collapsed()).containsExactly("s1");
+
+        app.send(new Menus.DeleteSession(index(app, "s1"))).settle();
+
+        assertThat(app.state().harness().layout().groups().collapsed()).isEmpty();
     }
 }

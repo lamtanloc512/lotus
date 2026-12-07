@@ -271,10 +271,11 @@ public interface AgentPort {
     }
 
     /**
-     * The slash commands this backend runs itself in {@code root}, by name (Claude Code's skills, plugin commands and
-     * MCP prompts); none by default, and none before the backend has started there.
+     * The slash commands the backend of {@code provider}, the one the asking session runs on, runs itself in
+     * {@code root}, by name (Claude Code's skills, plugin commands and MCP prompts); none by default, and none before
+     * the backend has started there.
      */
-    default java.util.List<String> commands(Path root) {
+    default java.util.List<String> commands(Path root, lotus.agent.scope.AgentSettings.Provider provider) {
         return java.util.List.of();
     }
 

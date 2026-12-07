@@ -54,7 +54,9 @@ class WorkspaceLawsTest {
         var draft = Arbitraries.oneOf(Arbitraries.of("", "", "fix it", "two\nlines\r\n", " lead and trail ", "a \\n b\\",
                 "ünï 😀"), Arbitraries.strings().ofMaxLength(12));
         var session = Combinators.combine(Arbitraries.of("20261203-103111-d3ba-s1", "x-s2", "a b").optional(0.6), model,
-                draft).as((file, m, d) -> new Workspace.SessionTab(file, m, java.util.Map.of(), Optional.empty(), d));
+                draft, Arbitraries.of(true, false, false), Arbitraries.of(true, false, false))
+                .as((file, m, d, collapsed, apart) -> new Workspace.SessionTab(file, m, java.util.Map.of(), Optional.empty(),
+                        d, collapsed, apart));
         var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
         var git = Combinators.combine(Arbitraries.of(GitPanel.Listing.values()), Arbitraries.of(GitPanel.Grouping.values()))
                 .as(Workspace.GitLook::new);

@@ -18,9 +18,9 @@ import java.util.Set;
  *
  * <p>Laws ({@code TabGroupsLawsTest}): every tab is in exactly one segment; a group's tabs are contiguous and in tab
  * order; {@link #ordered} is a permutation of the tabs and ordering twice is ordering once; collapsing then expanding
- * a group gives the state back; a session apart from its group is a plain tab; a new child placed by {@link #ordered}
- * lands right after the last tab of its group, which stays contiguous; {@link #movedTab} keeps every tab in its group
- * and {@link #movedGroup} keeps the group whole.
+ * a group gives the state back; folding never hides the shown session's tab; a session apart from its group is a
+ * plain tab; a new child placed by {@link #ordered} lands right after the last tab of its group, which stays
+ * contiguous; {@link #movedTab} keeps every tab in its group and {@link #movedGroup} keeps the group whole.
  */
 final class TabGroups {
 
@@ -69,7 +69,10 @@ final class TabGroups {
             return new State(collapsed, set);
         }
 
-        /** What is kept of these for the sessions {@code open} names: the others are forgotten. */
+        /**
+         * What is kept of these for the sessions {@code open} names: the others are forgotten. Laws: it holds only what
+         * {@code open} names, all of it that is here, and keeping what every session here names gives these back.
+         */
         State kept(java.util.Collection<String> open) {
             var c = new HashSet<>(collapsed);
             c.retainAll(open);
@@ -103,14 +106,35 @@ final class TabGroups {
             }
         }
 
-        /** The tabs the strip shows: all of them, or only the root's while folded. */
-        List<String> shown() {
-            return collapsed ? tabs.stream().filter(root::equals).toList() : tabs;
+        /**
+         * The tabs the strip shows while session {@code current} is shown: all of them, or while folded only the
+         * root's and {@code current}'s, so folding never hides the shown session.
+         */
+        List<String> shown(String current) {
+            if (!collapsed) {
+                return tabs;
+            }
+            var out = new ArrayList<String>(2);
+            for (var id : tabs) {
+                if (id.equals(root) || id.equals(current)) {
+                    out.add(id);
+                }
+            }
+            return out;
         }
 
-        /** The tabs folded away. */
-        List<String> hidden() {
-            return collapsed ? tabs.stream().filter(x -> !x.equals(root)).toList() : List.of();
+        /** The tabs folded away while session {@code current} is shown. */
+        List<String> hidden(String current) {
+            if (!collapsed) {
+                return List.of();
+            }
+            var out = new ArrayList<String>(tabs.size());
+            for (var id : tabs) {
+                if (!id.equals(root) && !id.equals(current)) {
+                    out.add(id);
+                }
+            }
+            return out;
         }
     }
 

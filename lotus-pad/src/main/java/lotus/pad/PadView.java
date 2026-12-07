@@ -681,7 +681,7 @@ final class PadView {
         var h = m.harness();
         var hue = TabGroups.hue(h.library().files().getOrDefault(g.root(), g.root()), k.hues());
         var title = Optional.ofNullable(index.get(g.root())).map(i -> h.sessions().get(i).title()).orElse("Group");
-        var hidden = g.hidden();
+        var hidden = g.hidden(h.session().id());
         int running = 0;
         boolean asking = false;
         for (var id : hidden) {
@@ -724,7 +724,7 @@ final class PadView {
             chip = chip.opacity(0.45f);
         }
         var shown = new ArrayList<String>();
-        for (var id : g.shown()) {
+        for (var id : g.shown(h.session().id())) {
             if (index.containsKey(id)) {
                 shown.add(id);
             }

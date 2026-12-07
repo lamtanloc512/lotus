@@ -249,7 +249,10 @@ final class Harness {
             return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest, drop);
         }
 
-        /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
+        /**
+         * Without session {@code i}, whose fold and place apart from its group are forgotten; the last one left gives
+         * way to a new, empty session in {@code mode}.
+         */
         State without(int i, Session.Mode mode) {
             var list = new ArrayList<>(sessions);
             list.remove(i);
@@ -260,6 +263,7 @@ final class Harness {
             int shown = i < current ? current - 1 : Math.min(current, list.size() - 1);
             var gone = sessions.get(i).id();
             var tabs = layout.closed(gone).chat(layout.chat().forgotten(gone)).opened(list.get(shown).id());
+            tabs = tabs.groups(tabs.groups().kept(list.stream().map(Session::id).toList()));
             var kept = new HashMap<>(drafts);
             kept.remove(gone);
             return new State(view, list, shown, kept, dialog, ready, keyDraft, model, n, effort, tabs, library,
@@ -2394,17 +2398,18 @@ final class Harness {
     }
 
     /**
-     * Reads the commands the backend runs itself in the folder the shown session works in, then the custom commands
+     * Reads the commands the shown session's backend runs itself in the folder it works in, then the custom commands
      * and skills of the user and of that folder.
      */
     static Cmd<Pad.Msg> listCommands(Pad.Model m, Pad.Env env) {
         var h = m.harness();
         var root = h.layout().root(h.session().id(), m.root());
+        var provider = provider(h, h.session().id());
         var home = lotus.agent.scope.AgentSettings.file().getParent();
         var agent = env.agent();
         return Cmd.perform(() -> {
             var files = new lotus.agent.scope.SkillFiles(home, root);
-            return lotus.agent.Skills.withNative(agent.commands(root),
+            return lotus.agent.Skills.withNative(agent.commands(root, provider),
                     lotus.agent.Skills.invocable(files.commands(), files.skills()), ANSWERED);
         }, CommandsListed::new);
     }

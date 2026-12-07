@@ -10,7 +10,7 @@ import lotus.render.Snapshot;
 
 /**
  * Renders the session tab groups to PNG, light and dark: a group open, the group folded while a hidden session waits
- * for the user, and a session whose worktree is gone. A tool, not a test.
+ * for the user, a session whose worktree is gone, and the group folded with its root's tab closed and a child shown. A tool, not a test.
  */
 final class TabGroupShots {
 
@@ -35,6 +35,12 @@ final class TabGroupShots {
                 var h = app.state().harness();
                 app.send(new Harness.PickSession(h.sessions().indexOf(h.byId("s4").orElseThrow()))).settle().frame();
                 Files.write(out.resolve("read-only" + suffix + ".png"), Snapshot.png(app.overlay(), skia, options));
+                h = app.state().harness();
+                app.send(new Harness.PickSession(h.sessions().indexOf(h.byId("s2").orElseThrow()))).settle();
+                app.send(new Harness.CloseTab("s1")).settle();
+                app.send(new Harness.ToggleGroup("s1")).settle().frame();
+                Files.write(out.resolve("folded-root-closed" + suffix + ".png"), Snapshot.png(app.overlay(), skia,
+                        options));
             }
         }
         System.out.println("wrote " + out.toAbsolutePath());

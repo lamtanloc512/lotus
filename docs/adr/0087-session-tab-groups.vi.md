@@ -34,7 +34,9 @@
   gốc (`Library.files`), nên mở lại app vẫn ra đúng màu đó; id của session được cấp lại mỗi lần mở app nên không dùng.
 - **Gập nhóm.** Bấm chip để gập nhóm (`Harness.ToggleGroup`): tab gốc ở lại, các tab khác ẩn đi, và chip hiện `+n`
   cho số tab bị ẩn, một spinner kèm số tab đang làm việc, và một chấm cùng màu chữ của chip khi có tab đang chờ người dùng, lúc đó
-  chip nhấp nháy (`Kit.pulse`). Gập nhóm của session đang hiện thì session gốc được hiện thay. Hiện một session đang
+  chip nhấp nháy (`Kit.pulse`). Gập nhóm của session đang hiện thì session gốc được hiện thay.
+  Gập nhóm không bao giờ ẩn tab của session đang hiện (`TabGroups.Group.shown(current)`): khi gốc không có tab nào
+  đang mở, session đang hiện vẫn hiện, tab của nó nằm cạnh chip. Hiện một session đang
   bị ẩn (từ History, nút Show của toast, `PickSession` từ bất cứ đâu) sẽ mở nhóm của nó (`Harness.showSession`).
 - **Kéo.** Kéo chip là kéo cả nhóm (`Harness.DragGroup`, `TabGroups.movedGroup`): thả lên một tab thì nhóm nằm cạnh
   đoạn chứa tab đó, phía sau nếu kéo từ bên trái sang. Kéo một tab ra ngoài nhóm thì nó dừng ở mép nhóm
@@ -45,7 +47,8 @@
 - **Giữ theo từng thư mục** trong workspace ([ADR 0046](0046-workspace-restore.vi.md)): `session-group <place>
   collapsed` cho gốc của nhóm đang gập và `session-group <place> apart` cho session đã bị tách khỏi nhóm
   (`Workspace.SessionTab.collapsed`, `apart`). File không có các dòng này vẫn đọc như trước: không nhóm nào gập, không
-  ai bị tách. Khi khôi phục, các tab được xếp theo thứ tự đã lưu bằng `Layout.arranged`, giữ nhóm nguyên vẹn.
+  ai bị tách. Khi khôi phục, các tab được xếp theo thứ tự đã lưu bằng `Layout.arranged`, giữ nhóm nguyên vẹn. Xoá một
+  session thì quên luôn trạng thái gập và việc tách nhóm của nó (`TabGroups.State.kept`, trong `Harness.State.without`).
 - **Session hiện cùng session đã khởi động nó.** `Harness.shownTabs` hiện một tab nếu tổ tiên gốc của nó thuộc
   project đang làm, dù bản thân session làm việc ở đâu, nên một nhóm không bao giờ bị chia giữa các project. Mở
   project hay khôi phục workspace của nó vẫn giữ session đang hiện như thế (`Harness.ofWorkingProject`).
@@ -73,11 +76,14 @@
 ## Kiểm thử
 
 - `TabGroupsLawsTest`: mỗi tab nằm trong đúng một đoạn; các tab của nhóm theo thứ tự tab và liền nhau sau khi sắp;
-  sắp hai lần bằng sắp một lần; gập rồi mở lại thì như cũ; nhóm đang gập chỉ hiện gốc; session bị tách là tab thường;
+  sắp hai lần bằng sắp một lần; gập rồi mở lại thì như cũ; nhóm đang gập chỉ hiện gốc và tab
+  đang hiện, nên gập nhóm không bao giờ ẩn tab đang hiện; session bị tách là tab thường;
   nhóm giữ đúng dòng của gốc; con mới nằm ở cuối nhóm; tab bị kéo vẫn ở trong nhóm; nhóm bị kéo vẫn nguyên; sắc màu
-  ổn định.
+  ổn định; kept giữ đúng những gì các session đang mở nêu tên. Phép khứ hồi của `WorkspaceLawsTest` có cả nhóm gập và
+  session bị tách.
 - `TabGroupsTest`: session được khởi động vào nhóm của session khởi động nó, ở cuối nhóm; nhóm gập đếm tab ẩn, đang
-  làm và đang chờ, nhấp nháy, và mở ra cho một session đang ẩn; gập nhóm của session con đang hiện thì hiện gốc;
+  làm và đang chờ, nhấp nháy, và mở ra cho một session đang ẩn; gập nhóm của session con đang hiện thì hiện gốc, hoặc giữ tab
+  của con khi tab của gốc đã đóng;
   Ungroup và Remove from Group giữ tab và được lưu; Close Group hỏi trước rồi chỉ đóng tab; chip kéo cả nhóm và tab vẫn
   ở trong nhóm; workspace giữ nhóm gập và session bị tách, và đọc được file cũ; session có worktree đã mất giữ cửa sổ
   ở yên, hiện dòng chỉ đọc, từ chối Send và `message_session`, và làm việc lại khi thư mục trở lại; xoá session đang

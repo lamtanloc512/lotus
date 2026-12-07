@@ -34,6 +34,8 @@
 - **Folding.** Pressing the chip folds the group (`Harness.ToggleGroup`): the root's tab stays, the other tabs hide,
   and the chip shows `+n` for the hidden tabs, a spinner with the count of those working, and a dot in the chip's ink while one
   waits for the user, the chip then pulsing (`Kit.pulse`). Folding the group of the shown session shows its root.
+  Folding never hides the shown session's tab (`TabGroups.Group.shown(current)`): when the root has no open tab, the
+  shown session stays shown, its tab beside the chip.
   Showing a hidden session (its tab's place in History, a toast's Show, `PickSession` from anywhere) opens its group
   (`Harness.showSession`).
 - **Dragging.** The chip drags the whole group (`Harness.DragGroup`, `TabGroups.movedGroup`): dropped on a tab, it
@@ -45,7 +47,8 @@
 - **Kept per folder** in the workspace ([ADR 0046](0046-workspace-restore.md)): `session-group <place> collapsed`
   for a folded group's root and `session-group <place> apart` for a session taken out of its group
   (`Workspace.SessionTab.collapsed`, `apart`). A file without these lines reads as before: nothing folded, nobody
-  apart. Restore puts the tabs in their saved order with `Layout.arranged`, which keeps groups whole.
+  apart. Restore puts the tabs in their saved order with `Layout.arranged`, which keeps groups whole. Deleting a
+  session forgets its fold and its place apart (`TabGroups.State.kept`, in `Harness.State.without`).
 - **A session shows with its starter.** `Harness.shownTabs` shows a tab whose root ancestor belongs to the working
   project, wherever the session itself works, so a group is never split across projects. Opening the project or
   restoring its workspace keeps such a shown session shown (`Harness.ofWorkingProject`).
@@ -74,11 +77,14 @@
 ## Tests
 
 - `TabGroupsLawsTest`: every tab in exactly one segment; a group's tabs in tab order and contiguous once ordered;
-  ordering is idempotent; collapse then expand is the identity; a folded group shows its root only; a session apart
+  ordering is idempotent; collapse then expand is the identity; a folded group shows its root and the shown tab only,
+  so folding never hides the shown tab; a session apart
   is plain; a group holds its root's line; a new child lands at its group's end; a dragged tab stays in its group; a
-  dragged group stays whole; the hue is stable.
+  dragged group stays whole; the hue is stable; kept holds exactly what the open sessions name. `WorkspaceLawsTest`'s
+  round trip covers folded groups and sessions apart.
 - `TabGroupsTest`: started sessions join their starter's group at its end; a folded group counts hidden, working and
-  waiting tabs and pulses, and opens for a hidden session; folding the shown child's group shows the root; Ungroup and
+  waiting tabs and pulses, and opens for a hidden session; folding the shown child's group shows the root, or keeps the
+  child's tab when the root's is closed; Ungroup and
   Remove from Group keep the tabs and are kept; Close Group asks, then closes the tabs only; the chip moves the group
   and a tab stays in it; the workspace keeps folded groups and sessions apart and reads old files; a session whose
   worktree is gone keeps the window where it is, shows the read-only line, refuses Send and `message_session`, and
