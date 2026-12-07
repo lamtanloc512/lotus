@@ -682,7 +682,8 @@ final class Harness {
 
     /**
      * Allow the waiting calls, and from now on calls like them without asking: each command, each file, each
-     * site ({@link lotus.agent.Permissions#ruleFor}), added to the settings.
+     * site ({@link lotus.agent.Permissions#ruleFor}), added to the settings. The agent's questions get no rule: they
+     * are answered with what the user picked, and nothing is allowed or saved until every one has an answer.
      */
     record AnswerAlways() implements Msg {
     }
@@ -891,8 +892,25 @@ final class Harness {
     record SaveTitle() implements Msg {
     }
 
-    /** Allow or deny every call the agent waits on. */
+    /**
+     * Allow or deny every call the agent waits on. Its questions ({@link QuestionCard}) are answered with what the
+     * user picked, which they must have done for every question to allow; denied, they are dismissed.
+     */
     record Answer(boolean allow) implements Msg {
+    }
+
+    /**
+     * Key {@code key} that the composer handed the questions' card while it looked empty: {@code card} when it still
+     * is, else what the composer does with the key: Return sends, or breaks the line when the settings say Return
+     * breaks lines (at the draft's end: the key was taken while the composer was empty, so all of the draft was typed
+     * since, before the caret); the command key with Return queues or sends as the settings say; the arrows go through
+     * the requests sent while the composer is browsing them. The text typed before it may not have been drawn yet.
+     */
+    record ComposerKey(String key, Msg card) implements Msg {
+    }
+
+    /** A step on the card of call {@code call}'s questions. */
+    record Asking(String call, QuestionCard.Step step) implements Msg {
     }
 
     /** What the agent may do alone in this session. */
@@ -1478,26 +1496,71 @@ final class Harness {
             }
             case Answer(var allow) -> {
                 var s = h.session();
-                if (s.phase() != Session.Phase.ASKING) {
+                var asked = QuestionCard.asked(s);
+                var chat = h.layout().chat();
+                if (s.phase() != Session.Phase.ASKING || allow && !QuestionCard.complete(asked, chat)) {
                     yield Next.of(m);
                 }
                 var answers = new HashMap<String, Boolean>();
                 s.asking().forEach(t -> answers.put(t.call(), allow));
+                var inputs = allow ? QuestionCard.inputs(asked, chat) : Map.<String, String>of();
+                for (var a : asked) {
+                    chat = chat.ask(a.session(), a.tool().call(), QuestionCard.NONE);
+                }
                 var id = s.id();
                 var root = h.layout().root(id, m.root());
                 var mode = s.mode();
                 long run = RUNS.incrementAndGet();
-                yield Next.of(m.harness(h.put(s.answered()).layout(h.layout().run(id, Optional.of(run)))),
-                        Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, mode,
+                var next = s.answered();
+                for (var e : inputs.entrySet()) {
+                    boolean own = next.items().stream().anyMatch(i -> i instanceof Session.Tool t && t.call().equals(e.getKey()));
+                    next = !own ? next : Session.apply(next, new AgentEvent.ToolCall(e.getKey(), lotus.agent.Questions.TOOL, e.getValue(), ""));
+                }
+                yield Next.of(m.harness(h.put(next).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
+                        Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, inputs, mode,
                                 e -> emit.accept(new Ran(run, new Event(id, e)))), r -> new Ran(run, new Ended(id, r))));
+            }
+            case ComposerKey(var key, var card) -> {
+                if (h.draft().isEmpty()) {
+                    yield update(m, card, env);
+                }
+                boolean modifierSends = m.prefs().options().bool(GitAiSettings.MODIFIER_SENDS);
+                var history = Recall.history(h.session());
+                boolean browsing = Recall.browsing(history, h.draft());
+                yield switch (key) {
+                    case "enter" -> {
+                        if (!modifierSends) {
+                            yield update(m, new Send(), env);
+                        }
+                        yield update(m, new Draft(h.draft() + "\n"), env);
+                    }
+                    case "mod-enter" -> update(m, modifierSends ? new Send() : new Queue(), env);
+                    case "up" -> browsing ? update(m, new RecallOlder(), env) : Next.of(m);
+                    case "down" -> browsing ? update(m, new RecallNewer(), env) : Next.of(m);
+                    default -> Next.of(m);
+                };
+            }
+            case Asking(var call, var step) -> {
+                var asked = QuestionCard.asked(h.session()).stream().filter(a -> a.tool().call().equals(call)).findFirst();
+                if (asked.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var chat = h.layout().chat();
+                var a = asked.get();
+                var card = QuestionCard.step(a.card(chat), a.questions(), step);
+                yield Next.of(m.harness(h.layout(h.layout().chat(chat.ask(a.session(), call, card)))));
             }
             case AnswerAlways() -> {
                 var s = h.session();
-                if (s.phase() != Session.Phase.ASKING) {
+                if (s.phase() != Session.Phase.ASKING
+                        || !QuestionCard.complete(QuestionCard.asked(s), h.layout().chat())) {
                     yield Next.of(m);
                 }
                 var rules = new ArrayList<String>();
                 for (var t : s.asking()) {
+                    if (t.name().equals(lotus.agent.Questions.TOOL)) {
+                        continue;
+                    }
                     lotus.agent.Permissions.ruleFor(lotus.agent.Permissions.Call.of(t.name(), t.input()))
                             .ifPresent(rules::add);
                 }
@@ -2358,6 +2421,7 @@ final class Harness {
         var unread = new ArrayList<>(over.requests());
         unread.addAll(h.layout().steers(id));
         var layout = h.layout().status(id, "").sending(id, Optional.empty()).steers(id, List.of());
+        layout = layout.chat(layout.chat().settled(id, java.util.Set.of()));
         var next = h.put(over.session());
         if (end.stopped() && h.session().id().equals(id) && !unread.isEmpty()) {
             return next.layout(layout).draft(given(unread, h.draft()));

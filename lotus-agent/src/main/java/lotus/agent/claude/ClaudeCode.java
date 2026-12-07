@@ -29,6 +29,7 @@ import lotus.agent.Attachments;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
+import lotus.agent.Questions;
 import lotus.core.Report;
 import lotus.agent.Session;
 import lotus.agent.scope.Catalog;
@@ -49,7 +50,9 @@ import lotus.agent.scope.FolderSnapshot;
  * switches modes in Lotuspad), Ask is {@code default} (Claude Code asks before edits, commands and fetches), Edits is
  * {@code acceptEdits} (file edits in the folder run unasked, the rest asks), Auto is {@code auto} (Claude Code's
  * classifier lets safe actions run and asks about the rest). Every question comes to Lotuspad: the user's rules
- * ({@link Permissions}) answer first, else it becomes an approval card. Claude Code's own settings
+ * ({@link Permissions}) answer first, else it becomes an approval card. Its questions for the user
+ * ({@code AskUserQuestion}, {@link Questions}) are never answered by the rules: the user picks the answers on a card,
+ * and the call runs with them ({@link #answer(String, Map, Map, Consumer)}). Claude Code's own settings
  * ({@code ~/.claude}, the project's {@code .claude} and {@code CLAUDE.md}, hooks, plugins, MCP servers) apply
  * as in a terminal.
  *
@@ -461,6 +464,18 @@ public final class ClaudeCode implements AutoCloseable {
     }
 
 
+    /** Whether the host shows Claude Code's questions to the user and answers them ({@link #answerQuestions}). */
+    private volatile boolean answersQuestions;
+
+    /**
+     * Lets Claude Code's questions ({@code AskUserQuestion}) through to the host, which then answers each with the
+     * user's picks ({@link #answer(String, Map, Map, Consumer)}); off by default, when they are refused and the model
+     * asks in its reply.
+     */
+    public void answerQuestions(boolean on) {
+        answersQuestions = on;
+    }
+
     /** Whether a folder's own Claude Code files may load ({@link ProjectSettings}); none by default. */
     private volatile Predicate<Path> trusted = dir -> false;
 
@@ -585,6 +600,17 @@ public final class ClaudeCode implements AutoCloseable {
      * does.
      */
     public void answer(String session, Map<String, Boolean> allowed, Consumer<AgentEvent> emit) {
+        answer(session, allowed, Map.of(), emit);
+    }
+
+    /**
+     * Answers as {@link #answer(String, Map, Consumer)}, Claude Code's questions with the user's answers: an input in
+     * {@code inputs} for a question call gives its {@code answers} only, laid on the input asked
+     * ({@link Questions#answering}), which the call's card then shows. A question dismissed, or allowed without an
+     * answer to each of its questions, is denied with {@link #SKIPPED}; inputs given for other tools are ignored.
+     */
+    public void answer(String session, Map<String, Boolean> allowed, Map<String, String> inputs,
+                       Consumer<AgentEvent> emit) {
         var p = procs.get(session);
         if (p == null || p.stopped) {
             emit.accept(new AgentEvent.Finished("", false));
@@ -594,10 +620,20 @@ public final class ClaudeCode implements AutoCloseable {
             synchronized (p) {
                 for (var e : List.copyOf(p.asking.entrySet())) {
                     boolean yes = allowed.getOrDefault(e.getKey(), false);
-                    p.send(Control.answer(yes ? Control.Answer.allow(e.getValue())
-                            : Control.Answer.deny(e.getValue(), Control.DENIED)));
+                    var ask = e.getValue();
+                    boolean question = ask.tool().equals(Questions.TOOL);
+                    var input = question && yes
+                            ? Questions.answering(ask.input(), inputs.getOrDefault(e.getKey(), "{}"))
+                            : Optional.<String>empty();
+                    yes = yes && (!question || input.isPresent());
+                    p.send(Control.answer(!yes ? Control.Answer.deny(ask, question ? SKIPPED : Control.DENIED)
+                            : input.isEmpty() ? Control.Answer.allow(ask)
+                            : new Control.Answer(ask.request(), ask.call(), true, input.get(), "")));
                     if (!yes) {
                         p.denied.add(e.getKey());
+                    } else if (input.isPresent()) {
+                        emit.accept(new AgentEvent.ToolCall(e.getKey(), p.names.getOrDefault(e.getKey(), ask.tool()),
+                                input.get(), ""));
                     }
                     p.asking.remove(e.getKey());
                 }
@@ -1044,16 +1080,21 @@ public final class ClaudeCode implements AutoCloseable {
 
     /**
      * What Lotuspad answers by itself for Claude Code's tools that are not actions: leaving plan mode (the user
-     * switches modes in Lotuspad) and questions for the user (asked in the reply instead).
+     * switches modes in Lotuspad), and questions for the user, asked in the reply instead, unless the host
+     * {@code answers} them ({@link #answerQuestions}) and their input is a list of questions ({@link Questions#parse}).
      */
-    static Optional<String> refused(String tool) {
+    static Optional<String> refused(String tool, String input, boolean answers) {
         return switch (tool) {
             case "ExitPlanMode" -> Optional.of("The plan is shown to the user. Stay in plan mode: the user switches"
                     + " modes in Lotuspad when they want the plan carried out.");
-            case "AskUserQuestion" -> Optional.of("Ask the user in your reply instead; they answer in the conversation.");
+            case Questions.TOOL -> answers && Questions.parse(input).isPresent() ? Optional.empty()
+                    : Optional.of("Ask the user in your reply instead; they answer in the conversation.");
             default -> Optional.empty();
         };
     }
+
+    /** What Lotuspad tells the model when the user dismisses its questions. */
+    static final String SKIPPED = Questions.SKIPPED;
 
     /** Acts on one event; {@code true} when the run ends here (finished, or waiting for an answer). */
     private boolean handle(String session, Proc p, ClaudeEvents.Event e, Consumer<AgentEvent> emit) {
@@ -1122,7 +1163,7 @@ public final class ClaudeCode implements AutoCloseable {
                 }
                 case ClaudeEvents.Shown(var call, var picture) -> keep(Attachments.shown(call), picture);
                 case ClaudeEvents.Asked(var ask, var call) -> {
-                    var refusal = refused(ask.tool());
+                    var refusal = refused(ask.tool(), ask.input(), answersQuestions);
                     if (refusal.isPresent()) {
                         p.send(Control.answer(Control.Answer.deny(ask, refusal.get())));
                         return false;
@@ -1131,7 +1172,8 @@ public final class ClaudeCode implements AutoCloseable {
                     synchronized (p) {
                         task = p.tasks.contains(call.call()) || ClaudeEvents.TASKS.contains(ask.tool());
                     }
-                    if (task || p.allowed.test(Permissions.Call.of(call.name(), call.input()))) {
+                    if (!ask.tool().equals(Questions.TOOL)
+                            && (task || p.allowed.test(Permissions.Call.of(call.name(), call.input())))) {
                         // starting a sub-agent changes nothing: what it does is asked about
                         p.send(Control.answer(Control.Answer.allow(ask))); // the user's rules allow it
                         return false;

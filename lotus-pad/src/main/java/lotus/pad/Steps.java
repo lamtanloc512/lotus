@@ -108,6 +108,7 @@ final class Steps {
         return switch (item) {
             case Session.Tool t when t.name().equals("todo_write") -> Role.SILENT;
             case Session.Tool t when t.name().contains("\u203a") -> Role.WALL; // a sub-agent's call keeps its card
+            case Session.Tool t when t.name().equals(lotus.agent.Questions.TOOL) -> Role.WALL;
             case Session.Tool _ -> Role.CALL;
             case Session.SubAgent _ -> Role.AGENT;
             case Session.Thought _ -> Role.THOUGHT;

@@ -159,7 +159,13 @@ final class HarnessView {
             keyed.add(entering(gitAsk(m, s, k), k).key("git-ask"));
         }
         if (s.phase() == Session.Phase.ASKING) {
-            keyed.add(entering(approval(s, k), k).key("asking"));
+            var asked = QuestionCard.asked(s);
+            if (!asked.isEmpty()) {
+                keyed.add(entering(QuestionCard.view(asked, h.layout().chat(), h.draft().isEmpty(), k), k).key("questions"));
+            }
+            if (asked.size() < s.asking().size() || s.asking().isEmpty()) {
+                keyed.add(entering(approval(s, k), k).key("asking"));
+            }
         } else if (s.phase() == Session.Phase.RUNNING && !lives(s)) {
             keyed.add(entering(working(s, h.layout().elapsed(s.id()), h.layout().status(s.id()),
                     m.prefs().options().text(GitAiSettings.SPINNER), k), k).key("working"));
@@ -542,6 +548,8 @@ final class HarnessView {
             case Session.Thought(var _, var text) -> thought(text, Chat.thought(s.id(), at),
                     chat.open(Chat.thought(s.id(), at), shows.thought(s.busy() && at == s.items().size() - 1)), k);
             case Session.Tool tool when Steps.role(tool) == Steps.Role.SILENT -> null;
+            case Session.Tool tool when tool.name().equals(lotus.agent.Questions.TOOL)
+                    && lotus.agent.Questions.parse(tool.input()).isPresent() -> QuestionCard.record(tool, k).orElse(null);
             case Session.Tool tool -> toolCard(tool, s, chat, false, shows, syntax, root, k);
             case Session.Notice(var text, var error) -> k.text(text, Type.SM)
                     .color(error ? t.destructive() : t.mutedForeground());
@@ -2146,6 +2154,11 @@ final class HarnessView {
             if (!h.draft().isEmpty()) {
                 keys.put("down", new Harness.RecallNewer());
             }
+        }
+        var asked = s.phase() == Session.Phase.ASKING && h.draft().isEmpty() ? QuestionCard.asked(s)
+                : List.<QuestionCard.Asked>of();
+        if (!asked.isEmpty()) {
+            keys.putAll(QuestionCard.composerKeys(asked.getFirst().tool().call()));
         }
         editor = editor.captures(java.util.Map.copyOf(keys)).onCaret(p -> new Harness.Caret(p.index()));
         if (suggest.at() >= 0) {

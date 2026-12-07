@@ -7,6 +7,9 @@ stream-json and control protocol from a script chosen by the request's words, in
   todo     a TodoWrite plan
   task it  a Task sub-agent whose Bash `touch sub.txt` is asked of the host, then its answer and the reply
   plan     ExitPlanMode with a plan, asked; the host is expected to refuse it
+  question AskUserQuestion with two questions (one multiple), asked; the reply repeats the answers it was given,
+           or the message it was denied with
+  bad question  AskUserQuestion whose input has no questions, asked; the reply repeats the message it was denied with
   broke    Claude Code's own error message and an error result (a spent credit balance)
   die      ends the process without a result
   stall    says one thing and then nothing, whatever it is sent
@@ -242,6 +245,32 @@ def turn(text):
             {"content": "Read", "status": "completed", "activeForm": "Reading"},
             {"content": "Write", "status": "in_progress", "activeForm": "Writing"}]}}])
         tool_result("toolu_3", "Todos have been modified")
+        result()
+    elif "bad question" in text:
+        inp = {"text": "which?"}
+        assistant([{"type": "tool_use", "id": "toolu_q", "name": "AskUserQuestion", "input": inp}])
+        answer = ask("AskUserQuestion", "toolu_q", inp)
+        tool_result("toolu_q", answer.get("message", ""), True)
+        assistant([{"type": "text", "text": "denied: " + answer.get("message", "")}], 2)
+        result()
+    elif "question" in text:
+        inp = {"questions": [
+            {"question": "Which database?", "header": "Database", "multiSelect": False,
+             "options": [{"label": "Postgres", "description": "relational"}, {"label": "Redis", "description": "fast"}]},
+            {"question": "Which features?", "header": "Features", "multiSelect": True,
+             "options": [{"label": "Auth", "description": ""}, {"label": "Search", "description": ""},
+                         {"label": "Billing", "description": ""}]}]}
+        assistant([{"type": "tool_use", "id": "toolu_q", "name": "AskUserQuestion", "input": inp}])
+        answer = ask("AskUserQuestion", "toolu_q", inp)
+        if answer.get("behavior") == "allow":
+            answers = answer["updatedInput"].get("answers", {})
+            same = answer["updatedInput"].get("questions") == inp["questions"]
+            said = "; ".join("%s=%s" % (k, v) for k, v in answers.items())
+            tool_result("toolu_q", "User has answered your questions: " + said)
+            assistant([{"type": "text", "text": "answers: " + said + (" (questions kept)" if same else "")}], 2)
+        else:
+            tool_result("toolu_q", answer.get("message", ""), True)
+            assistant([{"type": "text", "text": "denied: " + answer.get("message", "")}], 2)
         result()
     elif "plan" in text:
         inp = {"plan": "1. Read\n2. Write"}
