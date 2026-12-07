@@ -66,8 +66,20 @@ import lotus.agent.scope.FolderSnapshot;
  */
 public final class ClaudeCode implements AutoCloseable {
 
-    /** How the command line is installed, for messages. */
-    public static final String INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
+    /** How the command line is installed on this machine, for messages and to copy. */
+    public static final String INSTALL = install(lotus.api.Platform.current());
+
+    /**
+     * The line that installs Claude Code on {@code platform}, for the shell a terminal opens there. On Windows it is
+     * the documented PowerShell installer run through {@code powershell}, so it works pasted in Command Prompt, where
+     * Lotuspad runs install lines, and in PowerShell alike. Pure.
+     */
+    public static String install(lotus.api.Platform platform) {
+        return switch (platform) {
+            case MAC, LINUX -> "curl -fsSL https://claude.ai/install.sh | bash";
+            case WINDOWS -> "powershell -ExecutionPolicy ByPass -c \"irm https://claude.ai/install.ps1 | iex\"";
+        };
+    }
 
     /** The model name that stands for Claude Code's own default (its {@code --model default}). */
     public static final String DEFAULT = "default";

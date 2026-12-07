@@ -22,8 +22,19 @@ import java.util.function.Supplier;
  */
 public final class ConsoleLogin implements Supplier<String> {
 
-    /** How the command line is installed on macOS, for messages. */
-    public static final String INSTALL = "brew install anthropics/tap/ant";
+    /** How the command line is installed on this machine, for messages and to copy. */
+    public static final String INSTALL = install(lotus.api.Platform.current());
+
+    /**
+     * The line that installs {@code ant} on {@code platform}: Homebrew on macOS and Linux; on Windows, which it has
+     * no package for, from its sources with Go (1.22 or later), into {@code go env GOPATH}'s {@code bin}. Pure.
+     */
+    public static String install(lotus.api.Platform platform) {
+        return switch (platform) {
+            case MAC, LINUX -> "brew install anthropics/tap/ant";
+            case WINDOWS -> "go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest";
+        };
+    }
 
     /** How long a fetched token is used before asking {@code ant} again. */
     static final Duration REUSE = Duration.ofMinutes(4);

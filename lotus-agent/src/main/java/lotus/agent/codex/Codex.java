@@ -37,8 +37,19 @@ public final class Codex {
      */
     public static final String NAME = "CODEX";
 
-    /** How the command line is installed, for messages. */
-    public static final String INSTALL = "npm install -g @openai/codex";
+    /** How the command line is installed on this machine, for messages and to copy. */
+    public static final String INSTALL = install(lotus.api.Platform.current());
+
+    /**
+     * The line that installs Codex on {@code platform}: npm on macOS and Linux, OpenAI's Windows installer on
+     * Windows, which needs no Node.js and works in Command Prompt and PowerShell alike. Pure.
+     */
+    public static String install(lotus.api.Platform platform) {
+        return switch (platform) {
+            case MAC, LINUX -> "npm install -g @openai/codex";
+            case WINDOWS -> "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"";
+        };
+    }
 
     private final Path codex;
     private final List<Path> path;

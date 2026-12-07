@@ -16,7 +16,7 @@ tất cả trong cùng một commit. `CLAUDE.md` chỉ trỏ tới đây.
 | [0004](0004-controls.vi.md) | Control | 2026-12-02 | một hình viên thuốc; `Kit.Size` đặt tên một hàng `Metrics`; cùng cỡ thì cùng chiều cao, bo góc và baseline |
 | [0005](0005-rows-shrink.vi.md) | Hàng co | 2026-12-02 | `flex-shrink: 1`, không dưới min-content; `giveUp(n)` và `keepEnd()` |
 | [0006](0006-text.vi.md) | Chữ | 2026-12-02 | glyph không hinting ở vị trí lẻ pixel; đoạn văn Skia ngắt dòng, `SkiaText` vẽ |
-| [0007](0007-window-chrome.vi.md) | Khung cửa sổ | 2026-12-02 | icon vector (`Icons`, Lucide), thanh tiêu đề tự vẽ, menu bar macOS là dữ liệu (`MacApp`) |
+| [0007](0007-window-chrome.vi.md) | Khung cửa sổ | 2026-12-02 | icon vector (`Icons`, Lucide), thanh tiêu đề tự vẽ (chỉ macOS; khung hệ thống đầy đủ trên Windows, `WindowFrame`), menu bar macOS là dữ liệu (`MacApp`) |
 | [0008](0008-agent-harness.vi.md) | Harness cho agent | 2026-12-02 | `ReActAgent` của AgentScope với tool của ta trong `lotus-agent`; model phiên thuần sau `AgentPort` |
 | [0009](0009-sessions-on-disk.vi.md) | Phiên trên đĩa | 2026-12-02 | `SessionCodec`, replay, checkpoint và rewind, review, nén, hàng đợi, plan, quyền, MCP, hook, skill, subagent, inline assist, đoán dòng, CLI và ACP, worktree; backend Codex và Claude Code. Stop được ưu tiên hơn các sự kiện Codex đang chờ và kết thúc trạng thái chờ duyệt |
 | [0010](0010-editors.vi.md) | Editor | 2026-12-02 | dữ liệu `Indent` và `Syntax` (cặp, ngoặc, chú thích), scope TextMate, nhiều vùng chọn (`Multi`), wrap và fold (`DisplayMap`, `Folds`) |
