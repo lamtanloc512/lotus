@@ -1588,6 +1588,7 @@ public final class Pad {
             }
             case Keep(var i) -> Next.of(i >= 0 && i < m.docs().size() ? keep(m.docs(m.docs(), i), i) : m);
             case Changed(var folders) -> {
+                env.languages().foldersChanged(folders);
                 var cmds = new ArrayList<Cmd<Msg>>();
                 for (var f : folders) {
                     if (m.listings().containsKey(f)) {

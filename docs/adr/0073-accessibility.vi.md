@@ -362,9 +362,10 @@ Chọn A. Ngữ nghĩa là dữ liệu trong `lotus.api`. Cây là một hàm th
     cỡ hoặc di chuyển, vì AT-SPI trên X11 không tự thấy được; focus cửa sổ đi vào `update_window_focus_state`.
 - **HWND.** Thư viện Windows của JWM không có getter. Ngay sau khi tạo cửa sổ, `Win32.newWindow()` liệt kê các cửa
   sổ của thread UI qua `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`, `GetPropW`) và lấy cửa sổ
-  ẩn duy nhất thuộc class `JWM_WINDOW` của JWM có mang thuộc tính `JWM` của JWM (cửa sổ helper ẩn của chính JWM, cùng
-  class trên cùng thread, thì không có, và việc đếm cả nó từng cho ra hai cửa sổ nên không có câu trả lời, khiến cầu
-  nối và khung tự vẽ trên Windows không bao giờ được tạo); không có hoặc có nhiều thì không trả lời chứ không trả lời sai, và tắt
+  thuộc class `JWM_WINDOW` của JWM có thuộc tính `JWM` đúng bằng con trỏ của chính cửa sổ Java (`Native._ptr`, mà JWM
+  đặt vào đó bằng `SetPropW`), nếu không thì cửa sổ ẩn duy nhất của class đó có mang thuộc tính (cửa sổ helper ẩn của
+  chính JWM, cùng class trên cùng thread, không mang, và việc đếm cả nó từng cho ra hai cửa sổ nên không có câu trả
+  lời, khiến cầu nối và khung tự vẽ trên Windows không bao giờ được tạo); không có hoặc có nhiều thì không trả lời chứ không trả lời sai, và tắt
   accessibility cho cửa sổ đó (`accessibility: off, the window's HWND was not found`). Việc chọn là hàm thuần
   `Win32.pick`.
 - **Thread.** AT-SPI gọi mọi callback trên thread riêng của nó. Cầu nối không bao giờ dựng cây ở đó:

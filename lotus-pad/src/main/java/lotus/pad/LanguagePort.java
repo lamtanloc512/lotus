@@ -240,6 +240,15 @@ interface LanguagePort {
     default void rescan() {
     }
 
+    /**
+     * Something changed on disk in {@code folders} (the folder watcher's news): a {@code .lotuspad/servers.json}
+     * may have appeared or gone there, so where each folder's nearest one is is looked for again below them (without
+     * this news, within two seconds). Quick;
+     * nothing stops. Nothing by default.
+     */
+    default void foldersChanged(java.util.Set<Path> folders) {
+    }
+
     /** What installs and chooses the servers: what is installed, fetching, removing. Nothing by default. */
     default ServerManager servers() {
         return ServerManager.NONE;

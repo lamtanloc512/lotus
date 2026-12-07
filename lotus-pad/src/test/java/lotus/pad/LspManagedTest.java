@@ -119,6 +119,7 @@ class LspManagedTest {
             // the project's file wins
             var project = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
             Files.writeString(project, "{\"autoInstall\": false, \"languageServers\": {}}");
+            clients.foldersChanged(java.util.Set.of(root)); // what the folder watcher says of the new .lotuspad
             assertThat(clients.missing(kt).orElseThrow().auto()).isFalse();
         }
     }

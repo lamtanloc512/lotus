@@ -112,6 +112,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     private AccessSeen accessSeen;
     /** The window's drawn frame (Windows, a drawn title bar), else null. */
     private final WindowsFrame frame;
+    /** Whether the window was last told it is maximized: what the caption's maximize does without a drawn frame. */
+    private boolean maximized;
 
     private Host(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
                  java.util.Optional<M> closeRequest) {
@@ -144,7 +146,11 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             }
             case CUSTOM_FRAME -> {
                 // before the window is shown, while it is still the thread's one hidden JWM window
-                made = Win32.newWindow().flatMap(WindowsFrame::of).orElse(null);
+                made = Win32.windowOf(window).flatMap(WindowsFrame::of).orElse(null);
+                if (made == null) { // a caption with no buttons would be left: the system's whole bar instead
+                    Report.line("window frame: not drawn, the system's title bar stays");
+                    window.setTitlebarVisible(true);
+                }
             }
             case FULL_FRAME -> {
                 if (window instanceof io.github.humbleui.jwm.WindowWin32) {
@@ -213,7 +219,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 yield java.util.Optional.of(new AccessBridge.Target.Mac(nsWindow));
             }
             case io.github.humbleui.jwm.WindowWin32 _ -> {
-                var hwnd = Win32.newWindow();
+                var hwnd = Win32.windowOf(window);
                 if (hwnd.isEmpty()) {
                     Report.line("accessibility: off, the window's HWND was not found");
                 }
@@ -426,6 +432,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                     access.focused(false);
                 }
             }
+            case io.github.humbleui.jwm.EventWindowMaximize _ -> maximized = true;
+            case io.github.humbleui.jwm.EventWindowRestore _ -> maximized = false;
             case io.github.humbleui.jwm.EventWindowFocusIn _ -> {
                 active = this;
                 if (OPEN.getFirst() == this) {
@@ -719,16 +727,28 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     /** Minimizes the window that had the focus last, when it draws its own bar. UI thread only. */
     static void minimizeActive() {
         var host = focused();
-        if (host != null && host.frame != null) {
+        if (host == null) {
+            return;
+        }
+        if (host.frame != null) {
             host.frame.minimize();
+        } else {
+            host.window.minimize();
         }
     }
 
     /** Maximizes or restores the window that had the focus last, when it draws its own bar. UI thread only. */
     static void toggleMaximizeActive() {
         var host = focused();
-        if (host != null && host.frame != null) {
+        if (host == null) {
+            return;
+        }
+        if (host.frame != null) {
             host.frame.toggleMaximize();
+        } else if (host.maximized) {
+            host.window.restore();
+        } else {
+            host.window.maximize();
         }
     }
 

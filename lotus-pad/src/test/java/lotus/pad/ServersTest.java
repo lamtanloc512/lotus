@@ -211,6 +211,7 @@ class ServersTest {
             var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
             Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": [\"my-gopls\", \"-v\"],"
                     + " \"settings\": {\"gopls\": {\"staticcheck\": true}}}}}");
+            clients.foldersChanged(java.util.Set.of(root)); // what the folder watcher says of the new .lotuspad
             TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));
             var entry = clients.config(root).of("go");
             assertThat(clients.command(go, entry)).contains(List.of(bin.resolve("my-gopls").toString(), "-v"));
@@ -240,6 +241,7 @@ class ServersTest {
             // a command the user names and lacks has no install line: Lotuspad does not know how to get it
             var settings = Files.createDirectories(root.resolve(".lotuspad")).resolve(ServerConfig.FILE);
             Files.writeString(settings, "{\"languageServers\": {\"go\": {\"command\": \"/opt/x/my-gopls\"}}}");
+            clients.foldersChanged(java.util.Set.of(settings.getParent()));
             assertThat(clients.missing(file)).as("until the project's file is trusted, its command is not used")
                     .contains(new LanguagePort.Missing("go", "gopls", Optional.of("go install golang.org/x/tools/gopls@latest")));
             TrustFile.grant(home, List.of(Trust.Source.of(settings, Files.readString(settings))));

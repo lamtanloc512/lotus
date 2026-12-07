@@ -100,8 +100,10 @@ final class WindowsFrame {
             var frame = new WindowsFrame(hwnd);
             if (Calls.INSTANCE.styleAndProc(frame, procedure().address()) == 0) {
                 FRAMES.remove(hwnd);
+                Report.line("window frame: the window procedure could not be replaced");
                 return Optional.empty();
             }
+            Report.line("window frame: drawn by the program");
             return Optional.of(frame);
         } catch (RuntimeException | LinkageError e) {
             FRAMES.remove(hwnd);

@@ -375,9 +375,10 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
     `update_window_focus_state`.
 - **The HWND.** JWM's Windows library offers no getter. `Win32.newWindow()` lists the UI thread's windows through
   `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`, `GetPropW`) right after the window is made, and
-  takes the one hidden window of JWM's class `JWM_WINDOW` that carries JWM's `JWM` property (JWM's own hidden helper
-  window, of the same class on the same thread, does not, and counting it found two windows and no answer, so the
-  bridge and the drawn Windows frame were never made); none or several gives no answer rather than a wrong one, and turns
+  takes the window of JWM's class `JWM_WINDOW` whose `JWM` property is the Java window's own pointer
+  (`Native._ptr`, which JWM sets there with `SetPropW`), else the one hidden window of that class that carries the
+  property (JWM's own hidden helper window, of the same class on the same thread, carries none, and counting it once
+  found two windows and no answer, so the bridge and the drawn Windows frame were never made); none or several gives no answer rather than a wrong one, and turns
   accessibility off for that window (`accessibility: off, the window's HWND was not found`). The choice is the pure
   `Win32.pick`.
 - **Threads.** AT-SPI calls every callback on a thread of its own. The bridge never builds a tree there:

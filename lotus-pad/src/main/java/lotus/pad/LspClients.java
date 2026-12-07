@@ -211,6 +211,13 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     private final Map<String, Integer> stops = new java.util.concurrent.ConcurrentHashMap<>();
     /** Servers that stopped by themselves, by key: waiting to be started again, or left stopped. */
     private final Map<String, Down> down = new java.util.concurrent.ConcurrentHashMap<>();
+    /** How many folders' nearest {@code servers.json} are kept before the memo starts again. */
+    private static final int NEAREST_KEPT = 4096;
+    /**
+     * How long where a folder's nearest {@code servers.json} is is believed without walking the folders above again:
+     * a file made where the folder watcher does not look (a folder not shown) is found within this time.
+     */
+    private static final long NEAREST_FOR = TimeUnit.SECONDS.toNanos(2);
     /** How often a server's progress may change the status bar. */
     private static final long PROGRESS_EVERY_NS = TimeUnit.MILLISECONDS.toNanos(250);
 
@@ -226,6 +233,13 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
      * of every keypress.
      */
     private final Map<String, Optional<Path>> programs = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * The nearest {@code .lotuspad/servers.json} at or above each folder asked about, or none, with when it was looked
+     * for: walked again after {@link #NEAREST_FOR}, after {@link #restart} or {@link #rescan}, and at once when the
+     * folder watcher reports a change at or above the folder ({@link #foldersChanged}). The file found is still read
+     * again when its time changes, so an edit applies at once.
+     */
+    private final Map<Path, Near> nearest = new java.util.concurrent.ConcurrentHashMap<>();
     /** The user's {@link Trust} record as last read, with its time of change; empty until read. */
     private volatile Optional<Map.Entry<java.nio.file.attribute.FileTime, Trust>> trusted = Optional.empty();
     /** The project files the user was asked about while these servers run: each is asked about once per text. */
@@ -569,6 +583,18 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     @Override
     public void rescan() {
         programs.clear();
+        nearest.clear();
+    }
+
+    @Override
+    public void foldersChanged(java.util.Set<Path> folders) {
+        for (var changed : folders) {
+            var at = changed.toAbsolutePath().normalize();
+            var name = at.getFileName();
+            var reach = name != null && name.toString().equals(".lotuspad") && at.getParent() != null
+                    ? at.getParent() : at;
+            nearest.keySet().removeIf(folder -> folder.startsWith(reach));
+        }
     }
 
     @Override
@@ -648,23 +674,52 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
      */
     ServerConfig config(Path folder) {
         var user = read(home.resolve(".lotuspad").resolve(ServerConfig.FILE)).config();
-        for (var dir = folder.toAbsolutePath().normalize(); dir != null; dir = dir.getParent()) {
+        var found = projectFile(folder.toAbsolutePath().normalize());
+        if (found.isEmpty()) {
+            return user;
+        }
+        var file = found.get();
+        if (!Files.isRegularFile(file)) {
+            nearest.values().removeIf(n -> n.file().equals(found));
+            return config(folder);
+        }
+        var project = read(file);
+        var source = new Trust.Source(file, project.hash());
+        var trust = trust();
+        var programs = project.config().programs();
+        if (!programs.isEmpty() && !trust.trusts(source) && asked.add(source)) {
+            events.add(new Lsp.Untrusted(new Trust.Question(source, programs)));
+        }
+        return trust.servers(user, project.config(), source);
+    }
+
+    /** Where a folder's nearest project {@code servers.json} was found, if anywhere, and when it was looked for. */
+    private record Near(Optional<Path> file, long at) {
+    }
+
+    /** The nearest project {@code servers.json} at or above {@code folder}, below the home: from {@link #nearest}. */
+    private Optional<Path> projectFile(Path folder) {
+        long now = System.nanoTime();
+        var kept = nearest.get(folder);
+        if (kept != null && now - kept.at() < NEAREST_FOR) {
+            return kept.file();
+        }
+        Optional<Path> found = Optional.empty();
+        for (var dir = folder; dir != null; dir = dir.getParent()) {
             if (dir.equals(home)) {
                 break;
             }
             var file = dir.resolve(".lotuspad").resolve(ServerConfig.FILE);
             if (Files.isRegularFile(file)) {
-                var project = read(file);
-                var source = new Trust.Source(file, project.hash());
-                var trust = trust();
-                var programs = project.config().programs();
-                if (!programs.isEmpty() && !trust.trusts(source) && asked.add(source)) {
-                    events.add(new Lsp.Untrusted(new Trust.Question(source, programs)));
-                }
-                return trust.servers(user, project.config(), source);
+                found = Optional.of(file);
+                break;
             }
         }
-        return user;
+        if (nearest.size() >= NEAREST_KEPT) {
+            nearest.clear();
+        }
+        nearest.put(folder, new Near(found, now));
+        return found;
     }
 
     /** A {@code servers.json} as read: its time of change, what it sets, and the hash of its text. */
@@ -2570,6 +2625,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         }
         configs.clear();
         programs.clear();
+        nearest.clear();
         trusted = Optional.empty();
         asked.clear();
         stops.clear();

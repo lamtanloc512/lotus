@@ -15,17 +15,18 @@ import java.util.Optional;
 import lotus.core.Report;
 
 /**
- * The few Win32 calls JWM's Windows library does not offer, through the FFM API: the {@code HWND} of the window JWM
- * just made, which the screen reader bridge needs before the window is shown.
+ * The few Win32 calls JWM's Windows library does not offer, through the FFM API: the {@code HWND} of a window JWM
+ * made, which the screen reader bridge and the drawn frame need before the window is shown.
  *
- * <p>A JWM window is of the window class {@value #JWM_CLASS}, belongs to the thread that made it (the UI thread),
- * carries JWM's own object as its {@value #JWM_PROP} property, and stays hidden until it is shown. JWM also makes a
- * hidden helper window of the same class on that thread, which has no such property. Right after
- * {@code App.makeWindow()} on the UI thread, the window sought is the one hidden window of that class with that
- * property the thread owns; with none or several, there is no answer rather than a wrong one.
+ * <p>A JWM window is of the window class {@value #JWM_CLASS}, belongs to the thread that made it (the UI thread), and
+ * carries JWM's own object as its {@value #JWM_PROP} property: the same pointer the Java {@code Window} holds
+ * ({@code Native._ptr}). JWM also makes a hidden helper window of the same class on that thread, which has no such
+ * property. The window sought is the one of that class whose property is the Java window's pointer; failing that (a
+ * JWM that keeps its object elsewhere), the one hidden window of that class with the property set; with none or
+ * several, there is no answer rather than a wrong one.
  *
- * <p>Pure lookups behind {@link #newWindow}: {@link #pick} is the choice, a function of what the thread's windows are.
- * UI thread only; on another system {@link #newWindow} is empty.
+ * <p>Pure lookups behind {@link #windowOf}: {@link #pick} is the choice, a function of what the thread's windows are.
+ * UI thread only; on another system {@link #windowOf} is empty.
  */
 @SuppressWarnings("restricted") // native access is the point; hosts run with --enable-native-access
 final class Win32 {
@@ -39,18 +40,27 @@ final class Win32 {
     }
 
     /**
-     * One of a thread's top-level windows: its handle, class name, whether it is shown and whether it carries JWM's
-     * object ({@value #JWM_PROP}), which JWM's hidden helper window does not.
+     * One of a thread's top-level windows: its handle, class name, whether it is shown and JWM's object it carries
+     * ({@value #JWM_PROP}; 0 for none, as JWM's hidden helper window).
      */
-    record Seen(long hwnd, String className, boolean visible, boolean owned) {
+    record Seen(long hwnd, String className, boolean visible, long owner) {
     }
 
-    /** The one hidden JWM window of a program among {@code windows}; empty with none or more than one. */
-    static Optional<Long> pick(List<Seen> windows) {
+    /**
+     * The window among {@code windows} whose JWM object is {@code jwm}, else the one hidden JWM window that carries
+     * an object; empty with none or more than one.
+     */
+    static Optional<Long> pick(List<Seen> windows, long jwm) {
+        var exact = only(windows, w -> jwm != 0 && w.owner() == jwm && JWM_CLASS.equals(w.className()));
+        return exact.isPresent() ? exact
+                : only(windows, w -> !w.visible() && w.owner() != 0 && JWM_CLASS.equals(w.className()));
+    }
+
+    private static Optional<Long> only(List<Seen> windows, java.util.function.Predicate<Seen> wanted) {
         long found = 0;
         int count = 0;
         for (var w : windows) {
-            if (!w.visible() && w.owned() && JWM_CLASS.equals(w.className())) {
+            if (wanted.test(w)) {
                 found = w.hwnd();
                 count++;
             }
@@ -58,16 +68,16 @@ final class Win32 {
         return count == 1 ? Optional.of(found) : Optional.empty();
     }
 
-    /** The {@code HWND} of the JWM window this thread made and has not shown yet; empty off Windows. */
-    static Optional<Long> newWindow() {
+    /** The {@code HWND} of {@code window}, a JWM window this thread made; empty off Windows. */
+    static Optional<Long> windowOf(io.github.humbleui.jwm.Window window) {
         if (!System.getProperty("os.name", "").startsWith("Windows")) {
             return Optional.empty();
         }
         try {
             var windows = Calls.INSTANCE.windows();
-            var picked = pick(windows);
+            var picked = pick(windows, io.github.humbleui.jwm.impl.Native.getPtr(window));
             if (picked.isEmpty()) {
-                Report.line("win32: no new JWM window among the thread's windows " + windows);
+                Report.line("win32: the window's HWND is not among the thread's windows " + windows);
             }
             return picked;
         } catch (Throwable t) {
@@ -133,7 +143,7 @@ final class Win32 {
                 boolean shown = (int) visible.invokeExact(hwnd) != 0;
                 var prop = arena.allocateFrom(JWM_PROP, java.nio.charset.StandardCharsets.UTF_16LE);
                 var held = (MemorySegment) property.invokeExact(hwnd, prop);
-                collecting.add(new Seen(hwnd.address(), new String(chars), shown, held.address() != 0));
+                collecting.add(new Seen(hwnd.address(), new String(chars), shown, held.address()));
             } catch (Throwable t) {
                 return 0;
             }
