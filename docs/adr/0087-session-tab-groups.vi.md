@@ -21,12 +21,13 @@
 - **Chỗ đặt.** `Layout.tabs` luôn được sắp lại (`TabGroups.ordered`) mỗi khi quan hệ khởi động hay trạng thái nhóm
   đổi (`Layout.bots`, `Layout.groups`): tab vừa được khởi động, mở ở cuối, sẽ nằm ngay sau tab cuối của nhóm nó.
 - **Giao diện**, gần với nhóm tab của trình duyệt: một chip trước các tab của nhóm (`Kit.groupChip`, dùng chung được:
-  một viên thuốc nhuộm theo một sắc màu, chữ màu foreground) mang tiêu đề của session gốc cắt còn 16 ký tự, và một
-  đường 2 px cùng sắc màu dưới chip và các tab (`Kit.groupLine`). Sắc màu là một trong `Kit.hues()` (xanh dương, tím
+  một viên thuốc tô kín bằng sắc màu, chữ màu `Kit.groupInk`, tức màu nền trang hoặc màu chữ, màu nào nổi hơn trên
+  nó) mang tiêu đề của session gốc cắt còn 16 ký tự, một đường 3 px cùng sắc màu dưới chip và các tab
+  (`Kit.groupLine`), và tab đang hiện trong nhóm có viền theo sắc màu đó. Sắc màu là một trong `Kit.hues()` (xanh dương, tím
   hồng, xanh lơ, xanh lá, vàng, đỏ: các màu ANSI theo chế độ sáng tối của theme), chọn theo hash tên file của session
   gốc (`Library.files`), nên mở lại app vẫn ra đúng màu đó; id của session được cấp lại mỗi lần mở app nên không dùng.
 - **Gập nhóm.** Bấm chip để gập nhóm (`Harness.ToggleGroup`): tab gốc ở lại, các tab khác ẩn đi, và chip hiện `+n`
-  cho số tab bị ẩn, một spinner kèm số tab đang làm việc, và một chấm cảnh báo khi có tab đang chờ người dùng, lúc đó
+  cho số tab bị ẩn, một spinner kèm số tab đang làm việc, và một chấm cùng màu chữ của chip khi có tab đang chờ người dùng, lúc đó
   chip nhấp nháy (`Kit.pulse`). Gập nhóm của session đang hiện thì session gốc được hiện thay. Hiện một session đang
   bị ẩn (từ History, nút Show của toast, `PickSession` từ bất cứ đâu) sẽ mở nhóm của nó (`Harness.showSession`).
 - **Kéo.** Kéo chip là kéo cả nhóm (`Harness.DragGroup`, `TabGroups.movedGroup`): thả lên một tab thì nhóm nằm cạnh

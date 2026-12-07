@@ -666,7 +666,8 @@ final class PadView {
         }
         for (var seg : h.layout().segments(shownTabs)) {
             switch (seg) {
-                case TabGroups.Plain p -> sessionPill(m, k, p.id(), index, longest, whole).ifPresent(pills::add);
+                case TabGroups.Plain p -> sessionPill(m, k, p.id(), index, longest, whole, Optional.empty())
+                        .ifPresent(pills::add);
                 case TabGroups.Group g -> pills.add(group(m, k, g, index, longest, whole));
             }
         }
@@ -693,18 +694,20 @@ final class PadView {
             running += phase == lotus.agent.Session.Phase.RUNNING ? 1 : 0;
             asking |= phase == lotus.agent.Session.Phase.ASKING;
         }
+        var ink = k.groupInk(hue);
         var content = new ArrayList<Node<Msg>>();
-        content.add(k.text(TabGroups.label(title, Math.min(longest, 16)), Type.XS).color(t.foreground())
-                .fontWeight(FontWeight.MEDIUM).maxLines(1).noWrap());
+        content.add(k.text(TabGroups.label(title, Math.min(longest, 16)), Type.XS).color(ink)
+                .fontWeight(FontWeight.SEMI_BOLD).maxLines(1).noWrap());
         if (!hidden.isEmpty()) {
-            content.add(k.text("+" + hidden.size(), Type.XS).color(t.foreground()).maxLines(1).noWrap());
+            content.add(k.text("+" + hidden.size(), Type.XS).color(ink).maxLines(1).noWrap());
         }
         if (running > 0) {
-            content.add(ui.row(k.tabSpinner(), k.text(String.valueOf(running), Type.XS).color(t.foreground())
-                    .noWrap()).gap(t.space(0.5f)).align(Align.CENTER));
+            float icon = k.metrics(Kit.Size.XS).icon();
+            content.add(ui.row(k.spinner(icon, ink), k.text(String.valueOf(running), Type.XS).color(ink).noWrap())
+                    .gap(t.space(0.5f)).align(Align.CENTER));
         }
         if (asking) {
-            content.add(k.tabDot(t.warning()));
+            content.add(k.tabDot(ink));
         }
         var name = title + (hidden.isEmpty() ? "" : ", " + hidden.size() + " hidden")
                 + (running > 0 ? ", " + running + " working" : "") + (asking ? ", one waits for you" : "");
@@ -722,16 +725,20 @@ final class PadView {
         var row = new ArrayList<Node.Keyed<Msg>>();
         row.add(chip.key(groupKey(g.root())));
         for (var id : g.shown()) {
-            sessionPill(m, k, id, index, longest, whole).ifPresent(row::add);
+            sessionPill(m, k, id, index, longest, whole, Optional.of(hue)).ifPresent(row::add);
         }
         var tabs = ui.row(row).gap(t.space(1)).align(Align.CENTER);
-        return ui.column(ui.row().height(2), tabs, k.groupLine(hue)).gap(1).align(Align.STRETCH)
-                .key("session-group-" + g.root());
+        var line = k.groupLine(hue);
+        return ui.column(ui.row().height((float) line.style().height().orElse(0)), tabs, line).gap(t.space(0.75f))
+                .align(Align.STRETCH).key("session-group-" + g.root());
     }
 
-    /** Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there. */
+    /**
+     * Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there; shown in a group of
+     * {@code hue}, it is outlined in that hue.
+     */
     private static Optional<Node.Keyed<Msg>> sessionPill(Model m, Kit<Msg> k, String id, Map<String, Integer> index,
-                                                         int longest, boolean whole) {
+                                                         int longest, boolean whole, Optional<lotus.api.Color> hue) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
@@ -758,6 +765,9 @@ final class PadView {
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
                 .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
                 .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
+        if (shown && hue.isPresent()) {
+            pill = pill.border(2, hue.get());
+        }
         if (gone) {
             pill = pill.opacity(0.6f);
         }

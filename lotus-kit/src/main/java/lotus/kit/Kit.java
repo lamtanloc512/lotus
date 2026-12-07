@@ -495,23 +495,30 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
-     * The chip that heads a group of tabs: a pill of {@link Size#SM} tinted with {@code hue} holding {@code content}
-     * (a label, a count) in the text colour, a step stronger on hover and press. {@code name} is what a screen
-     * reader says.
+     * The chip that heads a group of tabs: a pill of {@link Size#SM} filled with {@code hue}, holding {@code content}
+     * (a label, a count) drawn in {@link #groupInk}, a step darker or lighter on hover and press. {@code name} is
+     * what a screen reader says.
      */
     public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
         var m = metrics(Size.SM);
-        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
-                .padding(Insets.symmetric(0, m.padding())).radius(m.radius())
-                .background(hue.withAlpha(0.22)).border(1, hue.withAlpha(0.6))
-                .hover(Style.empty().background(hue.withAlpha(0.34)))
-                .active(Style.empty().background(hue.withAlpha(0.46))).transition(COLORS).onPress(onPress)
+        var ink = groupInk(hue);
+        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 4)
+                .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(m.radius())
+                .background(hue)
+                .hover(Style.empty().background(Colors.mix(hue, ink, 0.14)))
+                .active(Style.empty().background(Colors.mix(hue, ink, 0.26))).transition(COLORS).onPress(onPress)
                 .access(Access.of(Role.BUTTON).label(name));
     }
 
-    /** A line {@code hue} coloured, as thick as a focus ring, that joins the tabs of one group. */
+    /** What reads on {@code hue}: the page colour or the text colour, whichever stands out more. */
+    public Color groupInk(Color hue) {
+        return Colors.contrast(theme.background(), hue) >= Colors.contrast(theme.foreground(), hue)
+                ? theme.background() : theme.foreground();
+    }
+
+    /** The line {@code hue} coloured that runs under the tabs of one group and joins them. */
     public Node.Box<M> groupLine(Color hue) {
-        return ui.row().height(2).radius(1).background(hue);
+        return ui.row().height(3).radius(1.5f).background(hue);
     }
 
     // ---- signs of work ----------------------------------------------------------------------------

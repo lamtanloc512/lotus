@@ -20,12 +20,13 @@
 - **Placement.** `Layout.tabs` is kept ordered (`TabGroups.ordered`) whenever the lineage or the group state changes
   (`Layout.bots`, `Layout.groups`): a spawned tab, opened at the end, lands right after the last tab of its group.
 - **The look**, close to a browser's tab groups: a chip before the group's tabs (`Kit.groupChip`, generic: a pill
-  tinted with a hue, the text in the foreground colour) with the root session's title cut to 16 characters, and a
-  2 px line in the same hue under the chip and the tabs (`Kit.groupLine`). The hue is one of `Kit.hues()` (blue,
+  filled with the hue, its text in `Kit.groupInk`, the page or text colour that stands out more on it) with the root
+  session's title cut to 16 characters, a 3 px line in the same hue under the chip and the tabs (`Kit.groupLine`),
+  and the shown tab of a group outlined in its hue. The hue is one of `Kit.hues()` (blue,
   magenta, cyan, green, yellow, red: the theme mode's ANSI colours), picked by the hash of the root session's file name
   (`Library.files`), so it is the same after a relaunch; session ids are given anew at each launch and are not used.
 - **Folding.** Pressing the chip folds the group (`Harness.ToggleGroup`): the root's tab stays, the other tabs hide,
-  and the chip shows `+n` for the hidden tabs, a spinner with the count of those working, and a warning dot while one
+  and the chip shows `+n` for the hidden tabs, a spinner with the count of those working, and a dot in the chip's ink while one
   waits for the user, the chip then pulsing (`Kit.pulse`). Folding the group of the shown session shows its root.
   Showing a hidden session (its tab's place in History, a toast's Show, `PickSession` from anywhere) opens its group
   (`Harness.showSession`).
