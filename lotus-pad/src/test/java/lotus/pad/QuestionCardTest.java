@@ -366,4 +366,13 @@ class QuestionCardTest {
                 .singleElement().satisfies(n -> assertThat(n.access().checked()).contains(lotus.api.Access.Checked.ON));
         assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.CHECKBOX).hasSize(4);
     }
+
+    @Example
+    void returnTypedInTheSameFrameAsTextSendsTheText() {
+        var app = harness(root, new Asker());
+        app.type("Set it up").key("enter").settle();
+        app.type("x").key("enter").settle();
+        assertThat(card(app).picks()).allMatch(p -> p.chosen().isEmpty());
+        assertThat(app.state().harness().draft()).isEmpty();
+    }
 }

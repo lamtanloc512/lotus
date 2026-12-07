@@ -883,6 +883,14 @@ final class Harness {
     record Answer(boolean allow) implements Msg {
     }
 
+    /**
+     * Key {@code key} that the composer handed the questions' card while it looked empty: {@code card} when it still
+     * is, else what the composer does with the key (Return sends, the command key with Return queues or sends as
+     * the settings say, the arrows nothing), since the text typed before it may not have been drawn yet.
+     */
+    record ComposerKey(String key, Msg card) implements Msg {
+    }
+
     /** A step on the card of call {@code call}'s questions. */
     record Asking(String call, QuestionCard.Step step) implements Msg {
     }
@@ -1493,6 +1501,17 @@ final class Harness {
                 yield Next.of(m.harness(h.put(next).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
                         Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, inputs, mode,
                                 e -> emit.accept(new Ran(run, new Event(id, e)))), r -> new Ran(run, new Ended(id, r))));
+            }
+            case ComposerKey(var key, var card) -> {
+                if (h.draft().isEmpty()) {
+                    yield update(m, card, env);
+                }
+                boolean modifierSends = m.prefs().options().bool(GitAiSettings.MODIFIER_SENDS);
+                yield switch (key) {
+                    case "enter" -> modifierSends ? Next.of(m) : update(m, new Send(), env);
+                    case "mod-enter" -> update(m, modifierSends ? new Send() : new Queue(), env);
+                    default -> Next.of(m);
+                };
             }
             case Asking(var call, var step) -> {
                 var asked = QuestionCard.asked(h.session()).stream().filter(a -> a.tool().call().equals(call)).findFirst();

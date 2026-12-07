@@ -164,8 +164,10 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
      * Return. None of them types, so what the user types still goes into the composer.
      */
     static java.util.Map<String, Pad.Msg> composerKeys(String call) {
-        return java.util.Map.of("up", new Harness.Asking(call, new Move(-1)), "down", new Harness.Asking(call, new Move(1)),
-                "enter", new Harness.Asking(call, new Here()), "mod-enter", new Harness.Answer(true));
+        return java.util.Map.of("up", new Harness.ComposerKey("up", new Harness.Asking(call, new Move(-1))),
+                "down", new Harness.ComposerKey("down", new Harness.Asking(call, new Move(1))),
+                "enter", new Harness.ComposerKey("enter", new Harness.Asking(call, new Here())),
+                "mod-enter", new Harness.ComposerKey("mod-enter", new Harness.Answer(true)));
     }
 
     /** What an answer reads as while the user has not given it, once they dismissed it, and once the run ended. */
