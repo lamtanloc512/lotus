@@ -20,7 +20,9 @@ một hình chuyển động lệch nhau được, và cái nào cũng xin một
   period và cùng số trang lật trang cùng lúc. Khi giảm chuyển động, nó hiện hình đầu tiên và không xin frame nào.
 - **Chỉ vẽ khi trang đổi.** `Interaction.nextFrameAt` xin `now` khi một `Spin`, `Pulse` hay `Shimmer` đang hiện, như
   trước; khi chỉ có flipbook, nó xin thời điểm đổi trang sớm nhất (`Stage.nextChange`, tính từ cùng
-  `floor(now / step)` nên không bao giờ hẹn một thời điểm trước khi trang đổi). Bước của các cycle đang hiện được tìm
+  `floor(now / step)` nên hẹn đúng lúc trang đổi: không bao giờ trước, cũng không bao giờ sau, vì điểm đầu trang đã
+  làm tròn `(k + 1) * step` được dời từng số double một tới đúng thời điểm đầu tiên của trang kế;
+  `StageLawsTest.theNextChangeIsNeverPastThePageTurn` giữ lại trường hợp CI trên macOS tìm ra). Bước của các cycle đang hiện được tìm
   một lần mỗi frame đã layout (`Measured.cycling`), và flipbook một trang không xin gì.
 - **Painter vẽ, vừa khít trong box.** `Stage.Layer` của overlay mang trang hiện tại (`Stage.Page`: số thứ tự và hình),
   vẽ sau box và các con của nó, trước shimmer, căn giữa và co cho vừa (`Layout.fit`). `Headless.dump` ghi `frame=i`

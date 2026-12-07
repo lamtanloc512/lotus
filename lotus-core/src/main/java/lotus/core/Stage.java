@@ -334,12 +334,19 @@ public record Stage(boolean mounted, Map<NodeId, Presence> present, List<Ghost> 
         };
     }
 
-    /** The first instant after {@code now} at which a picture that changes every {@code step} seconds changes. */
+    /**
+     * The first instant after {@code now} at which a picture that changes every {@code step} seconds changes: the
+     * smallest double past {@code now} whose page ({@code floor(t / step)}) is not {@code now}'s. The page's start
+     * {@code (k + 1) * step} is rounded, so it is moved up or down by single steps of the doubles until it is exact.
+     */
     static double nextChange(double now, double step) {
         double k = Math.floor(now / step);
         double next = Math.max((k + 1) * step, Math.nextUp(now));
         for (int i = 0; i < 64 && Math.floor(next / step) <= k; i++) {
             next = Math.nextUp(next);
+        }
+        for (int i = 0; i < 64 && Math.nextDown(next) > now && Math.floor(Math.nextDown(next) / step) > k; i++) {
+            next = Math.nextDown(next);
         }
         return next;
     }

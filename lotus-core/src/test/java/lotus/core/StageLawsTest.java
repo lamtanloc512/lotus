@@ -146,6 +146,16 @@ class StageLawsTest {
         assertThat(next - t).isLessThanOrEqualTo(book.step() * (1 + 1e-9));
         double inside = Math.max(t, Math.min(t + (next - t) * into, Math.nextDown(next)));
         assertThat(Stage.frame(book, inside, false)).isEqualTo(Stage.frame(book, t, false));
+        assertThat(Math.floor(next / book.step())).isGreaterThan(Math.floor(t / book.step()));
+        if (Math.nextDown(next) > t) {
+            assertThat(Math.floor(Math.nextDown(next) / book.step())).isEqualTo(Math.floor(t / book.step()));
+        }
+    }
+
+    /** The sample macOS CI found: the next change, rounded from the page's start, lay past the real one. */
+    @net.jqwik.api.Example
+    void theNextChangeIsNeverPastThePageTurn() {
+        aFlipbookHoldsItsPageUntilTheNextChange(11, 0.1, 231.7, 0.26);
     }
 
     @Property

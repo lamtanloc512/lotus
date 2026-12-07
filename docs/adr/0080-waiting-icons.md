@@ -20,7 +20,9 @@ drawing against each other, and each asks for a frame at every refresh while it 
   their pages together. With reduced motion it shows its first drawing and asks for no frame.
 - **Frames only when a page changes.** `Interaction.nextFrameAt` asks for `now` while a `Spin`, `Pulse` or `Shimmer` is
   visible, as before; when only flipbooks are, it asks for the earliest next page change (`Stage.nextChange`, computed
-  from the same `floor(now / step)` so it never names a moment before the page changes). The steps of the visible
+  from the same `floor(now / step)` so it names exactly the page change: never a moment before it, and never one
+  after it, since the rounded page start `(k + 1) * step` is moved double by double onto the first instant of the next
+  page; `StageLawsTest.theNextChangeIsNeverPastThePageTurn` keeps the case macOS CI found). The steps of the visible
   cycles are found once per laid-out frame (`Measured.cycling`), and a one-page flipbook asks for nothing.
 - **Drawn by the painter, fitted in the box.** The overlay's `Stage.Layer` carries the page (`Stage.Page`: its index
   and drawing), drawn after the box and its children and before a shimmer, centred and scaled to fit
