@@ -1474,6 +1474,26 @@ class CodeTest {
         assertThat(app.state().code().tabstops()).as("Tab at the final place ends the snippet").isEmpty();
     }
 
+    @Example
+    void aCompletionThatAsksForTheSignatureShowsItInsideTheCall() throws IOException {
+        var port = new Scripted();
+        port.signature = Optional.of(new Lsp.Signature("join(a: str, *paths: str) -> str", ""));
+        var app = open(hoverPad(port, Pad.Shell.NONE, 3));
+        var doc = app.state().doc().orElseThrow();
+        int line = doc.text().toString().indexOf("print");
+        app.send(new Code.GoTo(doc.path().orElseThrow(), new Lsp.Span(Lsp.pos(doc.text(), line),
+                Lsp.pos(doc.text(), line)))).settle();
+        var read = Snippet.parse("join($1)$0");
+        var call = new Lsp.Completion("join", "", read.text(), Lsp.Kind.FUNCTION, Optional.empty(), "join", List.of(),
+                "", 0, read.stops(), "editor.action.triggerParameterHints");
+        app.send(new Code.Completed(doc.id(), line, lotus.api.Result.ok(List.of(call)))).settle();
+        app.send(new Code.Accept()).settle();
+
+        assertThat(app.state().found()).contains(new lotus.api.TextRange(line + 5, line + 5));
+        assertThat(app.state().code().popup()).as("the signature of the call it opened")
+                .containsInstanceOf(Code.Signature.class);
+    }
+
     private static Lsp.Completion unresolved(String label, long ref) {
         return new Lsp.Completion(label, "", label, Lsp.Kind.MODULE, Optional.empty(), label, List.of(), "", ref);
     }

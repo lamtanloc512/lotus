@@ -1135,7 +1135,10 @@ final class Code {
             case AskSignature() -> m.doc().filter(d -> served(d, env)).map(d -> askSignature(m, d, true, env))
                     .orElse(noServer(m));
             case Signed(var doc, var text, var caret, var byHand, var sig) -> {
-                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && x.caret().index() == caret);
+                // the caret is there, or is about to be: a completion just typed put it there and the editor has not
+                // said so yet
+                var d = m.doc().filter(x -> x.id() == doc && x.text().equals(text) && (x.caret().index() == caret
+                        || m.found().filter(f -> f.end() == caret).isPresent()));
                 if (d.isEmpty() || c.popup().filter(p -> p instanceof Completions || p instanceof Actions).isPresent()) {
                     yield Next.of(m); // stale, or a list has the keys: it wins
                 }
@@ -2000,14 +2003,39 @@ final class Code {
         var text = lotus.api.Rope.of(done.text());
         int start = done.caret() - item.insert().length();
         var stops = Tabstops.of(list.doc(), start, item.stops());
+        var selected = stops.map(Tabstops::current).orElse(new TextRange(done.caret(), done.caret()));
         var typed = m.doc(d.get().text(text)).code(m.code().popup(Optional.empty()).typed(false).tabstops(stops))
-                .found(Optional.of(stops.map(Tabstops::current).orElse(new TextRange(done.caret(), done.caret()))));
+                .found(Optional.of(selected));
+        var then = followUp(typed, typed.doc().orElseThrow(), selected.end(), item, env);
         if (!item.unresolved() || !item.also().isEmpty() || d.get().path().isEmpty()) {
-            return Next.of(typed);
+            return then;
         }
         var file = d.get().path().get();
-        return Next.of(typed, Cmd.perform(() -> env.languages().resolve(file, item),
-                r -> new Imports(list.doc(), start, done.caret(), text, r)));
+        return Next.of(then.state(), then.cmd().combine(Cmd.perform(() -> env.languages().resolve(file, item),
+                r -> new Imports(list.doc(), start, done.caret(), text, r))));
+    }
+
+    /**
+     * What a completion's command asks of the editor once it is typed, with the caret at {@code caret}: the signature
+     * of the call it opened, or completions again; nothing else (a command for the server alone is not run).
+     */
+    private static Next<Pad.Model, Pad.Msg> followUp(Pad.Model m, Pad.Doc d, int caret, Lsp.Completion item,
+                                                     Pad.Env env) {
+        if (d.path().isEmpty() || !served(d, env)) {
+            return Next.of(m);
+        }
+        var file = d.path().get();
+        var text = d.text();
+        var pos = Lsp.pos(text, caret);
+        if (item.asksSignature() && m.prefs().options().bool("auto_signature_help")) {
+            return Next.of(m, Cmd.perform(() -> env.languages().signature(file, pos),
+                    r -> new Signed(d.id(), text, caret, false, r)));
+        }
+        if (item.asksCompletions()) {
+            int from = Lsp.wordStart(text, caret);
+            return Next.of(m, Cmd.perform(() -> env.languages().complete(file, pos), r -> new Completed(d.id(), from, r)));
+        }
+        return Next.of(m);
     }
 
     /** Makes the edits a late answer gives for a completion already typed (see {@link Imports}). */

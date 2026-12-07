@@ -53,3 +53,8 @@
   text typed at its ends, the others do not; a late import moves it whole (`Tabstops.shifted`). A stop written more than
   once is selected at its first place only: the editor has one selection, so mirrors are not typed into together. Laws
   in `TabstopsLawsTest`; through the real Tab key in `CodeTest` (`aSnippetSelectsItsPlacesOneTabAtATime`).
+- **An item's command.** `Lsp.Completion.command` keeps the name of the command an item carries. Once it is typed,
+  one that ends in `triggerParameterHints` asks for the signature of the call it opened (when Settings shows signatures
+  as you type) and `editor.action.triggerSuggest` lists completions again; a command for the server alone is not run.
+  The signature's answer counts while the caret is where the completion put it, even before the editor has said so
+  (`Pad.Model.found`). Test in `CodeTest` (`aCompletionThatAsksForTheSignatureShowsItInsideTheCall`).

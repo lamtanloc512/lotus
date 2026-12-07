@@ -52,3 +52,8 @@
   import đến muộn dịch nó nguyên khối (`Tabstops.shifted`). Điểm dừng viết nhiều lần chỉ được chọn ở chỗ đầu tiên:
   editor chỉ có một vùng chọn nên các bản lặp không được gõ cùng lúc. Luật trong `TabstopsLawsTest`; qua phím Tab thật
   trong `CodeTest` (`aSnippetSelectsItsPlacesOneTabAtATime`).
+- **Lệnh của một mục.** `Lsp.Completion.command` giữ tên lệnh mà mục mang theo. Sau khi gõ xong, lệnh kết thúc bằng
+  `triggerParameterHints` hỏi chữ ký của lời gọi vừa mở (khi Settings bật hiện chữ ký lúc gõ), còn
+  `editor.action.triggerSuggest` liệt kê gợi ý lần nữa; lệnh chỉ dành cho server thì không chạy. Câu trả lời chữ ký
+  được nhận khi con trỏ đang ở chỗ mục vừa gõ đặt nó, kể cả trước khi editor báo lại (`Pad.Model.found`). Test trong
+  `CodeTest` (`aCompletionThatAsksForTheSignatureShowsItInsideTheCall`).

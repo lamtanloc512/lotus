@@ -1088,7 +1088,8 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 ? item.getDocumentation().getLeft() : item.getDocumentation().getRight().getValue();
         return new Lsp.Completion(item.getLabel(), detail.lines().findFirst().orElse(""), insert, kind(item.getKind()),
                 edit, item.getSortText() != null ? item.getSortText() : item.getLabel(), also,
-                doc == null ? "" : doc.strip(), ref, stops);
+                doc == null ? "" : doc.strip(), ref, stops,
+                item.getCommand() == null || item.getCommand().getCommand() == null ? "" : item.getCommand().getCommand());
     }
 
     private static Lsp.Kind kind(CompletionItemKind k) {

@@ -102,11 +102,13 @@ final class Lsp {
      * @param doc    what it is, as the server's Markdown (or plain text), or {@code ""}
      * @param ref    names the server's item for {@code completionItem/resolve}, which fills in what a listing leaves
      *               out; {@code 0} when there is nothing to ask (the server does not resolve, or it was resolved)
-     * @param stops  where Tab goes in {@code insert} once it is typed, when it is a snippet ({@link Snippet#stops}, the
-     *               final stop last); empty for plain text
+     * @param stops   where Tab goes in {@code insert} once it is typed, when it is a snippet ({@link Snippet#stops}, the
+     *                final stop last); empty for plain text
+     * @param command what the editor does once it is typed, as the server names it
+     *                ({@code editor.action.triggerParameterHints}), or {@code ""}
      */
     record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
-                      List<Edit> also, String doc, long ref, List<Snippet.Stop> stops) {
+                      List<Edit> also, String doc, long ref, List<Snippet.Stop> stops, String command) {
         Completion {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(detail, "detail");
@@ -117,12 +119,29 @@ final class Lsp {
             also = List.copyOf(also);
             Objects.requireNonNull(doc, "doc");
             stops = List.copyOf(stops);
+            Objects.requireNonNull(command, "command");
+        }
+
+        /** One whose typing is all there is to do. */
+        Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
+                   List<Edit> also, String doc, long ref, List<Snippet.Stop> stops) {
+            this(label, detail, insert, kind, edit, sort, also, doc, ref, stops, "");
+        }
+
+        /** Whether typing it should show the signature of the call it opened. */
+        boolean asksSignature() {
+            return command.endsWith("triggerParameterHints");
+        }
+
+        /** Whether typing it should list completions again (a module path, then its members). */
+        boolean asksCompletions() {
+            return command.equals("editor.action.triggerSuggest");
         }
 
         /** One with plain text to type. */
         Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
                    List<Edit> also, String doc, long ref) {
-            this(label, detail, insert, kind, edit, sort, also, doc, ref, List.of());
+            this(label, detail, insert, kind, edit, sort, also, doc, ref, List.of(), "");
         }
 
         /** One that changes nothing but the word it completes, with nothing more to ask. */
@@ -146,7 +165,8 @@ final class Lsp {
         return new Completion(listed.label(), answer.detail().isBlank() ? listed.detail() : answer.detail(),
                 listed.insert(), listed.kind(), listed.edit(), listed.sort(),
                 listed.also().isEmpty() ? answer.also() : listed.also(),
-                answer.doc().isBlank() ? listed.doc() : answer.doc(), 0, listed.stops());
+                answer.doc().isBlank() ? listed.doc() : answer.doc(), 0, listed.stops(),
+                listed.command().isEmpty() ? answer.command() : listed.command());
     }
 
     /**

@@ -459,6 +459,9 @@ class LspClientsTest {
         var c = LspClients.completion(item);
         assertThat(c.insert()).isEqualTo("substring(beginIndex, endIndex)");
         assertThat(c.stops()).extracting(Snippet.Stop::number).containsExactly(1, 2, 0);
+        assertThat(c.asksSignature()).isFalse();
+        item.setCommand(new org.eclipse.lsp4j.Command("Trigger parameter hints", "editor.action.triggerParameterHints"));
+        assertThat(LspClients.completion(item).asksSignature()).isTrue();
         var plain = new org.eclipse.lsp4j.CompletionItem("trim");
         plain.setInsertText("trim()$0");
         plain.setInsertTextFormat(org.eclipse.lsp4j.InsertTextFormat.Snippet);
