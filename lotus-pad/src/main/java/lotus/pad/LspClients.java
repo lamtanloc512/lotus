@@ -119,9 +119,18 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             install = Map.copyOf(install);
         }
 
-        /** {@code line} installs the server on every platform. */
+        /** {@code line} installs the server on every platform, npm called as {@code npm.cmd} on Windows. */
         Spec(String id, List<String> extensions, List<List<String>> commands, String line) {
-            this(id, extensions, commands, Map.of(Platform.MAC, line, Platform.LINUX, line, Platform.WINDOWS, line));
+            this(id, extensions, commands, Map.of(Platform.MAC, line, Platform.LINUX, line, Platform.WINDOWS,
+                    onWindows(line)));
+        }
+
+        /**
+         * {@code line} as Windows runs it in Command Prompt and in PowerShell: {@code npm} as {@code npm.cmd}, since
+         * PowerShell would pick {@code npm.ps1}, which its default execution policy blocks. Pure.
+         */
+        static String onWindows(String line) {
+            return line.startsWith("npm ") ? "npm.cmd " + line.substring("npm ".length()) : line;
         }
 
         /** How to install the server on {@code p}, if there is a command for it. */

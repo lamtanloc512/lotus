@@ -25,12 +25,4 @@ enum WindowFrame {
             case LINUX -> AS_MADE;
         };
     }
-
-    /**
-     * Whether pressing a {@code dragWindow()} box moves the window on {@code platform}: only on macOS, where a drawn
-     * bar replaces the system's; elsewhere the system's title bar stays above it and moves the window.
-     */
-    static boolean dragsWindow(Platform platform) {
-        return platform == Platform.MAC;
-    }
 }

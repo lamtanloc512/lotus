@@ -41,7 +41,12 @@ public record WindowOptions(String title, Size size, Color background, Color tex
 
         /** Whether the program should leave room for the window buttons: a drawn bar, on macOS. */
         public boolean inset() {
-            return this == DRAWN && lotus.api.Platform.current() == lotus.api.Platform.MAC;
+            return inset(lotus.api.Platform.current());
+        }
+
+        /** Whether a program on {@code platform} should leave room for the window buttons: a drawn bar, on macOS. */
+        public boolean inset(lotus.api.Platform platform) {
+            return this == DRAWN && platform == lotus.api.Platform.MAC;
         }
     }
 

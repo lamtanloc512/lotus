@@ -675,14 +675,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
                 case Interaction.HidePointer<M> _ -> window.hideMouseCursorUntilMoved(true);
-                case Interaction.MoveWindow<M>(var clicks) when WindowFrame.dragsWindow(platform) -> {
+                case Interaction.MoveWindow<M>(var clicks) -> {
                     try {
                         MacApp.titlebarPress(clicks);
                     } catch (RuntimeException e) {
                         System.err.println("lotus: could not move the window: " + e);
                     }
                 }
-                case Interaction.MoveWindow<M> _ -> { }
             }
         }
         if (loop.window(Interaction.windows(input))) {

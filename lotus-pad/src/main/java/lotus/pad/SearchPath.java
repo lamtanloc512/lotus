@@ -39,12 +39,26 @@ final class SearchPath {
     }
 
     /**
-     * The folders package and version managers put programs in under {@code home}, given what each node version
-     * folder holds: nvm's versions newest first.
+     * The folders package managers and installers put programs in on {@code platform}, under {@code home}, given what
+     * each node version folder holds: nvm's versions newest first. On Windows, where an installer adds its folder
+     * only to the user's saved {@code PATH}, which a running app does not see: Claude Code's
+     * ({@code %USERPROFILE%\.local\bin}), Codex's ({@code %LOCALAPPDATA%\Programs\OpenAI\Codex\bin}), npm's
+     * global one ({@code %APPDATA%\npm}), Cargo's, Go's and Bun's; a variable {@code env} lacks names no folder. Pure.
      *
+     * @param env the environment, read for {@code LOCALAPPDATA} and {@code APPDATA} on Windows
      * @param nvm the names of the folders in {@code ~/.nvm/versions/node} ({@code v22.1.0}...)
      */
-    static List<String> known(String home, List<String> nvm) {
+    static List<String> known(lotus.api.Platform platform, java.util.Map<String, String> env, String home,
+                              List<String> nvm) {
+        if (platform == lotus.api.Platform.WINDOWS) {
+            var out = new ArrayList<String>();
+            out.add(home + "\\.local\\bin");
+            Optional.ofNullable(env.get("LOCALAPPDATA")).filter(v -> !v.isBlank())
+                    .ifPresent(v -> out.add(v + "\\Programs\\OpenAI\\Codex\\bin"));
+            Optional.ofNullable(env.get("APPDATA")).filter(v -> !v.isBlank()).ifPresent(v -> out.add(v + "\\npm"));
+            out.addAll(List.of(home + "\\.cargo\\bin", home + "\\go\\bin", home + "\\.bun\\bin"));
+            return out;
+        }
         var out = new ArrayList<String>();
         out.addAll(List.of("/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin", home + "/.volta/bin",
                 home + "/.npm-global/bin", home + "/.bun/bin", home + "/Library/pnpm", home + "/.local/share/pnpm",
@@ -123,7 +137,7 @@ final class SearchPath {
         } catch (IOException | RuntimeException e) {
             // no nvm
         }
-        dirs.addAll(known(home, nvm));
+        dirs.addAll(known(lotus.api.Platform.current(), System.getenv(), home, nvm));
         var out = new ArrayList<Path>();
         for (var d : dirs) {
             if (!d.isBlank()) {
