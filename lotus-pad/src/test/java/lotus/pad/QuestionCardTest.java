@@ -348,4 +348,22 @@ class QuestionCardTest {
         assertThat(chat.settled("s2", java.util.Set.of()).asks()).containsOnlyKeys(Chat.card("s1", "q1"));
         assertThat(chat.settled("s2", java.util.Set.of("q1"))).isSameAs(chat);
     }
+
+    @Example
+    void aReaderHearsEachOptionAsARadioOrACheckboxWithItsState() {
+        var app = harness(root, new Asker());
+        app.type("Set it up").key("enter").settle();
+        app.press("Redis").settle().press("Auth").settle();
+        var nodes = app.access().nodes();
+        assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.RADIO && n.name().startsWith("Redis"))
+                .singleElement().satisfies(n -> {
+                    assertThat(n.name()).isEqualTo("Redis, In memory, fast");
+                    assertThat(n.access().checked()).contains(lotus.api.Access.Checked.ON);
+                });
+        assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.RADIO && n.name().startsWith("Postgres"))
+                .singleElement().satisfies(n -> assertThat(n.access().checked()).contains(lotus.api.Access.Checked.OFF));
+        assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.CHECKBOX && n.name().startsWith("Auth"))
+                .singleElement().satisfies(n -> assertThat(n.access().checked()).contains(lotus.api.Access.Checked.ON));
+        assertThat(nodes).filteredOn(n -> n.role() == lotus.api.Role.CHECKBOX).hasSize(4);
+    }
 }

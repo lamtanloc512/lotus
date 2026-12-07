@@ -250,14 +250,15 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
             if (!option.description().isBlank()) {
                 words.add(k.text(option.description(), Type.XS).color(t.mutedForeground()).key("description"));
             }
+            var named = option.description().isBlank() ? option.label() : option.label() + ", " + option.description();
             rows.add(option(q.multi(), pick.chosen().contains(o), card.row() == row(a.questions(), i, o),
-                    ui.column(words).gap(t.space(0.5f)).grow(1), o + 1, new Harness.Asking(call, new Toggle(i, o)), k)
+                    ui.column(words).gap(t.space(0.5f)).grow(1), o + 1, named, new Harness.Asking(call, new Toggle(i, o)), k)
                     .key(o));
         }
         var other = k.input(pick.other(), "Other…", text -> new Harness.Asking(call, new Typed(i, text)),
                 Kit.Size.SM, q.text()).grow(1);
         rows.add(option(q.multi(), pick.chosen().contains(q.other()), card.row() == row(a.questions(), i, q.other()),
-                other, 0, new Harness.Asking(call, new Toggle(i, q.other())), k).key("other"));
+                other, 0, "Other", new Harness.Asking(call, new Toggle(i, q.other())), k).key("other"));
         var block = ui.column(ui.row(head).gap(t.space(2)).align(Align.CENTER), ui.column(rows).gap(t.space(0.5f)))
                 .gap(t.space(2));
         for (int o = 0; o < Math.min(q.options().size(), 9); o++) {
@@ -267,7 +268,7 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
     }
 
     private static Node.Box<Pad.Msg> option(boolean multi, boolean on, boolean here, Node<Pad.Msg> body, int number,
-                                            Pad.Msg press, Kit<Pad.Msg> k) {
+                                            String name, Pad.Msg press, Kit<Pad.Msg> k) {
         var ui = k.ui();
         var t = k.theme();
         var size = t.space(4);
@@ -287,7 +288,8 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         }
         var row = ui.row(cells).gap(t.space(3)).align(Align.CENTER).padding(Insets.symmetric(t.space(1.5f), t.space(2)))
                 .radius(t.radiusMd()).hover(Style.empty().background(k.hover()))
-                .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(press);
+                .active(Style.empty().background(k.pressed())).transition(Kit.COLORS).onPress(press)
+                .access(lotus.api.Access.of(multi ? lotus.api.Role.CHECKBOX : lotus.api.Role.RADIO).label(name).checked(on));
         return here ? row.background(k.hover()) : row;
     }
 
