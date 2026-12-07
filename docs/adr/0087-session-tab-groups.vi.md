@@ -47,14 +47,20 @@
   (`Workspace.SessionTab.collapsed`, `apart`). File không có các dòng này vẫn đọc như trước: không nhóm nào gập, không
   ai bị tách. Khi khôi phục, các tab được xếp theo thứ tự đã lưu bằng `Layout.arranged`, giữ nhóm nguyên vẹn.
 - **Session hiện cùng session đã khởi động nó.** `Harness.shownTabs` hiện một tab nếu tổ tiên gốc của nó thuộc
-  project đang làm, dù bản thân session làm việc ở đâu, nên một nhóm không bao giờ bị chia giữa các project.
+  project đang làm, dù bản thân session làm việc ở đâu, nên một nhóm không bao giờ bị chia giữa các project. Mở
+  project hay khôi phục workspace của nó vẫn giữ session đang hiện như thế (`Harness.ofWorkingProject`).
 - **Session có thư mục đã mất thì chỉ đọc.** Hiện một session làm việc ngoài thư mục của cửa sổ không còn chuyển cửa
   sổ ngay: `showSession` chọn nó rồi hỏi bằng một command xem thư mục của nó còn không (`Harness.FolderChecked`). Còn
   thì cửa sổ đi theo như trước; mất thì cửa sổ ở yên, `Layout.gone` giữ câu trả lời, và mỗi lần session được hiện lại
-  thì hỏi lại. Session đã mất thư mục vẫn hiện transcript, composer chỉ còn một dòng mờ nêu worktree đã bị xoá
+  thì hỏi lại, dù nó được hiện bằng cách nào: `Pad.update` cho mọi bước đi qua `Harness.checked`, hàm này hỏi mà không
+  đi theo khi id của session đang hiện đổi (xoá session đang hiện thì hiện session bên cạnh, mở một project, khôi phục
+  workspace). Session đã mất thư mục vẫn hiện transcript, composer chỉ còn một dòng mờ nêu worktree đã bị xoá
   (`Harness.goneLine`), và tab của nó mờ đi kèm biểu tượng ổ khoá. `Harness.submit` và `Harness.send` từ chối nó bằng
   một toast (nên Enter, yêu cầu đang xếp hàng, steer của người dùng và yêu cầu tiếp theo từ bot không bao giờ tới
-  backend), và `message_session` trả lời rằng session chỉ đọc.
+  backend), và `message_session` trả lời rằng session chỉ đọc. Command của `send` xem lại một lần nữa trước khi
+  backend chạy, phòng khi thư mục bị xoá sau lúc session được hiện: nó đánh dấu session đã mất và kết thúc lượt bằng
+  dòng chỉ đọc. Compact Conversation và `/compact` cũng từ chối session đã mất như vậy (`Harness.compact`), nên không
+  có bản tóm tắt nào được xin từ backend trong một thư mục đã mất.
 
 ## Hệ quả
 
@@ -74,5 +80,7 @@
   làm và đang chờ, nhấp nháy, và mở ra cho một session đang ẩn; gập nhóm của session con đang hiện thì hiện gốc;
   Ungroup và Remove from Group giữ tab và được lưu; Close Group hỏi trước rồi chỉ đóng tab; chip kéo cả nhóm và tab vẫn
   ở trong nhóm; workspace giữ nhóm gập và session bị tách, và đọc được file cũ; session có worktree đã mất giữ cửa sổ
-  ở yên, hiện dòng chỉ đọc, từ chối Send và `message_session`, và làm việc lại khi thư mục trở lại.
+  ở yên, hiện dòng chỉ đọc, từ chối Send và `message_session`, và làm việc lại khi thư mục trở lại; xoá session đang
+  hiện để hiện một session đã mất, gửi vào một thư mục bị xoá sau khi session được hiện, và compact một session đã mất
+  đều không tới backend. `WorkspaceTest`: session được mang lại lúc mở app mà worktree đã bị xoá thì chỉ đọc.
 - `TabGroupShots` vẽ nhóm đang mở, nhóm gập với một session đang chờ, và một session chỉ đọc, sáng và tối.

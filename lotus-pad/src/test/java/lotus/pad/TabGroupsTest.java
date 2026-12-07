@@ -315,4 +315,88 @@ class TabGroupsTest {
         assertThat(app.state().harness().layout().gone(child)).as("checked again when shown").isFalse();
         assertThat(app.state().root()).isEqualTo(tree.toAbsolutePath().normalize());
     }
+
+    static final class Summing extends CrewTest.Crewed {
+        final List<Path> summed = new java.util.ArrayList<>();
+
+        @Override
+        public String summarize(Path folder, String prompt) {
+            summed.add(folder);
+            return "summary";
+        }
+    }
+
+    private record Child(Headless<Pad.Model, Pad.Msg> app, String main, String child, Path tree) {
+    }
+
+    private Child spawnedInATree(CrewTest.Crewed agent) throws IOException {
+        agent.bots = List.of(new Bots.Bot("reviewer", "Reviewer", "Reads a diff", "Be terse.",
+                AgentSettings.Provider.CLAUDE_CODE, "", "claude-sonnet-4-6", AgentSettings.Effort.HIGH,
+                Session.Mode.AUTO, true));
+        var app = pad(agent);
+        app.type("Ship the feature").key("enter").settle();
+        var main = app.state().harness().session().id();
+        var request = new CrewDesk.Spawn(main, "reviewer", "Review", "Review the diff", new CompletableFuture<>());
+        app.send(new Crews.Asked(request)).settle();
+        var child = app.state().harness().layout().tabs().getLast();
+        var tree = Files.createDirectories(root.resolve("trees").resolve(child));
+        app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+        return new Child(app, main, child, tree);
+    }
+
+    /** A session whose worktree is gone is read-only however it comes to be shown: here, by deleting the shown one. */
+    @Example
+    void aGoneSessionShownByDeletingTheShownOneIsReadOnly() throws IOException {
+        var agent = new CrewTest.Crewed();
+        var c = spawnedInATree(agent);
+        var app = c.app();
+        Files.delete(c.tree());
+        app.send(new Harness.NewSession()).settle();
+        var h = app.state().harness();
+        var other = h.session().id();
+        var before = agent.requests.size();
+
+        app.send(new Menus.DeleteSession(h.sessions().indexOf(h.byId(other).orElseThrow()))).settle();
+
+        assertThat(app.state().harness().session().id()).isEqualTo(c.child());
+        assertThat(app.state().harness().layout().gone(c.child())).isTrue();
+        assertThat(app.dump()).contains("worktree was removed").doesNotContain("composer-text");
+        app.send(new Harness.Draft(Optional.of(c.child()), "Go on")).send(new Harness.Send(Optional.of(c.child())))
+                .settle();
+        assertThat(agent.requests).hasSize(before);
+    }
+
+    /** A send whose folder went away after the session was shown never reaches the agent, and marks it read-only. */
+    @Example
+    void aSendIntoAFolderGoneSinceItWasShownIsRefused() throws IOException {
+        var agent = new CrewTest.Crewed();
+        var c = spawnedInATree(agent);
+        var app = c.app();
+        app.send(new Harness.PickSession(index(app, c.child()))).settle();
+        assertThat(app.state().harness().layout().gone(c.child())).isFalse();
+        Files.delete(c.tree());
+        var before = agent.requests.size();
+
+        app.send(new Harness.Draft(Optional.of(c.child()), "Go on")).send(new Harness.Send(Optional.of(c.child())))
+                .settle();
+
+        assertThat(agent.requests).hasSize(before);
+        assertThat(app.state().harness().layout().gone(c.child())).isTrue();
+        assertThat(app.dump()).contains("worktree was removed");
+    }
+
+    /** Compacting a read-only session asks no model for a summary. */
+    @Example
+    void aGoneSessionIsNotCompacted() throws IOException {
+        var agent = new Summing();
+        var c = spawnedInATree(agent);
+        var app = c.app();
+        Files.delete(c.tree());
+        app.send(new Harness.PickSession(index(app, c.child()))).settle();
+        assertThat(app.state().harness().layout().gone(c.child())).isTrue();
+
+        app.send(new Harness.Compact()).settle();
+
+        assertThat(agent.summed).isEmpty();
+    }
 }

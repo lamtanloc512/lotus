@@ -1289,7 +1289,8 @@ final class Menus {
         height += 3 * line;
 
         var actions = new ArrayList<lotus.api.Node.Keyed<Pad.Msg>>();
-        boolean canCompact = !h.session().busy() && h.session().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
+        boolean canCompact = !h.session().busy() && !h.layout().gone(h.session().id())
+                && h.session().items().stream().anyMatch(i -> i instanceof lotus.agent.Session.User);
         if (canCompact) {
             actions.add(HarnessView.quiet(k, Icons.SCISSORS, "Compact now", new Harness.Compact()).key("compact"));
         }

@@ -139,9 +139,13 @@ class WorkspaceTest {
     }
 
     private Headless<Pad.Model, Pad.Msg> launch(boolean fresh, Prefs prefs) {
+        return launch(fresh, prefs, new Quick(pausing));
+    }
+
+    private Headless<Pad.Model, Pad.Msg> launch(boolean fresh, Prefs prefs, AgentPort agent) {
         now += 100_000;
         long at = now;
-        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, new Quick(pausing), p -> { }, Pad.Watcher.NONE,
+        var env = new Pad.Env(quits::incrementAndGet, () -> chosen, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
                 Pad.Shell.NONE, List::of, language, new SessionFiles(sessions, at, () -> at),
                 lotus.git.GitPort.NONE, port, unsaved, store);
         return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN, prefs,
@@ -761,5 +765,38 @@ class WorkspaceTest {
         assertThat(b.dirty()).isTrue();
         assertThat(again.state().docs().get(0).dirty()).isFalse();
         assertThat(again.state().panes().split()).isTrue();
+    }
+
+    /** A session brought back at launch whose worktree was removed meanwhile is read-only. */
+    @Example
+    void aSessionBroughtBackWhoseWorktreeIsGoneIsReadOnly() throws IOException {
+        var agent = new CrewTest.Crewed();
+        var app = launch(false, Prefs.DEFAULT, agent);
+        app.type("Ship the feature").key("enter").settle();
+        var main = app.state().harness().session().id();
+        var request = new CrewDesk.Spawn(main, "reviewer", "Review", "Review the diff",
+                new java.util.concurrent.CompletableFuture<>());
+        app.send(new Crews.Asked(request)).settle();
+        var child = app.state().harness().layout().tabs().getLast();
+        var tree = Files.createDirectories(root.resolve("trees").resolve(child));
+        app.send(new Crews.TreeMade(request, child, "reviewer", lotus.api.Result.ok(tree))).settle();
+        app.send(new Harness.NewSession()).settle();
+        var h = app.state().harness();
+        app.send(new Menus.DeleteSession(h.sessions().indexOf(h.byId(h.session().id()).orElseThrow()))).settle();
+        assertThat(app.state().harness().session().id()).isEqualTo(child);
+        assertThat(app.state().root()).isEqualTo(root);
+        app.send(new Pad.Quit()).settle();
+        Files.delete(tree);
+        var requests = agent.requests.size();
+
+        var again = launch(false, Prefs.DEFAULT, agent);
+
+        var shown = again.state().harness().session();
+        assertThat(shown.title()).isEqualTo("Review");
+        assertThat(again.state().harness().layout().gone(shown.id())).isTrue();
+        assertThat(again.dump()).contains("worktree was removed").doesNotContain("composer-text");
+        again.send(new Harness.Draft(Optional.of(shown.id()), "Go on")).send(new Harness.Send(Optional.of(shown.id())))
+                .settle();
+        assertThat(agent.requests).hasSize(requests);
     }
 }

@@ -1046,10 +1046,10 @@ final class Harness {
     }
 
     /**
-     * Whether session {@code id}'s working folder {@code root} is there, asked as it was shown: there, the window
-     * follows it there; gone, the session is read-only and the window stays.
+     * Whether session {@code id}'s working folder {@code root} is there, asked as it was shown: gone, the session is
+     * read-only and the window stays; there, the window follows it there when {@code follow} (the user picked it).
      */
-    record FolderChecked(String id, Path root, Result<Boolean> there) implements Msg {
+    record FolderChecked(String id, Path root, Result<Boolean> there, boolean follow) implements Msg {
     }
 
     /** The tab group headed by {@code root} folded to its chip and root tab, or opened again. */
@@ -1720,8 +1720,8 @@ final class Harness {
                 }
                 yield next;
             }
-            case FolderChecked(var id, var root, var there) -> folderChecked(m, id, root,
-                    there.fold(b -> b, e -> false), env);
+            case FolderChecked(var id, var root, var there, var follow) -> folderChecked(m, id, root,
+                    there.fold(b -> b, e -> false), follow, env);
             case PickSession _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case CloseTab _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case PickSession(var i) -> showSession(m, h.current(i).view(h.beside() ? View.EDITOR : View.AGENT), env);
@@ -2468,15 +2468,20 @@ final class Harness {
     }
 
     /**
-     * {@code m} showing a session of the working project: the shown one when it belongs, else the first of the
-     * project's tabs, else a new session. A session never moves the window to another project by itself.
+     * {@code m} showing a session of the working project: the shown one when it belongs or has a tab here (a session
+     * another started there), else the first of the project's tabs, else a new session. A session never moves the
+     * window to another project by itself.
      */
     static Pad.Model ofWorkingProject(Pad.Model m) {
         var h = m.harness();
-        if (h.sessions().isEmpty() || belongs(m, h.session().id())) {
+        if (h.sessions().isEmpty()) {
             return m;
         }
-        for (var id : shownTabs(m)) {
+        var tabs = shownTabs(m);
+        if (tabs.contains(h.session().id()) || belongs(m, h.session().id())) {
+            return m;
+        }
+        for (var id : tabs) {
             var s = h.byId(id);
             if (s.isPresent()) {
                 return m.harness(h.current(h.sessions().indexOf(s.get())));
@@ -2497,7 +2502,37 @@ final class Harness {
         if (root.equals(m.root())) {
             return Next.of(selected);
         }
-        return Next.of(selected, Cmd.perform(() -> Files.isDirectory(root), there -> new FolderChecked(id, root, there)));
+        return Next.of(selected, folderCheck(id, root, true));
+    }
+
+    /**
+     * {@code next}, which may show another session than {@code before} did, also asking whether the newly shown
+     * session's working folder is there, so a session whose worktree is gone is read-only however it came to be shown
+     * (picked, its neighbour deleted, the project opened, the workspace restored).
+     */
+    static Next<Pad.Model, Pad.Msg> checked(Pad.Model before, Next<Pad.Model, Pad.Msg> next) {
+        var was = before.harness();
+        var h = next.state().harness();
+        if (h.sessions().isEmpty() || was.sessions() == h.sessions() && was.current() == h.current()
+                || !was.sessions().isEmpty() && was.session().id().equals(h.session().id())) {
+            return next;
+        }
+        return checked(next);
+    }
+
+    private static Next<Pad.Model, Pad.Msg> checked(Next<Pad.Model, Pad.Msg> next) {
+        var m = next.state();
+        var h = m.harness();
+        var id = h.session().id();
+        var root = h.layout().root(id, m.root()).toAbsolutePath().normalize();
+        if (root.equals(m.root())) {
+            return next;
+        }
+        return Next.of(m, Cmd.batch(next.cmd(), folderCheck(id, root, false)));
+    }
+
+    private static Cmd<Pad.Msg> folderCheck(String id, Path root, boolean follow) {
+        return Cmd.perform(() -> Files.isDirectory(root), there -> new FolderChecked(id, root, there, follow));
     }
 
     /**
@@ -2505,10 +2540,10 @@ final class Harness {
      * window stays; there, the window moves to it if the session is still shown and still works there.
      */
     private static Next<Pad.Model, Pad.Msg> folderChecked(Pad.Model m, String id, Path root, boolean there,
-                                                          Pad.Env env) {
+                                                          boolean follow, Pad.Env env) {
         var h = m.harness();
         var checked = m.harness(h.layout(h.layout().gone(id, !there)));
-        if (!there || !h.session().id().equals(id) || root.equals(m.root())
+        if (!there || !follow || !h.session().id().equals(id) || root.equals(m.root())
                 || !root.equals(h.layout().root(id, m.root()).toAbsolutePath().normalize())) {
             return Next.of(checked);
         }
@@ -2671,6 +2706,11 @@ final class Harness {
         return keep(Next.of(m.harness(h.put(started).layout(h.layout().rooted(id, root).elapsed(id, Optional.of(0))
                                 .pick(id, pick).run(id, Optional.of(run))).library(library)),
                 Cmd.batch(Cmd.<Pad.Msg>stream(emit -> {
+                            if (!Files.isDirectory(root)) {
+                                emit.accept(new FolderChecked(id, root.toAbsolutePath().normalize(), Result.ok(false),
+                                        false));
+                                throw new IllegalStateException(goneLine(root));
+                            }
                             port.use(id, pick);
                             if (elsewhere) {
                                 port.forget(id, memory); // what it kept of the session misses the other's turns
@@ -2839,6 +2879,9 @@ final class Harness {
      */
     static Next<Pad.Model, Pad.Msg> compact(Pad.Model m, String id, Compaction.Reason reason, Pad.Env env) {
         var h = m.harness();
+        if (h.layout().gone(id)) {
+            return reason == Compaction.Reason.ASKED ? refused(m, id) : Next.of(m);
+        }
         var s = h.byId(id);
         var running = s.flatMap(x -> Compaction.start(x, reason));
         if (running.isEmpty()) {

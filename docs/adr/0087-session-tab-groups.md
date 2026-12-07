@@ -47,14 +47,20 @@
   (`Workspace.SessionTab.collapsed`, `apart`). A file without these lines reads as before: nothing folded, nobody
   apart. Restore puts the tabs in their saved order with `Layout.arranged`, which keeps groups whole.
 - **A session shows with its starter.** `Harness.shownTabs` shows a tab whose root ancestor belongs to the working
-  project, wherever the session itself works, so a group is never split across projects.
+  project, wherever the session itself works, so a group is never split across projects. Opening the project or
+  restoring its workspace keeps such a shown session shown (`Harness.ofWorkingProject`).
 - **A session whose folder is gone is read-only.** Showing a session that works outside the window's folder no
   longer moves the window at once: `showSession` selects it and asks with a command whether its folder is there
   (`Harness.FolderChecked`). There, the window follows it as before; gone, the window stays, `Layout.gone` keeps the
-  answer, and it is asked again each time the session is shown. A gone session's transcript is shown, its composer is
+  answer, and it is asked again each time the session is shown, however it comes to be shown: `Pad.update` passes
+  every step through `Harness.checked`, which asks without following when the shown session's id changed (deleting
+  the shown session shows its neighbour, opening a project, restoring the workspace). A gone session's transcript is shown, its composer is
   one muted line naming the removed worktree (`Harness.goneLine`), and its tab is muted with a lock. `Harness.submit`
   and `Harness.send` refuse it with a toast (so Enter, queued requests, steers from the user and a bot's next request
-  never reach the backend), and `message_session` answers that it is read-only.
+  never reach the backend), and `message_session` answers that it is read-only. `send`'s command looks again before
+  the backend runs, for a folder removed since it was shown: it marks the session gone and ends the turn with the
+  read-only line. Compact Conversation and `/compact` refuse a gone session the same way (`Harness.compact`), so no
+  summary is asked of the backend in a folder that is gone.
 
 ## Consequences
 
@@ -76,5 +82,7 @@
   Remove from Group keep the tabs and are kept; Close Group asks, then closes the tabs only; the chip moves the group
   and a tab stays in it; the workspace keeps folded groups and sessions apart and reads old files; a session whose
   worktree is gone keeps the window where it is, shows the read-only line, refuses Send and `message_session`, and
-  works again once its folder is back.
+  works again once its folder is back; deleting the shown session to show a gone one, sending into a folder removed
+  since it was shown, and compacting a gone session never reach the backend. `WorkspaceTest`: a session brought back
+  at launch whose worktree was removed is read-only.
 - `TabGroupShots` renders the group open, folded with a waiting session, and a read-only session, light and dark.

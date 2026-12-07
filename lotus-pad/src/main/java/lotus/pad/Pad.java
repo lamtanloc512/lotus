@@ -1406,8 +1406,8 @@ public final class Pad {
         if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
             m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
         }
-        var next = Terminals.follow(m, msg, Workbench.reveal(m, Decor.follow(Outline.follow(Blame.follow(Changes.follow(m, msg,
-                Code.follow(m, msg, react(m, msg, env), env), env), env), env), env)), env);
+        var next = Harness.checked(m, Terminals.follow(m, msg, Workbench.reveal(m, Decor.follow(Outline.follow(Blame.follow(
+                Changes.follow(m, msg, Code.follow(m, msg, react(m, msg, env), env), env), env), env), env)), env));
         var folders = watched(next.state());
         if (env.watcher() == Watcher.NONE || next.state().welcome()
                 || folders.equals(watched(m)) && !(msg instanceof FolderChosen)) {
