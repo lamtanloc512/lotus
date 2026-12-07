@@ -52,6 +52,8 @@ class SettingsTest {
                 .flatMap(p -> Combinators.combine(Arbitraries.of(Prefs.UI_SIZES), Arbitraries.of(Prefs.UiFont.class))
                         .as((ui, font) -> p.uiSize(ui).uiFont(font)))
                 .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX).map(p::panel))
+                .flatMap(p -> Arbitraries.integers().between(Prefs.PANEL_MIN, Prefs.PANEL_MAX)
+                        .map(w -> p.panel(Harness.View.EDITOR, w)))
                 .flatMap(p -> Arbitraries.of(true, false).map(p::predict))
                 .flatMap(p -> Arbitraries.of(true, false).map(p::blame))
                 .flatMap(p -> Combinators.combine(Arbitraries.of(true, false), Arbitraries.of(true, false),

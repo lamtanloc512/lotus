@@ -74,7 +74,7 @@ final class PadView {
         if (m.harness().layout().right()) { // the right-hand panel: the conversation beside code, or the session's facts
             // its width is the one the user chose and no more: a panel that grew into free room would follow the
             // splitter at half speed, since the content grows into the same room
-            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel())
+            var panel = (agent ? HarnessView.right(m, k) : HarnessView.beside(m, k)).width(m.prefs().panel(m.harness().view()))
                     .grow(0).shrinkTo(Prefs.PANEL_MIN).radius(t.radiusXl()).border(1, t.border())
                     .background(t.background()).shadow(k.shadowXs()).clip();
             var splitter = ui.row().width(Pad.SPLITTER).onDrag(lotus.api.Axis.ROW, Harness.ResizeRight::new);

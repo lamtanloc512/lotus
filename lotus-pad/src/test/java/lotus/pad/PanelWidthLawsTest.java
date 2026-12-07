@@ -154,7 +154,7 @@ class PanelWidthLawsTest {
         var viewer = shrinking(app).getLast().bounds();
         assertThat(viewer.x() + viewer.width()).isLessThanOrEqualTo(window + 0.5f);
         assertThat(viewer.width()).isBetween(Prefs.PANEL_MIN - 0.5f, panel + 0.5f);
-        assertThat(app.state().prefs().panel()).isEqualTo(panel);
+        assertThat(app.state().prefs().panel(Harness.View.AGENT)).isEqualTo(panel);
     }
 
     @Property(tries = 30)
@@ -180,10 +180,88 @@ class PanelWidthLawsTest {
         app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, at, 300, row)));
         app.send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, dx, 0, at + dx, 300, row))).settle();
         if (app.state().harness().layout().right()) {
-            int width = app.state().prefs().panel();
+            int width = app.state().prefs().panel(Harness.View.AGENT);
             assertThat(width).isBetween(Prefs.PANEL_MIN, Prefs.PANEL_MAX);
             assertThat((float) width).isLessThanOrEqualTo(Math.max(Prefs.PANEL_MIN, row.width() - PadView.CONTENT_BASIS - Pad.SPLITTER));
         }
+    }
+
+    // ---- each view's own width -----------------------------------------------------------------------
+
+    /** The right-hand panel's drawn width in view {@code v}, shown with its panel open. */
+    private static float rightWidth(Headless<Model, Msg> app, Harness.View v) {
+        app.send(new Harness.ShowView(v)).settle();
+        if (!app.state().harness().layout().right()) {
+            app.send(new Harness.ToggleRight()).settle();
+        }
+        return shrinking(app).getLast().bounds().width();
+    }
+
+    /** Drags the right-hand panel's divider of the shown view by {@code dx}, start to end. */
+    private static void dragRight(Headless<Model, Msg> app, float dx) {
+        var room = shrinking(app).getLast().bounds();
+        var row = new Drag.Room(room.x() - 360 - Pad.SPLITTER, 0, 360 + Pad.SPLITTER + room.width() + Math.abs(dx), 700);
+        float at = room.x() - Pad.SPLITTER / 2;
+        app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, at, 300, row)));
+        app.send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, dx, 0, at + dx, 300, row)));
+        app.send(new Harness.ResizeRight(new Drag(Drag.Phase.END, dx, 0, at + dx, 300, row))).settle();
+    }
+
+    /**
+     * The Agent view's Overview dragged wide leaves the conversation beside the code as narrow as it was, and the
+     * Editor's dragged afterwards leaves the Agent's: each view keeps its own right-hand panel's width.
+     */
+    @Example
+    void eachViewKeepsItsOwnRightPanelWidth() {
+        var app = start(2200, 260, 560, false, true);
+        assertThat(rightWidth(app, Harness.View.EDITOR)).isEqualTo(560f);
+        assertThat(rightWidth(app, Harness.View.AGENT)).isEqualTo(560f);
+        dragRight(app, -790);
+        assertThat(rightWidth(app, Harness.View.AGENT)).isEqualTo(1350f);
+        assertThat(rightWidth(app, Harness.View.EDITOR)).as("the Editor's panel keeps its width").isEqualTo(560f);
+        dragRight(app, -100);
+        assertThat(rightWidth(app, Harness.View.EDITOR)).isEqualTo(660f);
+        assertThat(rightWidth(app, Harness.View.AGENT)).as("the Agent's panel keeps its width").isEqualTo(1350f);
+    }
+
+    /** Law: a drag of the right-hand panel in one view leaves the other view's panel as wide as it was drawn. */
+    @Property(tries = 25)
+    void aDragInOneViewLeavesTheOtherViewsWidth(@ForAll @IntRange(min = 1600, max = 2400) int window,
+                                                @ForAll @IntRange(min = Prefs.PANEL_MIN, max = 800) int panel,
+                                                @ForAll @IntRange(min = -900, max = 300) int dx,
+                                                @ForAll Harness.View dragged) {
+        var other = dragged == Harness.View.AGENT ? Harness.View.EDITOR : Harness.View.AGENT;
+        var app = start(window, 260, panel, false, false);
+        float before = rightWidth(app, other);
+        rightWidth(app, dragged);
+        dragRight(app, dx);
+        if (!app.state().harness().layout().right()) {
+            app.send(new Harness.ToggleRight()).settle();
+        }
+        assertThat(rightWidth(app, other)).isEqualTo(before);
+    }
+
+    /** Law: setting one view's width leaves the other's, and gives back what was set (within the bounds). */
+    @Property
+    void settingOneViewsWidthLeavesTheOthers(@ForAll @IntRange(min = 0, max = 3000) int agent,
+                                             @ForAll @IntRange(min = 0, max = 3000) int editor,
+                                             @ForAll @IntRange(min = 0, max = 3000) int width,
+                                             @ForAll Harness.View v) {
+        var p = Prefs.DEFAULT.panel(Harness.View.AGENT, agent).panel(Harness.View.EDITOR, editor);
+        var other = v == Harness.View.AGENT ? Harness.View.EDITOR : Harness.View.AGENT;
+        var set = p.panel(v, width);
+        assertThat(set.panel(other)).isEqualTo(p.panel(other));
+        assertThat(set.panel(v)).isEqualTo(Math.clamp(width, Prefs.PANEL_MIN, Prefs.PANEL_MAX));
+    }
+
+    /** A settings file written before the views had their own widths gives the Editor view the one width it held. */
+    @Example
+    void anOlderSettingsFileGivesBothViewsItsOneWidth() {
+        var p = Prefs.parse("panel=560\n");
+        assertThat(p.panel(Harness.View.AGENT)).isEqualTo(560);
+        assertThat(p.panel(Harness.View.EDITOR)).isEqualTo(560);
+        var both = Prefs.DEFAULT.panel(Harness.View.AGENT, 1350).panel(Harness.View.EDITOR, 560);
+        assertThat(Prefs.parse(both.print())).isEqualTo(both);
     }
 
     // ---- what a drag may ask for ------------------------------------------------------------------
@@ -217,7 +295,7 @@ class PanelWidthLawsTest {
         float at = room.x() - Pad.SPLITTER / 2;
         app.send(new Harness.ResizeRight(new Drag(Drag.Phase.START, 0, 0, at, 300, row)));
         app.send(new Harness.ResizeRight(new Drag(Drag.Phase.MOVE, -pull, 0, at - pull, 300, row))).settle();
-        int width = app.state().prefs().panel();
+        int width = app.state().prefs().panel(Harness.View.EDITOR);
         assertThat((float) width).isLessThanOrEqualTo(Math.max(Prefs.PANEL_MIN, row.width() - PadView.CONTENT_BASIS - Pad.SPLITTER));
         assertThat(width).isBetween(Prefs.PANEL_MIN, Prefs.PANEL_MAX);
     }

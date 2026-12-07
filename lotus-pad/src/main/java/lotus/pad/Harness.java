@@ -2173,7 +2173,7 @@ final class Harness {
                     e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not open " + file.getFileName(), e));
             case ResizeRight(var drag) -> {
                 if (drag.phase() == lotus.api.Drag.Phase.START) {
-                    yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel()))));
+                    yield Next.of(m.harness(h.layout(h.layout().base(m.prefs().panel(h.view())))));
                 }
                 // narrower than the least width the panel closes; the same drag can open it again. One width for
                 // every tab the panel shows, so switching tabs never moves the conversation or the sidebar
@@ -2181,7 +2181,7 @@ final class Harness {
                         PadView.CONTENT_BASIS + Pad.SPLITTER); // the text keeps its room
                 var fit = Prefs.fit(h.layout().base() - drag.dx(), Prefs.PANEL_MIN, most);
                 var next = fit.isEmpty() ? m.harness(h.layout(h.layout().right(false)))
-                        : m.prefs(m.prefs().panel(fit.getAsInt())).harness(h.layout(h.layout().right(true)));
+                        : m.prefs(m.prefs().panel(h.view(), fit.getAsInt())).harness(h.layout(h.layout().right(true)));
                 var prefs = next.prefs();
                 yield drag.phase() == lotus.api.Drag.Phase.END ? Next.of(next, Cmd.perform(() -> {
                     env.savePrefs().accept(prefs);
