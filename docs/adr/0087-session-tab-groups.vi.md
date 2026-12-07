@@ -21,7 +21,7 @@
 - **Chỗ đặt.** `Layout.tabs` luôn được sắp lại (`TabGroups.ordered`) mỗi khi quan hệ khởi động hay trạng thái nhóm
   đổi (`Layout.bots`, `Layout.groups`): tab vừa được khởi động, mở ở cuối, sẽ nằm ngay sau tab cuối của nhóm nó.
 - **Giao diện**, gần với nhóm tab của trình duyệt: một chip trước các tab của nhóm (`Kit.groupChip`, dùng chung được:
-  một viên thuốc cao bằng tab và thẳng hàng với các tab cả mép trên lẫn mép dưới, bo tròn như nút chuyển Agent/Editor, tô kín bằng sắc màu, chữ màu `Kit.groupInk`, tức màu nền trang hoặc màu chữ, màu nào nổi hơn trên
+  một viên thuốc canh giữa theo các tab và thấp hơn tab 2 px ở cả trên lẫn dưới (`Kit.GROUP_CHIP_INSET`, vì một viên tô kín trông to hơn một tab không tô), bo tròn như nút chuyển Agent/Editor, tô kín bằng sắc màu, chữ màu `Kit.groupInk`, tức màu nền trang hoặc màu chữ, màu nào nổi hơn trên
   nó) mang tiêu đề của session gốc cắt còn 16 ký tự, một mũi tên cho biết nhóm đang gập hay mở, một đường 2 px
   cùng sắc màu chạy dưới chip và các tab (`Kit.group`, `Kit.groupLine`) có khoảng hở giữa nó và mỗi tab
   (`Kit.groupMember`), và tab đang hiện được đóng khung như trình duyệt vẽ (`Kit.groupCurrent`): viền theo sắc màu ở

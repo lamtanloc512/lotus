@@ -20,7 +20,7 @@
 - **Placement.** `Layout.tabs` is kept ordered (`TabGroups.ordered`) whenever the lineage or the group state changes
   (`Layout.bots`, `Layout.groups`): a spawned tab, opened at the end, lands right after the last tab of its group.
 - **The look**, close to a browser's tab groups: a chip before the group's tabs (`Kit.groupChip`, generic: a pill
-  as tall as a tab and level with the tabs, top and bottom, as round as the Agent/Editor segmented control, filled with the hue, its text in `Kit.groupInk`, the page or text colour that stands out more on it) with the root
+  centred on the tabs and 2 px short of a tab above and below (`Kit.GROUP_CHIP_INSET`, as a filled pill reads larger than an unfilled tab), as round as the Agent/Editor segmented control, filled with the hue, its text in `Kit.groupInk`, the page or text colour that stands out more on it) with the root
   session's title cut to 16 characters, a chevron that says whether it is folded, one 2 px line in the same hue under the chip and the tabs
   (`Kit.group`, `Kit.groupLine`) with a gap between it and each tab (`Kit.groupMember`), and the shown tab framed as
   a browser frames it (`Kit.groupCurrent`): outlined in the hue on its top and sides, rising 3 px above its neighbours (`Kit.GROUP_LIFT`) while its text stays level with theirs, open at the bottom, its sides

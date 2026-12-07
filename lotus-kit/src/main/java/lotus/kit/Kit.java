@@ -495,20 +495,22 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
-     * The chip that heads a group of tabs: a pill as tall as a {@link #tab} and standing where one stands, its top and
-     * bottom level with the tabs', as round as a {@link #segmented} control, filled with {@code hue}, holding {@code content}
+     * The chip that heads a group of tabs: a pill standing where a {@link #tab} stands, centred on it and
+     * {@link #GROUP_CHIP_INSET} short of it above and below, since a filled pill reads larger than an unfilled tab of its
+     * size; as round as a {@link #segmented} control, filled with {@code hue}, holding {@code content}
      * (a label, a count) drawn in {@link #groupInk}, a step darker or lighter on hover and press. {@code name} is
      * what a screen reader says.
      */
     public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
         var m = metrics(Size.SM);
         var ink = groupInk(hue);
-        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
+        var pill = box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 2 * GROUP_CHIP_INSET)
                 .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(metrics(Size.DEFAULT).radius())
                 .background(hue)
                 .hover(Style.empty().background(Colors.mix(hue, ink, 0.14)))
                 .active(Style.empty().background(Colors.mix(hue, ink, 0.26))).transition(COLORS).onPress(onPress)
                 .access(Access.of(Role.BUTTON).label(name));
+        return ui.row(pill).align(Align.CENTER).height(m.height());
     }
 
     /** What reads on {@code hue}: the page colour or the text colour, whichever stands out more. */
@@ -516,6 +518,9 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return Colors.contrast(theme.background(), hue) >= Colors.contrast(theme.foreground(), hue)
                 ? theme.background() : theme.foreground();
     }
+
+    /** How far a group's chip stays inside a tab's height, above and below. */
+    public static final float GROUP_CHIP_INSET = 2;
 
     /** How far a group's shown tab, outline and all, rises above its neighbours, so it reads as the one in front. */
     public static final float GROUP_LIFT = 3;
