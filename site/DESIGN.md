@@ -45,6 +45,10 @@ Monochrome by intent: colour comes from the screenshots and the diff, not the ch
   computer gets it. Linux and Windows are previews until they are tested on real machines.
 - The download section has no first-launch steps: the Mac app is signed and notarized, so it opens like any app;
   the README's Install table holds the details for each platform.
+- The release list comes from `release.json` beside the page, which the release workflow writes to main once a
+  release is published, so no visitor depends on GitHub's API (60 requests an hour per address without an account,
+  shared by a whole office). Only when the file is missing does the page ask the API; when both fail, the button and
+  a line lead to GitHub Releases, never to a placeholder file name.
 - HTML demos of the app (the Review dialog, the session tabs) say so in a caption under them. The session tabs
   demo uses the page's own tokens, so it follows light and dark; a pulsing dot marks a working session, `--add` a
   finished one.

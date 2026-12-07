@@ -478,6 +478,13 @@
 
   const mb = bytes => `${Math.round(bytes / 1048576)} MB`;
   async function release() {
+    try {
+      const own = await fetch("release.json", { cache: "no-cache" });
+      if (own.ok) {
+        const rel = await own.json();
+        if (rel && rel.assets && rel.assets.length) return rel;
+      }
+    } catch { /* not deployed with the site: ask GitHub */ }
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(String(res.status));
@@ -493,7 +500,12 @@
       if (target.preview) $(".js-preview").hidden = false;
     }
     let rel;
-    try { rel = await release(); } catch { return; }
+    try { rel = await release(); } catch {
+      const all = `https://github.com/${REPO}/releases`;
+      $$(".js-dl").forEach(a => { a.href = all; });
+      $(".js-dl-meta").innerHTML = `Could not read the newest release just now: <a href="${all}">get it from GitHub Releases</a>.`;
+      return;
+    }
     const rows = $(".js-rows");
     if (!rel) {
       $(".js-notice").hidden = false;

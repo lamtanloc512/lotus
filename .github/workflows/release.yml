@@ -5,6 +5,8 @@
 # Each build runs on a machine of its own OS and CPU: jpackage builds only for the machine it runs on, and each app is
 # launched once there to make its AOT cache (lotus-pad/packaging/train-aot.sh), which holds only for that runtime.
 # A tag with a suffix (v0.1.1-beta, v0.2.0-rc.1) publishes a pre-release; the site offers the newest release either way.
+# After publishing, the site job writes the release's files to site/release.json on main, so the site lists them without
+# GitHub's API, whose limit for visitors without an account is 60 requests an hour per address (one office is one address).
 # Every build waits for the tests (the verify job, the same as CI's Linux job).
 # The macOS apps are signed with Developer ID and notarized in the sign-macos job, the only job that reads the signing
 # secrets: they live in the `release` environment (CONTRIBUTING.md, Releasing). Without them the apps are released unsigned,
@@ -252,3 +254,30 @@ jobs:
           generate_release_notes: true
           name: Lotuspad ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  site:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: The site's copy of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases/tags/$TAG" \
+            --jq '{tag_name, published_at, prerelease, assets: [.assets[] | {name, size, browser_download_url}]}' > site/release.json
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Site: release $TAG" site/release.json
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && exit 0
+            sleep $((i * 5))
+            git pull -q --rebase origin main
+          done
+          exit 1
