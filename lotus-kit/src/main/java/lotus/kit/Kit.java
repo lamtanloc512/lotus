@@ -495,16 +495,15 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
-     * The chip that heads a group of tabs: a pill that looks as tall and as round as a {@link #segmented} control of
-     * {@link Size#SM} (whose border is drawn inside its box, so the chip is a pixel shorter), standing on the tabs'
-     * line so the shown tab's outline keeps one gap round it, filled with {@code hue}, holding {@code content}
+     * The chip that heads a group of tabs: a pill as tall as a {@link #tab} and standing where one stands, its top and
+     * bottom level with the tabs', as round as a {@link #segmented} control, filled with {@code hue}, holding {@code content}
      * (a label, a count) drawn in {@link #groupInk}, a step darker or lighter on hover and press. {@code name} is
      * what a screen reader says.
      */
     public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
         var m = metrics(Size.SM);
         var ink = groupInk(hue);
-        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 1)
+        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height())
                 .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(metrics(Size.DEFAULT).radius())
                 .background(hue)
                 .hover(Style.empty().background(Colors.mix(hue, ink, 0.14)))
@@ -517,6 +516,9 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return Colors.contrast(theme.background(), hue) >= Colors.contrast(theme.foreground(), hue)
                 ? theme.background() : theme.foreground();
     }
+
+    /** How far a group's shown tab, outline and all, rises above its neighbours, so it reads as the one in front. */
+    public static final float GROUP_LIFT = 3;
 
     /** How wide the line of a tab group is, and the outline of its shown tab. */
     public static final float GROUP_STROKE = 2;
@@ -533,7 +535,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     public Node.Box<M> group(Color hue, List<Node.Keyed<M>> members) {
         return ui.stack(ui.column(ui.spacer(), groupLine(hue)).align(Align.STRETCH),
                         ui.row(members).align(Align.END))
-                .align(Align.STRETCH).padding(Insets.of(GROUP_STROKE + groupGap(), 0, 0, 0));
+                .align(Align.STRETCH).padding(Insets.of(Math.max(0, GROUP_STROKE + groupGap() - GROUP_LIFT), 0, 0, 0));
     }
 
     /** Which of its sides a group's member shares with the group's shown tab, whose side curves into the line there. */
@@ -542,13 +544,14 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
-     * {@code item} (a group's chip or one of its tabs) over the group's line, a gap between. Standing {@code beside}
+     * {@code item} (a group's chip or one of its tabs) over the group's line, a gap between, taking the room the shown
+     * tab's outline takes ({@link #groupCurrent}), so showing another tab moves none. Standing {@code beside}
      * the shown tab, it carries that tab's curve at its corner: drawn round the item's corner, so the gap from the
      * item to the outline is the same below it, round its corner and beside it.
      */
     public Node.Box<M> groupMember(Color hue, Node<M> item, Beside beside) {
-        var body = ui.column(ui.row(item).padding(Insets.symmetric(0, groupGap() / 2)),
-                ui.row().height(groupGap() + GROUP_STROKE));
+        var body = ui.column(ui.row(item).padding(Insets.of(GROUP_LIFT, groupGap() / 2 + GROUP_STROKE, 0,
+                        groupGap() / 2 + GROUP_STROKE)), ui.row().height(groupGap() + GROUP_STROKE));
         if (beside == Beside.NONE) {
             return body;
         }
@@ -557,10 +560,14 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         return ui.stack(body, ui.column(ui.spacer(), corner).passThrough(true)).align(Align.STRETCH);
     }
 
-    /** Where a group's shown tab is the last: the room its right side's curve takes. */
-    public Node.Box<M> groupEnd(Color hue) {
+    /**
+     * The room after a group's last tab that the shown tab's right side curves into: the curve when {@code curved}
+     * (the shown tab is the last), else the same room empty, so the tabs after the group keep their place.
+     */
+    public Node.Box<M> groupEnd(Color hue, boolean curved) {
         var curve = groupCurve(hue, false);
-        return ui.column(ui.spacer(), ui.drawing(curve)).width(curve.width());
+        return curved ? ui.column(ui.spacer(), ui.drawing(curve)).width(curve.width())
+                : ui.column().width(curve.width());
     }
 
     /**
@@ -593,15 +600,16 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
 
     /**
      * {@code tab}, a group's shown tab of {@link Size#SM}, framed as a browser draws it: outlined in {@code hue} on
-     * its top and sides, open at the bottom over the group's line; its sides curve out into the line through the
-     * members beside it ({@link #groupMember}, {@link #groupEnd}).
+     * its top and sides, open at the bottom over the group's line, rising {@link #GROUP_LIFT} above its neighbours; its
+     * sides curve out into the line through the members beside it ({@link #groupMember}, {@link #groupEnd}).
      */
     public Node.Box<M> groupCurrent(Color hue, Node<M> tab) {
         var m = metrics(Size.SM);
         float w = GROUP_STROKE;
         float g = groupGap();
         float r = m.radius();
-        float tall = m.height() + g + w;
+        float lift = GROUP_LIFT;
+        float tall = m.height() + g + w + lift;
         var under = theme.selected();
         float sides = tall - (g + w + r);
         var inner = ui.column().radius(Math.max(0, r - w)).background(under).height(sides + r - w);
@@ -609,7 +617,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 .height(sides + r).align(Align.STRETCH).clip()).height(sides).align(Align.STRETCH).clip();
         var shape = ui.column(outline, ui.row(ui.row().grow(1).background(under)).height(tall - sides)
                 .padding(Insets.symmetric(0, w))).align(Align.STRETCH);
-        return ui.row(ui.stack(shape, ui.column(tab).padding(Insets.of(w, w, 0, w))).align(Align.STRETCH)
+        return ui.row(ui.stack(shape, ui.column(tab).padding(Insets.of(lift, w, 0, w))).align(Align.STRETCH)
                 .height(tall)).padding(Insets.symmetric(0, g / 2));
     }
 

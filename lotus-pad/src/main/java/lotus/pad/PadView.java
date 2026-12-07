@@ -741,12 +741,11 @@ final class PadView {
         for (int i = 0; i < shown.size(); i++) {
             var id = shown.get(i);
             var pill = sessionPill(m, k, id, index, longest, whole).orElseThrow();
-            var beside = i + 1 == current ? Kit.Beside.BEFORE : i - 1 == current ? Kit.Beside.AFTER : Kit.Beside.NONE;
+            var beside = current < 0 ? Kit.Beside.NONE
+                    : i + 1 == current ? Kit.Beside.BEFORE : i - 1 == current ? Kit.Beside.AFTER : Kit.Beside.NONE;
             row.add((i == current ? k.groupCurrent(hue, pill) : k.groupMember(hue, pill, beside)).key("group-tab-" + id));
         }
-        if (current >= 0 && current == shown.size() - 1) {
-            row.add(k.groupEnd(hue).key("group-end-" + g.root()));
-        }
+        row.add(k.groupEnd(hue, current >= 0 && current == shown.size() - 1).key("group-end-" + g.root()));
         return k.group(hue, row).key("session-group-" + g.root());
     }
 

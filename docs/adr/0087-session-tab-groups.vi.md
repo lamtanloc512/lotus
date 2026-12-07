@@ -21,15 +21,15 @@
 - **Chỗ đặt.** `Layout.tabs` luôn được sắp lại (`TabGroups.ordered`) mỗi khi quan hệ khởi động hay trạng thái nhóm
   đổi (`Layout.bots`, `Layout.groups`): tab vừa được khởi động, mở ở cuối, sẽ nằm ngay sau tab cuối của nhóm nó.
 - **Giao diện**, gần với nhóm tab của trình duyệt: một chip trước các tab của nhóm (`Kit.groupChip`, dùng chung được:
-  một viên thuốc nhìn cao và bo tròn như nút chuyển Agent/Editor (thấp hơn tab một pixel, vì viền của nút đó vẽ
-  bên trong khung), đứng trên đường kẻ của các tab, tô kín bằng sắc màu, chữ màu `Kit.groupInk`, tức màu nền trang hoặc màu chữ, màu nào nổi hơn trên
+  một viên thuốc cao bằng tab và thẳng hàng với các tab cả mép trên lẫn mép dưới, bo tròn như nút chuyển Agent/Editor, tô kín bằng sắc màu, chữ màu `Kit.groupInk`, tức màu nền trang hoặc màu chữ, màu nào nổi hơn trên
   nó) mang tiêu đề của session gốc cắt còn 16 ký tự, một mũi tên cho biết nhóm đang gập hay mở, một đường 2 px
   cùng sắc màu chạy dưới chip và các tab (`Kit.group`, `Kit.groupLine`) có khoảng hở giữa nó và mỗi tab
   (`Kit.groupMember`), và tab đang hiện được đóng khung như trình duyệt vẽ (`Kit.groupCurrent`): viền theo sắc màu ở
-  cạnh trên và hai bên, hở ở dưới, hai cạnh bên uốn cong ra hoà vào đường kẻ. Mỗi đoạn cong là một `Drawing` nhỏ (vì một
+  cạnh trên và hai bên, nhô cao hơn các tab bên cạnh 3 px (`Kit.GROUP_LIFT`) mà chữ vẫn ngang hàng với chữ của chúng, hở ở dưới, hai cạnh bên uốn cong ra hoà vào đường kẻ. Mỗi đoạn cong là một `Drawing` nhỏ (vì một
   box chỉ có một bán kính và một viền cho mọi cạnh) do phần tử đứng cạnh tab đang hiện mang theo (`Kit.Beside`,
   `Kit.groupEnd` khi tab đang hiện đứng cuối), vẽ vòng quanh góc của phần tử đó, nên khoảng hở từ chip hay tab tới
-  đường viền bằng nhau ở dưới, ở góc và ở bên cạnh (`space(1)`). Sắc màu là một trong `Kit.hues()` (xanh dương, tím
+  đường viền bằng nhau ở dưới, ở góc và ở bên cạnh (`space(1)`). Mọi phần tử đều chừa sẵn chỗ cho đường viền và
+  đoạn cong cuối, dù có đang hiện hay không, nên chọn tab khác không làm tab nào xê dịch. Sắc màu là một trong `Kit.hues()` (xanh dương, tím
   hồng, xanh lơ, xanh lá, vàng, đỏ: các màu ANSI theo chế độ sáng tối của theme), chọn theo hash tên file của session
   gốc (`Library.files`), nên mở lại app vẫn ra đúng màu đó; id của session được cấp lại mỗi lần mở app nên không dùng.
 - **Gập nhóm.** Bấm chip để gập nhóm (`Harness.ToggleGroup`): tab gốc ở lại, các tab khác ẩn đi, và chip hiện `+n`

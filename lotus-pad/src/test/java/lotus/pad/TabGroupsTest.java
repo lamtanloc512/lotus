@@ -450,4 +450,50 @@ class TabGroupsTest {
 
         assertThat(app.state().harness().layout().groups().collapsed()).isEmpty();
     }
+
+    /** With the shown tab outside a group, no member of the group curves: its line runs straight. */
+    @Example
+    void aGroupWithoutTheShownTabRunsStraight() {
+        var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+        app.send(new Harness.PickSession(index(app, "s2"))).settle();
+        app.send(new Harness.CloseTab("s1")).settle();
+        app.send(new Harness.CloseTab("s3")).settle();
+        app.send(new Harness.CloseTab("s4")).settle();
+        assertThat(groupDump(app)).contains("drawing");
+
+        app.send(new Harness.PickSession(index(app, "s5"))).settle();
+
+        assertThat(groupDump(app)).doesNotContain("drawing");
+    }
+
+    /** Showing another tab, in a group or out of it, moves no tab: only the outline comes and goes. */
+    @Example
+    void showingATabMovesNone() {
+        var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+        app.send(new Harness.PickSession(index(app, "s5"))).settle();
+        var places = tabPlaces(app);
+        for (var id : List.of("s1", "s2", "s4", "s5")) {
+            app.send(new Harness.PickSession(index(app, id))).settle();
+            assertThat(tabPlaces(app)).as("showing " + id).isEqualTo(places);
+        }
+    }
+
+    private static List<String> tabPlaces(Headless<Pad.Model, Pad.Msg> app) {
+        return app.dump().lines().filter(l -> l.contains("key=session-tab-") || l.contains("key=group-chip-"))
+                .map(l -> l.strip().replaceAll("^(key=\\S+) \\S+ (\\[[^]]*\\]).*", "$1 $2")).toList();
+    }
+
+    private static String groupDump(Headless<Pad.Model, Pad.Msg> app) {
+        var lines = app.dump().lines().toList();
+        int from = 0;
+        while (!lines.get(from).contains("key=session-group-s1")) {
+            from++;
+        }
+        int depth = lines.get(from).indexOf("key=");
+        var out = new StringBuilder();
+        for (int i = from + 1; i < lines.size() && lines.get(i).indexOf(lines.get(i).strip()) > depth; i++) {
+            out.append(lines.get(i)).append('\n');
+        }
+        return out.toString();
+    }
 }
