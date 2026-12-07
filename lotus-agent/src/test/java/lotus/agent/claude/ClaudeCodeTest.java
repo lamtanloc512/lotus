@@ -14,6 +14,7 @@ import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 import net.jqwik.api.Example;
@@ -324,6 +325,42 @@ class ClaudeCodeTest {
     }
 
     @Example
+    void aQuestionWaitsForTheUsersAnswersWhateverTheRules() {
+        var events = run("question", Session.Mode.AUTO, c -> true);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall call && call.call().equals("toolu_q")
+                && call.name().equals(Questions.TOOL));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Approval("s1", List.of("toolu_q")));
+        var input = ((AgentEvent.ToolCall) events.stream().filter(e -> e instanceof AgentEvent.ToolCall).findFirst()
+                .orElseThrow()).input();
+        var q = Questions.parse(input).orElseThrow();
+        var answered = q.answered(input, List.of(Questions.Pick.NONE.toggle(1, false),
+                Questions.Pick.NONE.toggle(2, true).toggle(0, true)));
+
+        var after = new ArrayList<AgentEvent>();
+        claude.answer("s1", Map.of("toolu_q", true), Map.of("toolu_q", answered), after::add);
+        assertThat(after).contains(new AgentEvent.ToolCall("toolu_q", Questions.TOOL, answered, ""));
+        assertThat(after).contains(new AgentEvent.Text("u2:0",
+                "answers: Which database?=Redis; Which features?=Auth, Billing (questions kept)"));
+        assertThat(after.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void aDismissedQuestionIsToldSo() {
+        run("question", Session.Mode.ASK, c -> false);
+        var after = answer(false, "toolu_q");
+        assertThat(after).contains(new AgentEvent.ToolResult("toolu_q", ClaudeCode.SKIPPED, AgentEvent.Outcome.DENIED));
+        assertThat(after).contains(new AgentEvent.Text("u2:0", "denied: " + ClaudeCode.SKIPPED));
+    }
+
+    @Example
+    void aQuestionThatDoesNotReadIsRefusedAndTheRunGoesOn() {
+        var events = run("bad question", Session.Mode.ASK, c -> false);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().startsWith("denied: Ask the user"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
     void theUsersRulesAnswerFirst() {
         var events = run("run it", Session.Mode.ASK, c -> c.tool().equals("execute") && c.command().equals("touch made.txt"));
         assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
@@ -476,9 +513,11 @@ class ClaudeCodeTest {
 
     @Example
     void onlyActionsAreAskedAbout() {
-        assertThat(ClaudeCode.refused("ExitPlanMode")).isPresent();
-        assertThat(ClaudeCode.refused("AskUserQuestion")).isPresent();
-        assertThat(ClaudeCode.refused("Bash")).isEmpty();
+        assertThat(ClaudeCode.refused("ExitPlanMode", "{}")).isPresent();
+        assertThat(ClaudeCode.refused("AskUserQuestion", "{}")).isPresent();
+        assertThat(ClaudeCode.refused("AskUserQuestion",
+                "{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"A\"}]}]}")).isEmpty();
+        assertThat(ClaudeCode.refused("Bash", "{}")).isEmpty();
         assertThat(claude.command(Session.Mode.PLAN, "", "", Optional.of("x"), true)).containsSubsequence(
                 "--permission-mode", "plan", "--resume", "x").doesNotContain("--model", "--effort", "--bare");
     }
