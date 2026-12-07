@@ -572,7 +572,8 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
 
     /**
      * The curve of a shown tab's side into the group's line, in the corner of the member {@code before} it (else
-     * after it): a quarter circle round that member's corner, the room under it filled with the tab's colour.
+     * after it): the side runs straight down, then turns into the line through a quarter circle as round as the
+     * outline's top corners, the room inside filled with the tab's colour.
      */
     private lotus.api.Drawing groupCurve(Color hue, boolean before) {
         var m = metrics(Size.SM);
@@ -581,21 +582,26 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         float rc = m.radius();
         float wide = g / 2 + rc;
         float high = rc + g + w;
-        float rho = rc + g + w / 2;
+        float line = high - w / 2;
+        float turn = rc - w / 2;
         float reach = g / 2 + 1.5f * w;
         var under = theme.selected();
         if (before) {
+            float side = wide + g / 2 + w / 2;
+            String curve = "M 0 " + line + " L " + (side - turn) + " " + line + " A " + turn + " " + turn + " 0 0 0 "
+                    + side + " " + (line - turn) + " L " + side + " 0";
             return new lotus.api.Drawing(wide, high, List.of(
-                    lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L "
-                            + (wide + reach) + " 0 L " + (wide + reach) + " " + high + " L 0 " + high + " Z", under),
-                    lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
+                    lotus.api.Drawing.Path.filled(curve + " L " + (wide + reach) + " 0 L " + (wide + reach) + " "
+                            + high + " L 0 " + high + " Z", under),
+                    lotus.api.Drawing.Path.line(curve, hue, w)));
         }
+        float side = -(g / 2 + w / 2);
+        String curve = "M " + side + " 0 L " + side + " " + (line - turn) + " A " + turn + " " + turn + " 0 0 0 "
+                + (side + turn) + " " + line + " L " + wide + " " + line;
         return new lotus.api.Drawing(wide, high, List.of(
-                lotus.api.Drawing.Path.filled("M " + (-reach) + " 0 L " + (wide - rho) + " 0 A " + rho + " " + rho
-                        + " 0 0 0 " + wide + " " + rho + " L " + wide + " " + high + " L " + (-reach) + " " + high
-                        + " Z", under),
-                lotus.api.Drawing.Path.line("M " + (wide - rho) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " "
-                        + rho, hue, w)));
+                lotus.api.Drawing.Path.filled("M " + (-reach) + " 0 L" + curve.substring(1) + " L " + wide + " "
+                        + high + " L " + (-reach) + " " + high + " Z", under),
+                lotus.api.Drawing.Path.line(curve, hue, w)));
     }
 
     /**

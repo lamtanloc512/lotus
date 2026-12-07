@@ -25,9 +25,9 @@
   (`Kit.group`, `Kit.groupLine`) with a gap between it and each tab (`Kit.groupMember`), and the shown tab framed as
   a browser frames it (`Kit.groupCurrent`): outlined in the hue on its top and sides, rising 3 px above its neighbours (`Kit.GROUP_LIFT`) while its text stays level with theirs, open at the bottom, its sides
   curving out into the line. Each curve is a small `Drawing` (a box has one radius and one border for all its
-  sides) carried by the member beside the shown tab (`Kit.Beside`, `Kit.groupEnd` when it is last), drawn round that
-  member's corner, so the gap from a chip or tab to the outline is the same below it, round its corner and beside it
-  (`space(1)`). Every member takes the room the outline and the end curve take, shown or not, so showing
+  sides) carried by the member beside the shown tab (`Kit.Beside`, `Kit.groupEnd` when it is last): the side runs
+  straight down and turns into the line through a quarter circle as round as the outline's top corners, a gap of
+  `space(1)` from a chip or tab to the outline. Every member takes the room the outline and the end curve take, shown or not, so showing
   another tab moves no tab. The hue is one of `Kit.hues()` (blue,
   magenta, cyan, green, yellow, red: the theme mode's ANSI colours), picked by the hash of the root session's file name
   (`Library.files`), so it is the same after a relaunch; session ids are given anew at each launch and are not used.

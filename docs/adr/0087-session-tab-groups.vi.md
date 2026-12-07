@@ -27,8 +27,8 @@
   (`Kit.groupMember`), và tab đang hiện được đóng khung như trình duyệt vẽ (`Kit.groupCurrent`): viền theo sắc màu ở
   cạnh trên và hai bên, nhô cao hơn các tab bên cạnh 3 px (`Kit.GROUP_LIFT`) mà chữ vẫn ngang hàng với chữ của chúng, hở ở dưới, hai cạnh bên uốn cong ra hoà vào đường kẻ. Mỗi đoạn cong là một `Drawing` nhỏ (vì một
   box chỉ có một bán kính và một viền cho mọi cạnh) do phần tử đứng cạnh tab đang hiện mang theo (`Kit.Beside`,
-  `Kit.groupEnd` khi tab đang hiện đứng cuối), vẽ vòng quanh góc của phần tử đó, nên khoảng hở từ chip hay tab tới
-  đường viền bằng nhau ở dưới, ở góc và ở bên cạnh (`space(1)`). Mọi phần tử đều chừa sẵn chỗ cho đường viền và
+  `Kit.groupEnd` khi tab đang hiện đứng cuối), cạnh bên chạy thẳng xuống rồi rẽ vào đường kẻ bằng một
+  cung phần tư tròn đúng bằng góc trên của đường viền, khoảng hở từ chip hay tab tới đường viền là `space(1)`. Mọi phần tử đều chừa sẵn chỗ cho đường viền và
   đoạn cong cuối, dù có đang hiện hay không, nên chọn tab khác không làm tab nào xê dịch. Sắc màu là một trong `Kit.hues()` (xanh dương, tím
   hồng, xanh lơ, xanh lá, vàng, đỏ: các màu ANSI theo chế độ sáng tối của theme), chọn theo hash tên file của session
   gốc (`Library.files`), nên mở lại app vẫn ra đúng màu đó; id của session được cấp lại mỗi lần mở app nên không dùng.
