@@ -474,18 +474,18 @@ public final class PtySpike {
         long t0 = System.nanoTime();
         try (var pty = Pty.start(BASH, tmp, environment(), 80, 24)) {
             long spawned = System.nanoTime();
-            pty.write("PS1='$ '; trap 'echo WINCH-SEEN' WINCH; echo READY\n");
+            pty.write("PS1='$ '; trap 'echo WINCH-\"SEEN\"' WINCH; echo READ\"Y\"\n");
             await(pty, "READY\r\n");
             log.printf("posix_spawn: %.1f ms, first command echoed: %.1f ms%n", (spawned - t0) / 1e6,
                     (System.nanoTime() - t0) / 1e6);
-            pty.write("printf 'TTY=%s SIZE=%s\\n' \"$(tty)\" \"$(stty size)\"; echo DONE1\n");
+            pty.write("printf 'TTY=%s SIZE=%s\\n' \"$(tty)\" \"$(stty size)\"; echo DONE$((1))\n");
             await(pty, "DONE1\r\n");
             Thread.sleep(100);
             long r0 = System.nanoTime();
             pty.resize(132, 40);
             winch = pty.awaitOutput("WINCH-SEEN", 3000);
             log.printf("resize -> SIGWINCH trap ran: %.1f ms%n", (System.nanoTime() - r0) / 1e6);
-            pty.write("printf 'SIZE2=%s\\n' \"$(stty size)\"; echo DONE2\n");
+            pty.write("printf 'SIZE2=%s\\n' \"$(stty size)\"; echo DONE$((2))\n");
             await(pty, "DONE2\r\n");
             pty.write("sleep 30\n");
             Thread.sleep(300);
@@ -506,7 +506,7 @@ public final class PtySpike {
         Exit stopped;
         boolean jobSurvived;
         try (var pty = Pty.start(BASH, Path.of("/"), environment(), 80, 24)) {
-            pty.write("PS1='$ '; sleep 1000 & echo BG=$!\n");
+            pty.write("PS1='$ '; sleep 1000 & echo B\"G\"=$!\n");
             await(pty, "BG=");
             Thread.sleep(200);
             var m = Pattern.compile("BG=(\\d+)").matcher(pty.output());
