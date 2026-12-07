@@ -33,6 +33,19 @@ class LspSpecsTest {
             spec.install(Platform.WINDOWS).ifPresent(line -> assertThat(List.of("brew ", "curl ", "| bash", "| sh",
                     "apt", "xcode-select", "~/", "$HOME", "export ", "&&", "sudo ", "'"))
                     .as(spec.id() + ": " + line).noneMatch(line::contains));
+            spec.install(Platform.WINDOWS).ifPresent(line -> assertThat(line).as(spec.id() + ": PowerShell blocks npm.ps1")
+                    .doesNotStartWith("npm "));
+        }
+    }
+
+    @Example
+    void npmIsCalledAsNpmCmdOnWindowsOnly() {
+        var python = LspClients.SPECS.stream().filter(x -> x.id().equals("python")).findFirst().orElseThrow();
+        assertThat(python.install(Platform.WINDOWS)).contains("npm.cmd i -g pyright");
+        assertThat(python.install(Platform.MAC)).contains("npm i -g pyright");
+        assertThat(python.install(Platform.LINUX)).contains("npm i -g pyright");
+        for (var spec : LspClients.SPECS) {
+            spec.install(Platform.WINDOWS).ifPresent(line -> assertThat(LspClients.Spec.onWindows(line)).isEqualTo(line));
         }
     }
 

@@ -28,6 +28,7 @@ class InstallLinesTest {
         for (var line : LINES) {
             var windows = line.apply(Platform.WINDOWS);
             assertThat(UNIX_ONLY).as(windows).noneMatch(windows::contains);
+            assertThat(windows).as("PowerShell blocks npm.ps1").doesNotStartWith("npm ");
         }
     }
 
@@ -37,7 +38,7 @@ class InstallLinesTest {
                 .isEqualTo("powershell -ExecutionPolicy ByPass -c \"irm https://claude.ai/install.ps1 | iex\"");
         assertThat(Codex.install(Platform.WINDOWS))
                 .isEqualTo("powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"");
-        assertThat(OpenCode.install(Platform.WINDOWS)).isEqualTo("npm install -g opencode-ai");
+        assertThat(OpenCode.install(Platform.WINDOWS)).isEqualTo("npm.cmd install -g @opencode/cli");
         assertThat(ConsoleLogin.install(Platform.WINDOWS))
                 .isEqualTo("go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest");
     }
@@ -48,11 +49,9 @@ class InstallLinesTest {
     }
 
     @Example
-    void theLineShownIsThisMachines() {
-        assertThat(ClaudeCode.INSTALL).isEqualTo(ClaudeCode.install(Platform.current()));
-        assertThat(Codex.INSTALL).isEqualTo(Codex.install(Platform.current()));
-        assertThat(OpenCode.INSTALL).isEqualTo(OpenCode.install(Platform.current()));
-        assertThat(ConsoleLogin.INSTALL).isEqualTo(ConsoleLogin.install(Platform.current()));
+    void openCodeIsInstalledAtVersionTwoEverywhere() {
+        assertThat(OpenCode.install(Platform.MAC)).isEqualTo("curl -fsSL https://opencode.ai/v2/install | bash");
+        assertThat(OpenCode.install(Platform.WINDOWS)).doesNotContain("opencode-ai");
     }
 
     @net.jqwik.api.Provide

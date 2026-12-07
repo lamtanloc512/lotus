@@ -42,11 +42,18 @@ public final class OpenCode implements AutoCloseable {
     /** The line that installs OpenCode on this machine, for messages and to copy. */
     public static final String INSTALL = install(lotus.api.Platform.current());
 
-    /** The line that installs OpenCode on {@code platform}: its install script, or its npm package on Windows. Pure. */
+    /** How long {@code opencode serve} may take to print its address and password. */
+    static final Duration STARTUP = Duration.ofSeconds(30);
+
+    /**
+     * The line that installs OpenCode 2, which this backend speaks to, on {@code platform}: its install script, or
+     * its npm package through {@code npm.cmd} on Windows (Windows PowerShell's default policy blocks {@code npm.ps1}).
+     * OpenCode 1's script and its npm package {@code opencode-ai} are not it. Pure.
+     */
     public static String install(lotus.api.Platform platform) {
         return switch (platform) {
-            case MAC, LINUX -> "curl -fsSL https://opencode.ai/install | bash";
-            case WINDOWS -> "npm install -g opencode-ai";
+            case MAC, LINUX -> "curl -fsSL https://opencode.ai/v2/install | bash";
+            case WINDOWS -> "npm.cmd install -g @opencode/cli";
         };
     }
 
@@ -54,10 +61,11 @@ public final class OpenCode implements AutoCloseable {
 
     private final Path opencode;
     private final List<Path> path;
+    private final Duration startup;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     /** The running server: its process, address and {@code Authorization} header. */
-    private record Server(Process process, URI base, String auth) {
+    record Server(Process process, URI base, String auth) {
     }
 
     private Server server; // guarded by this
@@ -74,8 +82,14 @@ public final class OpenCode implements AutoCloseable {
 
     /** OpenCode at {@code opencode}, run with {@code path} first on its {@code PATH}. */
     public OpenCode(Path opencode, List<Path> path) {
+        this(opencode, path, STARTUP);
+    }
+
+    /** OpenCode whose server must say where it listens within {@code startup}. */
+    OpenCode(Path opencode, List<Path> path, Duration startup) {
         this.opencode = Objects.requireNonNull(opencode, "opencode");
         this.path = List.copyOf(path);
+        this.startup = Objects.requireNonNull(startup, "startup");
     }
 
     /** The {@code opencode} program in one of {@code dirs} or in {@code ~/.opencode/bin}, if it is installed. */
@@ -130,7 +144,11 @@ public final class OpenCode implements AutoCloseable {
         return Optional.of(ref);
     }
 
-    private synchronized Server server() throws IOException {
+    /**
+     * The running server, started if there is none. A server that has not printed its address and password within
+     * {@link #startup}, whatever else it prints or however long it stays silent, is stopped and reported.
+     */
+    synchronized Server server() throws IOException {
         if (server != null && server.process().isAlive()) {
             return server;
         }
@@ -146,24 +164,22 @@ public final class OpenCode implements AutoCloseable {
         pb.redirectErrorStream(true);
         var process = pb.start();
         var in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        String url = null;
-        String password = null;
-        long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        String line;
-        while ((url == null || password == null) && System.nanoTime() < until && (line = in.readLine()) != null) {
-            var started = started(line);
-            if (started.url().isPresent()) {
-                url = started.url().get();
-            }
-            if (started.password().isPresent()) {
-                password = started.password().get();
-            }
-        }
-        if (url == null || password == null) {
+        var ready = new java.util.concurrent.CompletableFuture<Started>();
+        Thread.ofVirtual().name("opencode-out").start(() -> read(in, ready)); // a full pipe would stop the server
+        Started started;
+        try {
+            started = ready.get(startup.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
             process.destroyForcibly();
-            throw new IOException("OpenCode's server did not start");
+            throw new IOException("OpenCode's server did not say where it listens within " + startup.toSeconds()
+                    + " s. Lotuspad needs OpenCode 2; install it with: " + INSTALL);
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while OpenCode's server started", e);
         }
-        Thread.ofPlatform().daemon().name("opencode-out").start(() -> drain(in)); // a full pipe would stop the server
+        var url = started.url().orElseThrow();
+        var password = started.password().orElseThrow();
         var auth = "Basic " + Base64.getEncoder().encodeToString(("opencode:" + password)
                 .getBytes(StandardCharsets.UTF_8));
         server = new Server(process, URI.create(url), auth);
@@ -189,14 +205,30 @@ public final class OpenCode implements AutoCloseable {
         return new Started(Optional.empty(), Optional.empty());
     }
 
-    private static void drain(BufferedReader in) {
+    /**
+     * Reads the server's output to its end: completes {@code ready} with the address and password once both are
+     * printed, then drains the log, which is not shown; fails it when the output ends first.
+     */
+    private static void read(BufferedReader in, java.util.concurrent.CompletableFuture<Started> ready) {
+        Optional<String> url = Optional.empty();
+        Optional<String> password = Optional.empty();
         try (in) {
-            while (in.readLine() != null) {
-                // the server's log is not shown
+            String line;
+            while ((line = in.readLine()) != null) {
+                if (ready.isDone()) {
+                    continue;
+                }
+                var started = started(line);
+                url = started.url().isPresent() ? started.url() : url;
+                password = started.password().isPresent() ? started.password() : password;
+                if (url.isPresent() && password.isPresent()) {
+                    ready.complete(new Started(url, password));
+                }
             }
         } catch (IOException ignored) {
             // the server ended
         }
+        ready.completeExceptionally(new IOException("OpenCode's server ended its output"));
     }
 
     private JsonNode call(String method, String path, JsonNode body) throws IOException {
