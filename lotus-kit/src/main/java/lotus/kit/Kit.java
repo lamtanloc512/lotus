@@ -550,20 +550,26 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
         float w = GROUP_STROKE;
         float r = m.radius();
         float tall = m.height() + groupGap() + w;
-        var inner = ui.column(tab).radius(Math.max(0, r - w)).background(theme.selected()).height(tall + r - w);
-        var frame = ui.column(ui.column(inner).padding(Insets.of(w, w, 0, w)).radius(r).background(hue)
-                .height(tall + r).clip()).height(tall).clip();
         float rho = theme.space(2.5f);
         float wide = rho - w / 2;
         float high = rho + w / 2;
         var under = theme.selected();
+        float sides = tall - high;
+        var inner = ui.column().radius(Math.max(0, r - w)).background(under).height(sides + r - w);
+        var outline = ui.column(ui.column(inner).padding(Insets.of(w, w, 0, w)).radius(r).background(hue)
+                .height(sides + r).align(Align.STRETCH).clip()).height(sides).align(Align.STRETCH).clip();
+        var shape = ui.column(outline, ui.row(ui.row().grow(1).background(under)).height(high)
+                .padding(Insets.symmetric(0, w))).align(Align.STRETCH);
+        var frame = ui.stack(shape, ui.column(tab).padding(Insets.of(w, w, 0, w))).align(Align.STRETCH).height(tall);
         var left = new lotus.api.Drawing(wide, high, List.of(
-                lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L " + rho
-                        + " " + high + " L 0 " + high + " Z", under),
+                lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L "
+                        + (rho + w) + " 0 L " + (rho + w) + " " + high + " L 0 " + high + " Z", under),
                 lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
         var right = new lotus.api.Drawing(wide, high, List.of(
-                lotus.api.Drawing.Path.filled("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " "
-                        + rho + " L " + wide + " " + high + " L " + (-w / 2) + " " + high + " Z", under),
+                lotus.api.Drawing.Path.filled("M " + (-1.5f * w) + " 0 L " + (-w / 2) + " 0 A " + rho + " " + rho
+                        + " 0 0 0 " + wide + " " + rho + " L " + wide + " " + high + " L " + (-1.5f * w) + " " + high
+                        + " Z",
+                        under),
                 lotus.api.Drawing.Path.line("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " " + rho,
                         hue, w)));
         return ui.row(ui.column(ui.spacer(), ui.drawing(left)).height(tall), frame,
