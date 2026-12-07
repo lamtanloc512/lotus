@@ -1,0 +1,204 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
+import lotus.agent.Session;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import net.jqwik.api.Example;
+import net.jqwik.api.lifecycle.AfterTry;
+import net.jqwik.api.lifecycle.BeforeTry;
+
+/** The agent's questions as a card in the conversation: the user picks, submits or skips, and the answers go back. */
+class QuestionCardTest {
+
+    static final String INPUT = """
+            {"questions":[
+              {"question":"Which database?","header":"Database","multiSelect":false,"options":[
+                {"label":"Postgres","description":"Relational, with migrations"},
+                {"label":"Redis","description":"In memory, fast"}]},
+              {"question":"Which features?","header":"Features","multiSelect":true,"options":[
+                {"label":"Auth","description":"Sign-in and sessions"},
+                {"label":"Search","description":"Full text"},
+                {"label":"Billing","description":""}]}]}""";
+
+    private Path root;
+
+    @BeforeTry
+    void folder() throws IOException {
+        root = Files.createTempDirectory("questions");
+    }
+
+    @AfterTry
+    void clean() throws IOException {
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        }
+    }
+
+    /** Asks the two questions, then runs the call with the input it is answered with. */
+    static final class Asker implements AgentPort {
+        final List<Map<String, Boolean>> allowed = new ArrayList<>();
+        final List<Map<String, String>> inputs = new ArrayList<>();
+
+        @Override
+        public List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
+            return List.of();
+        }
+
+        @Override
+        public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+            emit.accept(new AgentEvent.ToolCall("q1", Questions.TOOL, INPUT, ""));
+            emit.accept(new AgentEvent.Approval("r1", List.of("q1")));
+        }
+
+        @Override
+        public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode,
+                           Consumer<AgentEvent> emit) {
+            answer(folder, session, allowed, Map.of(), mode, emit);
+        }
+
+        @Override
+        public void answer(Path folder, String session, Map<String, Boolean> allowed, Map<String, String> inputs,
+                           Session.Mode mode, Consumer<AgentEvent> emit) {
+            this.allowed.add(allowed);
+            this.inputs.add(inputs);
+            if (allowed.getOrDefault("q1", false)) {
+                emit.accept(new AgentEvent.ToolCall("q1", Questions.TOOL, inputs.get("q1"), ""));
+                emit.accept(new AgentEvent.ToolResult("q1", "answered", AgentEvent.Outcome.DONE));
+            } else {
+                emit.accept(new AgentEvent.ToolResult("q1", "dismissed", AgentEvent.Outcome.DENIED));
+            }
+            emit.accept(new AgentEvent.Text("b1", "Thanks."));
+            emit.accept(new AgentEvent.Finished("", false));
+        }
+
+        @Override
+        public void stop(String session) {
+        }
+
+        @Override
+        public boolean ready() {
+            return true;
+        }
+
+        @Override
+        public String model() {
+            return "test";
+        }
+
+        @Override
+        public String saveKey(String key) {
+            return "";
+        }
+    }
+
+    static Headless<Pad.Model, Pad.Msg> harness(Path root, AgentPort agent) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE);
+        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 900), TextMeasurer.monospace(), Platform.MAC).settle();
+    }
+
+    @Example
+    void theUserPicksAndTheAnswersGoBackWithTheQuestions() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+        assertThat(app.dump()).contains("The agent asks you 2 questions:").contains("text \"Which database?\"")
+                .contains("text \"Database\"").contains("text \"Relational, with migrations\"")
+                .contains("text \"Choose any\"").doesNotContain("The agent wants to:")
+                .doesNotContain("Use AskUserQuestion");
+
+        app.press(QuestionCard.SUBMIT).settle(); // nothing picked yet: it waits
+        assertThat(agent.allowed).isEmpty();
+
+        app.press("Redis").settle().press("Search").settle().press("Auth").settle();
+        app.press(QuestionCard.SUBMIT).settle();
+
+        assertThat(agent.allowed).containsExactly(Map.of("q1", true));
+        var sent = agent.inputs.getFirst().get("q1");
+        assertThat(Questions.answers(sent)).containsExactly(Map.entry("Which database?", "Redis"),
+                Map.entry("Which features?", "Auth, Search"));
+        assertThat(Questions.parse(sent)).isEqualTo(Questions.parse(INPUT));
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.IDLE);
+        assertThat(app.state().harness().layout().chat().asks()).isEmpty();
+        assertThat(app.dump()).doesNotContain("The agent asks you").contains("text \"Auth, Search\"")
+                .contains("text \"Redis\"").contains("text \"Which features?\"");
+    }
+
+    @Example
+    void theUsersOwnWordsAnswer() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        app.send(new Harness.Asking("q1", new QuestionCard.Typed(0, "SQLite"))).settle();
+        app.press("Billing").settle().press(QuestionCard.SUBMIT).settle();
+        assertThat(Questions.answers(agent.inputs.getFirst().get("q1")))
+                .containsExactly(Map.entry("Which database?", "SQLite"), Map.entry("Which features?", "Billing"));
+    }
+
+    @Example
+    void skippingDismissesTheQuestions() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        app.press(QuestionCard.SKIP).settle();
+        assertThat(agent.allowed).containsExactly(Map.of("q1", false));
+        assertThat(agent.inputs.getFirst()).isEmpty();
+        assertThat(app.dump()).doesNotContain("The agent asks you").contains("text \"Skipped\"");
+    }
+
+    @Example
+    void theKeysMoveChooseAndSubmitFromTheEmptyComposer() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        app.key("down").key("enter").settle(); // Redis
+        app.key("down").key("down").key("down").key("enter").settle(); // Search
+        app.key("down").key("enter").settle().key("mod-enter").settle(); // Billing
+        assertThat(app.state().harness().draft()).isEmpty();
+        assertThat(Questions.answers(agent.inputs.getFirst().get("q1")))
+                .containsExactly(Map.entry("Which database?", "Redis"), Map.entry("Which features?", "Search, Billing"));
+    }
+
+    @Example
+    void theNumbersAndSpaceChooseOnceTheCardHasFocus() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        var field = app.dump().lines().filter(l -> l.contains("placeholder=\"Other…\"")).findFirst().orElseThrow();
+        var box = field.substring(field.indexOf('[') + 1, field.indexOf(']')).split("[ ,x]");
+        app.click(Float.parseFloat(box[0]) + 5, Float.parseFloat(box[1]) + 5).settle().key("tab").settle(); // into the card: its first field, then the row after it
+        assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("key:q1:1");
+        app.key("2").settle().key("down").key("down").key("down").key("space").settle();
+        assertThat(app.state().harness().draft()).isEmpty();
+        var card = app.state().harness().layout().chat().ask("q1");
+        assertThat(Questions.pick(card.picks(), 0).chosen()).containsExactly(1);
+        assertThat(Questions.pick(card.picks(), 1).chosen()).containsExactly(1);
+    }
+
+    @Example
+    void aComposerWithADraftKeepsItsKeys() {
+        var agent = new Asker();
+        var app = harness(root, agent);
+        app.type("Set it up").key("enter").settle();
+        app.type("x").settle().key("down").key("enter").settle();
+        assertThat(app.state().harness().layout().chat().asks()).isEmpty();
+        assertThat(app.state().harness().session().phase()).isEqualTo(Session.Phase.ASKING);
+    }
+}

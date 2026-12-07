@@ -875,8 +875,15 @@ final class Harness {
     record SaveTitle() implements Msg {
     }
 
-    /** Allow or deny every call the agent waits on. */
+    /**
+     * Allow or deny every call the agent waits on. Its questions ({@link QuestionCard}) are answered with what the
+     * user picked, which they must have done for every question to allow; denied, they are dismissed.
+     */
     record Answer(boolean allow) implements Msg {
+    }
+
+    /** A step on the card of call {@code call}'s questions. */
+    record Asking(String call, QuestionCard.Step step) implements Msg {
     }
 
     /** What the agent may do alone in this session. */
@@ -1462,18 +1469,33 @@ final class Harness {
             }
             case Answer(var allow) -> {
                 var s = h.session();
-                if (s.phase() != Session.Phase.ASKING) {
+                var asked = QuestionCard.asked(s);
+                var chat = h.layout().chat();
+                if (s.phase() != Session.Phase.ASKING || allow && !QuestionCard.complete(asked, chat)) {
                     yield Next.of(m);
                 }
                 var answers = new HashMap<String, Boolean>();
                 s.asking().forEach(t -> answers.put(t.call(), allow));
+                var inputs = allow ? QuestionCard.inputs(asked, chat) : Map.<String, String>of();
+                for (var a : asked) {
+                    chat = chat.ask(a.tool().call(), QuestionCard.NONE);
+                }
                 var id = s.id();
                 var root = h.layout().root(id, m.root());
                 var mode = s.mode();
                 long run = RUNS.incrementAndGet();
-                yield Next.of(m.harness(h.put(s.answered()).layout(h.layout().run(id, Optional.of(run)))),
-                        Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, mode,
+                yield Next.of(m.harness(h.put(s.answered()).layout(h.layout().run(id, Optional.of(run)).chat(chat))),
+                        Cmd.<Pad.Msg>stream(emit -> port.answer(root, id, answers, inputs, mode,
                                 e -> emit.accept(new Ran(run, new Event(id, e)))), r -> new Ran(run, new Ended(id, r))));
+            }
+            case Asking(var call, var step) -> {
+                var asked = QuestionCard.asked(h.session()).stream().filter(a -> a.tool().call().equals(call)).findFirst();
+                if (asked.isEmpty()) {
+                    yield Next.of(m);
+                }
+                var chat = h.layout().chat();
+                var card = QuestionCard.step(chat.ask(call), asked.get().questions(), step);
+                yield Next.of(m.harness(h.layout(h.layout().chat(chat.ask(call, card)))));
             }
             case AnswerAlways() -> {
                 var s = h.session();

@@ -55,6 +55,16 @@ public interface AgentPort {
     /** Answers the paused calls ({@code true} allows a call), reporting the rest of the run. */
     void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode, Consumer<AgentEvent> emit);
 
+    /**
+     * Answers as {@link #answer(Path, String, Map, Session.Mode, Consumer)}, an allowed call with an input in
+     * {@code inputs} running with that input: the user's answers to the agent's questions
+     * ({@link lotus.agent.Questions#answered}). A backend that cannot change a call's input answers without them.
+     */
+    default void answer(Path root, String session, Map<String, Boolean> allowed, Map<String, String> inputs,
+                        Session.Mode mode, Consumer<AgentEvent> emit) {
+        answer(root, session, allowed, mode, emit);
+    }
+
     /** Stops the session's run. */
     void stop(String session);
 

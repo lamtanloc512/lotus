@@ -694,9 +694,15 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
     @Override
     public void answer(Path root, String session, Map<String, Boolean> allowed, Session.Mode mode,
                        Consumer<AgentEvent> emit) {
+        answer(root, session, allowed, Map.of(), mode, emit);
+    }
+
+    @Override
+    public void answer(Path root, String session, Map<String, Boolean> allowed, Map<String, String> inputs,
+                       Session.Mode mode, Consumer<AgentEvent> emit) {
         var now = settingsOf(session);
         if (now.provider() == AgentSettings.Provider.CLAUDE_CODE && claude().isPresent()) {
-            claude().get().answer(session, allowed, emit);
+            claude().get().answer(session, allowed, inputs, emit);
             return;
         }
         if (now.provider() == AgentSettings.Provider.OPENCODE && openCode().isPresent()) {
