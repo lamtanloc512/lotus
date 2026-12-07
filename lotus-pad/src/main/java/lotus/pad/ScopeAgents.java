@@ -162,6 +162,7 @@ final class ScopeAgents implements AgentPort, AutoCloseable {
                     c.crew(this::crewAt);
                     c.trustProjects(dir -> ClaudeTrust.trusted(dir, Path.of(System.getProperty("user.home"))));
                     c.setup(setup::claude);
+                    c.answerQuestions(true);
                 });
             }
             return claude;

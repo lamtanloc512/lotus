@@ -214,6 +214,34 @@ public record Questions(List<Question> questions) {
         return root.toString();
     }
 
+    /**
+     * {@code input}, the call's input as asked, with the answers {@code given} carries for its questions: what to run
+     * the call with once the user answered. Empty when {@code input} holds no questions or {@code given} leaves one of
+     * them unanswered; answers to questions not asked are dropped, and nothing else of {@code given} is read.
+     */
+    public static Optional<String> answering(String input, String given) {
+        var asked = parse(input);
+        if (asked.isEmpty()) {
+            return Optional.empty();
+        }
+        var answers = answers(given);
+        ObjectNode root;
+        try {
+            root = (ObjectNode) JSON.readTree(input);
+        } catch (JsonProcessingException | RuntimeException e) {
+            return Optional.empty();
+        }
+        var out = root.putObject("answers");
+        for (var q : asked.get().questions()) {
+            var answer = answers.getOrDefault(q.text(), "");
+            if (answer.isBlank()) {
+                return Optional.empty();
+            }
+            out.put(q.text(), answer);
+        }
+        return Optional.of(root.toString());
+    }
+
     /** The answers {@code input} carries ({@link #answered}), by question; empty when it carries none. */
     public static Map<String, String> answers(String input) {
         try {

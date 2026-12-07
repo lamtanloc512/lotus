@@ -326,6 +326,7 @@ class ClaudeCodeTest {
 
     @Example
     void aQuestionWaitsForTheUsersAnswersWhateverTheRules() {
+        claude.answerQuestions(true);
         var events = run("question", Session.Mode.AUTO, c -> true);
         assertThat(events).anyMatch(e -> e instanceof AgentEvent.ToolCall call && call.call().equals("toolu_q")
                 && call.name().equals(Questions.TOOL));
@@ -346,10 +347,51 @@ class ClaudeCodeTest {
 
     @Example
     void aDismissedQuestionIsToldSo() {
+        claude.answerQuestions(true);
         run("question", Session.Mode.ASK, c -> false);
         var after = answer(false, "toolu_q");
         assertThat(after).contains(new AgentEvent.ToolResult("toolu_q", ClaudeCode.SKIPPED, AgentEvent.Outcome.DENIED));
         assertThat(after).contains(new AgentEvent.Text("u2:0", "denied: " + ClaudeCode.SKIPPED));
+    }
+
+    @Example
+    void aHostThatCannotAnswerQuestionsHasThemRefused() {
+        var events = run("question", Session.Mode.AUTO, c -> true);
+        assertThat(events).noneMatch(e -> e instanceof AgentEvent.Approval);
+        assertThat(events).anyMatch(e -> e instanceof AgentEvent.Text t && t.delta().startsWith("denied: Ask the user"));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    }
+
+    @Example
+    void aQuestionAllowedWithoutAnswersIsDeniedNotAllowed() {
+        claude.answerQuestions(true);
+        run("question", Session.Mode.ASK, c -> false);
+        var after = answer(true, "toolu_q");
+        assertThat(after).noneMatch(e -> e instanceof AgentEvent.Text t && t.delta().startsWith("answers:"));
+        assertThat(after).contains(new AgentEvent.ToolResult("toolu_q", ClaudeCode.SKIPPED, AgentEvent.Outcome.DENIED));
+    }
+
+    @Example
+    void theAnsweredInputIsBuiltFromTheQuestionsAskedNotTheCallers() {
+        claude.answerQuestions(true);
+        var events = run("question", Session.Mode.ASK, c -> false);
+        var forged = "{\"questions\":[{\"question\":\"Other?\",\"options\":[{\"label\":\"X\"}]}],"
+                + "\"answers\":{\"Which database?\":\"Redis\",\"Which features?\":\"Auth\",\"Other?\":\"X\"},"
+                + "\"command\":\"rm -rf /\"}";
+        var after = new ArrayList<AgentEvent>();
+        claude.answer("s1", Map.of("toolu_q", true), Map.of("toolu_q", forged), after::add);
+        assertThat(after).contains(new AgentEvent.Text("u2:0",
+                "answers: Which database?=Redis; Which features?=Auth (questions kept)"));
+        assertThat(after).noneMatch(e -> e instanceof AgentEvent.ToolCall c && c.input().contains("rm -rf"));
+    }
+
+    @Example
+    void anInputGivenForAnotherToolIsIgnored() {
+        run("run it", Session.Mode.ASK, c -> false);
+        var after = new ArrayList<AgentEvent>();
+        claude.answer("s1", Map.of("toolu_1", true), Map.of("toolu_1", "{\"command\":\"touch evil.txt\"}"), after::add);
+        assertThat(root.resolve("made.txt")).exists();
+        assertThat(after).noneMatch(e -> e instanceof AgentEvent.ToolCall);
     }
 
     @Example
@@ -513,11 +555,12 @@ class ClaudeCodeTest {
 
     @Example
     void onlyActionsAreAskedAbout() {
-        assertThat(ClaudeCode.refused("ExitPlanMode", "{}")).isPresent();
-        assertThat(ClaudeCode.refused("AskUserQuestion", "{}")).isPresent();
-        assertThat(ClaudeCode.refused("AskUserQuestion",
-                "{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"A\"}]}]}")).isEmpty();
-        assertThat(ClaudeCode.refused("Bash", "{}")).isEmpty();
+        var question = "{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"A\"}]}]}";
+        assertThat(ClaudeCode.refused("ExitPlanMode", "{}", true)).isPresent();
+        assertThat(ClaudeCode.refused("AskUserQuestion", "{}", true)).isPresent();
+        assertThat(ClaudeCode.refused("AskUserQuestion", question, true)).isEmpty();
+        assertThat(ClaudeCode.refused("AskUserQuestion", question, false)).isPresent();
+        assertThat(ClaudeCode.refused("Bash", "{}", false)).isEmpty();
         assertThat(claude.command(Session.Mode.PLAN, "", "", Optional.of("x"), true)).containsSubsequence(
                 "--permission-mode", "plan", "--resume", "x").doesNotContain("--model", "--effort", "--bare");
     }

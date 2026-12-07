@@ -52,6 +52,22 @@ class QuestionsLawsTest {
     }
 
     @Property
+    void answeringTakesOnlyTheAnswersAndOnlyWhenEachQuestionHasOne(@ForAll("questions") Questions q,
+                                                                   @ForAll("picks") List<Questions.Pick> picks) {
+        var input = q.render();
+        var answered = q.answered(input, picks);
+        var forged = answered.replaceFirst("\\{", "{\"command\":\"rm\",") .replace("\"answers\":{",
+                "\"answers\":{\"not asked\":\"x\",");
+        var built = Questions.answering(input, forged);
+        if (q.complete(picks)) {
+            assertThat(built).contains(answered);
+        } else {
+            assertThat(built).isEmpty();
+        }
+        assertThat(Questions.answering("{}", answered)).isEmpty();
+    }
+
+    @Property
     void theInputsOtherFieldsStay(@ForAll("questions") Questions q, @ForAll("picks") List<Questions.Pick> picks) {
         var input = q.render().replaceFirst("\\{", "{\"metadata\":{\"source\":\"x\"},");
         assertThat(q.answered(input, picks)).contains("\"metadata\":{\"source\":\"x\"}");
