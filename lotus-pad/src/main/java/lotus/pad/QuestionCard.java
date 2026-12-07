@@ -103,11 +103,12 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
         };
     }
 
+    /** Option {@code o} of question {@code i} flipped; the own-words row is chosen by typing, so empty it stays off. */
     private QuestionCard toggled(Questions q, int i, int o) {
         var question = q.questions().get(i);
         var pick = Questions.pick(picks, i);
         if (o == question.other() && !pick.chosen().contains(o) && pick.other().isBlank()) {
-            return this; // the user's own words are chosen by typing them
+            return this;
         }
         return with(i, pick.toggle(o, question.multi()));
     }

@@ -124,7 +124,7 @@ class QuestionCardTest {
                 .contains("text \"Choose any\"").doesNotContain("The agent wants to:")
                 .doesNotContain("Use AskUserQuestion");
 
-        app.press(QuestionCard.SUBMIT).settle(); // nothing picked yet: it waits
+        app.press(QuestionCard.SUBMIT).settle();
         assertThat(agent.allowed).isEmpty();
 
         app.press("Redis").settle().press("Search").settle().press("Auth").settle();
@@ -168,9 +168,9 @@ class QuestionCardTest {
         var agent = new Asker();
         var app = harness(root, agent);
         app.type("Set it up").key("enter").settle();
-        app.key("down").key("enter").settle(); // Redis
-        app.key("down").key("down").key("down").key("enter").settle(); // Search
-        app.key("down").key("enter").settle().key("mod-enter").settle(); // Billing
+        app.key("down").key("enter").settle();
+        app.key("down").key("down").key("down").key("enter").settle();
+        app.key("down").key("enter").settle().key("mod-enter").settle();
         assertThat(app.state().harness().draft()).isEmpty();
         assertThat(Questions.answers(agent.inputs.getFirst().get("q1")))
                 .containsExactly(Map.entry("Which database?", "Redis"), Map.entry("Which features?", "Search, Billing"));
@@ -189,7 +189,7 @@ class QuestionCardTest {
         var app = harness(root, agent);
         app.type("Set it up").key("enter").settle();
         intoTheCard(app);
-        app.key("tab").settle(); // the first row of the second question
+        app.key("tab").settle();
         assertThat(app.dump().lines().filter(l -> l.startsWith("focus ")).findFirst().orElse("")).contains("key:q1:1");
         app.key("2").settle().key("space").settle();
         var card = card(app);

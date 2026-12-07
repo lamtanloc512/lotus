@@ -2157,7 +2157,7 @@ final class HarnessView {
         }
         var asked = s.phase() == Session.Phase.ASKING && h.draft().isEmpty() ? QuestionCard.asked(s)
                 : List.<QuestionCard.Asked>of();
-        if (!asked.isEmpty()) { // an empty composer hands the card its keys while the agent's questions wait
+        if (!asked.isEmpty()) {
             keys.putAll(QuestionCard.composerKeys(asked.getFirst().tool().call()));
         }
         editor = editor.captures(java.util.Map.copyOf(keys)).onCaret(p -> new Harness.Caret(p.index()));
