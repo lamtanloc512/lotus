@@ -723,16 +723,29 @@ final class PadView {
         if (drop.filter(d -> d.group() && d.id().equals(g.root())).isPresent()) {
             chip = chip.opacity(0.45f);
         }
-        var row = new ArrayList<Node.Keyed<Msg>>();
-        row.add(k.groupMember(chip.key(groupKey(g.root()))).key("group-chip-" + g.root()));
+        var shown = new ArrayList<String>();
         for (var id : g.shown()) {
-            var pill = sessionPill(m, k, id, index, longest, whole);
-            if (pill.isPresent()) {
-                var at = index.get(id);
-                boolean current = at != null && at == h.current();
-                row.add((current ? k.groupCurrent(hue, pill.get()) : k.groupMember(pill.get()))
-                        .key("group-tab-" + id));
+            if (index.containsKey(id)) {
+                shown.add(id);
             }
+        }
+        int current = -1;
+        for (int i = 0; i < shown.size(); i++) {
+            if (index.get(shown.get(i)) == h.current()) {
+                current = i;
+            }
+        }
+        var row = new ArrayList<Node.Keyed<Msg>>();
+        row.add(k.groupMember(hue, chip.key(groupKey(g.root())), current == 0 ? Kit.Beside.BEFORE : Kit.Beside.NONE)
+                .key("group-chip-" + g.root()));
+        for (int i = 0; i < shown.size(); i++) {
+            var id = shown.get(i);
+            var pill = sessionPill(m, k, id, index, longest, whole).orElseThrow();
+            var beside = i + 1 == current ? Kit.Beside.BEFORE : i - 1 == current ? Kit.Beside.AFTER : Kit.Beside.NONE;
+            row.add((i == current ? k.groupCurrent(hue, pill) : k.groupMember(hue, pill, beside)).key("group-tab-" + id));
+        }
+        if (current >= 0 && current == shown.size() - 1) {
+            row.add(k.groupEnd(hue).key("group-end-" + g.root()));
         }
         return k.group(hue, row).key("session-group-" + g.root());
     }

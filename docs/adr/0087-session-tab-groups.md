@@ -24,7 +24,10 @@
   session's title cut to 16 characters, a chevron that says whether it is folded, one 2 px line in the same hue under the chip and the tabs
   (`Kit.group`, `Kit.groupLine`) with a gap between it and each tab (`Kit.groupMember`), and the shown tab framed as
   a browser frames it (`Kit.groupCurrent`): outlined in the hue on its top and sides, open at the bottom, its sides
-  curving out into the line (two small `Drawing`s, since a box has one radius and one border for all its sides). The hue is one of `Kit.hues()` (blue,
+  curving out into the line. Each curve is a small `Drawing` (a box has one radius and one border for all its
+  sides) carried by the member beside the shown tab (`Kit.Beside`, `Kit.groupEnd` when it is last), drawn round that
+  member's corner, so the gap from a chip or tab to the outline is the same below it, round its corner and beside it
+  (`space(1)`). The hue is one of `Kit.hues()` (blue,
   magenta, cyan, green, yellow, red: the theme mode's ANSI colours), picked by the hash of the root session's file name
   (`Library.files`), so it is the same after a relaunch; session ids are given anew at each launch and are not used.
 - **Folding.** Pressing the chip folds the group (`Harness.ToggleGroup`): the root's tab stays, the other tabs hide,
