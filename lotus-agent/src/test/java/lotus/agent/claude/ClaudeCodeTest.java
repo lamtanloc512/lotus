@@ -32,7 +32,7 @@ class ClaudeCodeTest {
     @BeforeTry
     void fakeClaude() throws IOException {
         dir = Files.createTempDirectory("claude-code");
-        root = Files.createDirectory(dir.resolve("project"));
+        root = Files.createDirectory(dir.resolve("project")).toRealPath();
         log = dir.resolve("argv.log");
         claude = new ClaudeCode(fake(dir, log), List.of());
     }
