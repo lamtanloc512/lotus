@@ -224,4 +224,42 @@ class ComposerDraftsTest {
                 .settle();
         assertThat(app.state().harness().drafts()).containsEntry(a, "Ship the feature").containsEntry(b, "b");
     }
+
+    private Headless<Pad.Model, Pad.Msg> crewed(CrewTest.Crewed agent) {
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle()
+                .send(new Harness.ShowView(Harness.View.AGENT)).settle();
+    }
+
+    @Example
+    void enterInTheFrameOfADeleteSendsNothing() {
+        var agent = new CrewTest.Crewed();
+        var app = crewed(agent);
+        app.type("a text").settle();
+        var a = app.state().harness().session().id();
+        app.send(new Harness.NewSession()).settle();
+        app.type("b text").settle();
+        var b = app.state().harness().session().id();
+        app.send(new Menus.DeleteSession(index(app, b))).key("enter").settle();
+        assertThat(agent.requests).isEmpty();
+        assertThat(app.state().harness().byId(b)).isEmpty();
+        assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
+    }
+
+    @Example
+    void enterInTheFrameOfClosingATabSendsThereAndLeavesTheTabClosed() {
+        var agent = new CrewTest.Crewed();
+        var app = crewed(agent);
+        app.type("a text").settle();
+        var a = app.state().harness().session().id();
+        app.send(new Harness.NewSession()).settle();
+        app.type("b text").settle();
+        var b = app.state().harness().session().id();
+        app.send(new Harness.CloseTab(b)).key("enter").settle();
+        assertThat(app.state().harness().session().id()).isEqualTo(a);
+        assertThat(app.state().harness().layout().tabs()).doesNotContain(b);
+        assertThat(agent.requests).containsExactly("b text");
+        assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
+    }
 }

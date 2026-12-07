@@ -591,6 +591,8 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          *                   step larger (the wheel turned up), -1 for a step smaller; see {@link Editor#onZoom}
          * @param notes      one line of text each, drawn faintly after the end of its index's line, as problems are
          *                   noted beside their lines; see {@link Editor#notes}
+         * @param document   the document the editor shows, if the program names one; ids are compared with
+         *                   {@code equals}, and a different one starts the editor afresh; see {@link Editor#document}
          * @param <M>        the message type
          */
         public record Assist<M>(List<Squiggle> squiggles, java.util.Optional<Function<Anchor, ? extends M>> onCaretAt,
@@ -986,7 +988,9 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          * The document this editor shows is {@code id}. One editor (one key) can show several documents in turn, as a
          * composer shows each conversation's draft: when {@code id} changes, the editor starts afresh on the new text,
          * its undo history empty, no IME composition, the caret at the end; focus stays with the editor. Law:
-         * undo never brings back text typed while another document was shown. Without one, the editor is one document.
+         * undo never brings back text typed while another document was shown. Ids are compared with {@code equals}, and
+         * only the last one is kept: showing A, then B, then A again starts B and then A afresh. Without one, the editor
+         * is one document.
          */
         public Editor<M> document(Object id) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),

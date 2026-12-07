@@ -455,7 +455,10 @@ public final class Interaction {
                     Optional.empty(), now);
         }
 
-        /** An editor turned to {@code document}, on its {@code text}: caret at the end, nothing to undo, no composition. */
+        /**
+         * An editor turned to {@code document}, on its {@code text}: caret at the end, nothing to undo, no composition,
+         * no column kept for ↑ and ↓; the frame that adopts it scrolls the caret into view.
+         */
         static Area opened(lotus.api.Rope text, double now, Optional<Object> document) {
             var edit = TextEdit.multiline(text);
             return new Area(edit.select(text.length(), text.length()), History.of(document), -1, 0, 0,
@@ -2508,12 +2511,15 @@ public final class Interaction {
             } else {
                 area = area.with(adopted);
             }
-            area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id())
+            area = new Area(area.edit(), area.history(), s.areas().containsKey(t.id()) && !other
                     ? s.areas().get(t.id()).goal() : -1, area.scrollX(), area.scrollY(), area.applied(), s.now(),
                     Optional.empty(), area.extra(), area.box(), area.folds(), area.told());
             var lines = Lines.of(area.edit().shown());
             var m = Editors.metrics(ed, lines.count(), text);
             var box = t.box().bounds();
+            if (other) {
+                area = Editors.reveal(area, m, box, text);
+            }
             var request = ed.select();
             if (request.isPresent() && !area.applied().equals(Optional.of(request.get().token()))) {
                 var r = request.get().range();

@@ -111,4 +111,25 @@ class EditorDocumentTest {
         app.key("mod-z").frame();
         assertThat(app.state().texts()).containsEntry("a", "first");
     }
+
+    @Example
+    void anotherDocumentKeepsNoColumnForUpAndDown() {
+        var app = app("0123456789012345678\nx", "abcdefghijklmnopqrstuvwxyz\nab").frame();
+        app.key("end").key("down").frame();
+        app.send(new Show("b")).frame();
+        app.key("up").frame();
+        assertThat(app.interaction().area().orElseThrow().edit().caret()).isEqualTo(2);
+    }
+
+    @Example
+    void anotherDocumentShowsItsCaretAtTheEnd() {
+        var longer = String.join("\n", java.util.Collections.nCopies(60, "line"));
+        var app = app("short", longer).frame();
+        app.send(new Show("b")).frame();
+        var view = app.overlay().editors().values().iterator().next();
+        assertThat(app.interaction().area().orElseThrow().scrollY()).isPositive();
+        var caret = view.caret().orElseThrow();
+        assertThat(caret.y()).isBetween(view.box().bounds().y() - 0.01f,
+                view.box().bounds().bottom() - caret.height() + 0.01f);
+    }
 }

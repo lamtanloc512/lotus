@@ -2266,19 +2266,29 @@ final class Harness {
         return Pad.folderOpened(Workspace.followed(selected, root, env), env);
     }
 
-    /** Whether {@code session} names an open session other than the shown one. */
+    /** Whether {@code session} names a session other than the shown one, open or gone. */
     private static boolean elsewhere(State h, Optional<String> session) {
-        return session.filter(x -> !x.equals(h.session().id()) && h.byId(x).isPresent()).isPresent();
+        return session.filter(x -> !x.equals(h.session().id())).isPresent();
     }
 
-    /** {@code msg} of the shown session's composer done in session {@code id}, the shown session shown again after. */
+    /**
+     * {@code msg} of the shown session's composer done in session {@code id}, the shown session shown again after and
+     * {@code id}'s tab left as it was; nothing when {@code id} is gone.
+     */
     private static Next<Pad.Model, Pad.Msg> in(Pad.Model m, String id, Msg msg, Pad.Env env) {
         var h = m.harness();
+        if (h.byId(id).isEmpty()) {
+            return Next.of(m);
+        }
         var shown = h.session().id();
+        boolean open = h.layout().tabs().contains(id);
         var next = update(m.harness(h.current(indexOf(h, id))), msg, env);
         var after = next.state().harness();
-        return after.byId(shown).isEmpty() ? next
-                : Next.of(next.state().harness(after.current(indexOf(after, shown))), next.cmd());
+        if (after.byId(shown).isEmpty()) {
+            return next;
+        }
+        var back = after.current(indexOf(after, shown));
+        return Next.of(next.state().harness(open ? back : back.layout(back.layout().closed(id))), next.cmd());
     }
 
     private static int indexOf(State h, String id) {
