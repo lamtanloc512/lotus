@@ -16,7 +16,7 @@ row to this index, all in the same commit. `CLAUDE.md` only points here.
 | [0004](0004-controls.md) | Controls | 2026-12-02 | one pill shape; `Kit.Size` names a row of `Metrics`; one size, one height, radius and baseline |
 | [0005](0005-rows-shrink.md) | Rows shrink | 2026-12-02 | `flex-shrink: 1`, never below min-content; `giveUp(n)` and `keepEnd()` |
 | [0006](0006-text.md) | Text | 2026-12-02 | unhinted glyphs at sub-pixel positions; Skia paragraphs break lines, `SkiaText` draws them |
-| [0007](0007-window-chrome.md) | Window chrome | 2026-12-02 | vector icons (`Icons`, Lucide), a drawn title bar (macOS only; the full system frame on Windows, `WindowFrame`), the macOS menu bar as data (`MacApp`) |
+| [0007](0007-window-chrome.md) | Window chrome | 2026-12-02 | vector icons (`Icons`, Lucide), a drawn title bar (macOS and Windows, `WindowFrame`/`WindowsFrame`; the full system frame otherwise), the macOS menu bar as data (`MacApp`) |
 | [0008](0008-agent-harness.md) | Agent harness | 2026-12-02 | AgentScope's `ReActAgent` with our tools in `lotus-agent`; a pure session model behind `AgentPort` |
 | [0009](0009-sessions-on-disk.md) | Sessions on disk | 2026-12-02 | `SessionCodec`, replay, checkpoints and rewind, review, compaction, queue, plan, permissions, MCP, hooks, skills, subagents, inline assist, prediction, CLI and ACP, worktrees; the Codex and Claude Code backends. Stop takes priority over queued Codex events and ends approval pauses |
 | [0010](0010-editors.md) | Editors | 2026-12-02 | `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`) |

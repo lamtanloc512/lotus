@@ -220,6 +220,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     private final ManagedServers managed;
     /** Each {@code servers.json} read, with its time of change: read again when it changes. */
     private final Map<Path, Kept> configs = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * The folder each program was found in: read from the disk once, and again after {@link #restart}. A message asks
+     * about the servers of every open file, so a search path walked on each of them would put the disk in the fold
+     * of every keypress.
+     */
+    private final Map<String, Optional<Path>> programs = new java.util.concurrent.ConcurrentHashMap<>();
     /** The user's {@link Trust} record as last read, with its time of change; empty until read. */
     private volatile Optional<Map.Entry<java.nio.file.attribute.FileTime, Trust>> trusted = Optional.empty();
     /** The project files the user was asked about while these servers run: each is asked about once per text. */
@@ -711,8 +717,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         return out;
     }
 
+    /** Where {@code program} is on the search path: kept until {@link #restart}. */
     private Optional<Path> find(String program) {
-        return lotus.process.Programs.find(path, program);
+        return programs.computeIfAbsent(program, p -> lotus.process.Programs.find(path, p));
     }
 
     // ---- documents ---------------------------------------------------------------------------------
@@ -2557,6 +2564,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             published.clear();
         }
         configs.clear();
+        programs.clear();
         trusted = Optional.empty();
         asked.clear();
         stops.clear();

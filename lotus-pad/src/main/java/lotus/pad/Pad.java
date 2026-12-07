@@ -821,7 +821,7 @@ public final class Pad {
             NewDoc, Cycle, Save, Saved, SaveAsShow, SaveAsPath, SaveAsConfirm, FindShow, FindText, ReplaceText,
             FindNext, FindPrev, ReplaceOne, ReplaceAll, PanelClose, QuickShow, Query, QuickPick, QuickFirst, QuickMove,
             GoToLineShow, GoToLineText, GoToLineConfirm,
-            ToggleSidebar, Quit, Quitting, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
+            ToggleSidebar, Quit, Quitting, WindowMinimize, WindowMaximize, WindowDone, CycleIndent, UseSyntax, OpenFolder, FolderChosen, Remembered, Harness.Msg, Crews.Msg,
             Servers.Msg, StatusBar.Msg,
             Settings.Msg, SettingsFile.Msg, Code.Msg, Symbols.Msg, Palette.Msg, ThemePicker.Msg, Customize.Msg, SetupView.Msg, ModelMenu.Msg, Toasts.Msg, Alerts.Msg, ResizeSidebar, Keep, Changed, Reloaded, Watched, WatchEnded, Menus.Msg, Projects.Msg, FindBar.Msg, Changes.Msg, FileGit.Msg, InlineEdit.Msg, Predict.Msg, GitPanel.Msg, Review.Msg, Blame.Msg, Terminals.Msg, Tasks.Msg, ProjectSearch.Msg, Saves.Msg, HotExit.Msg, UserKeys.Msg, Encodings.Msg, Panes.Msg, Workspace.Msg, References.Msg, Diagnostics.Msg, Hunks.Msg, Unsaved.Msg, Trusting.Msg, MdPreview.Msg, Outline.Msg, Problems.Msg, Workbench.Msg, Decor.Msg, Pictures.Msg, Runnables.Msg {
     }
@@ -855,6 +855,18 @@ public final class Pad {
 
     /** Quitting is under way. */
     public record Quitting() implements Msg {
+    }
+
+    /** The window's minimize button, which the program draws where the system's caption is gone (Windows). */
+    public record WindowMinimize() implements Msg {
+    }
+
+    /** The window's maximize or restore button, which the program draws where the system's caption is gone. */
+    public record WindowMaximize() implements Msg {
+    }
+
+    /** The window was asked to minimize or to change its size; nothing in the model follows. */
+    public record WindowDone() implements Msg {
     }
 
     /** Open or close a folder in the panel. */
@@ -1455,6 +1467,15 @@ public final class Pad {
                         + " unsaved changes: \u2318S to save, \u2318Q again to quit without saving"));
             }
             case Quitting() -> Next.of(model);
+            case WindowMinimize() -> Next.of(model, Cmd.perform(() -> {
+                lotus.desktop.Desktop.minimize();
+                return true;
+            }, r -> new WindowDone()));
+            case WindowMaximize() -> Next.of(model, Cmd.perform(() -> {
+                lotus.desktop.Desktop.toggleMaximize();
+                return true;
+            }, r -> new WindowDone()));
+            case WindowDone() -> Next.of(model);
             default -> Harness.followed(model, step(model, msg, env), env);
         };
     }
@@ -1462,6 +1483,7 @@ public final class Pad {
     private static Next<Model, Msg> step(Model m, Msg msg, Env env) {
         return switch (msg) {
             case Quit _, Quitting _ -> throw new IllegalStateException("handled in update");
+            case WindowMinimize _, WindowMaximize _, WindowDone _ -> throw new IllegalStateException("handled in update");
             case Harness.Msg h -> Harness.update(m, h, env);
             case Crews.Msg c -> Crews.update(m, c, env);
             case Settings.Msg x -> Settings.update(m, x, env);

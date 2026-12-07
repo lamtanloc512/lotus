@@ -75,6 +75,7 @@ Một lần khởi động nhàn rỗi 25 s trên bản sao ezyfox cho bảng n�
 - **Panel thư mục không có giới hạn.** Giờ nó hiện 1.000 mục của một thư mục và nói còn bao nhiêu nữa.
 - **Watcher vẫn nhỏ.** Nó đăng ký thư mục gốc, các thư mục đang mở, thư mục của các file đang mở và thư mục của git: 4 cho project thử, bất kể kích thước.
 - **Mọi thứ khác vẫn ở ngoài luồng UI.** Cuộc rà soát đã grep `env.*`, `Files`, `ProcessBuilder` và future trong các đường update. Tất cả chạy trong `Cmd.perform` hoặc `Cmd.stream`, trừ vài lần gọi `stat` đơn lẻ.
+- **Mỗi message đi qua search path của từng file đang mở.** Trên Windows watchdog bắt được `update Code.Event` giữ luồng UI 250 ms, và ngay sau khi mở app là 2,3 s, với stack trong `Programs.find` → `Files.isRegularFile`. `Code.sync` và `Decor.follow` hỏi `LspClients.language` về mọi tài liệu đang mở ở mỗi message, và mỗi câu trả lời đi qua search path (18 thư mục, mỗi thư mục bốn tên `PATHEXT`): khi jdtls đang import một project thì mỗi lần `stat` tốn 1 tới 35 ms, nên một message phải chờ 250 ms tới 2,3 s. Giờ chỗ một chương trình nằm, và chỗ nó không nằm, được giữ theo tên cho tới `Restart Language Servers` (`LspClients.restart`), cũng là chỗ việc đọc lại `servers.json` vốn đã đi qua (`LspSearchLawsTest`); một `servers.json` vẫn được đọc lại ngay khi thời gian của nó đổi, nên sửa nó có hiệu lực tức thì. Log trên Windows giảm từ 44 lần nghẽn luồng UI (một lần 3 s) trong chín phút xuống không còn lần nào sau lần vẽ lúc khởi động.
 
 ### Language server (bằng chứng 3)
 

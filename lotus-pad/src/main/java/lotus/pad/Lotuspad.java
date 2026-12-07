@@ -250,7 +250,13 @@ public final class Lotuspad {
                 .menus(PadCommands.REGISTRY.menus(PadCommands.MENU_BAR, keys.merged()));
         try (var text = fonts.join()) {
             lotus.core.Startup.mark("fonts open");
-            var chrome = mac ? PadView.Chrome.MAC : PadView.Chrome.PLAIN;
+            // a drawn bar on macOS (the window buttons over it) and on Windows (the caption buttons in it);
+            // on Linux the window manager's bar stays above Lotuspad's own
+            var chrome = switch (lotus.api.Platform.current()) {
+                case MAC -> PadView.Chrome.MAC;
+                case WINDOWS -> PadView.Chrome.WINDOWS;
+                case LINUX -> PadView.Chrome.PLAIN;
+            };
             Desktop.run(folder.isPresent() ? program(folder.get(), theme, syntax, env, chrome, prefs, keys, fresh)
                             : welcome(home, theme, syntax, env, chrome, prefs, keys),
                     options,
@@ -388,41 +394,106 @@ public final class Lotuspad {
     }
 
     /**
-     * The system's folder dialog: AppleScript's {@code choose folder} on macOS, zenity on Linux desktops;
-     * empty when the user cancels or there is none.
+     * The system's folder dialog: AppleScript's {@code choose folder} on macOS, zenity on Linux desktops, and
+     * PowerShell asking Windows' own picker; empty where the platform has none. Pure.
      */
-    private static java.util.Optional<Path> chooseFolder() throws java.io.IOException, InterruptedException {
-        List<String> command = switch (lotus.api.Platform.current()) {
-            case MAC -> List.of("osascript", "-e", "POSIX path of (choose folder with prompt \"Open a folder in Lotuspad\")");
+    static List<String> folderDialog(lotus.api.Platform platform) {
+        return switch (platform) {
+            case MAC -> List.of("osascript", "-e",
+                    "POSIX path of (choose folder with prompt \"Open a folder in Lotuspad\")");
             case LINUX -> List.of("zenity", "--file-selection", "--directory", "--title=Open a folder in Lotuspad");
-            default -> List.of();
+            case WINDOWS -> powershell("""
+                    Add-Type -AssemblyName System.Windows.Forms
+                    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+                    $dialog.Description = 'Open a folder in Lotuspad'
+                    $dialog.ShowNewFolderButton = $true
+                    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }
+                    else { exit 1 }
+                    """);
         };
-        if (command.isEmpty()) {
-            return java.util.Optional.empty();
-        }
-        var process = new ProcessBuilder(command).redirectErrorStream(false).start();
-        var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
-        return process.waitFor() == 0 && !out.isEmpty() ? java.util.Optional.of(Path.of(out)) : java.util.Optional.empty();
     }
 
-    /** The system's dialog for choosing files; empty when the user cancels or there is none. */
-    private static List<Path> chooseFiles() throws java.io.IOException, InterruptedException {
-        List<String> command = switch (lotus.api.Platform.current()) {
+    /** The system's dialog for choosing files; empty where the platform has none. Pure. */
+    static List<String> fileDialog(lotus.api.Platform platform) {
+        return switch (platform) {
             case MAC -> List.of("osascript", "-e", "set fs to choose file with prompt \"Add files for the agent\" with multiple"
                     + " selections allowed", "-e", "set out to \"\"", "-e", "repeat with f in fs", "-e",
                     "set out to out & POSIX path of f & linefeed", "-e", "end repeat", "-e", "return out");
             case LINUX -> List.of("zenity", "--file-selection", "--multiple", "--separator=\n",
                     "--title=Add files for the agent");
-            default -> List.of();
+            case WINDOWS -> powershell("""
+                    Add-Type -AssemblyName System.Windows.Forms
+                    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+                    $dialog.Title = 'Add files for the agent'
+                    $dialog.Multiselect = $true
+                    $dialog.CheckFileExists = $true
+                    $dialog.Filter = 'All files (*.*)|*.*'
+                    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileNames }
+                    else { exit 1 }
+                    """);
         };
+    }
+
+    /** The word a Windows script prints before why it failed, so failure is not taken for a cancellation. */
+    private static final String POWERSHELL_FAILED = "LOTUSPAD-ERROR ";
+
+    /**
+     * {@code script} run by Windows PowerShell on a single-threaded apartment, which WinForms needs, its console
+     * hidden and its text written as UTF-8, so a path outside ASCII comes back whole. It reports its own failure on
+     * standard output, since PowerShell writes progress records on standard error even on a plain cancellation. Pure.
+     */
+    private static List<String> powershell(String script) {
+        var wrapped = """
+                $ProgressPreference = 'SilentlyContinue'
+                $ErrorActionPreference = 'Stop'
+                [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                try {
+                """ + script + """
+                } catch {
+                    Write-Output ('LOTUSPAD-ERROR ' + $_.Exception.Message)
+                    exit 2
+                }
+                """;
+        return List.of("powershell", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", wrapped);
+    }
+
+    /**
+     * The system's folder dialog; empty when the user cancels or the platform has none. Windows' answer arrives in
+     * UTF-8 from {@link #powershell}.
+     */
+    private static java.util.Optional<Path> chooseFolder() throws java.io.IOException, InterruptedException {
+        var platform = lotus.api.Platform.current();
+        return ask(platform, folderDialog(platform)).map(Path::of);
+    }
+
+    /** The system's dialog for choosing files; empty when the user cancels or the platform has none. */
+    private static List<Path> chooseFiles() throws java.io.IOException, InterruptedException {
+        var platform = lotus.api.Platform.current();
+        return ask(platform, fileDialog(platform))
+                .map(out -> out.lines().map(String::strip).filter(l -> !l.isEmpty()).map(Path::of).toList())
+                .orElse(List.of());
+    }
+
+    /**
+     * What {@code command}, a dialog for {@code platform}, printed on its standard output, one answer per line;
+     * empty when the user cancelled it or the platform has none. A Windows script that failed wrote
+     * {@link #POWERSHELL_FAILED} first and why, which becomes the exception's message; {@code osascript} writes its
+     * own cancellations to standard error, so a non-zero exit without that marker is a cancellation there too.
+     */
+    private static java.util.Optional<String> ask(lotus.api.Platform platform, List<String> command)
+            throws java.io.IOException, InterruptedException {
         if (command.isEmpty()) {
-            return List.of();
+            return java.util.Optional.empty();
         }
-        var process = new ProcessBuilder(command).start();
-        var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        var out = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
         if (process.waitFor() != 0) {
-            return List.of();
+            var said = out.lines().filter(line -> line.startsWith(POWERSHELL_FAILED)).findFirst();
+            if (platform == lotus.api.Platform.WINDOWS && said.isPresent()) {
+                throw new java.io.IOException(said.get().substring(POWERSHELL_FAILED.length()).strip());
+            }
+            return java.util.Optional.empty();
         }
-        return out.lines().map(String::strip).filter(l -> !l.isEmpty()).map(Path::of).toList();
+        return out.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(out);
     }
 }

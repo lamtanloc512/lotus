@@ -97,12 +97,21 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
     /** The open windows, for {@link Desktop#quit()}. */
     private static final java.util.List<Host<?, ?>> OPEN = new java.util.concurrent.CopyOnWriteArrayList<>();
 
+    /** Whether a window is open: a command that asks for the window does nothing headless, where there is none. */
+    static boolean anyOpen() {
+        return !OPEN.isEmpty();
+    }
+    /** The window that had the focus last, for {@link Desktop#minimize()} and {@link Desktop#toggleMaximize()}. */
+    private static volatile Host<?, ?> active;
+
     private final java.util.Optional<M> closeRequest;
 
     /** The screen reader bridge (macOS, with the AccessKit library), else null. */
     private AccessBridge access;
     /** What the last tree handed to {@link #access} was built from; the same again builds nothing. */
     private AccessSeen accessSeen;
+    /** The window's drawn frame (Windows, a drawn title bar), else null. */
+    private final WindowsFrame frame;
 
     private Host(Program<S, M> program, WindowOptions options, SkiaText text, Backend backend,
                  java.util.Optional<M> closeRequest) {
@@ -123,6 +132,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setEventListener(this);
         window.setTextInputClient(this);
         window.setTitle(options.title());
+        WindowsFrame made = null;
         switch (WindowFrame.of(platform, options.titlebar())) {
             case FULL_SIZE_CONTENT -> {
                 if (window instanceof io.github.humbleui.jwm.WindowMac mac) {
@@ -132,6 +142,10 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                             WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
                 }
             }
+            case CUSTOM_FRAME -> {
+                // before the window is shown, while it is still the thread's one hidden JWM window
+                made = Win32.newWindow().flatMap(WindowsFrame::of).orElse(null);
+            }
             case FULL_FRAME -> {
                 if (window instanceof io.github.humbleui.jwm.WindowWin32) {
                     window.setTitlebarVisible(true);
@@ -139,6 +153,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             }
             case AS_MADE -> { }
         }
+        this.frame = made;
         if (OPEN.size() == 1) {
             keepMenus();
         }
@@ -406,6 +421,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
             }
             case io.github.humbleui.jwm.EventWindowFocusIn _ -> {
+                active = this;
                 if (OPEN.getFirst() == this) {
                     ensureMenus();
                 }
@@ -676,10 +692,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
                 case Interaction.HidePointer<M> _ -> window.hideMouseCursorUntilMoved(true);
                 case Interaction.MoveWindow<M>(var clicks) -> {
-                    try {
-                        MacApp.titlebarPress(clicks);
-                    } catch (RuntimeException e) {
-                        System.err.println("lotus: could not move the window: " + e);
+                    if (frame != null) {
+                        frame.press(clicks);
+                    } else {
+                        try {
+                            MacApp.titlebarPress(clicks);
+                        } catch (RuntimeException e) {
+                            System.err.println("lotus: could not move the window: " + e);
+                        }
                     }
                 }
             }
@@ -688,6 +708,22 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             sent |= perform(new Interaction.Refresh());
         }
         return sent;
+    }
+
+    /** Minimizes the window that had the focus last, when it draws its own bar. UI thread only. */
+    static void minimizeActive() {
+        var host = active;
+        if (host != null && host.frame != null) {
+            host.frame.minimize();
+        }
+    }
+
+    /** Maximizes or restores the window that had the focus last, when it draws its own bar. UI thread only. */
+    static void toggleMaximizeActive() {
+        var host = active;
+        if (host != null && host.frame != null) {
+            host.frame.toggleMaximize();
+        }
     }
 
     private Point logical(int x, int y) {
@@ -711,6 +747,9 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
             return;
         }
         OPEN.remove(this);
+        if (active == this) {
+            active = null;
+        }
         closed = true;
         if (watchdog instanceof Watchdog dog) {
             dog.close();

@@ -32,7 +32,9 @@ final class PadView {
         /** Under the system's title bar. */
         PLAIN,
         /** In place of the macOS title bar: room on the left for the window buttons. */
-        MAC
+        MAC,
+        /** In place of the Windows title bar: the caption buttons (minimize, maximize, close) at the right. */
+        WINDOWS
     }
 
     static Node<Msg> view(Model m, Ui<Msg> ui, Theme t) {
@@ -531,10 +533,37 @@ final class PadView {
                                 Kit.Size.SM, "Editor Layout"),
                         m.harness().layout().right()
                                 ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown())) : right,
-                        ui.row().width(t.space(1)))
+                        ui.row().width(chrome == Chrome.WINDOWS ? 0 : t.space(1)),
+                        chrome == Chrome.WINDOWS ? caption(k) : ui.row())
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
-                .padding(Insets.symmetric(0, t.space(chrome == Chrome.MAC ? 0 : 2)));
+                .padding(Insets.of(0, t.space(chrome == Chrome.WINDOWS ? 0 : chrome == Chrome.MAC ? 0 : 2), 0,
+                        t.space(chrome == Chrome.MAC ? 0 : 2)));
         return row.dragWindow();
+    }
+
+    /**
+     * The caption buttons at the right of a drawn bar on Windows, where the system's are gone: minimize, maximize
+     * or restore, and close, which quits as the window's own close button would (unsaved files are asked about).
+     */
+    static Node<Msg> caption(Kit<Msg> k) {
+        var t = k.theme();
+        var ui = k.ui();
+        return ui.row(captionButton(k, Icons.MINUS, new Pad.WindowMinimize(), "Minimize", k.hoverShown()),
+                captionButton(k, Icons.SQUARE, new Pad.WindowMaximize(), "Maximize", k.hoverShown()),
+                captionButton(k, Icons.X, new Pad.Quit(), "Close", t.destructive()));
+    }
+
+    /**
+     * One caption button: {@link lotus.desktop.WindowOptions.Titlebar#CAPTION_WIDTH} wide, as tall as the bar,
+     * {@code hover} under the pointer.
+     */
+    private static Node<Msg> captionButton(Kit<Msg> k, lotus.api.Icon icon, Msg press, String tip,
+                                           lotus.api.Color hover) {
+        var ui = k.ui();
+        return ui.row(ui.spacer(), ui.icon(icon).size(10).color(k.theme().foreground()), ui.spacer())
+                .align(Align.CENTER).width(lotus.desktop.WindowOptions.Titlebar.CAPTION_WIDTH)
+                .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
+                .hover(Style.empty().background(hover)).onPress(press).tooltip(tip);
     }
 
     /**

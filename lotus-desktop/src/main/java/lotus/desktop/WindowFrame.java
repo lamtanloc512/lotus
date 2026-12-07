@@ -12,7 +12,12 @@ import lotus.api.Platform;
 enum WindowFrame {
     /** macOS with a drawn bar: the content fills the window to its top edge, the window buttons over it. */
     FULL_SIZE_CONTENT,
-    /** Windows: the full system frame (caption, sizing border, system menu, minimize, maximize, close). */
+    /**
+     * Windows with a drawn bar: no caption, the content fills the window to its top edge, and the sizing border
+     * stays, so the window still resizes and snaps ({@link WindowsFrame}).
+     */
+    CUSTOM_FRAME,
+    /** Windows with the system's bar: the full frame (caption, sizing border, system menu, minimize, maximize, close). */
     FULL_FRAME,
     /** The window as JWM makes it: macOS with the system's bar, and Linux. */
     AS_MADE;
@@ -21,8 +26,16 @@ enum WindowFrame {
     static WindowFrame of(Platform platform, WindowOptions.Titlebar titlebar) {
         return switch (platform) {
             case MAC -> titlebar == WindowOptions.Titlebar.DRAWN ? FULL_SIZE_CONTENT : AS_MADE;
-            case WINDOWS -> FULL_FRAME;
+            case WINDOWS -> titlebar == WindowOptions.Titlebar.DRAWN ? CUSTOM_FRAME : FULL_FRAME;
             case LINUX -> AS_MADE;
+        };
+    }
+
+    /** Whether the window's content reaches its top edge on {@code platform} with {@code titlebar}. */
+    static boolean drawn(Platform platform, WindowOptions.Titlebar titlebar) {
+        return switch (of(platform, titlebar)) {
+            case FULL_SIZE_CONTENT, CUSTOM_FRAME -> true;
+            case FULL_FRAME, AS_MADE -> false;
         };
     }
 }

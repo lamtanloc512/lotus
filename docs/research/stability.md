@@ -75,6 +75,7 @@ These are the causes found:
 - **The folder panel had no limit.** It now shows 1,000 entries of a folder and says how many more there are.
 - **The watcher stays small.** It registers the root, the expanded folders, the open files' folders and git's folders: 4 for the test project, whatever its size.
 - **Everything else stays off the UI thread.** The audit grepped `env.*`, `Files`, `ProcessBuilder` and futures in update paths. All of them run inside `Cmd.perform` or `Cmd.stream`, apart from a few single `stat` calls.
+- **Every message walked the search path of every open file.** On Windows the watchdog caught `update Code.Event` holding the UI thread for 250 ms, and right after a launch for 2.3 s, with the stack in `Programs.find` → `Files.isRegularFile`. `Code.sync` and `Decor.follow` ask `LspClients.language` about every open document on every message, and each answer walked the search path (18 folders, four `PATHEXT` names each): while jdtls imports a project those stats cost 1 to 35 ms, so one message waited 250 ms to 2.3 s. Where a program is, and where it is not, is now kept per name until `Restart Language Servers` (`LspClients.restart`), which is where reading `servers.json` anew already went (`LspSearchLawsTest`); a `servers.json` is still read again as soon as its time changes, so editing one applies at once. The Windows log went from 44 UI-thread stalls (one of 3 s) in nine minutes to none after the startup paint.
 
 ### Language servers (evidence 3)
 

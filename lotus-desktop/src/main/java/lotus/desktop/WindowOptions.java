@@ -25,10 +25,12 @@ public record WindowOptions(String title, Size size, Color background, Color tex
         /** The system's title bar, with the title. */
         SYSTEM,
         /**
-         * The program draws it: on macOS the content fills the window up to its top edge, the window buttons
-         * sit over it at {@link #TRAFFIC_LIGHTS}, and the program leaves {@link #INSET} pixels free on the
-         * left of a bar {@link #HEIGHT} pixels tall that it marks with {@code dragWindow()}. Elsewhere, the
-         * system's title bar stays and the program's bar sits below it.
+         * The program draws it: the content fills the window up to its top edge. On macOS the window buttons sit
+         * over it at {@link #TRAFFIC_LIGHTS}, and the program leaves {@link #INSET} pixels free on the left of a bar
+         * {@link #HEIGHT} pixels tall that it marks with {@code dragWindow()}. On Windows the caption is gone and
+         * the program draws the minimize, maximize and close buttons itself, {@link #CAPTION_WIDTH} wide, at the
+         * right of that bar ({@link #caption(Platform)}). Elsewhere, the system's title bar stays and the program's
+         * bar sits below it.
          */
         DRAWN;
 
@@ -38,6 +40,8 @@ public record WindowOptions(String title, Size size, Color background, Color tex
         public static final float INSET = 78;
         /** Where the window buttons go in a drawn bar on macOS (left, top), centred on its height. */
         public static final int[] TRAFFIC_LIGHTS = {16, 13};
+        /** The width of one caption button (minimize, maximize, close) the program draws on Windows. */
+        public static final float CAPTION_WIDTH = 46;
 
         /** Whether the program should leave room for the window buttons: a drawn bar, on macOS. */
         public boolean inset() {
@@ -47,6 +51,16 @@ public record WindowOptions(String title, Size size, Color background, Color tex
         /** Whether a program on {@code platform} should leave room for the window buttons: a drawn bar, on macOS. */
         public boolean inset(lotus.api.Platform platform) {
             return this == DRAWN && platform == lotus.api.Platform.MAC;
+        }
+
+        /** Whether the program draws the caption buttons: a drawn bar, on Windows. */
+        public boolean caption() {
+            return caption(lotus.api.Platform.current());
+        }
+
+        /** Whether a program on {@code platform} draws the caption buttons: a drawn bar, on Windows. */
+        public boolean caption(lotus.api.Platform platform) {
+            return this == DRAWN && platform == lotus.api.Platform.WINDOWS;
         }
     }
 

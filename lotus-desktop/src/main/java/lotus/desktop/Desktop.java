@@ -61,4 +61,25 @@ public final class Desktop {
     public static void quit() {
         App.runOnUIThread(Host::closeAll);
     }
+
+    /**
+     * Minimizes the window that had the focus last, when it draws its own title bar
+     * ({@link WindowOptions.Titlebar#DRAWN} on Windows): the program's minimize button sends a message, and a
+     * command calls this. Safe from any thread.
+     */
+    public static void minimize() {
+        if (Host.anyOpen()) {
+            App.runOnUIThread(Host::minimizeActive);
+        }
+    }
+
+    /**
+     * Maximizes the window that had the focus last, or restores it when it is maximized, when it draws its own
+     * title bar ({@link WindowOptions.Titlebar#DRAWN} on Windows). Safe from any thread.
+     */
+    public static void toggleMaximize() {
+        if (Host.anyOpen()) {
+            App.runOnUIThread(Host::toggleMaximizeActive);
+        }
+    }
 }

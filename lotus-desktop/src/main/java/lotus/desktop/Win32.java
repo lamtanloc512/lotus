@@ -66,10 +66,11 @@ final class Win32 {
 
     /** The handles, loaded on first use on Windows. */
     private static final class Calls {
-        private static final Calls INSTANCE = new Calls();
         private static final Linker LINKER = Linker.nativeLinker();
         private static final FunctionDescriptor ENUM_PROC = FunctionDescriptor.of(ValueLayout.JAVA_INT,
                 ValueLayout.ADDRESS, ValueLayout.JAVA_LONG);
+        /** Made last: its constructor reads the fields above, which statics in front of it leave still null. */
+        private static final Calls INSTANCE = new Calls();
 
         private final MethodHandle currentThread;
         private final MethodHandle enumThreadWindows;

@@ -38,10 +38,11 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
+            <!-- not only its annotations: @SneakyThrows compiles to a call to Lombok.sneakyThrow, so a packaged app
+                 needs the class at run time -->
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <version>${lombok.version}</version>
-            <scope>provided</scope>
         </dependency>
     </dependencies>
 
