@@ -1031,7 +1031,8 @@ class HarnessTest {
 
     /**
      * A worktree made after launch shows when its repository opens; one opened before the list knew it, and so made a
-     * project of its own, goes under its repository then, with no row twice.
+     * project of its own, goes under its repository then, with no row twice. Whether the list knew it already when it
+     * opened depends on when git's answer to the launch's read comes, so only where it ends is asserted.
      */
     @Example
     void worktreesMadeLaterShowAndJoinTheirRepository() throws Exception {
@@ -1048,7 +1049,6 @@ class HarnessTest {
         git(repo, "worktree", "add", "-q", "-b", "feature/y", "../repo-y");
         var later = root.resolve("repo-y").toRealPath();
         app.send(new Projects.Open(later)).settle();
-        assertThat(app.state().projects().roots()).contains(later); // the list did not know it yet
         app.send(new Projects.Toggle(main)).settle();
         assertThat(app.state().projects().roots()).containsExactly(main);
         assertThat(app.dump()).contains("text \"repo-y\"").contains("text \"feature/y\"");
