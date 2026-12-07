@@ -495,15 +495,17 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     }
 
     /**
-     * The chip that heads a group of tabs: a pill of {@link Size#SM} filled with {@code hue}, holding {@code content}
+     * The chip that heads a group of tabs: a pill that looks as tall and as round as a {@link #segmented} control of
+     * {@link Size#SM} (whose border is drawn inside its box, so the chip is a pixel shorter), standing on the tabs'
+     * line so the shown tab's outline keeps one gap round it, filled with {@code hue}, holding {@code content}
      * (a label, a count) drawn in {@link #groupInk}, a step darker or lighter on hover and press. {@code name} is
      * what a screen reader says.
      */
     public Node.Box<M> groupChip(Color hue, String name, List<Node<M>> content, M onPress) {
         var m = metrics(Size.SM);
         var ink = groupInk(hue);
-        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 4)
-                .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(m.radius())
+        return box(Axis.ROW, content).gap(m.gap()).align(Align.CENTER).height(m.height() - 1)
+                .padding(Insets.symmetric(0, m.padding() * 0.75f)).radius(metrics(Size.DEFAULT).radius())
                 .background(hue)
                 .hover(Style.empty().background(Colors.mix(hue, ink, 0.14)))
                 .active(Style.empty().background(Colors.mix(hue, ink, 0.26))).transition(COLORS).onPress(onPress)
