@@ -534,50 +534,86 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 .align(Align.STRETCH).padding(Insets.of(GROUP_STROKE + groupGap(), 0, 0, 0));
     }
 
-    /** {@code item} (a group's chip or one of its tabs) over the group's line, a gap between. */
-    public Node.Box<M> groupMember(Node<M> item) {
-        return ui.column(ui.row(item).padding(Insets.symmetric(0, theme.space(0.5f))),
+    /** Which of its sides a group's member shares with the group's shown tab, whose side curves into the line there. */
+    public enum Beside {
+        NONE, BEFORE, AFTER
+    }
+
+    /**
+     * {@code item} (a group's chip or one of its tabs) over the group's line, a gap between. Standing {@code beside}
+     * the shown tab, it carries that tab's curve at its corner: drawn round the item's corner, so the gap from the
+     * item to the outline is the same below it, round its corner and beside it.
+     */
+    public Node.Box<M> groupMember(Color hue, Node<M> item, Beside beside) {
+        var body = ui.column(ui.row(item).padding(Insets.symmetric(0, groupGap() / 2)),
                 ui.row().height(groupGap() + GROUP_STROKE));
+        if (beside == Beside.NONE) {
+            return body;
+        }
+        var curve = ui.drawing(groupCurve(hue, beside == Beside.BEFORE));
+        var corner = beside == Beside.BEFORE ? ui.row(ui.spacer(), curve) : ui.row(curve, ui.spacer());
+        return ui.stack(body, ui.column(ui.spacer(), corner).passThrough(true)).align(Align.STRETCH);
+    }
+
+    /** Where a group's shown tab is the last: the room its right side's curve takes. */
+    public Node.Box<M> groupEnd(Color hue) {
+        var curve = groupCurve(hue, false);
+        return ui.column(ui.spacer(), ui.drawing(curve)).width(curve.width());
+    }
+
+    /**
+     * The curve of a shown tab's side into the group's line, in the corner of the member {@code before} it (else
+     * after it): a quarter circle round that member's corner, the room under it filled with the tab's colour.
+     */
+    private lotus.api.Drawing groupCurve(Color hue, boolean before) {
+        var m = metrics(Size.SM);
+        float w = GROUP_STROKE;
+        float g = groupGap();
+        float rc = m.radius();
+        float wide = g / 2 + rc;
+        float high = rc + g + w;
+        float rho = rc + g + w / 2;
+        float reach = g / 2 + 1.5f * w;
+        var under = theme.selected();
+        if (before) {
+            return new lotus.api.Drawing(wide, high, List.of(
+                    lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L "
+                            + (wide + reach) + " 0 L " + (wide + reach) + " " + high + " L 0 " + high + " Z", under),
+                    lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
+        }
+        return new lotus.api.Drawing(wide, high, List.of(
+                lotus.api.Drawing.Path.filled("M " + (-reach) + " 0 L " + (wide - rho) + " 0 A " + rho + " " + rho
+                        + " 0 0 0 " + wide + " " + rho + " L " + wide + " " + high + " L " + (-reach) + " " + high
+                        + " Z", under),
+                lotus.api.Drawing.Path.line("M " + (wide - rho) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " "
+                        + rho, hue, w)));
     }
 
     /**
      * {@code tab}, a group's shown tab of {@link Size#SM}, framed as a browser draws it: outlined in {@code hue} on
-     * its top and sides, open at the bottom over the group's line, its sides curving out into the line on either
-     * hand.
+     * its top and sides, open at the bottom over the group's line; its sides curve out into the line through the
+     * members beside it ({@link #groupMember}, {@link #groupEnd}).
      */
     public Node.Box<M> groupCurrent(Color hue, Node<M> tab) {
         var m = metrics(Size.SM);
         float w = GROUP_STROKE;
+        float g = groupGap();
         float r = m.radius();
-        float tall = m.height() + groupGap() + w;
-        float rho = theme.space(2.5f);
-        float wide = rho - w / 2;
-        float high = rho + w / 2;
+        float tall = m.height() + g + w;
         var under = theme.selected();
-        float sides = tall - high;
+        float sides = tall - (g + w + r);
         var inner = ui.column().radius(Math.max(0, r - w)).background(under).height(sides + r - w);
         var outline = ui.column(ui.column(inner).padding(Insets.of(w, w, 0, w)).radius(r).background(hue)
                 .height(sides + r).align(Align.STRETCH).clip()).height(sides).align(Align.STRETCH).clip();
-        var shape = ui.column(outline, ui.row(ui.row().grow(1).background(under)).height(high)
+        var shape = ui.column(outline, ui.row(ui.row().grow(1).background(under)).height(tall - sides)
                 .padding(Insets.symmetric(0, w))).align(Align.STRETCH);
-        var frame = ui.stack(shape, ui.column(tab).padding(Insets.of(w, w, 0, w))).align(Align.STRETCH).height(tall);
-        var left = new lotus.api.Drawing(wide, high, List.of(
-                lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L "
-                        + (rho + w) + " 0 L " + (rho + w) + " " + high + " L 0 " + high + " Z", under),
-                lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
-        var right = new lotus.api.Drawing(wide, high, List.of(
-                lotus.api.Drawing.Path.filled("M " + (-1.5f * w) + " 0 L " + (-w / 2) + " 0 A " + rho + " " + rho
-                        + " 0 0 0 " + wide + " " + rho + " L " + wide + " " + high + " L " + (-1.5f * w) + " " + high
-                        + " Z",
-                        under),
-                lotus.api.Drawing.Path.line("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " " + rho,
-                        hue, w)));
-        return ui.row(ui.column(ui.spacer(), ui.drawing(left)).height(tall), frame,
-                ui.column(ui.spacer(), ui.drawing(right)).height(tall)).align(Align.END);
+        return ui.row(ui.stack(shape, ui.column(tab).padding(Insets.of(w, w, 0, w))).align(Align.STRETCH)
+                .height(tall)).padding(Insets.symmetric(0, g / 2));
     }
 
+    /** The gap between a group's members, and between each and the line under them: the same on both hands. */
     private float groupGap() {
-        return theme.space(0.75f);
+        return theme.space(1);
     }
 
     // ---- signs of work ----------------------------------------------------------------------------
