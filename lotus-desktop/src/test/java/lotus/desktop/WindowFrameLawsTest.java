@@ -51,12 +51,12 @@ class WindowFrameLawsTest {
     }
 
     @Example
-    void aDrawnWindowsWindowLosesItsCaptionAndKeepsResizingAndItsSystemMenu() {
+    void aDrawnWindowsWindowKeepsTheWholeSystemFrameForItsShadowAndAnimations() {
         long system = 0x00CF0000L; // WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
         long bare = 0x10000000L; // WS_VISIBLE only
-        assertThat(WindowsFrame.drawnStyle(system)).isEqualTo(system & ~0x00C00000L);
-        assertThat(WindowsFrame.drawnStyle(bare)).isEqualTo(0x100F0000L);
-        assertThat(WindowsFrame.drawnStyle(bare) & 0x00C00000L).isZero();
+        assertThat(WindowsFrame.drawnStyle(system)).isEqualTo(system);
+        assertThat(WindowsFrame.drawnStyle(bare)).isEqualTo(bare | system);
+        assertThat(WindowsFrame.drawnStyle(WindowsFrame.drawnStyle(bare))).isEqualTo(WindowsFrame.drawnStyle(bare));
     }
 
     @Property

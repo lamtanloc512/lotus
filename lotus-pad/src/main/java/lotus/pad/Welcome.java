@@ -88,15 +88,15 @@ final class Welcome {
     }
 
     /**
-     * The page: a title bar to drag the window by (room for the window buttons with {@code chrome} MAC, the caption
-     * buttons with {@code chrome} WINDOWS), and the content panel holding the welcome in its middle, with the
-     * terminal panel under it when a terminal runs (a sign-in started from Settings).
+     * The page: a title bar to drag the window by (room for the window buttons with {@code chrome} MAC, room for the
+     * caption buttons, a layer over the page, with {@code chrome} WINDOWS), and the content panel holding the welcome
+     * in its middle, with the terminal panel under it when a terminal runs (a sign-in started from Settings).
      */
     static Node.Box<Msg> page(Model m, Kit<Msg> k, PadView.Chrome chrome, Optional<Node<Msg>> terminal) {
         var ui = k.ui();
         var t = k.theme();
         var bar = ui.row(ui.row().width(chrome == PadView.Chrome.MAC ? lotus.desktop.WindowOptions.Titlebar.INSET : 0),
-                        ui.spacer(), chrome == PadView.Chrome.WINDOWS ? PadView.caption(k) : ui.row())
+                        ui.spacer(), chrome == PadView.Chrome.WINDOWS ? PadView.captionRoom(ui) : ui.row())
                 .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT).dragWindow();
         var middle = ui.column(ui.spacer(), ui.row(ui.spacer(), welcome(m, k), ui.spacer()), ui.spacer()).grow(1)
                 .scrollY();

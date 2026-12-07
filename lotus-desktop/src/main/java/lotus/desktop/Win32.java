@@ -18,9 +18,11 @@ import lotus.core.Report;
  * The few Win32 calls JWM's Windows library does not offer, through the FFM API: the {@code HWND} of the window JWM
  * just made, which the screen reader bridge needs before the window is shown.
  *
- * <p>A JWM window is of the window class {@value #JWM_CLASS}, belongs to the thread that made it (the UI thread), and
- * stays hidden until it is shown. Right after {@code App.makeWindow()} on the UI thread, the window sought is the one
- * hidden window of that class the thread owns; with none or several, there is no answer rather than a wrong one.
+ * <p>A JWM window is of the window class {@value #JWM_CLASS}, belongs to the thread that made it (the UI thread),
+ * carries JWM's own object as its {@value #JWM_PROP} property, and stays hidden until it is shown. JWM also makes a
+ * hidden helper window of the same class on that thread, which has no such property. Right after
+ * {@code App.makeWindow()} on the UI thread, the window sought is the one hidden window of that class with that
+ * property the thread owns; with none or several, there is no answer rather than a wrong one.
  *
  * <p>Pure lookups behind {@link #newWindow}: {@link #pick} is the choice, a function of what the thread's windows are.
  * UI thread only; on another system {@link #newWindow} is empty.
@@ -30,20 +32,25 @@ final class Win32 {
 
     /** The window class JWM registers ({@code JWM_WIN32_WINDOW_CLASS_NAME}). */
     static final String JWM_CLASS = "JWM_WINDOW";
+    /** The property JWM sets on each window it makes for a program ({@code SetPropW(hwnd, L"JWM", this)}). */
+    static final String JWM_PROP = "JWM";
 
     private Win32() {
     }
 
-    /** One of a thread's top-level windows: its handle, class name and whether it is shown. */
-    record Seen(long hwnd, String className, boolean visible) {
+    /**
+     * One of a thread's top-level windows: its handle, class name, whether it is shown and whether it carries JWM's
+     * object ({@value #JWM_PROP}), which JWM's hidden helper window does not.
+     */
+    record Seen(long hwnd, String className, boolean visible, boolean owned) {
     }
 
-    /** The one hidden JWM window among {@code windows}; empty with none or more than one. */
+    /** The one hidden JWM window of a program among {@code windows}; empty with none or more than one. */
     static Optional<Long> pick(List<Seen> windows) {
         long found = 0;
         int count = 0;
         for (var w : windows) {
-            if (!w.visible() && JWM_CLASS.equals(w.className())) {
+            if (!w.visible() && w.owned() && JWM_CLASS.equals(w.className())) {
                 found = w.hwnd();
                 count++;
             }
@@ -57,7 +64,12 @@ final class Win32 {
             return Optional.empty();
         }
         try {
-            return pick(Calls.INSTANCE.windows());
+            var windows = Calls.INSTANCE.windows();
+            var picked = pick(windows);
+            if (picked.isEmpty()) {
+                Report.line("win32: no new JWM window among the thread's windows " + windows);
+            }
+            return picked;
         } catch (Throwable t) {
             Report.line("accessibility: could not list the thread's windows: " + t);
             return Optional.empty();
@@ -76,6 +88,7 @@ final class Win32 {
         private final MethodHandle enumThreadWindows;
         private final MethodHandle className;
         private final MethodHandle visible;
+        private final MethodHandle property;
         private List<Seen> collecting;
 
         private Calls() {
@@ -91,6 +104,8 @@ final class Win32 {
                             ValueLayout.JAVA_INT));
             visible = LINKER.downcallHandle(user32.find("IsWindowVisible").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+            property = LINKER.downcallHandle(user32.find("GetPropW").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         }
 
         synchronized List<Seen> windows() throws Throwable {
@@ -116,7 +131,9 @@ final class Win32 {
                     chars[i] = name.getAtIndex(ValueLayout.JAVA_CHAR, i);
                 }
                 boolean shown = (int) visible.invokeExact(hwnd) != 0;
-                collecting.add(new Seen(hwnd.address(), new String(chars), shown));
+                var prop = arena.allocateFrom(JWM_PROP, java.nio.charset.StandardCharsets.UTF_16LE);
+                var held = (MemorySegment) property.invokeExact(hwnd, prop);
+                collecting.add(new Seen(hwnd.address(), new String(chars), shown, held.address() != 0));
             } catch (Throwable t) {
                 return 0;
             }

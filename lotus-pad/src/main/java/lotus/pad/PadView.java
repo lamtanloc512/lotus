@@ -112,6 +112,7 @@ final class PadView {
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
         Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
         ThemePicker.layer(m, k, system).ifPresent(l -> layers.add(l.key("themes")));
+        captionLayer(k, chrome).ifPresent(l -> layers.add(l.key("caption")));
         // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup opens
         // over it, so its editors keep their carets and undo
         return keys(stacked(layers), m);
@@ -130,6 +131,7 @@ final class PadView {
         Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
         Alerts.layer(m, k).ifPresent(l -> layers.add(l.key("alert")));
         Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
+        captionLayer(k, chrome).ifPresent(l -> layers.add(l.key("caption")));
         return Welcome.keys(stacked(layers), m);
     }
 
@@ -533,19 +535,40 @@ final class PadView {
                                 Kit.Size.SM, "Editor Layout"),
                         m.harness().layout().right()
                                 ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown())) : right,
-                        ui.row().width(chrome == Chrome.WINDOWS ? 0 : t.space(1)),
-                        chrome == Chrome.WINDOWS ? caption(k) : ui.row())
+                        chrome == Chrome.WINDOWS ? captionRoom(ui) : ui.row().width(t.space(1)))
                 .gap(t.space(1)).align(Align.CENTER).height(lotus.desktop.WindowOptions.Titlebar.HEIGHT)
-                .padding(Insets.of(0, t.space(chrome == Chrome.WINDOWS ? 0 : chrome == Chrome.MAC ? 0 : 2), 0,
-                        t.space(chrome == Chrome.MAC ? 0 : 2)));
+                .padding(Insets.of(0, chrome == Chrome.MAC || chrome == Chrome.WINDOWS ? 0 : t.space(2), 0,
+                        chrome == Chrome.MAC ? 0 : t.space(2)));
         return row.dragWindow();
     }
 
+    /** The room a drawn bar on Windows leaves at its right for the {@link #captionLayer caption buttons}. */
+    static Node<Msg> captionRoom(Ui<Msg> ui) {
+        return ui.row().width(3 * lotus.desktop.WindowOptions.Titlebar.CAPTION_WIDTH);
+    }
+
     /**
-     * The caption buttons at the right of a drawn bar on Windows, where the system's are gone: minimize, maximize
+     * The caption buttons as the window's top layer with {@code chrome} WINDOWS, over the room the bar leaves for
+     * them: above every dialog, menu and alert, as the system's own buttons are, so the window can still be closed,
+     * minimized or maximized while one is open; the rest of the layer lets the pointer through. Empty elsewhere.
+     */
+    static java.util.Optional<Node<Msg>> captionLayer(Kit<Msg> k, Chrome chrome) {
+        if (chrome != Chrome.WINDOWS) {
+            return java.util.Optional.empty();
+        }
+        var ui = k.ui();
+        return java.util.Optional.of(ui.column(
+                        ui.row(ui.spacer(), caption(k).passThrough(false))
+                                .height(lotus.desktop.WindowOptions.Titlebar.HEIGHT),
+                        ui.spacer())
+                .passThrough(true));
+    }
+
+    /**
+     * The caption buttons a drawn bar on Windows shows at its right, where the system's are gone: minimize, maximize
      * or restore, and close, which quits as the window's own close button would (unsaved files are asked about).
      */
-    static Node<Msg> caption(Kit<Msg> k) {
+    static Node.Box<Msg> caption(Kit<Msg> k) {
         var t = k.theme();
         var ui = k.ui();
         return ui.row(captionButton(k, Icons.MINUS, new Pad.WindowMinimize(), "Minimize", k.hoverShown()),

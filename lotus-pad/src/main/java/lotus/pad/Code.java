@@ -890,6 +890,7 @@ final class Code {
                         Tasks.command(line, System.getenv(), lotus.api.Platform.current())), env);
             }
             case Recheck() -> {
+                port.rescan();
                 var waiting = new HashMap<String, String>();
                 c.status().forEach((language, text) -> {
                     if (Lsp.Status.stateOf(text) == Lsp.ServerState.MISSING || text.startsWith("Installing ")) {

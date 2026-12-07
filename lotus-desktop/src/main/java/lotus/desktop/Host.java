@@ -160,7 +160,13 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         openAccess();
         this.metal = backend == Backend.METAL && MetalLayer.enabled() ? new MetalLayer(this::presentFailed) : null;
         window.setLayer(metal != null ? metal : layer(backend));
-        window.setContentSize(Math.round(options.size().width() * scale), Math.round(options.size().height() * scale));
+        int width = Math.round(options.size().width() * scale);
+        int height = Math.round(options.size().height() * scale);
+        if (frame != null) { // the client area is the whole window: a content size would add the frame around it
+            window.setWindowSize(width, height);
+        } else {
+            window.setContentSize(width, height);
+        }
         feed(new Interaction.Refresh());
         lotus.core.Startup.mark("first layout");
         window.setVisible(true);
@@ -712,7 +718,7 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     /** Minimizes the window that had the focus last, when it draws its own bar. UI thread only. */
     static void minimizeActive() {
-        var host = active;
+        var host = focused();
         if (host != null && host.frame != null) {
             host.frame.minimize();
         }
@@ -720,10 +726,16 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
 
     /** Maximizes or restores the window that had the focus last, when it draws its own bar. UI thread only. */
     static void toggleMaximizeActive() {
-        var host = active;
+        var host = focused();
         if (host != null && host.frame != null) {
             host.frame.toggleMaximize();
         }
+    }
+
+    /** The window that had the focus last, or the first one open when none has been told it has the focus yet. */
+    private static Host<?, ?> focused() {
+        var host = active;
+        return host != null ? host : OPEN.isEmpty() ? null : OPEN.getFirst();
     }
 
     private Point logical(int x, int y) {

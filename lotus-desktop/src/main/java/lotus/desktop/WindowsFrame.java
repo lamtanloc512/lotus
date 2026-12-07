@@ -14,16 +14,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import lotus.core.Report;
 
 /**
- * A Windows window whose title bar the program draws: no caption, the content up to the window's top edge, the
- * sizing border still there to resize and snap. Engine (OOP): one per window, the UI thread only, on Windows only.
+ * A Windows window whose title bar the program draws: the content up to the window's top edge, the sizing border
+ * still there to resize and snap. Engine (OOP): one per window, the UI thread only, on Windows only.
  *
- * <p>The style keeps {@code WS_THICKFRAME}, {@code WS_MINIMIZEBOX}, {@code WS_MAXIMIZEBOX} and {@code WS_SYSMENU}
- * and drops {@code WS_CAPTION}; a window procedure installed over JWM's answers {@code WM_NCCALCSIZE} with a client
- * area that fills the window (and the monitor's work area when maximized) and {@code WM_NCHITTEST} with the sizing
- * edges, so JWM still receives every press inside the window. The program's bar is moved with
- * {@code WM_NCLBUTTONDOWN}/{@code HTCAPTION}, which keeps Aero Snap, and a double click maximizes or restores.
- * JWM's Windows library is untouched. {@link #hit} and {@link #drawnStyle} are pure; a failure in a native call is
- * said once and leaves the window with the frame it had.
+ * <p>The style is the system's whole frame ({@code WS_CAPTION}, {@code WS_THICKFRAME}, {@code WS_SYSMENU},
+ * {@code WS_MINIMIZEBOX}, {@code WS_MAXIMIZEBOX}), so the window keeps its shadow, its rounded corners on Windows 11
+ * and the system's minimize, maximize and restore animations; a window procedure installed over JWM's answers
+ * {@code WM_NCCALCSIZE} with a client area that fills the window (the monitor's work area when maximized), so no part
+ * of that frame is drawn, and {@code WM_NCHITTEST} with the sizing edges, so JWM still receives every other press
+ * inside the window. The frame is extended one pixel into the client area, which is what makes the system draw the
+ * shadow of a window without a visible frame. The procedure is installed before the frame is recomputed, so the first
+ * frame is already the drawn one. The program's bar is moved with {@code WM_NCLBUTTONDOWN}/{@code HTCAPTION}, which
+ * keeps Aero Snap, and a double click maximizes or restores. JWM's Windows library is untouched. {@link #hit} and
+ * {@link #drawnStyle} are pure; a failure in a native call is said once and leaves the window with the frame it had.
  */
 @SuppressWarnings("restricted") // native access is the point; hosts run with --enable-native-access
 final class WindowsFrame {
@@ -48,6 +51,10 @@ final class WindowsFrame {
     private static final int WM_NCCALCSIZE = 0x0083;
     private static final int WM_NCHITTEST = 0x0084;
     private static final int WM_NCLBUTTONDOWN = 0x00A1;
+    private static final int WM_NCDESTROY = 0x0082;
+    /** {@code DWMWA_WINDOW_CORNER_PREFERENCE}, and its {@code DWMWCP_ROUND}: Windows 11 only, ignored before. */
+    private static final int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private static final int DWMWCP_ROUND = 2;
 
     static final int HTCLIENT = 1;
     static final int HTCAPTION = 2;
@@ -76,7 +83,8 @@ final class WindowsFrame {
 
     private final long hwnd;
     private final MemorySegment handle;
-    private MemorySegment previous = MemorySegment.NULL;
+    /** JWM's procedure, which every message this frame does not answer goes on to. */
+    private volatile MemorySegment previous = MemorySegment.NULL;
 
     private WindowsFrame(long hwnd) {
         this.hwnd = hwnd;
@@ -90,12 +98,10 @@ final class WindowsFrame {
         }
         try {
             var frame = new WindowsFrame(hwnd);
-            long old = Calls.INSTANCE.styleAndProc(frame, procedure().address());
-            if (old == 0) {
+            if (Calls.INSTANCE.styleAndProc(frame, procedure().address()) == 0) {
                 FRAMES.remove(hwnd);
                 return Optional.empty();
             }
-            frame.previous = MemorySegment.ofAddress(old);
             return Optional.of(frame);
         } catch (RuntimeException | LinkageError e) {
             FRAMES.remove(hwnd);
@@ -104,9 +110,12 @@ final class WindowsFrame {
         }
     }
 
-    /** The style a drawn window has: no caption, still resizable and still in the system menu. */
+    /**
+     * The style a drawn window has: the system's whole frame, so it resizes, snaps, animates and has a shadow; the
+     * frame's caption is never drawn, since the client area covers it ({@code WM_NCCALCSIZE}).
+     */
     static long drawnStyle(long style) {
-        return (style & ~WS_CAPTION) | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        return style | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
     }
 
     /**
@@ -189,17 +198,27 @@ final class WindowsFrame {
     /** The procedure installed over JWM's: finds this window's frame and lets it decide. */
     private static long windowProc(MemorySegment window, int message, long wParam, long lParam) {
         var frame = FRAMES.get(window.address());
-        return frame == null ? 0 : frame.handle(window, message, wParam, lParam);
+        if (frame != null) {
+            return frame.handle(window, message, wParam, lParam);
+        }
+        try {
+            return Calls.INSTANCE.byDefault(window, message, wParam, lParam);
+        } catch (Throwable t) { // an exception must not unwind into Windows
+            return 0;
+        }
     }
 
     /** One message: the client area, the sizing edges, or JWM's own answer. */
     private long handle(MemorySegment window, int message, long wParam, long lParam) {
         try {
-            if (message == WM_NCCALCSIZE && wParam != 0) {
-                if (Calls.INSTANCE.zoomed(window)) {
+            if (message == WM_NCCALCSIZE) {
+                if (wParam != 0 && Calls.INSTANCE.zoomed(window)) {
                     fitWorkArea(window, lParam);
                 }
                 return 0;
+            }
+            if (message == WM_NCDESTROY) {
+                FRAMES.remove(hwnd);
             }
             if (message == WM_NCHITTEST && !Calls.INSTANCE.zoomed(window)) {
                 try (var arena = Arena.ofConfined()) {
@@ -217,7 +236,7 @@ final class WindowsFrame {
                 }
             }
             if (previous.equals(MemorySegment.NULL)) {
-                return 0;
+                return Calls.INSTANCE.byDefault(window, message, wParam, lParam);
             }
             return Calls.INSTANCE.call(previous, window, message, wParam, lParam);
         } catch (Throwable t) { // an exception must not unwind into Windows
@@ -293,6 +312,9 @@ final class WindowsFrame {
         private final MethodHandle monitorInfo;
         private final MethodHandle setWindowPos;
         private final MethodHandle dpiForWindow;
+        private final MethodHandle defProc;
+        private final MethodHandle extendFrame;
+        private final MethodHandle setAttribute;
 
         private Calls() {
             var user32 = SymbolLookup.libraryLookup("user32", Arena.global());
@@ -325,6 +347,15 @@ final class WindowsFrame {
             dpiForWindow = user32.find("GetDpiForWindow")
                     .map(s -> down(user32, "GetDpiForWindow", FunctionDescriptor.of(ValueLayout.JAVA_INT,
                             ValueLayout.ADDRESS))).orElse(null);
+            defProc = down(user32, "DefWindowProcW",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG));
+            var dwm = SymbolLookup.libraryLookup("dwmapi", Arena.global());
+            extendFrame = down(dwm, "DwmExtendFrameIntoClientArea",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+            setAttribute = down(dwm, "DwmSetWindowAttribute",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
+                            ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         }
 
         private static MethodHandle down(SymbolLookup lookup, String name, FunctionDescriptor descriptor) {
@@ -332,20 +363,49 @@ final class WindowsFrame {
                     descriptor);
         }
 
-        /** Changes the style, then installs {@code stub} as the window procedure; returns the one it replaced. */
+        /**
+         * Installs {@code stub} as the window procedure, then changes the style and has the frame computed again,
+         * so the first {@code WM_NCCALCSIZE} after it is already answered by {@code frame}; then the shadow and the
+         * corners. Returns the procedure it replaced, or 0 with the window left as it was.
+         */
         long styleAndProc(WindowsFrame frame, long stub) {
             return attempt(() -> {
                 var window = frame.handle;
+                FRAMES.put(frame.hwnd, frame);
+                long old = (long) setStyle.invokeExact(window, GWLP_WNDPROC, stub);
+                if (old == 0) {
+                    return 0L;
+                }
+                frame.previous = MemorySegment.ofAddress(old);
                 long style = (long) getStyle.invokeExact(window, GWL_STYLE);
                 long restyled = (long) setStyle.invokeExact(window, GWL_STYLE, drawnStyle(style));
                 int reframed = (int) setWindowPos.invokeExact(window, MemorySegment.NULL, 0, 0, 0, 0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
                 if (restyled == 0 || reframed == 0) {
+                    long _ = (long) setStyle.invokeExact(window, GWLP_WNDPROC, old);
                     throw new IllegalStateException("the window's style could not be changed");
                 }
-                FRAMES.put(frame.hwnd, frame);
-                return (long) setStyle.invokeExact(window, GWLP_WNDPROC, stub);
+                shadow(window);
+                return old;
             });
+        }
+
+        /** The shadow (the frame one pixel into the client area) and, on Windows 11, rounded corners; best effort. */
+        private void shadow(MemorySegment window) throws Throwable {
+            try (var arena = Arena.ofConfined()) {
+                var margins = arena.allocate(16);
+                for (int i = 0; i < 4; i++) {
+                    margins.set(ValueLayout.JAVA_INT, i * 4L, 1);
+                }
+                int _ = (int) extendFrame.invokeExact(window, margins);
+                var round = arena.allocate(ValueLayout.JAVA_INT);
+                round.set(ValueLayout.JAVA_INT, 0, DWMWCP_ROUND);
+                int _ = (int) setAttribute.invokeExact(window, DWMWA_WINDOW_CORNER_PREFERENCE, round, 4);
+            }
+        }
+
+        long byDefault(MemorySegment window, int message, long wParam, long lParam) {
+            return attempt(() -> (long) defProc.invokeExact(window, message, wParam, lParam));
         }
 
         int rect(MemorySegment window, MemorySegment into) {

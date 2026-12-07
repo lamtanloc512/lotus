@@ -11,7 +11,7 @@ import net.jqwik.api.Example;
 
 /**
  * What a folder's language costs: where a server's program is is read from the search path once, and again only after
- * a restart.
+ * a restart or a rescan (what a command that ended well, an install, asks).
  *
  * <p>The editor asks about every open file on every message ({@code Code.sync}, {@code Decor.follow}), so a search
  * path walked per file put a disk read in the fold of each keystroke: a Windows window stalled for 250 ms to 2.3 s on
@@ -61,7 +61,7 @@ class LspSearchLawsTest {
     }
 
     @Example
-    void aProgramInstalledLaterIsFoundOnlyAtTheNextRestart() throws Exception {
+    void aProgramInstalledLaterIsFoundAfterARescanOrARestart() throws Exception {
         var root = Files.createTempDirectory("lsp-missing");
         var bin = folder(root, "bin");
         var home = folder(root, "home");
@@ -71,9 +71,12 @@ class LspSearchLawsTest {
             assertThat(clients.missing(file)).isPresent();
             program(bin, named("jdtls"));
             assertThat(clients.missing(file)).as("the search path was walked already").isPresent();
-            clients.restart();
+            clients.rescan(); // what a command that ended well (an install) asks
             assertThat(clients.missing(file)).isEmpty();
             assertThat(clients.language(file)).contains("java");
+            Files.delete(bin.resolve(named("jdtls")));
+            clients.restart();
+            assertThat(clients.missing(file)).as("a restart reads the disk again too").isPresent();
         }
     }
 

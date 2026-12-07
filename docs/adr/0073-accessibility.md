@@ -374,8 +374,10 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
     pixels) when it is made, resized or moved, since AT-SPI on X11 cannot see that itself; window focus goes to
     `update_window_focus_state`.
 - **The HWND.** JWM's Windows library offers no getter. `Win32.newWindow()` lists the UI thread's windows through
-  `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`) right after the window is made, and takes the
-  one hidden window of JWM's class `JWM_WINDOW`; none or several gives no answer rather than a wrong one, and turns
+  `user32` (`EnumThreadWindows`, `GetClassNameW`, `IsWindowVisible`, `GetPropW`) right after the window is made, and
+  takes the one hidden window of JWM's class `JWM_WINDOW` that carries JWM's `JWM` property (JWM's own hidden helper
+  window, of the same class on the same thread, does not, and counting it found two windows and no answer, so the
+  bridge and the drawn Windows frame were never made); none or several gives no answer rather than a wrong one, and turns
   accessibility off for that window (`accessibility: off, the window's HWND was not found`). The choice is the pure
   `Win32.pick`.
 - **Threads.** AT-SPI calls every callback on a thread of its own. The bridge never builds a tree there:
@@ -400,7 +402,7 @@ Take A. Semantics are data in `lotus.api`. The tree is a pure function in `lotus
     runs `mvn verify` under `dbus-run-session`.
   - `AccessBridgeTest`: an adapter that asks from its own thread gets no tree there and the whole tree from the UI
     thread; after a deactivation the next activation gets the whole tree again.
-  - `Win32LawsTest`: the window picked is the one hidden JWM window of the thread, or none.
+  - `Win32LawsTest`: the window picked is the one hidden JWM window of the thread, or none, never JWM's helper window.
 - **Not checked on Windows yet.** Built and tested on Linux only: the Windows adapter, the HWND lookup, and
   coordinates under Narrator. To check on Windows:
   1. `mvn -q install -DskipTests`, then `lotus-pad/packaging/windows/build-windows.sh target/dist` in Git Bash with

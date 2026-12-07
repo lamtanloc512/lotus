@@ -109,6 +109,31 @@ class CaptionTest {
     }
 
     @Example
+    void theCaptionButtonsStayOverADialog() {
+        var quit = new boolean[1];
+        var app = pad(PadView.Chrome.WINDOWS, Platform.WINDOWS, () -> quit[0] = true);
+        app.send(new Settings.Show(Settings.Section.MODEL)).settle();
+        assertThat(app.state().harness().dialog()).isPresent();
+        var layers = lotus.core.Scrolling.copy(app.overlay().placed()).root().children();
+        var close = tooltip(layers.getLast(), "Close");
+        assertThat(close).as("the caption is the top layer").isNotNull();
+        app.click(close.bounds().center().x(), close.bounds().center().y()).settle();
+        assertThat(quit[0]).as("the close button is above the dialog's scrim").isTrue();
+    }
+
+    @Example
+    void theBarLeavesTheCaptionButtonsTheirRoomSoNothingOfItsOwnIsUnderThem() {
+        var app = pad(PadView.Chrome.WINDOWS, Platform.WINDOWS, () -> { });
+        var minimize = bar(app, "Minimize");
+        var plain = pad(PadView.Chrome.PLAIN, Platform.WINDOWS, () -> { });
+        var layout = bar(app, "Editor Layout");
+        assertThat(layout).isNotNull();
+        assertThat(layout.bounds().right()).isLessThanOrEqualTo(minimize.bounds().x());
+        assertThat(bar(plain, "Editor Layout").bounds().right())
+                .as("under the system's bar the bar ends as before").isGreaterThan(layout.bounds().right());
+    }
+
+    @Example
     void underTheSystemsBarThereAreNoCaptionButtons() {
         var app = pad(PadView.Chrome.PLAIN, Platform.WINDOWS, () -> { });
         assertThat(bar(app, "Minimize")).isNull();

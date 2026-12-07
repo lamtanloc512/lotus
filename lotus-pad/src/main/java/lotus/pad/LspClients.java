@@ -567,6 +567,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     }
 
     @Override
+    public void rescan() {
+        programs.clear();
+    }
+
+    @Override
     public Optional<Missing> missing(Path file) {
         var spec = spec(file);
         if (spec.isEmpty()) {
@@ -717,7 +722,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         return out;
     }
 
-    /** Where {@code program} is on the search path: kept until {@link #restart}. */
+    /** Where {@code program} is on the search path: kept until {@link #restart} or {@link #rescan}. */
     private Optional<Path> find(String program) {
         return programs.computeIfAbsent(program, p -> lotus.process.Programs.find(path, p));
     }

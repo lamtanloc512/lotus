@@ -233,6 +233,13 @@ interface LanguagePort {
         return Optional.empty();
     }
 
+    /**
+     * Forgets where the servers' programs were found, so the next question looks on the disk
+     * again: a command that ended well (an install) may have put one there. Quick; nothing stops. Nothing by default.
+     */
+    default void rescan() {
+    }
+
     /** What installs and chooses the servers: what is installed, fetching, removing. Nothing by default. */
     default ServerManager servers() {
         return ServerManager.NONE;
