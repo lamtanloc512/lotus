@@ -49,6 +49,8 @@ Monochrome by intent: colour comes from the screenshots and the diff, not the ch
   release is published, so no visitor depends on GitHub's API (60 requests an hour per address without an account,
   shared by a whole office). Only when the file is missing does the page ask the API; when both fail, the button and
   a line lead to GitHub Releases, never to a placeholder file name.
+- Cloudflare keeps `styles.css`, `app.js` and `lotus.js` for 4 hours (the page and `release.json` it does not keep),
+  so `index.html` links them with `?v=<date>`: change that date in the same commit as any change to those files.
 - HTML demos of the app (the Review dialog, the session tabs) say so in a caption under them. The session tabs
   demo uses the page's own tokens, so it follows light and dark; a pulsing dot marks a working session, `--add` a
   finished one.
