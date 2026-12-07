@@ -18,7 +18,8 @@ import net.jqwik.api.Provide;
 
 /**
  * A scrolling box that pans ({@link Style#pans}) moves with the pointer held down on it, and sends nothing; it may be
- * pushed past its content's ends by half its own size, so content smaller than the box moves too.
+ * pushed past its content's ends by half its own size, so content smaller than the box moves too. The pan holds the
+ * box by its id from the press to the release, wherever the pointer goes and however often the view is built again.
  */
 class PanTest {
 
@@ -124,5 +125,51 @@ class PanTest {
         var released = step(first.state(), new Pointer.Up(new Point(150, 150)), m);
         var second = step(released.state(), new Pointer.Down(new Point(150, 150)), m);
         assertThat(second.effects()).contains(new Interaction.Send<>("double"));
+    }
+
+    @Provide
+    Arbitrary<List<Boolean>> rebuilds() {
+        return Arbitraries.of(true, false).list().ofSize(10);
+    }
+
+    private static Interaction.State<String> panned(List<float[]> moves, List<Boolean> rebuilds) {
+        var m = laid(true);
+        var s = step(Interaction.initial(), new Pointer.Down(new Point(100, 150)), m).state();
+        float x = 100;
+        float y = 150;
+        for (int i = 0; i < moves.size(); i++) {
+            if (rebuilds.get(i)) {
+                m = laid(true);
+            }
+            x += moves.get(i)[0];
+            y += moves.get(i)[1];
+            s = step(s, new Pointer.Move(new Point(x, y)), m).state();
+        }
+        return s;
+    }
+
+    @Property
+    void aViewBuiltAgainDuringAPanChangesNothingOfWhereItGoes(@ForAll("moves") List<float[]> moves,
+                                                              @ForAll("rebuilds") List<Boolean> rebuilds) {
+        var never = java.util.Collections.nCopies(10, false);
+        var s = panned(moves, rebuilds);
+        assertThat(offsets(s, laid(true))).containsExactly(offsets(panned(moves, never), laid(true)));
+        assertThat(s.pointer()).isInstanceOf(Pointer.Panning.class);
+    }
+
+    @Example
+    void aPanFollowsThePointerOutOfTheBoxAndTheWindowAfterTheViewIsBuiltAgain() {
+        var m = laid(true);
+        var s = step(Interaction.initial(), new Pointer.Down(new Point(100, 150)), m).state();
+        s = step(s, new Pointer.Move(new Point(90, 140)), m).state();
+        m = laid(true);
+        s = step(s, new Pointer.Move(new Point(300, 350)), m).state();
+        s = step(s, new Pointer.Leave(), m).state();
+        s = step(s, new Pointer.Move(new Point(-50, 450)), m).state();
+        assertThat(offsets(s, m)).containsExactly(350f, 0f);
+        var up = step(s, new Pointer.Up(new Point(-50, 450)), m);
+        assertThat(up.state().pointer()).isInstanceOf(Pointer.Idle.class);
+        assertThat(offsets(step(up.state(), new Pointer.Move(new Point(0, 0)), m).state(), m))
+                .containsExactly(350f, 0f);
     }
 }

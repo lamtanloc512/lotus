@@ -84,13 +84,14 @@ public final class Pointer {
     }
 
     /**
-     * Panning {@code target}, a scrolling box that pans ({@link lotus.api.Style#pans}), since the button went down on
-     * it; {@code last} is where the pointer was at the step before, so the runtime scrolls the box by each step's
-     * movement. It sends nothing.
+     * Panning the scrolling box {@code target} names, one that pans ({@link lotus.api.Style#pans}), since the button
+     * went down on it; {@code last} is where the pointer was at the step before, so the runtime scrolls the box by each
+     * step's movement. The box is held by its id, so a view built again during the pan keeps it. It sends nothing, and
+     * ends only when the button comes up.
      *
      * @param <M> the message type
      */
-    public record Panning<M>(LayoutBox<M> target, Point last) implements State<M> {
+    public record Panning<M>(NodeId target, Point last) implements State<M> {
         public Panning {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(last, "last");
@@ -122,7 +123,12 @@ public final class Pointer {
                 return Optional.empty();
             }
             if (box.content() instanceof lotus.api.Node.Box<M> b && b.style().pans().orElse(false)) {
-                return Optional.of(new Panning<>(box, at));
+                for (var e : Scrolling.boxes(measured).entrySet()) {
+                    if (e.getValue().content() == box.content()) {
+                        return Optional.of(new Panning<>(e.getKey(), at));
+                    }
+                }
+                return Optional.empty();
             }
         }
         return Optional.empty();
