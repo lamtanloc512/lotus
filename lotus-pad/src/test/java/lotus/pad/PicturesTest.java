@@ -100,6 +100,33 @@ class PicturesTest {
         assertThat(scale(app)).as("far enough out, it fits again").isEqualTo(Pictures.FIT);
     }
 
+    private static float[] panned(Headless<Pad.Model, Pad.Msg> app) {
+        var placed = lotus.core.Interaction.placed(app.interaction(), app.laidOut());
+        var box = lotus.core.Scrolling.boxes(placed).entrySet().stream()
+                .filter(e -> e.getKey().toString().contains("-scaled")).findFirst().orElseThrow().getValue();
+        return new float[] {placed.offsets().y(box), placed.offsets().x(box)};
+    }
+
+    @Example
+    void aDraggedPictureFollowsThePointerUntilTheButtonComesUpThoughTheViewIsBuiltAgain() {
+        var app = pad();
+        app.press("100%").settle();
+        var start = panned(app);
+        app.down(600, 450);
+        for (int i = 1; i <= 20; i++) {
+            app.hover(600 - 10 * i, 450 - 5 * i);
+            if (i % 5 == 0) {
+                app.send(new Pictures.Scale("another picture " + i, 2)).settle();
+            }
+        }
+        app.hover(-30, 400);
+        var moved = panned(app);
+        assertThat(moved[0]).as("by every move, past the window's edge").isEqualTo(start[0] + 50);
+        assertThat(moved[1]).isEqualTo(start[1] + 630);
+        app.up(-30, 400).hover(300, 300);
+        assertThat(panned(app)).containsExactly(moved);
+    }
+
     @Example
     void withATextTabTheZoomKeysStillSizeTheCode() {
         var app = pad();
