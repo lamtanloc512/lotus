@@ -900,10 +900,11 @@ class HarnessTest {
         assertThat(app.dump()).as("the editor keeps its own panel, closed").doesNotContain("Ask the agent to do something");
         app.key("mod-alt-b").settle();
         assertThat(app.dump()).contains("text \"Agent\"").contains("Ask the agent to do something");
-        int before = app.state().prefs().panel();
+        int before = app.state().prefs().panel(Harness.View.EDITOR);
         app.send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.START, 0, 0, 900, 300)))
                 .send(new Harness.ResizeRight(new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, -60, 0, 840, 300))).settle();
-        assertThat(app.state().prefs().panel()).isEqualTo(before + 60);
+        assertThat(app.state().prefs().panel(Harness.View.EDITOR)).isEqualTo(before + 60);
+        assertThat(app.state().prefs().panel(Harness.View.AGENT)).as("the Agent view's panel keeps its width").isEqualTo(before);
         app.key("mod-alt-b").settle();
         assertThat(app.dump()).doesNotContain("Ask the agent to do something");
     }
