@@ -160,6 +160,65 @@ class CrewTest {
         assertThat(app.state().root()).isEqualTo(root.toAbsolutePath().normalize());
     }
 
+    /**
+     * In a real repository whose project row is folded, a bot's worktree made by git joins the project, and showing
+     * the bot's tab opens the row so the worktree's row is the one shown as current.
+     */
+    @Example
+    void showingABotsTabOpensItsProjectAtItsWorktree() throws Exception {
+        var base = root;
+        root = Files.createDirectories(base.resolve("repo")).toRealPath();
+        try {
+            botsTabOpensItsWorktree();
+        } finally {
+            root = base;
+        }
+    }
+
+    private void botsTabOpensItsWorktree() throws Exception {
+        git(root, "init", "-q");
+        Files.writeString(root.resolve("A.java"), "class A {}\n");
+        git(root, "add", ".");
+        git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start");
+        var agent = new Crewed();
+        agent.bots = List.of(new Bots.Bot("reviewer", "Reviewer", "Reads a diff", "Be terse.",
+                AgentSettings.Provider.CLAUDE_CODE, "", "claude-sonnet-4-6", AgentSettings.Effort.HIGH,
+                Session.Mode.AUTO, true));
+        var app = pad(agent);
+        app.type("Ship the feature").key("enter").settle();
+        var main = app.state().harness().session().id();
+        app.send(new Crews.Asked(new CrewDesk.Spawn(main, "reviewer", "Review", "Review the diff",
+                new CompletableFuture<>()))).settle();
+        var child = app.state().harness().layout().tabs().getLast();
+        for (int i = 0; i < 200 && app.state().harness().layout().root(child, root).equals(root); i++) {
+            Thread.sleep(20);
+            app.settle();
+        }
+        var tree = app.state().harness().layout().root(child, root);
+        assertThat(tree).as("git made the bot's worktree").isNotEqualTo(root);
+        assertThat(app.state().projects().expanded()).doesNotContain(root);
+
+        var h = app.state().harness();
+        app.send(new Harness.PickSession(h.sessions().indexOf(h.byId(child).orElseThrow()))).settle();
+        for (int i = 0; i < 200 && app.state().projects().owner(tree).isEmpty(); i++) {
+            Thread.sleep(20);
+            app.settle();
+        }
+
+        assertThat(app.state().root()).isEqualTo(tree);
+        assertThat(app.state().projects().roots()).containsExactly(root);
+        assertThat(app.state().projects().owner(tree)).contains(root);
+        assertThat(app.state().projects().expanded()).contains(root);
+    }
+
+    private static void git(Path folder, String... args) throws Exception {
+        var command = new ArrayList<String>(List.of("git", "-C", folder.toString()));
+        command.addAll(List.of(args));
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var out = new String(process.getInputStream().readAllBytes());
+        assertThat(process.waitFor()).as(out).isZero();
+    }
+
     /** A session turns a bot off, or gives it another model for itself; the agent then sees the bot as the session has it. */
     @Example
     void aSessionTurnsABotOffOrGivesItAnotherModel() {

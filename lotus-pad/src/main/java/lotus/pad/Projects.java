@@ -161,7 +161,8 @@ final class Projects {
 
     /**
      * Git's answer for {@code root}: its worktrees, or none for a plain folder. When {@code root} is a repository's main
-     * checkout, its other worktrees that were projects of their own go under it.
+     * checkout, its other worktrees that were projects of their own go under it; when {@code root} is a worktree of
+     * a project on the list, that project is asked again, so the new worktree joins it.
      */
     record Read(Path root, Result<Optional<Git>> git) implements Msg {
     }
@@ -265,12 +266,20 @@ final class Projects {
 
     /**
      * {@code next}, which opened {@code folder}, with the folder's project on the list (itself, or the repository
-     * it is a worktree of), git asked about it again, and the list saved if it grew.
+     * it is a worktree of, opened so the worktree's row shows), git asked about it again, and the list saved if it
+     * grew.
      */
     static Next<Pad.Model, Pad.Msg> joined(Next<Pad.Model, Pad.Msg> next, Path folder, Pad.Env env) {
         var m = next.state();
         var owner = m.projects().owner(folder).orElse(folder);
-        return kept(m, m.projects().with(owner), env, Cmd.batch(next.cmd(), read(owner, env)));
+        var p = m.projects().with(owner);
+        if (!owner.equals(folder)) {
+            var expanded = new HashSet<>(p.expanded());
+            expanded.add(owner);
+            p = new State(p.roots(), p.git(), expanded, p.changes(), p.panel(), p.search(), p.picked(), p.outline(),
+                    p.declined());
+        }
+        return kept(m, p, env, Cmd.batch(next.cmd(), read(owner, env)));
     }
 
     static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -288,6 +297,12 @@ final class Projects {
                 var roots = new ArrayList<>(s.roots());
                 var expanded = new HashSet<>(s.expanded());
                 var found = Optional.ofNullable(map.get(root));
+                var main = found.map(g -> g.worktrees().getFirst().path()).filter(p -> !p.equals(root)
+                        && roots.contains(p));
+                if (main.isPresent()) {
+                    yield Next.of(m.projects(new State(roots, map, expanded, s.changes(), s.panel(), s.search(),
+                            s.picked(), s.outline(), s.declined())), read(main.get(), env));
+                }
                 if (found.isPresent() && found.get().worktrees().getFirst().path().equals(root)) {
                     for (var w : found.get().worktrees()) {
                         if (!w.path().equals(root) && roots.remove(w.path())) {
