@@ -64,4 +64,34 @@ class SessionTabOrderLawsTest {
         assertThat(dropped.layout().tabs()).containsExactlyInAnyOrderElementsOf(tabs);
         assertThat(dropped.layout().tabs().indexOf(id)).isEqualTo(tabs.indexOf(target));
     }
+
+    /** Law: a move over the pill the drag is already over gives back the same state, so nothing is drawn anew. */
+    @Property
+    void aMoveThatChangesNothingIsTheSameState(@ForAll @IntRange(min = 2, max = 6) int count,
+                                               @ForAll @IntRange(min = 0, max = 5) int which,
+                                               @ForAll @IntRange(min = 0, max = 5) int onto, @ForAll float x) {
+        var h = state(count, 0);
+        var tabs = h.layout().tabs();
+        var over = List.<Object>of(PadView.sessionKey(tabs.get(onto % count)));
+        var once = Harness.dropping(h, tabs.get(which % count), new Drag(Drag.Phase.MOVE, 1, 0, 5, 5, Drag.Room.NONE, over));
+        var twice = Harness.dropping(once, tabs.get(which % count), new Drag(Drag.Phase.MOVE, x, 0, x, 5, Drag.Room.NONE,
+                over));
+        assertThat(twice).isSameAs(once);
+        assertThat(Harness.dropping(h, tabs.get(0), new Drag(Drag.Phase.END, 0, 0, 0, 0, Drag.Room.NONE, List.of())))
+                .isSameAs(h);
+    }
+
+    /** Law: a new drag replaces one whose end never came. */
+    @Property
+    void aNewDragReplacesOneThatNeverEnded(@ForAll @IntRange(min = 2, max = 6) int count,
+                                           @ForAll @IntRange(min = 0, max = 5) int first,
+                                           @ForAll @IntRange(min = 0, max = 5) int second) {
+        var h = state(count, 0);
+        var tabs = h.layout().tabs();
+        var stale = Harness.dropping(h, tabs.get(first % count), new Drag(Drag.Phase.MOVE, 30, 0, 30, 5,
+                Drag.Room.NONE, List.of(PadView.sessionKey(tabs.get((first + 1) % count)))));
+        var next = Harness.dropping(stale, tabs.get(second % count), new Drag(Drag.Phase.START, 0, 0, 0, 5,
+                Drag.Room.NONE, List.of(PadView.sessionKey(tabs.get(second % count)))));
+        assertThat(next.drop()).contains(new Harness.TabDrop(tabs.get(second % count), java.util.Optional.empty()));
+    }
 }

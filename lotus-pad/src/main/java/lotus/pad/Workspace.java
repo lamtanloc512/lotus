@@ -1141,8 +1141,9 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
                         .map(Map.Entry::getKey).findFirst().orElse("");
             } else if (l.tab().file().isEmpty() && !taken.isEmpty() && l.tab().draft().isEmpty()) {
                 id = taken.iterator().next(); // one blank tab is enough: more hold nothing
-            } else if (l.tab().file().isEmpty() && !blank.isEmpty()) {
-                id = blank.poll();
+            } else if (l.tab().file().isEmpty() && free(blank, h, l.tab().draft()).isPresent()) {
+                id = free(blank, h, l.tab().draft()).get();
+                blank.remove(id);
                 taken.add(id);
             } else if (l.tab().file().isEmpty()) {
                 h = h.fresh(m.prefs().defaultMode());
@@ -1189,6 +1190,14 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
             }
         }
         return m.harness(h);
+    }
+
+    /**
+     * The first of the open sessions nothing was asked in, {@code blank}, a tab bringing back {@code draft} can take:
+     * any, when it brings none; else one with nothing written, so no draft is written over.
+     */
+    private static Optional<String> free(java.util.Deque<String> blank, Harness.State h, String draft) {
+        return blank.stream().filter(id -> draft.isEmpty() || h.drafts().getOrDefault(id, "").isEmpty()).findFirst();
     }
 
     /** The shells started ({@code ids}: a place in the workspace's shells to the terminal's id) and their commands. */

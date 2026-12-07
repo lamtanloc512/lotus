@@ -2039,9 +2039,9 @@ final class HarnessView {
     }
 
     /** The composer text and chips, with the image references to keep when the text is edited. */
-    private record ComposerAttachments(List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
+    private record ComposerAttachments(String session, List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
         Harness.Draft edit(String edited) {
-            return new Harness.Draft(images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
+            return new Harness.Draft(session, images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
         }
     }
 
@@ -2084,7 +2084,7 @@ final class HarnessView {
             var without = image.isPresent() ? withoutImage(draft, mention) : Mentions.without(draft, mention);
             chips.add(ui.row(lead,
                             k.text(mention.label(), Type.XS).color(t.foreground()).maxLines(1).maxWidth(180),
-                            k.iconButton(Icons.X, new Harness.Draft(without), Kit.Size.XS))
+                            k.iconButton(Icons.X, new Harness.Draft(m.harness().session().id(), without), Kit.Size.XS))
                     .gap(t.space(1.5f)).align(Align.CENTER).padding(t.space(1))
                     .radius(t.radiusMd()).border(1, t.border()).background(t.card())
                     .onPress(new Harness.OpenFile(path.toString()))
@@ -2094,7 +2094,7 @@ final class HarnessView {
         for (var mention : hidden.reversed()) {
             text = withoutImage(text, mention);
         }
-        return new ComposerAttachments(chips, text, images.toString());
+        return new ComposerAttachments(m.harness().session().id(), chips, text, images.toString());
     }
 
     /** Where a mention's path leads: itself when absolute, else in the project's folder. */
@@ -2151,7 +2151,9 @@ final class HarnessView {
         if (suggest.at() >= 0) {
             editor = editor.select(new lotus.api.TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
         }
-        editor = editor.autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
+        // each session has its own editor, so caret, undo and composition stay with it; beside the code a session
+        // shown anew leaves the focus where it is
+        editor = editor.autofocus(h.view() == Harness.View.AGENT || !h.quiet()).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
                 .maxHeight(MAX_LINES * TEXT * LINE + 4));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
@@ -2160,7 +2162,7 @@ final class HarnessView {
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)).height(least * TEXT * LINE + 4),
-                editor.key("composer-text"));
+                editor.key("composer-text-" + s.id()));
         var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT,
                 "Add Files, Commands and More");
         var mode = k.item(Kit.Size.DEFAULT, false, List.of(k.icon(modeIcon(s.mode()), 14),

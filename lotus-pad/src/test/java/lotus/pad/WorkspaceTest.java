@@ -529,6 +529,30 @@ class WorkspaceTest {
     }
 
     @Example
+    void anotherFoldersDraftNeverWritesOverABlankSessionsOwn() throws IOException {
+        var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
+        try {
+            var app = launch();
+            app.type("mine, not sent").settle();
+            var mine = app.state().harness().session().id();
+            chosen = Optional.of(other);
+            var seeded = new Workspace(true, true, Workspace.Page.FILES, false, List.of(new Workspace.SessionTab(
+                    Optional.empty(), Optional.empty(), Map.of(), Optional.empty(), "theirs, not sent")), 0, List.of(), -1,
+                    Optional.empty(), false, List.of(), -1, Workspace.GitLook.DEFAULT);
+            store.kept.put(other, Workspace.encode(seeded));
+            app.key("mod-o").settle();
+            assertThat(app.state().root()).isEqualTo(other);
+            var drafts = app.state().harness().drafts();
+            assertThat(drafts).containsEntry(mine, "mine, not sent");
+            assertThat(drafts.values()).contains("theirs, not sent");
+        } finally {
+            try (var walk = Files.walk(other.getParent())) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    @Example
     void openingAnotherFolderKeepsThisWindowAndBringsBackThatOne() throws IOException {
         var other = Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj")).toAbsolutePath().normalize();
         Files.writeString(other.resolve("o.txt"), "other\n");

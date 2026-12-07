@@ -100,4 +100,48 @@ class SessionDraftsLawsTest {
         expected.remove(gone);
         assertThat(after.drafts()).isEqualTo(expected);
     }
+
+    /**
+     * Law: showing, making or closing a session closes the composer's popup, and a search asked in the session left
+     * answers into none; the carets placed so far stay counted, so the next one is new to the editor.
+     */
+    @Property
+    void aSessionChangeDropsTheOldSearchAndKeepsTheCounts(@ForAll @IntRange(min = 2, max = 5) int count,
+                                                          @ForAll @IntRange(min = 0, max = 4) int to,
+                                                          @ForAll @IntRange(min = 0, max = 3) int how) {
+        var h = state(count, List.of());
+        var asking = h.suggest().read("@gre", 4).asking("gre").place(4);
+        h = h.suggest(asking);
+        int target = (h.current() + 1 + to % (count - 1)) % count;
+        var after = switch (how) {
+            case 0 -> h.current(target);
+            case 1 -> h.fresh(Session.Mode.ASK);
+            case 2 -> h.reopen(new lotus.agent.SavedSession(Session.start("old", Session.Mode.ASK), "/p", 1), "f");
+            default -> h.without(h.current(), Session.Mode.ASK);
+        };
+        var s = after.suggest();
+        assertThat(s.typing()).isEmpty();
+        assertThat(s.at()).isEqualTo(-1);
+        assertThat(s.placed()).isEqualTo(asking.placed());
+        var late = s.answered(asking.asked(), "gre", List.of(new Suggestions.Pick("Greeting.java", false)));
+        assertThat(late.picks()).isEmpty();
+    }
+
+    /**
+     * Law: beside the code, another session shown leaves the keyboard where it is ({@code quiet}); in the Agent view it
+     * never does, and showing a view or opening the panel lets the composer take the keyboard again.
+     */
+    @Property
+    void aSessionShownBesideTheCodeIsQuietUntilThePanelOrAViewOpens(@ForAll @IntRange(min = 2, max = 5) int count,
+                                                                   @ForAll @IntRange(min = 0, max = 4) int to) {
+        var h = state(count, List.of());
+        int target = (h.current() + 1 + to % (count - 1)) % count;
+        assertThat(h.current(target).quiet()).as("Agent view").isFalse();
+        var beside = h.view(Harness.View.EDITOR);
+        var shown = beside.current(target);
+        assertThat(shown.quiet()).isTrue();
+        assertThat(beside.current(beside.current()).quiet()).as("the same session again").isFalse();
+        assertThat(shown.view(Harness.View.AGENT).quiet()).isFalse();
+        assertThat(shown.layout(shown.layout().right(false)).layout(shown.layout().right(true)).quiet()).isFalse();
+    }
 }

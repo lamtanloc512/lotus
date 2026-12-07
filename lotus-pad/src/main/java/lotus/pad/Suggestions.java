@@ -139,6 +139,14 @@ final class Suggestions {
             return new State(caret, draft, typing, picks, searched, chosen, start(draft, typing), asked, placed, at);
         }
 
+        /**
+         * For another session's composer: the popup closed and nothing read, the search asked so far left unanswered
+         * ({@code asked} goes on, so its answer is dropped) and the carets placed still counted, so the next one is new.
+         */
+        State elsewhere() {
+            return new State(0, "", Optional.empty(), List.of(), Optional.empty(), 0, -1, asked + 1, placed, -1);
+        }
+
         /** With the composer's caret to go to {@code index} once. */
         State place(int index) {
             return new State(caret, draft, typing, picks, searched, chosen, closed, asked, placed + 1, index);

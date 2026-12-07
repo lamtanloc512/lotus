@@ -131,4 +131,22 @@ class SessionTabDragTest {
         assertThat(app.state().harness().layout().tabs()).isEqualTo(tabs);
         assertThat(app.state().harness().drop()).isEmpty();
     }
+
+    @Example
+    void aDragWhoseEndNeverCameIsOverOnceATabIsPickedOrClosed() {
+        var app = pad();
+        var tabs = List.copyOf(app.state().harness().layout().tabs());
+        var moving = new lotus.api.Drag(lotus.api.Drag.Phase.MOVE, 30, 0, 30, 5, lotus.api.Drag.Room.NONE,
+                List.of(PadView.sessionKey(tabs.get(1))));
+        app.send(new Harness.DragSession(tabs.get(0), moving)).settle();
+        assertThat(app.dump()).contains("drop-" + PadView.sessionKey(tabs.get(1)));
+        app.send(new Harness.PickSession(1)).settle();
+        assertThat(app.state().harness().drop()).isEmpty();
+        assertThat(app.dump()).doesNotContain("drop-session-tab-");
+        assertThat(app.state().harness().layout().tabs()).isEqualTo(tabs);
+
+        app.send(new Harness.DragSession(tabs.get(0), moving)).settle();
+        app.send(new Harness.CloseTab(tabs.get(2))).settle();
+        assertThat(app.state().harness().drop()).isEmpty();
+    }
 }
