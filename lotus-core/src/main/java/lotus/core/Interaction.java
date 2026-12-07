@@ -828,7 +828,8 @@ public final class Interaction {
                 yield state;
             }
             case Paste(var t, var files) when focusedGrid(state, measured).isPresent() -> {
-                var pasted = files.isEmpty() ? t : shellWords(files);
+                var pasted = files.isEmpty() ? t : shellWords(files.stream().map(java.nio.file.Path::toString).toList(),
+                        platform);
                 focusedGrid(state, measured).get().on().paste().ifPresent(f -> out.add(new Send<>(f.apply(pasted))));
                 yield state;
             }
@@ -1998,16 +1999,27 @@ public final class Interaction {
     }
 
     /**
-     * Files pasted into a grid (a terminal), as a shell reads them: each path with its spaces and the shell's special
-     * characters escaped by a backslash, one space between them.
+     * Files pasted into a grid (a terminal), as {@code platform}'s shell reads them, one space between them. On macOS
+     * and Linux each path has its spaces and the shell's special characters escaped by a backslash. On Windows, whose
+     * paths use the backslash as their separator, a path with a space or a character cmd or PowerShell acts on is put
+     * in double quotes as the C runtime reads a command line (backslashes kept, those before a quote doubled), and
+     * any other path is left as it is.
+     *
+     * <p>Law ({@code ShellWordsLawsTest}): the words, read back by the platform's rules, are the paths.
      */
-    static String shellWords(List<java.nio.file.Path> files) {
+    static String shellWords(List<String> files, Platform platform) {
         var out = new StringBuilder();
-        for (var file : files) {
-            if (!out.isEmpty()) {
+        for (int f = 0; f < files.size(); f++) {
+            var file = files.get(f);
+            if (f > 0) {
                 out.append(' ');
             }
-            for (char c : file.toString().toCharArray()) {
+            if (platform == Platform.WINDOWS) {
+                quoteForWindows(file, out);
+                continue;
+            }
+            for (int i = 0; i < file.length(); i++) {
+                char c = file.charAt(i);
                 if (" \t'\"\\$`!&*()[]{}<>|;?~#".indexOf(c) >= 0) {
                     out.append('\\');
                 }
@@ -2015,6 +2027,30 @@ public final class Interaction {
             }
         }
         return out.toString();
+    }
+
+    private static void quoteForWindows(String file, StringBuilder out) {
+        boolean plain = !file.isEmpty();
+        for (int i = 0; i < file.length() && plain; i++) {
+            plain = " \t\"&()[]{}^=;!'+,`~$#@%|<>".indexOf(file.charAt(i)) < 0;
+        }
+        if (plain) {
+            out.append(file);
+            return;
+        }
+        out.append('"');
+        int slashes = 0;
+        for (int i = 0; i < file.length(); i++) {
+            char c = file.charAt(i);
+            if (c == '\\') {
+                slashes++;
+                continue;
+            }
+            out.append("\\".repeat(c == '"' ? slashes * 2 + 1 : slashes));
+            slashes = 0;
+            out.append(c);
+        }
+        out.append("\\".repeat(slashes * 2)).append('"');
     }
 
     /** What the focused editor makes of pasted files, when it takes them. */
