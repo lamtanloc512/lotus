@@ -10,16 +10,16 @@ package lotus.core;
  */
 public record Point(float x, float y) {
 
-    /**
-     * @throws IllegalArgumentException if a coordinate is NaN or infinite
-     */
-    public Point {
-        x = Geometry.finite("x", x);
-        y = Geometry.finite("y", y);
-    }
+  /**
+   * @throws IllegalArgumentException if a coordinate is NaN or infinite
+   */
+  public Point {
+    x = Geometry.finite("x", x);
+    y = Geometry.finite("y", y);
+  }
 
-    /** The point ({@code x}, {@code y}). */
-    public static Point of(float x, float y) {
-        return new Point(x, y);
-    }
+  /** The point ({@code x}, {@code y}). */
+  public static Point of(float x, float y) {
+    return new Point(x, y);
+  }
 }

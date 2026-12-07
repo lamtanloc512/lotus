@@ -6,92 +6,99 @@ import lombok.*;
 import org.jetbrains.annotations.*;
 
 public class LayerGLSkija extends LayerGL {
-    @Getter @Setter @ApiStatus.Internal public int _samples = 0;
-    @Getter @Setter @ApiStatus.Internal public int _stencil = 8;
-    @Getter @Setter @ApiStatus.Internal public int _fbId = 0;
-    @Getter @Setter @ApiStatus.Internal public int _fbFormat = FramebufferFormat.GR_GL_RGBA8;
-    @Getter @Setter @ApiStatus.Internal public SurfaceOrigin _origin = SurfaceOrigin.BOTTOM_LEFT;
-    @Getter @Setter @ApiStatus.Internal public ColorType _colorFormat = ColorType.RGBA_8888;
-    @Getter @Setter @ApiStatus.Internal public ColorSpace _colorSpace = null;
-    @Getter @Setter @ApiStatus.Internal public SurfaceProps _surfaceProps = new SurfaceProps(Platform.CURRENT == Platform.MACOS ? PixelGeometry.UNKNOWN : PixelGeometry.RGB_H);
+  @Getter @Setter @ApiStatus.Internal public int _samples = 0;
+  @Getter @Setter @ApiStatus.Internal public int _stencil = 8;
+  @Getter @Setter @ApiStatus.Internal public int _fbId = 0;
+  @Getter @Setter @ApiStatus.Internal public int _fbFormat = FramebufferFormat.GR_GL_RGBA8;
+  @Getter @Setter @ApiStatus.Internal public SurfaceOrigin _origin = SurfaceOrigin.BOTTOM_LEFT;
+  @Getter @Setter @ApiStatus.Internal public ColorType _colorFormat = ColorType.RGBA_8888;
+  @Getter @Setter @ApiStatus.Internal public ColorSpace _colorSpace = null;
 
-    @Getter @ApiStatus.Internal public DirectContext _directContext = null;
-    @Getter @ApiStatus.Internal public BackendRenderTarget _renderTarget = null;
-    @Getter @ApiStatus.Internal public Surface _surface = null;
+  @Getter @Setter @ApiStatus.Internal
+  public SurfaceProps _surfaceProps =
+      new SurfaceProps(
+          Platform.CURRENT == Platform.MACOS ? PixelGeometry.UNKNOWN : PixelGeometry.RGB_H);
 
-    @Override
-    public void frame() {
-        makeCurrent();
-        
-        if (_directContext == null) {
-            _directContext = DirectContext.makeGL();
-        }
+  @Getter @ApiStatus.Internal public DirectContext _directContext = null;
+  @Getter @ApiStatus.Internal public BackendRenderTarget _renderTarget = null;
+  @Getter @ApiStatus.Internal public Surface _surface = null;
 
-        if (_renderTarget == null) {
-            _renderTarget = BackendRenderTarget.makeGL(_width, _height, _samples, _stencil, _fbId, _fbFormat);
-        }
+  @Override
+  public void frame() {
+    makeCurrent();
 
-        if (_colorSpace == null) {
-            _colorSpace = LayerSkija.windowColorSpace(_window);
-        }
-
-        if (_surface == null) {
-            _surface = Surface.wrapBackendRenderTarget(_directContext, _renderTarget, _origin, _colorFormat, _colorSpace, _surfaceProps);
-        }
-
-        _window.accept(new EventFrameSkija(_surface));
-
-        _directContext.flushAndSubmit(_surface);
-        swapBuffers();
+    if (_directContext == null) {
+      _directContext = DirectContext.makeGL();
     }
 
-    @Override
-    public void reconfigure() {
-        if (_colorSpace != null) {
-            _colorSpace.close();
-        };
-        _colorSpace = null;
-        super.reconfigure();
+    if (_renderTarget == null) {
+      _renderTarget =
+          BackendRenderTarget.makeGL(_width, _height, _samples, _stencil, _fbId, _fbFormat);
     }
 
-    @Override
-    public void resize(int width, int height) {
-        if (_surface != null) {
-            _surface.close();
-            _surface = null;
-        }
-
-        if (_renderTarget != null) {
-            _renderTarget.close();
-            _renderTarget = null;
-        }
-        if (_directContext != null) {
-            _directContext.resetGLAll();
-        }
-
-        super.resize(width, height);
+    if (_colorSpace == null) {
+      _colorSpace = LayerSkija.windowColorSpace(_window);
     }
 
-    @Override
-    public void close() {
-        assert !isClosed() : "Layer is already closed";
-        if (_directContext != null) {
-            // https://bugs.chromium.org/p/skia/issues/detail?id=12814
-            // _directContext.abandon();
-            _directContext.close();
-            _directContext = null;
-        }
-
-        if (_surface != null) {
-            _surface.close();
-            _surface = null;
-        }
-
-        if (_renderTarget != null) {
-            _renderTarget.close();
-            _renderTarget = null;
-        }
-
-        super.close();
+    if (_surface == null) {
+      _surface =
+          Surface.wrapBackendRenderTarget(
+              _directContext, _renderTarget, _origin, _colorFormat, _colorSpace, _surfaceProps);
     }
+
+    _window.accept(new EventFrameSkija(_surface));
+
+    _directContext.flushAndSubmit(_surface);
+    swapBuffers();
+  }
+
+  @Override
+  public void reconfigure() {
+    if (_colorSpace != null) {
+      _colorSpace.close();
+    }
+    _colorSpace = null;
+    super.reconfigure();
+  }
+
+  @Override
+  public void resize(int width, int height) {
+    if (_surface != null) {
+      _surface.close();
+      _surface = null;
+    }
+
+    if (_renderTarget != null) {
+      _renderTarget.close();
+      _renderTarget = null;
+    }
+    if (_directContext != null) {
+      _directContext.resetGLAll();
+    }
+
+    super.resize(width, height);
+  }
+
+  @Override
+  public void close() {
+    assert !isClosed() : "Layer is already closed";
+    if (_directContext != null) {
+      // https://bugs.chromium.org/p/skia/issues/detail?id=12814
+      // _directContext.abandon();
+      _directContext.close();
+      _directContext = null;
+    }
+
+    if (_surface != null) {
+      _surface.close();
+      _surface = null;
+    }
+
+    if (_renderTarget != null) {
+      _renderTarget.close();
+      _renderTarget = null;
+    }
+
+    super.close();
+  }
 }

@@ -12,87 +12,102 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 
-/** Which server serves TypeScript: TypeScript 7 and later through its own {@code tsc --lsp}, older ones through the bridge. */
+/**
+ * Which server serves TypeScript: TypeScript 7 and later through its own {@code tsc --lsp}, older
+ * ones through the bridge.
+ */
 class TypeScriptsLawsTest {
 
-    private static final List<String> BRIDGE = List.of("typescript-language-server", "--stdio");
+  private static final List<String> BRIDGE = List.of("typescript-language-server", "--stdio");
 
-    @Property
-    void fromSevenOnTypeScriptSpeaksTheProtocol(@ForAll @IntRange(max = 40) int major, @ForAll @IntRange(max = 99) int minor,
-            @ForAll boolean preRelease) {
-        var version = major + "." + minor + ".0" + (preRelease ? "-dev.20261201" : "");
-        assertThat(TypeScripts.speaks(version)).isEqualTo(major >= 7);
+  @Property
+  void fromSevenOnTypeScriptSpeaksTheProtocol(
+      @ForAll @IntRange(max = 40) int major,
+      @ForAll @IntRange(max = 99) int minor,
+      @ForAll boolean preRelease) {
+    var version = major + "." + minor + ".0" + (preRelease ? "-dev.20261201" : "");
+    assertThat(TypeScripts.speaks(version)).isEqualTo(major >= 7);
+  }
+
+  @Example
+  void aVersionThatIsNotOneSpeaksNothing() {
+    assertThat(TypeScripts.speaks("")).isFalse();
+    assertThat(TypeScripts.speaks("next")).isFalse();
+    assertThat(TypeScripts.speaks("v7")).isFalse();
+  }
+
+  @Property
+  void theNativeServerComesFirstOnlyForSevenAndLater(
+      @ForAll @IntRange(max = 40) int major, @ForAll boolean local) {
+    var tsc = local ? Optional.of(Path.of("/p/node_modules/.bin/tsc")) : Optional.<Path>empty();
+    var commands =
+        TypeScripts.commands(List.of(BRIDGE, TypeScripts.NATIVE), Optional.of(major + ".0.0"), tsc);
+    if (major >= 7) {
+      assertThat(commands.getFirst())
+          .isEqualTo(List.of(local ? "/p/node_modules/.bin/tsc" : "tsc", "--lsp", "--stdio"));
+      assertThat(commands).contains(BRIDGE).hasSize(2);
+    } else {
+      assertThat(commands).containsExactly(BRIDGE);
     }
+  }
 
-    @Example
-    void aVersionThatIsNotOneSpeaksNothing() {
-        assertThat(TypeScripts.speaks("")).isFalse();
-        assertThat(TypeScripts.speaks("next")).isFalse();
-        assertThat(TypeScripts.speaks("v7")).isFalse();
-    }
+  @Example
+  void noTypeScriptFoundLeavesTheBridge() {
+    assertThat(
+            TypeScripts.commands(
+                List.of(BRIDGE, TypeScripts.NATIVE), Optional.empty(), Optional.empty()))
+        .containsExactly(BRIDGE);
+  }
 
-    @Property
-    void theNativeServerComesFirstOnlyForSevenAndLater(@ForAll @IntRange(max = 40) int major, @ForAll boolean local) {
-        var tsc = local ? Optional.of(Path.of("/p/node_modules/.bin/tsc")) : Optional.<Path>empty();
-        var commands = TypeScripts.commands(List.of(BRIDGE, TypeScripts.NATIVE), Optional.of(major + ".0.0"), tsc);
-        if (major >= 7) {
-            assertThat(commands.getFirst()).isEqualTo(List.of(local ? "/p/node_modules/.bin/tsc" : "tsc", "--lsp", "--stdio"));
-            assertThat(commands).contains(BRIDGE).hasSize(2);
-        } else {
-            assertThat(commands).containsExactly(BRIDGE);
-        }
-    }
+  @Example
+  void aProjectsOwnTypeScriptWinsOverTheOneOnThePath() throws Exception {
+    var dir = Files.createTempDirectory("ts7").toRealPath();
+    var bin = Files.createDirectories(dir.resolve("bin"));
+    var bridge = executable(bin.resolve("typescript-language-server"));
+    var global = Files.createDirectories(dir.resolve("global/typescript"));
+    Files.writeString(
+        global.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"5.9.3\"}");
+    var globalTsc = executable(Files.createDirectories(global.resolve("bin")).resolve("tsc"));
+    Files.createSymbolicLink(bin.resolve("tsc"), globalTsc);
+    var project = Files.createDirectories(dir.resolve("project"));
+    var clients = new LspClients(List.of(bin), dir);
+    var spec = LspClients.spec(project.resolve("main.ts")).orElseThrow();
 
-    @Example
-    void noTypeScriptFoundLeavesTheBridge() {
-        assertThat(TypeScripts.commands(List.of(BRIDGE, TypeScripts.NATIVE), Optional.empty(), Optional.empty()))
-                .containsExactly(BRIDGE);
-    }
+    assertThat(clients.command(spec, ServerConfig.Entry.NONE, project))
+        .contains(List.of(bridge.toString(), "--stdio"));
 
-    @Example
-    void aProjectsOwnTypeScriptWinsOverTheOneOnThePath() throws Exception {
-        var dir = Files.createTempDirectory("ts7").toRealPath();
-        var bin = Files.createDirectories(dir.resolve("bin"));
-        var bridge = executable(bin.resolve("typescript-language-server"));
-        var global = Files.createDirectories(dir.resolve("global/typescript"));
-        Files.writeString(global.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"5.9.3\"}");
-        var globalTsc = executable(Files.createDirectories(global.resolve("bin")).resolve("tsc"));
-        Files.createSymbolicLink(bin.resolve("tsc"), globalTsc);
-        var project = Files.createDirectories(dir.resolve("project"));
-        var clients = new LspClients(List.of(bin), dir);
-        var spec = LspClients.spec(project.resolve("main.ts")).orElseThrow();
+    var own = Files.createDirectories(project.resolve("node_modules/typescript"));
+    Files.writeString(
+        own.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
+    var ownTsc =
+        executable(Files.createDirectories(project.resolve("node_modules/.bin")).resolve("tsc"));
+    var sub = Files.createDirectories(project.resolve("src"));
 
-        assertThat(clients.command(spec, ServerConfig.Entry.NONE, project)).contains(List.of(bridge.toString(), "--stdio"));
+    assertThat(clients.command(spec, ServerConfig.Entry.NONE, sub))
+        .contains(List.of(ownTsc.toString(), "--lsp", "--stdio"));
+  }
 
-        var own = Files.createDirectories(project.resolve("node_modules/typescript"));
-        Files.writeString(own.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
-        var ownTsc = executable(Files.createDirectories(project.resolve("node_modules/.bin")).resolve("tsc"));
-        var sub = Files.createDirectories(project.resolve("src"));
+  @Example
+  void theTypeScriptOnThePathDecidesWhenTheProjectHasNone() throws Exception {
+    var dir = Files.createTempDirectory("ts7").toRealPath();
+    var bin = Files.createDirectories(dir.resolve("bin"));
+    executable(bin.resolve("typescript-language-server"));
+    var global = Files.createDirectories(dir.resolve("global/typescript"));
+    Files.writeString(
+        global.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
+    var globalTsc = executable(Files.createDirectories(global.resolve("bin")).resolve("tsc"));
+    Files.createSymbolicLink(bin.resolve("tsc"), globalTsc);
+    var project = Files.createDirectories(dir.resolve("project"));
+    var clients = new LspClients(List.of(bin), dir);
+    var spec = LspClients.spec(project.resolve("main.ts")).orElseThrow();
 
-        assertThat(clients.command(spec, ServerConfig.Entry.NONE, sub))
-                .contains(List.of(ownTsc.toString(), "--lsp", "--stdio"));
-    }
+    assertThat(clients.command(spec, ServerConfig.Entry.NONE, project))
+        .contains(List.of(bin.resolve("tsc").toString(), "--lsp", "--stdio"));
+  }
 
-    @Example
-    void theTypeScriptOnThePathDecidesWhenTheProjectHasNone() throws Exception {
-        var dir = Files.createTempDirectory("ts7").toRealPath();
-        var bin = Files.createDirectories(dir.resolve("bin"));
-        executable(bin.resolve("typescript-language-server"));
-        var global = Files.createDirectories(dir.resolve("global/typescript"));
-        Files.writeString(global.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
-        var globalTsc = executable(Files.createDirectories(global.resolve("bin")).resolve("tsc"));
-        Files.createSymbolicLink(bin.resolve("tsc"), globalTsc);
-        var project = Files.createDirectories(dir.resolve("project"));
-        var clients = new LspClients(List.of(bin), dir);
-        var spec = LspClients.spec(project.resolve("main.ts")).orElseThrow();
-
-        assertThat(clients.command(spec, ServerConfig.Entry.NONE, project))
-                .contains(List.of(bin.resolve("tsc").toString(), "--lsp", "--stdio"));
-    }
-
-    private static Path executable(Path p) throws Exception {
-        Files.writeString(p, "#!/bin/sh\n");
-        Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxr-xr-x"));
-        return p;
-    }
+  private static Path executable(Path p) throws Exception {
+    Files.writeString(p, "#!/bin/sh\n");
+    Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxr-xr-x"));
+    return p;
+  }
 }

@@ -4,5 +4,5 @@ import lombok.Data;
 
 @Data
 public class EventWindowClose implements Event {
-    public static final EventWindowClose INSTANCE = new EventWindowClose();
+  public static final EventWindowClose INSTANCE = new EventWindowClose();
 }

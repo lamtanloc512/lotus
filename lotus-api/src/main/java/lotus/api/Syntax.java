@@ -3,148 +3,151 @@ package lotus.api;
 import java.util.Objects;
 
 /**
- * What an {@link Node.Editor} knows about the language of its text beyond its colours ({@link Highlighter})
- * and its indentation ({@link Indent}): which characters pair up, and how a line is commented out. A view
- * fills it from the file's language.
+ * What an {@link Node.Editor} knows about the language of its text beyond its colours ({@link
+ * Highlighter}) and its indentation ({@link Indent}): which characters pair up, and how a line is
+ * commented out. A view fills it from the file's language.
  *
- * <p>Value type, like {@link Indent}. {@link #NONE} knows nothing and changes nothing: an editor given it
- * (single-line inputs, a chat box) edits as a plain text editor does.
+ * <p>Value type, like {@link Indent}. {@link #NONE} knows nothing and changes nothing: an editor
+ * given it (single-line inputs, a chat box) edits as a plain text editor does.
  *
- * <p>{@code brackets} lists pairs as opener then closer, {@code "()[]{}"}; {@code quotes} lists characters
- * that open and close the same way, {@code "\"'`"}. Typing an opener or a quote adds its closer, typing a
- * closer in front of the same closer steps over it, and Backspace between an empty pair deletes both; see
- * {@code TextEdit.type} and {@code TextEdit.backspace} in {@code lotus.core}.
+ * <p>{@code brackets} lists pairs as opener then closer, {@code "()[]{}"}; {@code quotes} lists
+ * characters that open and close the same way, {@code "\"'`"}. Typing an opener or a quote adds its
+ * closer, typing a closer in front of the same closer steps over it, and Backspace between an empty
+ * pair deletes both; see {@code TextEdit.type} and {@code TextEdit.backspace} in {@code
+ * lotus.core}.
  *
  * <p>{@code comment} says how the language comments out lines, for the editor's toggle-comment key.
  *
- * <p>The bracket pairs are also what the editor matches: with the caret touching one, it and its partner are
- * marked, and a key moves the caret to the partner (see {@code Brackets} in {@code lotus.core}).
+ * <p>The bracket pairs are also what the editor matches: with the caret touching one, it and its
+ * partner are marked, and a key moves the caret to the partner (see {@code Brackets} in {@code
+ * lotus.core}).
  *
- * <p>Only what is true of the language, and the {@code autoClose} switch, is here: no colours. How a match
- * looks is a style on the editor ({@link Node.Editor#matchStyle}), set by the view from its theme like the
- * look of the marks, so that a view can build one {@code Syntax} per language and two editors of one language
- * are equal whatever their theme.
+ * <p>Only what is true of the language, and the {@code autoClose} switch, is here: no colours. How
+ * a match looks is a style on the editor ({@link Node.Editor#matchStyle}), set by the view from its
+ * theme like the look of the marks, so that a view can build one {@code Syntax} per language and
+ * two editors of one language are equal whatever their theme.
  *
- * @param brackets  opener and closer of each pair, in that order; an even number of distinct characters
- * @param quotes    characters that quote text, each its own closer
+ * @param brackets opener and closer of each pair, in that order; an even number of distinct
+ *     characters
+ * @param quotes characters that quote text, each its own closer
  * @param autoClose whether typing closes pairs for the user; a view turns it off from a setting
- * @param comment   how lines are commented out; {@link Comment#NONE} when they cannot be
+ * @param comment how lines are commented out; {@link Comment#NONE} when they cannot be
  */
 public record Syntax(String brackets, String quotes, boolean autoClose, Comment comment) {
 
-    /**
-     * How a language comments out lines: a token at the start of each line, or else a pair around the whole
-     * run; or not at all. Closed set, so a {@code switch} over it needs no default.
-     */
-    public sealed interface Comment {
+  /**
+   * How a language comments out lines: a token at the start of each line, or else a pair around the
+   * whole run; or not at all. Closed set, so a {@code switch} over it needs no default.
+   */
+  public sealed interface Comment {
 
-        /** Lines cannot be commented out (JSON, plain text). */
-        Comment NONE = new None();
+    /** Lines cannot be commented out (JSON, plain text). */
+    Comment NONE = new None();
 
-        /** A language without comments. */
-        record None() implements Comment {
-        }
-
-        /**
-         * A line comment: {@code token} at the start of the line's text, as {@code //} or {@code #}.
-         *
-         * @param token what starts the comment, with no white space
-         */
-        record Line(String token) implements Comment {
-            public Line {
-                requireToken(token);
-            }
-        }
-
-        /**
-         * A block comment: {@code open} before the text, {@code close} after it, as {@code <!--} and {@code -->}.
-         *
-         * @param open  what starts the comment, with no white space
-         * @param close what ends it, with no white space
-         */
-        record Block(String open, String close) implements Comment {
-            public Block {
-                requireToken(open);
-                requireToken(close);
-            }
-        }
-
-        private static void requireToken(String token) {
-            Objects.requireNonNull(token, "token");
-            if (token.isEmpty() || token.chars().anyMatch(Character::isWhitespace)) {
-                throw new IllegalArgumentException("a comment token is not empty and has no white space, got \""
-                        + token + "\"");
-            }
-        }
-    }
-
-    /** No pairs: nothing is closed, matched or commented. */
-    public static final Syntax NONE = new Syntax("", "", true, Comment.NONE);
+    /** A language without comments. */
+    record None() implements Comment {}
 
     /**
-     * @throws IllegalArgumentException if {@code brackets} has an odd length, or a character appears twice
-     *                                  across {@code brackets} and {@code quotes}, or one is white space
-     */
-    public Syntax {
-        Objects.requireNonNull(brackets, "brackets");
-        Objects.requireNonNull(quotes, "quotes");
-        Objects.requireNonNull(comment, "comment");
-        if (brackets.length() % 2 != 0) {
-            throw new IllegalArgumentException("brackets come in pairs, got \"" + brackets + "\"");
-        }
-        var all = brackets + quotes;
-        for (int i = 0; i < all.length(); i++) {
-            if (Character.isWhitespace(all.charAt(i)) || all.indexOf(all.charAt(i)) != i) {
-                throw new IllegalArgumentException("pair characters must be distinct and not white space, got \""
-                        + all + "\"");
-            }
-        }
-    }
-
-    /** These pairs, closing as typed. */
-    public static Syntax of(String brackets, String quotes) {
-        return new Syntax(brackets, quotes, true, Comment.NONE);
-    }
-
-    /** This syntax closing pairs as typed ({@code true}) or not. */
-    public Syntax autoClose(boolean on) {
-        return on == autoClose ? this : new Syntax(brackets, quotes, on, comment);
-    }
-
-    /** This syntax commenting lines out as {@code how} says. */
-    public Syntax comment(Comment how) {
-        return new Syntax(brackets, quotes, autoClose, how);
-    }
-
-    /** Whether {@code c} opens a bracket pair. */
-    public boolean isOpener(char c) {
-        int i = brackets.indexOf(c);
-        return i >= 0 && i % 2 == 0;
-    }
-
-    /** Whether {@code c} closes a bracket pair. */
-    public boolean isCloser(char c) {
-        int i = brackets.indexOf(c);
-        return i >= 0 && i % 2 == 1;
-    }
-
-    /** Whether {@code c} is a quote. */
-    public boolean isQuote(char c) {
-        return quotes.indexOf(c) >= 0;
-    }
-
-    /**
-     * The closer of the opener or quote {@code c}.
+     * A line comment: {@code token} at the start of the line's text, as {@code //} or {@code #}.
      *
-     * @throws IllegalArgumentException if {@code c} is neither
+     * @param token what starts the comment, with no white space
      */
-    public char closerOf(char c) {
-        if (isOpener(c)) {
-            return brackets.charAt(brackets.indexOf(c) + 1);
-        }
-        if (isQuote(c)) {
-            return c;
-        }
-        throw new IllegalArgumentException("'" + c + "' opens nothing");
+    record Line(String token) implements Comment {
+      public Line {
+        requireToken(token);
+      }
     }
+
+    /**
+     * A block comment: {@code open} before the text, {@code close} after it, as {@code <!--} and
+     * {@code -->}.
+     *
+     * @param open what starts the comment, with no white space
+     * @param close what ends it, with no white space
+     */
+    record Block(String open, String close) implements Comment {
+      public Block {
+        requireToken(open);
+        requireToken(close);
+      }
+    }
+
+    private static void requireToken(String token) {
+      Objects.requireNonNull(token, "token");
+      if (token.isEmpty() || token.chars().anyMatch(Character::isWhitespace)) {
+        throw new IllegalArgumentException(
+            "a comment token is not empty and has no white space, got \"" + token + "\"");
+      }
+    }
+  }
+
+  /** No pairs: nothing is closed, matched or commented. */
+  public static final Syntax NONE = new Syntax("", "", true, Comment.NONE);
+
+  /**
+   * @throws IllegalArgumentException if {@code brackets} has an odd length, or a character appears
+   *     twice across {@code brackets} and {@code quotes}, or one is white space
+   */
+  public Syntax {
+    Objects.requireNonNull(brackets, "brackets");
+    Objects.requireNonNull(quotes, "quotes");
+    Objects.requireNonNull(comment, "comment");
+    if (brackets.length() % 2 != 0) {
+      throw new IllegalArgumentException("brackets come in pairs, got \"" + brackets + "\"");
+    }
+    var all = brackets + quotes;
+    for (int i = 0; i < all.length(); i++) {
+      if (Character.isWhitespace(all.charAt(i)) || all.indexOf(all.charAt(i)) != i) {
+        throw new IllegalArgumentException(
+            "pair characters must be distinct and not white space, got \"" + all + "\"");
+      }
+    }
+  }
+
+  /** These pairs, closing as typed. */
+  public static Syntax of(String brackets, String quotes) {
+    return new Syntax(brackets, quotes, true, Comment.NONE);
+  }
+
+  /** This syntax closing pairs as typed ({@code true}) or not. */
+  public Syntax autoClose(boolean on) {
+    return on == autoClose ? this : new Syntax(brackets, quotes, on, comment);
+  }
+
+  /** This syntax commenting lines out as {@code how} says. */
+  public Syntax comment(Comment how) {
+    return new Syntax(brackets, quotes, autoClose, how);
+  }
+
+  /** Whether {@code c} opens a bracket pair. */
+  public boolean isOpener(char c) {
+    int i = brackets.indexOf(c);
+    return i >= 0 && i % 2 == 0;
+  }
+
+  /** Whether {@code c} closes a bracket pair. */
+  public boolean isCloser(char c) {
+    int i = brackets.indexOf(c);
+    return i >= 0 && i % 2 == 1;
+  }
+
+  /** Whether {@code c} is a quote. */
+  public boolean isQuote(char c) {
+    return quotes.indexOf(c) >= 0;
+  }
+
+  /**
+   * The closer of the opener or quote {@code c}.
+   *
+   * @throws IllegalArgumentException if {@code c} is neither
+   */
+  public char closerOf(char c) {
+    if (isOpener(c)) {
+      return brackets.charAt(brackets.indexOf(c) + 1);
+    }
+    if (isQuote(c)) {
+      return c;
+    }
+    throw new IllegalArgumentException("'" + c + "' opens nothing");
+  }
 }

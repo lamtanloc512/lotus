@@ -16,48 +16,50 @@ import org.junit.jupiter.api.condition.OS;
 @DisabledOnOs(OS.WINDOWS)
 class ShellTest {
 
-    Path home;
+  Path home;
 
-    @BeforeEach
-    void profile() throws IOException {
-        home = Files.createTempDirectory("shell-home");
-        Files.writeString(home.resolve(".bash_profile"), """
-                echo "profile noise"
-                echo '${x^^}: bad substitution' >&2
-                export LOTUS_FROM_PROFILE=kept
-                """);
-    }
+  @BeforeEach
+  void profile() throws IOException {
+    home = Files.createTempDirectory("shell-home");
+    Files.writeString(
+        home.resolve(".bash_profile"),
+        """
+        echo "profile noise"
+        echo '${x^^}: bad substitution' >&2
+        export LOTUS_FROM_PROFILE=kept
+        """);
+  }
 
-    @AfterEach
-    void clean() throws IOException {
-        try (var files = Files.walk(home)) {
-            for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                Files.delete(f);
-            }
-        }
+  @AfterEach
+  void clean() throws IOException {
+    try (var files = Files.walk(home)) {
+      for (var f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        Files.delete(f);
+      }
     }
+  }
 
-    private Run run(String command) throws IOException, InterruptedException {
-        var pb = new ProcessBuilder(Shell.of(command)).directory(home.toFile()).redirectErrorStream(true);
-        pb.environment().put("HOME", home.toString());
-        var p = pb.start();
-        var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new Run(out, p.waitFor());
-    }
+  private Run run(String command) throws IOException, InterruptedException {
+    var pb =
+        new ProcessBuilder(Shell.of(command)).directory(home.toFile()).redirectErrorStream(true);
+    pb.environment().put("HOME", home.toString());
+    var p = pb.start();
+    var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    return new Run(out, p.waitFor());
+  }
 
-    private record Run(String output, int exit) {
-    }
+  private record Run(String output, int exit) {}
 
-    @Test
-    void theProfilesExportsHoldAndItsOutputIsNotTheCommands() throws Exception {
-        var r = run("echo \"$LOTUS_FROM_PROFILE $#\"; echo err >&2");
-        assertThat(r.output()).isEqualTo("kept 0\nerr\n");
-        assertThat(r.exit()).isZero();
-    }
+  @Test
+  void theProfilesExportsHoldAndItsOutputIsNotTheCommands() throws Exception {
+    var r = run("echo \"$LOTUS_FROM_PROFILE $#\"; echo err >&2");
+    assertThat(r.output()).isEqualTo("kept 0\nerr\n");
+    assertThat(r.exit()).isZero();
+  }
 
-    @Test
-    void theCommandsExitStatusIsTheLines() throws Exception {
-        assertThat(run("exit 3").exit()).isEqualTo(3);
-        assertThat(run("for f in a b; do printf '%s' \"$f\"; done; false").output()).isEqualTo("ab");
-    }
+  @Test
+  void theCommandsExitStatusIsTheLines() throws Exception {
+    assertThat(run("exit 3").exit()).isEqualTo(3);
+    assertThat(run("for f in a b; do printf '%s' \"$f\"; done; false").output()).isEqualTo("ab");
+  }
 }

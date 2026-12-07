@@ -3,14 +3,14 @@ package io.github.humbleui.jwm;
 import lombok.*;
 import org.jetbrains.annotations.*;
 
-@Data 
+@Data
 public class EventTextInput implements Event {
-    /** Text to insert */
-    @ApiStatus.Internal public final String _text;
+  /** Text to insert */
+  @ApiStatus.Internal public final String _text;
 
-    /** Replacement region start */
-    @ApiStatus.Internal public final int _replacementStart;
+  /** Replacement region start */
+  @ApiStatus.Internal public final int _replacementStart;
 
-    /** Replacement region end */
-    @ApiStatus.Internal public final int _replacementEnd;
+  /** Replacement region end */
+  @ApiStatus.Internal public final int _replacementEnd;
 }

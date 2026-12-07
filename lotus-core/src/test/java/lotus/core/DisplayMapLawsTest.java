@@ -17,221 +17,256 @@ import net.jqwik.api.constraints.IntRange;
 /** The laws of {@link DisplayMap} (task 1.7): text lines to rows on screen, for wrap and folds. */
 class DisplayMapLawsTest {
 
-    @Provide
-    Arbitrary<String> texts() {
-        return Arbitraries.strings().withChars("ab \t\n😀").ofMaxLength(80);
-    }
+  @Provide
+  Arbitrary<String> texts() {
+    return Arbitraries.strings().withChars("ab \t\n😀").ofMaxLength(80);
+  }
 
-    @Provide
-    Arbitrary<List<DisplayMap.Fold>> folds() {
-        return Combinators.combine(Arbitraries.integers().between(0, 12), Arbitraries.integers().between(1, 5))
-                .as((h, n) -> new DisplayMap.Fold(h, h + n)).list().ofMaxSize(3);
-    }
+  @Provide
+  Arbitrary<List<DisplayMap.Fold>> folds() {
+    return Combinators.combine(
+            Arbitraries.integers().between(0, 12), Arbitraries.integers().between(1, 5))
+        .as((h, n) -> new DisplayMap.Fold(h, h + n))
+        .list()
+        .ofMaxSize(3);
+  }
 
-    static DisplayMap map(String text, List<DisplayMap.Fold> folds, int wrap) {
-        return DisplayMap.of(Lines.of(Rope.of(text)), folds, wrap);
-    }
+  static DisplayMap map(String text, List<DisplayMap.Fold> folds, int wrap) {
+    return DisplayMap.of(Lines.of(Rope.of(text)), folds, wrap);
+  }
 
-    @Property
-    void withNoFoldsAndNoWrapARowIsALine(@ForAll("texts") String text) {
-        var lines = Lines.of(Rope.of(text));
-        var map = DisplayMap.of(lines, List.of(), 0);
-        assertThat(map.identity()).isTrue();
-        assertThat(map.rows()).isEqualTo(lines.count());
-        for (int r = 0; r < map.rows(); r++) {
-            assertThat(map.row(r)).isEqualTo(new DisplayMap.Row(r, lines.start(r), lines.end(r)));
+  @Property
+  void withNoFoldsAndNoWrapARowIsALine(@ForAll("texts") String text) {
+    var lines = Lines.of(Rope.of(text));
+    var map = DisplayMap.of(lines, List.of(), 0);
+    assertThat(map.identity()).isTrue();
+    assertThat(map.rows()).isEqualTo(lines.count());
+    for (int r = 0; r < map.rows(); r++) {
+      assertThat(map.row(r)).isEqualTo(new DisplayMap.Row(r, lines.start(r), lines.end(r)));
+    }
+    // the general way gives the same rows: a wrap wider than any line
+    assertThat(map(text, List.of(), 1000).all()).isEqualTo(map.all());
+  }
+
+  @Property
+  void theRowsOfAShownLineAreTheLineAndHiddenLinesHaveNone(
+      @ForAll("texts") String text,
+      @ForAll("folds") List<DisplayMap.Fold> folds,
+      @ForAll @IntRange(min = 0, max = 12) int wrap) {
+    var map = map(text, folds, wrap);
+    var lines = map.lines();
+    for (int l = 0; l < lines.count(); l++) {
+      boolean hidden = false;
+      for (var f : map.folds()) {
+        hidden |= l > f.header() && l <= f.last();
+      }
+      assertThat(map.hidden(l)).isEqualTo(hidden);
+      var joined = new StringBuilder();
+      for (var row : map.all()) {
+        if (row.line() == l) {
+          assertThat(row.end()).isGreaterThanOrEqualTo(row.start());
+          joined.append(text, row.start(), row.end());
         }
-        // the general way gives the same rows: a wrap wider than any line
-        assertThat(map(text, List.of(), 1000).all()).isEqualTo(map.all());
+      }
+      assertThat(joined.toString()).isEqualTo(hidden ? "" : lines.line(l));
     }
+  }
 
-    @Property
-    void theRowsOfAShownLineAreTheLineAndHiddenLinesHaveNone(@ForAll("texts") String text,
-                                                            @ForAll("folds") List<DisplayMap.Fold> folds,
-                                                            @ForAll @IntRange(min = 0, max = 12) int wrap) {
-        var map = map(text, folds, wrap);
-        var lines = map.lines();
-        for (int l = 0; l < lines.count(); l++) {
-            boolean hidden = false;
-            for (var f : map.folds()) {
-                hidden |= l > f.header() && l <= f.last();
-            }
-            assertThat(map.hidden(l)).isEqualTo(hidden);
-            var joined = new StringBuilder();
-            for (var row : map.all()) {
-                if (row.line() == l) {
-                    assertThat(row.end()).isGreaterThanOrEqualTo(row.start());
-                    joined.append(text, row.start(), row.end());
-                }
-            }
-            assertThat(joined.toString()).isEqualTo(hidden ? "" : lines.line(l));
-        }
+  @Property
+  void noRowIsWiderThanTheWrapUnlessItHoldsOneCharacter(
+      @ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
+    var map = map(text, List.of(), wrap);
+    var lines = map.lines();
+    for (var row : map.all()) {
+      var s = lines.line(row.line());
+      int base = lines.start(row.line());
+      int width = Lines.column(s, row.end() - base) - Lines.column(s, row.start() - base);
+      int chars = Graphemes.boundaries(text.substring(row.start(), row.end())).length - 1;
+      if (chars > 1) {
+        assertThat(width).isLessThanOrEqualTo(wrap);
+      }
+      if (row.end() < lines.end(row.line())) {
+        assertThat(row.end()).isGreaterThan(row.start()); // no empty row but a whole empty line
+      }
     }
+  }
 
-    @Property
-    void noRowIsWiderThanTheWrapUnlessItHoldsOneCharacter(@ForAll("texts") String text,
-                                                         @ForAll @IntRange(min = 1, max = 12) int wrap) {
-        var map = map(text, List.of(), wrap);
-        var lines = map.lines();
-        for (var row : map.all()) {
-            var s = lines.line(row.line());
-            int base = lines.start(row.line());
-            int width = Lines.column(s, row.end() - base) - Lines.column(s, row.start() - base);
-            int chars = Graphemes.boundaries(text.substring(row.start(), row.end())).length - 1;
-            if (chars > 1) {
-                assertThat(width).isLessThanOrEqualTo(wrap);
-            }
-            if (row.end() < lines.end(row.line())) {
-                assertThat(row.end()).isGreaterThan(row.start()); // no empty row but a whole empty line
-            }
-        }
+  @Property
+  void rowOfARowsStartIsThatRowAndRowsGoDownWithOffsets(
+      @ForAll("texts") String text,
+      @ForAll("folds") List<DisplayMap.Fold> folds,
+      @ForAll @IntRange(min = 0, max = 12) int wrap) {
+    var map = map(text, folds, wrap);
+    for (int r = 0; r < map.rows(); r++) {
+      assertThat(map.rowOf(map.row(r).start())).isEqualTo(r);
+      assertThat(map.firstRow(map.row(r).line())).isLessThanOrEqualTo(r);
     }
-
-    @Property
-    void rowOfARowsStartIsThatRowAndRowsGoDownWithOffsets(@ForAll("texts") String text,
-                                                          @ForAll("folds") List<DisplayMap.Fold> folds,
-                                                          @ForAll @IntRange(min = 0, max = 12) int wrap) {
-        var map = map(text, folds, wrap);
-        for (int r = 0; r < map.rows(); r++) {
-            assertThat(map.rowOf(map.row(r).start())).isEqualTo(r);
-            assertThat(map.firstRow(map.row(r).line())).isLessThanOrEqualTo(r);
-        }
-        int before = 0;
-        for (int o = 0; o <= text.length(); o++) {
-            int r = map.rowOf(o);
-            assertThat(r).isGreaterThanOrEqualTo(before).isBetween(0, map.rows() - 1);
-            before = r;
-        }
+    int before = 0;
+    for (int o = 0; o <= text.length(); o++) {
+      int r = map.rowOf(o);
+      assertThat(r).isGreaterThanOrEqualTo(before).isBetween(0, map.rows() - 1);
+      before = r;
     }
+  }
 
-    @Property
-    void anOffsetComesBackFromItsRowAndColumn(@ForAll("texts") String text,
-                                             @ForAll("folds") List<DisplayMap.Fold> folds,
-                                             @ForAll @IntRange(min = 0, max = 12) int wrap) {
-        var map = map(text, folds, wrap);
-        var lines = map.lines();
-        var bounds = new ArrayList<Integer>();
-        for (int l = 0; l < lines.count(); l++) {
-            if (map.hidden(l)) {
-                continue;
-            }
-            for (int b : Graphemes.boundaries(lines.line(l))) {
-                bounds.add(lines.start(l) + b);
-            }
-        }
-        for (int o : bounds) {
-            assertThat(map.offset(map.rowOf(o), map.column(o))).as("offset %d", o).isEqualTo(o);
-        }
+  @Property
+  void anOffsetComesBackFromItsRowAndColumn(
+      @ForAll("texts") String text,
+      @ForAll("folds") List<DisplayMap.Fold> folds,
+      @ForAll @IntRange(min = 0, max = 12) int wrap) {
+    var map = map(text, folds, wrap);
+    var lines = map.lines();
+    var bounds = new ArrayList<Integer>();
+    for (int l = 0; l < lines.count(); l++) {
+      if (map.hidden(l)) {
+        continue;
+      }
+      for (int b : Graphemes.boundaries(lines.line(l))) {
+        bounds.add(lines.start(l) + b);
+      }
     }
-
-    /** Cutting a line carries the column along: the cuts are those found by counting each row's column afresh. */
-    @Property
-    void cutsCountColumnsAsTheLineDoes(@ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
-        var line = text.replace("\n", "");
-        assertThat(DisplayMap.cuts(line, wrap)).containsExactly(cutsCountedAfresh(line, wrap));
+    for (int o : bounds) {
+      assertThat(map.offset(map.rowOf(o), map.column(o))).as("offset %d", o).isEqualTo(o);
     }
+  }
 
-    /** The cuts with each row's first column counted from the line's start, as they were found before. */
-    private static int[] cutsCountedAfresh(String s, int wrap) {
-        var out = new ArrayList<Integer>(List.of(0));
-        int rowStart = 0;
-        int col = 0;
-        int rowCol = 0;
-        int space = -1;
-        int prev = 0;
-        for (int b : Graphemes.boundaries(s)) {
-            if (b == 0) {
-                continue;
-            }
-            int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
-            while (col + width - rowCol > wrap && prev > rowStart) {
-                int cut = space > rowStart && space <= prev ? space : prev;
-                out.add(cut);
-                rowStart = cut;
-                rowCol = Lines.column(s, cut);
-                space = -1;
-            }
-            col += width;
-            if (Character.isWhitespace(s.charAt(prev))) {
-                space = b;
-            }
-            prev = b;
-        }
-        return out.stream().mapToInt(Integer::intValue).toArray();
+  /**
+   * Cutting a line carries the column along: the cuts are those found by counting each row's column
+   * afresh.
+   */
+  @Property
+  void cutsCountColumnsAsTheLineDoes(
+      @ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
+    var line = text.replace("\n", "");
+    assertThat(DisplayMap.cuts(line, wrap)).containsExactly(cutsCountedAfresh(line, wrap));
+  }
+
+  /**
+   * The cuts with each row's first column counted from the line's start, as they were found before.
+   */
+  private static int[] cutsCountedAfresh(String s, int wrap) {
+    var out = new ArrayList<Integer>(List.of(0));
+    int rowStart = 0;
+    int col = 0;
+    int rowCol = 0;
+    int space = -1;
+    int prev = 0;
+    for (int b : Graphemes.boundaries(s)) {
+      if (b == 0) {
+        continue;
+      }
+      int width = b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : 1;
+      while (col + width - rowCol > wrap && prev > rowStart) {
+        int cut = space > rowStart && space <= prev ? space : prev;
+        out.add(cut);
+        rowStart = cut;
+        rowCol = Lines.column(s, cut);
+        space = -1;
+      }
+      col += width;
+      if (Character.isWhitespace(s.charAt(prev))) {
+        space = b;
+      }
+      prev = b;
     }
+    return out.stream().mapToInt(Integer::intValue).toArray();
+  }
 
-    /** A proportional font's widths: 'a' half a column, a space a third, anything else one. */
-    private static final DisplayMap.Widths NARROW = (s, start, end) -> switch (s.charAt(start)) {
-        case 'a' -> 0.5f;
-        case ' ' -> 1f / 3;
-        default -> 1;
-    };
+  /** A proportional font's widths: 'a' half a column, a space a third, anything else one. */
+  private static final DisplayMap.Widths NARROW =
+      (s, start, end) ->
+          switch (s.charAt(start)) {
+            case 'a' -> 0.5f;
+            case ' ' -> 1f / 3;
+            default -> 1;
+          };
 
-    /** The columns {@code s} takes from {@code start} to {@code end} with {@link #NARROW}, tabs to their stops. */
-    private static float narrowWidth(String s, int start, int end) {
-        float col = 0;
-        float rowCol = 0;
-        int prev = 0;
-        for (int b : Graphemes.boundaries(s)) {
-            if (b == 0) {
-                continue;
-            }
-            if (prev == start) {
-                rowCol = col;
-            }
-            col += b - prev == 1 && s.charAt(prev) == '\t' ? Lines.TAB - col % Lines.TAB : NARROW.of(s, prev, b);
-            if (b == end) {
-                return col - rowCol;
-            }
-            prev = b;
-        }
-        return 0;
+  /**
+   * The columns {@code s} takes from {@code start} to {@code end} with {@link #NARROW}, tabs to
+   * their stops.
+   */
+  private static float narrowWidth(String s, int start, int end) {
+    float col = 0;
+    float rowCol = 0;
+    int prev = 0;
+    for (int b : Graphemes.boundaries(s)) {
+      if (b == 0) {
+        continue;
+      }
+      if (prev == start) {
+        rowCol = col;
+      }
+      col +=
+          b - prev == 1 && s.charAt(prev) == '\t'
+              ? Lines.TAB - col % Lines.TAB
+              : NARROW.of(s, prev, b);
+      if (b == end) {
+        return col - rowCol;
+      }
+      prev = b;
     }
+    return 0;
+  }
 
-    /** With widths, a row holds characters as wide as they are, and still none is wider than the wrap. */
-    @Property
-    void withWidthsNoRowIsWiderThanTheWrapUnlessItHoldsOneCharacter(@ForAll("texts") String text,
-                                                                    @ForAll @IntRange(min = 1, max = 12) int wrap) {
-        var line = text.replace("\n", "");
-        int[] cuts = DisplayMap.cuts(line, wrap, NARROW);
-        var joined = new StringBuilder();
-        for (int k = 0; k < cuts.length; k++) {
-            int end = k + 1 < cuts.length ? cuts[k + 1] : line.length();
-            joined.append(line, cuts[k], end);
-            if (Graphemes.boundaries(line.substring(cuts[k], end)).length > 2) { // more than one character
-                assertThat(narrowWidth(line, cuts[k], end)).as("row %d", k).isLessThanOrEqualTo(wrap + 1e-4f);
-            }
-        }
-        assertThat(joined.toString()).isEqualTo(line);
+  /**
+   * With widths, a row holds characters as wide as they are, and still none is wider than the wrap.
+   */
+  @Property
+  void withWidthsNoRowIsWiderThanTheWrapUnlessItHoldsOneCharacter(
+      @ForAll("texts") String text, @ForAll @IntRange(min = 1, max = 12) int wrap) {
+    var line = text.replace("\n", "");
+    int[] cuts = DisplayMap.cuts(line, wrap, NARROW);
+    var joined = new StringBuilder();
+    for (int k = 0; k < cuts.length; k++) {
+      int end = k + 1 < cuts.length ? cuts[k + 1] : line.length();
+      joined.append(line, cuts[k], end);
+      if (Graphemes.boundaries(line.substring(cuts[k], end)).length
+          > 2) { // more than one character
+        assertThat(narrowWidth(line, cuts[k], end))
+            .as("row %d", k)
+            .isLessThanOrEqualTo(wrap + 1e-4f);
+      }
     }
+    assertThat(joined.toString()).isEqualTo(line);
+  }
 
-    @Example
-    void narrowLettersFillARowWithWidths() {
-        assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4)).containsExactly(0, 4, 8); // a column each
-        assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4, NARROW)).containsExactly(0, 8); // half a column each
-        var map = DisplayMap.of(Lines.of(Rope.of("aaaaaaaaaaaa")), List.of(), 4, List.of(), List.of(), NARROW);
-        assertThat(map.rows()).isEqualTo(2);
-        assertThat(map.widths()).isSameAs(NARROW);
-    }
+  @Example
+  void narrowLettersFillARowWithWidths() {
+    assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4)).containsExactly(0, 4, 8); // a column each
+    assertThat(DisplayMap.cuts("aaaaaaaaaaaa", 4, NARROW))
+        .containsExactly(0, 8); // half a column each
+    var map =
+        DisplayMap.of(
+            Lines.of(Rope.of("aaaaaaaaaaaa")), List.of(), 4, List.of(), List.of(), NARROW);
+    assertThat(map.rows()).isEqualTo(2);
+    assertThat(map.widths()).isSameAs(NARROW);
+  }
 
-    @Example
-    void aLongLineWrapsAfterItsLastSpaceThatFits() {
-        var map = map("one two three four\nx", List.of(), 9);
-        assertThat(map.all()).containsExactly(new DisplayMap.Row(0, 0, 8), new DisplayMap.Row(0, 8, 14),
-                new DisplayMap.Row(0, 14, 18), new DisplayMap.Row(1, 19, 20));
-        assertThat(map.rowOf(8)).isEqualTo(1); // a caret where the line is cut is on the row that begins there
-        assertThat(map.rowOf(7)).isEqualTo(0);
-        assertThat(map.offset(1, 3)).isEqualTo(11);
-        var word = map("abcdefghij", List.of(), 4);
-        assertThat(word.all()).extracting(DisplayMap.Row::start).containsExactly(0, 4, 8); // no space: where full
-    }
+  @Example
+  void aLongLineWrapsAfterItsLastSpaceThatFits() {
+    var map = map("one two three four\nx", List.of(), 9);
+    assertThat(map.all())
+        .containsExactly(
+            new DisplayMap.Row(0, 0, 8),
+            new DisplayMap.Row(0, 8, 14),
+            new DisplayMap.Row(0, 14, 18),
+            new DisplayMap.Row(1, 19, 20));
+    assertThat(map.rowOf(8))
+        .isEqualTo(1); // a caret where the line is cut is on the row that begins there
+    assertThat(map.rowOf(7)).isEqualTo(0);
+    assertThat(map.offset(1, 3)).isEqualTo(11);
+    var word = map("abcdefghij", List.of(), 4);
+    assertThat(word.all())
+        .extracting(DisplayMap.Row::start)
+        .containsExactly(0, 4, 8); // no space: where full
+  }
 
-    @Example
-    void aFoldLeavesItsHeaderAndHidesTheRest() {
-        var map = map("a\nb\nc\nd\ne", List.of(new DisplayMap.Fold(1, 3)), 0);
-        assertThat(map.rows()).isEqualTo(3);
-        assertThat(map.all()).extracting(DisplayMap.Row::line).containsExactly(0, 1, 4);
-        assertThat(map.rowOf(5)).as("in a hidden line: its header's row").isEqualTo(1);
-        assertThat(map.firstRow(4)).isEqualTo(2);
-    }
+  @Example
+  void aFoldLeavesItsHeaderAndHidesTheRest() {
+    var map = map("a\nb\nc\nd\ne", List.of(new DisplayMap.Fold(1, 3)), 0);
+    assertThat(map.rows()).isEqualTo(3);
+    assertThat(map.all()).extracting(DisplayMap.Row::line).containsExactly(0, 1, 4);
+    assertThat(map.rowOf(5)).as("in a hidden line: its header's row").isEqualTo(1);
+    assertThat(map.firstRow(4)).isEqualTo(2);
+  }
 }

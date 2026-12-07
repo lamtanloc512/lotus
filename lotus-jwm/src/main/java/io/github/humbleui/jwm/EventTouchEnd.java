@@ -5,5 +5,5 @@ import org.jetbrains.annotations.*;
 
 @Data
 public class EventTouchEnd implements Event {
-    @ApiStatus.Internal public final int _id; 
+  @ApiStatus.Internal public final int _id;
 }

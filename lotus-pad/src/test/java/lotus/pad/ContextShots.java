@@ -18,103 +18,190 @@ import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
 /**
- * Pictures of compaction and the context view to look at: the card offering a summary made in the background, and
- * the table of what a request carries. {@code main(dir)} writes them as PNG.
+ * Pictures of compaction and the context view to look at: the card offering a summary made in the
+ * background, and the table of what a request carries. {@code main(dir)} writes them as PNG.
  */
 final class ContextShots {
 
-    private ContextShots() {
-    }
+  private ContextShots() {}
 
-    static final Context SAMPLE = new Context(List.of(
-            part(Context.Kind.SYSTEM, "Lotuspad's prompt", "Built in", 6_420, Context.Sent.EVERY,
-                    "How to work, the folder, the tools' rules"),
-            part(Context.Kind.INSTRUCTIONS, "AGENTS.md", "/Users/me/.lotuspad/AGENTS.md", 1_310, Context.Sent.EVERY,
-                    "Yours, for every project"),
-            part(Context.Kind.INSTRUCTIONS, "CLAUDE.md", "/Users/me/work/lotus-ui/CLAUDE.md", 32_180,
-                    Context.Sent.EVERY, "The project's; cut at 32000 characters of 118422"),
-            part(Context.Kind.INSTRUCTIONS, "Subfolders' AGENTS.md", "The project", Context.UNMEASURED,
-                    Context.Sent.ON_USE, "With the agent's first read or edit in that folder"),
-            part(Context.Kind.MEMORY, "None", "Lotuspad's agent", 0, Context.Sent.NEVER,
-                    "Nothing is remembered between sessions but the instruction files"),
-            part(Context.Kind.SKILL, "Their names and descriptions", "Skill folders", 640, Context.Sent.EVERY,
-                    "3 skills"),
-            part(Context.Kind.SKILL, "paradigm-choice", ".claude/skills/paradigm-choice/SKILL.md", 3_900,
-                    Context.Sent.ON_USE, "Decide OOP vs FP for a new type, module or API"),
-            part(Context.Kind.SKILL, "ui-architecture", ".claude/skills/ui-architecture/SKILL.md", 14_200,
-                    Context.Sent.ON_USE, "The lotus-ui runtime model"),
-            part(Context.Kind.AGENT, "Their names and descriptions", "Agent files and general", 410,
-                    Context.Sent.EVERY, "2 subagents"),
-            part(Context.Kind.TOOL, "read_file", "Lotuspad", 980, Context.Sent.EVERY, "Read a file of the project"),
-            part(Context.Kind.TOOL, "edit_file", "Lotuspad", 1_240, Context.Sent.EVERY, "Replace text in a file"),
-            part(Context.Kind.TOOL, "execute", "Lotuspad", 1_120, Context.Sent.EVERY, "Run a shell command"),
-            part(Context.Kind.MCP, "github", "mcp.json", 8_830, Context.Sent.EVERY,
-                    "12 tools: create_issue, get_pull_request, list_commits, …"),
-            part(Context.Kind.PLUGIN, "After edit: **/*.java", "hooks.json", 0, Context.Sent.NEVER,
-                    "google-java-format -i {file}")),
-            "The tools, the system prompt and the conversation up to the newest message are marked for Anthropic's"
-                    + " prompt cache.");
+  static final Context SAMPLE =
+      new Context(
+          List.of(
+              part(
+                  Context.Kind.SYSTEM,
+                  "Lotuspad's prompt",
+                  "Built in",
+                  6_420,
+                  Context.Sent.EVERY,
+                  "How to work, the folder, the tools' rules"),
+              part(
+                  Context.Kind.INSTRUCTIONS,
+                  "AGENTS.md",
+                  "/Users/me/.lotuspad/AGENTS.md",
+                  1_310,
+                  Context.Sent.EVERY,
+                  "Yours, for every project"),
+              part(
+                  Context.Kind.INSTRUCTIONS,
+                  "CLAUDE.md",
+                  "/Users/me/work/lotus-ui/CLAUDE.md",
+                  32_180,
+                  Context.Sent.EVERY,
+                  "The project's; cut at 32000 characters of 118422"),
+              part(
+                  Context.Kind.INSTRUCTIONS,
+                  "Subfolders' AGENTS.md",
+                  "The project",
+                  Context.UNMEASURED,
+                  Context.Sent.ON_USE,
+                  "With the agent's first read or edit in that folder"),
+              part(
+                  Context.Kind.MEMORY,
+                  "None",
+                  "Lotuspad's agent",
+                  0,
+                  Context.Sent.NEVER,
+                  "Nothing is remembered between sessions but the instruction files"),
+              part(
+                  Context.Kind.SKILL,
+                  "Their names and descriptions",
+                  "Skill folders",
+                  640,
+                  Context.Sent.EVERY,
+                  "3 skills"),
+              part(
+                  Context.Kind.SKILL,
+                  "paradigm-choice",
+                  ".claude/skills/paradigm-choice/SKILL.md",
+                  3_900,
+                  Context.Sent.ON_USE,
+                  "Decide OOP vs FP for a new type, module or API"),
+              part(
+                  Context.Kind.SKILL,
+                  "ui-architecture",
+                  ".claude/skills/ui-architecture/SKILL.md",
+                  14_200,
+                  Context.Sent.ON_USE,
+                  "The lotus-ui runtime model"),
+              part(
+                  Context.Kind.AGENT,
+                  "Their names and descriptions",
+                  "Agent files and general",
+                  410,
+                  Context.Sent.EVERY,
+                  "2 subagents"),
+              part(
+                  Context.Kind.TOOL,
+                  "read_file",
+                  "Lotuspad",
+                  980,
+                  Context.Sent.EVERY,
+                  "Read a file of the project"),
+              part(
+                  Context.Kind.TOOL,
+                  "edit_file",
+                  "Lotuspad",
+                  1_240,
+                  Context.Sent.EVERY,
+                  "Replace text in a file"),
+              part(
+                  Context.Kind.TOOL,
+                  "execute",
+                  "Lotuspad",
+                  1_120,
+                  Context.Sent.EVERY,
+                  "Run a shell command"),
+              part(
+                  Context.Kind.MCP,
+                  "github",
+                  "mcp.json",
+                  8_830,
+                  Context.Sent.EVERY,
+                  "12 tools: create_issue, get_pull_request, list_commits, …"),
+              part(
+                  Context.Kind.PLUGIN,
+                  "After edit: **/*.java",
+                  "hooks.json",
+                  0,
+                  Context.Sent.NEVER,
+                  "google-java-format -i {file}")),
+          "The tools, the system prompt and the conversation up to the newest message are marked"
+              + " for Anthropic's prompt cache.");
 
-    private static Context.Part part(Context.Kind kind, String name, String source, int chars, Context.Sent sent,
-                                     String note) {
-        return new Context.Part(kind, name, source, chars, sent, note);
-    }
+  private static Context.Part part(
+      Context.Kind kind, String name, String source, int chars, Context.Sent sent, String note) {
+    return new Context.Part(kind, name, source, chars, sent, note);
+  }
 
-    static final class Carrying extends WorkingStatusTest.IdleAgent {
-        @Override
-        public Context context(Path folder) {
-            return SAMPLE;
-        }
+  static final class Carrying extends WorkingStatusTest.IdleAgent {
+    @Override
+    public Context context(Path folder) {
+      return SAMPLE;
     }
+  }
 
-    public static void main(String[] args) throws IOException {
-        var out = Path.of(args.length > 0 ? args[0] : "target/context-shots");
-        Files.createDirectories(out);
-        var root = Files.createTempDirectory("context-shots");
-        for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
-            var suffix = theme.darkMode() ? "-dark" : "";
-            try (var text = SkiaText.of(theme.fonts().sans())) {
-                var app = talked(root, theme, text, true);
-                write(out, "compact-ready" + suffix, app, text, theme);
-                app.send(new Harness.ShowSummary(app.state().harness().session().id())).settle();
-                write(out, "compact-read" + suffix, app, text, theme);
-                var id = app.state().harness().session().id();
-                app.send(new Harness.ShowSummary(id)).send(new Harness.KeepConversation(id)).settle();
-                write(out, "compact-kept" + suffix, app, text, theme);
-                app.send(new Harness.UseSummary(id)).settle();
-                write(out, "compact-taken" + suffix, app, text, theme);
-                app = talked(root, theme, text, false);
-                app.send(new Harness.ShowContext()).settle();
-                write(out, "context-view" + suffix, app, text, theme);
-            }
-        }
+  public static void main(String[] args) throws IOException {
+    var out = Path.of(args.length > 0 ? args[0] : "target/context-shots");
+    Files.createDirectories(out);
+    var root = Files.createTempDirectory("context-shots");
+    for (var theme : new Theme[] {Theme.light(), Theme.dark()}) {
+      var suffix = theme.darkMode() ? "-dark" : "";
+      try (var text = SkiaText.of(theme.fonts().sans())) {
+        var app = talked(root, theme, text, true);
+        write(out, "compact-ready" + suffix, app, text, theme);
+        app.send(new Harness.ShowSummary(app.state().harness().session().id())).settle();
+        write(out, "compact-read" + suffix, app, text, theme);
+        var id = app.state().harness().session().id();
+        app.send(new Harness.ShowSummary(id)).send(new Harness.KeepConversation(id)).settle();
+        write(out, "compact-kept" + suffix, app, text, theme);
+        app.send(new Harness.UseSummary(id)).settle();
+        write(out, "compact-taken" + suffix, app, text, theme);
+        app = talked(root, theme, text, false);
+        app.send(new Harness.ShowContext()).settle();
+        write(out, "context-view" + suffix, app, text, theme);
+      }
     }
+  }
 
-    private static Headless<Pad.Model, Pad.Msg> talked(Path root, Theme theme, SkiaText text, boolean ready) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new Carrying());
-        var base = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
-        var start = base.init();
-        var h = start.harness();
-        var s = h.session().ask("Port the status bar to the new give-up ranks");
-        s = Session.apply(s, new AgentEvent.Text("b1", "Done: every item now has a rank, and the counts never leave."));
-        s = Session.apply(s, new AgentEvent.Usage(104_800, 96_000, 2_100, 128_000));
-        s = Session.apply(s, new AgentEvent.Finished("", false));
-        var layout = h.layout();
-        if (ready) {
-            layout = layout.summary(s.id(), new Compaction.Ready(s.items().size(), s.items().getLast(),
-                    Compaction.Reason.FULL, "The user asked to port the status bar to give-up ranks. The agent gave"
-                    + " every item a rank in StatusBar, kept the problem counts and the caret, and ran StatusBarTest,"
-                    + " which passed.", false));
-        }
-        var running = start.harness(h.put(s).layout(layout));
-        var program = new Program<>(running, base.initCmd(), base.view(), base.update());
-        return Headless.start(program, Size.of(1100, 760), text, Platform.MAC, true).settle();
+  private static Headless<Pad.Model, Pad.Msg> talked(
+      Path root, Theme theme, SkiaText text, boolean ready) {
+    var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Carrying());
+    var base = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
+    var start = base.init();
+    var h = start.harness();
+    var s = h.session().ask("Port the status bar to the new give-up ranks");
+    s =
+        Session.apply(
+            s,
+            new AgentEvent.Text(
+                "b1", "Done: every item now has a rank, and the counts never leave."));
+    s = Session.apply(s, new AgentEvent.Usage(104_800, 96_000, 2_100, 128_000));
+    s = Session.apply(s, new AgentEvent.Finished("", false));
+    var layout = h.layout();
+    if (ready) {
+      layout =
+          layout.summary(
+              s.id(),
+              new Compaction.Ready(
+                  s.items().size(),
+                  s.items().getLast(),
+                  Compaction.Reason.FULL,
+                  "The user asked to port the status bar to give-up ranks. The agent gave every"
+                      + " item a rank in StatusBar, kept the problem counts and the caret, and ran"
+                      + " StatusBarTest, which passed.",
+                  false));
     }
+    var running = start.harness(h.put(s).layout(layout));
+    var program = new Program<>(running, base.initCmd(), base.view(), base.update());
+    return Headless.start(program, Size.of(1100, 760), text, Platform.MAC, true).settle();
+  }
 
-    private static void write(Path dir, String name, Headless<Pad.Model, Pad.Msg> app, SkiaText text, Theme theme)
-            throws IOException {
-        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
-        Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
-        System.out.println("wrote " + dir.resolve(name + ".png"));
-    }
+  private static void write(
+      Path dir, String name, Headless<Pad.Model, Pad.Msg> app, SkiaText text, Theme theme)
+      throws IOException {
+    var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+    Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
+    System.out.println("wrote " + dir.resolve(name + ".png"));
+  }
 }

@@ -30,335 +30,405 @@ import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
 /**
- * Reviewing a session (task 4.11), headless: comments on lines go to the agent as one request, the session's files
- * are committed alone, and its branch is pushed for a pull request. Git is the installed one, configured from the
- * environment only, on a scratch repository whose {@code origin} fetches from GitHub's address and pushes to a bare
- * repository beside it. Skipped, not failed, without git.
+ * Reviewing a session (task 4.11), headless: comments on lines go to the agent as one request, the
+ * session's files are committed alone, and its branch is pushed for a pull request. Git is the
+ * installed one, configured from the environment only, on a scratch repository whose {@code origin}
+ * fetches from GitHub's address and pushes to a bare repository beside it. Skipped, not failed,
+ * without git.
  */
 class ReviewTest {
 
-    private Path base;
-    private Path root;
-    private Path remote;
-    private Map<String, String> env;
-    private GitCli engine;
+  private Path base;
+  private Path root;
+  private Path remote;
+  private Map<String, String> env;
+  private GitCli engine;
 
-    @BeforeTry
-    void repository() throws IOException {
-        base = Files.createTempDirectory("review");
-        var home = Files.createDirectories(base.resolve("home"));
-        env = new HashMap<>();
-        env.put("GIT_CONFIG_GLOBAL", home.resolve("none").toString());
-        env.put("GIT_CONFIG_NOSYSTEM", "1");
-        env.put("HOME", home.toString());
-        env.put("XDG_CONFIG_HOME", home.resolve("xdg").toString());
-        env.put("GIT_AUTHOR_NAME", "Lotus Test");
-        env.put("GIT_AUTHOR_EMAIL", "lotus@example.com");
-        env.put("GIT_COMMITTER_NAME", "Lotus Test");
-        env.put("GIT_COMMITTER_EMAIL", "lotus@example.com");
-        env.put("GIT_CONFIG_COUNT", "2");
-        env.put("GIT_CONFIG_KEY_0", "init.defaultBranch");
-        env.put("GIT_CONFIG_VALUE_0", "main");
-        env.put("GIT_CONFIG_KEY_1", "commit.gpgsign");
-        env.put("GIT_CONFIG_VALUE_1", "false");
-        engine = GitCli.onPath().withEnvironment(env);
-        Assume.that(engine.available());
-        root = Files.createDirectories(base.resolve("app"));
-        remote = base.resolve("remote.git");
-        git(base, "init", "-q", "--bare", remote.toString());
-        git(root, "init", "-q");
-        Files.writeString(root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
-        Files.writeString(root.resolve("notes.txt"), "mine\n");
-        git(root, "add", "-A");
-        git(root, "commit", "-q", "-m", "first");
-        git(root, "remote", "add", "origin", "https://github.com/acme/app.git");
-        git(root, "remote", "set-url", "--push", "origin", remote.toString());
+  @BeforeTry
+  void repository() throws IOException {
+    base = Files.createTempDirectory("review");
+    var home = Files.createDirectories(base.resolve("home"));
+    env = new HashMap<>();
+    env.put("GIT_CONFIG_GLOBAL", home.resolve("none").toString());
+    env.put("GIT_CONFIG_NOSYSTEM", "1");
+    env.put("HOME", home.toString());
+    env.put("XDG_CONFIG_HOME", home.resolve("xdg").toString());
+    env.put("GIT_AUTHOR_NAME", "Lotus Test");
+    env.put("GIT_AUTHOR_EMAIL", "lotus@example.com");
+    env.put("GIT_COMMITTER_NAME", "Lotus Test");
+    env.put("GIT_COMMITTER_EMAIL", "lotus@example.com");
+    env.put("GIT_CONFIG_COUNT", "2");
+    env.put("GIT_CONFIG_KEY_0", "init.defaultBranch");
+    env.put("GIT_CONFIG_VALUE_0", "main");
+    env.put("GIT_CONFIG_KEY_1", "commit.gpgsign");
+    env.put("GIT_CONFIG_VALUE_1", "false");
+    engine = GitCli.onPath().withEnvironment(env);
+    Assume.that(engine.available());
+    root = Files.createDirectories(base.resolve("app"));
+    remote = base.resolve("remote.git");
+    git(base, "init", "-q", "--bare", remote.toString());
+    git(root, "init", "-q");
+    Files.writeString(
+        root.resolve("Greeting.java"), "class Greeting {\n    String text = \"old\";\n}\n");
+    Files.writeString(root.resolve("notes.txt"), "mine\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "first");
+    git(root, "remote", "add", "origin", "https://github.com/acme/app.git");
+    git(root, "remote", "set-url", "--push", "origin", remote.toString());
+  }
+
+  @AfterTry
+  void clean() throws IOException {
+    if (base != null && Files.exists(base)) {
+      try (var walk = Files.walk(base)) {
+        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  private String git(Path dir, String... args) throws IOException {
+    var command = new ArrayList<String>();
+    command.add(engine.program().toString());
+    command.addAll(List.of(args));
+    var builder = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
+    builder.environment().putAll(env);
+    var p = builder.start();
+    var out = new String(p.getInputStream().readAllBytes());
+    try {
+      assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    assertThat(p.exitValue()).as("git %s: %s", List.of(args), out).isZero();
+    return out;
+  }
+
+  /** Changes "old" to "new" in Greeting.java at once, and records what it was asked. */
+  static final class Editing implements AgentPort {
+    @Override
+    public java.util.List<lotus.agent.scope.Catalog.Entry> models(
+        lotus.agent.scope.AgentSettings s) {
+      return java.util.List.of();
     }
 
-    @AfterTry
-    void clean() throws IOException {
-        if (base != null && Files.exists(base)) {
-            try (var walk = Files.walk(base)) {
-                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-            }
+    final List<String> requests = new ArrayList<>();
+    String summary = "Say new instead of old";
+    java.util.function.UnaryOperator<String> change = text -> text.replace("old", "new");
+
+    @Override
+    public void run(
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+      requests.add(request);
+      try {
+        var file = folder.resolve("Greeting.java");
+        var before = Files.readString(file);
+        var after = change.apply(before);
+        if (!after.equals(before)) {
+          Files.writeString(file, after);
+          emit.accept(new AgentEvent.FileChanged("Greeting.java", before, after));
         }
+      } catch (IOException e) {
+        throw new java.io.UncheckedIOException(e);
+      }
+      emit.accept(new AgentEvent.Text("b1", "Done."));
+      emit.accept(new AgentEvent.Finished("", false));
     }
 
-    private String git(Path dir, String... args) throws IOException {
-        var command = new ArrayList<String>();
-        command.add(engine.program().toString());
-        command.addAll(List.of(args));
-        var builder = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
-        builder.environment().putAll(env);
-        var p = builder.start();
-        var out = new String(p.getInputStream().readAllBytes());
-        try {
-            assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        assertThat(p.exitValue()).as("git %s: %s", List.of(args), out).isZero();
-        return out;
+    @Override
+    public void answer(
+        Path folder,
+        String session,
+        Map<String, Boolean> allowed,
+        Session.Mode mode,
+        Consumer<AgentEvent> emit) {}
+
+    @Override
+    public String summarize(Path folder, String prompt) {
+      return "```\n" + summary + "\n```";
     }
 
-    /** Changes "old" to "new" in Greeting.java at once, and records what it was asked. */
-    static final class Editing implements AgentPort {
-        @Override
-        public java.util.List<lotus.agent.scope.Catalog.Entry> models(lotus.agent.scope.AgentSettings s) {
-            return java.util.List.of();
-        }
+    @Override
+    public void stop(String session) {}
 
-        final List<String> requests = new ArrayList<>();
-        String summary = "Say new instead of old";
-        java.util.function.UnaryOperator<String> change = text -> text.replace("old", "new");
-
-        @Override
-        public void run(Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
-            requests.add(request);
-            try {
-                var file = folder.resolve("Greeting.java");
-                var before = Files.readString(file);
-                var after = change.apply(before);
-                if (!after.equals(before)) {
-                    Files.writeString(file, after);
-                    emit.accept(new AgentEvent.FileChanged("Greeting.java", before, after));
-                }
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-            emit.accept(new AgentEvent.Text("b1", "Done."));
-            emit.accept(new AgentEvent.Finished("", false));
-        }
-
-        @Override
-        public void answer(Path folder, String session, Map<String, Boolean> allowed, Session.Mode mode,
-                           Consumer<AgentEvent> emit) {
-        }
-
-        @Override
-        public String summarize(Path folder, String prompt) {
-            return "```\n" + summary + "\n```";
-        }
-
-        @Override
-        public void stop(String session) {
-        }
-
-        @Override
-        public boolean ready() {
-            return true;
-        }
-
-        @Override
-        public String model() {
-            return "scripted";
-        }
-
-        @Override
-        public String saveKey(String key) {
-            return "scripted";
-        }
+    @Override
+    public boolean ready() {
+      return true;
     }
 
-    /** Records the pages it is asked to open. */
-    static final class Browsing implements Pad.Shell {
-        final List<String> pages = new ArrayList<>();
-
-        @Override
-        public void reveal(Path file) {
-        }
-
-        @Override
-        public void trash(Path file) {
-        }
-
-        @Override
-        public void copy(String text) {
-        }
-
-        @Override
-        public void browse(String uri) {
-            pages.add(uri);
-        }
+    @Override
+    public String model() {
+      return "scripted";
     }
 
-    private Headless<Pad.Model, Pad.Msg> pad(AgentPort agent, Pad.Shell shell, GitPort git) {
-        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE, shell,
-                List::of, LanguagePort.NONE, SessionStore.NONE, git);
-        return Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
-                Size.of(1300, 860), TextMeasurer.monospace(), Platform.MAC).settle();
+    @Override
+    public String saveKey(String key) {
+      return "scripted";
     }
+  }
 
-    @Example
-    void reviewStaysCenteredWithRoomForItsFooterAfterResizing() {
-        var app = pad(new Editing(), new Browsing(), engine);
-        app.type("Say new").key("enter").settle().send(new Review.Show()).settle();
-        for (var size : List.of(Size.of(1514, 1028), Size.of(900, 580))) {
-            app.resize(size).settle();
-            var panel = reviewPanel(app);
-            var bounds = panel.bounds();
-            assertThat(bounds.width()).isGreaterThan(size.width() - 220).isLessThan(size.width() - 60);
-            assertThat(bounds.x()).isCloseTo(size.width() - bounds.right(), org.assertj.core.data.Offset.offset(1f));
-            assertThat(bounds.height()).isGreaterThan(size.height() - 60);
-            assertThat(bounds.x()).isPositive();
-            assertThat(bounds.y()).isPositive();
-            assertThat(panel.children().getLast().bounds().bottom()).isLessThan(size.height());
-        }
+  /** Records the pages it is asked to open. */
+  static final class Browsing implements Pad.Shell {
+    final List<String> pages = new ArrayList<>();
+
+    @Override
+    public void reveal(Path file) {}
+
+    @Override
+    public void trash(Path file) {}
+
+    @Override
+    public void copy(String text) {}
+
+    @Override
+    public void browse(String uri) {
+      pages.add(uri);
     }
+  }
 
-    private static LayoutBox<Pad.Msg> reviewPanel(Headless<Pad.Model, Pad.Msg> app) {
-        var dialog = app.measured().root().children().stream()
-                .filter(box -> box.node() instanceof Node.Keyed<Pad.Msg> keyed && keyed.key().value().equals("dialog"))
-                .findFirst().orElseThrow();
-        return dialog.children().getLast().children().getFirst().children().getFirst();
+  private Headless<Pad.Model, Pad.Msg> pad(AgentPort agent, Pad.Shell shell, GitPort git) {
+    var env =
+        new Pad.Env(
+            () -> {},
+            Optional::empty,
+            p -> {},
+            agent,
+            p -> {},
+            Pad.Watcher.NONE,
+            shell,
+            List::of,
+            LanguagePort.NONE,
+            SessionStore.NONE,
+            git);
+    return Headless.start(
+            Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+            Size.of(1300, 860),
+            TextMeasurer.monospace(),
+            Platform.MAC)
+        .settle();
+  }
+
+  @Example
+  void reviewStaysCenteredWithRoomForItsFooterAfterResizing() {
+    var app = pad(new Editing(), new Browsing(), engine);
+    app.type("Say new").key("enter").settle().send(new Review.Show()).settle();
+    for (var size : List.of(Size.of(1514, 1028), Size.of(900, 580))) {
+      app.resize(size).settle();
+      var panel = reviewPanel(app);
+      var bounds = panel.bounds();
+      assertThat(bounds.width()).isGreaterThan(size.width() - 220).isLessThan(size.width() - 60);
+      assertThat(bounds.x())
+          .isCloseTo(size.width() - bounds.right(), org.assertj.core.data.Offset.offset(1f));
+      assertThat(bounds.height()).isGreaterThan(size.height() - 60);
+      assertThat(bounds.x()).isPositive();
+      assertThat(bounds.y()).isPositive();
+      assertThat(panel.children().getLast().bounds().bottom()).isLessThan(size.height());
     }
+  }
 
-    private static Optional<Rect> textBounds(LayoutBox<Pad.Msg> box, String label) {
-        if (box.content() instanceof Node.Text<Pad.Msg> text && text.content().equals(label)) {
-            return Optional.of(box.bounds());
-        }
-        return box.children().stream().map(child -> textBounds(child, label)).flatMap(Optional::stream).findFirst();
+  private static LayoutBox<Pad.Msg> reviewPanel(Headless<Pad.Model, Pad.Msg> app) {
+    var dialog =
+        app.measured().root().children().stream()
+            .filter(box ->
+                box.node() instanceof Node.Keyed<Pad.Msg> keyed
+                    && keyed.key().value().equals("dialog"))
+            .findFirst()
+            .orElseThrow();
+    return dialog.children().getLast().children().getFirst().children().getFirst();
+  }
+
+  private static Optional<Rect> textBounds(LayoutBox<Pad.Msg> box, String label) {
+    if (box.content() instanceof Node.Text<Pad.Msg> text && text.content().equals(label)) {
+      return Optional.of(box.bounds());
     }
+    return box.children().stream()
+        .map(child -> textBounds(child, label))
+        .flatMap(Optional::stream)
+        .findFirst();
+  }
 
-    @Example
-    void splitWidensTheReviewAndKeepsCommentsOnTheirOwnSide() {
-        var agent = new Editing();
-        var app = pad(agent, new Browsing(), engine);
-        app.type("Say new").key("enter").settle().send(new Review.Show()).resize(Size.of(1845, 900)).settle();
-        var unified = reviewPanel(app).bounds();
-        app.clickOn("Split").settle();
-        var split = reviewPanel(app).bounds();
-        assertThat(split.width()).isGreaterThan(unified.width() + 250);
-        assertThat(split.height()).isEqualTo(unified.height());
-        assertThat(split.right()).isLessThan(1845);
-        var oldCode = textBounds(reviewPanel(app), "\"old\"").orElseThrow().center();
-        var newCode = textBounds(reviewPanel(app), "\"new\"").orElseThrow().center();
-        assertThat(oldCode.x()).isLessThan(split.center().x());
-        assertThat(newCode.x()).isGreaterThan(split.center().x());
-        assertThat(oldCode.y()).isEqualTo(newCode.y());
+  @Example
+  void splitWidensTheReviewAndKeepsCommentsOnTheirOwnSide() {
+    var agent = new Editing();
+    var app = pad(agent, new Browsing(), engine);
+    app.type("Say new")
+        .key("enter")
+        .settle()
+        .send(new Review.Show())
+        .resize(Size.of(1845, 900))
+        .settle();
+    var unified = reviewPanel(app).bounds();
+    app.clickOn("Split").settle();
+    var split = reviewPanel(app).bounds();
+    assertThat(split.width()).isGreaterThan(unified.width() + 250);
+    assertThat(split.height()).isEqualTo(unified.height());
+    assertThat(split.right()).isLessThan(1845);
+    var oldCode = textBounds(reviewPanel(app), "\"old\"").orElseThrow().center();
+    var newCode = textBounds(reviewPanel(app), "\"new\"").orElseThrow().center();
+    assertThat(oldCode.x()).isLessThan(split.center().x());
+    assertThat(newCode.x()).isGreaterThan(split.center().x());
+    assertThat(oldCode.y()).isEqualTo(newCode.y());
 
-        app.clickOn("\"old\"").settle().type("Keep the previous wording").settle();
-        app.clickOn("Unified").settle();
-        assertThat(reviewPanel(app).bounds()).isEqualTo(unified);
-        var review = (Review.Open) app.state().harness().dialog().orElseThrow();
-        assertThat(review.writing()).hasValueSatisfying(note -> {
-            assertThat(note.removed()).isTrue();
-            assertThat(note.text()).isEqualTo("Keep the previous wording");
+    app.clickOn("\"old\"").settle().type("Keep the previous wording").settle();
+    app.clickOn("Unified").settle();
+    assertThat(reviewPanel(app).bounds()).isEqualTo(unified);
+    var review = (Review.Open) app.state().harness().dialog().orElseThrow();
+    assertThat(review.writing())
+        .hasValueSatisfying(note -> {
+          assertThat(note.removed()).isTrue();
+          assertThat(note.text()).isEqualTo("Keep the previous wording");
         });
-        app.clickOn("Add to Queue").settle().clickOn("Split").settle();
-        app.clickOn("\"new\"").settle().type("Extract a constant").key("enter").settle();
-        app.resize(Size.of(900, 580)).settle();
-        assertThat(reviewPanel(app).bounds().right()).isLessThan(900);
-        app.clickOn("Send Queue to Agent").settle();
-        assertThat(agent.requests).hasSize(2);
-        assertThat(agent.requests.getLast())
-                .contains("Greeting.java:2 (a line you removed)\n> String text = \"old\";\nKeep the previous wording",
-                        "Greeting.java:2\n> String text = \"new\";\nExtract a constant");
-    }
+    app.clickOn("Add to Queue").settle().clickOn("Split").settle();
+    app.clickOn("\"new\"").settle().type("Extract a constant").key("enter").settle();
+    app.resize(Size.of(900, 580)).settle();
+    assertThat(reviewPanel(app).bounds().right()).isLessThan(900);
+    app.clickOn("Send Queue to Agent").settle();
+    assertThat(agent.requests).hasSize(2);
+    assertThat(agent.requests.getLast())
+        .contains(
+            "Greeting.java:2 (a line you removed)\n"
+                + "> String text = \"old\";\n"
+                + "Keep the previous wording",
+            "Greeting.java:2\n> String text = \"new\";\nExtract a constant");
+  }
 
-    @Example
-    void commentsOnLinesGoToTheAgentAsOneRequestAndTheDraftStays() {
+  @Example
+  void commentsOnLinesGoToTheAgentAsOneRequestAndTheDraftStays() {
+    var agent = new Editing();
+    var app = pad(agent, new Browsing(), engine);
+    app.type("Say new").key("enter").settle();
+    app.send(new Harness.Draft("half written")).settle();
+    assertThat(app.state().harness().draft()).isEqualTo("half written");
+    app.press("Review").settle(); // beside the changed files in the side panel
+    assertThat(app.state().harness().dialog()).containsInstanceOf(Review.Open.class);
+    assertThat(app.dump()).contains("text \"Review changes\"").contains("No comments queued");
+
+    app.clickOn("\"new\"").settle(); // the added line
+    app.type("Use a constant").key("enter").settle();
+    app.clickOn("\"old\"").settle(); // the removed one
+    app.type("Why not keep it?").settle();
+    assertThat(app.dump())
+        .contains("text \"Use a constant\"")
+        .contains("text \"1 comment queued\"");
+    app.press("Add to Queue").settle();
+    assertThat(app.dump()).contains("text \"2 comments queued\"");
+    assertThat(agent.requests).hasSize(1);
+
+    app.press("Send Queue to Agent").settle();
+    assertThat(agent.requests).hasSize(2);
+    assertThat(agent.requests.get(1))
+        .isEqualTo(
+            """
+            Review comments on your changes; please address each:
+
+            Greeting.java:2 (a line you removed)
+            > String text = "old";
+            Why not keep it?
+
+            Greeting.java:2
+            > String text = "new";
+            Use a constant
+            """);
+    assertThat(app.state().harness().dialog()).isEmpty();
+    assertThat(app.state().harness().draft()).isEqualTo("half written");
+  }
+
+  @Example
+  void theSessionsFilesAreCommittedAloneThenItsBranchIsPushedForAPullRequest() throws IOException {
+    var agent = new Editing();
+    var shell = new Browsing();
+    var app = pad(agent, shell, engine);
+    Files.writeString(
+        root.resolve("notes.txt"), "mine, changed\n"); // the user's own work: not the session's
+    app.type("Say new").key("enter").settle();
+    app.send(new Review.Show()).settle();
+    app.press("Suggest").settle();
+    assertThat(((Review.Open) app.state().harness().dialog().orElseThrow()).message())
+        .isEqualTo("Say new instead of old");
+
+    app.press("Commit").settle();
+    assertThat(git(root, "log", "-1", "--format=%s")).isEqualTo("Say new instead of old\n");
+    assertThat(git(root, "show", "--name-only", "--format=", "HEAD")).isEqualTo("Greeting.java\n");
+    assertThat(git(root, "status", "--porcelain")).isEqualTo(" M notes.txt\n");
+    assertThat(app.state().harness().session().changes().values())
+        .allMatch(lotus.agent.FileChange::reviewed);
+    assertThat(app.dump())
+        .contains("Everything the agent changed is reviewed")
+        .contains("Committed ");
+
+    app.press("Create Pull Request").settle(); // on main: refused
+    assertThat(app.dump()).contains("Could not push: A pull request needs a branch of its own");
+    assertThat(shell.pages).isEmpty();
+
+    git(root, "switch", "-q", "-c", "lotus/greeting");
+    app.press("Create Pull Request").settle();
+    assertThat(git(remote, "rev-parse", "lotus/greeting"))
+        .isEqualTo(git(root, "rev-parse", "HEAD"));
+    assertThat(shell.pages)
+        .containsExactly("https://github.com/acme/app/compare/lotus/greeting?expand=1");
+    assertThat(app.dump()).contains("Pushed lotus/greeting");
+  }
+
+  @Example
+  void aCommitNeedsAMessageAndRefusesWhenGitSeesNothing() throws IOException {
+    var agent = new Editing();
+    var app = pad(agent, new Browsing(), engine);
+    app.type("Say new").key("enter").settle();
+    app.send(new Review.Show()).settle();
+    app.press("Commit").settle(); // no message: nothing happens
+    assertThat(git(root, "log", "--format=%s")).isEqualTo("first\n");
+    git(root, "checkout", "--", "Greeting.java"); // the agent's change is gone from the disk
+    app.send(new Review.Message("Nothing")).press("Commit").settle();
+    assertThat(app.dump()).contains("Could not commit: Git sees no changes in the files the agent");
+    assertThat(git(root, "log", "--format=%s")).isEqualTo("first\n");
+  }
+
+  @Example
+  void drawsALineWhereTheOtherSidesLinesGoInWhenAskedTo() throws IOException {
+    var dir = System.getenv("LOTUS_SHOTS");
+    if (dir == null || dir.isBlank()) {
+      return;
+    }
+    var out = Files.createDirectories(Path.of(dir));
+    for (var theme : List.of(Theme.light(), Theme.dark())) {
+      try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
         var agent = new Editing();
-        var app = pad(agent, new Browsing(), engine);
-        app.type("Say new").key("enter").settle();
-        app.send(new Harness.Draft("half written")).settle();
-        assertThat(app.state().harness().draft()).isEqualTo("half written");
-        app.press("Review").settle(); // beside the changed files in the side panel
-        assertThat(app.state().harness().dialog()).containsInstanceOf(Review.Open.class);
-        assertThat(app.dump()).contains("text \"Review changes\"").contains("No comments queued");
-
-        app.clickOn("\"new\"").settle(); // the added line
-        app.type("Use a constant").key("enter").settle();
-        app.clickOn("\"old\"").settle(); // the removed one
-        app.type("Why not keep it?").settle();
-        assertThat(app.dump()).contains("text \"Use a constant\"").contains("text \"1 comment queued\"");
-        app.press("Add to Queue").settle();
-        assertThat(app.dump()).contains("text \"2 comments queued\"");
-        assertThat(agent.requests).hasSize(1);
-
-        app.press("Send Queue to Agent").settle();
-        assertThat(agent.requests).hasSize(2);
-        assertThat(agent.requests.get(1)).isEqualTo("""
-                Review comments on your changes; please address each:
-
-                Greeting.java:2 (a line you removed)
-                > String text = "old";
-                Why not keep it?
-
-                Greeting.java:2
-                > String text = "new";
-                Use a constant
-                """);
-        assertThat(app.state().harness().dialog()).isEmpty();
-        assertThat(app.state().harness().draft()).isEqualTo("half written");
+        agent.change =
+            t ->
+                t.replace(
+                    "class Greeting {\n", "class Greeting {\n    int count;\n    int more;\n");
+        var env =
+            new Pad.Env(
+                () -> {},
+                Optional::empty,
+                p -> {},
+                agent,
+                p -> {},
+                Pad.Watcher.NONE,
+                new Browsing(),
+                List::of,
+                LanguagePort.NONE,
+                SessionStore.NONE,
+                engine);
+        var app =
+            Headless.start(
+                    Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
+                    Size.of(1500, 700),
+                    text,
+                    Platform.MAC)
+                .settle();
+        app.send(new Harness.Draft("Count"))
+            .settle()
+            .send(new Harness.Send())
+            .settle()
+            .send(new Review.Show())
+            .settle();
+        app.clickOn("Split").settle().idle();
+        var options =
+            new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        Files.write(
+            out.resolve("review-gap" + (theme.darkMode() ? "-dark" : "") + ".png"),
+            lotus.render.Snapshot.png(app.overlay(), text, options));
+      }
     }
-
-    @Example
-    void theSessionsFilesAreCommittedAloneThenItsBranchIsPushedForAPullRequest() throws IOException {
-        var agent = new Editing();
-        var shell = new Browsing();
-        var app = pad(agent, shell, engine);
-        Files.writeString(root.resolve("notes.txt"), "mine, changed\n"); // the user's own work: not the session's
-        app.type("Say new").key("enter").settle();
-        app.send(new Review.Show()).settle();
-        app.press("Suggest").settle();
-        assertThat(((Review.Open) app.state().harness().dialog().orElseThrow()).message())
-                .isEqualTo("Say new instead of old");
-
-        app.press("Commit").settle();
-        assertThat(git(root, "log", "-1", "--format=%s")).isEqualTo("Say new instead of old\n");
-        assertThat(git(root, "show", "--name-only", "--format=", "HEAD")).isEqualTo("Greeting.java\n");
-        assertThat(git(root, "status", "--porcelain")).isEqualTo(" M notes.txt\n");
-        assertThat(app.state().harness().session().changes().values()).allMatch(lotus.agent.FileChange::reviewed);
-        assertThat(app.dump()).contains("Everything the agent changed is reviewed").contains("Committed ");
-
-        app.press("Create Pull Request").settle(); // on main: refused
-        assertThat(app.dump()).contains("Could not push: A pull request needs a branch of its own");
-        assertThat(shell.pages).isEmpty();
-
-        git(root, "switch", "-q", "-c", "lotus/greeting");
-        app.press("Create Pull Request").settle();
-        assertThat(git(remote, "rev-parse", "lotus/greeting")).isEqualTo(git(root, "rev-parse", "HEAD"));
-        assertThat(shell.pages).containsExactly("https://github.com/acme/app/compare/lotus/greeting?expand=1");
-        assertThat(app.dump()).contains("Pushed lotus/greeting");
-    }
-
-    @Example
-    void aCommitNeedsAMessageAndRefusesWhenGitSeesNothing() throws IOException {
-        var agent = new Editing();
-        var app = pad(agent, new Browsing(), engine);
-        app.type("Say new").key("enter").settle();
-        app.send(new Review.Show()).settle();
-        app.press("Commit").settle(); // no message: nothing happens
-        assertThat(git(root, "log", "--format=%s")).isEqualTo("first\n");
-        git(root, "checkout", "--", "Greeting.java"); // the agent's change is gone from the disk
-        app.send(new Review.Message("Nothing")).press("Commit").settle();
-        assertThat(app.dump()).contains("Could not commit: Git sees no changes in the files the agent");
-        assertThat(git(root, "log", "--format=%s")).isEqualTo("first\n");
-    }
-
-    @Example
-    void drawsALineWhereTheOtherSidesLinesGoInWhenAskedTo() throws IOException {
-        var dir = System.getenv("LOTUS_SHOTS");
-        if (dir == null || dir.isBlank()) {
-            return;
-        }
-        var out = Files.createDirectories(Path.of(dir));
-        for (var theme : List.of(Theme.light(), Theme.dark())) {
-            try (var text = lotus.render.SkiaText.of(theme.fonts().sans())) {
-                var agent = new Editing();
-                agent.change = t -> t.replace("class Greeting {\n", "class Greeting {\n    int count;\n    int more;\n");
-                var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent, p -> { }, Pad.Watcher.NONE,
-                        new Browsing(), List::of, LanguagePort.NONE, SessionStore.NONE, engine);
-                var app = Headless.start(Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
-                        Size.of(1500, 700), text, Platform.MAC).settle();
-                app.send(new Harness.Draft("Count")).settle().send(new Harness.Send()).settle()
-                        .send(new Review.Show()).settle();
-                app.clickOn("Split").settle().idle();
-                var options = new lotus.render.RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
-                Files.write(out.resolve("review-gap" + (theme.darkMode() ? "-dark" : "") + ".png"),
-                        lotus.render.Snapshot.png(app.overlay(), text, options));
-            }
-        }
-    }
+  }
 }

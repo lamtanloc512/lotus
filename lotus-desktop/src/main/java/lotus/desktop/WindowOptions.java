@@ -9,95 +9,117 @@ import lotus.core.Size;
  *
  * <p>Value type: immutable and thread-safe.
  *
- * @param title      the title bar text
- * @param size       the content size in logical pixels; the screen's scale turns it into device pixels
+ * @param title the title bar text
+ * @param size the content size in logical pixels; the screen's scale turns it into device pixels
  * @param background the colour behind everything; also painted while the window resizes
- * @param text       the colour of text whose style sets none
- * @param accent     the focus ring and text selection colour (a theme's {@code ring} token)
- * @param titlebar   the system's title bar, or one the program draws (see {@link Titlebar#DRAWN})
- * @param menus      the menu bar's menus between the application menu and the Window menu (macOS)
+ * @param text the colour of text whose style sets none
+ * @param accent the focus ring and text selection colour (a theme's {@code ring} token)
+ * @param titlebar the system's title bar, or one the program draws (see {@link Titlebar#DRAWN})
+ * @param menus the menu bar's menus between the application menu and the Window menu (macOS)
  */
-public record WindowOptions(String title, Size size, Color background, Color text, Color accent, Titlebar titlebar,
-                            java.util.List<lotus.api.Menu> menus) {
+public record WindowOptions(
+    String title,
+    Size size,
+    Color background,
+    Color text,
+    Color accent,
+    Titlebar titlebar,
+    java.util.List<lotus.api.Menu> menus) {
 
-    /** Who draws the title bar. */
-    public enum Titlebar {
-        /** The system's title bar, with the title. */
-        SYSTEM,
-        /**
-         * The program draws it: the content fills the window up to its top edge. On macOS the window buttons sit
-         * over it at {@link #TRAFFIC_LIGHTS}, and the program leaves {@link #INSET} pixels free on the left of a bar
-         * {@link #HEIGHT} pixels tall that it marks with {@code dragWindow()}. On Windows the caption is gone and
-         * the program draws the minimize, maximize and close buttons itself, {@link #CAPTION_WIDTH} wide, at the
-         * right of that bar ({@link #caption(Platform)}). Elsewhere, the system's title bar stays and the program's
-         * bar sits below it.
-         */
-        DRAWN;
+  /** Who draws the title bar. */
+  public enum Titlebar {
+    /** The system's title bar, with the title. */
+    SYSTEM,
+    /**
+     * The program draws it: the content fills the window up to its top edge. On macOS the window
+     * buttons sit over it at {@link #TRAFFIC_LIGHTS}, and the program leaves {@link #INSET} pixels
+     * free on the left of a bar {@link #HEIGHT} pixels tall that it marks with {@code
+     * dragWindow()}. On Windows the caption is gone and the program draws the minimize, maximize
+     * and close buttons itself, {@link #CAPTION_WIDTH} wide, at the right of that bar ({@link
+     * #caption(Platform)}). Elsewhere, the system's title bar stays and the program's bar sits
+     * below it.
+     */
+    DRAWN;
 
-        /** The height of a drawn title bar, in logical pixels. */
-        public static final float HEIGHT = 40;
-        /** The room the window buttons take at the left of a drawn bar on macOS. */
-        public static final float INSET = 78;
-        /** Where the window buttons go in a drawn bar on macOS (left, top), centred on its height. */
-        public static final int[] TRAFFIC_LIGHTS = {16, 13};
-        /** The width of one caption button (minimize, maximize, close) the program draws on Windows. */
-        public static final float CAPTION_WIDTH = 46;
+    /** The height of a drawn title bar, in logical pixels. */
+    public static final float HEIGHT = 40;
 
-        /** Whether the program should leave room for the window buttons: a drawn bar, on macOS. */
-        public boolean inset() {
-            return inset(lotus.api.Platform.current());
-        }
+    /** The room the window buttons take at the left of a drawn bar on macOS. */
+    public static final float INSET = 78;
 
-        /** Whether a program on {@code platform} should leave room for the window buttons: a drawn bar, on macOS. */
-        public boolean inset(lotus.api.Platform platform) {
-            return this == DRAWN && platform == lotus.api.Platform.MAC;
-        }
+    /** Where the window buttons go in a drawn bar on macOS (left, top), centred on its height. */
+    public static final int[] TRAFFIC_LIGHTS = {16, 13};
 
-        /** Whether the program draws the caption buttons: a drawn bar, on Windows. */
-        public boolean caption() {
-            return caption(lotus.api.Platform.current());
-        }
+    /** The width of one caption button (minimize, maximize, close) the program draws on Windows. */
+    public static final float CAPTION_WIDTH = 46;
 
-        /** Whether a program on {@code platform} draws the caption buttons: a drawn bar, on Windows. */
-        public boolean caption(lotus.api.Platform platform) {
-            return this == DRAWN && platform == lotus.api.Platform.WINDOWS;
-        }
+    /** Whether the program should leave room for the window buttons: a drawn bar, on macOS. */
+    public boolean inset() {
+      return inset(lotus.api.Platform.current());
     }
 
     /**
-     * @throws IllegalArgumentException if {@code size} is empty
+     * Whether a program on {@code platform} should leave room for the window buttons: a drawn bar,
+     * on macOS.
      */
-    public WindowOptions {
-        Objects.requireNonNull(title, "title");
-        Objects.requireNonNull(size, "size");
-        Objects.requireNonNull(background, "background");
-        Objects.requireNonNull(text, "text");
-        Objects.requireNonNull(accent, "accent");
-        Objects.requireNonNull(titlebar, "titlebar");
-        menus = java.util.List.copyOf(menus);
-        if (size.width() < 1 || size.height() < 1) {
-            throw new IllegalArgumentException("a window needs at least 1x1 logical pixels, got " + size);
-        }
+    public boolean inset(lotus.api.Platform platform) {
+      return this == DRAWN && platform == lotus.api.Platform.MAC;
     }
 
-    /** A window titled {@code title} of {@code size}, dark text on white. */
-    public static WindowOptions of(String title, Size size) {
-        return new WindowOptions(title, size, Color.WHITE, Color.hex(0x111318), Color.hex(0x71717A), Titlebar.SYSTEM,
-                java.util.List.of());
+    /** Whether the program draws the caption buttons: a drawn bar, on Windows. */
+    public boolean caption() {
+      return caption(lotus.api.Platform.current());
     }
 
-    /** These options with {@code background}, default text colour {@code text} and focus colour {@code accent}. */
-    public WindowOptions colors(Color background, Color text, Color accent) {
-        return new WindowOptions(title, size, background, text, accent, titlebar, menus);
+    /** Whether a program on {@code platform} draws the caption buttons: a drawn bar, on Windows. */
+    public boolean caption(lotus.api.Platform platform) {
+      return this == DRAWN && platform == lotus.api.Platform.WINDOWS;
     }
+  }
 
-    /** These options with the title bar drawn by {@code who}. */
-    public WindowOptions titlebar(Titlebar who) {
-        return new WindowOptions(title, size, background, text, accent, who, menus);
+  /**
+   * @throws IllegalArgumentException if {@code size} is empty
+   */
+  public WindowOptions {
+    Objects.requireNonNull(title, "title");
+    Objects.requireNonNull(size, "size");
+    Objects.requireNonNull(background, "background");
+    Objects.requireNonNull(text, "text");
+    Objects.requireNonNull(accent, "accent");
+    Objects.requireNonNull(titlebar, "titlebar");
+    menus = java.util.List.copyOf(menus);
+    if (size.width() < 1 || size.height() < 1) {
+      throw new IllegalArgumentException("a window needs at least 1x1 logical pixels, got " + size);
     }
+  }
 
-    /** These options with {@code menus} in the menu bar (macOS). */
-    public WindowOptions menus(java.util.List<lotus.api.Menu> list) {
-        return new WindowOptions(title, size, background, text, accent, titlebar, list);
-    }
+  /** A window titled {@code title} of {@code size}, dark text on white. */
+  public static WindowOptions of(String title, Size size) {
+    return new WindowOptions(
+        title,
+        size,
+        Color.WHITE,
+        Color.hex(0x111318),
+        Color.hex(0x71717A),
+        Titlebar.SYSTEM,
+        java.util.List.of());
+  }
+
+  /**
+   * These options with {@code background}, default text colour {@code text} and focus colour {@code
+   * accent}.
+   */
+  public WindowOptions colors(Color background, Color text, Color accent) {
+    return new WindowOptions(title, size, background, text, accent, titlebar, menus);
+  }
+
+  /** These options with the title bar drawn by {@code who}. */
+  public WindowOptions titlebar(Titlebar who) {
+    return new WindowOptions(title, size, background, text, accent, who, menus);
+  }
+
+  /** These options with {@code menus} in the menu bar (macOS). */
+  public WindowOptions menus(java.util.List<lotus.api.Menu> list) {
+    return new WindowOptions(title, size, background, text, accent, titlebar, list);
+  }
 }

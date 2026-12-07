@@ -9,12 +9,15 @@ import net.jqwik.api.Example;
 /** Closing the agent port is safe at any time and twice. */
 class ScopeAgentsCloseTest {
 
-    @Example
-    void closeTwiceOnAnIdlePortDoesNothingTheSecondTime() {
-        var agents = new ScopeAgents(AgentOptions.DEFAULT, Optional.empty(), Optional::empty, Optional::empty);
-        assertThatCode(() -> {
-            agents.close();
-            agents.close();
-        }).doesNotThrowAnyException();
-    }
+  @Example
+  void closeTwiceOnAnIdlePortDoesNothingTheSecondTime() {
+    var agents =
+        new ScopeAgents(AgentOptions.DEFAULT, Optional.empty(), Optional::empty, Optional::empty);
+    assertThatCode(
+            () -> {
+              agents.close();
+              agents.close();
+            })
+        .doesNotThrowAnyException();
+  }
 }

@@ -13,83 +13,104 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
 /**
- * The servers' answers placed in a text and carried through edits. Laws: placed marks are sorted, not overlapping and
- * each on one line; every hint and mark an edit keeps stands before the same character (hints) or over the same
- * characters (marks) as before; a text that did not change keeps them all.
+ * The servers' answers placed in a text and carried through edits. Laws: placed marks are sorted,
+ * not overlapping and each on one line; every hint and mark an edit keeps stands before the same
+ * character (hints) or over the same characters (marks) as before; a text that did not change keeps
+ * them all.
  */
 class DecorLawsTest {
 
-    record Case(String text, List<Lsp.Hint> hints, List<Lsp.Token> tokens, int from, int to, String with) {
-    }
+  record Case(
+      String text, List<Lsp.Hint> hints, List<Lsp.Token> tokens, int from, int to, String with) {}
 
-    @Property(tries = 400)
-    void placedMarksAreSortedApartAndOnOneLine(@ForAll("cases") Case c) {
-        var text = Rope.of(c.text());
-        var e = Decor.placed(text, new Decor.Answer(c.hints(), c.tokens()));
-        int reached = 0;
-        for (var k : e.marks()) {
-            assertThat(k.start()).isGreaterThanOrEqualTo(reached);
-            assertThat(k.end()).isGreaterThan(k.start()).isLessThanOrEqualTo(text.length());
-            assertThat(c.text().substring(k.start(), k.end())).doesNotContain("\n");
-            reached = k.end();
-        }
-        for (var h : e.hints()) {
-            assertThat(h.at()).isBetween(0, text.length());
-        }
+  @Property(tries = 400)
+  void placedMarksAreSortedApartAndOnOneLine(@ForAll("cases") Case c) {
+    var text = Rope.of(c.text());
+    var e = Decor.placed(text, new Decor.Answer(c.hints(), c.tokens()));
+    int reached = 0;
+    for (var k : e.marks()) {
+      assertThat(k.start()).isGreaterThanOrEqualTo(reached);
+      assertThat(k.end()).isGreaterThan(k.start()).isLessThanOrEqualTo(text.length());
+      assertThat(c.text().substring(k.start(), k.end())).doesNotContain("\n");
+      reached = k.end();
     }
+    for (var h : e.hints()) {
+      assertThat(h.at()).isBetween(0, text.length());
+    }
+  }
 
-    @Property(tries = 400)
-    void whatAnEditKeepsStaysOnTheSameCharacters(@ForAll("cases") Case c) {
-        var before = Rope.of(c.text());
-        var e = Decor.placed(before, new Decor.Answer(c.hints(), c.tokens()));
-        var afterText = c.text().substring(0, c.from()) + c.with() + c.text().substring(c.to());
-        var after = Rope.of(afterText);
-        var moved = e.moved(after);
-        assertThat(moved.text()).isSameAs(after);
-        var oldHints = new ArrayList<String>();
-        for (var h : e.hints()) {
-            oldHints.add(h.hint().label() + "@" + at(c.text(), h.at()));
-        }
-        for (var h : moved.hints()) {
-            assertThat(oldHints).contains(h.hint().label() + "@" + at(afterText, h.at()));
-        }
-        var oldMarks = e.marks().stream().map(k -> k.scope() + ":" + c.text().substring(k.start(), k.end())).toList();
-        for (var k : moved.marks()) {
-            assertThat(oldMarks).contains(k.scope() + ":" + afterText.substring(k.start(), k.end()));
-        }
-        if (afterText.equals(c.text())) {
-            assertThat(moved.hints()).isEqualTo(e.hints());
-            assertThat(moved.marks()).isEqualTo(e.marks());
-        }
+  @Property(tries = 400)
+  void whatAnEditKeepsStaysOnTheSameCharacters(@ForAll("cases") Case c) {
+    var before = Rope.of(c.text());
+    var e = Decor.placed(before, new Decor.Answer(c.hints(), c.tokens()));
+    var afterText = c.text().substring(0, c.from()) + c.with() + c.text().substring(c.to());
+    var after = Rope.of(afterText);
+    var moved = e.moved(after);
+    assertThat(moved.text()).isSameAs(after);
+    var oldHints = new ArrayList<String>();
+    for (var h : e.hints()) {
+      oldHints.add(h.hint().label() + "@" + at(c.text(), h.at()));
     }
+    for (var h : moved.hints()) {
+      assertThat(oldHints).contains(h.hint().label() + "@" + at(afterText, h.at()));
+    }
+    var oldMarks =
+        e.marks().stream()
+            .map(k -> k.scope() + ":" + c.text().substring(k.start(), k.end()))
+            .toList();
+    for (var k : moved.marks()) {
+      assertThat(oldMarks).contains(k.scope() + ":" + afterText.substring(k.start(), k.end()));
+    }
+    if (afterText.equals(c.text())) {
+      assertThat(moved.hints()).isEqualTo(e.hints());
+      assertThat(moved.marks()).isEqualTo(e.marks());
+    }
+  }
 
-    private static String at(String text, int i) {
-        return i < text.length() ? String.valueOf(text.charAt(i)) : "end";
-    }
+  private static String at(String text, int i) {
+    return i < text.length() ? String.valueOf(text.charAt(i)) : "end";
+  }
 
-    @Provide
-    Arbitrary<Case> cases() {
-        var text = Arbitraries.strings().withChars("ab \n").ofMaxLength(40);
-        return text.flatMap(t -> {
-            int lines = (int) t.chars().filter(ch -> ch == '\n').count() + 1;
-            var hint = Combinators.combine(Arbitraries.integers().between(0, lines),
-                    Arbitraries.integers().between(0, 12), Arbitraries.strings().alpha().ofMaxLength(4))
-                    .as((l, ch, label) -> new Lsp.Hint(new Lsp.Pos(l, ch), label, Lsp.HintKind.TYPE, false, false));
-            var token = Combinators.combine(Arbitraries.integers().between(0, lines),
-                    Arbitraries.integers().between(0, 12), Arbitraries.integers().between(0, 6),
-                    Arbitraries.of("variable", "parameter", "keyword", "function"))
-                    .as((l, ch, n, type) -> new Lsp.Token(l, ch, n, type, List.of()));
-            var cut = Arbitraries.integers().between(0, t.length()).list().ofSize(2);
-            return Combinators.combine(hint.list().ofMaxSize(6), token.list().ofMaxSize(8), cut,
-                    Arbitraries.strings().withChars("ab\n").ofMaxLength(3))
-                    .as((hs, ts, ends, with) -> new Case(t, hs, sorted(ts), Math.min(ends.get(0), ends.get(1)),
-                            Math.max(ends.get(0), ends.get(1)), with));
-        });
-    }
+  @Provide
+  Arbitrary<Case> cases() {
+    var text = Arbitraries.strings().withChars("ab \n").ofMaxLength(40);
+    return text.flatMap(t -> {
+      int lines = (int) t.chars().filter(ch -> ch == '\n').count() + 1;
+      var hint =
+          Combinators.combine(
+                  Arbitraries.integers().between(0, lines),
+                  Arbitraries.integers().between(0, 12),
+                  Arbitraries.strings().alpha().ofMaxLength(4))
+              .as((l, ch, label) ->
+                  new Lsp.Hint(new Lsp.Pos(l, ch), label, Lsp.HintKind.TYPE, false, false));
+      var token =
+          Combinators.combine(
+                  Arbitraries.integers().between(0, lines),
+                  Arbitraries.integers().between(0, 12),
+                  Arbitraries.integers().between(0, 6),
+                  Arbitraries.of("variable", "parameter", "keyword", "function"))
+              .as((l, ch, n, type) -> new Lsp.Token(l, ch, n, type, List.of()));
+      var cut = Arbitraries.integers().between(0, t.length()).list().ofSize(2);
+      return Combinators.combine(
+              hint.list().ofMaxSize(6),
+              token.list().ofMaxSize(8),
+              cut,
+              Arbitraries.strings().withChars("ab\n").ofMaxLength(3))
+          .as((hs, ts, ends, with) ->
+              new Case(
+                  t,
+                  hs,
+                  sorted(ts),
+                  Math.min(ends.get(0), ends.get(1)),
+                  Math.max(ends.get(0), ends.get(1)),
+                  with));
+    });
+  }
 
-    private static List<Lsp.Token> sorted(List<Lsp.Token> tokens) {
-        var out = new ArrayList<>(tokens);
-        out.sort(java.util.Comparator.comparingInt(Lsp.Token::line).thenComparingInt(Lsp.Token::character));
-        return out;
-    }
+  private static List<Lsp.Token> sorted(List<Lsp.Token> tokens) {
+    var out = new ArrayList<>(tokens);
+    out.sort(
+        java.util.Comparator.comparingInt(Lsp.Token::line).thenComparingInt(Lsp.Token::character));
+    return out;
+  }
 }

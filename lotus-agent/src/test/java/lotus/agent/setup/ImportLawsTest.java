@@ -13,125 +13,141 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
-/** Importing is idempotent, never brings back what the ledger saw, and never takes a name Lotuspad has. */
+/**
+ * Importing is idempotent, never brings back what the ledger saw, and never takes a name Lotuspad
+ * has.
+ */
 class ImportLawsTest {
 
-    @Provide
-    Arbitrary<List<Import.Found>> found() {
-        return Combinators.combine(Arbitraries.of(Origin.CLAUDE_CODE, Origin.CODEX), Gen.item()).as(Import.Found::of)
-                .list().ofMaxSize(10);
-    }
+  @Provide
+  Arbitrary<List<Import.Found>> found() {
+    return Combinators.combine(Arbitraries.of(Origin.CLAUDE_CODE, Origin.CODEX), Gen.item())
+        .as(Import.Found::of)
+        .list()
+        .ofMaxSize(10);
+  }
 
-    @Provide
-    Arbitrary<Set<Item>> has() {
-        return Gen.item().set().ofMaxSize(4);
-    }
+  @Provide
+  Arbitrary<Set<Item>> has() {
+    return Gen.item().set().ofMaxSize(4);
+  }
 
-    @Provide
-    Arbitrary<Ledger> ledger() {
-        return found().map(f -> Import.plan(Ledger.EMPTY, Set.of(), f).after());
-    }
+  @Provide
+  Arbitrary<Ledger> ledger() {
+    return found().map(f -> Import.plan(Ledger.EMPTY, Set.of(), f).after());
+  }
 
-    private static Set<Item> carriedOut(Set<Item> has, Import.Plan plan) {
-        var out = new HashSet<>(has);
-        plan.copy().forEach(f -> out.add(f.item()));
-        return out;
-    }
+  private static Set<Item> carriedOut(Set<Item> has, Import.Plan plan) {
+    var out = new HashSet<>(has);
+    plan.copy().forEach(f -> out.add(f.item()));
+    return out;
+  }
 
-    @Property(tries = 300)
-    void importingTwiceIsImportingOnce(@ForAll("ledger") Ledger ledger, @ForAll("has") Set<Item> has,
-                                       @ForAll("found") List<Import.Found> found) {
-        var first = Import.plan(ledger, has, found);
-        var second = Import.plan(first.after(), carriedOut(has, first), found);
-        assertThat(second.copy()).isEmpty();
-        assertThat(second.after()).isEqualTo(first.after());
-    }
+  @Property(tries = 300)
+  void importingTwiceIsImportingOnce(
+      @ForAll("ledger") Ledger ledger,
+      @ForAll("has") Set<Item> has,
+      @ForAll("found") List<Import.Found> found) {
+    var first = Import.plan(ledger, has, found);
+    var second = Import.plan(first.after(), carriedOut(has, first), found);
+    assertThat(second.copy()).isEmpty();
+    assertThat(second.after()).isEqualTo(first.after());
+  }
 
-    @Property(tries = 300)
-    void whatTheLedgerSawIsNeverCopied(@ForAll("ledger") Ledger ledger, @ForAll("has") Set<Item> has,
-                                       @ForAll("found") List<Import.Found> found) {
-        var plan = Import.plan(ledger, has, found);
-        assertThat(plan.copy()).noneMatch(f -> ledger.has(f.source()));
-    }
+  @Property(tries = 300)
+  void whatTheLedgerSawIsNeverCopied(
+      @ForAll("ledger") Ledger ledger,
+      @ForAll("has") Set<Item> has,
+      @ForAll("found") List<Import.Found> found) {
+    var plan = Import.plan(ledger, has, found);
+    assertThat(plan.copy()).noneMatch(f -> ledger.has(f.source()));
+  }
 
-    @Property(tries = 300)
-    void aDeletedItemNeverComesBack(@ForAll("has") Set<Item> has, @ForAll("found") List<Import.Found> found) {
-        var first = Import.plan(Ledger.EMPTY, has, found);
-        var afterDelete = new HashSet<>(has);
-        afterDelete.removeAll(first.copy().stream().map(Import.Found::item).toList()); // the user deleted them
-        assertThat(Import.plan(first.after(), afterDelete, found).copy()).isEmpty();
-    }
+  @Property(tries = 300)
+  void aDeletedItemNeverComesBack(
+      @ForAll("has") Set<Item> has, @ForAll("found") List<Import.Found> found) {
+    var first = Import.plan(Ledger.EMPTY, has, found);
+    var afterDelete = new HashSet<>(has);
+    afterDelete.removeAll(
+        first.copy().stream().map(Import.Found::item).toList()); // the user deleted them
+    assertThat(Import.plan(first.after(), afterDelete, found).copy()).isEmpty();
+  }
 
-    @Property(tries = 300)
-    void aNameLotuspadHasWinsAndNoItemIsCopiedTwice(@ForAll("ledger") Ledger ledger, @ForAll("has") Set<Item> has,
-                                                    @ForAll("found") List<Import.Found> found) {
-        var plan = Import.plan(ledger, has, found);
-        assertThat(plan.copy()).noneMatch(f -> has.contains(f.item()));
-        assertThat(plan.copy().stream().map(Import.Found::item).toList()).doesNotHaveDuplicates();
-        assertThat(found).allMatch(f -> plan.after().has(f.source()));
-    }
+  @Property(tries = 300)
+  void aNameLotuspadHasWinsAndNoItemIsCopiedTwice(
+      @ForAll("ledger") Ledger ledger,
+      @ForAll("has") Set<Item> has,
+      @ForAll("found") List<Import.Found> found) {
+    var plan = Import.plan(ledger, has, found);
+    assertThat(plan.copy()).noneMatch(f -> has.contains(f.item()));
+    assertThat(plan.copy().stream().map(Import.Found::item).toList()).doesNotHaveDuplicates();
+    assertThat(found).allMatch(f -> plan.after().has(f.source()));
+  }
 
-    @Property(tries = 200)
-    void theLedgerReadsBack(@ForAll("ledger") Ledger ledger) {
-        assertThat(Ledger.parse(ledger.render())).isEqualTo(ledger);
-    }
+  @Property(tries = 200)
+  void theLedgerReadsBack(@ForAll("ledger") Ledger ledger) {
+    assertThat(Ledger.parse(ledger.render())).isEqualTo(ledger);
+  }
 
-    private static Set<Target> had(Ledger ledger, Item item) {
-        var out = java.util.EnumSet.noneOf(Target.class);
-        var sources = new java.util.HashMap<>(ledger.imported());
-        sources.putAll(ledger.passed());
-        sources.forEach((source, i) -> {
-            if (i.equals(item)) {
-                out.add(source.startsWith("claude:") ? Target.CLAUDE_CODE : Target.CODEX);
-            }
-        });
-        return out;
-    }
+  private static Set<Target> had(Ledger ledger, Item item) {
+    var out = java.util.EnumSet.noneOf(Target.class);
+    var sources = new java.util.HashMap<>(ledger.imported());
+    sources.putAll(ledger.passed());
+    sources.forEach((source, i) -> {
+      if (i.equals(item)) {
+        out.add(source.startsWith("claude:") ? Target.CLAUDE_CODE : Target.CODEX);
+      }
+    });
+    return out;
+  }
 
-    @Property(tries = 300)
-    void theImportsSwitchesOnlyTurnTargetsOff(@ForAll("ledger") Ledger ledger) {
-        assertThat(ledger.defaults().map().values()).allSatisfy(targets -> assertThat(targets).doesNotContainValue(true));
-    }
+  @Property(tries = 300)
+  void theImportsSwitchesOnlyTurnTargetsOff(@ForAll("ledger") Ledger ledger) {
+    assertThat(ledger.defaults().map().values())
+        .allSatisfy(targets -> assertThat(targets).doesNotContainValue(true));
+  }
 
-    @Property(tries = 300)
-    void anItemImportedIsOnForTheAgentsThatHadItAlone(@ForAll("ledger") Ledger ledger) {
-        var defaults = ledger.defaults();
-        for (var item : ledger.imported().values()) {
-            var had = had(ledger, item);
-            for (var t : Target.values()) {
-                assertThat(defaults.on(item, t)).as(item + " for " + t).isEqualTo(had.contains(t));
-            }
-        }
+  @Property(tries = 300)
+  void anItemImportedIsOnForTheAgentsThatHadItAlone(@ForAll("ledger") Ledger ledger) {
+    var defaults = ledger.defaults();
+    for (var item : ledger.imported().values()) {
+      var had = had(ledger, item);
+      for (var t : Target.values()) {
+        assertThat(defaults.on(item, t)).as(item + " for " + t).isEqualTo(had.contains(t));
+      }
     }
+  }
 
-    @Property(tries = 300)
-    void anItemNeverCopiedInIsNotNamed(@ForAll("has") Set<Item> has, @ForAll("found") List<Import.Found> found) {
-        var plan = Import.plan(Ledger.EMPTY, has, found);
-        var named = plan.after().defaults().map().keySet();
-        assertThat(named).isEqualTo(new HashSet<>(plan.after().imported().values()));
-        assertThat(named).noneMatch(has::contains);
-    }
+  @Property(tries = 300)
+  void anItemNeverCopiedInIsNotNamed(
+      @ForAll("has") Set<Item> has, @ForAll("found") List<Import.Found> found) {
+    var plan = Import.plan(Ledger.EMPTY, has, found);
+    var named = plan.after().defaults().map().keySet();
+    assertThat(named).isEqualTo(new HashSet<>(plan.after().imported().values()));
+    assertThat(named).noneMatch(has::contains);
+  }
 
-    @Example
-    void aServerBothAgentsHadIsOnForBothAndNotForLotuspad() {
-        var claude = Import.Found.of(Origin.CLAUDE_CODE, Item.mcp("context7"));
-        var codex = Import.Found.of(Origin.CODEX, Item.mcp("context7"));
-        var skill = Import.Found.of(Origin.CODEX, Item.skill("pdf"));
-        var defaults = Import.plan(Ledger.EMPTY, Set.of(), List.of(claude, codex, skill)).after().defaults();
-        assertThat(defaults.on(Item.mcp("context7"), Target.CLAUDE_CODE)).isTrue();
-        assertThat(defaults.on(Item.mcp("context7"), Target.CODEX)).isTrue();
-        assertThat(defaults.on(Item.mcp("context7"), Target.LOTUS)).isFalse();
-        assertThat(defaults.on(Item.skill("pdf"), Target.CLAUDE_CODE)).isFalse();
-        assertThat(defaults.on(Item.skill("pdf"), Target.CODEX)).isTrue();
-    }
+  @Example
+  void aServerBothAgentsHadIsOnForBothAndNotForLotuspad() {
+    var claude = Import.Found.of(Origin.CLAUDE_CODE, Item.mcp("context7"));
+    var codex = Import.Found.of(Origin.CODEX, Item.mcp("context7"));
+    var skill = Import.Found.of(Origin.CODEX, Item.skill("pdf"));
+    var defaults =
+        Import.plan(Ledger.EMPTY, Set.of(), List.of(claude, codex, skill)).after().defaults();
+    assertThat(defaults.on(Item.mcp("context7"), Target.CLAUDE_CODE)).isTrue();
+    assertThat(defaults.on(Item.mcp("context7"), Target.CODEX)).isTrue();
+    assertThat(defaults.on(Item.mcp("context7"), Target.LOTUS)).isFalse();
+    assertThat(defaults.on(Item.skill("pdf"), Target.CLAUDE_CODE)).isFalse();
+    assertThat(defaults.on(Item.skill("pdf"), Target.CODEX)).isTrue();
+  }
 
-    @Example
-    void claudeCodesComesFirstAndCodexsIsPassedOver() {
-        var claude = Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review"));
-        var codex = Import.Found.of(Origin.CODEX, Item.skill("review"));
-        var plan = Import.plan(Ledger.EMPTY, Set.of(), List.of(claude, codex));
-        assertThat(plan.copy()).containsExactly(claude);
-        assertThat(plan.after().origin(Item.skill("review"))).contains(Origin.CLAUDE_CODE);
-        assertThat(plan.after().passed()).containsKey(codex.source());
-    }
+  @Example
+  void claudeCodesComesFirstAndCodexsIsPassedOver() {
+    var claude = Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review"));
+    var codex = Import.Found.of(Origin.CODEX, Item.skill("review"));
+    var plan = Import.plan(Ledger.EMPTY, Set.of(), List.of(claude, codex));
+    assertThat(plan.copy()).containsExactly(claude);
+    assertThat(plan.after().origin(Item.skill("review"))).contains(Origin.CLAUDE_CODE);
+    assertThat(plan.after().passed()).containsKey(codex.source());
+  }
 }

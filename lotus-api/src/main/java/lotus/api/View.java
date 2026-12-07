@@ -10,6 +10,6 @@ package lotus.api;
 @FunctionalInterface
 public interface View<S, M> {
 
-    /** The tree for {@code state}, built with {@code ui}. */
-    Node<M> render(S state, Ui<M> ui);
+  /** The tree for {@code state}, built with {@code ui}. */
+  Node<M> render(S state, Ui<M> ui);
 }

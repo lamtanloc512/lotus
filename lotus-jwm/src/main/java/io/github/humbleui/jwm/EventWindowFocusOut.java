@@ -4,5 +4,5 @@ import lombok.Data;
 
 @Data
 public class EventWindowFocusOut implements Event {
-    public static final EventWindowFocusOut INSTANCE = new EventWindowFocusOut();
+  public static final EventWindowFocusOut INSTANCE = new EventWindowFocusOut();
 }

@@ -4,5 +4,5 @@ import lombok.Data;
 
 @Data
 public class EventWindowScreenChange implements Event {
-    public static final EventWindowScreenChange INSTANCE = new EventWindowScreenChange();
+  public static final EventWindowScreenChange INSTANCE = new EventWindowScreenChange();
 }

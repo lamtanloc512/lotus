@@ -13,49 +13,60 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 
-/** Each backend's install line is one its platform's shell runs: on Windows, Command Prompt and PowerShell alike. */
+/**
+ * Each backend's install line is one its platform's shell runs: on Windows, Command Prompt and
+ * PowerShell alike.
+ */
 class InstallLinesTest {
 
-    private static final List<Function<Platform, String>> LINES =
-            List.of(ClaudeCode::install, Codex::install, OpenCode::install, ConsoleLogin::install);
+  private static final List<Function<Platform, String>> LINES =
+      List.of(ClaudeCode::install, Codex::install, OpenCode::install, ConsoleLogin::install);
 
-    /** What only a Unix shell understands, or what Command Prompt or Windows PowerShell 5 reads otherwise. */
-    static final List<String> UNIX_ONLY = List.of("brew ", "curl ", "| bash", "| sh", "apt", "~/", "$HOME", "export ",
-            "&&", "sudo ", "'");
+  /**
+   * What only a Unix shell understands, or what Command Prompt or Windows PowerShell 5 reads
+   * otherwise.
+   */
+  static final List<String> UNIX_ONLY =
+      List.of(
+          "brew ", "curl ", "| bash", "| sh", "apt", "~/", "$HOME", "export ", "&&", "sudo ", "'");
 
-    @Example
-    void windowsLinesAreWindowsCommands() {
-        for (var line : LINES) {
-            var windows = line.apply(Platform.WINDOWS);
-            assertThat(UNIX_ONLY).as(windows).noneMatch(windows::contains);
-            assertThat(windows).as("PowerShell blocks npm.ps1").doesNotStartWith("npm ");
-        }
+  @Example
+  void windowsLinesAreWindowsCommands() {
+    for (var line : LINES) {
+      var windows = line.apply(Platform.WINDOWS);
+      assertThat(UNIX_ONLY).as(windows).noneMatch(windows::contains);
+      assertThat(windows).as("PowerShell blocks npm.ps1").doesNotStartWith("npm ");
     }
+  }
 
-    @Example
-    void eachWindowsLineIsTheOneItsToolDocuments() {
-        assertThat(ClaudeCode.install(Platform.WINDOWS))
-                .isEqualTo("powershell -ExecutionPolicy ByPass -c \"irm https://claude.ai/install.ps1 | iex\"");
-        assertThat(Codex.install(Platform.WINDOWS))
-                .isEqualTo("powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"");
-        assertThat(OpenCode.install(Platform.WINDOWS)).isEqualTo("npm.cmd install -g @opencode/cli");
-        assertThat(ConsoleLogin.install(Platform.WINDOWS))
-                .isEqualTo("go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest");
-    }
+  @Example
+  void eachWindowsLineIsTheOneItsToolDocuments() {
+    assertThat(ClaudeCode.install(Platform.WINDOWS))
+        .isEqualTo(
+            "powershell -ExecutionPolicy ByPass -c \"irm https://claude.ai/install.ps1 | iex\"");
+    assertThat(Codex.install(Platform.WINDOWS))
+        .isEqualTo(
+            "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 |"
+                + " iex\"");
+    assertThat(OpenCode.install(Platform.WINDOWS)).isEqualTo("npm.cmd install -g @opencode/cli");
+    assertThat(ConsoleLogin.install(Platform.WINDOWS))
+        .isEqualTo("go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest");
+  }
 
-    @Property
-    void macOsAndLinuxShareALine(@ForAll("lines") Function<Platform, String> line) {
-        assertThat(line.apply(Platform.LINUX)).isEqualTo(line.apply(Platform.MAC));
-    }
+  @Property
+  void macOsAndLinuxShareALine(@ForAll("lines") Function<Platform, String> line) {
+    assertThat(line.apply(Platform.LINUX)).isEqualTo(line.apply(Platform.MAC));
+  }
 
-    @Example
-    void openCodeIsInstalledAtVersionTwoEverywhere() {
-        assertThat(OpenCode.install(Platform.MAC)).isEqualTo("curl -fsSL https://opencode.ai/v2/install | bash");
-        assertThat(OpenCode.install(Platform.WINDOWS)).doesNotContain("opencode-ai");
-    }
+  @Example
+  void openCodeIsInstalledAtVersionTwoEverywhere() {
+    assertThat(OpenCode.install(Platform.MAC))
+        .isEqualTo("curl -fsSL https://opencode.ai/v2/install | bash");
+    assertThat(OpenCode.install(Platform.WINDOWS)).doesNotContain("opencode-ai");
+  }
 
-    @net.jqwik.api.Provide
-    net.jqwik.api.Arbitrary<Function<Platform, String>> lines() {
-        return net.jqwik.api.Arbitraries.of(LINES);
-    }
+  @net.jqwik.api.Provide
+  net.jqwik.api.Arbitrary<Function<Platform, String>> lines() {
+    return net.jqwik.api.Arbitraries.of(LINES);
+  }
 }

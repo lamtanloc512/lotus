@@ -17,91 +17,129 @@ import net.jqwik.api.Provide;
 /** Laws of the text a selection of rendered text copies ({@link TextSelections#copied}). */
 class TextSelectionsLawsTest {
 
-    /** A text and the row it sits on. */
-    record Word(String content, int row) {
-    }
+  /** A text and the row it sits on. */
+  record Word(String content, int row) {}
 
-    @Provide
-    Arbitrary<List<Word>> words() {
-        var content = Arbitraries.strings().withCharRange('a', 'z').withChars(' ', '.').ofMinLength(1).ofMaxLength(8);
-        var word = Combinators.combine(content, Arbitraries.integers().between(0, 3)).as(Word::new);
-        return word.list().ofMinSize(1).ofMaxSize(8);
-    }
+  @Provide
+  Arbitrary<List<Word>> words() {
+    var content =
+        Arbitraries.strings()
+            .withCharRange('a', 'z')
+            .withChars(' ', '.')
+            .ofMinLength(1)
+            .ofMaxLength(8);
+    var word = Combinators.combine(content, Arbitraries.integers().between(0, 3)).as(Word::new);
+    return word.list().ofMinSize(1).ofMaxSize(8);
+  }
 
-    /** Pieces laid out as the words say: left to right on their row, rows 20 px apart, in the order given. */
-    static List<TextSelections.Piece> pieces(List<Word> words) {
-        var out = new ArrayList<TextSelections.Piece>();
-        float x = 0;
-        int row = 0;
-        for (int i = 0; i < words.size(); i++) {
-            var w = words.get(i);
-            int next = Math.max(row, w.row()); // rows never go back up: tree order is reading order
-            if (next != row) {
-                row = next;
-                x = 0;
-            }
-            float width = w.content().length() * 7;
-            var box = new LayoutBox<Object>(new Node.Text<>(w.content(), Style.empty()), new Rect(x, row * 20, width, 17.5f),
-                    List.of());
-            out.add(new TextSelections.Piece(NodeId.ROOT.child(i), box));
-            x += width;
-        }
-        return out;
+  /**
+   * Pieces laid out as the words say: left to right on their row, rows 20 px apart, in the order
+   * given.
+   */
+  static List<TextSelections.Piece> pieces(List<Word> words) {
+    var out = new ArrayList<TextSelections.Piece>();
+    float x = 0;
+    int row = 0;
+    for (int i = 0; i < words.size(); i++) {
+      var w = words.get(i);
+      int next = Math.max(row, w.row()); // rows never go back up: tree order is reading order
+      if (next != row) {
+        row = next;
+        x = 0;
+      }
+      float width = w.content().length() * 7;
+      var box =
+          new LayoutBox<Object>(
+              new Node.Text<>(w.content(), Style.empty()),
+              new Rect(x, row * 20, width, 17.5f),
+              List.of());
+      out.add(new TextSelections.Piece(NodeId.ROOT.child(i), box));
+      x += width;
     }
+    return out;
+  }
 
-    private static TextSelection.Mark mark(List<TextSelections.Piece> pieces, int piece, int index) {
-        var p = pieces.get(Math.floorMod(piece, pieces.size()));
-        return new TextSelection.Mark(p.id(), Math.floorMod(index, p.content().length() + 1));
-    }
+  private static TextSelection.Mark mark(List<TextSelections.Piece> pieces, int piece, int index) {
+    var p = pieces.get(Math.floorMod(piece, pieces.size()));
+    return new TextSelection.Mark(p.id(), Math.floorMod(index, p.content().length() + 1));
+  }
 
-    private static String copied(List<TextSelections.Piece> pieces, TextSelection.Mark from, TextSelection.Mark to) {
-        return TextSelections.copied(TextSelections.parts(pieces, new TextSelection(from, to)));
-    }
+  private static String copied(
+      List<TextSelections.Piece> pieces, TextSelection.Mark from, TextSelection.Mark to) {
+    return TextSelections.copied(TextSelections.parts(pieces, new TextSelection(from, to)));
+  }
 
-    /** Law: a selection over the whole of one text copies its content. */
-    @Property
-    void allOfOneTextCopiesItsContent(@ForAll("words") List<Word> words, @ForAll int which) {
-        var pieces = pieces(words);
-        var p = pieces.get(Math.floorMod(which, pieces.size()));
-        assertThat(copied(pieces, new TextSelection.Mark(p.id(), 0), new TextSelection.Mark(p.id(), p.content().length())))
-                .isEqualTo(p.content());
-    }
+  /** Law: a selection over the whole of one text copies its content. */
+  @Property
+  void allOfOneTextCopiesItsContent(@ForAll("words") List<Word> words, @ForAll int which) {
+    var pieces = pieces(words);
+    var p = pieces.get(Math.floorMod(which, pieces.size()));
+    assertThat(
+            copied(
+                pieces,
+                new TextSelection.Mark(p.id(), 0),
+                new TextSelection.Mark(p.id(), p.content().length())))
+        .isEqualTo(p.content());
+  }
 
-    /** Law: dragged from either end, a selection copies the same text. */
-    @Property
-    void eitherEndGivesTheSameText(@ForAll("words") List<Word> words, @ForAll int a, @ForAll int ai, @ForAll int f,
-                                   @ForAll int fi) {
-        var pieces = pieces(words);
-        var anchor = mark(pieces, a, ai);
-        var focus = mark(pieces, f, fi);
-        assertThat(copied(pieces, anchor, focus)).isEqualTo(copied(pieces, focus, anchor));
-    }
+  /** Law: dragged from either end, a selection copies the same text. */
+  @Property
+  void eitherEndGivesTheSameText(
+      @ForAll("words") List<Word> words,
+      @ForAll int a,
+      @ForAll int ai,
+      @ForAll int f,
+      @ForAll int fi) {
+    var pieces = pieces(words);
+    var anchor = mark(pieces, a, ai);
+    var focus = mark(pieces, f, fi);
+    assertThat(copied(pieces, anchor, focus)).isEqualTo(copied(pieces, focus, anchor));
+  }
 
-    /** Law: from the start of the first of a run of words that carry their trailing space to the end of the last: them joined. */
-    @Property
-    void wordsWithTheirSpacesCopyJoined(@ForAll("words") List<Word> words) {
-        var spaced = words.stream().map(w -> new Word(w.content().strip() + "x ", w.row())).toList();
-        var pieces = pieces(spaced);
-        var all = copied(pieces, new TextSelection.Mark(pieces.getFirst().id(), 0),
-                new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length()));
-        assertThat(all).isEqualTo(String.join("", spaced.stream().map(Word::content).toList()));
-    }
+  /**
+   * Law: from the start of the first of a run of words that carry their trailing space to the end
+   * of the last: them joined.
+   */
+  @Property
+  void wordsWithTheirSpacesCopyJoined(@ForAll("words") List<Word> words) {
+    var spaced = words.stream().map(w -> new Word(w.content().strip() + "x ", w.row())).toList();
+    var pieces = pieces(spaced);
+    var all =
+        copied(
+            pieces,
+            new TextSelection.Mark(pieces.getFirst().id(), 0),
+            new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length()));
+    assertThat(all).isEqualTo(String.join("", spaced.stream().map(Word::content).toList()));
+  }
 
-    /** Law: what is copied is the characters selected, in order, with only line breaks put between them. */
-    @Property
-    void onlyLineBreaksAreAdded(@ForAll("words") List<Word> words, @ForAll int a, @ForAll int ai, @ForAll int f,
-                                @ForAll int fi) {
-        var pieces = pieces(words);
-        var parts = TextSelections.parts(pieces, new TextSelection(mark(pieces, a, ai), mark(pieces, f, fi)));
-        var bare = new StringBuilder();
-        parts.forEach(p -> bare.append(p.piece().content(), p.from(), p.to()));
-        assertThat(TextSelections.copied(parts).replace("\n", "")).isEqualTo(bare.toString().replace("\n", ""));
-    }
+  /**
+   * Law: what is copied is the characters selected, in order, with only line breaks put between
+   * them.
+   */
+  @Property
+  void onlyLineBreaksAreAdded(
+      @ForAll("words") List<Word> words,
+      @ForAll int a,
+      @ForAll int ai,
+      @ForAll int f,
+      @ForAll int fi) {
+    var pieces = pieces(words);
+    var parts =
+        TextSelections.parts(pieces, new TextSelection(mark(pieces, a, ai), mark(pieces, f, fi)));
+    var bare = new StringBuilder();
+    parts.forEach(p -> bare.append(p.piece().content(), p.from(), p.to()));
+    assertThat(TextSelections.copied(parts).replace("\n", ""))
+        .isEqualTo(bare.toString().replace("\n", ""));
+  }
 
-    @Example
-    void textsOneAboveTheOtherAreCopiedOnTheirOwnLines() {
-        var pieces = pieces(List.of(new Word("First", 0), new Word("line", 0), new Word("Second", 1)));
-        assertThat(copied(pieces, new TextSelection.Mark(pieces.get(0).id(), 2),
-                new TextSelection.Mark(pieces.get(2).id(), 3))).isEqualTo("rstline\nSec");
-    }
+  @Example
+  void textsOneAboveTheOtherAreCopiedOnTheirOwnLines() {
+    var pieces = pieces(List.of(new Word("First", 0), new Word("line", 0), new Word("Second", 1)));
+    assertThat(
+            copied(
+                pieces,
+                new TextSelection.Mark(pieces.get(0).id(), 2),
+                new TextSelection.Mark(pieces.get(2).id(), 3)))
+        .isEqualTo("rstline\nSec");
+  }
 }

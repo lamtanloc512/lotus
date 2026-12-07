@@ -4,5 +4,5 @@ import lombok.Data;
 
 @Data
 public class EventWindowRestore implements Event {
-    public static final EventWindowRestore INSTANCE = new EventWindowRestore();
+  public static final EventWindowRestore INSTANCE = new EventWindowRestore();
 }

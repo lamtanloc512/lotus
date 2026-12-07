@@ -6,51 +6,60 @@ import lombok.*;
 import org.jetbrains.annotations.*;
 
 public class LayerMetalSkija extends LayerMetal {
-    @Getter @Setter @ApiStatus.Internal public SurfaceOrigin _origin = SurfaceOrigin.TOP_LEFT;
-    @Getter @Setter @ApiStatus.Internal public ColorType _colorFormat = ColorType.BGRA_8888;
-    @Getter @Setter @ApiStatus.Internal public ColorSpace _colorSpace = null;
-    @Getter @Setter @ApiStatus.Internal public SurfaceProps _surfaceProps = new SurfaceProps(PixelGeometry.UNKNOWN);
+  @Getter @Setter @ApiStatus.Internal public SurfaceOrigin _origin = SurfaceOrigin.TOP_LEFT;
+  @Getter @Setter @ApiStatus.Internal public ColorType _colorFormat = ColorType.BGRA_8888;
+  @Getter @Setter @ApiStatus.Internal public ColorSpace _colorSpace = null;
 
-    @Getter @ApiStatus.Internal public DirectContext _directContext;
+  @Getter @Setter @ApiStatus.Internal
+  public SurfaceProps _surfaceProps = new SurfaceProps(PixelGeometry.UNKNOWN);
 
-    @Override
-    public void attach(Window window) {
-        super.attach(window);
-        _directContext = DirectContext.makeMetal(getDevicePtr(), getQueuePtr());
+  @Getter @ApiStatus.Internal public DirectContext _directContext;
+
+  @Override
+  public void attach(Window window) {
+    super.attach(window);
+    _directContext = DirectContext.makeMetal(getDevicePtr(), getQueuePtr());
+  }
+
+  @Override
+  public void frame() {
+    if (_colorSpace == null) {
+      _colorSpace = LayerSkija.windowColorSpace(_window);
     }
 
-    @Override
-    public void frame() {
-        if (_colorSpace == null) {
-            _colorSpace = LayerSkija.windowColorSpace(_window);
-        }
+    try (BackendRenderTarget _renderTarget =
+            BackendRenderTarget.makeMetal(_width, _height, nextDrawableTexturePtr());
+        Surface _surface =
+            Surface.wrapBackendRenderTarget(
+                _directContext,
+                _renderTarget,
+                _origin,
+                _colorFormat,
+                _colorSpace,
+                _surfaceProps); ) {
+      _window.accept(new EventFrameSkija(_surface));
 
-        try (BackendRenderTarget _renderTarget = BackendRenderTarget.makeMetal(_width, _height, nextDrawableTexturePtr());
-             Surface _surface = Surface.wrapBackendRenderTarget(_directContext, _renderTarget, _origin, _colorFormat, _colorSpace, _surfaceProps);)
-        {
-            _window.accept(new EventFrameSkija(_surface));
-
-            _directContext.flushAndSubmit(_surface);
-            swapBuffers();
-        }
+      _directContext.flushAndSubmit(_surface);
+      swapBuffers();
     }
+  }
 
-    @Override
-    public void reconfigure() {
-        if (_colorSpace != null) {
-            _colorSpace.close();
-        };
-        _colorSpace = null;
-        super.reconfigure();
+  @Override
+  public void reconfigure() {
+    if (_colorSpace != null) {
+      _colorSpace.close();
     }
+    _colorSpace = null;
+    super.reconfigure();
+  }
 
-    @Override
-    public void close() {
-        assert !isClosed();
-        if (_directContext != null) {
-            _directContext.abandon();
-            _directContext.close();
-        }
-        super.close();
+  @Override
+  public void close() {
+    assert !isClosed();
+    if (_directContext != null) {
+      _directContext.abandon();
+      _directContext.close();
     }
+    super.close();
+  }
 }

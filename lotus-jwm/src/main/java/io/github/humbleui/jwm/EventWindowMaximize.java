@@ -4,5 +4,5 @@ import lombok.Data;
 
 @Data
 public class EventWindowMaximize implements Event {
-    public static final EventWindowMaximize INSTANCE = new EventWindowMaximize();
+  public static final EventWindowMaximize INSTANCE = new EventWindowMaximize();
 }

@@ -8,13 +8,13 @@ import java.util.Objects;
  * @param value the name, not blank
  */
 public record ProcessId(String value) {
-    /**
-     * @throws IllegalArgumentException if {@code value} is blank
-     */
-    public ProcessId {
-        Objects.requireNonNull(value, "value");
-        if (value.isBlank()) {
-            throw new IllegalArgumentException("A process id cannot be blank: '" + value + "'");
-        }
+  /**
+   * @throws IllegalArgumentException if {@code value} is blank
+   */
+  public ProcessId {
+    Objects.requireNonNull(value, "value");
+    if (value.isBlank()) {
+      throw new IllegalArgumentException("A process id cannot be blank: '" + value + "'");
     }
+  }
 }

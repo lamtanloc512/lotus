@@ -17,71 +17,77 @@ import java.util.Objects;
  */
 public final class Commands {
 
-    private static final java.util.regex.Pattern QUIET =
-            java.util.regex.Pattern.compile("\\s*(?:2>&1|[12&]?>\\s*/dev/null)(?![^\\s;&|])");
+  private static final java.util.regex.Pattern QUIET =
+      java.util.regex.Pattern.compile("\\s*(?:2>&1|[12&]?>\\s*/dev/null)(?![^\\s;&|])");
 
-    private Commands() {
+  private Commands() {}
+
+  /** Whether {@code command} may run under {@code patterns}. */
+  public static boolean allowed(List<String> patterns, String command) {
+    Objects.requireNonNull(patterns, "patterns");
+    Objects.requireNonNull(command, "command");
+    command = QUIET.matcher(command).replaceAll("");
+    if (command.contains("`")
+        || command.contains("$(")
+        || command.contains("${")
+        || command.contains("\n")
+        || command.contains("\r")
+        || hasOperatorOutsideQuotes(command)) {
+      return false; // substitutions, redirections, background jobs, several lines: always ask
     }
-
-    /** Whether {@code command} may run under {@code patterns}. */
-    public static boolean allowed(List<String> patterns, String command) {
-        Objects.requireNonNull(patterns, "patterns");
-        Objects.requireNonNull(command, "command");
-        command = QUIET.matcher(command).replaceAll("");
-        if (command.contains("`") || command.contains("$(") || command.contains("${") || command.contains("\n")
-                || command.contains("\r") || hasOperatorOutsideQuotes(command)) {
-            return false; // substitutions, redirections, background jobs, several lines: always ask
-        }
-        var parts = command.split("&&|\\|\\||;|\\|");
-        for (var part : parts) {
-            var p = part.strip();
-            if (p.isEmpty() || patterns.stream().noneMatch(pattern -> matches(pattern.strip(), p))) {
-                return false;
-            }
-        }
-        return parts.length > 0;
-    }
-
-    /** Whether {@code command} has a single {@code &}, a {@code <} or a {@code >} outside single and double quotes. */
-    static boolean hasOperatorOutsideQuotes(String command) {
-        char quote = 0;
-        for (int i = 0; i < command.length(); i++) {
-            char c = command.charAt(i);
-            if (quote == '\'') {
-                quote = c == '\'' ? 0 : quote;
-            } else if (c == '\\') {
-                i++;
-            } else if (quote == '"') {
-                quote = c == '"' ? 0 : quote;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '<' || c == '>') {
-                return true;
-            } else if (c == '&') {
-                if (i + 1 < command.length() && command.charAt(i + 1) == '&') {
-                    i++;
-                } else {
-                    return true;
-                }
-            }
-        }
+    var parts = command.split("&&|\\|\\||;|\\|");
+    for (var part : parts) {
+      var p = part.strip();
+      if (p.isEmpty() || patterns.stream().noneMatch(pattern -> matches(pattern.strip(), p))) {
         return false;
+      }
     }
+    return parts.length > 0;
+  }
 
-    /** Whether one simple command matches one pattern. */
-    static boolean matches(String pattern, String command) {
-        var c = command.replaceAll("\\s+", " ");
-        var p = pattern.replaceAll("\\s+", " ");
-        if (p.isEmpty()) {
-            return false;
+  /**
+   * Whether {@code command} has a single {@code &}, a {@code <} or a {@code >} outside single and
+   * double quotes.
+   */
+  static boolean hasOperatorOutsideQuotes(String command) {
+    char quote = 0;
+    for (int i = 0; i < command.length(); i++) {
+      char c = command.charAt(i);
+      if (quote == '\'') {
+        quote = c == '\'' ? 0 : quote;
+      } else if (c == '\\') {
+        i++;
+      } else if (quote == '"') {
+        quote = c == '"' ? 0 : quote;
+      } else if (c == '\'' || c == '"') {
+        quote = c;
+      } else if (c == '<' || c == '>') {
+        return true;
+      } else if (c == '&') {
+        if (i + 1 < command.length() && command.charAt(i + 1) == '&') {
+          i++;
+        } else {
+          return true;
         }
-        if (p.equals("*")) {
-            return true;
-        }
-        if (p.endsWith(" *")) {
-            var head = p.substring(0, p.length() - 2);
-            return c.equals(head) || c.startsWith(head + " ");
-        }
-        return c.equals(p);
+      }
     }
+    return false;
+  }
+
+  /** Whether one simple command matches one pattern. */
+  static boolean matches(String pattern, String command) {
+    var c = command.replaceAll("\\s+", " ");
+    var p = pattern.replaceAll("\\s+", " ");
+    if (p.isEmpty()) {
+      return false;
+    }
+    if (p.equals("*")) {
+      return true;
+    }
+    if (p.endsWith(" *")) {
+      var head = p.substring(0, p.length() - 2);
+      return c.equals(head) || c.startsWith(head + " ");
+    }
+    return c.equals(p);
+  }
 }
