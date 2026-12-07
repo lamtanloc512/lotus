@@ -450,4 +450,18 @@ class LspClientsTest {
                 "import java.util.List;\n"));
         assertThat(LspClients.completion(new org.eclipse.lsp4j.CompletionItem("x")).also()).isEmpty();
     }
+
+    @Example
+    void aSnippetIsTypedAsItsTextAndKeepsItsStops() {
+        var item = new org.eclipse.lsp4j.CompletionItem("substring");
+        item.setInsertText("substring(${1:beginIndex}, ${2:endIndex})$0");
+        item.setInsertTextFormat(org.eclipse.lsp4j.InsertTextFormat.Snippet);
+        var c = LspClients.completion(item);
+        assertThat(c.insert()).isEqualTo("substring(beginIndex, endIndex)");
+        assertThat(c.stops()).extracting(Snippet.Stop::number).containsExactly(1, 2, 0);
+        var plain = new org.eclipse.lsp4j.CompletionItem("trim");
+        plain.setInsertText("trim()$0");
+        plain.setInsertTextFormat(org.eclipse.lsp4j.InsertTextFormat.Snippet);
+        assertThat(LspClients.completion(plain).stops()).as("nowhere to go but the end").isEmpty();
+    }
 }

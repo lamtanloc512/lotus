@@ -93,7 +93,7 @@ final class Lsp {
      *
      * @param label  what the list shows
      * @param detail more about it (a signature, a type), or {@code ""}
-     * @param insert what goes in, snippets already flattened
+     * @param insert what goes in: for a snippet, its text without its marks ({@link Snippet#text})
      * @param kind   what it is
      * @param edit   the exact edit to make, when the server gave one ({@code insert} then is its text)
      * @param sort   the key the server sorts by
@@ -102,9 +102,11 @@ final class Lsp {
      * @param doc    what it is, as the server's Markdown (or plain text), or {@code ""}
      * @param ref    names the server's item for {@code completionItem/resolve}, which fills in what a listing leaves
      *               out; {@code 0} when there is nothing to ask (the server does not resolve, or it was resolved)
+     * @param stops  where Tab goes in {@code insert} once it is typed, when it is a snippet ({@link Snippet#stops}, the
+     *               final stop last); empty for plain text
      */
     record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
-                      List<Edit> also, String doc, long ref) {
+                      List<Edit> also, String doc, long ref, List<Snippet.Stop> stops) {
         Completion {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(detail, "detail");
@@ -114,6 +116,13 @@ final class Lsp {
             Objects.requireNonNull(sort, "sort");
             also = List.copyOf(also);
             Objects.requireNonNull(doc, "doc");
+            stops = List.copyOf(stops);
+        }
+
+        /** One with plain text to type. */
+        Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
+                   List<Edit> also, String doc, long ref) {
+            this(label, detail, insert, kind, edit, sort, also, doc, ref, List.of());
         }
 
         /** One that changes nothing but the word it completes, with nothing more to ask. */
@@ -137,7 +146,7 @@ final class Lsp {
         return new Completion(listed.label(), answer.detail().isBlank() ? listed.detail() : answer.detail(),
                 listed.insert(), listed.kind(), listed.edit(), listed.sort(),
                 listed.also().isEmpty() ? answer.also() : listed.also(),
-                answer.doc().isBlank() ? listed.doc() : answer.doc(), 0);
+                answer.doc().isBlank() ? listed.doc() : answer.doc(), 0, listed.stops());
     }
 
     /**
@@ -572,42 +581,6 @@ final class Lsp {
         exact.addAll(starts);
         exact.addAll(contains);
         return List.copyOf(exact.subList(0, Math.min(limit, exact.size())));
-    }
-
-    /** A snippet's text without its tab stops and placeholders: {@code foo(${1:x})$0} as {@code foo(x)}. */
-    static String flatten(String snippet) {
-        var out = new StringBuilder();
-        for (int i = 0; i < snippet.length(); i++) {
-            char c = snippet.charAt(i);
-            if (c == '\\' && i + 1 < snippet.length()) {
-                out.append(snippet.charAt(++i));
-            } else if (c == '$' && i + 1 < snippet.length() && Character.isDigit(snippet.charAt(i + 1))) {
-                while (i + 1 < snippet.length() && Character.isDigit(snippet.charAt(i + 1))) {
-                    i++;
-                }
-            } else if (c == '$' && i + 1 < snippet.length() && snippet.charAt(i + 1) == '{') {
-                int colon = -1;
-                int depth = 0;
-                int j = i + 1;
-                for (; j < snippet.length(); j++) {
-                    char d = snippet.charAt(j);
-                    if (d == '{') {
-                        depth++;
-                    } else if (d == '}' && --depth == 0) {
-                        break;
-                    } else if (d == ':' && colon < 0 && depth == 1) {
-                        colon = j;
-                    }
-                }
-                if (colon > 0 && j < snippet.length()) {
-                    out.append(flatten(snippet.substring(colon + 1, j)));
-                }
-                i = Math.min(j, snippet.length() - 1);
-            } else {
-                out.append(c);
-            }
-        }
-        return out.toString();
     }
 
     /**

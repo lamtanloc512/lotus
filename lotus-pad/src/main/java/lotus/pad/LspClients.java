@@ -1066,8 +1066,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 edit = Optional.of(new Lsp.Edit(span(e.getRight().getInsert()), insert));
             }
         }
+        List<Snippet.Stop> stops = List.of();
         if (snippet) {
-            insert = Lsp.flatten(insert);
+            var read = Snippet.parse(insert);
+            insert = read.text();
+            stops = read.hasStops() ? read.stops() : List.of();
             var finalInsert = insert;
             edit = edit.map(x -> new Lsp.Edit(x.span(), finalInsert));
         }
@@ -1085,7 +1088,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 ? item.getDocumentation().getLeft() : item.getDocumentation().getRight().getValue();
         return new Lsp.Completion(item.getLabel(), detail.lines().findFirst().orElse(""), insert, kind(item.getKind()),
                 edit, item.getSortText() != null ? item.getSortText() : item.getLabel(), also,
-                doc == null ? "" : doc.strip(), ref);
+                doc == null ? "" : doc.strip(), ref, stops);
     }
 
     private static Lsp.Kind kind(CompletionItemKind k) {

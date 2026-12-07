@@ -37,3 +37,10 @@
   từ lúc đó chưa gõ gì, ngược lại ở chỗ đang gõ, dịch theo các sửa đổi đó. Chữ và import là hai bước undo. Luật trong
   `LspLawsTest` (`lateEditsLeaveTheTypedWordAndWhatFollows`); test trong `CodeTest`
   (`aCompletionTypedBeforeItWasResolvedGetsItsImportWhenTheAnswerComes`).
+- **Snippet được đọc, không làm phẳng.** `Snippet.parse` đọc cú pháp snippet của giao thức bằng tay và không bao giờ
+  lỗi (phần không đọc được thì là chữ): điểm dừng, placeholder lồng nhau, lựa chọn (lấy cái đầu), biến (giá trị mặc
+  định, không có thì rỗng) và ký tự thoát. Một điểm dừng viết lại thì lặp lại placeholder đầu tiên của nó; điểm dừng
+  nằm trong chính placeholder của nó thì rỗng. `Lsp.Completion.insert` là chữ của snippet và `stops` là các chỗ Tab
+  đi qua (rỗng khi điểm dừng duy nhất là cuối), thay cho `Lsp.flatten`. Luật trong `SnippetLawsTest` (chữ thường đọc ra
+  chính nó; snippet ghép từ các phần đọc ra đúng chữ của chúng, điểm dừng đánh số tăng dần với điểm cuối đứng cuối,
+  các khoảng của một điểm dừng theo thứ tự và chứa cùng một chữ).

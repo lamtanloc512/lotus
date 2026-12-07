@@ -38,3 +38,10 @@
   the word while nothing was typed since, else stays where typing left it, moved by those edits. The word and its
   import are two steps of undo. Laws in `LspLawsTest` (`lateEditsLeaveTheTypedWordAndWhatFollows`); test in `CodeTest`
   (`aCompletionTypedBeforeItWasResolvedGetsItsImportWhenTheAnswerComes`).
+- **Snippets are read, not flattened.** `Snippet.parse` reads the protocol's snippet syntax by hand and never fails
+  (what does not read is text): stops, nested placeholders, choices (the first), variables (their default, else
+  nothing) and escapes. A stop written again mirrors the first placeholder given for it; a stop inside its own
+  placeholder is nothing. `Lsp.Completion.insert` is the snippet's text and `stops` where Tab goes in it (empty when the
+  only stop is the end), replacing `Lsp.flatten`. Laws in `SnippetLawsTest` (plain text reads as itself; a snippet
+  built from parts reads as their text, its stops numbered upwards with the final one last, each stop's ranges in order
+  and holding the same text).

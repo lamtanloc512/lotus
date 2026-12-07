@@ -599,13 +599,6 @@ class LspLawsTest {
     }
 
     @Example
-    void snippetsLoseTheirPlaceholders() {
-        assertThat(Lsp.flatten("greet(${1:name}, ${2:greeting})$0")).isEqualTo("greet(name, greeting)");
-        assertThat(Lsp.flatten("for ${1:x} in ${2:${3:xs}}:")).isEqualTo("for x in xs:");
-        assertThat(Lsp.flatten("price: \\$5")).isEqualTo("price: $5");
-    }
-
-    @Example
     void acceptingReplacesTheWordBeforeTheCaret() {
         var c = new Lsp.Completion("path", "module", "path", Lsp.Kind.MODULE, Optional.empty(), "a");
         var done = Lsp.accept("os.pa\n", 3, 5, c);
