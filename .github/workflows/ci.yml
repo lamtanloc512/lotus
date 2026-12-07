@@ -1,22 +1,69 @@
-# Builds lotus-ui and runs every test (unit, property and headless UI tests) on each push and pull request.
+# Builds lotus-ui and runs its tests (unit, property and headless UI tests) on each push to main and pull request.
 # Tests that start real language servers are skipped (-Dlotus.skipRealServers=true); Skia draws on the CPU.
 # macOS and Windows run the modules that need no window or Linux-only setup; they are a first attempt, not yet seen
 # green, so they report without blocking (continue-on-error) until they have been.
 # AccessKit's library is built from its pinned release so the screen reader bridge is tested against it; the tests run
 # in a D-Bus session with AT-SPI, where AtSpiBridgeTest reads the bridge's tree through pyatspi as Orca would.
+# Only what a change can break is built and tested: a change no build reads (the site, the docs, Markdown) starts no run,
+# and a change inside modules tests those modules and the ones that depend on them (.github/scripts/affected-modules.sh).
+# A change to the parent pom or to CI itself, or a push whose base is unknown, tests everything.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "site/**"
+      - "docs/**"
+      - "spike/**"
+      - ".claude/**"
+      - "**.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "lotus-pad/packaging/**"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths-ignore:
+      - "site/**"
+      - "docs/**"
+      - "spike/**"
+      - ".claude/**"
+      - "**.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "lotus-pad/packaging/**"
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  verify:
+  changes:
     runs-on: ubuntu-24.04
+    outputs:
+      modules: ${{ steps.pick.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          modules=$(.github/scripts/affected-modules.sh "$BASE" "$GITHUB_SHA")
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          echo "Modules to test: ${modules:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: changes
+    if: needs.changes.outputs.modules != ''
+    runs-on: ubuntu-24.04
+    env:
+      MODULES: ${{ needs.changes.outputs.modules }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -31,18 +78,26 @@ jobs:
           dbus at-spi2-core python3-pyatspi gir1.2-atspi-2.0
           && fc-cache -f
       - name: AccessKit's library, for the screen reader bridge's tests
+        if: env.MODULES == 'all' || contains(format(',{0},', env.MODULES), ',lotus-desktop,')
         uses: actions/cache@v4
         with:
           path: ~/.cache/lotus-accesskit
           key: accesskit-${{ runner.os }}-${{ hashFiles('lotus-desktop/native/build-accesskit.sh') }}
-      - run: lotus-desktop/native/build-accesskit.sh ~/.cache/lotus-accesskit/libaccesskit.so
+      - if: env.MODULES == 'all' || contains(format(',{0},', env.MODULES), ',lotus-desktop,')
+        run: lotus-desktop/native/build-accesskit.sh ~/.cache/lotus-accesskit/libaccesskit.so
+      - name: The other modules' jars, untested, for the modules under test to build against
+        if: env.MODULES != 'all'
+        run: mvn -B -q install -DskipTests
       - name: Build and test
         run: >-
           LOTUS_ACCESSKIT=~/.cache/lotus-accesskit/libaccesskit.so
           dbus-run-session -- mvn -B -e verify -Dlotus.skipRealServers=true
+          ${{ env.MODULES != 'all' && format('-pl {0}', env.MODULES) || '' }}
 
   portable:
     name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.modules != ''
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
     strategy:
@@ -59,11 +114,30 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - name: The modules of this machine the change can break
+        id: pick
+        env:
+          AFFECTED: ${{ needs.changes.outputs.modules }}
+          MINE: ${{ matrix.modules }}
+        run: |
+          if [ "$AFFECTED" = all ]; then
+            echo "modules=$MINE" >> "$GITHUB_OUTPUT"
+          else
+            echo "modules=$(tr , '\n' <<<"$MINE" | grep -Fxf <(tr , '\n' <<<"$AFFECTED") | paste -sd, -)" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.pick.outputs.modules != ''
+        uses: actions/checkout@v5
+      - if: steps.pick.outputs.modules != ''
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
+      - name: The modules they build against, untested
+        if: steps.pick.outputs.modules != '' && steps.pick.outputs.modules != matrix.modules
+        run: mvn -B -q -pl "${{ matrix.modules }}" -am install -DskipTests
       - name: Build and test the modules that need no window
-        run: mvn -B -e -pl "${{ matrix.modules }}" -am verify -Dlotus.skipRealServers=true
+        if: steps.pick.outputs.modules != ''
+        run: >-
+          mvn -B -e verify -Dlotus.skipRealServers=true
+          ${{ steps.pick.outputs.modules == matrix.modules && format('-am -pl {0}', matrix.modules) || format('-pl {0}', steps.pick.outputs.modules) }}
