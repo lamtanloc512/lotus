@@ -687,7 +687,6 @@ final class PadView {
                 pills.add(keyed);
                 continue;
             }
-            // the dragged tab takes this one's place: after it when it comes from before it, else before it
             var tabs = h.layout().tabs();
             boolean after = tabs.indexOf(drop.get().id()) < tabs.indexOf(id);
             pills.add((after ? ui.row(keyed, dropBar(k)) : ui.row(dropBar(k), keyed)).gap(t.space(0.5f))

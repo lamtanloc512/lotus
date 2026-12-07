@@ -109,12 +109,10 @@ final class Harness {
      * @param library  the sessions kept on disk
      * @param suggest  the composer's caret and what its popup offers for the {@code @} or {@code /} typed there
      * @param drop     the session tab being dragged and the pill it would take the place of, while one is
-     * @param quiet    the shown session's composer leaves the keyboard where it is when it comes: the session was
-     *                 shown beside the code by a change of session, not by opening the panel or the view
      */
     record State(View view, List<Session> sessions, int current, Map<String, String> drafts, Optional<Dialog> dialog, boolean ready,
                  String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout,
-                 Library library, Suggestions.State suggest, Optional<TabDrop> drop, boolean quiet) {
+                 Library library, Suggestions.State suggest, Optional<TabDrop> drop) {
 
         State {
             Objects.requireNonNull(drop, "drop");
@@ -141,17 +139,16 @@ final class Harness {
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, Map.of(), Optional.empty(), ready, "", model, 1,
                     lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, Chat.EMPTY, 0),
-                    Library.EMPTY, Suggestions.State.NONE, Optional.empty(), false);
+                    Library.EMPTY, Suggestions.State.NONE, Optional.empty());
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library, suggest, drop, quiet);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library, suggest, drop);
         }
 
         State layout(Layout l) {
-            boolean q = quiet && !(l.right() && !layout.right());
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop, q);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop);
         }
 
         Session session() {
@@ -166,8 +163,7 @@ final class Harness {
         /** {@code v} shown; another view brings back its own right-hand panel ({@link Layout#swapped}). */
         State view(View v) {
             var l = v == view ? layout : layout.swapped();
-            return new State(v, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop,
-                    quiet && v == view);
+            return new State(v, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop);
         }
 
         /** The request being written in the shown session. */
@@ -191,28 +187,26 @@ final class Harness {
             } else {
                 map.put(id, d);
             }
-            return new State(view, sessions, current, map, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop, quiet);
+            return new State(view, sessions, current, map, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, drafts, d, ready, keyDraft, model, made, effort, layout, library, suggest, drop, quiet);
+            return new State(view, sessions, current, drafts, d, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, drafts, dialog, ready, k, model, made, effort, layout, library, suggest, drop, quiet);
+            return new State(view, sessions, current, drafts, dialog, ready, k, model, made, effort, layout, library, suggest, drop);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, drafts, dialog, true, "", modelName, made, effort, layout, library, suggest, drop, quiet);
+            return new State(view, sessions, current, drafts, dialog, true, "", modelName, made, effort, layout, library, suggest, drop);
         }
 
         /** Session {@code i} shown with its own draft, opened as a tab if it was not; another session's popup closes. */
         State current(int i) {
             var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
-            boolean same = id.equals(session().id());
-            var s = same ? suggest : suggest.elsewhere();
-            return new State(view, sessions, i, drafts, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, s, drop,
-                    same ? quiet : view == View.EDITOR);
+            var s = id.equals(session().id()) ? suggest : suggest.elsewhere();
+            return new State(view, sessions, i, drafts, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, s, drop);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -223,7 +217,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop, quiet);
+            return new State(view, list, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         Optional<Session> byId(String id) {
@@ -239,20 +233,20 @@ final class Harness {
                     s.backend()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
             return new State(View.AGENT, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1,
-                    effort, tabs, library.readBack(id, file, s.items().size()), suggest.elsewhere(), drop, false);
+                    effort, tabs, library.readBack(id, file, s.items().size()), suggest.elsewhere(), drop);
         }
 
         State drop(Optional<TabDrop> d) {
             return d.equals(drop) ? this : new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made,
-                    effort, layout, library, suggest, d, quiet);
+                    effort, layout, library, suggest, d);
         }
 
         State suggest(Suggestions.State s) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, s, drop, quiet);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, s, drop);
         }
 
         State library(Library l) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest, drop, quiet);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest, drop);
         }
 
         /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
@@ -269,7 +263,7 @@ final class Harness {
             var kept = new HashMap<>(drafts);
             kept.remove(gone);
             return new State(view, list, shown, kept, dialog, ready, keyDraft, model, n, effort, tabs, library,
-                    i == current ? suggest.elsewhere() : suggest, drop, i == current ? view == View.EDITOR : quiet);
+                    i == current ? suggest.elsewhere() : suggest, drop);
         }
 
         /** A new, empty session in {@code mode}, shown. */
@@ -281,7 +275,7 @@ final class Harness {
                 opened = opened.right(true).chat(opened.chat().overview(false));
             }
             return new State(view, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    opened, library, suggest.elsewhere(), drop, view != View.AGENT);
+                    opened, library, suggest.elsewhere(), drop);
         }
     }
 
@@ -795,14 +789,20 @@ final class Harness {
     }
 
     /**
-     * The request being written in session {@code session}'s composer changed; {@code ""} names the shown session. A
-     * composer names its own session, so a keystroke that arrives after the shown session changed still lands there.
+     * The request being written in session {@code session}'s composer changed, or in the shown session's when none is
+     * named. A composer names its own session, so a keystroke that arrives after the shown session changed still lands
+     * there.
      */
-    record Draft(String session, String text) implements Msg {
+    record Draft(Optional<String> session, String text) implements Msg {
 
         /** In the shown session's composer. */
         Draft(String text) {
-            this("", text);
+            this(Optional.empty(), text);
+        }
+
+        /** In session {@code session}'s composer. */
+        Draft(String session, String text) {
+            this(Optional.of(session), text);
         }
     }
 
@@ -837,11 +837,31 @@ final class Harness {
      * Send the request to the agent (Enter): while it works, it waits above the composer until the agent runs a
      * command, then goes into the running turn, read at its next step ({@link AgentPort#steer}); else as a new turn.
      */
-    record Send() implements Msg {
+    record Send(Optional<String> session) implements Msg {
+
+        /** From the shown session's composer. */
+        Send() {
+            this(Optional.empty());
+        }
+
+        /** From session {@code session}'s composer: sent there, whichever session is shown when it arrives. */
+        Send(String session) {
+            this(Optional.of(session));
+        }
     }
 
     /** Queue the request (⌘↩): while the agent works it waits for the turn to end; else it is sent at once. */
-    record Queue() implements Msg {
+    record Queue(Optional<String> session) implements Msg {
+
+        /** From the shown session's composer. */
+        Queue() {
+            this(Optional.empty());
+        }
+
+        /** From session {@code session}'s composer: queued there, whichever session is shown when it arrives. */
+        Queue(String session) {
+            this(Optional.of(session));
+        }
     }
 
     /**
@@ -1375,8 +1395,8 @@ final class Harness {
                     .map(text -> m.harness(h.draft(text))).orElse(m));
             case RecallNewer() -> Next.of(Recall.newer(Recall.history(h.session()), h.draft())
                     .map(text -> m.harness(h.draft(text))).orElse(m));
-            case Draft(var session, var text) when !session.isEmpty() && !session.equals(h.session().id()) ->
-                    Next.of(h.byId(session).isPresent() ? m.harness(h.draft(session, text)) : m);
+            case Draft(var session, var text) when session.filter(x -> !x.equals(h.session().id())).isPresent() ->
+                    Next.of(h.byId(session.get()).isPresent() ? m.harness(h.draft(session.get(), text)) : m);
             case Draft(var session, var text) -> {
                 var next = suggested(m.harness(h.draft(text)), h.suggest().read(text, h.suggest().caret()));
                 // the first "/" reads the custom commands again, so a file just written is offered
@@ -1397,7 +1417,9 @@ final class Harness {
                     list -> m.harness(h.suggest(h.suggest().answered(asked, query, list))), e -> m));
             case CommandsListed(var commands) -> Next.of(commands.fold(
                     list -> m.harness(h.library(h.library().commands(list))), e -> m));
-            case Send() -> {
+            case Send(var session) when elsewhere(h, session) -> in(m, session.get(), new Send(), env);
+            case Queue(var session) when elsewhere(h, session) -> in(m, session.get(), new Queue(), env);
+            case Send _ -> {
                 var request = request(h.draft());
                 if (request.isEmpty()) {
                     yield Next.of(m);
@@ -1408,7 +1430,7 @@ final class Harness {
                 }
                 yield submit(m, request, env);
             }
-            case Queue() -> {
+            case Queue _ -> {
                 var request = request(h.draft());
                 if (request.isEmpty() || !h.session().busy() || lotus.agent.Skills.slash(request).isPresent()) {
                     yield update(m, new Send(), env);
@@ -1528,7 +1550,6 @@ final class Harness {
                 var n = dropping(h, id, drag);
                 yield Next.of(n == h ? m : m.harness(n));
             }
-            // a drag whose end never came (the button let go outside the window) is over once a tab is picked or closed
             case PickSession _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case CloseTab _ when h.drop().isPresent() -> update(m.harness(h.drop(Optional.empty())), msg, env);
             case PickSession(var i) -> showSession(m, h.current(i).view(h.beside() ? View.EDITOR : View.AGENT), env);
@@ -1886,7 +1907,7 @@ final class Harness {
             }, SignedOut::new));
             case SignedOut(var done) -> done.fold(ok -> {
                 var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.drafts(), h.dialog(),
-                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest(), h.drop(), h.quiet());
+                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest(), h.drop());
                 return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
                         lotus.kit.Kit.Tone.INFO, "Signed out",
                         port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
@@ -2243,6 +2264,25 @@ final class Harness {
             return Next.of(selected);
         }
         return Pad.folderOpened(Workspace.followed(selected, root, env), env);
+    }
+
+    /** Whether {@code session} names an open session other than the shown one. */
+    private static boolean elsewhere(State h, Optional<String> session) {
+        return session.filter(x -> !x.equals(h.session().id()) && h.byId(x).isPresent()).isPresent();
+    }
+
+    /** {@code msg} of the shown session's composer done in session {@code id}, the shown session shown again after. */
+    private static Next<Pad.Model, Pad.Msg> in(Pad.Model m, String id, Msg msg, Pad.Env env) {
+        var h = m.harness();
+        var shown = h.session().id();
+        var next = update(m.harness(h.current(indexOf(h, id))), msg, env);
+        var after = next.state().harness();
+        return after.byId(shown).isEmpty() ? next
+                : Next.of(next.state().harness(after.current(indexOf(after, shown))), next.cmd());
+    }
+
+    private static int indexOf(State h, String id) {
+        return h.sessions().indexOf(h.byId(id).orElseThrow());
     }
 
     /**

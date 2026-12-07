@@ -603,8 +603,9 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
                                 Inline<M> inline,
                                 java.util.Optional<Function<? super List<java.nio.file.Path>, ? extends M>> onPasteFiles,
                                 EditorOptions options, java.util.Optional<Function<Integer, ? extends M>> onZoom,
-                                List<Ghost> notes) {
+                                List<Ghost> notes, java.util.Optional<Object> document) {
             public Assist {
+                java.util.Objects.requireNonNull(document, "document");
                 notes = List.copyOf(notes);
                 Objects.requireNonNull(options, "options");
                 Objects.requireNonNull(onZoom, "onZoom");
@@ -636,7 +637,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
                 return new Assist<>(List.of(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Map.of(),
                         false, java.util.Optional.empty(), Links.none(), List.of(), java.util.Optional.empty(), false, false, false,
                         java.util.Optional.empty(), java.util.Optional.empty(), Inline.none(), java.util.Optional.empty(), EditorOptions.DEFAULT,
-                        java.util.Optional.empty(), List.of());
+                        java.util.Optional.empty(), List.of(), java.util.Optional.empty());
             }
         }
 
@@ -840,36 +841,36 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
          */
         public Editor<M> gutterMarks(List<GutterMark> marks) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), assist.links(), marks, assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.minimap(), assist.onHoverMove(), assist.links(), marks, assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Shows {@code ghost} (none: nothing) faintly after the caret, without holding it; see {@link Ghost}. */
         public Editor<M> ghost(java.util.Optional<Ghost> ghost) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), ghost, assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), ghost, assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
         public Editor<M> squiggles(List<Squiggle> lines) {
-            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+            return withAssist(new Assist<>(lines, assist.onCaretAt(), assist.onHover(), assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Sends {@code onCaretAt} of where the caret is drawn whenever it moves; see {@link Assist}. */
         public Editor<M> onCaretAt(Function<Anchor, ? extends M> onCaretAt) {
             return withAssist(new Assist<>(assist.squiggles(), java.util.Optional.of(onCaretAt), assist.onHover(),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
         public Editor<M> onHover(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHover) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), java.util.Optional.of(onHover),
-                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.captures(), assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Sends {@code onHoverMove} of each new index the pointer moves to while a hover is open; see {@link Assist}. */
         public Editor<M> onHoverMove(java.util.function.BiFunction<Integer, Anchor, ? extends M> onHoverMove) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.minimap(), java.util.Optional.of(onHoverMove), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
@@ -892,7 +893,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
 
         private Editor<M> withLinks(Links<M> links) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
-                    assist.minimap(), assist.onHoverMove(), links, assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.minimap(), assist.onHoverMove(), links, assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -904,7 +905,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(),
                     assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(),
-                    java.util.Optional.of(onFiles), assist.options(), assist.onZoom(), assist.notes()));
+                    java.util.Optional.of(onFiles), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Looks and behaves as {@code o} says; see {@link EditorOptions}. */
@@ -912,7 +913,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
                     assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(),
-                    assist.onPasteFiles(), o, assist.onZoom(), assist.notes()));
+                    assist.onPasteFiles(), o, assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -923,7 +924,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
                     assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(),
-                    assist.onPasteFiles(), assist.options(), java.util.Optional.of(onZoom), assist.notes()));
+                    assist.onPasteFiles(), assist.options(), java.util.Optional.of(onZoom), assist.notes(), assist.document()));
         }
 
         /**
@@ -934,19 +935,19 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
                     assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(),
-                    assist.onPasteFiles(), assist.options(), assist.onZoom(), notes));
+                    assist.onPasteFiles(), assist.options(), assist.onZoom(), notes, assist.document()));
         }
 
         /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
         public Editor<M> captures(java.util.Map<String, M> keys) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), keys, assist.minimap(),
-                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
         public Editor<M> minimap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(), on,
-                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -956,7 +957,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> wrap(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(), on,
-                    assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -967,7 +968,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> folding(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), on, assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.wrap(), on, assist.readOnly(), assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -978,14 +979,28 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> readOnly(boolean on) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), assist.folding(), on, assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.wrap(), assist.folding(), on, assist.tint(), assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
+        }
+
+        /**
+         * The document this editor shows is {@code id}. One editor (one key) can show several documents in turn, as a
+         * composer shows each conversation's draft: when {@code id} changes, the editor starts afresh on the new text,
+         * its undo history empty, no IME composition, the caret at the end; focus stays with the editor. Law:
+         * undo never brings back text typed while another document was shown. Without one, the editor is one document.
+         */
+        public Editor<M> document(Object id) {
+            return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
+                    assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
+                    assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), assist.inline(),
+                    assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(),
+                    java.util.Optional.of(java.util.Objects.requireNonNull(id, "id"))));
         }
 
         /** Tints {@code tint}'s span (none: nothing) behind its text, as the name under the pointer is; see {@link Tint}. */
         public Editor<M> tint(java.util.Optional<Tint> tint) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), assist.folding(), assist.readOnly(), tint, assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.wrap(), assist.folding(), assist.readOnly(), tint, assist.onView(), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**
@@ -995,7 +1010,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         public Editor<M> onView(Function<? super Viewport, ? extends M> onView) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), java.util.Optional.of(onView), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), java.util.Optional.of(onView), assist.inline(), assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /** Shows {@code blocks} between the lines; see {@link InlineBlock}. */
@@ -1038,7 +1053,7 @@ public sealed interface Node<M> permits Node.Box, Node.Text, Node.Input, Node.Ed
         private Editor<M> withInline(Inline<M> inline) {
             return withAssist(new Assist<>(assist.squiggles(), assist.onCaretAt(), assist.onHover(), assist.captures(),
                     assist.minimap(), assist.onHoverMove(), assist.links(), assist.gutterMarks(), assist.ghost(),
-                    assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), inline, assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes()));
+                    assist.wrap(), assist.folding(), assist.readOnly(), assist.tint(), assist.onView(), inline, assist.onPasteFiles(), assist.options(), assist.onZoom(), assist.notes(), assist.document()));
         }
 
         /**

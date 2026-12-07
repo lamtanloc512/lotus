@@ -2125,11 +2125,11 @@ final class HarnessView {
                 .onPasteFiles(Harness.PasteFiles::new);
         var keys = new java.util.HashMap<String, Pad.Msg>();
         if (modifierSends) { // Return breaks the line, the command key sends
-            keys.put("mod-enter", new Harness.Send());
-            keys.put("mod-shift-enter", new Harness.Queue());
+            keys.put("mod-enter", new Harness.Send(s.id()));
+            keys.put("mod-shift-enter", new Harness.Queue(s.id()));
         } else {
-            keys.put("mod-enter", new Harness.Queue());
-            editor = editor.onSubmit(new Harness.Send());
+            keys.put("mod-enter", new Harness.Queue(s.id()));
+            editor = editor.onSubmit(new Harness.Send(s.id()));
         }
         var history = Recall.history(s);
         var suggest = h.suggest();
@@ -2151,9 +2151,7 @@ final class HarnessView {
         if (suggest.at() >= 0) {
             editor = editor.select(new lotus.api.TextRange(suggest.at(), suggest.at()), "suggest-" + suggest.placed());
         }
-        // each session has its own editor, so caret, undo and composition stay with it; beside the code a session
-        // shown anew leaves the focus where it is
-        editor = editor.autofocus(h.view() == Harness.View.AGENT || !h.quiet()).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
+        editor = editor.document(s.id()).autofocus(true).style(Style.empty().fontSize(TEXT).lineHeight(LINE).color(t.foreground())
                 .maxHeight(MAX_LINES * TEXT * LINE + 4));
         // the placeholder lies under the editor, shown while it is empty; the tree keeps its shape either way,
         // so the editor keeps its caret and undo when the first character comes
@@ -2162,7 +2160,7 @@ final class HarnessView {
                 : "Ask the agent to do something…";
         Node<Pad.Msg> field = ui.stack(ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground())
                 .maxLines(1)).padding(Insets.of(1, 0, 0, TEXT * 0.6f)).height(least * TEXT * LINE + 4),
-                editor.key("composer-text-" + s.id()));
+                editor.key("composer-text"));
         var plus = k.iconMenuButton(Icons.PLUS, a -> new Menus.ShowMenu(new Menus.Plus(), a), Kit.Size.DEFAULT,
                 "Add Files, Commands and More");
         var mode = k.item(Kit.Size.DEFAULT, false, List.of(k.icon(modeIcon(s.mode()), 14),

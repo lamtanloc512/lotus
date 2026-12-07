@@ -98,7 +98,7 @@ class SessionTabDragTest {
         if (!app.state().harness().layout().right()) {
             app.send(new Harness.ToggleRight()).settle();
         }
-        app.send(new Harness.PickSession(0)).settle(); // the row scrolls back to its start
+        app.send(new Harness.PickSession(0)).settle();
         var tabs = app.state().harness().layout().tabs();
         var from = at(app, PadView.sessionKey(tabs.get(0)) + ":shown");
         var onto = at(app, PadView.sessionKey(tabs.get(1)));

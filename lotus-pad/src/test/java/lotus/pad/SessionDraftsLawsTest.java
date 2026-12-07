@@ -126,22 +126,4 @@ class SessionDraftsLawsTest {
         var late = s.answered(asking.asked(), "gre", List.of(new Suggestions.Pick("Greeting.java", false)));
         assertThat(late.picks()).isEmpty();
     }
-
-    /**
-     * Law: beside the code, another session shown leaves the keyboard where it is ({@code quiet}); in the Agent view it
-     * never does, and showing a view or opening the panel lets the composer take the keyboard again.
-     */
-    @Property
-    void aSessionShownBesideTheCodeIsQuietUntilThePanelOrAViewOpens(@ForAll @IntRange(min = 2, max = 5) int count,
-                                                                   @ForAll @IntRange(min = 0, max = 4) int to) {
-        var h = state(count, List.of());
-        int target = (h.current() + 1 + to % (count - 1)) % count;
-        assertThat(h.current(target).quiet()).as("Agent view").isFalse();
-        var beside = h.view(Harness.View.EDITOR);
-        var shown = beside.current(target);
-        assertThat(shown.quiet()).isTrue();
-        assertThat(beside.current(beside.current()).quiet()).as("the same session again").isFalse();
-        assertThat(shown.view(Harness.View.AGENT).quiet()).isFalse();
-        assertThat(shown.layout(shown.layout().right(false)).layout(shown.layout().right(true)).quiet()).isFalse();
-    }
 }

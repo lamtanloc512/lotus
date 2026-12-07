@@ -446,7 +446,19 @@ public final class Interaction {
 
         /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
         static Area of(lotus.api.Rope text, double now) {
-            return new Area(TextEdit.multiline(text), History.EMPTY, -1, 0, 0,
+            return of(text, now, Optional.empty());
+        }
+
+        /** A fresh editor on {@code text} of {@code document}: caret at the start, nothing to undo. */
+        static Area of(lotus.api.Rope text, double now, Optional<Object> document) {
+            return new Area(TextEdit.multiline(text), History.of(document), -1, 0, 0,
+                    Optional.empty(), now);
+        }
+
+        /** An editor turned to {@code document}, on its {@code text}: caret at the end, nothing to undo, no composition. */
+        static Area opened(lotus.api.Rope text, double now, Optional<Object> document) {
+            var edit = TextEdit.multiline(text);
+            return new Area(edit.select(text.length(), text.length()), History.of(document), -1, 0, 0,
                     Optional.empty(), now);
         }
 
@@ -2036,7 +2048,7 @@ public final class Interaction {
     /** The state of editor {@code ed} at {@code id}: kept, or fresh on its text. */
     private static <M> Area areaFor(State<M> s, NodeId id, Node.Editor<M> ed) {
         var area = s.areas().get(id);
-        return area != null ? area : Area.of(ed.text(), s.now());
+        return area != null ? area : Area.of(ed.text(), s.now(), ed.assist().document());
     }
 
     /** One editing command on the focused editor. */
@@ -2476,14 +2488,16 @@ public final class Interaction {
             }
             var ed = t.editor().get();
             var known = s.areas().get(t.id());
-            if (known != null && settled(known, ed)) {
+            var document = ed.assist().document();
+            boolean other = known != null && !known.history().document().equals(document);
+            if (known != null && !other && settled(known, ed)) {
                 areas.put(t.id(), known.usedAt() == s.now() ? known : known.used(s.now()));
                 continue;
             }
-            var area = areaFor(s, t.id(), ed);
+            var area = other ? Area.opened(ed.text(), s.now(), document) : areaFor(s, t.id(), ed);
             var grab = area.grab();
             var adopted = area.edit().adopt(ed.text());
-            if (s.areas().containsKey(t.id()) && !adopted.text().equals(area.edit().text())) {
+            if (s.areas().containsKey(t.id()) && !other && !adopted.text().equals(area.edit().text())) {
                 // the program changed the text (replace all, a reload): one more step to undo
                 var history = area.history().record(area.edit(),
                         lotus.api.Delta.diff(area.edit().text(), adopted.text()), adopted, false, s.now());

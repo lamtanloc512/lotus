@@ -26,7 +26,7 @@ tất cả trong cùng một commit. `CLAUDE.md` chỉ trỏ tới đây.
 | [0014](0014-pictures.vi.md) | Ảnh | 2026-12-02 | `Node.Picture` của một `Image` đọc từ header; renderer giải mã một lần |
 | [0015](0015-windows.vi.md) | Cửa sổ | 2026-12-02 | JWM và Skia trên GPU trong `lotus.desktop`; host headless và host cửa sổ dùng chung `Loop` |
 | [0016](0016-scrolling.vi.md) | Cuộn | 2026-12-02 | độ cuộn là state của runtime theo `NodeId`; `END` bám theo nội dung mới; `scrollX` cuộn ngang (cây thư mục); kéo được thanh cuộn (`Pointer.Thumbing`), editor không có minimap cũng có; box kéo được đi vượt hai đầu một nửa kích thước của nó (`Scrolling.slack`) |
-| [0017](0017-keyboard.vi.md) | Bàn phím | 2026-12-02 | phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển |
+| [0017](0017-keyboard.vi.md) | Bàn phím | 2026-12-02 | phím tắt là dữ liệu trên box, focus nằm trong runtime, ô nhập được điều khiển; một editor có thể lần lượt hiện nhiều tài liệu (`Editor.document`), mỗi tài liệu có undo riêng |
 | [0018](0018-git.vi.md) | Git | 2026-12-02 | git dòng lệnh với porcelain v2 sau `GitPort`; thanh ở lề, tô màu, trang Git (danh sách hoặc cây, nhóm, lịch sử, đồng bộ), blame, review |
 | [0019](0019-processes.vi.md) | Tiến trình | 2026-12-02 | pty qua FFM API (`PtyProcesses`), `TermFeed` ngoài UI thread, `Node.Grid`, `Terminals`, `Tasks`. Bộ chọn task có thể chạy task trong tab terminal nền. Tìm trong terminal (`TermFind`, ⌘F): scrollback và màn hình, smart case, kết quả tô bằng `TermCells.marked` |
 | [0020](0020-commands.vi.md) | Lệnh | 2026-12-02 | dữ liệu `Command`, `Keymap` được `~/.lotuspad/keymap` của người dùng phủ lên, một `CommandRegistry`, palette |

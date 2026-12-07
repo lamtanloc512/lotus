@@ -96,7 +96,6 @@ class ComposerDraftsTest {
         app.type("b").settle();
         var b = app.state().harness().session().id();
         app.send(new Harness.PickSession(index(app, a))).type("x").settle();
-        // typed before a frame showed A, the key went to B's composer: it lands there and A's text is whole
         assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "long draft of A", b, "bx"));
         app.type("y").settle();
         assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "long draft of Ay", b, "bx"));
@@ -134,8 +133,8 @@ class ComposerDraftsTest {
         assertThat(app.state().harness().draft()).doesNotContain("javaX").contains("@Greeting.java X");
     }
 
-    @Example
-    void aSessionChangeBesideTheCodeLeavesTheFocusInTheEditor() throws IOException {
+    /** Editor view, the chat beside the code, notes.txt open, and two sessions: the first one shown. */
+    private Headless<Pad.Model, Pad.Msg> beside() throws IOException {
         Files.writeString(root.resolve("notes.txt"), "alpha\n");
         var app = pad();
         app.send(new Harness.NewSession()).settle();
@@ -144,10 +143,73 @@ class ComposerDraftsTest {
             app.send(new Harness.ToggleRight()).settle();
         }
         app.send(new Pad.Open(root.resolve("notes.txt"))).settle();
-        var focused = app.focused();
-        assertThat(focused).isPresent();
         app.send(new Harness.PickSession(0)).settle();
-        assertThat(app.focused()).isEqualTo(focused);
+        return app;
+    }
+
+    private static String file(Headless<Pad.Model, Pad.Msg> app) {
+        return app.state().docs().getFirst().asText().orElseThrow().text().toString();
+    }
+
+    @Example
+    void besideTheCodeTheComposerKeepsTheKeyboardAcrossASwitch() throws IOException {
+        var app = beside();
+        var box = SessionTabDragTest.at(app, "composer-text");
+        app.click(box.x(), box.y()).settle();
+        assertThat(app.focused().map(Object::toString).orElse("")).contains("composer-text");
+        var other = app.state().harness().sessions().get(1).id();
+        app.send(new Harness.PickSession(1)).settle();
+        app.type("zzz").settle();
+        assertThat(app.state().harness().drafts()).containsEntry(other, "zzz");
+        assertThat(file(app)).isEqualTo("alpha\n");
+    }
+
+    @Example
+    void besideTheCodeTheCodeKeepsTheKeyboardAcrossASwitch() throws IOException {
+        var app = beside();
+        var code = app.focused().map(Object::toString).orElse("");
+        assertThat(code).doesNotContain("composer-text").isNotEmpty();
+        app.send(new Harness.PickSession(1)).settle();
+        app.type("zzz").settle();
+        assertThat(file(app)).isEqualTo("zzzalpha\n");
+        assertThat(app.state().harness().drafts()).isEmpty();
+    }
+
+    @Example
+    void theTerminalKeepsTheKeyboardWhenAnotherSessionIsShown() {
+        var port = new TerminalsTest.Recorded();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, new CrewTest.Crewed(), p -> { }, Pad.Watcher.NONE,
+                Pad.Shell.NONE, List::of, LanguagePort.NONE, SessionStore.NONE, lotus.git.GitPort.NONE, port,
+                HotExit.Backups.NONE, Consoles.immediate(port));
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle()
+                .send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.send(new Harness.NewSession()).settle();
+        app.send(new Terminals.Toggle()).settle();
+        assertThat(app.focused().map(Object::toString).orElse("")).doesNotContain("composer-text");
+        app.send(new Harness.PickSession(0)).settle();
+        app.type("ls").settle();
+        assertThat(port.written.toString()).contains("ls");
+        assertThat(app.state().harness().drafts()).isEmpty();
+    }
+
+    @Example
+    void enterInTheFrameOfASwitchSendsTheDraftOfTheComposerItWasPressedIn() {
+        var agent = new CrewTest.Crewed();
+        var env = new Pad.Env(() -> { }, Optional::empty, p -> { }, agent);
+        var app = Headless.start(Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC).settle()
+                .send(new Harness.ShowView(Harness.View.AGENT)).settle();
+        app.type("a text").settle();
+        var a = app.state().harness().session().id();
+        app.send(new Harness.NewSession()).settle();
+        app.type("b text").settle();
+        var b = app.state().harness().session().id();
+        app.send(new Harness.PickSession(index(app, a))).key("enter").settle();
+        assertThat(agent.requests).containsExactly("b text");
+        assertThat(agent.sessions.getLast()).startsWith(b + " ");
+        assertThat(app.state().harness().session().id()).isEqualTo(a);
+        assertThat(app.state().harness().drafts()).isEqualTo(java.util.Map.of(a, "a text"));
     }
 
     @Example
