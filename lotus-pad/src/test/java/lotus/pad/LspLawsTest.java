@@ -614,6 +614,74 @@ class LspLawsTest {
     }
 
     @Example
+    void acceptingAddsTheImportTheServerAskedFor() {
+        var text = "class A {\n    Lis\n}\n";
+        var importing = new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "import java.util.List;\n\n");
+        var c = new Lsp.Completion("List", "java.util", "List", Lsp.Kind.INTERFACE, Optional.empty(), "a",
+                List.of(importing));
+        int caret = text.indexOf("Lis") + 3;
+        var done = Lsp.accept(text, caret - 3, caret, c);
+        assertThat(done.text()).isEqualTo("import java.util.List;\n\nclass A {\n    List\n}\n");
+        assertThat(done.text().substring(0, done.caret())).endsWith("    List");
+    }
+
+    /**
+     * Accepting is one batch of edits: the word's replacement and every edit of {@code also} before or after it, each
+     * at its place in the text the server was asked about; the caret ends just after the inserted word.
+     */
+    @Property
+    void acceptingIsTheWordAndItsEditsInOneBatch(@ForAll("completable") String text, @ForAll long seed) {
+        var r = new Random(seed);
+        int caret = r.nextInt(text.length() + 1);
+        int from = r.nextInt(caret + 1);
+        var also = new ArrayList<Lsp.Edit>();
+        also.addAll(spans(text, r, 0, from));
+        also.addAll(spans(text, r, caret, text.length()));
+        var c = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", also);
+        var done = Lsp.accept(text, from, caret, c);
+        var batch = new ArrayList<>(also);
+        batch.add(new Lsp.Edit(new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, caret)), "WORD"));
+        assertThat(done.text()).isEqualTo(Lsp.apply(text, batch));
+        assertThat(done.text().substring(done.caret() - 4, done.caret())).isEqualTo("WORD");
+    }
+
+    /** An edit that overlaps the word being replaced is left out, as if the server had not sent it. */
+    @Property
+    void anEditOverTheWordIsLeftOut(@ForAll("completable") String text, @ForAll long seed) {
+        Assume.that(text.length() >= 2);
+        var r = new Random(seed);
+        int caret = 1 + r.nextInt(text.length());
+        int from = r.nextInt(caret);
+        int a = r.nextInt(caret);
+        int b = Math.max(a + 1, from + 1 + r.nextInt(text.length() - from));
+        var over = new Lsp.Edit(new Lsp.Span(Lsp.pos(text, a), Lsp.pos(text, b)), "zz");
+        var plain = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word");
+        var with = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", List.of(over));
+        assertThat(Lsp.accept(text, from, caret, with)).isEqualTo(Lsp.accept(text, from, caret, plain));
+    }
+
+    @Provide
+    Arbitrary<String> completable() {
+        return Arbitraries.strings().withChars("ab\n").ofMaxLength(30);
+    }
+
+    /** Up to three edits in {@code [from, to]} of {@code text} that do not overlap, in order. */
+    private static List<Lsp.Edit> spans(String text, Random r, int from, int to) {
+        int n = r.nextInt(4) * 2;
+        var cuts = new ArrayList<Integer>();
+        for (int i = 0; i < n; i++) {
+            cuts.add(from + r.nextInt(to - from + 1));
+        }
+        cuts.sort(null);
+        var out = new ArrayList<Lsp.Edit>();
+        for (int i = 0; i < n; i += 2) {
+            out.add(new Lsp.Edit(new Lsp.Span(Lsp.pos(text, cuts.get(i)), Lsp.pos(text, cuts.get(i + 1))),
+                    "x".repeat(r.nextInt(3))));
+        }
+        return out;
+    }
+
+    @Example
     void filteringPutsPrefixesFirst() {
         var items = List.of(item("isPath", "1"), item("path", "2"), item("pathsep", "3"), item("other", "0"),
                 item("PATH_MAX", "0"));

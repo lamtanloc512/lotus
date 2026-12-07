@@ -97,8 +97,11 @@ final class Lsp {
      * @param kind   what it is
      * @param edit   the exact edit to make, when the server gave one ({@code insert} then is its text)
      * @param sort   the key the server sorts by
+     * @param also   edits elsewhere in the file that go with it, as the server's positions name them in the text it was
+     *               asked about (an import at the top); one that overlaps the word being replaced is left out
      */
-    record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort) {
+    record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
+                      List<Edit> also) {
         Completion {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(detail, "detail");
@@ -106,6 +109,12 @@ final class Lsp {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(edit, "edit");
             Objects.requireNonNull(sort, "sort");
+            also = List.copyOf(also);
+        }
+
+        /** One that changes nothing but the word it completes. */
+        Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort) {
+            this(label, detail, insert, kind, edit, sort, List.of());
         }
     }
 
@@ -583,6 +592,9 @@ final class Lsp {
      * The text after accepting {@code c} at {@code caret}, where the word being completed starts at
      * {@code from}, and where the caret goes: after what was inserted.
      *
+     * <p>Laws: the result is {@link #apply} of the word's replacement and {@code c.also()}'s edits that do not overlap
+     * it; the caret ends just after the inserted text, moved by what the edits before it added or removed.
+     *
      * @return the new text and the caret index
      */
     static Accepted accept(String text, int from, int caret, Completion c) {
@@ -591,8 +603,20 @@ final class Lsp {
         if (c.edit().isPresent()) { // the server's range starts where it wants; it ends where the caret is now
             start = Math.min(index(text, c.edit().get().span().start()), caret);
         }
-        var out = text.substring(0, start) + c.insert() + text.substring(end);
-        return new Accepted(out, start + c.insert().length());
+        var edits = new ArrayList<Edit>();
+        int shift = 0;
+        for (var e : c.also()) {
+            int a = index(text, e.span().start());
+            int b = Math.max(a, index(text, e.span().end()));
+            if (b <= start) {
+                edits.add(e);
+                shift += e.text().length() - (b - a);
+            } else if (a >= end) {
+                edits.add(e);
+            }
+        }
+        edits.add(new Edit(new Span(pos(text, start), pos(text, end)), c.insert()));
+        return new Accepted(apply(text, edits), start + shift + c.insert().length());
     }
 
     /** A text and where its caret goes. */

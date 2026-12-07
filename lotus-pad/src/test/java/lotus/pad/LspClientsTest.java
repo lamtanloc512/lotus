@@ -438,4 +438,16 @@ class LspClientsTest {
         assertThat(first.cancelled).isTrue();
         assertThat(second.cancelled).isFalse();
     }
+
+    @Example
+    void aCompletionKeepsTheEditsThatGoWithIt() {
+        var item = new org.eclipse.lsp4j.CompletionItem("List");
+        item.setAdditionalTextEdits(List.of(new org.eclipse.lsp4j.TextEdit(
+                new org.eclipse.lsp4j.Range(new org.eclipse.lsp4j.Position(0, 0), new org.eclipse.lsp4j.Position(0, 0)),
+                "import java.util.List;\n")));
+        var c = LspClients.completion(item);
+        assertThat(c.also()).containsExactly(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)),
+                "import java.util.List;\n"));
+        assertThat(LspClients.completion(new org.eclipse.lsp4j.CompletionItem("x")).also()).isEmpty();
+    }
 }

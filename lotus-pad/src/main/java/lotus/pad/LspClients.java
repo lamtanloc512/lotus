@@ -1040,8 +1040,14 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         if (detail.isEmpty() && item.getLabelDetails() != null && item.getLabelDetails().getDescription() != null) {
             detail = item.getLabelDetails().getDescription();
         }
+        var also = new ArrayList<Lsp.Edit>();
+        if (item.getAdditionalTextEdits() != null) {
+            for (var e : item.getAdditionalTextEdits()) {
+                also.add(new Lsp.Edit(span(e.getRange()), e.getNewText() == null ? "" : e.getNewText()));
+            }
+        }
         return new Lsp.Completion(item.getLabel(), detail.lines().findFirst().orElse(""), insert, kind(item.getKind()),
-                edit, item.getSortText() != null ? item.getSortText() : item.getLabel());
+                edit, item.getSortText() != null ? item.getSortText() : item.getLabel(), also);
     }
 
     private static Lsp.Kind kind(CompletionItemKind k) {
