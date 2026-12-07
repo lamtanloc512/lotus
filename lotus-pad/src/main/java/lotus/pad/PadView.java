@@ -666,8 +666,7 @@ final class PadView {
         }
         for (var seg : h.layout().segments(shownTabs)) {
             switch (seg) {
-                case TabGroups.Plain p -> sessionPill(m, k, p.id(), index, longest, whole, Optional.empty())
-                        .ifPresent(pills::add);
+                case TabGroups.Plain p -> sessionPill(m, k, p.id(), index, longest, whole).ifPresent(pills::add);
                 case TabGroups.Group g -> pills.add(group(m, k, g, index, longest, whole));
             }
         }
@@ -696,6 +695,8 @@ final class PadView {
         }
         var ink = k.groupInk(hue);
         var content = new ArrayList<Node<Msg>>();
+        content.add(ui.icon(g.collapsed() ? Icons.CHEVRON_RIGHT : Icons.CHEVRON_DOWN).size(k.metrics(Kit.Size.XS).icon())
+                .color(ink));
         content.add(k.text(TabGroups.label(title, Math.min(longest, 16)), Type.XS).color(ink)
                 .fontWeight(FontWeight.SEMI_BOLD).maxLines(1).noWrap());
         if (!hidden.isEmpty()) {
@@ -723,22 +724,22 @@ final class PadView {
             chip = chip.opacity(0.45f);
         }
         var row = new ArrayList<Node.Keyed<Msg>>();
-        row.add(chip.key(groupKey(g.root())));
+        row.add(k.groupMember(chip.key(groupKey(g.root()))).key("group-chip-" + g.root()));
         for (var id : g.shown()) {
-            sessionPill(m, k, id, index, longest, whole, Optional.of(hue)).ifPresent(row::add);
+            var pill = sessionPill(m, k, id, index, longest, whole);
+            if (pill.isPresent()) {
+                var at = index.get(id);
+                boolean current = at != null && at == h.current();
+                row.add((current ? k.groupCurrent(hue, pill.get()) : k.groupMember(pill.get()))
+                        .key("group-tab-" + id));
+            }
         }
-        var tabs = ui.row(row).gap(t.space(1)).align(Align.CENTER);
-        var line = k.groupLine(hue);
-        return ui.column(ui.row().height((float) line.style().height().orElse(0)), tabs, line).gap(t.space(0.75f))
-                .align(Align.STRETCH).key("session-group-" + g.root());
+        return k.group(hue, row).key("session-group-" + g.root());
     }
 
-    /**
-     * Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there; shown in a group of
-     * {@code hue}, it is outlined in that hue.
-     */
+    /** Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there. */
     private static Optional<Node.Keyed<Msg>> sessionPill(Model m, Kit<Msg> k, String id, Map<String, Integer> index,
-                                                         int longest, boolean whole, Optional<lotus.api.Color> hue) {
+                                                         int longest, boolean whole) {
         var ui = k.ui();
         var t = k.theme();
         var h = m.harness();
@@ -765,9 +766,6 @@ final class PadView {
                 .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
                 .onDrag(lotus.api.Axis.ROW, drag -> new Harness.DragSession(id, drag))
                 .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
-        if (shown && hue.isPresent()) {
-            pill = pill.border(2, hue.get());
-        }
         if (gone) {
             pill = pill.opacity(0.6f);
         }

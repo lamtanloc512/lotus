@@ -516,9 +516,62 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 ? theme.background() : theme.foreground();
     }
 
+    /** How wide the line of a tab group is, and the outline of its shown tab. */
+    public static final float GROUP_STROKE = 2;
+
     /** The line {@code hue} coloured that runs under the tabs of one group and joins them. */
     public Node.Box<M> groupLine(Color hue) {
-        return ui.row().height(3).radius(1.5f).background(hue);
+        return ui.row().height(GROUP_STROKE).background(hue);
+    }
+
+    /**
+     * {@code members} side by side over one line {@code hue} coloured that joins them: a tab group. Each member is a
+     * {@link #groupMember} or a {@link #groupCurrent}.
+     */
+    public Node.Box<M> group(Color hue, List<Node.Keyed<M>> members) {
+        return ui.stack(ui.column(ui.spacer(), groupLine(hue)).align(Align.STRETCH),
+                        ui.row(members).align(Align.END))
+                .align(Align.STRETCH).padding(Insets.of(GROUP_STROKE + groupGap(), 0, 0, 0));
+    }
+
+    /** {@code item} (a group's chip or one of its tabs) over the group's line, a gap between. */
+    public Node.Box<M> groupMember(Node<M> item) {
+        return ui.column(ui.row(item).padding(Insets.symmetric(0, theme.space(0.5f))),
+                ui.row().height(groupGap() + GROUP_STROKE));
+    }
+
+    /**
+     * {@code tab}, a group's shown tab of {@link Size#SM}, framed as a browser draws it: outlined in {@code hue} on
+     * its top and sides, open at the bottom over the group's line, its sides curving out into the line on either
+     * hand.
+     */
+    public Node.Box<M> groupCurrent(Color hue, Node<M> tab) {
+        var m = metrics(Size.SM);
+        float w = GROUP_STROKE;
+        float r = m.radius();
+        float tall = m.height() + groupGap() + w;
+        var inner = ui.column(tab).radius(Math.max(0, r - w)).background(theme.selected()).height(tall + r - w);
+        var frame = ui.column(ui.column(inner).padding(Insets.of(w, w, 0, w)).radius(r).background(hue)
+                .height(tall + r).clip()).height(tall).clip();
+        float rho = theme.space(2.5f);
+        float wide = rho - w / 2;
+        float high = rho + w / 2;
+        var under = theme.selected();
+        var left = new lotus.api.Drawing(wide, high, List.of(
+                lotus.api.Drawing.Path.filled("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0 L " + rho
+                        + " " + high + " L 0 " + high + " Z", under),
+                lotus.api.Drawing.Path.line("M 0 " + rho + " A " + rho + " " + rho + " 0 0 0 " + rho + " 0", hue, w)));
+        var right = new lotus.api.Drawing(wide, high, List.of(
+                lotus.api.Drawing.Path.filled("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " "
+                        + rho + " L " + wide + " " + high + " L " + (-w / 2) + " " + high + " Z", under),
+                lotus.api.Drawing.Path.line("M " + (-w / 2) + " 0 A " + rho + " " + rho + " 0 0 0 " + wide + " " + rho,
+                        hue, w)));
+        return ui.row(ui.column(ui.spacer(), ui.drawing(left)).height(tall), frame,
+                ui.column(ui.spacer(), ui.drawing(right)).height(tall)).align(Align.END);
+    }
+
+    private float groupGap() {
+        return theme.space(0.75f);
     }
 
     // ---- signs of work ----------------------------------------------------------------------------
