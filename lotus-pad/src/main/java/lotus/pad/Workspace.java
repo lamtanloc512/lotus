@@ -1176,6 +1176,10 @@ record Workspace(boolean agent, boolean sidebar, Page page, boolean right, List<
         if (untouched && !taken.contains(first.id())) {
             h = h.without(0, m.prefs().defaultMode());
         }
+        int order = 0;
+        for (var id : ids.stream().filter(x -> !x.isEmpty()).distinct().toList()) { // the tabs in the order kept
+            h = h.layout(h.layout().moved(id, order++));
+        }
         if (target.isEmpty() && w.session() >= 0) { // the shown one is gone: the last that came back
             target = h.sessions().getLast().id();
         }

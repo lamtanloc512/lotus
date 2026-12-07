@@ -108,12 +108,14 @@ final class Harness {
      * @param layout   the sessions open as tabs, and the right-hand panel
      * @param library  the sessions kept on disk
      * @param suggest  the composer's caret and what its popup offers for the {@code @} or {@code /} typed there
+     * @param drop     the session tab being dragged and the pill it would take the place of, while one is
      */
     record State(View view, List<Session> sessions, int current, Map<String, String> drafts, Optional<Dialog> dialog, boolean ready,
                  String keyDraft, String model, int made, lotus.agent.scope.AgentSettings.Effort effort, Layout layout,
-                 Library library, Suggestions.State suggest) {
+                 Library library, Suggestions.State suggest, Optional<TabDrop> drop) {
 
         State {
+            Objects.requireNonNull(drop, "drop");
             sessions = List.copyOf(sessions);
             if (sessions.isEmpty()) {
                 throw new IllegalArgumentException("a harness has at least one session");
@@ -137,16 +139,16 @@ final class Harness {
         static State initial(boolean ready, String model, Session.Mode mode) {
             return new State(View.AGENT, List.of(Session.start("s1", mode)), 0, Map.of(), Optional.empty(), ready, "", model, 1,
                     lotus.agent.scope.AgentSettings.Effort.MEDIUM, new Layout(List.of("s1"), false, Chat.EMPTY, 0),
-                    Library.EMPTY, Suggestions.State.NONE);
+                    Library.EMPTY, Suggestions.State.NONE, Optional.empty());
         }
 
         /** Thinking at {@code e}, on the model {@code m}. */
         State model(String m, lotus.agent.scope.AgentSettings.Effort e) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, m, made, e, layout, library, suggest, drop);
         }
 
         State layout(Layout l) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop);
         }
 
         Session session() {
@@ -161,7 +163,7 @@ final class Harness {
         /** {@code v} shown; another view brings back its own right-hand panel ({@link Layout#swapped}). */
         State view(View v) {
             var l = v == view ? layout : layout.swapped();
-            return new State(v, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest);
+            return new State(v, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, l, library, suggest, drop);
         }
 
         /** The request being written in the shown session. */
@@ -185,26 +187,26 @@ final class Harness {
             } else {
                 map.put(id, d);
             }
-            return new State(view, sessions, current, map, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, map, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         State dialog(Optional<Dialog> d) {
-            return new State(view, sessions, current, drafts, d, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, d, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         State key(String k) {
-            return new State(view, sessions, current, drafts, dialog, ready, k, model, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, k, model, made, effort, layout, library, suggest, drop);
         }
 
         State setUp(String modelName) {
-            return new State(view, sessions, current, drafts, dialog, true, "", modelName, made, effort, layout, library, suggest);
+            return new State(view, sessions, current, drafts, dialog, true, "", modelName, made, effort, layout, library, suggest, drop);
         }
 
         /** Session {@code i} shown with its own draft, opened as a tab if it was not; another session's popup closes. */
         State current(int i) {
             var id = sessions.get(Math.clamp(i, 0, sessions.size() - 1)).id();
             var s = id.equals(session().id()) ? suggest : Suggestions.State.NONE;
-            return new State(view, sessions, i, drafts, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, s);
+            return new State(view, sessions, i, drafts, dialog, ready, keyDraft, model, made, effort, layout.opened(id), library, s, drop);
         }
 
         /** {@code s} in place of the session with its id. */
@@ -215,7 +217,7 @@ final class Harness {
                     list.set(i, s);
                 }
             }
-            return new State(view, list, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, suggest);
+            return new State(view, list, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, suggest, drop);
         }
 
         Optional<Session> byId(String id) {
@@ -231,15 +233,20 @@ final class Harness {
                     s.backend()));
             var tabs = layout.rooted(id, Path.of(saved.root())).opened(id);
             return new State(View.AGENT, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1,
-                    effort, tabs, library.readBack(id, file, s.items().size()), Suggestions.State.NONE);
+                    effort, tabs, library.readBack(id, file, s.items().size()), Suggestions.State.NONE, drop);
+        }
+
+        State drop(Optional<TabDrop> d) {
+            return d.equals(drop) ? this : new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made,
+                    effort, layout, library, suggest, d);
         }
 
         State suggest(Suggestions.State s) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, s);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, library, s, drop);
         }
 
         State library(Library l) {
-            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest);
+            return new State(view, sessions, current, drafts, dialog, ready, keyDraft, model, made, effort, layout, l, suggest, drop);
         }
 
         /** Without session {@code i}; the last one left gives way to a new, empty session in {@code mode}. */
@@ -256,7 +263,7 @@ final class Harness {
             var kept = new HashMap<>(drafts);
             kept.remove(gone);
             return new State(view, list, shown, kept, dialog, ready, keyDraft, model, n, effort, tabs, library,
-                    i == current ? Suggestions.State.NONE : suggest);
+                    i == current ? Suggestions.State.NONE : suggest, drop);
         }
 
         /** A new, empty session in {@code mode}, shown. */
@@ -268,7 +275,7 @@ final class Harness {
                 opened = opened.right(true).chat(opened.chat().overview(false));
             }
             return new State(view, list, list.size() - 1, drafts, Optional.empty(), ready, keyDraft, model, made + 1, effort,
-                    opened, library, Suggestions.State.NONE);
+                    opened, library, Suggestions.State.NONE, drop);
         }
     }
 
@@ -572,6 +579,21 @@ final class Harness {
             return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
         }
 
+        /**
+         * Tab {@code id} moved to place {@code to} (clamped to the tabs), the others keeping their order. Laws: the tabs
+         * are a permutation of what they were; a tab moved to its own place, or one not open, leaves them as they were.
+         */
+        Layout moved(String id, int to) {
+            int from = tabs.indexOf(id);
+            if (from < 0 || from == Math.clamp(to, 0, tabs.size() - 1)) {
+                return this;
+            }
+            var list = new ArrayList<>(tabs);
+            list.remove(from);
+            list.add(Math.clamp(to, 0, list.size()), id);
+            return new Layout(list, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers, otherRight, picks, runs, gitAsks, limits, branches, bots);
+        }
+
         /** The right-hand panel of the view not shown open, or not. */
         Layout otherRight(boolean on) {
             return on == otherRight ? this : new Layout(tabs, right, chat, base, roots, queued, elapsed, status,
@@ -677,8 +699,23 @@ final class Harness {
         }
     }
 
+    /** Session tab {@code id} dragged, to land in place of the tab {@code onto} when there is one under the pointer. */
+    record TabDrop(String id, Optional<String> onto) {
+        TabDrop {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(onto, "onto");
+        }
+    }
+
     /** Messages of the harness. */
     sealed interface Msg extends Pad.Msg {
+    }
+
+    /**
+     * Session tab {@code id} dragged along the tab row: dropped on another session's pill ({@link PadView#sessionKey}
+     * among the keys under the pointer) it takes that pill's place.
+     */
+    record DragSession(String id, lotus.api.Drag drag) implements Msg {
     }
 
     /** Open sub-agent {@code agent} of session {@code session} in its dialog. */
@@ -1471,6 +1508,7 @@ final class Harness {
                         "This session works in " + path + " on its own branch. Merge it when you are done.");
                 return Next.of(shown.state(), Cmd.batch(next.cmd(), shown.cmd(), Projects.read(owner, env)));
             }, e -> Toasts.show(m, lotus.kit.Kit.Tone.ERROR, "Could not start a worktree session", e));
+            case DragSession(var id, var drag) -> Next.of(m.harness(dropping(h, id, drag)));
             case PickSession(var i) -> showSession(m, h.current(i).view(h.beside() ? View.EDITOR : View.AGENT), env);
             case RenameSession(var id) -> Next.of(h.byId(id)
                     .map(s -> m.harness(h.dialog(Optional.of(new RenameView(id, s.title()))))).orElse(m));
@@ -1830,7 +1868,7 @@ final class Harness {
             }, SignedOut::new));
             case SignedOut(var done) -> done.fold(ok -> {
                 var after = port.ready() ? h : new State(h.view(), h.sessions(), h.current(), h.drafts(), h.dialog(),
-                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest());
+                        false, h.keyDraft(), h.model(), h.made(), h.effort(), h.layout(), h.library(), h.suggest(), h.drop());
                 return Toasts.show(Settings.console(m.harness(after), lotus.agent.scope.AgentSettings.Auth.KEY),
                         lotus.kit.Kit.Tone.INFO, "Signed out",
                         port.ready() ? "The agent uses your API key again." : "Paste a key or sign in again.");
@@ -2182,6 +2220,22 @@ final class Harness {
             return Next.of(selected);
         }
         return Pad.folderOpened(Workspace.followed(selected, root, env), env);
+    }
+
+    /**
+     * {@code h} as session tab {@code id} is dragged: while it moves, the pill under the pointer it would take the place
+     * of ({@link State#drop}); once let go, in that pill's place, or where it was when it is over no other pill. The
+     * shown session stays shown. Pure.
+     */
+    static State dropping(State h, String id, lotus.api.Drag drag) {
+        var tabs = h.layout().tabs();
+        var onto = drag.over().stream().map(PadView::sessionOf).flatMap(Optional::stream)
+                .filter(tabs::contains).findFirst().filter(x -> !x.equals(id));
+        if (drag.phase() != lotus.api.Drag.Phase.END) {
+            return h.drop(Optional.of(new TabDrop(id, onto)));
+        }
+        var dropped = h.drop(Optional.empty());
+        return onto.map(x -> dropped.layout(dropped.layout().moved(id, tabs.indexOf(x)))).orElse(dropped);
     }
 
     /**

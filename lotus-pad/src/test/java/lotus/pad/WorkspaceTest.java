@@ -317,6 +317,25 @@ class WorkspaceTest {
     }
 
     @Example
+    void sessionTabsDraggedToAnotherOrderComeBackInIt() {
+        var app = worked();
+        var before = app.state().harness().layout().tabs();
+        var over = List.<Object>of(PadView.sessionKey(before.get(0)));
+        app.send(new Harness.DragSession(before.get(1), new lotus.api.Drag(lotus.api.Drag.Phase.END, -40, 0, 10, 5,
+                lotus.api.Drag.Room.NONE, over))).settle();
+        var title = (java.util.function.Function<lotus.pad.Harness.State, List<String>>) h -> h.layout().tabs().stream()
+                .map(id -> h.byId(id).orElseThrow().title()).toList();
+        var order = title.apply(app.state().harness());
+        assertThat(app.state().harness().layout().tabs()).containsExactly(before.get(1), before.get(0));
+        var shown = app.state().harness().session().title();
+        app.send(new Pad.Quit()).settle();
+
+        var h = launch().state().harness();
+        assertThat(title.apply(h)).isEqualTo(order);
+        assertThat(h.session().title()).isEqualTo(shown);
+    }
+
+    @Example
     void whatIsTypedAndNotSentComesBackWithEachSession() {
         var app = launch();
         app.type("first request").key("enter").settle();
