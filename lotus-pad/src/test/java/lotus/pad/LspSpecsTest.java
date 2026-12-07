@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import lotus.api.Platform;
 import net.jqwik.api.Example;
 
 /** The servers Lotuspad knows: one language per extension, a command each, and how to install it somewhere. */
@@ -23,6 +24,15 @@ class LspSpecsTest {
                 assertThat(extensions.add(ext)).as("." + ext + " names one language").isTrue();
                 assertThat(LspClients.spec(Path.of("a." + ext)).map(LspClients.Spec::id)).contains(spec.id());
             }
+        }
+    }
+
+    @Example
+    void aWindowsInstallLineRunsInCommandPrompt() {
+        for (var spec : LspClients.SPECS) {
+            spec.install(Platform.WINDOWS).ifPresent(line -> assertThat(List.of("brew ", "curl ", "| bash", "| sh",
+                    "apt", "xcode-select", "~/", "$HOME", "export ", "&&", "sudo ", "'"))
+                    .as(spec.id() + ": " + line).noneMatch(line::contains));
         }
     }
 

@@ -39,8 +39,16 @@ public final class OpenCode implements AutoCloseable {
     /** The backend's name, as the transcript and the limits say it. */
     public static final String NAME = "OpenCode";
 
-    /** The line that installs OpenCode. */
-    public static final String INSTALL = "curl -fsSL https://opencode.ai/install | bash";
+    /** The line that installs OpenCode on this machine, for messages and to copy. */
+    public static final String INSTALL = install(lotus.api.Platform.current());
+
+    /** The line that installs OpenCode on {@code platform}: its install script, or its npm package on Windows. Pure. */
+    public static String install(lotus.api.Platform platform) {
+        return switch (platform) {
+            case MAC, LINUX -> "curl -fsSL https://opencode.ai/install | bash";
+            case WINDOWS -> "npm install -g opencode-ai";
+        };
+    }
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
