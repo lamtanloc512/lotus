@@ -123,10 +123,21 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         window.setEventListener(this);
         window.setTextInputClient(this);
         window.setTitle(options.title());
-        if (window instanceof io.github.humbleui.jwm.WindowMac mac && options.titlebar() == WindowOptions.Titlebar.DRAWN) {
-            mac.setFullSizeContentView(true);
-            mac.setTitleVisible(false);
-            mac.setTrafficLightPosition(WindowOptions.Titlebar.TRAFFIC_LIGHTS[0], WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
+        switch (WindowFrame.of(platform, options.titlebar())) {
+            case FULL_SIZE_CONTENT -> {
+                if (window instanceof io.github.humbleui.jwm.WindowMac mac) {
+                    mac.setFullSizeContentView(true);
+                    mac.setTitleVisible(false);
+                    mac.setTrafficLightPosition(WindowOptions.Titlebar.TRAFFIC_LIGHTS[0],
+                            WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
+                }
+            }
+            case FULL_FRAME -> {
+                if (window instanceof io.github.humbleui.jwm.WindowWin32) {
+                    window.setTitlebarVisible(true);
+                }
+            }
+            case AS_MADE -> { }
         }
         if (OPEN.size() == 1) {
             keepMenus();
@@ -664,13 +675,14 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
                 }
                 case Interaction.TextInputEnabled<M>(var on) -> window.setTextInputEnabled(on);
                 case Interaction.HidePointer<M> _ -> window.hideMouseCursorUntilMoved(true);
-                case Interaction.MoveWindow<M>(var clicks) -> {
+                case Interaction.MoveWindow<M>(var clicks) when WindowFrame.dragsWindow(platform) -> {
                     try {
                         MacApp.titlebarPress(clicks);
                     } catch (RuntimeException e) {
                         System.err.println("lotus: could not move the window: " + e);
                     }
                 }
+                case Interaction.MoveWindow<M> _ -> { }
             }
         }
         if (loop.window(Interaction.windows(input))) {
