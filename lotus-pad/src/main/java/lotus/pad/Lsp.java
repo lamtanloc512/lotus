@@ -99,9 +99,12 @@ final class Lsp {
      * @param sort   the key the server sorts by
      * @param also   edits elsewhere in the file that go with it, as the server's positions name them in the text it was
      *               asked about (an import at the top); one that overlaps the word being replaced is left out
+     * @param doc    what it is, as the server's Markdown (or plain text), or {@code ""}
+     * @param ref    names the server's item for {@code completionItem/resolve}, which fills in what a listing leaves
+     *               out; {@code 0} when there is nothing to ask (the server does not resolve, or it was resolved)
      */
     record Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort,
-                      List<Edit> also) {
+                      List<Edit> also, String doc, long ref) {
         Completion {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(detail, "detail");
@@ -110,12 +113,31 @@ final class Lsp {
             Objects.requireNonNull(edit, "edit");
             Objects.requireNonNull(sort, "sort");
             also = List.copyOf(also);
+            Objects.requireNonNull(doc, "doc");
         }
 
-        /** One that changes nothing but the word it completes. */
+        /** One that changes nothing but the word it completes, with nothing more to ask. */
         Completion(String label, String detail, String insert, Kind kind, Optional<Edit> edit, String sort) {
-            this(label, detail, insert, kind, edit, sort, List.of());
+            this(label, detail, insert, kind, edit, sort, List.of(), "", 0);
         }
+
+        /** Whether the server can fill in more of it. */
+        boolean unresolved() {
+            return ref != 0;
+        }
+    }
+
+    /**
+     * {@code listed} with what the server filled in when asked ({@code answer}): its detail when the listing had none,
+     * its documentation, and its edits when the listing had none. What goes in and where stays the listing's, since the
+     * list was filtered and is accepted by it. Laws: the result has nothing more to ask; resolving it again with the same
+     * answer gives it back.
+     */
+    static Completion resolved(Completion listed, Completion answer) {
+        return new Completion(listed.label(), listed.detail().isBlank() ? answer.detail() : listed.detail(),
+                listed.insert(), listed.kind(), listed.edit(), listed.sort(),
+                listed.also().isEmpty() ? answer.also() : listed.also(),
+                answer.doc().isBlank() ? listed.doc() : answer.doc(), 0);
     }
 
     /**

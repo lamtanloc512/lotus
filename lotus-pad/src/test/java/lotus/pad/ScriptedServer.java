@@ -35,7 +35,8 @@ import org.eclipse.lsp4j.services.WorkspaceService;
 /**
  * A language server for tests, run as a process of its own ({@link #command}) so it can hang, die and leave children as
  * a real one does. It writes what it hears to a log file, one line each ({@code initialize}, {@code didOpen <uri>},
- * {@code hover}, {@code cancelled hover}...), and behaves as its flags say:
+ * {@code hover}, {@code cancelled hover}, {@code resolve <label> <data>}...), and behaves as its flags say (it offers
+ * {@code List} and {@code LinkedList} as completions, and resolves one with a detail, documentation and an import):
  * <ul>
  *   <li>{@code hang-hover}: a hover is never answered (only cancelled)
  *   <li>{@code hang-references}: references are never answered
@@ -120,6 +121,7 @@ public final class ScriptedServer implements LanguageServer {
         caps.setHoverProvider(true);
         caps.setDefinitionProvider(true);
         caps.setReferencesProvider(true);
+        caps.setCompletionProvider(new org.eclipse.lsp4j.CompletionOptions(true, List.of(".")));
         return CompletableFuture.completedFuture(new InitializeResult(caps));
     }
 
@@ -220,6 +222,29 @@ public final class ScriptedServer implements LanguageServer {
                 return CompletableFuture.completedFuture(Either.forLeft(List.of(new Location(
                         params.getTextDocument().getUri(), new org.eclipse.lsp4j.Range(
                         new org.eclipse.lsp4j.Position(0, 0), new org.eclipse.lsp4j.Position(0, 1))))));
+            }
+
+            @Override
+            public CompletableFuture<Either<List<org.eclipse.lsp4j.CompletionItem>, org.eclipse.lsp4j.CompletionList>>
+                    completion(org.eclipse.lsp4j.CompletionParams params) {
+                say("completion");
+                var list = new org.eclipse.lsp4j.CompletionItem("List");
+                list.setData(Map.of("fqn", "java.util.List"));
+                return CompletableFuture.completedFuture(Either.forLeft(List.of(list,
+                        new org.eclipse.lsp4j.CompletionItem("LinkedList"))));
+            }
+
+            @Override
+            public CompletableFuture<org.eclipse.lsp4j.CompletionItem> resolveCompletionItem(
+                    org.eclipse.lsp4j.CompletionItem item) {
+                say("resolve " + item.getLabel() + " " + item.getData());
+                var done = new org.eclipse.lsp4j.CompletionItem(item.getLabel());
+                done.setDetail("interface java.util.List<E>");
+                done.setDocumentation(new MarkupContent("markdown", "An ordered collection."));
+                done.setAdditionalTextEdits(List.of(new org.eclipse.lsp4j.TextEdit(new org.eclipse.lsp4j.Range(
+                        new org.eclipse.lsp4j.Position(0, 0), new org.eclipse.lsp4j.Position(0, 0)),
+                        "import java.util.List;\n")));
+                return CompletableFuture.completedFuture(done);
             }
 
             @Override

@@ -17,3 +17,12 @@
   (`Lsp.apply`); an edit that overlaps the word is left out, and the caret ends just after the inserted word, moved by
   what the edits before it added or removed. Laws in `LspLawsTest` (`acceptingIsTheWordAndItsEditsInOneBatch`,
   `anEditOverTheWordIsLeftOut`).
+- **Resolving an item.** Lotuspad declares `completionItem.resolveSupport` (documentation, detail,
+  `additionalTextEdits`), Markdown documentation and label details. When the server has a `resolveProvider`, each
+  listed item gets a `ref` (`Lsp.Completion.ref`), and `LspClients` keeps the server's items of the last list only, by
+  that ref, so an item goes back whole (its `data` too) and nothing piles up; an item of an older list is not asked.
+  `LanguagePort.resolve(file, completion)` asks (`LspPolicy.Kind.RESOLVE`, passive: a newer one supersedes it) and
+  `Lsp.resolved(listed, answer)` keeps what goes in and where from the listing (the list was filtered by it), takes
+  the answer's documentation, its detail when the listing had none and its edits when the listing had none, and sets
+  `ref` to 0. Laws in `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); through a real process in
+  `LspCompletionTest` (`ScriptedServer` lists and resolves).

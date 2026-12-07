@@ -188,6 +188,15 @@ interface LanguagePort {
         return List.of();
     }
 
+    /**
+     * {@code c}, from the last list {@link #complete} gave for {@code file}, with what the server leaves out of a listing
+     * filled in (documentation, detail, the edits that go with it, {@link Lsp#resolved}); as it was when there is nothing
+     * to ask or the server cannot.
+     */
+    default Lsp.Completion resolve(Path file, Lsp.Completion c) throws Exception {
+        return c;
+    }
+
     /** {@code action} with the parts the server left out of a listing (its edit) filled in; as it was when it cannot. */
     default Lsp.Action resolve(Path file, Lsp.Action action) throws Exception {
         return action;

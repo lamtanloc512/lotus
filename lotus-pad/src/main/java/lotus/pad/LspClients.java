@@ -259,6 +259,9 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
         }
     };
     private long lastAction; // guarded by this
+    /** The items of the last completion list, by {@link Lsp.Completion#ref}: only the list shown is ever resolved. */
+    private final Map<Long, CompletionItem> listed = new HashMap<>(); // guarded by this
+    private long lastListed; // guarded by this
     private final Map<Path, List<org.eclipse.lsp4j.Diagnostic>> published = new HashMap<>(); // guarded by this
 
     /** A running server. */
@@ -1010,14 +1013,46 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
             return List.of();
         }
         List<CompletionItem> items = result.isLeft() ? result.getLeft() : result.getRight().getItems();
+        var provider = server.get().capabilities().getCompletionProvider();
+        boolean resolves = provider != null && Boolean.TRUE.equals(provider.getResolveProvider());
         var out = new ArrayList<Lsp.Completion>();
-        for (var item : items) {
-            out.add(completion(item));
+        synchronized (this) {
+            listed.clear();
+            for (var item : items) {
+                long ref = 0;
+                if (resolves) {
+                    ref = ++lastListed;
+                    listed.put(ref, item);
+                }
+                out.add(completion(item, ref));
+            }
         }
         return out;
     }
 
+    @Override
+    public Lsp.Completion resolve(Path file, Lsp.Completion c) throws Exception {
+        CompletionItem item;
+        synchronized (this) {
+            item = c.unresolved() ? listed.get(c.ref()) : null;
+        }
+        if (item == null) {
+            return c;
+        }
+        var server = existing(file, LspPolicy.Kind.RESOLVE);
+        if (server.isEmpty()) {
+            return c;
+        }
+        var answer = ask(server.get(), LspPolicy.Kind.RESOLVE,
+                () -> server.get().remote().getTextDocumentService().resolveCompletionItem(item));
+        return answer == null ? c : Lsp.resolved(c, completion(answer, 0));
+    }
+
     static Lsp.Completion completion(CompletionItem item) {
+        return completion(item, 0);
+    }
+
+    static Lsp.Completion completion(CompletionItem item, long ref) {
         boolean snippet = item.getInsertTextFormat() == org.eclipse.lsp4j.InsertTextFormat.Snippet;
         Optional<Lsp.Edit> edit = Optional.empty();
         String insert = item.getInsertText() != null ? item.getInsertText() : item.getLabel();
@@ -1046,8 +1081,11 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
                 also.add(new Lsp.Edit(span(e.getRange()), e.getNewText() == null ? "" : e.getNewText()));
             }
         }
+        var doc = item.getDocumentation() == null ? null : item.getDocumentation().isLeft()
+                ? item.getDocumentation().getLeft() : item.getDocumentation().getRight().getValue();
         return new Lsp.Completion(item.getLabel(), detail.lines().findFirst().orElse(""), insert, kind(item.getKind()),
-                edit, item.getSortText() != null ? item.getSortText() : item.getLabel(), also);
+                edit, item.getSortText() != null ? item.getSortText() : item.getLabel(), also,
+                doc == null ? "" : doc.strip(), ref);
     }
 
     private static Lsp.Kind kind(CompletionItemKind k) {
@@ -2267,7 +2305,12 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     static ClientCapabilities capabilities() {
         var text = new TextDocumentClientCapabilities();
         text.setSynchronization(new SynchronizationCapabilities(false, false, true));
-        var completion = new CompletionCapabilities(new CompletionItemCapabilities(true));
+        var item = new CompletionItemCapabilities(true);
+        item.setDocumentationFormat(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT));
+        item.setResolveSupport(new org.eclipse.lsp4j.CompletionItemResolveSupportCapabilities(
+                List.of("documentation", "detail", "additionalTextEdits")));
+        item.setLabelDetailsSupport(true);
+        var completion = new CompletionCapabilities(item);
         text.setCompletion(completion);
         text.setHover(new HoverCapabilities(List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT), false));
         text.setPublishDiagnostics(new PublishDiagnosticsCapabilities(true));

@@ -35,6 +35,7 @@ final class LspPolicy {
         HIGHLIGHTS(Mode.PASSIVE, ""),
         SIGNATURE(Mode.PASSIVE, ""),
         COMPLETION(Mode.PASSIVE, ""),
+        RESOLVE(Mode.PASSIVE, ""),
         DEFINITION(Mode.EXPLICIT, "Looking for the definition\u2026"),
         DECLARATION(Mode.EXPLICIT, "Looking for the declaration\u2026"),
         IMPLEMENTATION(Mode.EXPLICIT, "Looking for the implementation\u2026"),

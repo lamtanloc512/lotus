@@ -618,7 +618,7 @@ class LspLawsTest {
         var text = "class A {\n    Lis\n}\n";
         var importing = new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "import java.util.List;\n\n");
         var c = new Lsp.Completion("List", "java.util", "List", Lsp.Kind.INTERFACE, Optional.empty(), "a",
-                List.of(importing));
+                List.of(importing), "", 0);
         int caret = text.indexOf("Lis") + 3;
         var done = Lsp.accept(text, caret - 3, caret, c);
         assertThat(done.text()).isEqualTo("import java.util.List;\n\nclass A {\n    List\n}\n");
@@ -637,7 +637,7 @@ class LspLawsTest {
         var also = new ArrayList<Lsp.Edit>();
         also.addAll(spans(text, r, 0, from));
         also.addAll(spans(text, r, caret, text.length()));
-        var c = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", also);
+        var c = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", also, "", 0);
         var done = Lsp.accept(text, from, caret, c);
         var batch = new ArrayList<>(also);
         batch.add(new Lsp.Edit(new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, caret)), "WORD"));
@@ -656,8 +656,34 @@ class LspLawsTest {
         int b = Math.max(a + 1, from + 1 + r.nextInt(text.length() - from));
         var over = new Lsp.Edit(new Lsp.Span(Lsp.pos(text, a), Lsp.pos(text, b)), "zz");
         var plain = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word");
-        var with = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", List.of(over));
+        var with = new Lsp.Completion("word", "", "WORD", Lsp.Kind.OTHER, Optional.empty(), "word", List.of(over),
+                "", 0);
         assertThat(Lsp.accept(text, from, caret, with)).isEqualTo(Lsp.accept(text, from, caret, plain));
+    }
+
+    /**
+     * Resolving fills in and settles: the result has nothing more to ask, resolving it again with the same answer gives
+     * it back, and what goes in and where stays the listing's.
+     */
+    @Property
+    void resolvingSettlesAndKeepsWhatGoesIn(@ForAll("items") Lsp.Completion listed, @ForAll("items") Lsp.Completion answer) {
+        var done = Lsp.resolved(listed, answer);
+        assertThat(done.unresolved()).isFalse();
+        assertThat(Lsp.resolved(done, answer)).isEqualTo(done);
+        assertThat(List.of(done.label(), done.insert(), done.sort(), done.edit(), done.kind()))
+                .isEqualTo(List.of(listed.label(), listed.insert(), listed.sort(), listed.edit(), listed.kind()));
+        assertThat(done.also()).isEqualTo(listed.also().isEmpty() ? answer.also() : listed.also());
+    }
+
+    @Provide
+    Arbitrary<Lsp.Completion> items() {
+        var words = Arbitraries.of("", "List", "java.util", "An ordered collection.");
+        var edits = Arbitraries.of(List.<Lsp.Edit>of(), List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0),
+                new Lsp.Pos(0, 0)), "import java.util.List;\n")));
+        return net.jqwik.api.Combinators.combine(words, words, Arbitraries.of(Lsp.Kind.class), edits, words,
+                        Arbitraries.longs().between(0, 3))
+                .as((label, detail, kind, also, doc, ref) -> new Lsp.Completion(label, detail, label, kind,
+                        Optional.empty(), label, also, doc, ref));
     }
 
     @Provide

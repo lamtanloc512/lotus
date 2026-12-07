@@ -16,3 +16,12 @@
   lúc server được hỏi. `Lsp.accept` thay chữ đang gõ và làm các sửa đổi đó trong một lượt (`Lsp.apply`); sửa đổi nào
   chồng lên chữ đang gõ thì bị bỏ, và con trỏ đứng ngay sau chữ vừa chèn, dịch theo phần mà các sửa đổi phía trước đã
   thêm hoặc bớt. Luật trong `LspLawsTest` (`acceptingIsTheWordAndItsEditsInOneBatch`, `anEditOverTheWordIsLeftOut`).
+- **Hỏi thêm về một mục (resolve).** Lotuspad khai báo `completionItem.resolveSupport` (documentation, detail,
+  `additionalTextEdits`), tài liệu dạng Markdown và label details. Khi server có `resolveProvider`, mỗi mục được liệt
+  kê có một `ref` (`Lsp.Completion.ref`), và `LspClients` chỉ giữ các mục của danh sách cuối cùng theo ref đó, nên một
+  mục được gửi lại nguyên vẹn (cả `data`) và không có gì dồn lại; mục của danh sách cũ hơn thì không hỏi.
+  `LanguagePort.resolve(file, completion)` hỏi server (`LspPolicy.Kind.RESOLVE`, thụ động: câu hỏi mới hơn thay câu
+  cũ) và `Lsp.resolved(listed, answer)` giữ phần chèn gì và chèn ở đâu từ danh sách (danh sách đã được lọc theo nó),
+  lấy tài liệu từ câu trả lời, lấy chi tiết khi danh sách không có và các sửa đổi khi danh sách không có, rồi đặt
+  `ref` về 0. Luật trong `LspLawsTest` (`resolvingSettlesAndKeepsWhatGoesIn`); qua một process thật trong
+  `LspCompletionTest` (`ScriptedServer` liệt kê và trả lời resolve).
