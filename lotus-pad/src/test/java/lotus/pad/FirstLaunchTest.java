@@ -73,7 +73,10 @@ class FirstLaunchTest {
             LanguagePort.NONE,
             new SessionFiles(kept, 1_700_000_000_000L, () -> 1_700_000_000_000L));
     var program = Lotuspad.program(root, Theme.light(), Optional.empty(), env, chrome);
-    var app = Headless.start(program, Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC);
+    var app =
+        Headless.start(program, Size.of(1300, 820), TextMeasurer.monospace(), Platform.MAC)
+            .send(new Harness.ShowView(Harness.View.AGENT))
+            .frame();
     for (var stage : List.of("before the first commands answer", "after they did")) {
       var h = app.state().harness();
       assertThat(h.sessions()).as(stage).hasSize(1);

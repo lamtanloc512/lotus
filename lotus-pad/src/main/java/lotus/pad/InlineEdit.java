@@ -199,6 +199,9 @@ final class InlineEdit {
         if (d.isEmpty()) {
           yield Next.of(m.code(code.inline(Optional.empty())));
         }
+        if (!m.harness().ready()) {
+          yield Connect.ask(m, msg);
+        }
         var rel =
             p.file().startsWith(m.root())
                 ? m.root().relativize(p.file()).toString()

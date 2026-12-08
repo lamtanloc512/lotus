@@ -102,6 +102,14 @@ final class Harness {
     EDITOR
   }
 
+  /**
+   * {@code h} as a folder opens it: in the Editor when no model is ready, so nothing asks for one
+   * before an AI feature is used (ADR 0106); as it is otherwise.
+   */
+  static State landed(State h) {
+    return h.ready() ? h : h.view(View.EDITOR);
+  }
+
   /** A window over the conversation. */
   sealed interface Dialog
       permits FileView,
@@ -122,7 +130,8 @@ final class Harness {
           Customize.Removing,
           McpForm.Open,
           Crews.Editing,
-          Trusting.Ask {}
+          Trusting.Ask,
+          Connect.Open {}
 
   /**
    * The group headed by {@code root} being named and coloured in a popover under its chip ({@code
@@ -2405,6 +2414,11 @@ final class Harness {
           yield Next.of(m);
         }
         var slash = Skills.slash(request);
+        if (!h.ready()
+            && !h.session().busy()
+            && slash.filter(x -> LOCAL.contains(x.getKey())).isEmpty()) {
+          yield Connect.ask(m, new Send(h.session().id()));
+        }
         if (slash.isPresent()) {
           yield slash(m.harness(h.draft("")), slash.get().getKey(), slash.get().getValue(), env);
         }
@@ -3073,6 +3087,8 @@ final class Harness {
               error -> Toasts.show(m, Kit.Tone.WARNING, "Could not stop " + name, error));
       case OpenCommand(var session, var call) ->
           Next.of(m.harness(h.dialog(Optional.of(new CommandView(session, call)))));
+      case CloseDialog() when h.dialog().filter(Connect.Open.class::isInstance).isPresent() ->
+          Next.of(Connect.closed(m));
       case CloseDialog() ->
           h.dialog()
               .filter(Trusting.Ask.class::isInstance)
@@ -3708,6 +3724,7 @@ final class Harness {
                                   id,
                                   read.fold(Optional::of, e -> Optional.empty()),
                                   read.fold(c -> "", e -> e))))));
+      case Compact() when !h.ready() -> Connect.ask(m, msg);
       case Compact() -> {
         var id = h.session().id();
         yield switch (h.layout().summary(id)) {
@@ -3829,6 +3846,9 @@ final class Harness {
         },
         CommandsListed::new);
   }
+
+  /** The slash commands that work with no model: they change the window, not the conversation. */
+  private static final Set<String> LOCAL = Set.of("new", "clear", "mode", "model", "help");
 
   /**
    * What {@code /name arguments} does: a built-in command, a custom one sent as its request, or a
@@ -4134,14 +4154,9 @@ final class Harness {
     return send(m.harness(h.draft("")), s.id(), request, env);
   }
 
-  /** {@code m} warning that no model is set up, so the agent cannot work. */
+  /** {@code m} asking for a model, as the agent cannot work without one ({@link Connect}). */
   static Next<Pad.Model, Pad.Msg> unready(Pad.Model m) {
-    return Toasts.show(
-        m,
-        Kit.Tone.WARNING,
-        "Set up a model first",
-        "Paste an API key in Settings to let the agent work.",
-        Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
+    return Connect.ask(m, Optional.empty());
   }
 
   /**
@@ -5064,7 +5079,7 @@ final class Harness {
     var port = env.agent();
     return Cmd.batch(
         Cmd.perform(port::savedLimits, r -> new LimitsKept(r.fold(kept -> kept, e -> Map.of()))),
-        readLimits(port.backend(), env),
+        port.ready() ? readLimits(port.backend(), env) : Cmd.none(),
         Cmd.perform(port::savedForms, r -> new FormsKept(r.fold(kept -> kept, e -> Map.of()))));
   }
 

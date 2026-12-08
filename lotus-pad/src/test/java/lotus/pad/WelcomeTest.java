@@ -47,6 +47,7 @@ class WelcomeTest {
   private final List<String> git = new CopyOnWriteArrayList<>();
   private final List<Path> remembered = new CopyOnWriteArrayList<>();
   private final List<String> asked = new CopyOnWriteArrayList<>();
+  private boolean ready = true;
   private WorkspaceTest.Memory workspaces;
 
   @BeforeTry
@@ -124,7 +125,7 @@ class WelcomeTest {
 
     @Override
     public boolean ready() {
-      return true;
+      return ready;
     }
 
     @Override
@@ -213,6 +214,24 @@ class WelcomeTest {
     assertThat(app.overlay().editors()).isNotEmpty(); // the composer
     app.type("hello").key("enter").settle().advance(Duration.ofSeconds(2)).idle();
     assertThat(asked).containsExactly(project + ": hello");
+  }
+
+  /**
+   * With no model ready, a folder opened from the welcome screen lands in the Editor and asks
+   * nothing (ADR 0106); with one, in the Agent view as before.
+   */
+  @Example
+  void aFolderOpenedWithNoModelLandsInTheEditor() {
+    ready = false;
+    var app = launch(withRecent());
+    app.clickOn("acme").settle();
+    assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+    assertThat(app.state().harness().dialog()).isEmpty();
+    assertThat(app.dump()).doesNotContain("Connect a model");
+    ready = true;
+    var again = launch(withRecent());
+    again.clickOn("acme").settle();
+    assertThat(again.state().harness().view()).isEqualTo(Harness.View.AGENT);
   }
 
   @Example

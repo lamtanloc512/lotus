@@ -1342,7 +1342,8 @@ record Workspace(
             : new Started(m, Cmd.none(), Map.of());
     var model = files(started.model(), f, cmds, started.ids());
     model = sessions(model, f, env.agent().settings());
-    var h = model.harness().view(w.agent() ? Harness.View.AGENT : Harness.View.EDITOR);
+    var h =
+        Harness.landed(model.harness().view(w.agent() ? Harness.View.AGENT : Harness.View.EDITOR));
     h = h.layout(h.layout().right(w.right()).otherRight(w.otherRight()));
     var own =
         Harness.settingsOf(h, env.agent()); // the shown session's model, as the composer shows it

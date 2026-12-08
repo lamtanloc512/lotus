@@ -112,8 +112,8 @@ class LayersMotionTest {
                 TextMeasurer.monospace(),
                 Platform.MAC)
             .settle();
-    app.type("hello").key("enter").settle();
-    assertThat(app.dump()).contains("Set up a model first");
+    app.send(new Menus.Copy("hello")).settle();
+    assertThat(app.dump()).contains("text \"Copied\"");
     assertThat(lines(app, "layer", "key:toasts"))
         .singleElement()
         .satisfies(l -> assertThat(l).endsWith("opacity=0 offset=16,0"));

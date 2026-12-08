@@ -27,6 +27,7 @@ import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.McpScope;
 import lotus.api.Anchor;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -542,7 +543,13 @@ class CustomizeTest {
     assertThat(root.resolve(".claude/commands/pr-summary.md")).doesNotExist();
     assertThat(app.state().harness().sessions()).hasSize(before);
     assertThat(runs).isEmpty();
-    assertThat(app.dump()).contains("Set up a model first");
+    var asked = (Connect.Open) app.state().harness().dialog().orElseThrow();
+    assertThat(asked.then()).contains(new Customize.Draft());
+    assertThat(asked.under()).containsInstanceOf(Customize.Form.class);
+    ready = true;
+    app.send(new Harness.KeySaved(Result.ok("m"))).settle();
+    assertThat(root.resolve(".claude/commands/pr-summary.md")).exists();
+    assertThat(runs).as("drafted once").hasSize(1);
   }
 
   @Test

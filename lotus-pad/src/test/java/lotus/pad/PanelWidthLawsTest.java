@@ -86,9 +86,7 @@ class PanelWidthLawsTest {
                 TextMeasurer.monospace(),
                 Platform.MAC)
             .settle();
-    if (editorView) {
-      app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
-    }
+    app.send(new Harness.ShowView(editorView ? Harness.View.EDITOR : Harness.View.AGENT)).settle();
     if (right) {
       app.send(new Harness.ToggleRight()).settle();
     }
