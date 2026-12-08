@@ -463,6 +463,9 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
    */
   private final Map<String, Optional<Path>> programs = new ConcurrentHashMap<>();
 
+  /** Where rustup keeps its toolchains, which tell a working proxy from an empty one. */
+  private final Path rustup = Rustup.home();
+
   /**
    * The nearest {@code .lotuspad/servers.json} at or above each folder asked about, or none, with
    * when it was looked for: walked again after {@link #NEAREST_FOR}, after {@link #restart} or
@@ -1128,10 +1131,12 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
   }
 
   /**
-   * Where {@code program} is on the search path: kept until {@link #restart} or {@link #rescan}.
+   * Where {@code program} is on the search path, unless it is a rustup proxy without its program
+   * ({@link Rustup}): kept until {@link #restart} or {@link #rescan}.
    */
   private Optional<Path> find(String program) {
-    return programs.computeIfAbsent(program, p -> Programs.find(path, p));
+    return programs.computeIfAbsent(
+        program, p -> Programs.find(path, p).filter(f -> Rustup.runs(f, rustup)));
   }
 
   // ---- documents
