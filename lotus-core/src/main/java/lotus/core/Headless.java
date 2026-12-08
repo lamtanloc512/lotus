@@ -613,6 +613,15 @@ public final class Headless<S, M> {
   }
 
   /**
+   * Turns a mouse wheel by notches worth {@code dy} logical pixels over ({@code x}, {@code y}): an
+   * editor there glides to its new place as the clock moves ({@link Interaction#GLIDE}).
+   */
+  public Headless<S, M> notch(float x, float y, float dy) {
+    feed(new Interaction.Wheel(Point.of(x, y), 0, dy, true));
+    return this;
+  }
+
+  /**
    * Pinches the trackpad over ({@code x}, {@code y}): what is there should grow by {@code factor}.
    */
   public Headless<S, M> pinch(float x, float y, float factor) {

@@ -68,6 +68,16 @@ public final class NodeId {
     return new NodeId(this, checked(step));
   }
 
+  /** The id this one is a child of; null for a root. */
+  NodeId parent() {
+    return parent;
+  }
+
+  /** The last step; null for a root. */
+  Object last() {
+    return step;
+  }
+
   /**
    * The step under {@code ancestor} that leads to this id, or {@code null} when this id is not
    * inside it.

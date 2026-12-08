@@ -44,10 +44,15 @@ final class JwmInput {
   /**
    * A wheel or trackpad scroll, in logical pixels. JWM counts up as positive; lotus counts toward
    * the end (down) as positive. macOS has already applied the user's "natural scrolling" choice.
+   * Stepped when JWM also says how many lines or characters it turned: a mouse wheel's notches, not
+   * a trackpad's exact amounts.
    */
   static Interaction.Wheel wheel(EventMouseScroll e, float scale) {
     return new Interaction.Wheel(
-        Point.of(e._x / scale, e._y / scale), -e._deltaX / scale, -e._deltaY / scale);
+        Point.of(e._x / scale, e._y / scale),
+        -e._deltaX / scale,
+        -e._deltaY / scale,
+        e._deltaLines != 0 || e._deltaChars != 0);
   }
 
   /**

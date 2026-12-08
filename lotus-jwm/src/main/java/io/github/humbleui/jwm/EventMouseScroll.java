@@ -13,13 +13,15 @@ public class EventMouseScroll implements Event {
 
   /**
    * On Windows, how many characters to scroll horizontally. Might be used instead of deltaX for
-   * more precise scrolling. Always zero on macOS.
+   * more precise scrolling. On macOS, how far a wheel that turns by notches turned sideways; zero
+   * for a trackpad.
    */
   @ApiStatus.Internal public final float _deltaChars;
 
   /**
    * On Windows, how many lines of content to scroll vertically. Might be used instead of deltaY for
-   * more precise scrolling. Always zero on macOS and on Windows if scrolling is set to pages.
+   * more precise scrolling. Zero on Windows if scrolling is set to pages. On macOS, how far a wheel
+   * that turns by notches turned; zero for a trackpad.
    */
   @ApiStatus.Internal public final float _deltaLines;
 

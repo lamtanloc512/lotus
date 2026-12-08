@@ -48,6 +48,19 @@ public final class Scrolling {
   }
 
   /**
+   * The key of editor {@code id}'s glide in a map of offsets, the motion a stepped wheel starts:
+   * the index -2, which no child has.
+   */
+  static NodeId glide(NodeId id) {
+    return id.child(-2);
+  }
+
+  /** The editor whose glide {@code key} is, or null when it is no glide's key. */
+  static NodeId glided(NodeId key) {
+    return Integer.valueOf(-2).equals(key.last()) ? key.parent() : null;
+  }
+
+  /**
    * How far past its content's ends a box that pans ({@link lotus.api.Style#pans}) can be pushed,
    * sideways when {@code across}: half its own width or height, so an edge of what it shows comes
    * as far as its middle and the content never leaves it. 0 for a box that does not pan. Its

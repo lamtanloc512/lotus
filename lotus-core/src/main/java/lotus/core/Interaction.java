@@ -721,8 +721,15 @@ public final class Interaction {
   /**
    * The wheel or trackpad scrolled by ({@code dx}, {@code dy}) logical pixels over {@code at};
    * positive {@code dy} moves toward the end (content goes up), as dragging a scrollbar down does.
+   * {@code stepped} when it turned by notches (a mouse wheel, not a trackpad): an editor then
+   * glides to where the notch takes it ({@link #GLIDE}) instead of jumping there.
    */
-  public record Wheel(Point at, float dx, float dy) implements Event {}
+  public record Wheel(Point at, float dx, float dy, boolean stepped) implements Event {
+    /** A wheel that scrolls by exact amounts, as a trackpad does. */
+    public Wheel(Point at, float dx, float dy) {
+      this(at, dx, dy, false);
+    }
+  }
 
   /**
    * A trackpad pinch over {@code at}: what is there should grow by {@code factor} (more than 1
@@ -994,7 +1001,7 @@ public final class Interaction {
             }
             yield after;
           }
-          case Wheel(var at, var dx, var dy) -> {
+          case Wheel(var at, var dx, var dy, var stepped) -> {
             if (gridWheel(at, dy, measured, text, out)) {
               yield state; // a grid that hears the wheel scrolls itself
             }
@@ -1003,7 +1010,7 @@ public final class Interaction {
               out.add(new Send<>(zoom.get()));
               yield state;
             }
-            var scrolled = wheel(state, at, dx, dy, laidOut, measured, text);
+            var scrolled = wheel(state, at, dx, dy, stepped, laidOut, measured, text);
             yield dx == 0 && dy == 0 ? scrolled : endHoverOnScroll(scrolled, at, measured, out);
           }
           case Pinch(var at, var factor) -> {
@@ -1112,7 +1119,8 @@ public final class Interaction {
           case Tick(var now) ->
               chordDue(
                   hover(
-                      state.withMotion(state.motion().at(Math.max(now, state.now()))),
+                      glided(
+                          state.withMotion(state.motion().at(Math.max(now, state.now()))), state),
                       measured,
                       text,
                       out),
@@ -3736,6 +3744,43 @@ public final class Interaction {
   /** How smooth scrolling moves: quick, no bounce. */
   public static final Spring SCROLL = new Spring(0.35, 0);
 
+  /** How an editor glides to where a mouse wheel's notches take it. */
+  public static final Spring GLIDE = new Spring(0.15, 0);
+
+  /**
+   * {@code s} with every editor's glide moved on to {@code s}'s time: the editor's offset follows
+   * its glide's track, and a glide ends when it settles or when something else moved the editor
+   * since {@code before} (a key that revealed the caret, a scrollbar drag, a click).
+   */
+  private static <M> State<M> glided(State<M> s, State<M> before) {
+    HashMap<NodeId, Scroll> scroll = null;
+    HashMap<NodeId, Area> areas = null;
+    double now = s.now();
+    for (var e : s.scroll().entrySet()) {
+      var id = Scrolling.glided(e.getKey());
+      if (id == null) {
+        continue;
+      }
+      if (scroll == null) {
+        scroll = new HashMap<>(s.scroll());
+        areas = new HashMap<>(s.areas());
+      }
+      var track = e.getValue().track();
+      var area = areas.get(id);
+      if (area == null || Math.abs(area.scrollY() - (float) track.value(before.now())) > 0.5f) {
+        scroll.remove(e.getKey());
+        continue;
+      }
+      boolean settled = track.settled(now, 0.1);
+      areas.put(
+          id, area.scrolled(area.scrollX(), (float) (settled ? track.to() : track.value(now))));
+      if (settled) {
+        scroll.remove(e.getKey());
+      }
+    }
+    return scroll == null ? s : s.withAreas(areas).withScroll(scroll);
+  }
+
   /** Where scrolling box {@code box} (laid out unscrolled) stands on screen for {@code state}. */
   static float offset(State<?> state, NodeId id, LayoutBox<?> box) {
     float max = Scrolling.maxOffset(box);
@@ -3858,6 +3903,7 @@ public final class Interaction {
       Point at,
       float dx,
       float dy,
+      boolean stepped,
       Measured<M> laidOut,
       Measured<M> measured,
       TextMeasurer text) {
@@ -3866,20 +3912,40 @@ public final class Interaction {
     }
     var over = FocusTree.at(measured, at);
     if (over.isPresent() && over.get().editor().isPresent()) {
+      var id = over.get().id();
       var ed = over.get().editor().get();
-      var area = areaFor(s, over.get().id(), ed);
+      var area = areaFor(s, id, ed);
       var m = Editors.metrics(ed, Lines.of(area.edit().shown()).count(), text);
       var o = ed.assist().options();
       float speed = s.reach().held().contains(Modifier.ALT) ? o.fastScrollSpeed() : o.scrollSpeed();
+      var glide = s.scroll().get(Scrolling.glide(id));
+      boolean glides = stepped && dy != 0 && !s.motion().reduce();
+      float fromY = glides && glide != null ? (float) glide.track().to() : area.scrollY();
       var moved =
           Editors.clamp(
-              area.scrolled(area.scrollX() + dx * speed, area.scrollY() + dy * speed),
+              area.scrolled(area.scrollX() + dx * speed, fromY + dy * speed),
               m,
               over.get().box().bounds());
-      if (moved.scrollX() != area.scrollX() || moved.scrollY() != area.scrollY()) {
+      if (moved.scrollX() != area.scrollX() || moved.scrollY() != fromY) {
         var areas = new HashMap<>(s.areas());
-        areas.put(over.get().id(), moved);
-        return s.withAreas(areas);
+        if (glides) {
+          double now = s.now();
+          var track =
+              (glide != null ? glide.track() : Track.at(area.scrollY()))
+                  .with(now, GLIDE)
+                  .retarget(now, moved.scrollY());
+          var scroll = new HashMap<>(s.scroll());
+          scroll.put(Scrolling.glide(id), new Scroll(track, false, now));
+          areas.put(id, area.scrolled(moved.scrollX(), area.scrollY()));
+          return s.withAreas(areas).withScroll(scroll);
+        }
+        areas.put(id, moved);
+        if (glide == null) {
+          return s.withAreas(areas);
+        }
+        var scroll = new HashMap<>(s.scroll());
+        scroll.remove(Scrolling.glide(id));
+        return s.withAreas(areas).withScroll(scroll);
       }
     }
     var boxes = Scrolling.boxes(laidOut);
@@ -5258,6 +5324,11 @@ public final class Interaction {
    */
   public static <M> boolean moving(State<M> state, Measured<M> laidOut, Platform platform) {
     double now = state.now();
+    for (var e : state.scroll().entrySet()) {
+      if (Scrolling.glided(e.getKey()) != null && !e.getValue().track().settled(now, 0.1)) {
+        return true;
+      }
+    }
     for (var e : Scrolling.boxes(laidOut).entrySet()) {
       var across = state.scroll().get(Scrolling.across(e.getKey()));
       if (platform == Platform.MAC
@@ -5353,6 +5424,12 @@ public final class Interaction {
       }
       scroll.put(id, new Scroll(track, at.pinned(), shownAt));
     });
+    for (var e : next.scroll().entrySet()) {
+      var editor = Scrolling.glided(e.getKey());
+      if (editor != null && next.areas().containsKey(editor)) {
+        scroll.put(e.getKey(), e.getValue());
+      }
+    }
     // colours: transitions head for the box's style, hover included
     var placed = placed(next.withScroll(scroll), laidOut);
     var hovered = hovered(next, placed);
