@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import lotus.agent.Json;
@@ -194,7 +195,7 @@ record McpDraft(
       var kind = p.kind();
       var named = !name.isBlank() ? name : !p.name().isBlank() ? p.name() : guessName(p);
       var vars = new ArrayList<Row>();
-      (kind == McpServers.Kind.STDIO ? p.env() : p.headers())
+      new TreeMap<>(kind == McpServers.Kind.STDIO ? p.env() : p.headers())
           .forEach((k, v) -> vars.add(Row.of(k, v)));
       return new McpDraft(
           named,
@@ -376,6 +377,7 @@ record McpDraft(
 
   private static final List<String> PREFIXES = List.of("mcp-server-", "server-", "mcp-");
   private static final List<String> SUFFIXES = List.of("-mcp-server", "-mcp", "-server");
+  private static final List<String> GENERIC = List.of("server", "mcp", "mcp-server", "");
 
   /** A name for what was pasted: its package's or image's last part, or its address's host. */
   private static String guessName(Pasted p) {
@@ -417,6 +419,14 @@ record McpDraft(
       if (out.endsWith(x) && out.length() > x.length()) {
         out = out.substring(0, out.length() - x.length());
         break;
+      }
+    }
+    if (GENERIC.contains(out) && p.kind() == McpServers.Kind.STDIO) {
+      for (var a : p.args()) {
+        if (a.startsWith("@") && a.contains("/")) {
+          out = a.substring(1, a.indexOf('/')).toLowerCase(Locale.ROOT);
+          break;
+        }
       }
     }
     out = out.replaceAll("[^a-z0-9._-]", "-").replaceAll("^[^a-z0-9]+", "");
@@ -667,7 +677,7 @@ record McpDraft(
           out.append("\n")
               .append(r.key().strip())
               .append(": ")
-              .append(r.secret() ? "••••" : r.value());
+              .append(hidden(r) ? "••••" : r.value());
         }
       }
       return out.toString();
@@ -676,7 +686,7 @@ record McpDraft(
       if (!r.key().isBlank()) {
         out.append(r.key().strip())
             .append('=')
-            .append(r.secret() ? "••••" : quote(List.of(r.value())))
+            .append(hidden(r) ? "••••" : quote(List.of(r.value())))
             .append(' ');
       }
     }
@@ -686,6 +696,10 @@ record McpDraft(
       out.append(' ').append(quote(a));
     }
     return out.toString();
+  }
+
+  private static boolean hidden(Row r) {
+    return r.secret() || looksSecret(r.key(), r.value());
   }
 
   /** The draft of {@code s}, as the dialog shows a server it is given. */

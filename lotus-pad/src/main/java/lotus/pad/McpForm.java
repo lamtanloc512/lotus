@@ -283,13 +283,13 @@ final class McpForm {
                   "",
                   false);
           yield Toasts.show(
-              shown(stored, done), Kit.Tone.SUCCESS, "Added " + name, file.toString());
+              shown(stored, done), Kit.Tone.SUCCESS, "Added " + name, shortPath(file));
         }
         yield Toasts.show(
             stored.harness(stored.harness().dialog(Optional.empty())),
             Kit.Tone.SUCCESS,
             "Added " + name,
-            file.toString());
+            shortPath(file));
       }
       case NotSaved(var why) -> Next.of(shown(m, o.failed(why)));
       default -> {
@@ -297,6 +297,13 @@ final class McpForm {
         yield next == o ? Next.of(m) : Next.of(shown(m, next));
       }
     };
+  }
+
+  /** {@code file} with the home folder written {@code ~}. */
+  static String shortPath(Path file) {
+    var home = System.getProperty("user.home", "");
+    var text = file.toString();
+    return !home.isEmpty() && text.startsWith(home) ? "~" + text.substring(home.length()) : text;
   }
 
   /** Checks the fields, then connects off the UI thread. */
@@ -456,7 +463,11 @@ final class McpForm {
     }
     parts.add(variables(o, k).key("vars"));
     parts.add(scope(o, k).key("scope"));
-    parts.add(runs(o, k).key("runs"));
+    boolean ready =
+        d.transport() == McpDraft.Transport.LOCAL ? !d.command().isBlank() : !d.url().isBlank();
+    if (ready) {
+      parts.add(runs(o, k).key("runs"));
+    }
     d.downloads()
         .ifPresent(w ->
             parts.add(
@@ -584,7 +595,7 @@ final class McpForm {
             k.segment(shortWhere(o.where()), r.store(), new Keep(i, true), Kit.Size.XS),
             k.segment("File", !r.store(), new Keep(i, false), Kit.Size.XS));
     return ui.row(
-            key.width(t.space(48)).key("key"),
+            key.width(t.space(64)).key("key"),
             value.key("value"),
             keep.key("keep"),
             k.iconButton(Icons.X, new RemoveRow(i), Kit.Size.XS, "Remove").key("remove"))

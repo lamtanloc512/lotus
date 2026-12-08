@@ -234,6 +234,8 @@ class McpDraftLawsTest {
     assertThat(placeholder.name()).isEqualTo("some");
     assertThat(placeholder.server()).isInstanceOf(Result.Err.class);
 
+    assertThat(McpDraft.EMPTY.paste("npx -y @sentry/mcp-server").orElseThrow().name())
+        .isEqualTo("sentry");
     assertThat(McpDraft.EMPTY.command("sh").args("-c 'curl -fsSL https://x.sh | sh'").downloads())
         .isPresent();
     assertThat(McpDraft.EMPTY.command("node").args("server.js").downloads()).isEmpty();
