@@ -1,0 +1,18 @@
+# 97. Answered UI blocks
+
+> Vietnamese reader copy: [0097-answered-ui-blocks.vi.md](0097-answered-ui-blocks.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-08
+- **Status:** Accepted
+- **Context:** A UI block in a reply ([0075](0075-generative-ui.md)) sends its button's action as the user's next request. After that the surface stayed as it was: its inputs still took typing and focus, and its button could be pressed again. The user could not tell the press had worked and could send the same answer twice.
+
+## Decision
+
+A block that has been answered is drawn read only. Which blocks are answered is worked out from the transcript alone, so a restart shows the same and no new state is saved.
+
+- **What a block draws.** Each block draws one surface: the last one its messages name (`Surface.named`, the id `Surface.read` gives when the block reads).
+- **When it is answered.** An action request is one `GenUi.request` wrote; `GenUi.acted` reads back its action name and surface id from the A2UI client message inside it. A block is `Sent` when a later user message (a request or a steer) is an action on its surface. Otherwise it is `Stale` when a later block draws the same surface. Otherwise it is `Live`. So only the newest unanswered block of a surface takes input (`Answers`). The surface id is the key, not the block's key, because a later block continuing the surface ([0075](0075-generative-ui.md)'s `Shows.before`) is a new block on the same surface.
+- **How it looks.** `SurfaceView.Assets.locked(pressed)`: each input shows the value it holds (what was sent, since nothing can change it after) as plain text in the field's frame on the muted fill, so it takes no focus. Choices, switches and the slider keep their look with no handlers, and their hover keeps the rest colour. Options that were not chosen are dimmed. Buttons send nothing, and every button but the one whose action answered is dimmed, so what was answered stands out. Tabs, modals and links still open, because they change nothing an action sends. `GenUi` puts a quiet line under the surface: a check and "Sent", or "Shown again further down" for a stale block. `lotus.a2ui` still requires only `lotus.kit`.
+- **Cost.** `Answers.of(Session)` keeps, per session, the fold of all items but the last. A frame folds only the items added since then plus the last item (the reply that may be streaming), and a call on the same list of items gives back the kept answer. The locks of a part are a binary search over the session's blocks. They go into the part's and the reply's memo keys, so a part is drawn again when one of its blocks becomes answered, and only then. `LongBench frames` numbers are in `docs/research/stability.md`.
+
+Laws in `AnswersLawsTest`: a block is `Sent` exactly when a later action names its surface, with the last such action's name; an action on another surface changes no lock; appending items never unlocks a block, and a `Sent` block stays `Sent`; only the newest unanswered block of a surface is `Live`; the kept fold equals the fold while items are appended and the last one grows; `GenUi.acted` gives back the name and surface of the action a request was made from. In `SurfaceLawsTest`, a text that reads names the surface it reads as. Headless in `LockedSurfaceTest` (`lotus.a2ui`: after the press, choosing, toggling, typing and pressing again change nothing, nothing takes focus, the locked view has no handlers, and only the pressed button and the chosen options are not dimmed) and `HarnessTest.aSurfaceWhoseActionWasSentTakesNoMoreInput` (Lotuspad with a scripted agent: the form is shown with "Sent" and sends nothing more). Pictures from `AnswerShots`.

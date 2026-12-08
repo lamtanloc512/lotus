@@ -131,6 +131,27 @@ public record Surface(
   }
 
   /**
+   * The id of the surface {@code text} draws: the last one its messages name, which {@link #read}
+   * gives when it reads; empty when the text is not whole JSON or names none. Law ({@code
+   * SurfaceLawsTest}): a text that reads names the id of the surface it reads as.
+   */
+  public static Optional<String> named(String text) {
+    var messages = messages(text.strip());
+    if (messages.isEmpty()) {
+      return Optional.empty();
+    }
+    String last = null;
+    for (var m : messages.get()) {
+      if (m instanceof Json.Obj o) {
+        for (var s : steps(o)) {
+          last = s.surface();
+        }
+      }
+    }
+    return Optional.ofNullable(last);
+  }
+
+  /**
    * Every surface {@code texts} make, read in order, each on top of the ones before: what later
    * texts continue.
    */

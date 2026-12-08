@@ -563,6 +563,7 @@ final class HarnessView {
             root,
             themeKey,
             new Same(chat.pictures()));
+    var answers = Answers.of(s);
     for (int p = 0; p < parts.size(); p++) {
       var part = parts.get(p);
       boolean live = s.phase() == Session.Phase.RUNNING && p == parts.size() - 1;
@@ -577,7 +578,8 @@ final class HarnessView {
                         part,
                         context,
                         p == parts.size() - 1,
-                        GenUi.within(chat.forms(), s.id(), part.first(), part.last())),
+                        GenUi.within(chat.forms(), s.id(), part.first(), part.last()),
+                        answers.locks(s.id(), part.first(), part.last())),
                     x ->
                         PARTS
                             .get(
@@ -721,7 +723,8 @@ final class HarnessView {
                       part,
                       c.part(),
                       newest,
-                      GenUi.within(chat.forms(), s.id(), part.first(), part.last())),
+                      GenUi.within(chat.forms(), s.id(), part.first(), part.last()),
+                      Answers.of(s).locks(s.id(), part.first(), part.last())),
                   y -> drawPart(part, false, elapsed, status, s, chat, shows, syntax, root, k));
       drawn.ifPresent(node -> stack.add(node.node()));
     }
@@ -802,7 +805,11 @@ final class HarnessView {
    * and the sub-agents' card read more of the session and are drawn every time.
    */
   private record PartKey(
-      Steps.Part part, PartContext context, boolean last, Map<String, lotus.a2ui.Json> forms) {}
+      Steps.Part part,
+      PartContext context,
+      boolean last,
+      Map<String, lotus.a2ui.Json> forms,
+      Map<String, Answers.Lock> locks) {}
 
   /**
    * What every part of one frame's conversation is drawn from besides its own items, made once a
@@ -954,7 +961,11 @@ final class HarnessView {
                   GenUi.prefix(s.id(), at),
                   chat,
                   GenUi.mayHold(text)
-                      ? new GenUi.Shows(GenUi.before(s, at), chat.pictures(), root)
+                      ? new GenUi.Shows(
+                          GenUi.before(s, at),
+                          chat.pictures(),
+                          root,
+                          Answers.of(s).locks(s.id(), at, at))
                       : GenUi.Shows.NONE,
                   syntax,
                   k);

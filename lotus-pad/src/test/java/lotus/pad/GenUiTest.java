@@ -90,7 +90,7 @@ class GenUiTest {
         new Markdown.Fence(
             "a2ui",
             "{\"updateDataModel\":{\"surfaceId\":\"s\",\"path\":\"/name\",\"value\":\"Cy\"}}");
-    var shows = new GenUi.Shows(before, Map.of(), Path.of("."));
+    var shows = new GenUi.Shows(before, Map.of(), Path.of("."), Map.of());
     assertThat(
             has(
                 GenUi.block(update, "k", Optional.empty(), shows, K, () -> K.text("code", Type.XS)),

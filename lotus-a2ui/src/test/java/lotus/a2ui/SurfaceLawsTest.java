@@ -68,6 +68,28 @@ class SurfaceLawsTest {
   }
 
   @Property
+  void aTextThatReadsNamesTheSurfaceItReadsAs(
+      @ForAll("components") List<String> components, @ForAll("ids") List<String> ids) {
+    var lines = new ArrayList<String>();
+    for (var id : ids) {
+      lines.add(update(components).replace("\"surfaceId\":\"s\"", "\"surfaceId\":\"" + id + "\""));
+    }
+    var text = String.join("\n", lines);
+    assertThat(Surface.named(text)).contains(ok(Surface.read(text)).id()).contains(ids.getLast());
+  }
+
+  @Provide
+  Arbitrary<List<String>> ids() {
+    return Arbitraries.of("s", "form", "q-1").list().ofMinSize(1).ofMaxSize(4);
+  }
+
+  @Test
+  void aTextThatIsNotJsonNamesNoSurface() {
+    assertThat(Surface.named("{\"updateComponents\":")).isEmpty();
+    assertThat(Surface.named("[]")).isEmpty();
+  }
+
+  @Property
   void aWholeTextReadPartiallyIsTheTextRead(@ForAll("components") List<String> components) {
     var text = update(components);
     assertThat(Surface.partial(text, Map.of())).contains(ok(Surface.read(text)));
