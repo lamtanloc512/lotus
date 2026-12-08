@@ -3,15 +3,16 @@ package lotus.pad;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import lotus.kit.Look;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 
 /**
- * Renders the session tab groups to PNG, light and dark: a group open, the group folded while a
- * hidden session waits for the user, a session whose worktree is gone, and the group folded with
- * its root's tab closed and a child shown. A tool, not a test.
+ * Renders the session tab groups to PNG in VS Code's and Lotus's looks, light and dark: a group
+ * open, the group folded while a hidden session waits for the user, a session whose worktree is
+ * gone, and the group folded with its root's tab closed and a child shown. A tool, not a test.
  */
 final class TabGroupShots {
 
@@ -20,15 +21,15 @@ final class TabGroupShots {
   public static void main(String[] args) throws IOException {
     var out = Path.of(args.length > 0 ? args[0] : "target/tab-groups");
     Files.createDirectories(out);
-    for (boolean dark : new boolean[] {false, true}) {
-      var look = Look.modern(dark);
+    for (var look :
+        List.of(Look.modern(false), Look.modern(true), Look.lotus(false), Look.lotus(true))) {
       var theme = look.theme();
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         var root =
             Files.createDirectories(Files.createTempDirectory("groups").resolve("acme-shop"));
         var app = TabGroupsTest.crewed(root, theme, skia, new TabGroupsTest.Grouping());
         var options = new RenderOptions(theme.background(), theme.foreground(), 2);
-        var suffix = dark ? "-dark" : "-light";
+        var suffix = "-" + look.id();
         Files.write(
             out.resolve("group-open" + suffix + ".png"),
             Snapshot.png(app.overlay(), skia, options));

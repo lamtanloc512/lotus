@@ -905,16 +905,8 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     float tall = m.height() + g + w + lift;
     var under = theme.selected();
     float sides = tall - (g + w + r);
-    var inner = ui.column().radius(Math.max(0, r - w)).background(under).height(sides + r - w);
     var outline =
-        ui.column(
-                ui.column(inner)
-                    .padding(Insets.of(w, w, 0, w))
-                    .radius(r)
-                    .background(hue)
-                    .height(sides + r)
-                    .align(Align.STRETCH)
-                    .clip())
+        ui.column(ui.column().radius(r).border(w, hue).background(under).height(sides + r))
             .height(sides)
             .align(Align.STRETCH)
             .clip();
