@@ -491,6 +491,12 @@ final class Harness {
           suggest.elsewhere(),
           drop);
     }
+
+    /** A new, empty session in {@code mode} with the tab title {@code title}, shown. */
+    State fresh(Session.Mode mode, String title) {
+      var made = fresh(mode);
+      return made.put(made.session().titled(title));
+    }
   }
 
   /**
@@ -4159,6 +4165,18 @@ final class Harness {
                   r -> new PictureFetched(a, r)));
     }
     return Next.of(next.state(), cmd);
+  }
+
+  /**
+   * {@code m} with a new session titled {@code title}, shown in a tab of its own and working in
+   * {@code root}, that sends {@code request} at once: in the user's default mode, so its edits ask
+   * as any session's do, on the provider and model new sessions start on.
+   */
+  static Next<Pad.Model, Pad.Msg> start(
+      Pad.Model m, String title, Path root, String request, Pad.Env env) {
+    var made = m.harness().fresh(m.prefs().defaultMode(), title);
+    var id = made.session().id();
+    return send(m.harness(made.layout(made.layout().rooted(id, root))), id, request, env);
   }
 
   /** {@code m} sending {@code request} in session {@code id}, which is idle. */
