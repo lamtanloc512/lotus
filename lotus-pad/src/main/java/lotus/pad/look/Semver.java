@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.look;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -18,13 +18,13 @@ import java.util.regex.Pattern;
  * @param patch the patch number
  * @param pre the pre-release, or {@code ""}
  */
-record Semver(int major, int minor, int patch, String pre) implements Comparable<Semver> {
+public record Semver(int major, int minor, int patch, String pre) implements Comparable<Semver> {
 
   private static final Pattern SHAPE =
       Pattern.compile(
           "v?(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?");
 
-  Semver {
+  public Semver {
     if (major < 0 || minor < 0 || patch < 0) {
       throw new IllegalArgumentException("negative version part");
     }
@@ -32,7 +32,7 @@ record Semver(int major, int minor, int patch, String pre) implements Comparable
   }
 
   /** {@code text} as a version, if it is one. */
-  static Optional<Semver> parse(String text) {
+  public static Optional<Semver> parse(String text) {
     if (text == null) {
       return Optional.empty();
     }

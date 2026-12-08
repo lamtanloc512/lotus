@@ -33,6 +33,7 @@ import lotus.kit.Look;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.look.ThemeChoice;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Lsp;
 import lotus.process.ProcessEvent;

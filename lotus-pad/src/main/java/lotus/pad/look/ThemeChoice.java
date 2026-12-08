@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.look;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -12,7 +12,7 @@ import lotus.kit.Look;
  * extension's id, {@code :} and the theme's label ({@link #print}, {@link #parse}; law: parse of
  * print is the choice).
  */
-sealed interface ThemeChoice {
+public sealed interface ThemeChoice {
 
   /** The default: Light Modern or Dark Modern, as the appearance (system, light or dark) says. */
   Auto AUTO = new Auto();

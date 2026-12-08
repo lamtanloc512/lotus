@@ -27,6 +27,7 @@ import lotus.kit.Kit;
 import lotus.kit.Look;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.look.ThemeChoice;
 import lotus.pad.lsp.ServerConfig;
 
 /**

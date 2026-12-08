@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.look;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,15 +18,15 @@ import lotus.agent.Json;
  *
  * @param entries the installed extensions, one per id, sorted by id
  */
-record ExtensionIndex(List<Entry> entries) {
+public record ExtensionIndex(List<Entry> entries) {
 
   /** No extension installed. */
-  static final ExtensionIndex EMPTY = new ExtensionIndex(List.of());
+  public static final ExtensionIndex EMPTY = new ExtensionIndex(List.of());
 
   /** The file's name, in the extensions folder. */
-  static final String FILE = "extensions.json";
+  public static final String FILE = "extensions.json";
 
-  ExtensionIndex {
+  public ExtensionIndex {
     var sorted = new ArrayList<>(entries);
     sorted.sort(Comparator.comparing(Entry::id));
     for (int i = 1; i < sorted.size(); i++) {
@@ -38,7 +38,7 @@ record ExtensionIndex(List<Entry> entries) {
   }
 
   /** Where an extension came from. */
-  enum Source {
+  public enum Source {
     /** A file or folder the user chose. */
     FILE("file"),
     /** The Open VSX registry. */
@@ -69,8 +69,8 @@ record ExtensionIndex(List<Entry> entries) {
    * @param enabled whether what it contributes is offered
    * @param source where it came from
    */
-  record Entry(String id, Semver version, String folder, boolean enabled, Source source) {
-    Entry {
+  public record Entry(String id, Semver version, String folder, boolean enabled, Source source) {
+    public Entry {
       if (!ExtensionManifest.validId(id)) {
         throw new IllegalArgumentException("not an extension id: " + id);
       }
@@ -84,23 +84,23 @@ record ExtensionIndex(List<Entry> entries) {
     }
 
     /** This entry turned on or off. */
-    Entry enabled(boolean on) {
+    public Entry enabled(boolean on) {
       return new Entry(id, version, folder, on, source);
     }
   }
 
   /** The folder an extension's version is kept in. */
-  static String folderOf(String id, Semver version) {
+  public static String folderOf(String id, Semver version) {
     return id + "-" + version;
   }
 
   /** The extension {@code id}, if installed. */
-  Optional<Entry> get(String id) {
+  public Optional<Entry> get(String id) {
     return entries.stream().filter(e -> e.id().equals(id)).findFirst();
   }
 
   /** This index with {@code e} in place of any entry of its id. */
-  ExtensionIndex with(Entry e) {
+  public ExtensionIndex with(Entry e) {
     var out = new ArrayList<Entry>(entries.size() + 1);
     for (var x : entries) {
       if (!x.id().equals(e.id())) {
@@ -112,12 +112,12 @@ record ExtensionIndex(List<Entry> entries) {
   }
 
   /** This index without the extension {@code id}. */
-  ExtensionIndex without(String id) {
+  public ExtensionIndex without(String id) {
     return new ExtensionIndex(entries.stream().filter(e -> !e.id().equals(id)).toList());
   }
 
   /** The file's text, which {@link #parse} reads back. */
-  String render() {
+  public String render() {
     var out = new StringBuilder("{\n  \"extensions\": [");
     for (int i = 0; i < entries.size(); i++) {
       var e = entries.get(i);
@@ -141,7 +141,7 @@ record ExtensionIndex(List<Entry> entries) {
    * The index {@code text} holds; an entry that cannot be read, or a second one of an id, is left
    * out.
    */
-  static ExtensionIndex parse(String text) {
+  public static ExtensionIndex parse(String text) {
     var root = text == null ? Optional.<Json.Obj>empty() : Json.object(text);
     var out = new ArrayList<Entry>();
     var seen = new HashSet<String>();

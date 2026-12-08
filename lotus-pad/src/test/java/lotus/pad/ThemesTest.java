@@ -18,6 +18,7 @@ import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.look.ThemeChoice;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

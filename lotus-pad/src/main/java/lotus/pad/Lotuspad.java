@@ -34,6 +34,8 @@ import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.look.Appearance;
+import lotus.pad.look.ThemeChoice;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.LspClients;
 import lotus.pad.lsp.SearchPath;

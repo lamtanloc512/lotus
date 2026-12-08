@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.look;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -43,7 +43,7 @@ import lotus.api.Result;
  * @param api the {@link #API} versions it accepts
  * @param themes the colour themes it contributes, in the manifest's order
  */
-record ExtensionManifest(
+public record ExtensionManifest(
     String id,
     Semver version,
     String name,
@@ -56,11 +56,11 @@ record ExtensionManifest(
   static final Semver API = new Semver(1, 0, 0, "");
 
   /** The longest manifest read, in bytes. */
-  static final int LIMIT = 1 << 20;
+  public static final int LIMIT = 1 << 20;
 
   private static final Pattern PART = Pattern.compile("[a-z0-9][a-z0-9-]{0,99}");
 
-  ExtensionManifest {
+  public ExtensionManifest {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(version, "version");
     Objects.requireNonNull(name, "name");
@@ -71,13 +71,13 @@ record ExtensionManifest(
   }
 
   /** Which manifest an extension has, by its file's name. */
-  enum Format {
+  public enum Format {
     /** A VS Code extension. */
     VSCODE("package.json"),
     /** A Lotuspad extension. */
     LOTUS("lotus-extension.json");
 
-    final String file;
+    public final String file;
 
     Format(String file) {
       this.file = file;
@@ -85,7 +85,7 @@ record ExtensionManifest(
   }
 
   /** Which kind of look a theme is, as VS Code's {@code uiTheme} names it. */
-  enum Ui {
+  public enum Ui {
     LIGHT("vs"),
     DARK("vs-dark"),
     HIGH_CONTRAST_DARK("hc-black"),
@@ -120,8 +120,8 @@ record ExtensionManifest(
    * @param path its file, relative to the extension's folder, with {@code /} between parts and no
    *     {@code .} or {@code ..} part
    */
-  record Theme(String label, Ui ui, String path) {
-    Theme {
+  public record Theme(String label, Ui ui, String path) {
+    public Theme {
       Objects.requireNonNull(label, "label");
       Objects.requireNonNull(ui, "ui");
       if (inside(path).filter(path::equals).isEmpty()) {
@@ -131,7 +131,7 @@ record ExtensionManifest(
   }
 
   /** Whether {@code id} is {@code publisher.name} in lower case. */
-  static boolean validId(String id) {
+  public static boolean validId(String id) {
     var dot = id.indexOf('.');
     return dot > 0
         && dot == id.lastIndexOf('.')
@@ -140,12 +140,12 @@ record ExtensionManifest(
   }
 
   /** The manifest {@code text} in {@code format} describes, or every mistake in it. */
-  static Result<ExtensionManifest> read(Format format, String text) {
+  public static Result<ExtensionManifest> read(Format format, String text) {
     return format == Format.VSCODE ? vscode(text) : lotus(text);
   }
 
   /** A VS Code extension's {@code package.json}. */
-  static Result<ExtensionManifest> vscode(String text) {
+  public static Result<ExtensionManifest> vscode(String text) {
     var root = root(text);
     if (root.isEmpty()) {
       return Result.err("package.json is not a JSON object");

@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import lotus.api.Result;
+import lotus.pad.look.ExtensionIndex;
+import lotus.pad.look.Semver;
 import lotus.pad.lsp.Archive;
 import lotus.pad.lsp.ManagedServers;
 import net.jqwik.api.Arbitraries;

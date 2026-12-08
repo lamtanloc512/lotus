@@ -28,6 +28,9 @@ import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Kit;
 import lotus.kit.Look;
+import lotus.pad.look.ExtensionIndex;
+import lotus.pad.look.ExtensionManifest;
+import lotus.pad.look.ThemeChoice;
 import lotus.pad.terminal.TermPrefs;
 import lotus.render.SkiaText;
 

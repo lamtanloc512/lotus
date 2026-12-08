@@ -21,6 +21,7 @@ import lotus.api.Indent;
 import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.look.ThemeChoice;
 import lotus.pad.terminal.TermPrefs;
 
 /**

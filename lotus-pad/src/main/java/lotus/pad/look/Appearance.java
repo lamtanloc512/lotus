@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.look;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +13,7 @@ import lotus.api.Platform;
  * --dark}. The readers of what each setting prints are pure; {@link #dark(Platform)} runs the one
  * command that prints it and is light whenever that command is missing, fails or is slow.
  */
-final class Appearance {
+public final class Appearance {
 
   private Appearance() {}
 
@@ -36,7 +36,7 @@ final class Appearance {
    * Whether {@code output}, what {@link #command(Platform)} printed, asks for dark. Pure; never
    * throws.
    */
-  static boolean dark(Platform platform, String output) {
+  public static boolean dark(Platform platform, String output) {
     var text = output.strip().toLowerCase(Locale.ROOT);
     return switch (platform) {
       // "Dark" when the Mac is dark; the key is missing (an error, no output) when it is light
@@ -53,7 +53,7 @@ final class Appearance {
    * Whether the desktop this runs on asks for dark: false when its setting cannot be read within a
    * second.
    */
-  static boolean dark(Platform platform) {
+  public static boolean dark(Platform platform) {
     try {
       var process =
           new ProcessBuilder(command(platform))
