@@ -1540,7 +1540,9 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     }
     var c = hover.getContents();
     if (c.isRight()) {
-      return Optional.of(c.getRight().getValue()).filter(s -> !s.isBlank());
+      return Optional.of(c.getRight().getValue())
+          .filter(s -> !s.isBlank())
+          .map(s -> mended(server.get(), s));
     }
     var parts = new ArrayList<String>();
     for (var part : c.getLeft()) {
@@ -1551,7 +1553,29 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
             "```" + part.getRight().getLanguage() + "\n" + part.getRight().getValue() + "\n```");
       }
     }
-    return Optional.of(String.join("\n\n", parts)).filter(s -> !s.isBlank());
+    return Optional.of(String.join("\n\n", parts))
+        .filter(s -> !s.isBlank())
+        .map(s -> mended(server.get(), s));
+  }
+
+  /**
+   * jdtls's hover {@code text}, its dropped {@code {@return}} written again from the declaration's
+   * comment ({@link Javadocs#mend}); as it came when it is whole, or the comment cannot be read.
+   */
+  private String mended(Server server, String text) {
+    if (!server.language().equals("java") || !Javadocs.garbled(text)) {
+      return text;
+    }
+    var source = Javadocs.source(text);
+    if (source.isEmpty()) {
+      return text;
+    }
+    try {
+      var file = place(server, source.get().uri());
+      return Javadocs.mend(text, Files.readString(file), source.get().line()).orElse(text);
+    } catch (IOException | RuntimeException e) {
+      return text;
+    }
   }
 
   @Override

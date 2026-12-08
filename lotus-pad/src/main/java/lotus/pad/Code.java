@@ -27,6 +27,7 @@ import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Ghost;
+import lotus.api.Highlighter;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Keystroke;
@@ -47,6 +48,7 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Motion;
 import lotus.kit.SymbolIcons;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.commands.Keymap;
@@ -3712,7 +3714,7 @@ final class Code {
                   .color(t.mutedForeground())
                   .key("detail"));
         }
-        parts.add(markdown(chosen.doc(), font, k).key("doc"));
+        parts.add(markdown(chosen.doc(), font, m.colours(t), k).key("doc"));
         var docs =
             ui.column(parts)
                 .gap(t.space(2))
@@ -3736,10 +3738,10 @@ final class Code {
                 new Dismiss()));
       }
       case Actions list -> Optional.of(actionList(list, k));
-      case Signature shown -> Optional.of(signatureCard(shown, codeFont(m, k), k));
+      case Signature shown -> Optional.of(signatureCard(shown, codeFont(m, k), m.colours(t), k));
       case Hover hover ->
           hover.visible() && hover.doc() == d.id()
-              ? Optional.of(hoverCard(hover, codeFont(m, k), k))
+              ? Optional.of(hoverCard(hover, codeFont(m, k), m.colours(t), k))
               : Optional.empty();
     };
   }
@@ -3758,7 +3760,8 @@ final class Code {
    * the pointer, so it can be read, scrolled, clicked and selected (drag over it, ⌘C), and a copy
    * button takes the whole text; the layer around it still lets the pointer through to the code.
    */
-  private static Node<Pad.Msg> hoverCard(Hover hover, Style font, Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> hoverCard(
+      Hover hover, Style font, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -3779,7 +3782,7 @@ final class Code {
       if (!parts.isEmpty()) {
         parts.add(k.separator().key("sep"));
       }
-      parts.add(markdown(hover.text(), font, k).key("doc"));
+      parts.add(markdown(hover.text(), font, syntax, k).key("doc"));
     }
     var copied = new ArrayList<String>();
     hover.problems().forEach(p -> copied.add(p.message()));
@@ -3837,7 +3840,8 @@ final class Code {
   }
 
   /** The signature card: its label in the code font, then its documentation. */
-  private static Node<Pad.Msg> signatureCard(Signature shown, Style font, Kit<Pad.Msg> k) {
+  private static Node<Pad.Msg> signatureCard(
+      Signature shown, Style font, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var doc = shown.sig().doc();
@@ -3847,7 +3851,7 @@ final class Code {
       var lines = doc.lines().toList();
       var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n…" : doc;
       parts.add(k.separator().key("sep"));
-      parts.add(markdown(cut, font, k).key("doc"));
+      parts.add(markdown(cut, font, syntax, k).key("doc"));
     }
     float width = 480;
     var panel =
@@ -3945,10 +3949,10 @@ final class Code {
   private static final int DOC_LINES = 400;
 
   /**
-   * Hover text drawn from {@link Markdown#read} by {@link MarkdownView}: code in the code font on a
-   * tinted ground, a link in the link colour that sends {@link OpenLink}.
+   * Hover text drawn from {@link Markdown#read} by {@link MarkdownView}: a link in the link colour
+   * that sends {@link OpenLink}, code as the editor shows it ({@link #fence}).
    */
-  static Node<Pad.Msg> markdown(String text, Style font, Kit<Pad.Msg> k) {
+  static Node<Pad.Msg> markdown(String text, Style font, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var t = k.theme();
     var lines = text.lines().toList();
     var cut =
@@ -3956,21 +3960,86 @@ final class Code {
             ? String.join("\n", lines.subList(0, DOC_LINES)) + "\n\u2026"
             : text;
     var look =
-        new MarkdownView.Look(
-            Type.SM,
-            (f, i) ->
-                k.ui()
-                    .column(
-                        k.text(f.text(), Type.SM)
-                            .fontFamily(t.fonts().mono())
-                            .style(font)
-                            .color(t.foreground()))
-                    .padding(Insets.all(t.space(2)))
-                    .radius(t.radiusSm())
-                    .background(t.muted()),
-            OpenLink::new,
-            font);
+        new MarkdownView.Look(Type.SM, (f, i) -> fence(f, font, syntax, k), OpenLink::new, font);
     return MarkdownView.blocks(Markdown.read(cut), look, k).gap(t.space(2));
+  }
+
+  /**
+   * A fenced block of a card in the code's font and the editor's syntax colours on the editor's
+   * ground, its long lines wrapping between words.
+   */
+  static Node<Pad.Msg> fence(Markdown.Fence f, Style font, SyntaxTheme syntax, Kit<Pad.Msg> k) {
+    var t = k.theme();
+    var ink = syntax.foreground().orElse(t.foreground());
+    var highlighter = Languages.highlighter(Languages.ofFence(f.language()), syntax);
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+    int state = Highlighter.START;
+    var lines = f.text().split("\n", -1);
+    for (int n = 0; n < lines.length; n++) {
+      var line = highlighter.line(lines[n], state);
+      state = line.end();
+      rows.add(codeLine(lines[n], line.tokens(), font, ink, k).key(n));
+    }
+    return k.ui()
+        .column(rows)
+        .padding(Insets.all(t.space(2)))
+        .radius(t.radiusSm())
+        .background(syntax.background().orElse(t.muted()));
+  }
+
+  /**
+   * One line of code in a wrapping row of pieces: a piece ends where its colour changes, after a
+   * space, a dot or a comma, and before a parenthesis, so a long qualified name breaks between its
+   * parts; the line's indent is a piece of its own.
+   */
+  private static Node<Pad.Msg> codeLine(
+      String line, List<Highlighter.Token> tokens, Style font, Color ink, Kit<Pad.Msg> k) {
+    var styles = new Style[line.length()];
+    for (var token : tokens) {
+      for (int i = token.start(); i < Math.min(token.end(), line.length()); i++) {
+        styles[i] = token.style();
+      }
+    }
+    var pieces = new ArrayList<Node.Keyed<Pad.Msg>>();
+    int indent = 0;
+    while (indent < line.length() && line.charAt(indent) == ' ') {
+      indent++;
+    }
+    if (indent > 0) {
+      pieces.add(codeRun(line.substring(0, indent), null, font, ink, k).key(0));
+    }
+    int i = indent;
+    while (i < line.length()) {
+      int j = i + 1;
+      while (j < line.length() && !codeBreak(line, styles, j)) {
+        j++;
+      }
+      while (j < line.length() && line.charAt(j) == ' ') {
+        j++;
+      }
+      pieces.add(codeRun(line.substring(i, j), styles[i], font, ink, k).key(pieces.size()));
+      i = j;
+    }
+    if (pieces.isEmpty()) {
+      pieces.add(codeRun(" ", null, font, ink, k).key(0));
+    }
+    return k.ui().row(pieces).wraps();
+  }
+
+  /** Whether a piece of {@code line} ends before index {@code j}. */
+  private static boolean codeBreak(String line, Style[] styles, int j) {
+    char before = line.charAt(j - 1);
+    return styles[j] != styles[j - 1]
+        || before == ' '
+        || before == '.'
+        || before == ','
+        || line.charAt(j) == '(';
+  }
+
+  private static Node.Text<Pad.Msg> codeRun(
+      String text, Style style, Style font, Color ink, Kit<Pad.Msg> k) {
+    var run = k.text(text, Type.SM).style(font).color(ink);
+    return style == null ? run : run.style(style);
   }
 
   private static Icon kindIcon(Lsp.Kind kind) {
