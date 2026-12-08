@@ -80,3 +80,27 @@ tên `release` (Settings › Environments), nên chỉ cho tag `v*` và `main` d
 Job chỉ ký bằng Developer ID của team `MQT3MB6VWY`. Nó ký app từ trong ra ngoài với hardened runtime (`sign-app.sh`,
 cả thư viện native trong các jar, rồi làm lại AOT cache vì jar đã đổi), gửi app cho dịch vụ notary của Apple, gắn
 ticket (staple) và kiểm bằng `spctl`. Không có secret thì app macOS được phát hành chưa ký, kèm cảnh báo trên lần chạy.
+
+Máy Mac arm64 của GitHub thường quá bận để nhận job: job chờ máy sẽ bị huỷ sau 15 phút ("not acquired by Runner of type
+hosted"). Vì vậy bản build và bước ký macOS arm64 chạy trên runner mà biến `MACOS_ARM64_RUNNER` của repo chỉ định
+(Settings › Secrets and variables › Actions › Variables): một máy Mac của người duy trì đăng ký làm self-hosted runner
+với nhãn đó; không có biến thì chạy trên `macos-15` của GitHub. Cài trên một máy Mac Apple Silicon có command line
+tools của Xcode, Maven và Rust:
+
+```bash
+mkdir ~/actions-runner && cd ~/actions-runner
+curl -sSfL -o runner.tar.gz https://github.com/actions/runner/releases/download/v<version>/actions-runner-osx-arm64-<version>.tar.gz
+tar xzf runner.tar.gz
+./config.sh --url https://github.com/<owner>/lotus-ui --token "$(gh api -X POST repos/<owner>/lotus-ui/actions/runners/registration-token -q .token)" \
+  --name "$(hostname -s)" --labels lotus-mac-arm64 --unattended
+echo "MAVEN_OPTS=-Dmaven.repo.local=$HOME/actions-runner/_m2" >> .env  # kho Maven riêng của runner
+./svc.sh install && ./svc.sh start                                        # một launch agent, trong phiên đang đăng nhập
+gh variable set MACOS_ARM64_RUNNER --body lotus-mac-arm64
+```
+
+Chạy `config.sh` từ một shell có `PATH` tìm được `mvn` và `cargo`: runner giữ `PATH` đó (`.path`). Máy Mac phải bật và
+đang đăng nhập trong lúc build bản phát hành, vì bước build mở app một lần để tạo AOT cache. Self-hosted runner trên repo
+public sẽ chạy mọi thứ workflow gửi tới, nên chỉ `release.yml` dùng nó (tag do người duy trì đẩy, hoặc chạy tay), và các
+lần chạy từ fork phải chờ người duy trì duyệt (Settings › Actions › General: "Require approval for all outside
+collaborators"). Job để máy Mac như lúc đầu: không dùng cache `~/.m2` của GitHub, có kho Maven riêng, và danh sách
+keychain của người dùng được trả lại sau khi ký.

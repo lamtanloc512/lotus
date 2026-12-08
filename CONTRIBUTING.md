@@ -81,3 +81,27 @@ The job signs only with a Developer ID of team `MQT3MB6VWY`. It signs the app in
 (`sign-app.sh`, the native libraries inside the jars too, then the AOT cache made again since the jars changed), sends
 it to Apple's notary service, staples the ticket and checks it with `spctl`. Without the secrets the macOS apps are
 released unsigned, with a warning on the run.
+
+GitHub's arm64 Macs are often too busy to take a job: a job that waits for one is cancelled after 15 minutes ("not
+acquired by Runner of type hosted"). So the macOS arm64 build and signing run on the runner the repository variable
+`MACOS_ARM64_RUNNER` names (Settings › Secrets and variables › Actions › Variables), a maintainer's Mac registered as a
+self-hosted runner with that label; without the variable they run on GitHub's `macos-15`. To set one up on an Apple
+Silicon Mac with Xcode's command line tools, Maven and Rust:
+
+```bash
+mkdir ~/actions-runner && cd ~/actions-runner
+curl -sSfL -o runner.tar.gz https://github.com/actions/runner/releases/download/v<version>/actions-runner-osx-arm64-<version>.tar.gz
+tar xzf runner.tar.gz
+./config.sh --url https://github.com/<owner>/lotus-ui --token "$(gh api -X POST repos/<owner>/lotus-ui/actions/runners/registration-token -q .token)" \
+  --name "$(hostname -s)" --labels lotus-mac-arm64 --unattended
+echo "MAVEN_OPTS=-Dmaven.repo.local=$HOME/actions-runner/_m2" >> .env  # the runner's own Maven repository
+./svc.sh install && ./svc.sh start                                        # a launch agent, in the logged-in session
+gh variable set MACOS_ARM64_RUNNER --body lotus-mac-arm64
+```
+
+Run `config.sh` from a shell whose `PATH` finds `mvn` and `cargo`: the runner keeps that `PATH` (`.path`). The Mac must
+be on and logged in while a release builds, since the build launches the app once to make its AOT cache. A self-hosted
+runner on a public repository runs whatever a workflow sends it, so only `release.yml` names it (a tag pushed by a
+maintainer, or a run by hand), and runs from forks wait for a maintainer's approval (Settings › Actions › General: "Require
+approval for all outside collaborators"). The jobs leave the Mac as they found it: no GitHub cache of `~/.m2`, its own Maven
+repository, and the user's keychain list put back after signing.

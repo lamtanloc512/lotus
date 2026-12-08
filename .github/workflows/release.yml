@@ -12,6 +12,8 @@
 # secrets: they live in the `release` environment (CONTRIBUTING.md, Releasing). Without them the apps are released unsigned,
 # with a warning.
 # Run by hand (Actions > Release > Run workflow) to get the files as build artifacts without a release.
+# The macOS arm64 jobs run on the runner the MACOS_ARM64_RUNNER variable names (a self-hosted Mac, since GitHub's
+# arm64 Macs are often too busy to take a job), else on GitHub's macos-15. CONTRIBUTING.md, Releasing.
 name: Release
 
 on:
@@ -58,7 +60,7 @@ jobs:
           - { name: linux-x86_64, runner: ubuntu-24.04 }
           - { name: linux-aarch64, runner: ubuntu-24.04-arm }
           - { name: windows-x64, runner: windows-latest }
-          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-arm64, runner: "${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}" }
           - { name: macos-x64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     defaults:
@@ -70,7 +72,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: maven
+          # a self-hosted Mac keeps its own Maven repository (MAVEN_OPTS in the runner's .env), not GitHub's cache
+          cache: ${{ runner.environment == 'github-hosted' && 'maven' || '' }}
       - name: Build the jars
         run: mvn -B -q install -DskipTests
 
@@ -120,7 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, runner: macos-15 }
+          - { arch: arm64, runner: "${{ vars.MACOS_ARM64_RUNNER || 'macos-15' }}" }
           - { arch: x64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     environment: release
@@ -156,6 +159,8 @@ jobs:
         run: |
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           KEYCHAIN_PASSWORD=$(uuidgen)
+          # the user's own keychain list, put back as it was once signing is done (a self-hosted Mac is someone's)
+          security list-keychains -d user | tr -d '"' | xargs > "$RUNNER_TEMP/keychains.txt"
           printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -207,7 +212,12 @@ jobs:
 
       - name: Remove the signing keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/keychains.txt" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.txt")
+          fi
+          rm -f "$RUNNER_TEMP/keychains.txt"
 
       - name: Package
         run: |

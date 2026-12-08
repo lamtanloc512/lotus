@@ -26,7 +26,9 @@ mkdir "$WORK/jre" && tar xzf "$WORK/jre.tar.gz" -C "$WORK/jre" --strip-component
 JHOME="$WORK/jre/Contents/Home"
 
 # Skia's macOS library for this architecture
-M2="$HOME/.m2/repository/io/github/humbleui"
+# in the Maven repository MAVEN_OPTS names, if it names one (a self-hosted runner keeps its own), else ~/.m2
+REPO_LOCAL=$(printf '%s' "${MAVEN_OPTS:-}" | sed -n 's/.*-Dmaven\.repo\.local=\([^ ]*\).*/\1/p')
+M2="${REPO_LOCAL:-$HOME/.m2/repository}/io/github/humbleui"
 [ -f "$M2/skija-macos-$ARCH/$SKIJA/skija-macos-$ARCH-$SKIJA.jar" ] || \
   (cd "$REPO" && mvn -q dependency:get -Dartifact="io.github.humbleui:skija-macos-$ARCH:$SKIJA")
 
