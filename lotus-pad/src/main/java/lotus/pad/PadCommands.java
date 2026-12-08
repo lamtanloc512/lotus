@@ -587,6 +587,7 @@ final class PadCommands {
                 Command.send("code.definition", "Go to Definition", "Code", new Code.Define()),
                 Command.send(
                     "code.references", "Find References", "Code", new Code.FindReferences()),
+                Command.send("code.usages", "Show Usages", "Code", new Code.ShowUsages()),
                 Command.when(
                     "references.next",
                     "Go to Next Reference",

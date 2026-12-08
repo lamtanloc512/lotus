@@ -1007,6 +1007,7 @@ final class Code {
           ShowProblems,
           GoTo,
           FindReferences,
+          ShowUsages,
           ShowCalls,
           Back,
           Forward,
@@ -1335,6 +1336,12 @@ final class Code {
 
   /** List every place the thing at the caret is used (Shift-F12). */
   record FindReferences() implements Msg {}
+
+  /**
+   * Show the uses of the symbol at the caret in a popup there, grouped by file; its header opens
+   * them as a results tab ({@link References.Where#USAGES}).
+   */
+  record ShowUsages() implements Msg {}
 
   /**
    * List the functions that call the thing at the caret ({@code incoming}), or that it calls
@@ -1924,31 +1931,8 @@ final class Code {
               },
               e -> failed(m, "Could not format", e));
       case ShowProblems() -> Problems.show(m);
-      case FindReferences() ->
-          m.doc()
-              .filter(d -> served(d, env))
-              .map(d -> {
-                var asking = m.notice(LspPolicy.Kind.REFERENCES.progress());
-                var file = d.path().get();
-                var pos = caret(d);
-                var q =
-                    new References.Query(
-                        References.Kind.REFERENCES,
-                        "reference",
-                        "References",
-                        symbolAt(d),
-                        file,
-                        pos);
-                var open = References.openTexts(m);
-                var root = m.root();
-                int origin = d.id();
-                return Next.<Pad.Model, Pad.Msg>of(
-                    asking,
-                    Cmd.perform(
-                        () -> References.loadPlaces(port.references(file, pos), q, root, open),
-                        r -> new References.Found(q, origin, false, r)));
-              })
-              .orElse(noServer(m));
+      case FindReferences() -> askReferences(m, References.Where.TAB, env);
+      case ShowUsages() -> askReferences(m, References.Where.USAGES, env);
       case ShowCalls(var incoming) ->
           m.doc()
               .filter(d -> served(d, env))
@@ -1977,7 +1961,7 @@ final class Code {
                                 q,
                                 root,
                                 open),
-                        r -> new References.Found(q, origin, false, r)));
+                        r -> new References.Found(q, origin, References.Where.TAB, r)));
               })
               .orElse(noServer(m));
       case Back() -> {
@@ -2486,7 +2470,7 @@ final class Code {
         m,
         Cmd.perform(
             () -> References.loadPlaces(places, q, root, open),
-            r -> new References.Found(q, origin, true, r)));
+            r -> new References.Found(q, origin, References.Where.CHOICE, r)));
   }
 
   /**
@@ -3603,6 +3587,31 @@ final class Code {
         .filter(e -> e.getKey().equalsIgnoreCase(language) || language.startsWith(e.getKey()))
         .findFirst()
         .map(e -> Map.entry(e.getKey(), e.getValue()));
+  }
+
+  /** Ask the server for the uses of the symbol at the caret, to be shown as {@code where} says. */
+  private static Next<Pad.Model, Pad.Msg> askReferences(
+      Pad.Model m, References.Where where, Pad.Env env) {
+    var port = env.languages();
+    return m.doc()
+        .filter(d -> served(d, env))
+        .map(d -> {
+          var asking = m.notice(LspPolicy.Kind.REFERENCES.progress());
+          var file = d.path().get();
+          var pos = caret(d);
+          var q =
+              new References.Query(
+                  References.Kind.REFERENCES, "reference", "References", symbolAt(d), file, pos);
+          var open = References.openTexts(m);
+          var root = m.root();
+          int origin = d.id();
+          return Next.<Pad.Model, Pad.Msg>of(
+              asking,
+              Cmd.perform(
+                  () -> References.loadPlaces(port.references(file, pos), q, root, open),
+                  r -> new References.Found(q, origin, where, r)));
+        })
+        .orElse(noServer(m));
   }
 
   /** The list bar: each commit of a file. */

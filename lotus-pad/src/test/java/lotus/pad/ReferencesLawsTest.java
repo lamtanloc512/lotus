@@ -517,6 +517,92 @@ class ReferencesLawsTest {
     assertThat(choice.selected()).isBetween(0, Math.max(0, choice.rows().size() - 1));
   }
 
+  // ---- the usages popup
+  // ---------------------------------------------------------------------------------------
+
+  @Provide
+  Arbitrary<List<References.Hit>> lotsOfHits() {
+    return hits().list().ofMaxSize(260);
+  }
+
+  @Property
+  void boundingKeepsTheFirstRowsInOrderAsRunsOfOneFile(
+      @ForAll("lotsOfHits") List<References.Hit> rows,
+      @ForAll @IntRange(min = 0, max = 150) int max) {
+    var b = References.bounded(rows, max);
+    int kept = Math.min(rows.size(), max);
+    assertThat(b.hits()).isEqualTo(rows.subList(0, kept));
+    assertThat(b.hits().size() + b.more()).isEqualTo(rows.size());
+    assertThat(b.groups()).allMatch(g -> !g.hits().isEmpty());
+    assertThat(b.groups())
+        .allMatch(g -> g.hits().stream().allMatch(h -> h.file().equals(g.file())));
+    for (int i = 1; i < b.groups().size(); i++) {
+      assertThat(b.groups().get(i).file()).isNotEqualTo(b.groups().get(i - 1).file());
+    }
+  }
+
+  @Property
+  void groupedRowsGiveEachFileOneGroup(
+      @ForAll("lotsOfHits") List<References.Hit> hits,
+      @ForAll @IntRange(min = 0, max = 150) int max) {
+    var rows =
+        References.group(hits, FILES.getFirst(), ROOT).stream()
+            .flatMap(g -> g.hits().stream())
+            .toList();
+    var files = References.bounded(rows, max).groups().stream().map(References.Group::file);
+    assertThat(files).doesNotHaveDuplicates();
+  }
+
+  @Property
+  void theUsagesPopupDrawsAtMostItsBoundAndItsChosenRowIsOneOfThem(
+      @ForAll("lotsOfHits") List<References.Hit> hits,
+      @ForAll("words") String typed,
+      @ForAll @IntRange(min = -300, max = 300) int moves) {
+    var rows =
+        References.group(hits, FILES.getFirst(), ROOT).stream()
+            .flatMap(g -> g.hits().stream())
+            .toList();
+    var query =
+        new References.Query(
+            References.Kind.REFERENCES,
+            "reference",
+            "References",
+            "x",
+            FILES.getFirst(),
+            new Lsp.Pos(0, 0));
+    var choice =
+        new References.Choice(query, rows, texts(), ROOT, "", 0, true, 1, rows.size())
+            .typed(typed)
+            .moved(moves);
+    var drawn = choice.drawn();
+    assertThat(drawn.hits()).hasSizeLessThanOrEqualTo(References.USAGES_MAX);
+    assertThat(drawn.hits().size() + drawn.more()).isEqualTo(choice.rows().size());
+    assertThat(choice.selected()).isBetween(0, Math.max(0, drawn.hits().size() - 1));
+    assertThat(choice.loaded().hits()).isEqualTo(rows);
+  }
+
+  @Property
+  void aMarkedLineIsTheStrippedLineCutAtThePlace(
+      @ForAll("hits") References.Hit h, @ForAll @IntRange(min = 0, max = 8) int indent) {
+    var line = " ".repeat(indent) + lineText(h.file(), h.line()) + "  ";
+    var whole = References.marked(line, h, Integer.MAX_VALUE);
+    var text = line.strip();
+    assertThat(whole.before() + whole.name() + whole.after()).isEqualTo(text);
+    int from = Math.clamp(h.span().start().character() - indent, 0, text.length());
+    assertThat(whole.before()).hasSize(from);
+    if (h.span().end().line() == h.line()) {
+      int to = Math.clamp(h.span().end().character() - indent, from, text.length());
+      assertThat(whole.name()).isEqualTo(text.substring(from, to));
+    } else {
+      assertThat(whole.after()).isEmpty();
+    }
+    var cut = References.marked(line, h, 5);
+    assertThat(cut.name()).isEqualTo(whole.name());
+    assertThat(cut.after()).isEqualTo(whole.after());
+    assertThat(cut.before().length()).isLessThanOrEqualTo(6);
+    assertThat(whole.before()).endsWith(cut.before().replace("\u2026", ""));
+  }
+
   // ---- what the header says
   // ------------------------------------------------------------------------------------
 

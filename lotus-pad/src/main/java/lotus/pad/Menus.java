@@ -1453,6 +1453,7 @@ final class Menus {
     out.add(
         command(m, "code.references", "Find References", new Code.FindReferences())
             .enabled(served));
+    out.add(command(m, "code.usages", "Show Usages", new Code.ShowUsages()).enabled(served));
     out.add(
         command(m, "code.incoming-calls", "Show Incoming Calls", new Code.ShowCalls(true))
             .enabled(served));

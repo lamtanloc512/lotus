@@ -17,6 +17,7 @@ import lotus.api.Highlighter;
 import lotus.api.Insets;
 import lotus.api.Keystroke;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -869,6 +870,9 @@ final class ReferencesView {
 
   /** The popup that lists a few places at the caret: a filter field and a row each. */
   static Node<Pad.Msg> choice(Pad.Model m, Anchor at, References.Choice c, Kit<Pad.Msg> k) {
+    if (c.usages()) {
+      return usages(m, at, c, k);
+    }
     var ui = k.ui();
     var t = k.theme();
     var rows = c.rows();
@@ -962,6 +966,175 @@ final class ReferencesView {
         room < height ? ui.column(panel).scrollY().height(room) : panel,
         new Menus.CloseMenu());
   }
+
+  /** The width of the usages popup. */
+  static final float USAGES_WIDTH = 640;
+
+  /** How many rows the usages popup shows before it scrolls. */
+  static final int USAGES_SHOWN = 14;
+
+  /** The key that opens the usages popup, which opens the results tab when pressed in it. */
+  static final String USAGES_KEY = "mod-alt-f7";
+
+  /**
+   * The usages popup at the caret: a header that names the symbol, counts its uses and opens them
+   * as a results tab, a filter field, and the first {@link References#USAGES_MAX} places under a
+   * row per file, each with its line number and its line, the symbol marked.
+   */
+  static Node<Pad.Msg> usages(Pad.Model m, Anchor at, References.Choice c, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var bounded = c.drawn();
+    var hits = bounded.hits();
+    int selected = Math.min(c.selected(), Math.max(0, hits.size() - 1));
+    var tab = new References.ChoiceTab();
+    var field =
+        Picking.field(
+            k,
+            c.typed(),
+            "Filter usages",
+            text -> new References.ChoiceText(text),
+            Map.<String, Pad.Msg>of(
+                "up",
+                new References.ChoiceMove(-1),
+                "down",
+                new References.ChoiceMove(1),
+                "enter",
+                new References.ChoiceEnter(),
+                "escape",
+                new Menus.CloseMenu(),
+                USAGES_KEY,
+                tab),
+            "usages-choice");
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+    int index = 0;
+    for (var g : bounded.groups()) {
+      rows.add(usagesFile(m, g, k).key("file:" + g.file() + ":" + index));
+      for (var h : g.hits()) {
+        boolean chosen = index == selected;
+        var row = usagesRow(c, h, chosen, k);
+        rows.add((chosen ? row.revealed() : row).key("at:" + index + (chosen ? "*" : "")));
+        index++;
+      }
+    }
+    int lines = Math.min(USAGES_SHOWN, Math.max(1, rows.size()));
+    float rowHeight = k.metrics(Kit.Size.SM).height() + t.space(0.25f);
+    Node<Pad.Msg> list =
+        hits.isEmpty()
+            ? k.muted("Nothing matches")
+            : ui.column(rows).gap(t.space(0.25f)).scrollY().height(lines * rowHeight);
+    var title =
+        ui.row(
+                k.text("Usages of", Type.SM).color(t.mutedForeground()).noWrap(),
+                k.text(c.query().symbol().isEmpty() ? "symbol" : c.query().symbol(), Type.SM)
+                    .fontWeight(FontWeight.SEMI_BOLD)
+                    .fontFamily(t.fonts().mono())
+                    .maxLines(1)
+                    .giveUp(1),
+                k.text("(" + c.found() + ")", Type.SM).color(t.mutedForeground()).noWrap(),
+                ui.spacer(),
+                k.text(
+                        bounded.more() > 0
+                            ? "Showing " + hits.size() + ", " + bounded.more() + " more"
+                            : "",
+                        Type.XS)
+                    .color(t.mutedForeground())
+                    .noWrap(),
+                k.iconButton(
+                    Icons.PANEL_BOTTOM,
+                    tab,
+                    Kit.Size.XS,
+                    "Open in Find Window  "
+                        + Keystroke.parse(USAGES_KEY, Platform.current())
+                            .label(Platform.current())))
+            .gap(t.space(1))
+            .align(Align.CENTER);
+    float height =
+        2 * t.space(2)
+            + k.metrics(Kit.Size.XS).height()
+            + k.metrics(Kit.Size.SM).height()
+            + lines * rowHeight
+            + 2 * t.space(2)
+            + t.space(2);
+    var panel =
+        ui.column(title, field, list)
+            .gap(t.space(2))
+            .width(USAGES_WIDTH)
+            .padding(t.space(2))
+            .radius(t.radiusMd())
+            .border(1, t.border())
+            .background(t.card())
+            .shadow(k.shadowLg())
+            .clip();
+    var room = at.placement(USAGES_WIDTH, height, t.space(2)).height();
+    return k.popover(
+        at,
+        USAGES_WIDTH,
+        height,
+        room < height ? ui.column(panel).scrollY().height(room) : panel,
+        new Menus.CloseMenu());
+  }
+
+  /** The row over one file's usages: its icon, its name, its folder and how many. */
+  private static Node.Box<Pad.Msg> usagesFile(Pad.Model m, References.Group g, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var name =
+        g.file().getFileName() == null ? g.file().toString() : g.file().getFileName().toString();
+    var shown = References.shown(m.root(), g.file());
+    int cut = shown.length() - name.length();
+    var folder = cut > 0 ? shown.substring(0, Math.max(0, cut - 1)) : "";
+    return ui.row(
+            PadView.fileGlyph(k, name, PadView.GLYPH),
+            k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1).noWrap(),
+            k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().giveUp(1),
+            ui.spacer(),
+            k.text(String.valueOf(g.hits().size()), Type.XS).color(t.mutedForeground()).noWrap())
+        .gap(t.space(1.5f))
+        .align(Align.CENTER)
+        .height(k.metrics(Kit.Size.SM).height())
+        .padding(Insets.of(0, t.space(4), 0, t.space(2)));
+  }
+
+  /** One usage: its line number, then its line with the symbol marked. */
+  private static Node.Box<Pad.Msg> usagesRow(
+      References.Choice c, References.Hit h, boolean chosen, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var mono = t.fonts().mono();
+    var cut = References.marked(References.lineOf(c.texts(), h), h, USAGES_CONTEXT);
+    var before = k.text(cut.before(), Type.SM).fontFamily(mono).color(t.mutedForeground()).noWrap();
+    var name =
+        ui.row(
+                k.text(cut.name(), Type.SM)
+                    .fontFamily(mono)
+                    .fontWeight(FontWeight.SEMI_BOLD)
+                    .color(t.foreground())
+                    .noWrap())
+            .background(t.info().withAlpha(0.30))
+            .radius(t.radiusSm());
+    var after =
+        k.text(cut.after(), Type.SM)
+            .fontFamily(mono)
+            .color(t.mutedForeground())
+            .maxLines(1)
+            .giveUp(1)
+            .grow(1);
+    return k.item(
+            Kit.Size.SM,
+            chosen,
+            List.of(
+                k.text(String.valueOf(h.line() + 1), Type.XS)
+                    .fontFamily(mono)
+                    .color(t.mutedForeground())
+                    .noWrap()
+                    .width(t.space(9)),
+                ui.row(before, name, after).align(Align.CENTER).grow(1).width(0)))
+        .onPress(new References.ChoicePick(h));
+  }
+
+  /** The most characters the usages popup shows before a marked name. */
+  static final int USAGES_CONTEXT = 48;
 
   /** The menu entries of a place in a list. */
   static List<MenuEntry<Pad.Msg>> entries(Pad.Model m, int tab, References.Hit hit) {

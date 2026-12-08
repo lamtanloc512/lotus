@@ -342,7 +342,9 @@ class LspPolicyLawsTest {
             "os",
             Path.of("a.py"),
             new Lsp.Pos(0, 0));
-    app.send(new References.Found(query, 0, false, Result.err("pyright did not answer in 60 s")))
+    app.send(
+            new References.Found(
+                query, 0, References.Where.TAB, Result.err("pyright did not answer in 60 s")))
         .settle();
     assertThat(toasts()).isEqualTo(before + 1);
   }

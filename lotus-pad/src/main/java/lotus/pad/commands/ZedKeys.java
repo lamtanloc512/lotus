@@ -181,6 +181,7 @@ public final class ZedKeys {
         "shift-f12",
         "mod-f12");
     app(out, "code.references", "editor::FindAllReferences", "alt-shift-f12");
+    app(out, "code.usages", "", "mod-alt-f7");
     app(out, "references.next", "", "f4");
     app(out, "references.previous", "", "shift-f4");
     app(out, "code.incoming-calls", "call_hierarchy::ShowIncomingCalls", "mod-k mod-h");
