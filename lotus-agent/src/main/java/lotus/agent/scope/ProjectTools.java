@@ -1,5 +1,8 @@
 package lotus.agent.scope;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
@@ -28,6 +31,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.AtomicFile;
+import lotus.agent.CellEdit;
 import lotus.agent.Hooks;
 import lotus.agent.Todo;
 
@@ -59,6 +63,8 @@ public final class ProjectTools {
   /**
    * The most characters one read_file gives, about 12,000 tokens; the result says where to read on.
    */
+  private static final ObjectMapper SHOWN = new ObjectMapper();
+
   static final int MAX_READ = 50_000;
 
   /** The most matches one grep_files gives, and the most characters they take. */
@@ -721,11 +727,8 @@ public final class ProjectTools {
     if (!Files.isRegularFile(file)) {
       return "Error: no file " + path;
     }
-    var mode = editMode == null || editMode.isBlank() ? "replace" : editMode.strip();
-    Optional<Notebook.Ref> ref =
-        cellId != null && !cellId.isBlank()
-            ? Optional.of(new Notebook.Ref.Id(cellId.strip()))
-            : Optional.ofNullable(index).map(Notebook.Ref.At::new);
+    var mode = CellEdit.named(editMode);
+    var ref = cellRef(cellId, index);
     var type = Notebook.Kind.named(cellType);
     if (cellType != null && !cellType.isBlank() && type.isEmpty()) {
       return "Error: cell_type must be code, markdown or raw, not " + cellType;
@@ -733,33 +736,33 @@ public final class ProjectTools {
     var before = Files.readString(file, StandardCharsets.UTF_8);
     var source = newSource == null ? "" : newSource;
     var edited =
-        switch (mode) {
-          case "replace" ->
-              ref.isEmpty()
-                  ? new Notebook.Edited.Failed("name the cell to replace by cell_id or index")
-                  : Notebook.replace(before, ref.get(), type, source);
-          case "insert" ->
-              type.isEmpty()
-                  ? new Notebook.Edited.Failed("cell_type is needed to insert a cell")
-                  : Notebook.insert(before, ref, type.get(), source, newId(before));
-          case "delete" ->
-              ref.isEmpty()
-                  ? new Notebook.Edited.Failed("name the cell to delete by cell_id or index")
-                  : Notebook.delete(before, ref.get());
-          default ->
-              new Notebook.Edited.Failed(
-                  "edit_mode must be replace, insert or delete, not " + editMode);
-        };
+        mode.isEmpty()
+            ? new Notebook.Edited.Failed(
+                "edit_mode must be replace, insert or delete, not " + editMode)
+            : switch (mode.get()) {
+              case REPLACE ->
+                  ref.isEmpty()
+                      ? new Notebook.Edited.Failed("name the cell to replace by cell_id or index")
+                      : Notebook.replace(before, ref.get(), type, source);
+              case INSERT ->
+                  type.isEmpty()
+                      ? new Notebook.Edited.Failed("cell_type is needed to insert a cell")
+                      : Notebook.insert(before, ref, type.get(), source, newId(before));
+              case DELETE ->
+                  ref.isEmpty()
+                      ? new Notebook.Edited.Failed("name the cell to delete by cell_id or index")
+                      : Notebook.delete(before, ref.get());
+            };
     return switch (edited) {
       case Notebook.Edited.Failed(var reason) -> "Error: " + reason + " in " + path;
       case Notebook.Edited.Done(var after, var at, var id) -> {
         AtomicFile.writeString(file, after);
         report(ctx, file, before, after);
         var verb =
-            switch (mode) {
-              case "insert" -> "Inserted";
-              case "delete" -> "Deleted";
-              default -> "Replaced";
+            switch (mode.get()) {
+              case INSERT -> "Inserted";
+              case DELETE -> "Deleted";
+              case REPLACE -> "Replaced";
             };
         yield verb
             + " cell "
@@ -771,6 +774,60 @@ public final class ProjectTools {
             + rules(ctx, file);
       }
     };
+  }
+
+  private static Optional<Notebook.Ref> cellRef(String cellId, Integer index) {
+    return cellId != null && !cellId.isBlank()
+        ? Optional.of(new Notebook.Ref.Id(cellId.strip()))
+        : Optional.ofNullable(index).map(Notebook.Ref.At::new);
+  }
+
+  /**
+   * {@code call} as the chat shows it: a {@code notebook_edit} call gets {@link CellEdit#CELL} and
+   * {@link CellEdit#OLD_SOURCE} from the notebook as it is now; any other call, or one whose
+   * notebook cannot be read, is returned as it is.
+   */
+  AgentEvent.ToolCall shown(AgentEvent.ToolCall call) {
+    if (!"notebook_edit".equals(call.name())) {
+      return call;
+    }
+    try {
+      if (!(SHOWN.readTree(call.input()) instanceof ObjectNode in)) {
+        return call;
+      }
+      var path = in.path("path").asText("");
+      var file = resolve(path);
+      var mode = CellEdit.named(in.path("edit_mode").asText(null));
+      var ref = cellRef(in.path("cell_id").asText(null), number(in.path("index")));
+      if (!Notebook.is(path) || mode.isEmpty() || !Files.isRegularFile(file)) {
+        return call;
+      }
+      var preview =
+          Notebook.preview(
+              Files.readString(file, StandardCharsets.UTF_8),
+              mode.get(),
+              ref,
+              Notebook.Kind.named(in.path("cell_type").asText(null)));
+      if (preview.isEmpty()) {
+        return call;
+      }
+      in.put(CellEdit.CELL, preview.get().cell());
+      in.put(CellEdit.OLD_SOURCE, preview.get().before());
+      return new AgentEvent.ToolCall(call.call(), call.name(), in.toString(), call.path());
+    } catch (IOException | RuntimeException e) {
+      return call;
+    }
+  }
+
+  private static Integer number(JsonNode n) {
+    if (n.isIntegralNumber() && n.canConvertToInt()) {
+      return n.intValue();
+    }
+    try {
+      return n.isTextual() ? Integer.valueOf(n.asText().strip()) : null;
+    } catch (NumberFormatException e) {
+      return null;
+    }
   }
 
   /** A cell id of eight hex digits no cell of {@code text} has. */

@@ -67,6 +67,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
@@ -1475,7 +1476,7 @@ public final class Agents implements AutoCloseable {
     var next = msg;
     try {
       while (next != null) {
-        var asked = turn(agent::streamEvents, next, ctx, emit, cut.asMono());
+        var asked = turn(agent::streamEvents, tools::shown, next, ctx, emit, cut.asMono());
         next = null;
         if (asked != null && !stopping.contains(sessionId)) {
           boolean all = asked.getToolCalls().stream().allMatch(t -> unasked(mode, t));
@@ -1675,6 +1676,7 @@ public final class Agents implements AutoCloseable {
   /** One stream of {@code agent}: its events as ours; the approval request it paused on, if any. */
   private static RequireUserConfirmEvent turn(
       Runs agent,
+      UnaryOperator<AgentEvent.ToolCall> shown,
       Msg msg,
       RuntimeContext ctx,
       Consumer<AgentEvent> emit,
@@ -1704,8 +1706,9 @@ public final class Agents implements AutoCloseable {
             case ToolCallEndEvent t -> {
               var input = inputs.getOrDefault(t.getToolCallId(), new StringBuilder()).toString();
               emit.accept(
-                  new AgentEvent.ToolCall(
-                      t.getToolCallId(), t.getToolCallName(), input, pathOf(input)));
+                  shown.apply(
+                      new AgentEvent.ToolCall(
+                          t.getToolCallId(), t.getToolCallName(), input, pathOf(input))));
             }
             case ToolResultTextDeltaEvent t ->
                 outputs
@@ -1894,7 +1897,7 @@ public final class Agents implements AutoCloseable {
       tools.listen(sub.key, within); // its edits are its own and the session's changes
       try {
         while (next != null && !stopping.contains(session)) {
-          var asked = turn(sub.agent::streamEvents, next, sub.ctx, shown, stopped);
+          var asked = turn(sub.agent::streamEvents, tools::shown, next, sub.ctx, shown, stopped);
           next = null;
           if (asked == null || stopping.contains(session)) {
             break;

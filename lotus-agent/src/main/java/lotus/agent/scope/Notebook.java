@@ -1,8 +1,10 @@
 package lotus.agent.scope;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
@@ -10,22 +12,28 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lotus.agent.CellEdit;
 
 /**
  * A Jupyter notebook ({@code .ipynb}) as the agent reads and edits it. Pure (FP core): text in,
  * text out.
  *
  * <p>An edit works on the file's text, not on a parsed and rewritten tree: a small scanner finds
- * where each cell of the top-level {@code cells} array starts and ends, and only the touched cell's
- * span (with the separator next to it) is replaced. Everything else keeps its bytes: key order,
- * indentation, metadata and the other cells. A new or replaced cell is written in the indentation
- * the file already uses, in Jupyter's key order.
+ * where each cell of the top-level {@code cells} array starts and ends, and where each key of a
+ * cell does. A replace changes only the members it must ({@code source}, and for a new type {@code
+ * cell_type} and the keys that type needs or forbids); every other member keeps its text, numbers
+ * as written included. An insert or a delete changes one cell's span and the separator next to it.
+ * What is written uses the file's indentation, its line ending and Jupyter's key order. Numbers
+ * JSON has no name for ({@code NaN}, {@code Infinity}), which Python writes, are read as numbers.
  *
  * <p>Laws ({@code NotebookLawsTest}): after a replace, the cell reads back with the new source and
- * the text before and after its span is unchanged; inserting a cell then deleting it gives back the
- * text byte for byte; a delete leaves every other cell's text as it was.
+ * type and the text before and after its span is unchanged; a replace with what the cell holds
+ * gives the text back; inserting a cell then deleting it gives back the text byte for byte; an
+ * insert or a delete leaves every other cell's text as it was; an edit of a valid notebook leaves a
+ * valid notebook in the file's one line ending, and an edit that would not is refused; {@link
+ * #render} is never longer than the characters it is given.
  */
 final class Notebook {
 
@@ -34,7 +42,16 @@ final class Notebook {
   /** The most characters of one cell's outputs that {@link #render} shows. */
   static final int MAX_OUTPUT = 2_000;
 
-  private static final ObjectMapper JSON = new ObjectMapper();
+  /** The most characters of a cell's id and of the language a heading shows. */
+  private static final int MAX_NAME = 64;
+
+  /** The room {@link #render} keeps for the line that says where to read on. */
+  private static final int TRAILER = 120;
+
+  private static final ObjectMapper JSON =
+      JsonMapper.builder().enable(JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS).build();
+
+  private static final Pattern CELL_ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
 
   /** A {@code \\u} escape that is not itself escaped: Jupyter writes its hex digits small. */
   private static final Pattern LOWER_HEX =
@@ -219,9 +236,10 @@ final class Notebook {
 
   /**
    * The notebook as {@code read_file} shows it: a heading, then the cells from {@code from} on
-   * (from 0), at most {@code limit} of them and about {@code maxChars} characters, each with its
-   * place, id, type, source and outputs (each cell's outputs cut at {@link #MAX_OUTPUT}). Empty
-   * when {@code text} is not a notebook.
+   * (from 0), at most {@code limit} of them, each with its place, id, type, source and outputs
+   * (each cell's outputs cut at {@link #MAX_OUTPUT}). Never longer than {@code maxChars} when that
+   * is 1,000 or more: a cell too long for the room left is the last shown, its source and outputs
+   * cut and the cut named. Empty when {@code text} is not a notebook.
    */
   static Optional<String> render(String text, int from, int limit, int maxChars) {
     return cells(text)
@@ -232,16 +250,22 @@ final class Notebook {
           out.append("Notebook with ")
               .append(cells.size())
               .append(cells.size() == 1 ? " cell" : " cells")
-              .append(language(text).map(l -> ", language " + l).orElse(""))
+              .append(language(text).map(l -> ", language " + cut(l, MAX_NAME)).orElse(""))
               .append(". Edit cells with notebook_edit, by id or index.\n");
           int last = start - 1;
           for (int i = start; i < end; i++) {
-            var block = block(cells.get(i));
-            if (out.length() + block.length() > maxChars && i > start) {
-              break;
+            int room = maxChars - TRAILER - out.length();
+            var block = block(cells.get(i), Integer.MAX_VALUE);
+            if (block.length() <= room) {
+              out.append(block);
+              last = i;
+              continue;
             }
-            out.append(block);
-            last = i;
+            if (i == start) {
+              out.append(block(cells.get(i), room));
+              last = i;
+            }
+            break;
           }
           if (last < cells.size() - 1) {
             out.append("[Cells ")
@@ -258,27 +282,41 @@ final class Notebook {
         });
   }
 
-  private static String block(Cell c) {
-    var out = new StringBuilder("\n## Cell ").append(c.index());
+  /** One cell as {@link #render} shows it, in about {@code room} characters at most. */
+  private static String block(Cell c, int room) {
+    var head = new StringBuilder("\n## Cell ").append(c.index());
     if (!c.id().isEmpty()) {
-      out.append(" · id ").append(c.id());
+      head.append(" · id ").append(cut(c.id(), MAX_NAME));
     }
-    out.append(" · ").append(c.type());
-    c.executionCount().ifPresent(n -> out.append(" · [").append(n).append(']'));
-    out.append('\n').append(c.source());
-    if (!c.source().endsWith("\n")) {
+    head.append(" · ").append(cut(c.type(), MAX_NAME));
+    c.executionCount().ifPresent(n -> head.append(" · [").append(n).append(']'));
+    head.append('\n');
+    var all = String.join("\n", c.outputs());
+    int budget = room == Integer.MAX_VALUE ? room : Math.max(0, room - head.length() - 160);
+    int outputs = Math.min(all.length(), MAX_OUTPUT);
+    if ((long) c.source().length() + outputs > budget) {
+      outputs = Math.min(outputs, budget / 4);
+    }
+    int source = (int) Math.min(c.source().length(), (long) budget - outputs);
+    var out = head.append(cut(c.source(), source));
+    if (out.charAt(out.length() - 1) != '\n') {
       out.append('\n');
     }
+    if (source < c.source().length()) {
+      out.append("[Source cut at ")
+          .append(source)
+          .append(" of ")
+          .append(c.source().length())
+          .append(" characters.]\n");
+    }
     if (!c.outputs().isEmpty()) {
-      var all = String.join("\n", c.outputs());
-      out.append("### Outputs\n")
-          .append(all.length() > MAX_OUTPUT ? all.substring(0, MAX_OUTPUT) : all);
-      if (!all.endsWith("\n")) {
+      out.append("### Outputs\n").append(cut(all, outputs));
+      if (outputs == 0 || all.charAt(outputs - 1) != '\n') {
         out.append('\n');
       }
-      if (all.length() > MAX_OUTPUT) {
+      if (outputs < all.length()) {
         out.append("[Outputs cut at ")
-            .append(MAX_OUTPUT)
+            .append(outputs)
             .append(" of ")
             .append(all.length())
             .append(" characters.]\n");
@@ -287,20 +325,50 @@ final class Notebook {
     return out.toString();
   }
 
+  /** The first {@code max} characters of {@code s}, never half a surrogate pair. */
+  private static String cut(String s, int max) {
+    if (s.length() <= max) {
+      return s;
+    }
+    int end = Math.max(0, max);
+    if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))) {
+      end--;
+    }
+    return s.substring(0, end);
+  }
+
   private static Optional<String> language(String text) {
+    return root(text)
+        .flatMap(root -> {
+          var name = root.path("metadata").path("language_info").path("name").asText("");
+          if (name.isEmpty()) {
+            name = root.path("metadata").path("kernelspec").path("language").asText("");
+          }
+          return name.isEmpty() ? Optional.<String>empty() : Optional.of(name);
+        });
+  }
+
+  /** The whole notebook's JSON object; empty when the text does not read as one. */
+  private static Optional<ObjectNode> root(String text) {
     try {
-      var root = JSON.readTree(text);
-      var name = root.path("metadata").path("language_info").path("name").asText("");
-      if (name.isEmpty()) {
-        name = root.path("metadata").path("kernelspec").path("language").asText("");
-      }
-      return name.isEmpty() ? Optional.empty() : Optional.of(name);
+      return JSON.readTree(text) instanceof ObjectNode o ? Optional.of(o) : Optional.empty();
     } catch (JsonProcessingException e) {
       return Optional.empty();
     }
   }
 
-  /** {@code text} with the cell {@code ref} names given {@code source}, and {@code type} if set. */
+  /** The line ending the file uses: that of its first line, {@code \n} when it has one line. */
+  static String newline(String text) {
+    int nl = text.indexOf('\n');
+    return nl > 0 && text.charAt(nl - 1) == '\r' ? "\r\n" : "\n";
+  }
+
+  /**
+   * {@code text} with the cell {@code ref} names given {@code source}, and {@code type} if set. A
+   * cell that becomes code loses {@code attachments} and gets {@code outputs} and {@code
+   * execution_count} if it has none; one that stops being code loses those two. Refused when the
+   * cell would not be valid.
+   */
   static Edited replace(String text, Ref ref, Optional<Kind> type, String source) {
     Objects.requireNonNull(source, "source");
     var found = find(text, ref);
@@ -309,32 +377,39 @@ final class Notebook {
     }
     var at = (Found.At) found;
     var old = at.cell();
-    ObjectNode cell;
-    if (type.isEmpty() || type.get().json().equals(old.path("cell_type").asText())) {
-      cell = old.deepCopy();
-      cell.set("source", sourceNode(source, old.path("source").isTextual()));
-    } else {
-      var fields = new TreeMap<String, JsonNode>();
-      old.properties().forEach(e -> fields.put(e.getKey(), e.getValue()));
-      fields.put("cell_type", JsonNodeFactory.instance.textNode(type.get().json()));
-      fields.put("source", sourceNode(source, old.path("source").isTextual()));
-      if (type.get() == Kind.CODE) {
-        fields.putIfAbsent("execution_count", JsonNodeFactory.instance.nullNode());
-        fields.putIfAbsent("outputs", JsonNodeFactory.instance.arrayNode());
-      } else {
-        fields.remove("execution_count");
-        fields.remove("outputs");
-      }
-      cell = JsonNodeFactory.instance.objectNode();
-      fields.forEach(cell::set);
+    var id = old.path("id").asText("");
+    var oldSource = old.path("source");
+    boolean retype = type.isPresent() && !type.get().json().equals(old.path("cell_type").asText());
+    boolean resource =
+        !(oldSource.isTextual() || oldSource.isArray()) || !joined(oldSource).equals(source);
+    if (!retype && !resource) {
+      return new Edited.Done(text, at.index(), id);
     }
-    var style = style(text, at.layout());
     var span = at.layout().cells().get(at.index());
-    var written = write(cell, style.unit(), style.cellIndent());
-    return new Edited.Done(
-        text.substring(0, span.start()) + written + text.substring(span.end()),
-        at.index(),
-        cell.path("id").asText(""));
+    var members = members(text, span);
+    if (members.isEmpty()) {
+      return new Edited.Failed("cell " + at.index() + " could not be read");
+    }
+    var cell = new Members(text, span, members.get(), style(text, at.layout()).unit());
+    if (resource) {
+      cell.set("source", sourceNode(source, oldSource.isTextual()));
+    }
+    if (retype) {
+      cell.set("cell_type", JsonNodeFactory.instance.textNode(type.get().json()));
+      if (type.get() == Kind.CODE) {
+        cell.remove("attachments");
+        cell.add("execution_count", JsonNodeFactory.instance.nullNode());
+        cell.add("outputs", JsonNodeFactory.instance.arrayNode());
+      } else {
+        cell.remove("execution_count");
+        cell.remove("outputs");
+      }
+    }
+    cell.add("metadata", JsonNodeFactory.instance.objectNode());
+    var written = cell.text();
+    var out = text.substring(0, span.start()) + written + text.substring(span.end());
+    return checked(
+        out, new Span(span.start(), span.start() + written.length()), at.index(), id, at.ids());
   }
 
   /**
@@ -345,9 +420,10 @@ final class Notebook {
   static Edited insert(String text, Optional<Ref> after, Kind type, String source, String id) {
     Objects.requireNonNull(source, "source");
     Objects.requireNonNull(id, "id");
+    var root = root(text);
     var layout = layout(text);
-    if (layout.isEmpty()) {
-      return new Edited.Failed("the file is not a notebook: no cells array was found");
+    if (root.isEmpty() || layout.isEmpty()) {
+      return new Edited.Failed(unread(text));
     }
     int place = 0;
     if (after.isPresent()) {
@@ -362,7 +438,7 @@ final class Notebook {
     if (type == Kind.CODE) {
       cell.putNull("execution_count");
     }
-    var withIds = hasIds(text);
+    var withIds = hasIds(root.get());
     if (withIds) {
       cell.put("id", id);
     }
@@ -373,23 +449,27 @@ final class Notebook {
     cell.set("source", sourceNode(source, false));
     var l = layout.get();
     var style = style(text, l);
-    var written = write(cell, style.unit(), style.cellIndent());
+    var nl = newline(text);
+    var written = write(cell, style.unit(), style.cellIndent()).replace("\n", nl);
+    var between = style.between().replace("\r\n", "\n").replace("\n", nl);
     var spans = l.cells();
     String out;
+    int start;
     if (spans.isEmpty()) {
-      var inner =
-          style.unit() == null
-              ? written
-              : "\n" + style.cellIndent() + written + "\n" + style.topIndent();
+      var lead = style.unit() == null ? "" : nl + style.cellIndent();
+      var inner = style.unit() == null ? written : lead + written + nl + style.topIndent();
+      start = l.open() + 1 + lead.length();
       out = text.substring(0, l.open() + 1) + inner + text.substring(l.close());
     } else if (place == 0) {
-      int start = spans.getFirst().start();
-      out = text.substring(0, start) + written + "," + style.between() + text.substring(start);
+      start = spans.getFirst().start();
+      out = text.substring(0, start) + written + "," + between + text.substring(start);
     } else {
       int end = spans.get(place - 1).end();
-      out = text.substring(0, end) + "," + style.between() + written + text.substring(end);
+      start = end + 1 + between.length();
+      out = text.substring(0, end) + "," + between + written + text.substring(end);
     }
-    return new Edited.Done(out, place, withIds ? id : "");
+    return checked(
+        out, new Span(start, start + written.length()), place, withIds ? id : "", withIds);
   }
 
   /** {@code text} without the cell {@code ref} names. */
@@ -412,18 +492,71 @@ final class Notebook {
     return new Edited.Done(out, i, at.cell().path("id").asText(""));
   }
 
+  /**
+   * What an edit would do, as the user approving it reads it.
+   *
+   * @param cell the edit and its cell: its place, id and type, or where a new cell goes
+   * @param before the source the edit replaces or deletes; {@code ""} for an insert
+   */
+  record Preview(String cell, String before) {
+    Preview {
+      Objects.requireNonNull(cell, "cell");
+      Objects.requireNonNull(before, "before");
+    }
+  }
+
+  /**
+   * What {@code mode} on the cell {@code ref} names, with {@code type} if set, would do to {@code
+   * text}; empty when it names no cell of a notebook.
+   */
+  static Optional<Preview> preview(
+      String text, CellEdit mode, Optional<Ref> ref, Optional<Kind> type) {
+    if (mode == CellEdit.INSERT && ref.isEmpty()) {
+      return layout(text)
+          .map(l ->
+              new Preview("Insert a " + type.map(Kind::json).orElse("new") + " cell first", ""));
+    }
+    if (ref.isEmpty() || !(find(text, ref.get()) instanceof Found.At at)) {
+      return Optional.empty();
+    }
+    var cell = cells(text).map(cs -> cs.get(at.index()));
+    if (cell.isEmpty()) {
+      return Optional.empty();
+    }
+    var c = cell.get();
+    var name = "cell " + c.index() + (c.id().isEmpty() ? "" : " · id " + cut(c.id(), MAX_NAME));
+    var named = name + " · " + cut(c.type(), MAX_NAME);
+    return Optional.of(
+        switch (mode) {
+          case REPLACE ->
+              new Preview(
+                  "Replace "
+                      + named
+                      + type.filter(k -> !k.json().equals(c.type()))
+                          .map(k -> ", as " + k.json())
+                          .orElse(""),
+                  c.source());
+          case INSERT ->
+              new Preview(
+                  "Insert a " + type.map(Kind::json).orElse("new") + " cell after " + named, "");
+          case DELETE -> new Preview("Delete " + named, c.source());
+        });
+  }
+
   /** What {@link #find} found. */
   private sealed interface Found {
-    record At(Layout layout, int index, ObjectNode cell) implements Found {}
+    record At(Layout layout, int index, ObjectNode cell, boolean ids) implements Found {}
 
     record Missing(String reason) implements Found {}
   }
 
   private static Found find(String text, Ref ref) {
+    var root = root(text);
     var layout = layout(text);
-    if (layout.isEmpty()) {
-      return new Found.Missing("the file is not a notebook: no cells array was found");
+    if (root.isEmpty() || layout.isEmpty()) {
+      return new Found.Missing(unread(text));
     }
+    var ids = hasIds(root.get());
     var spans = layout.get().cells();
     switch (ref) {
       case Ref.At(int index) -> {
@@ -432,14 +565,14 @@ final class Notebook {
               "no cell at index " + index + "; the notebook has " + spans.size() + " (from 0)");
         }
         return node(text, spans.get(index))
-            .<Found>map(n -> new Found.At(layout.get(), index, n))
+            .<Found>map(n -> new Found.At(layout.get(), index, n, ids))
             .orElse(new Found.Missing("cell " + index + " is not a JSON object"));
       }
       case Ref.Id(String id) -> {
         for (int i = 0; i < spans.size(); i++) {
           var n = node(text, spans.get(i));
           if (n.isPresent() && n.get().path("id").asText("").equals(id)) {
-            return new Found.At(layout.get(), i, n.get());
+            return new Found.At(layout.get(), i, n.get(), ids);
           }
         }
         return new Found.Missing("no cell has id " + id);
@@ -447,14 +580,204 @@ final class Notebook {
     }
   }
 
-  private static boolean hasIds(String text) {
+  private static String unread(String text) {
+    return layout(text).isEmpty()
+        ? "the file is not a notebook: no cells array was found"
+        : "the notebook is not valid JSON, so it was left as it is; fix it with edit_file";
+  }
+
+  private static boolean hasIds(ObjectNode root) {
+    int major = root.path("nbformat").asInt(4);
+    int minor = root.path("nbformat_minor").asInt(0);
+    return major > 4 || major == 4 && minor >= 5;
+  }
+
+  /** {@code text} as done, or refused when the cell at {@code span} is not a valid cell. */
+  private static Edited checked(String text, Span span, int index, String id, boolean ids) {
+    var problem =
+        node(text, span).map(n -> problem(n, ids)).orElse(Optional.of("it is not a JSON object"));
+    return problem
+        .<Edited>map(p ->
+            new Edited.Failed(
+                "the edit would leave cell "
+                    + index
+                    + " invalid ("
+                    + p
+                    + "), so the notebook was left as it is"))
+        .orElseGet(() -> new Edited.Done(text, index, id));
+  }
+
+  /**
+   * Why {@code cell} is not a valid cell of nbformat 4, with ids when {@code ids}; empty when it
+   * is.
+   */
+  static Optional<String> problem(ObjectNode cell, boolean ids) {
+    var type = Kind.named(cell.path("cell_type").asText(""));
+    if (!cell.path("cell_type").isTextual() || type.isEmpty()) {
+      return Optional.of("its cell_type is not code, markdown or raw");
+    }
+    if (!cell.path("metadata").isObject()) {
+      return Optional.of("it has no metadata object");
+    }
+    var source = cell.path("source");
+    boolean lines = source.isArray();
+    for (var line : source) {
+      lines &= line.isTextual();
+    }
+    if (!source.isTextual() && !lines) {
+      return Optional.of("its source is not text or a list of lines");
+    }
+    if (ids && !CELL_ID.matcher(cell.path("id").asText("")).matches()) {
+      return Optional.of("it has no id of 1 to 64 letters, digits, - or _");
+    }
+    if (type.get() == Kind.CODE) {
+      var count = cell.path("execution_count");
+      if (!cell.path("outputs").isArray()) {
+        return Optional.of("a code cell needs outputs");
+      }
+      if (!cell.has("execution_count") || !(count.isNull() || count.isIntegralNumber())) {
+        return Optional.of("a code cell needs an execution_count, a number or null");
+      }
+      if (cell.has("attachments")) {
+        return Optional.of("a code cell has no attachments");
+      }
+    } else if (cell.has("outputs") || cell.has("execution_count")) {
+      return Optional.of("only a code cell has outputs and an execution_count");
+    }
+    return Optional.empty();
+  }
+
+  /** One key of a cell's object and where its key and value are. */
+  record Member(String key, int keyStart, int keyEnd, int valueStart, int valueEnd) {}
+
+  /** The members of the object at {@code span}, in order; empty when it is not an object. */
+  static Optional<List<Member>> members(String text, Span span) {
     try {
-      var root = JSON.readTree(text);
-      int major = root.path("nbformat").asInt(4);
-      int minor = root.path("nbformat_minor").asInt(0);
-      return major > 4 || major == 4 && minor >= 5;
-    } catch (JsonProcessingException e) {
-      return false;
+      var s = new Scanner(text);
+      s.at = span.start();
+      s.expect('{');
+      s.space();
+      var out = new ArrayList<Member>();
+      if (s.peek() == '}') {
+        return Optional.of(List.of());
+      }
+      while (true) {
+        s.space();
+        int keyStart = s.at;
+        var key = s.string();
+        int keyEnd = s.at;
+        s.space();
+        s.expect(':');
+        s.space();
+        int valueStart = s.at;
+        s.value();
+        out.add(new Member(key, keyStart, keyEnd, valueStart, s.at));
+        s.space();
+        if (s.peek() != ',') {
+          break;
+        }
+        s.at++;
+      }
+      return s.peek() == '}' ? Optional.of(List.copyOf(out)) : Optional.empty();
+    } catch (IndexOutOfBoundsException | IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * A cell's text as its members, changed one key at a time: an untouched member keeps its text, a
+   * set value is written at the member's indentation, and a new key goes where Jupyter's sorted
+   * order puts it. Local mutation inside {@link #replace} only.
+   */
+  private static final class Members {
+    private final String prefix;
+    private final String suffix;
+    private final String colon;
+    private final List<String> separators;
+    private final String separator;
+    private final String unit;
+    private final String indent;
+    private final String newline;
+    private final List<String> keys = new ArrayList<>();
+    private final List<String> heads = new ArrayList<>();
+    private final List<String> values = new ArrayList<>();
+
+    Members(String text, Span span, List<Member> members, String unit) {
+      newline = newline(text);
+      var seps = new ArrayList<String>();
+      for (int i = 0; i < members.size(); i++) {
+        var m = members.get(i);
+        keys.add(m.key());
+        heads.add(text.substring(m.keyStart(), m.valueStart()));
+        values.add(text.substring(m.valueStart(), m.valueEnd()));
+        if (i > 0) {
+          seps.add(text.substring(members.get(i - 1).valueEnd(), m.keyStart()));
+        }
+      }
+      separators = List.copyOf(seps);
+      if (members.isEmpty()) {
+        prefix = "{";
+        suffix = "}";
+        colon = ": ";
+        indent = null;
+      } else {
+        var first = members.getFirst();
+        prefix = text.substring(span.start(), first.keyStart());
+        suffix = text.substring(members.getLast().valueEnd(), span.end());
+        colon = text.substring(first.keyEnd(), first.valueStart());
+        indent = indentBefore(text, first.keyStart()).orElse(null);
+      }
+      this.unit = indent == null ? null : unit;
+      separator =
+          !separators.isEmpty()
+              ? separators.getFirst()
+              : indent == null ? ", " : "," + newline + indent;
+    }
+
+    void set(String key, JsonNode value) {
+      int i = keys.indexOf(key);
+      if (i < 0) {
+        add(key, value);
+      } else {
+        values.set(i, written(value));
+      }
+    }
+
+    void add(String key, JsonNode value) {
+      if (keys.contains(key)) {
+        return;
+      }
+      int i = 0;
+      while (i < keys.size() && keys.get(i).compareTo(key) < 0) {
+        i++;
+      }
+      keys.add(i, key);
+      heads.add(i, scalar(JsonNodeFactory.instance.textNode(key)) + colon);
+      values.add(i, written(value));
+    }
+
+    void remove(String key) {
+      int i = keys.indexOf(key);
+      if (i >= 0) {
+        keys.remove(i);
+        heads.remove(i);
+        values.remove(i);
+      }
+    }
+
+    private String written(JsonNode value) {
+      return write(value, unit, indent == null ? "" : indent).replace("\n", newline);
+    }
+
+    String text() {
+      var out = new StringBuilder(prefix);
+      for (int i = 0; i < keys.size(); i++) {
+        if (i > 0) {
+          out.append(i - 1 < separators.size() ? separators.get(i - 1) : separator);
+        }
+        out.append(heads.get(i)).append(values.get(i));
+      }
+      return out.append(suffix).toString();
     }
   }
 
@@ -597,7 +920,8 @@ final class Notebook {
     try {
       return LOWER_HEX
           .matcher(JSON.writeValueAsString(node))
-          .replaceAll(m -> m.group(1) + "\\\\u" + m.group(2).toLowerCase(Locale.ROOT));
+          .replaceAll(m ->
+              Matcher.quoteReplacement(m.group(1) + "\\u" + m.group(2).toLowerCase(Locale.ROOT)));
     } catch (JsonProcessingException e) {
       throw new IllegalStateException(e);
     }

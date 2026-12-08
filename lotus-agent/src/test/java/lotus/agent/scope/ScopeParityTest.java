@@ -3,6 +3,7 @@ package lotus.agent.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import lotus.agent.AgentEvent;
+import lotus.agent.CellEdit;
 import lotus.agent.FileChange;
 import lotus.agent.Session;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +68,8 @@ class ScopeParityTest {
       return new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
   }
+
+  private static final ObjectMapper JSON = new ObjectMapper();
 
   /** A model that first replaces a notebook cell, then says it is done. */
   private static Model editsCell() {
@@ -116,6 +120,11 @@ class ScopeParityTest {
       assertThat(s.asking())
           .extracting(Session.Tool::name, Session.Tool::path)
           .containsExactly(tuple("notebook_edit", "analysis.ipynb"));
+      var shown = JSON.readTree(s.asking().getFirst().input());
+      assertThat(shown.path(CellEdit.CELL).asText())
+          .isEqualTo("Replace cell 2 · id c9d0e1f2 · code");
+      assertThat(shown.path(CellEdit.OLD_SOURCE).asText()).isEqualTo("df.plot()\ndf[\"price\"]");
+      assertThat(shown.path("new_source").asText()).isEqualTo("df.describe()");
       assertThat(Files.readString(root.resolve("analysis.ipynb"))).isEqualTo(before);
 
       var more = new ArrayList<AgentEvent>();
@@ -153,6 +162,8 @@ class ScopeParityTest {
     assertThat(tools.readFile(null, "analysis.ipynb", null, null))
         .startsWith("Notebook with 3 cells, language python.")
         .contains("## Cell 2 · id c9d0e1f2 · code · [4]");
+    assertThat(tools.notebookEdit(null, "analysis.ipynb", " Delete ", null, 2, null, null))
+        .startsWith("Deleted cell 2 (id c9d0e1f2) in analysis.ipynb");
     assertThat(tools.notebookEdit(null, "analysis.ipynb", "delete", null, 0, null, null))
         .startsWith("Deleted cell 0 (id a1b2c3d4) in analysis.ipynb");
     assertThat(tools.notebookEdit(null, "analysis.ipynb", "insert", null, null, "markdown", "# T"))
@@ -161,6 +172,9 @@ class ScopeParityTest {
         .isEqualTo("Error: cell_type is needed to insert a cell in analysis.ipynb");
     assertThat(tools.notebookEdit(null, "notes.txt", null, null, 0, null, "x"))
         .isEqualTo("Error: notes.txt is not a notebook (.ipynb); use edit_file");
+    assertThat(tools.notebookEdit(null, "analysis.ipynb", "drop", null, 0, null, null))
+        .isEqualTo(
+            "Error: edit_mode must be replace, insert or delete, not drop in analysis.ipynb");
   }
 
   /**
