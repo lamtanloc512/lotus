@@ -106,6 +106,26 @@ class DecorLawsTest {
     assertThat(all).containsAll(Decor.whitespace(line, 0, line.length(), mode, List.of(selection)));
   }
 
+  @Property
+  void aRowShowsWhatItsLineShowsWithinIt(
+      @ForAll("texts") String text,
+      @ForAll Whitespace mode,
+      @ForAll @IntRange(max = 80) int a,
+      @ForAll @IntRange(max = 80) int b,
+      @ForAll @IntRange(max = 80) int c,
+      @ForAll @IntRange(max = 80) int d) {
+    var line = "z" + text.replace('\n', 'x') + "z";
+    int start = Math.min(Math.min(a, b), line.length());
+    int end = Math.min(Math.max(a, b), line.length());
+    int from = Math.min(Math.min(c, d), line.length());
+    int to = Math.min(Math.max(c, d), line.length());
+    var selected = List.of(new TextRange(Math.min(from, end), Math.max(from, end)));
+    var whole = Decor.whitespace(line, start, end, mode, selected);
+    var expected = whole.stream().filter(k -> k >= from && k < to).toList();
+    assertThat(Decor.whitespace(line, start, end, from, to, mode, selected))
+        .containsExactlyElementsOf(expected);
+  }
+
   @Example
   void eachModeShowsItsOwn() {
     var line = "  a b  c\td ";

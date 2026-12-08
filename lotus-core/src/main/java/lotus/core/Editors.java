@@ -1204,11 +1204,10 @@ final class Editors {
                 shown,
                 lines.start(r.line()),
                 lines.end(r.line()),
+                r.start(),
+                r.end(),
                 options.whitespace(),
                 selected)) {
-          if (k < r.start() || k >= r.end()) {
-            continue;
-          }
           float x0 = x(map, i, k, m, text);
           float x1 = x(map, i, k + 1, m, text);
           var cell = new Rect(left + x0, y, Math.max(0, x1 - x0), m.lineHeight());

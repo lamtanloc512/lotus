@@ -80,12 +80,35 @@ final class Decor {
       int end,
       EditorOptions.Whitespace mode,
       List<TextRange> selected) {
-    if (mode == EditorOptions.Whitespace.NONE) {
+    return whitespace(text, start, end, start, end, mode, selected);
+  }
+
+  /**
+   * The offsets in {@code [from, to)} of the spaces and tabs of line {@code [start, end)} to show
+   * in {@code mode}: those {@link #whitespace(CharSequence, int, int, EditorOptions.Whitespace,
+   * List)} gives for the whole line that fall in {@code [from, to)}, found by reading only that
+   * part and the runs of blanks that cross its ends. A wrapped row of a long line costs its own
+   * length, not the line's.
+   */
+  static List<Integer> whitespace(
+      CharSequence text,
+      int start,
+      int end,
+      int from,
+      int to,
+      EditorOptions.Whitespace mode,
+      List<TextRange> selected) {
+    from = Math.max(from, start);
+    to = Math.min(to, end);
+    if (mode == EditorOptions.Whitespace.NONE || from >= to) {
       return List.of();
     }
     var out = new ArrayList<Integer>();
-    int i = start;
-    while (i < end) {
+    int i = from;
+    while (i > start && blank(text.charAt(i)) && blank(text.charAt(i - 1))) {
+      i--;
+    }
+    while (i < to) {
       if (!blank(text.charAt(i))) {
         i++;
         continue;
@@ -103,7 +126,7 @@ final class Decor {
             case BOUNDARY -> i == start || runEnd == end || runEnd - i > 1 || tab;
             case NONE -> false;
           };
-      for (int k = i; k < runEnd && show; k++) {
+      for (int k = Math.max(i, from); k < Math.min(runEnd, to) && show; k++) {
         if (mode != EditorOptions.Whitespace.SELECTION || in(selected, k)) {
           out.add(k);
         }
