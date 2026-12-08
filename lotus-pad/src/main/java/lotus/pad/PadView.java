@@ -353,13 +353,15 @@ final class PadView {
     var name =
         m.root().getFileName() == null ? m.root().toString() : m.root().getFileName().toString();
     if (m.projects().panel().shown()) {
-      return contextKeys(ui.column(GitPanel.view(m, k)), m, ZedKeys.GIT).width(m.prefs().sidebar());
+      return contextKeys(ui.column(GitPanel.view(m, k)), m, ZedKeys.GIT)
+          .width(m.prefs().sidebar(m.harness().view()));
     }
     if (m.projects().search().shown()) {
-      return ui.column(header(k, "Search"), ProjectSearch.view(m, k)).width(m.prefs().sidebar());
+      return ui.column(header(k, "Search"), ProjectSearch.view(m, k))
+          .width(m.prefs().sidebar(m.harness().view()));
     }
     if (m.projects().outline().shown()) {
-      return ui.column(Outline.view(m, k)).width(m.prefs().sidebar());
+      return ui.column(Outline.view(m, k)).width(m.prefs().sidebar(m.harness().view()));
     }
     var actions =
         ui.row(
@@ -432,7 +434,7 @@ final class PadView {
             .scrollY()
             .scrollX();
     return ui.column(header, tree)
-        .width(m.prefs().sidebar())
+        .width(m.prefs().sidebar(m.harness().view()))
         .onContextMenu(a -> new Menus.ShowMenu(new Menus.Folder(m.root()), a));
   }
 
