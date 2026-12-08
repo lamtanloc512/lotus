@@ -6,7 +6,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.TempDirs;
 import org.junit.jupiter.api.AfterEach;
@@ -43,7 +47,10 @@ class SetupStoreTest {
         "---\nname: helper\ndescription: Helps\n---\nHelp.\n");
     write(
         home.resolve(".claude/settings.json"),
-        "{\"enabledPlugins\": {\"acme@m\": false}, \"env\": {\"A\": \"1\"}}");
+        "{\"enabledPlugins\": {\"acme@m\": false}, \"env\": {\"A\": \"1\"},"
+            + " \"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\":"
+            + " [{\"type\": \"command\", \"command\": \"./guard\", \"timeout\": 5},"
+            + " {\"type\": \"prompt\", \"prompt\": \"is it safe?\"}]}]}}");
     write(home.resolve(".claude/CLAUDE.md"), "Be brief. @RULES.md\n");
     write(home.resolve(".claude/RULES.md"), "No emojis.");
     var plugin = home.resolve(".claude/plugins/cache/m/acme/1");
@@ -122,6 +129,50 @@ class SetupStoreTest {
         .anyMatch(e -> e.item().equals(Item.skill("acme:x")) && e.plugin().equals("acme@m"));
   }
 
+  private static final Lifecycle.Command GUARD =
+      new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Bash", "./guard", 5);
+
+  @Test
+  void claudeCodesHooksComeInForLotuspadsAgentAndATrustedProjectAddsItsOwn() throws IOException {
+    var result = new Importer(store).run();
+    assertThat(result.copied()).contains("claude:hook:" + GUARD.name());
+    assertThat(Lifecycle.parse(Files.readString(settings.resolve(Hooks.FILE))).commands())
+        .containsExactly(GUARD);
+    write(
+        project.resolve(".claude/settings.local.json"),
+        "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\":"
+            + " \"./done\"}]}]}}");
+    var done = new Lifecycle.Command(Lifecycle.Event.STOP, "", "./done", 0);
+    assertThat(hooks(store.read(project, true).effective(Target.LOTUS)))
+        .containsExactly(GUARD, done);
+    assertThat(hooks(store.read(project, false).effective(Target.LOTUS))).containsExactly(GUARD);
+  }
+
+  @Test
+  void aHookSwitchedOffForClaudeCodeLeavesItsSettingsAndTheRestStays() throws IOException {
+    new Importer(store).run();
+    var snapshot = store.read(project, false);
+    var settingsText = Files.readString(home.resolve(".claude/settings.json"));
+    assertThat(SetupStore.claudeHooks(Optional.of(settingsText), snapshot)).contains(settingsText);
+    store.set(
+        Optional.empty(), Item.hook(GUARD), Optional.of(Target.CLAUDE_CODE), Optional.of(false));
+    var handed =
+        SetupStore.claudeHooks(Optional.of(settingsText), store.read(project, false)).orElseThrow();
+    assertThat(Lifecycle.parse(handed).commands()).isEmpty();
+    assertThat(handed).contains("is it safe?", "enabledPlugins");
+    assertThat(hooks(store.read(project, false).effective(Target.LOTUS))).containsExactly(GUARD);
+  }
+
+  private static List<Lifecycle.Command> hooks(List<Effective.Entry> entries) {
+    var out = new ArrayList<Lifecycle.Command>();
+    for (var e : entries) {
+      if (e.payload() instanceof Effective.Payload.Hook(var c)) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
   @Test
   void eachAgentGetsWhatItHadAndLotuspadGetsNothingImported() throws IOException {
     new Importer(store).run();
@@ -133,7 +184,9 @@ class SetupStoreTest {
         .anyMatch(e -> e.item().equals(Item.skill("plan")))
         .noneMatch(e -> e.item().equals(Item.agent("helper")));
     assertThat(snapshot.effective(Target.LOTUS))
-        .noneMatch(e -> e.origin() == Origin.CLAUDE_CODE || e.origin() == Origin.CODEX);
+        .noneMatch(e ->
+            e.item().kind() != Item.Kind.HOOK
+                && (e.origin() == Origin.CLAUDE_CODE || e.origin() == Origin.CODEX));
 
     store.set(Optional.empty(), Item.skill("plan"), Optional.of(Target.LOTUS), Optional.of(true));
     assertThat(store.read(project, false).effective(Target.LOTUS))

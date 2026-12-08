@@ -16,6 +16,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lotus.agent.AtomicFile;
+import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
 import lotus.agent.Plugins;
@@ -23,9 +25,10 @@ import lotus.agent.Skills;
 
 /**
  * Copies into Lotuspad what Claude Code and Codex have and it has not imported yet ({@link
- * Import#plan}): MCP servers, skills, commands, subagents and installed plugins with their on/off.
- * Reads their files, never writes them. Engine: reads and writes the disk; one import at a time;
- * call it off the UI thread.
+ * Import#plan}): MCP servers, skills, commands, subagents, installed plugins with their on/off, and
+ * Claude Code's lifecycle hooks (from {@code ~/.claude/settings.json}, into {@code
+ * ~/.lotuspad/hooks.json}). Reads their files, never writes them. Engine: reads and writes the
+ * disk; one import at a time; call it off the UI thread.
  */
 public final class Importer {
 
@@ -112,6 +115,8 @@ public final class Importer {
     for (var file : SetupStore.list(settings.resolve("commands"))) {
       bare(file).ifPresent(n -> out.add(Item.command(n)));
     }
+    SetupStore.read(settings.resolve(Hooks.FILE))
+        .ifPresent(t -> Lifecycle.parse(t).commands().forEach(c -> out.add(Item.hook(c))));
     for (var file : SetupStore.list(settings.resolve("agents"))) {
       bare(file)
           .ifPresent(n -> {
@@ -162,6 +167,13 @@ public final class Importer {
                                         .resolve(Projection.safe(name) + ".md"))));
                   }));
     }
+    SetupStore.read(dir.resolve("settings.json"))
+        .ifPresent(text -> {
+          for (var c : Lifecycle.parse(text).commands()) {
+            out.add(
+                new Source(Import.Found.of(Origin.CLAUDE_CODE, Item.hook(c)), () -> addHook(c)));
+          }
+        });
     var installed = SetupStore.read(dir.resolve("plugins").resolve("installed_plugins.json"));
     if (installed.isPresent()) {
       var enabled = SetupStore.read(dir.resolve("settings.json")).orElse("");
@@ -298,6 +310,16 @@ public final class Importer {
                             store.settings().resolve("skills").resolve(Projection.safe(base)))));
           });
     }
+  }
+
+  private void addHook(Lifecycle.Command c) throws IOException {
+    var file = store.settings().resolve(Hooks.FILE);
+    var text = SetupStore.read(file).orElse("");
+    var changed =
+        Lifecycle.put(text, c)
+            .orElseThrow(
+                () -> new IOException(Hooks.FILE + " is not a JSON object with a hooks object"));
+    AtomicFile.writeString(file, changed);
   }
 
   private void addServer(McpServers.Server s) throws IOException {

@@ -18,6 +18,12 @@ public final class Hooks {
 
   private Hooks() {}
 
+  /**
+   * The file, in {@code ~/.lotuspad} or a project's {@code .lotuspad}; its {@code hooks} member
+   * holds lifecycle hooks as a Claude Code settings file does ({@link Lifecycle}).
+   */
+  public static final String FILE = "hooks.json";
+
   /** One hook: which files, and the command. */
   public record Hook(String match, String command) {
     public Hook {

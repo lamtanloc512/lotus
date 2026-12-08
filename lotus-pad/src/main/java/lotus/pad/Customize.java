@@ -185,6 +185,7 @@ final class Customize {
                   case SKILL -> n == 1 ? "skill" : "skills";
                   case COMMAND -> n == 1 ? "command" : "commands";
                   case AGENT -> n == 1 ? "subagent" : "subagents";
+                  case HOOK -> n == 1 ? "hook" : "hooks";
                 }));
     return String.join(", ", out);
   }

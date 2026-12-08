@@ -27,6 +27,7 @@ import lotus.agent.AtomicFile;
 import lotus.agent.Context;
 import lotus.agent.CrewServer;
 import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
@@ -50,6 +51,7 @@ import lotus.agent.scope.Checks;
 import lotus.agent.scope.ConsoleLogin;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.scope.Memories;
+import lotus.agent.setup.Effective;
 import lotus.agent.setup.Importer;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
@@ -412,6 +414,22 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     }
   }
 
+  /**
+   * The lifecycle hooks Lotuspad's own agent runs in {@code root}: those of the setup switched on
+   * for it (ADR 0102).
+   */
+  List<Lifecycle.Command> lifecycle(Path root) {
+    var snapshot =
+        setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
+    var out = new ArrayList<Lifecycle.Command>();
+    for (var e : snapshot.effective(Target.LOTUS)) {
+      if (e.payload() instanceof Effective.Payload.Hook(var c)) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
   /** The servers Lotuspad's own agent leaves out in {@code root}, for want of a secret. */
   private List<References.Outcome.Missing> missingSecrets(Path root) {
     var snapshot =
@@ -599,6 +617,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
         }
         var hooks = hooks();
         made.hooks(hooks.afterEdit());
+        made.lifecycle(lifecycle(dir));
         var mcp = mcpServers(dir);
         var problems =
             new ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());

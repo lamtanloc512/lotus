@@ -20,9 +20,11 @@ import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolCallState;
 import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.middleware.ReasoningInput;
 import io.agentscope.core.model.ChatUsage;
@@ -61,6 +63,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -75,6 +78,7 @@ import lotus.agent.Context;
 import lotus.agent.Crew;
 import lotus.agent.Hooks;
 import lotus.agent.Json;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.Permissions;
 import lotus.agent.PlanReview;
@@ -84,6 +88,9 @@ import lotus.agent.Todo;
 import lotus.agent.UiBlocks;
 import lotus.agent.secrets.Secrets;
 import lotus.process.PipeProcesses;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 /**
  * A coding agent on one project folder, built on AgentScope Java's {@code HarnessAgent} ({@link
@@ -174,6 +181,25 @@ public final class Agents implements AutoCloseable {
   private final Map<String, List<String>> mcpTools = new ConcurrentSkipListMap<>();
   private volatile List<Hooks.Hook> hooks = List.of();
   private final AtomicInteger tasks = new AtomicInteger();
+
+  /** The user's lifecycle hooks ({@link Lifecycle}), run for this folder. */
+  private final LifecycleHooks lifecycle;
+
+  /**
+   * What hooks gave the model to hear before its next step, by the model's name for the session:
+   * taken by {@link Steering}.
+   */
+  private final Map<String, List<String>> heard = new ConcurrentHashMap<>();
+
+  /** The sessions whose start the {@code SessionStart} hooks heard, in this agent's life. */
+  private final Set<String> begun = ConcurrentHashMap.newKeySet();
+
+  /** Where hooks run and wait: virtual threads, so a hook that takes long holds no carrier. */
+  private static final Scheduler HOOKS =
+      Schedulers.fromExecutor(Executors.newVirtualThreadPerTaskExecutor());
+
+  /** The most times {@code Stop} hooks may send the agent on in one request. */
+  static final int MAX_STOPS = 10;
 
   /**
    * Makes the agent again over the toolkit as it is now: the agent reads the tools when it is made.
@@ -330,11 +356,25 @@ public final class Agents implements AutoCloseable {
       return reactor.core.publisher.Flux.defer(() -> {
         var inbox = ctx == null ? null : inboxes.get(ctx.getSessionId());
         var taken = inbox == null ? List.<Map.Entry<String, String>>of() : inbox.take();
-        if (taken.isEmpty()) {
+        var notes =
+            ctx == null || ctx.getSessionId() == null ? null : heard.remove(ctx.getSessionId());
+        if (taken.isEmpty() && notes == null) {
           return next.apply(input);
         }
         var context = RuntimeContext.resolveAgentState(ctx, agent).contextMutable();
         var messages = new ArrayList<>(input.messages());
+        if (notes != null) {
+          var msg =
+              Msg.builder()
+                  .role(MsgRole.USER)
+                  .content(TextBlock.builder().text(reminder(notes)).build())
+                  .build();
+          messages.add(msg);
+          context.add(msg);
+        }
+        if (taken.isEmpty()) {
+          return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
+        }
         for (var steer : taken) {
           var msg =
               Msg.builder()
@@ -348,6 +388,220 @@ public final class Agents implements AutoCloseable {
         return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
       });
     }
+  }
+
+  /** {@code notes} from hooks as the message the model reads them in. */
+  static String reminder(List<String> notes) {
+    return "<system-reminder>\n" + String.join("\n\n", notes) + "\n</system-reminder>";
+  }
+
+  /**
+   * The {@code PreToolUse} and {@code PostToolUse} hooks around each step's tool calls, for the
+   * agent and its subagents. Before: a call a hook denies gets the reason as its result and does
+   * not run; one it allows runs without asking; one it asks about is asked of the user now ({@link
+   * #askUser}), in every mode; an input it gives replaces the call's. A call the user already
+   * allowed is not gated again. After: each call that ran is told to the hooks with its result.
+   * Nothing is added when no hook is set. A middleware, so hooks run where AgentScope runs tools,
+   * on virtual threads ({@link #HOOKS}).
+   */
+  private final class Gate implements MiddlewareBase {
+    @Override
+    public Flux<io.agentscope.core.event.AgentEvent> onActing(
+        Agent agent,
+        RuntimeContext ctx,
+        ActingInput input,
+        Function<ActingInput, Flux<io.agentscope.core.event.AgentEvent>> next) {
+      boolean pre = lifecycle.any(Lifecycle.Event.PRE_TOOL_USE);
+      boolean post = lifecycle.any(Lifecycle.Event.POST_TOOL_USE);
+      if (!pre && !post || ctx == null || ctx.getSessionId() == null) {
+        return next.apply(input);
+      }
+      var key = ctx.getSessionId();
+      Flux<io.agentscope.core.event.AgentEvent> gated =
+          Flux.defer(() -> {
+            var calls = pre ? gated(agent, ctx, key, input.toolCalls()) : input.toolCalls();
+            if (calls.isEmpty()) {
+              return Flux.empty();
+            }
+            var stream = next.apply(new ActingInput(calls));
+            if (!post) {
+              return stream;
+            }
+            var outputs = new ConcurrentHashMap<String, StringBuilder>();
+            var ended = ConcurrentHashMap.<String>newKeySet();
+            return stream
+                .doOnNext(e -> {
+                  switch (e) {
+                    case ToolResultTextDeltaEvent t when t.getDelta() != null ->
+                        outputs
+                            .computeIfAbsent(t.getToolCallId(), k -> new StringBuilder())
+                            .append(t.getDelta());
+                    case ToolResultEndEvent t -> ended.add(t.getToolCallId());
+                    default -> {}
+                  }
+                })
+                .concatWith(
+                    Flux.<io.agentscope.core.event.AgentEvent>defer(
+                            () -> {
+                              ran(key, calls, ended, outputs);
+                              return Flux.empty();
+                            })
+                        .subscribeOn(HOOKS));
+          });
+      return pre ? gated.subscribeOn(HOOKS) : gated;
+    }
+  }
+
+  /** {@code calls} as the {@code PreToolUse} hooks leave them: those that run, in order. Blocks. */
+  private List<ToolUseBlock> gated(
+      Agent agent, RuntimeContext ctx, String key, List<ToolUseBlock> calls) {
+    var out = new ArrayList<ToolUseBlock>();
+    for (var call : calls) {
+      if (call.getState() == ToolCallState.ALLOWED) {
+        out.add(call);
+        continue;
+      }
+      var name = claudeName(call.getName());
+      var fields = new LinkedHashMap<String, Object>();
+      fields.put("tool_name", name);
+      fields.put("tool_input", Lifecycle.toolInput(call.getName(), input(call), root));
+      fields.put("tool_use_id", call.getId());
+      var event = Lifecycle.Event.PRE_TOOL_USE;
+      var reply =
+          lifecycle.run(
+              event,
+              name,
+              event.title() + ":" + name,
+              Lifecycle.input(event, hookContext(key), fields));
+      tell(key, reply);
+      var changed = reply.input().isEmpty() ? call : changed(call, reply.input());
+      switch (reply.decision()) {
+        case DENY -> refuse(agent, ctx, key, call, reply.reason("A PreToolUse hook refused it."));
+        case ASK -> {
+          if (userAllows(key, call)) {
+            out.add(changed.withState(ToolCallState.ALLOWED));
+          } else {
+            refuse(agent, ctx, key, call, "The user said no.");
+          }
+        }
+        case ALLOW -> out.add(changed.withState(ToolCallState.ALLOWED));
+        case NONE -> out.add(changed);
+      }
+    }
+    return out;
+  }
+
+  /** The {@code PostToolUse} hooks told of each of {@code calls} that {@code ended}. Blocks. */
+  private void ran(
+      String key, List<ToolUseBlock> calls, Set<String> ended, Map<String, StringBuilder> outputs) {
+    for (var call : calls) {
+      if (!ended.contains(call.getId())) {
+        continue;
+      }
+      var name = claudeName(call.getName());
+      var fields = new LinkedHashMap<String, Object>();
+      fields.put("tool_name", name);
+      fields.put("tool_input", Lifecycle.toolInput(call.getName(), input(call), root));
+      fields.put(
+          "tool_response", outputs.getOrDefault(call.getId(), new StringBuilder()).toString());
+      fields.put("tool_use_id", call.getId());
+      var event = Lifecycle.Event.POST_TOOL_USE;
+      tell(
+          key,
+          lifecycle.run(
+              event,
+              name,
+              event.title() + ":" + name,
+              Lifecycle.input(event, hookContext(key), fields)));
+    }
+  }
+
+  private static Map<String, Object> input(ToolUseBlock call) {
+    return call.getInput() == null ? Map.of() : call.getInput();
+  }
+
+  /** {@code call} with the input a hook gave, {@code json}, in Lotuspad's names. */
+  private ToolUseBlock changed(ToolUseBlock call, String json) {
+    var given = Json.object(json).map(o -> (Map<?, ?>) Lifecycle.plain(o)).orElse(Map.of());
+    var claude = new LinkedHashMap<String, Object>();
+    given.forEach((k, v) -> claude.put(String.valueOf(k), v));
+    var lotus = Lifecycle.lotusInput(call.getName(), claude, root);
+    return new ToolUseBlock(
+        call.getId(),
+        call.getName(),
+        lotus,
+        Lifecycle.json(lotus).render(),
+        call.getMetadata(),
+        call.getState());
+  }
+
+  /**
+   * {@code call} not run, with {@code reason} as its result, in the conversation and in the
+   * session.
+   */
+  private void refuse(
+      Agent agent, RuntimeContext ctx, String key, ToolUseBlock call, String reason) {
+    RuntimeContext.resolveAgentState(ctx, agent)
+        .contextMutable()
+        .add(
+            ToolResultMessageBuilder.buildToolResultMsg(
+                ToolResultBlock.text(reason).withState(ToolResultState.DENIED),
+                call,
+                agent.getName()));
+    listenerOf(key)
+        .accept(new AgentEvent.ToolResult(call.getId(), reason, AgentEvent.Outcome.DENIED));
+  }
+
+  /** Whether the user allows {@code call} when asked now, whatever the mode. Blocks. */
+  private boolean userAllows(String key, ToolUseBlock call) {
+    var session = owner(key);
+    return session != null
+        && askUser(session, call.getId(), List.of(call), listenerOf(key))
+            .getOrDefault(call.getId(), false);
+  }
+
+  /** What hooks said: lines shown in the session, context the model reads before its next step. */
+  private void tell(String key, Lifecycle.Reply reply) {
+    var emit = listenerOf(key);
+    reply.shown().forEach(s -> emit.accept(new AgentEvent.Note(s)));
+    if (!reply.context().isEmpty()) {
+      heard.merge(key, reply.context(), (a, b) -> Stream.concat(a.stream(), b.stream()).toList());
+    }
+  }
+
+  /** Where the session (or subagent) the model names {@code key} is heard. */
+  private Consumer<AgentEvent> listenerOf(String key) {
+    return tools.listener(key).orElse(e -> {});
+  }
+
+  /** Lotuspad's session that the model's session {@code key} (or a subagent's in it) is part of. */
+  private String owner(String key) {
+    var session = owners.get(key);
+    int slash = key.lastIndexOf('/');
+    return session != null || slash < 0 ? session : owners.get(key.substring(0, slash));
+  }
+
+  /** The fields every hook reads of the session {@code key} is part of. */
+  private Lifecycle.Context hookContext(String key) {
+    var session = owner(key);
+    int slash = key.lastIndexOf('/');
+    var main = owners.containsKey(key) || slash < 0 ? key : key.substring(0, slash);
+    return new Lifecycle.Context(
+        session == null ? key : session,
+        "",
+        root,
+        Lifecycle.mode(modes.getOrDefault(main, Session.Mode.ASK)));
+  }
+
+  /** Claude Code's name for the tool {@code name}: an MCP server's as {@code mcp__server__tool}. */
+  private String claudeName(String name) {
+    return Lifecycle.toolName(
+        name,
+        n ->
+            mcpTools.entrySet().stream()
+                .filter(e -> e.getValue().contains(n))
+                .map(Map.Entry::getKey)
+                .findFirst());
   }
 
   /** An agent on {@code root} answering with {@code model}, with the default options. */
@@ -433,6 +687,7 @@ public final class Agents implements AutoCloseable {
     this.root = root.toAbsolutePath().normalize();
     this.background = new BackgroundTools(this.root, new PipeProcesses());
     this.tools = new ProjectTools(this.root, background);
+    this.lifecycle = new LifecycleHooks(this.root);
     var toolkit = new Toolkit();
     this.toolkit = toolkit;
     toolkit.registerTool(tools);
@@ -497,7 +752,7 @@ public final class Agents implements AutoCloseable {
                 inbox.emit.accept(new AgentEvent.Note(GUARDED));
               }
             });
-    this.middlewares = List.of(new Steering(), guard);
+    this.middlewares = List.of(new Steering(), guard, new Gate());
     this.workspace = workspace;
     var parts =
         new Harness.Parts(
@@ -669,6 +924,15 @@ public final class Agents implements AutoCloseable {
   public void hooks(List<Hooks.Hook> hooks) {
     this.hooks = List.copyOf(hooks);
     tools.hooks(hooks);
+  }
+
+  /**
+   * Runs {@code commands}, Claude Code's lifecycle hooks ({@link Lifecycle}), on this agent's
+   * events from now on: before and after each tool call, on each request, at a session's start and
+   * when the agent would stop.
+   */
+  public void lifecycle(List<Lifecycle.Command> commands) {
+    lifecycle.set(commands);
   }
 
   /** Asks {@code checks} what the language servers say of the files the agent edits. */
@@ -1210,6 +1474,18 @@ public final class Agents implements AutoCloseable {
    * {@code emit} until it ends or pauses for approval.
    */
   public void run(String sessionId, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+    send(sessionId, request, request, mode, emit);
+  }
+
+  /**
+   * Sends {@code text} in session {@code sessionId}: the user's {@code prompt}, or the conversation
+   * replayed ending with it. The {@code SessionStart} hooks hear the session's first request, the
+   * {@code UserPromptSubmit} hooks each one, before it goes: what they add goes with it, and one
+   * that blocks it keeps it from the model.
+   */
+  private void send(
+      String sessionId, String prompt, String text, Session.Mode mode, Consumer<AgentEvent> emit) {
+    var request = text;
     var content = new ArrayList<ContentBlock>();
     content.add(TextBlock.builder().text(request).build());
     for (var picture :
@@ -1229,7 +1505,110 @@ public final class Agents implements AutoCloseable {
     if (old != null) {
       old.close();
     }
-    relayed(sessionId, out -> drive(sessionId, msg, mode, out), emit);
+    relayed(
+        sessionId,
+        out ->
+            submitted(sessionId, prompt, mode, out)
+                .ifPresentOrElse(
+                    added ->
+                        drive(
+                            sessionId,
+                            added.isEmpty() ? msg : with(msg, reminder(added)),
+                            mode,
+                            out),
+                    () -> {
+                      over(memory(sessionId));
+                      out.accept(new AgentEvent.Finished("", false));
+                    }),
+        emit);
+  }
+
+  /** {@code msg} with {@code text} after what it holds. */
+  private static Msg with(Msg msg, String text) {
+    var content = new ArrayList<>(msg.getContent());
+    content.add(TextBlock.builder().text(text).build());
+    return Msg.builder().role(msg.getRole()).content(content).build();
+  }
+
+  /**
+   * The {@code SessionStart} hooks, at session {@code sessionId}'s first request in this agent, and
+   * the {@code UserPromptSubmit} hooks on {@code prompt}: the context they add, or nothing when one
+   * blocked the request. Blocks.
+   */
+  private Optional<List<String>> submitted(
+      String sessionId, String prompt, Session.Mode mode, Consumer<AgentEvent> out) {
+    var key = memory(sessionId);
+    owners.put(key, sessionId);
+    modes.put(key, mode);
+    var added = new ArrayList<String>();
+    if (begun.add(sessionId) && lifecycle.any(Lifecycle.Event.SESSION_START)) {
+      var source = memories.remembers(key(sessionId)) ? "resume" : "startup";
+      var event = Lifecycle.Event.SESSION_START;
+      var reply =
+          lifecycle.run(
+              event,
+              source,
+              event.title() + ":" + source,
+              Lifecycle.input(
+                  event,
+                  hookContext(key),
+                  Map.of("source", source, "model", model.getModelName())));
+      reply.shown().forEach(s -> out.accept(new AgentEvent.Note(s)));
+      added.addAll(reply.context());
+    }
+    if (lifecycle.any(Lifecycle.Event.USER_PROMPT_SUBMIT)) {
+      var event = Lifecycle.Event.USER_PROMPT_SUBMIT;
+      var reply =
+          lifecycle.run(
+              event,
+              "",
+              event.title(),
+              Lifecycle.input(event, hookContext(key), Map.of("prompt", prompt)));
+      reply.shown().forEach(s -> out.accept(new AgentEvent.Note(s)));
+      if (reply.decision() == Lifecycle.Decision.DENY || reply.halt()) {
+        var why = new ArrayList<String>();
+        reply.reasons().stream().filter(r -> !reply.shown().contains(r)).forEach(why::add);
+        if (!reply.haltReason().isEmpty()) {
+          why.add(reply.haltReason());
+        }
+        out.accept(
+            new AgentEvent.Note(
+                "UserPromptSubmit operation blocked by hook"
+                    + (why.isEmpty() ? "" : ": " + String.join("\n", why))));
+        return Optional.empty();
+      }
+      added.addAll(reply.context());
+    }
+    return Optional.of(added);
+  }
+
+  /**
+   * What the {@code Stop} hooks say when session {@code key}'s agent would end its turn, having
+   * last written {@code last}: the message that sends it on, or nothing when it may stop. Blocks.
+   */
+  private Optional<Msg> stopHooks(
+      String key, String last, boolean active, Consumer<AgentEvent> emit) {
+    var event = Lifecycle.Event.STOP;
+    var reply =
+        lifecycle.run(
+            event,
+            "",
+            event.title(),
+            Lifecycle.input(
+                event,
+                hookContext(key),
+                Map.of("stop_hook_active", active, "last_assistant_message", last)));
+    reply.shown().forEach(s -> emit.accept(new AgentEvent.Note(s)));
+    if (reply.halt() || reply.decision() != Lifecycle.Decision.DENY) {
+      return Optional.empty();
+    }
+    var why = reply.reason("A Stop hook asked you to go on.");
+    emit.accept(new AgentEvent.Note("Stop hook feedback:\n" + why));
+    return Optional.of(
+        Msg.builder()
+            .role(MsgRole.USER)
+            .content(TextBlock.builder().text("Stop hook feedback:\n" + why).build())
+            .build());
   }
 
   /**
@@ -1281,7 +1660,8 @@ public final class Agents implements AutoCloseable {
       Session.Mode mode,
       Consumer<AgentEvent> emit) {
     keys.put(sessionId, Objects.requireNonNull(key, "key"));
-    run(sessionId, Memories.message(memories.remembers(key), request, replay), mode, emit);
+    send(
+        sessionId, request, Memories.message(memories.remembers(key), request, replay), mode, emit);
   }
 
   /**
@@ -1451,13 +1831,23 @@ public final class Agents implements AutoCloseable {
   /** Runs one turn, then keeps going on its own while the mode allows the calls it pauses on. */
   private void drive(String sessionId, Msg msg, Session.Mode mode, Consumer<AgentEvent> out) {
     var settled = settled(sessionId, out);
+    var last = new StringBuilder();
+    String[] block = {""};
     Consumer<AgentEvent> emit =
         e -> {
           if (e instanceof AgentEvent.Todos(var todos)) {
             plans.compute(sessionId, (k, p) -> new Planned(todos, p != null && p.reminded()));
           }
+          if (e instanceof AgentEvent.Text(var id, var delta)) {
+            if (!id.equals(block[0])) {
+              block[0] = id;
+              last.setLength(0);
+            }
+            last.append(delta);
+          }
           settled.accept(e);
         };
+    int stops = 0;
     var ctx = context(sessionId);
     var key = ctx.getSessionId(); // the tools see the model's name for the session
     modes.put(key, mode); // what the session's subagents may do
@@ -1494,6 +1884,13 @@ public final class Agents implements AutoCloseable {
           }
         } else if (asked == null && !stopping.contains(sessionId)) {
           next = remind(sessionId, mode).orElse(null);
+          if (next == null
+              && stops < MAX_STOPS
+              && lifecycle.any(Lifecycle.Event.STOP)
+              && !stopping.contains(sessionId)) {
+            next = stopHooks(key, last.toString(), stops > 0, emit).orElse(null);
+            stops += next == null ? 0 : 1;
+          }
         }
       }
       over(key);
@@ -1602,8 +1999,8 @@ public final class Agents implements AutoCloseable {
 
   private static boolean asksUser(AgentEvent e) {
     return switch (e) {
-      case AgentEvent.Within(var _, var inner) ->
-          inner instanceof AgentEvent.Approval || asksUser(inner);
+      case AgentEvent.Approval a -> true;
+      case AgentEvent.Within(var _, var inner) -> asksUser(inner);
       default -> false;
     };
   }

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lotus.agent.Lifecycle;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -98,6 +99,9 @@ class ImportLawsTest {
     sources.forEach((source, i) -> {
       if (i.equals(item)) {
         out.add(source.startsWith("claude:") ? Target.CLAUDE_CODE : Target.CODEX);
+        if (item.kind() == Item.Kind.HOOK) {
+          out.add(Target.LOTUS);
+        }
       }
     });
     return out;
@@ -125,7 +129,10 @@ class ImportLawsTest {
       @ForAll("has") Set<Item> has, @ForAll("found") List<Import.Found> found) {
     var plan = Import.plan(Ledger.EMPTY, has, found);
     var named = plan.after().defaults().map().keySet();
-    assertThat(named).isEqualTo(new HashSet<>(plan.after().imported().values()));
+    var copied = new HashSet<>(plan.after().imported().values());
+    assertThat(copied).containsAll(named);
+    copied.removeIf(i -> i.kind() == Item.Kind.HOOK); // a hook every target had is left on
+    assertThat(named).containsAll(copied);
     assertThat(named).noneMatch(has::contains);
   }
 
@@ -141,6 +148,18 @@ class ImportLawsTest {
     assertThat(defaults.on(Item.mcp("context7"), Target.LOTUS)).isFalse();
     assertThat(defaults.on(Item.skill("pdf"), Target.CLAUDE_CODE)).isFalse();
     assertThat(defaults.on(Item.skill("pdf"), Target.CODEX)).isTrue();
+  }
+
+  @Example
+  void aHookImportedFromClaudeCodeRunsForLotuspadsAgentToo() {
+    var hook = Item.hook(new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Bash", "./guard", 0));
+    var defaults =
+        Import.plan(Ledger.EMPTY, Set.of(), List.of(Import.Found.of(Origin.CLAUDE_CODE, hook)))
+            .after()
+            .defaults();
+    assertThat(defaults.on(hook, Target.CLAUDE_CODE)).isTrue();
+    assertThat(defaults.on(hook, Target.LOTUS)).isTrue();
+    assertThat(defaults.on(hook, Target.CODEX)).isFalse();
   }
 
   @Example
