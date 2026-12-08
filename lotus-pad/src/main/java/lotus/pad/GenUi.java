@@ -240,6 +240,13 @@ final class GenUi {
    * from.
    */
   static Optional<Action> acted(String text) {
+    return action(text)
+        .flatMap(a ->
+            a.text("name").flatMap(name -> a.text("surfaceId").map(id -> new Action(name, id))));
+  }
+
+  /** The {@code action} object of a request {@link #request} made. */
+  private static Optional<Json.Obj> action(String text) {
     if (!text.startsWith(ACTION)) {
       return Optional.empty();
     }
@@ -249,9 +256,108 @@ final class GenUi {
     }
     return Json.parse(text.substring(open + MESSAGE.length(), close))
         .flatMap(v -> v instanceof Json.Obj o ? o.get("action") : Optional.empty())
-        .flatMap(v -> v instanceof Json.Obj a ? Optional.of(a) : Optional.empty())
-        .flatMap(a ->
-            a.text("name").flatMap(name -> a.text("surfaceId").map(id -> new Action(name, id))));
+        .flatMap(v -> v instanceof Json.Obj a ? Optional.of(a) : Optional.empty());
+  }
+
+  /**
+   * One thing an action sent, as the user's bubble shows it: what was asked and what was given, a
+   * choice of several as one value each.
+   */
+  record Given(String asked, List<String> values) {
+    Given {
+      values = List.copyOf(values);
+    }
+  }
+
+  /**
+   * What the action request {@code text} answered, when {@link #request} made it: each value of its
+   * context that is not empty, asked as the label of the input bound to it in its surface (in
+   * {@code before}) or else by its key, and given as the labels of the options it holds, else as
+   * written. Law ({@code AnsweredLawsTest}): every non-empty context value of a request gives one
+   * {@code Given}, in order, whose values are none of them blank.
+   */
+  static Optional<List<Given>> answered(String text, Map<String, Surface> before) {
+    return action(text)
+        .map(a -> {
+          var surface = a.text("surfaceId").map(before::get);
+          var bound = surface.map(GenUi::bound).orElse(Map.of());
+          var context = a.get("context").orElse(new Json.Obj(Map.of()));
+          var out = new ArrayList<Given>();
+          if (context instanceof Json.Obj c) {
+            for (var e : c.fields().entrySet()) {
+              var path = surface.flatMap(sf -> pathOf(sf, a, e.getKey()));
+              var input = path.map(bound::get);
+              var labels = input.map(GenUi::options).orElse(Map.of());
+              var values = new ArrayList<String>();
+              if (e.getValue() instanceof Json.Arr(var items)) {
+                items.forEach(i -> values.add(given(i, labels)));
+              } else {
+                values.add(given(e.getValue(), labels));
+              }
+              values.removeIf(String::isBlank);
+              if (!values.isEmpty()) {
+                var asked = input.flatMap(i -> i.text("label")).orElse(e.getKey());
+                out.add(new Given(asked, values));
+              }
+            }
+          }
+          return List.copyOf(out);
+        });
+  }
+
+  /** The inputs of {@code s} by the data path their {@code value} is bound to. */
+  private static Map<String, Json.Obj> bound(Surface s) {
+    var out = new HashMap<String, Json.Obj>();
+    for (var c : s.components().values()) {
+      c.get("value")
+          .filter(v -> v instanceof Json.Obj)
+          .flatMap(v -> ((Json.Obj) v).text("path"))
+          .ifPresent(p -> out.putIfAbsent(p, c));
+    }
+    return out;
+  }
+
+  /** The data path the button that sent action {@code a} reads its context's {@code key} from. */
+  private static Optional<String> pathOf(Surface s, Json.Obj a, String key) {
+    return a.text("sourceComponentId")
+        .flatMap(s::component)
+        .flatMap(b -> b.get("action"))
+        .flatMap(v -> v instanceof Json.Obj o ? o.get("event") : Optional.empty())
+        .flatMap(v -> v instanceof Json.Obj o ? o.get("context") : Optional.empty())
+        .flatMap(v -> v instanceof Json.Obj o ? o.get(key) : Optional.empty())
+        .flatMap(v -> v instanceof Json.Obj o ? o.text("path") : Optional.empty());
+  }
+
+  /** The labels of an input's options by their values. */
+  private static Map<String, String> options(Json.Obj input) {
+    var out = new HashMap<String, String>();
+    for (var o : input.array("options")) {
+      if (o instanceof Json.Obj option) {
+        option.text("value").ifPresent(v -> out.put(v, option.text("label").orElse(v)));
+      }
+    }
+    return out;
+  }
+
+  /** {@code value} as words: options by their labels, a list joined by commas, a flag as Yes/No. */
+  private static String given(Json value, Map<String, String> labels) {
+    return switch (value) {
+      case Json.Str(var v) -> labels.getOrDefault(v, v).strip();
+      case Json.Num(var n) -> n;
+      case Json.Bool(var b) -> b ? "Yes" : "No";
+      case Json.Null _ -> "";
+      case Json.Arr(var items) -> {
+        var parts = new ArrayList<String>();
+        for (var i : items) {
+          var part = given(i, labels);
+          if (!part.isBlank()) {
+            parts.add(part);
+          }
+        }
+        yield String.join(", ", parts);
+      }
+      case Json.Obj o -> o.fields().isEmpty() ? "" : o.render();
+    };
   }
 
   /** The UI blocks of {@code text}, in order. */

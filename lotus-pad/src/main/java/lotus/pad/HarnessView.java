@@ -18,6 +18,7 @@ import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lotus.a2ui.Surface;
 import lotus.agent.Attachments;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
@@ -2074,7 +2075,7 @@ final class HarnessView {
             ui.row().grow(3),
             ui.row(
                     ui.spacer(),
-                    said(text, root, k)
+                    said(text, GenUi.before(s, index), root, k)
                         .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f)))
                         .radius(t.radiusLg())
                         .background(t.muted()))
@@ -2097,6 +2098,19 @@ final class HarnessView {
    * its text, which no longer names them; a press opens one.
    */
   static Node.Box<Pad.Msg> said(String text, Path root, Kit<Pad.Msg> k) {
+    return said(text, Map.of(), root, k);
+  }
+
+  /**
+   * What the user said, with the surfaces before it ({@code before}): an answer to a surface
+   * ({@link GenUi#answered}) is shown as what was asked and what was given, not as its message.
+   */
+  static Node.Box<Pad.Msg> said(
+      String text, Map<String, Surface> before, Path root, Kit<Pad.Msg> k) {
+    var answer = GenUi.answered(text, before);
+    if (answer.isPresent()) {
+      return answered(answer.get(), k);
+    }
     var ui = k.ui();
     var t = k.theme();
     var inside = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -2126,6 +2140,36 @@ final class HarnessView {
       inside.add(ui.column(prose(said.strip(), k)).key("text"));
     }
     return ui.column(inside).gap(t.space(2));
+  }
+
+  /** An answer to a surface: a check and "Answered", then each question over its answer. */
+  private static Node.Box<Pad.Msg> answered(List<GenUi.Given> given, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
+    rows.add(
+        ui.row(
+                k.icon(Icons.CHECK, 12).color(t.mutedForeground()),
+                k.text("Answered", Type.XS).color(t.mutedForeground()).noWrap())
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .key("head"));
+    for (int i = 0; i < given.size(); i++) {
+      var g = given.get(i);
+      var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
+      lines.add(k.text(g.asked(), Type.XS).color(t.mutedForeground()).key("asked"));
+      for (int j = 0; j < g.values().size(); j++) {
+        var value = k.text(g.values().get(j), Type.SM).color(t.foreground());
+        lines.add(
+            (g.values().size() == 1
+                    ? ui.row(value)
+                    : ui.row(k.text("•", Type.SM).color(t.mutedForeground()), value)
+                        .gap(t.space(1.5f)))
+                .key(j));
+      }
+      rows.add(ui.column(lines).gap(t.space(0.5f)).key(i));
+    }
+    return ui.column(rows).gap(t.space(2));
   }
 
   /** A quiet text button: an icon and a label in the muted colour, the accent under the pointer. */

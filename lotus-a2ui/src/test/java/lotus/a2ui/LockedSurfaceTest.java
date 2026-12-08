@@ -2,8 +2,10 @@ package lotus.a2ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Color;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -122,6 +124,36 @@ class LockedSurfaceTest {
     }
     for (var faded : List.of("Skip", "Spaces", "Lint")) {
       assertThat(faded(view, faded)).as(faded).contains(true);
+    }
+  }
+
+  @Test
+  void aLockedSurfacePaintsNothingInThePrimaryColour() {
+    var app = start();
+    var primary = K.theme().primary();
+    var open = SurfaceView.view(app.state().surface(), K, x -> x, SurfaceView.Assets.NONE);
+    assertThat(fills(open)).contains(primary);
+    app.press("Send").settle();
+    var locked =
+        SurfaceView.view(
+            app.state().surface(), K, x -> x, SurfaceView.Assets.NONE.locked(app.state().sent()));
+    assertThat(fills(locked)).doesNotContain(primary).contains(K.theme().mutedForeground());
+  }
+
+  private static List<Color> fills(Node<Signal> node) {
+    var out = new ArrayList<Color>();
+    fill(node, out);
+    return out;
+  }
+
+  private static void fill(Node<Signal> node, List<Color> out) {
+    switch (node) {
+      case Node.Box<Signal> b -> {
+        b.style().background().ifPresent(out::add);
+        b.children().forEach(c -> fill(c, out));
+      }
+      case Node.Keyed<Signal> k -> fill(k.node(), out);
+      default -> {}
     }
   }
 
