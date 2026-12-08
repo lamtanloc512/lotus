@@ -31,6 +31,7 @@ import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.diff.GitTree;
 
 /**
  * The git panel (task 4.4): the sidebar's second page beside the folder tree. It lists the open

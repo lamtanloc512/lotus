@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.diff;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,55 +15,55 @@ import lotus.agent.Diff;
  * given; unfolding is a union ({@link #reveal} is idempotent and commutative); unfolding every
  * hidden span leaves nothing hidden.
  */
-final class Unfold {
+public final class Unfold {
 
   /** How many lines one press on the up or down arrow unfolds. */
-  static final int STEP = 20;
+  public static final int STEP = 20;
 
   private Unfold() {}
 
   /** The lines {@code [from, to)} of a file's line diff. */
-  record Span(int from, int to) {
-    Span {
+  public record Span(int from, int to) {
+    public Span {
       if (from < 0 || to < from) {
         throw new IllegalArgumentException("bad span " + from + ".." + to);
       }
     }
 
-    int size() {
+    public int size() {
       return to - from;
     }
 
     /** The {@link #STEP} lines at this span's end, just above what follows it. */
-    Span up() {
+    public Span up() {
       return new Span(Math.max(from, to - STEP), to);
     }
 
     /** The {@link #STEP} lines at this span's start, just below what precedes it. */
-    Span down() {
+    public Span down() {
       return new Span(from, Math.min(to, from + STEP));
     }
   }
 
   /** What the review draws for a stretch of a file's lines. */
-  sealed interface Piece permits Hunk, Shown, Hidden {
+  public sealed interface Piece permits Hunk, Shown, Hidden {
     Span span();
   }
 
   /** Hunk {@code index} of the list given to {@link #pieces}. */
-  record Hunk(int index, Span span) implements Piece {}
+  public record Hunk(int index, Span span) implements Piece {}
 
   /** Lines between hunks that the user unfolded. */
-  record Shown(Span span) implements Piece {}
+  public record Shown(Span span) implements Piece {}
 
   /**
    * Lines still folded away. {@code above} says something is drawn above them (so they unfold
    * downwards), {@code below} that something is drawn below them (so they unfold upwards).
    */
-  record Hidden(Span span, boolean above, boolean below) implements Piece {}
+  public record Hidden(Span span, boolean above, boolean below) implements Piece {}
 
   /** Where each hunk's lines sit in {@code lines}, the whole diff they are sub-lists of. */
-  static List<Span> spans(List<Diff.Line> lines, List<Diff.Hunk> hunks) {
+  public static List<Span> spans(List<Diff.Line> lines, List<Diff.Hunk> hunks) {
     var out = new ArrayList<Span>();
     int at = 0;
     for (var hunk : hunks) {
@@ -85,7 +85,7 @@ final class Unfold {
   }
 
   /** {@code revealed} with {@code more} added, as sorted spans that neither touch nor overlap. */
-  static List<Span> reveal(List<Span> revealed, Span more) {
+  public static List<Span> reveal(List<Span> revealed, Span more) {
     var all = new ArrayList<>(revealed);
     all.add(more);
     all.sort(Comparator.comparingInt(Span::from));
@@ -108,7 +108,7 @@ final class Unfold {
    * The pieces of a file of {@code size} diff lines whose hunks sit at {@code hunks} (in order,
    * apart), with {@code revealed} unfolded: every line once, in order.
    */
-  static List<Piece> pieces(int size, List<Span> hunks, List<Span> revealed) {
+  public static List<Piece> pieces(int size, List<Span> hunks, List<Span> revealed) {
     var out = new ArrayList<Piece>();
     int at = 0;
     for (int i = 0; i <= hunks.size(); i++) {

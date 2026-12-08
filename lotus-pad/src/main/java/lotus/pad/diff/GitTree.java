@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.diff;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,12 +12,12 @@ import java.util.function.Function;
  * files, each sorted by name; a folder whose only child is one folder is shown as one row ({@code
  * src/main/java}); a folded folder hides the rows under it. Pure.
  */
-final class GitTree {
+public final class GitTree {
 
   private GitTree() {}
 
   /** A line of the tree: a folder or a file, indented by {@code depth}. */
-  sealed interface Row<T> permits Folder, Leaf {
+  public sealed interface Row<T> permits Folder, Leaf {
     int depth();
   }
 
@@ -30,9 +30,9 @@ final class GitTree {
    * @param items everything under it, in the tree's order
    * @param open its rows are shown
    */
-  record Folder<T>(String path, String name, int depth, List<T> items, boolean open)
+  public record Folder<T>(String path, String name, int depth, List<T> items, boolean open)
       implements Row<T> {
-    Folder {
+    public Folder {
       Objects.requireNonNull(path, "path");
       Objects.requireNonNull(name, "name");
       items = List.copyOf(items);
@@ -40,8 +40,8 @@ final class GitTree {
   }
 
   /** A file: the item and its name. */
-  record Leaf<T>(T item, String name, int depth) implements Row<T> {
-    Leaf {
+  public record Leaf<T>(T item, String name, int depth) implements Row<T> {
+    public Leaf {
       Objects.requireNonNull(item, "item");
       Objects.requireNonNull(name, "name");
     }
@@ -56,7 +56,7 @@ final class GitTree {
    * The rows of {@code items}, each at the path {@code path} gives ({@code /} between folders),
    * with the folders in {@code folded} closed.
    */
-  static <T> List<Row<T>> rows(List<T> items, Function<T, String> path, Set<String> folded) {
+  public static <T> List<Row<T>> rows(List<T> items, Function<T, String> path, Set<String> folded) {
     var root = new Node<T>();
     for (var item : items) {
       var parts = path.apply(item).split("/", -1);

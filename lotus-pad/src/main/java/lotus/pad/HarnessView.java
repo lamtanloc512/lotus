@@ -55,6 +55,7 @@ import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.diff.Diffs;
 import lotus.pad.markdown.Markdown;
 import lotus.pad.markdown.Mermaid;
 import lotus.pad.syntax.Languages;

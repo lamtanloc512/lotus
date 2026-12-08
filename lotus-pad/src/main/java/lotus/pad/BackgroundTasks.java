@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import lotus.agent.Json;
 import lotus.agent.Session;
+import lotus.pad.diff.Diffs;
 
 /**
  * The commands a session left running, as its transcript tells them: Lotuspad's agent's {@code

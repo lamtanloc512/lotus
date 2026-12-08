@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.diff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

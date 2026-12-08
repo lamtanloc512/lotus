@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.diff;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +17,7 @@ import lotus.api.Drawing;
  * lines; blocks never overlap on a side; a side has a gap, a line between two rows, for each block
  * with no rows on it, where its band meets that side.
  */
-final class Ribbons {
+public final class Ribbons {
 
   private Ribbons() {}
 
@@ -25,13 +25,13 @@ final class Ribbons {
    * One run of changes: {@code leftCount} removed lines from row {@code left} of the before column,
    * and {@code rightCount} added lines from row {@code right} of the after column.
    */
-  record Block(int left, int leftCount, int right, int rightCount) {}
+  public record Block(int left, int leftCount, int right, int rightCount) {}
 
   /** The colours of the bands: a run that only removes, only adds, or replaces lines. */
-  record Inks(Color removed, Color added, Color changed) {}
+  public record Inks(Color removed, Color added, Color changed) {}
 
   /** The runs of changes of {@code lines}, one hunk's, in order. */
-  static List<Block> blocks(List<Diff.Line> lines) {
+  public static List<Block> blocks(List<Diff.Line> lines) {
     var out = new ArrayList<Block>();
     int left = 0;
     int right = 0;
@@ -63,13 +63,13 @@ final class Ribbons {
    * A place on one side where the other side's lines go in: {@code row}, the row it lies above (the
    * side's row count for its end), and the ink of its band.
    */
-  record Gap(int row, Color ink) {}
+  public record Gap(int row, Color ink) {}
 
   /**
    * The gaps of {@code blocks} on the left side ({@code left}) or the right: one for each block
    * with no rows there, at the row its band meets that side, in the ink of the band's edges.
    */
-  static List<Gap> gaps(List<Block> blocks, boolean left, Inks inks) {
+  public static List<Gap> gaps(List<Block> blocks, boolean left, Inks inks) {
     var out = new ArrayList<Gap>();
     for (var b : blocks) {
       if (left && b.leftCount() == 0) {
@@ -82,7 +82,7 @@ final class Ribbons {
   }
 
   /** How many rows the taller side of {@code lines} takes. */
-  static int rows(List<Diff.Line> lines) {
+  public static int rows(List<Diff.Line> lines) {
     int left = 0;
     int right = 0;
     for (var line : lines) {
@@ -97,7 +97,7 @@ final class Ribbons {
   }
 
   /** The gutter of a hunk drawn at {@code width} by {@code rows} rows of {@code row} pixels. */
-  static Drawing drawing(List<Block> blocks, float width, float row, int rows, Inks inks) {
+  public static Drawing drawing(List<Block> blocks, float width, float row, int rows, Inks inks) {
     var shapes = new ArrayList<Drawing.Shape>();
     for (var b : blocks) {
       var ink =

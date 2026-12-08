@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.diff;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +16,7 @@ import lotus.pad.text.Memo;
  * 20,000 lines. Pure from outside: each answer is the function's ({@link Diff#lines}, {@link
  * Json#object}).
  */
-final class Diffs {
+public final class Diffs {
 
   private Diffs() {}
 
@@ -34,16 +34,16 @@ final class Diffs {
       new Memo<>(8192, 32_000_000, String::length);
 
   /** The number of added and removed lines in one tool call's patch. */
-  record PatchCount(int added, int removed) {}
+  public record PatchCount(int added, int removed) {}
 
   /** How many diffs were worked out, and inputs read, rather than remembered. For tests. */
-  static volatile int computed, parsed;
+  public static volatile int computed, parsed;
 
   /**
    * {@link Diff#lines}{@code (before, after)}. A text written whole (nothing before) is every line
    * added, read off without a search.
    */
-  static List<Diff.Line> lines(String before, String after) {
+  public static List<Diff.Line> lines(String before, String after) {
     return LINES.get(
         new Pair(before, after),
         p -> {
@@ -77,22 +77,22 @@ final class Diffs {
   }
 
   /** The lines of {@code c} still to review, as {@link FileChange#lines}. */
-  static List<Diff.Line> lines(FileChange c) {
+  public static List<Diff.Line> lines(FileChange c) {
     return lines(c.accepted(), c.after());
   }
 
   /** {@link FileChange#hunks}. */
-  static List<Diff.Hunk> hunks(FileChange c) {
+  public static List<Diff.Hunk> hunks(FileChange c) {
     return Diff.hunks(lines(c), FileChange.CONTEXT);
   }
 
   /** {@link FileChange#counts}. */
-  static int[] counts(FileChange c) {
+  public static int[] counts(FileChange c) {
     return counts(lines(c));
   }
 
   /** Lines added and removed among {@code lines}. */
-  static int[] counts(List<Diff.Line> lines) {
+  public static int[] counts(List<Diff.Line> lines) {
     int added = 0;
     int removed = 0;
     for (var l : lines) {
@@ -106,7 +106,7 @@ final class Diffs {
   }
 
   /** Per-call line counts from Codex's patch input, when every file's patch can be read. */
-  static Optional<PatchCount> patchCount(String input) {
+  public static Optional<PatchCount> patchCount(String input) {
     return PATCH_COUNTS.get(input, raw -> Diffs.input(raw).flatMap(Diffs::countPatches));
   }
 
@@ -151,7 +151,7 @@ final class Diffs {
   }
 
   /** {@link Json#object}{@code (input)}. */
-  static Optional<Json.Obj> input(String input) {
+  public static Optional<Json.Obj> input(String input) {
     return INPUTS.get(
         input,
         i -> {

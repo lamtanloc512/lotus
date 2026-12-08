@@ -19,6 +19,7 @@ import lotus.git.Gutter;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.diff.Diffs;
 import lotus.pad.syntax.Languages;
 
 /**
