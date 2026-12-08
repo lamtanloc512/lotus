@@ -563,12 +563,12 @@ final class HarnessView {
             root,
             themeKey,
             new Same(chat.pictures()));
-    var answers = Answers.of(s);
+    var answers = answers(m, s);
     for (int p = 0; p < parts.size(); p++) {
       var part = parts.get(p);
       boolean live = s.phase() == Session.Phase.RUNNING && p == parts.size() - 1;
       if (part instanceof Steps.Agents || (live && part instanceof Steps.Group)) {
-        drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, k)
+        drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, answers, k)
             .ifPresent(keyed::add);
       } else if (shows(part)) {
         keyed.add(
@@ -587,7 +587,7 @@ final class HarnessView {
                                 y ->
                                     drawPart(
                                         part, false, elapsed, status, s, chat, shows, syntax, root,
-                                        k))
+                                        answers, k))
                             .<Node<Pad.Msg>>map(Node.Keyed::node)
                             .orElseGet(() -> k.ui().column()))
                 .key(partKey(s, part)));
@@ -662,7 +662,8 @@ final class HarnessView {
                 new Same(chat.pictures())),
             new Same(chat.forms()),
             Optional.ofNullable(chat.took().get(s.id())),
-            m.prefs().options().bool(GitAiSettings.TURN_STATS));
+            m.prefs().options().bool(GitAiSettings.TURN_STATS),
+            answers(m, s).key());
     var rows = new ArrayList<Steps.Part>(parts.size());
     for (var part : parts) {
       if (shows(part) || ends(part, s)) {
@@ -682,8 +683,12 @@ final class HarnessView {
             (part, c) -> row(m, s, part, part == newest, c, elapsed, status, syntax, k));
   }
 
-  /** What every row of one frame's conversation is drawn from besides its part. */
-  private record RowContext(PartContext part, Same forms, Optional<Integer> took, boolean stats) {}
+  /**
+   * What every row of one frame's conversation is drawn from besides its part; {@code answers} is
+   * {@link Answers#key}.
+   */
+  private record RowContext(
+      PartContext part, Same forms, Optional<Integer> took, boolean stats, Object answers) {}
 
   /**
    * Whether the turn {@code part} is in ends with it: the next item is a request, or it is the last
@@ -713,19 +718,22 @@ final class HarnessView {
     var shows = c.part().shows();
     var root = c.part().root();
     boolean live = s.phase() == Session.Phase.RUNNING && newest;
+    var answers = answers(m, s);
     var stack = new ArrayList<Node<Pad.Msg>>(3);
     if (shows(part)) {
       var drawn =
           part instanceof Steps.Agents || (live && part instanceof Steps.Group)
-              ? drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, k)
+              ? drawPart(part, live, elapsed, status, s, chat, shows, syntax, root, answers, k)
               : PARTS.get(
                   new PartKey(
                       part,
                       c.part(),
                       newest,
                       GenUi.within(chat.forms(), s.id(), part.first(), part.last()),
-                      Answers.of(s).locks(s.id(), part.first(), part.last())),
-                  y -> drawPart(part, false, elapsed, status, s, chat, shows, syntax, root, k));
+                      answers.locks(s.id(), part.first(), part.last())),
+                  y ->
+                      drawPart(
+                          part, false, elapsed, status, s, chat, shows, syntax, root, answers, k));
       drawn.ifPresent(node -> stack.add(node.node()));
     }
     if (ends(part, s)) {
@@ -765,6 +773,22 @@ final class HarnessView {
         : s.id() + ":" + part.first();
   }
 
+  /**
+   * Which of session {@code s}'s UI blocks still take input, counting the requests waiting to steer
+   * it or for its next turn as sent after its last item.
+   */
+  static Answers answers(Pad.Model m, Session s) {
+    var layout = m.harness().layout();
+    var steers = layout.steers(s.id());
+    var queue = layout.queue(s.id());
+    if (queue.isEmpty()) {
+      return Answers.of(s, steers);
+    }
+    var waiting = new ArrayList<>(steers);
+    waiting.addAll(queue);
+    return Answers.of(s, waiting);
+  }
+
   /** {@code part} as drawn, coming in, under its key; nothing for a part that shows nothing. */
   private static Optional<Node.Keyed<Pad.Msg>> drawPart(
       Steps.Part part,
@@ -776,10 +800,12 @@ final class HarnessView {
       Chat.Shows shows,
       SyntaxTheme syntax,
       Path root,
+      Answers answers,
       Kit<Pad.Msg> k) {
     var shown =
         switch (part) {
-          case Steps.One(var at, var item) -> one(item, at, s, chat, shows, syntax, root, k);
+          case Steps.One(var at, var item) ->
+              one(item, at, s, chat, shows, syntax, root, answers, k);
           case Steps.Group g ->
               Optional.of(group(g, live, elapsed, status, s, chat, shows, syntax, root, k));
           case Steps.Agents a -> Optional.of(SubAgentsView.card(s, a.agents(), k));
@@ -948,6 +974,7 @@ final class HarnessView {
       Chat.Shows shows,
       SyntaxTheme syntax,
       Path root,
+      Answers answers,
       Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -962,10 +989,7 @@ final class HarnessView {
                   chat,
                   GenUi.mayHold(text)
                       ? new GenUi.Shows(
-                          GenUi.before(s, at),
-                          chat.pictures(),
-                          root,
-                          Answers.of(s).locks(s.id(), at, at))
+                          GenUi.before(s, at), chat.pictures(), root, answers.locks(s.id(), at, at))
                       : GenUi.Shows.NONE,
                   syntax,
                   root,

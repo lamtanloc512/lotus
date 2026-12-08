@@ -324,6 +324,38 @@ class HarnessTest {
   }
 
   @Example
+  void aSurfacePressedWhileTheAgentStillWritesIsSentOnce() {
+    var agent =
+        new Scripted() {
+          @Override
+          public void run(
+              Path folder,
+              String session,
+              String request,
+              Session.Mode mode,
+              Consumer<AgentEvent> emit) {
+            requests.add(request);
+            emit.accept(new AgentEvent.Text("b1", "Pick one:\n\n```a2ui\n" + FORM + "\n```\n"));
+            emit.accept(new AgentEvent.ToolCall("c1", "bash", "{\"command\":\"ls\"}", "ls"));
+            emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
+          }
+        };
+    var app = harness(agent);
+    app.type("Ask me").key("enter").settle();
+    assertThat(app.state().harness().session().busy()).as("the turn goes on").isTrue();
+
+    app.press("Spaces").settle();
+    app.press("Use this").settle();
+    var id = app.state().harness().session().id();
+    assertThat(app.state().harness().layout().steers(id)).hasSize(1);
+    assertThat(app.dump()).contains("text \"Sent\"").doesNotContain("input \"Ann\"");
+
+    app.clickOn("Use this").settle();
+    assertThat(app.state().harness().layout().steers(id)).hasSize(1);
+    assertThat(agent.requests).hasSize(1);
+  }
+
+  @Example
   void theAgentAsksThenEditsAndTheChangeOpensAsADiff() throws IOException {
     var agent = new Scripted();
     var app = harness(agent);
