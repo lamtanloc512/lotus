@@ -253,7 +253,7 @@ final class Predict {
    * a name.
    */
   static Cmd<Pad.Msg> typed(Pad.Model m) {
-    if (!m.prefs().predict()) {
+    if (!m.prefs().predict() || !m.harness().ready()) {
       return Cmd.none();
     }
     return m.doc()
@@ -272,6 +272,7 @@ final class Predict {
                         && x.text().equals(text)
                         && x.caret().selected() == 0);
         if (!m.prefs().predict()
+            || !m.harness().ready()
             || d.isEmpty()
             || !wanted(text, d.get().caret().index())
             || !allowed(m.prefs().options(), m.root(), file, text, d.get().caret().index())) {

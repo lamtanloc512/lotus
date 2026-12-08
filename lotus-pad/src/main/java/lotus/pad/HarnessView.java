@@ -2027,6 +2027,16 @@ final class HarnessView {
   }
 
   private static Node<Pad.Msg> setup(Harness.State h, Kit<Pad.Msg> k) {
+    return k.card(
+        k.cardHeader("Connect a model", "The agent needs a model. The editor works without one."),
+        k.cardSection(choices(h, k, false)));
+  }
+
+  /**
+   * The ways to connect a model: an Anthropic API key (its field focused when {@code focus}), or
+   * signing in through Anthropic, Codex, Claude Code or OpenCode.
+   */
+  static Node<Pad.Msg> choices(Harness.State h, Kit<Pad.Msg> k, boolean focus) {
     var ui = k.ui();
     var t = k.theme();
     var or =
@@ -2036,56 +2046,55 @@ final class HarnessView {
                 ui.column(k.separator()).grow(1))
             .gap(t.space(3))
             .align(Align.CENTER);
-    var console =
-        ui.row(
-                k.button("Sign in with Anthropic", new Harness.SignIn(), Kit.Variant.SECONDARY),
-                k.text(
-                        "Uses your Anthropic Console account (API usage), through the ant command"
-                            + " line.",
-                        Type.XS)
-                    .color(t.mutedForeground())
-                    .grow(1))
-            .gap(t.space(3))
-            .align(Align.CENTER);
-    var codex =
-        ui.row(
-                k.button(
-                    "Use Codex with ChatGPT", new Harness.SignInCodex(), Kit.Variant.SECONDARY),
-                k.text(
-                        "Runs OpenAI's Codex command line on this folder; Codex signs in with your"
-                            + " ChatGPT plan.",
-                        Type.XS)
-                    .color(t.mutedForeground())
-                    .grow(1))
-            .gap(t.space(3))
-            .align(Align.CENTER);
-    return k.card(
-        k.cardHeader(
-            "Connect a model",
-            "Paste an Anthropic API key to let the agent work. It is saved in"
-                + " ~/.lotuspad/agent.properties, readable by you only. Other providers: edit that"
-                + " file."),
-        k.cardSection(
-            ui.column(
-                    ui.row(
-                            k.input(
-                                    h.keyDraft(),
-                                    "sk-ant-…",
-                                    Harness.KeyDraft::new,
-                                    Kit.Size.DEFAULT)
-                                .grow(1)
-                                .onKey("enter", new Harness.SaveKey()),
-                            k.button(
-                                "Save",
-                                new Harness.SaveKey(),
-                                Kit.Variant.PRIMARY,
-                                Kit.Size.DEFAULT))
-                        .gap(t.space(2))
-                        .align(Align.CENTER),
-                    or,
-                    console,
-                    codex)
-                .gap(t.space(3))));
+    var key =
+        k.input(h.keyDraft(), "sk-ant-…", Harness.KeyDraft::new, focus, Kit.Size.DEFAULT)
+            .grow(1)
+            .onKey("enter", new Harness.SaveKey());
+    return ui.column(
+            k.text(
+                    "Paste an Anthropic API key. It is saved in ~/.lotuspad/agent.properties,"
+                        + " readable by you only.",
+                    Type.XS)
+                .color(t.mutedForeground()),
+            ui.row(
+                    key,
+                    k.button("Save", new Harness.SaveKey(), Kit.Variant.PRIMARY, Kit.Size.DEFAULT))
+                .gap(t.space(2))
+                .align(Align.CENTER),
+            or,
+            way(
+                k,
+                "Sign in with Anthropic",
+                new Harness.SignIn(),
+                "Uses your Anthropic Console account (API usage), through the ant command line."),
+            way(
+                k,
+                "Use Codex with ChatGPT",
+                new Harness.SignInCodex(),
+                "Runs OpenAI's Codex command line on this folder; Codex signs in with your"
+                    + " ChatGPT plan."),
+            way(
+                k,
+                "Use Claude Code",
+                new Connect.UseClaudeCode(),
+                "Runs Anthropic's Claude Code command line, signed in as it is in your terminal."),
+            way(
+                k,
+                "Use OpenCode",
+                new Harness.SignInOpenCode(),
+                "Runs OpenCode's own server; you sign in to your OpenCode account in the"
+                    + " browser."))
+        .gap(t.space(3));
+  }
+
+  private static Node<Pad.Msg> way(Kit<Pad.Msg> k, String label, Pad.Msg msg, String about) {
+    var t = k.theme();
+    return k.ui()
+        .row(
+            k.button(label, msg, Kit.Variant.SECONDARY),
+            k.text(about, Type.XS).color(t.mutedForeground()).grow(1))
+        .gap(t.space(3))
+        .align(Align.CENTER);
   }
 
   /**
@@ -4133,6 +4142,9 @@ final class HarnessView {
     if (d instanceof Trusting.Ask a) {
       return Trusting.dialog(m, a, k, theme);
     }
+    if (d instanceof Connect.Open o) {
+      return Connect.dialog(m, o, k, theme);
+    }
     if (d instanceof Harness.RenameView r) {
       return renameDialog(r, k);
     }
@@ -4168,6 +4180,7 @@ final class HarnessView {
       case Review.Open _ -> throw new IllegalStateException("drawn by Review");
       case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
       case Trusting.Ask _ -> throw new IllegalStateException("drawn by Trusting");
+      case Connect.Open _ -> throw new IllegalStateException("drawn by Connect");
       case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
       case Harness.GroupEdit _ -> throw new IllegalStateException("drawn by groupEditor");
       case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");

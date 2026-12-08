@@ -100,8 +100,9 @@ public final class Lotuspad {
     var h =
         Harness.State.initial(agent.ready(), agent.model(), prefs.defaultMode())
             .model(agent.model(), agent.settings().effort());
-    return h.layout(
-        h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(agent.settings()))));
+    return Harness.landed(
+        h.layout(
+            h.layout().chat(h.layout().chat().running(ModelMenu.Backend.of(agent.settings())))));
   }
 
   /**
@@ -225,6 +226,7 @@ public final class Lotuspad {
       projects = projects.with(dir);
     }
     var start = m.projects(projects);
+    start = start.harness(Harness.landed(start.harness()));
     boolean restoring = !fresh && Workspace.restores(env, start.prefs());
     start = Workspace.starting(start, env, restoring);
     var status = Changes.started(start, env);

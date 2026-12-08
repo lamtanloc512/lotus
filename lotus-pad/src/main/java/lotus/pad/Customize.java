@@ -838,7 +838,7 @@ final class Customize {
           return Next.of(dialog(m, f.failed("Say what it should do, for the agent to draft it")));
         }
         if (drafted && !m.harness().ready()) {
-          return Harness.unready(m);
+          return Connect.ask(m, new Draft());
         }
         boolean project = f.project();
         var description = f.detail();

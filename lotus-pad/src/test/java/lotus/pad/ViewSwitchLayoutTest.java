@@ -64,6 +64,8 @@ class ViewSwitchLayoutTest {
                 Size.of(window, 700),
                 TextMeasurer.monospace(),
                 Platform.MAC)
+            .settle()
+            .send(new Harness.ShowView(Harness.View.AGENT))
             .settle();
     if (!app.state().sidebar()) {
       app.send(new Pad.ToggleSidebar()).settle();

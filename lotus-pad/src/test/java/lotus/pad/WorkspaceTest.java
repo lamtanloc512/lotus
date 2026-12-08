@@ -80,9 +80,15 @@ class WorkspaceTest {
     }
 
     final boolean pause;
+    final boolean ready;
 
     Quick(boolean pause) {
+      this(pause, true);
+    }
+
+    Quick(boolean pause, boolean ready) {
       this.pause = pause;
+      this.ready = ready;
     }
 
     @Override
@@ -110,7 +116,7 @@ class WorkspaceTest {
 
     @Override
     public boolean ready() {
-      return true;
+      return ready;
     }
 
     @Override
@@ -374,6 +380,21 @@ class WorkspaceTest {
     assertThat(again.state().harness().layout().right()).isFalse();
     again.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     assertThat(again.state().harness().layout().right()).as("kept across a launch").isTrue();
+  }
+
+  /**
+   * A window left in the Agent view comes back in the Editor when no model is ready any more, and
+   * asks nothing (ADR 0106).
+   */
+  @Example
+  void theAgentViewComesBackAsTheEditorWithNoModel() {
+    var app = launch();
+    assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+    app.send(new Pad.Quit()).settle();
+
+    var again = launch(false, Prefs.DEFAULT, new Quick(false, false));
+    assertThat(again.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+    assertThat(again.state().harness().dialog()).isEmpty();
   }
 
   @Example

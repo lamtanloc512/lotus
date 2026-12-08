@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -157,8 +158,12 @@ class ReviewTest {
         Session.Mode mode,
         Consumer<AgentEvent> emit) {}
 
+    volatile boolean ready = true;
+    final List<String> summaries = new ArrayList<>();
+
     @Override
     public String summarize(Path folder, String prompt) {
+      summaries.add(prompt);
       return "```\n" + summary + "\n```";
     }
 
@@ -167,7 +172,18 @@ class ReviewTest {
 
     @Override
     public boolean ready() {
+      return ready;
+    }
+
+    @Override
+    public boolean canUseCodex() {
       return true;
+    }
+
+    @Override
+    public String signInCodex() {
+      ready = true;
+      return "codex";
     }
 
     @Override
@@ -349,6 +365,44 @@ class ReviewTest {
             """);
     assertThat(app.state().harness().dialog()).isEmpty();
     assertThat(app.state().harness().draft()).isEqualTo("half written");
+  }
+
+  /**
+   * With the model gone, Suggest and Send Queue to Agent ask for one over the review, which comes
+   * back with each; once a model is ready each happens once (ADR 0106).
+   */
+  @Example
+  void reviewAsksForAModelAndCarriesOnOnce() {
+    var agent = new Editing();
+    var app = pad(agent, new Browsing(), engine);
+    app.type("Say new").key("enter").settle();
+    agent.ready = false;
+    app.send(new Harness.SignOut()).settle();
+    assertThat(app.state().harness().ready()).isFalse();
+
+    app.send(new Review.Show()).settle();
+    app.send(new Review.Suggest()).settle();
+    var asked = (Connect.Open) app.state().harness().dialog().orElseThrow();
+    assertThat(asked.then()).contains(new Review.Suggest());
+    assertThat(asked.under()).containsInstanceOf(Review.Open.class);
+    assertThat(agent.summaries).isEmpty();
+    app.send(new Harness.SignInCodex()).settle();
+    assertThat(agent.summaries).hasSize(1);
+    assertThat(((Review.Open) app.state().harness().dialog().orElseThrow()).message())
+        .isEqualTo("Say new instead of old");
+
+    agent.ready = false;
+    app.send(new Harness.SignOut()).settle();
+    app.clickOn("\"new\"").settle();
+    app.type("Use a constant").key("enter").settle();
+    app.send(new Review.Send()).settle();
+    assertThat(app.state().harness().dialog()).containsInstanceOf(Connect.Open.class);
+    assertThat(agent.requests).hasSize(1);
+    app.send(new Harness.SignInCodex()).settle();
+    assertThat(agent.requests).hasSize(2);
+    assertThat(agent.requests.get(1)).contains("Use a constant");
+    app.advance(Duration.ofSeconds(3)).settle();
+    assertThat(agent.requests).as("exactly once").hasSize(2);
   }
 
   @Example

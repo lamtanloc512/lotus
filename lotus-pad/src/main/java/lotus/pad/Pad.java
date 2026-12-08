@@ -1344,6 +1344,7 @@ public final class Pad {
           Hunks.Msg,
           Unsaved.Msg,
           Trusting.Msg,
+          Connect.Msg,
           MdPreview.Msg,
           Outline.Msg,
           Tree.Msg,
@@ -2304,6 +2305,7 @@ public final class Pad {
     if (m.menu().isPresent() && !(msg instanceof Menus.ShowMenu) && !background(msg)) {
       m = m.menu(Optional.empty()); // whatever the user does next, the menu closes
     }
+    var before = m;
     var next =
         Harness.checked(
             m,
@@ -2321,6 +2323,7 @@ public final class Pad {
                             env),
                         env)),
                 env));
+    next = Connect.carried(before, next, env);
     if (msg instanceof Opened o) {
       next = Next.of(next.state(), next.cmd().combine(Tree.tabOpened(next.state(), o.file())));
     } else if (msg instanceof Saved s) {
@@ -2692,6 +2695,7 @@ public final class Pad {
       }
       case Unsaved.Msg u -> Unsaved.update(m, u, env);
       case Trusting.Msg t -> Trusting.update(m, t, env);
+      case Connect.Msg c -> Connect.update(m, c, env);
       case MdPreview.Msg u -> MdPreview.update(m, u, env);
       case Workbench.Msg u -> Workbench.update(m, u);
       case Edit(var change) -> {
@@ -2795,6 +2799,9 @@ public final class Pad {
       case PanelClose() when m.menu().isPresent() -> Next.of(m.menu(Optional.empty()));
       case PanelClose() when m.code().popup().isPresent() ->
           Next.of(m.code(m.code().popup(Optional.empty())));
+      case PanelClose()
+          when m.harness().dialog().filter(Connect.Open.class::isInstance).isPresent() ->
+          Next.of(Connect.closed(m));
       case PanelClose()
           when m.harness().dialog().filter(Trusting.Ask.class::isInstance).isPresent() ->
           Harness.update(m, new Harness.CloseDialog(), env);

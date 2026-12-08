@@ -90,7 +90,8 @@ class ContextKeysTest {
 
   @Example
   void commandPeriodStopsTheAgentInTheAgentViewAndIsTheQuickFixInTheEditor() {
-    var agent = pad(Platform.current()).settle();
+    var agent =
+        pad(Platform.current()).settle().send(new Harness.ShowView(Harness.View.AGENT)).settle();
     assertThat(agent.state().harness().view()).isEqualTo(Harness.View.AGENT);
     assertThat(agent.dump()).contains("onKey(" + stopKey() + ")=Stop");
     // the agent box is deeper than the window's root, so it hears the key first

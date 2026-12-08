@@ -660,7 +660,7 @@ final class Review {
                           + " your comments.")));
         }
         if (!h.ready() && !h.session().busy()) {
-          yield Harness.submit(m, request(notes), env);
+          yield Connect.ask(m, msg);
         }
         var cleared = with(m, d.notes(List.of()));
         if (d.writing().filter(w -> !w.text().isBlank()).isEmpty()) {
@@ -673,6 +673,9 @@ final class Review {
       case Suggest() -> {
         if (d.working().isPresent() || session.isEmpty()) {
           yield Next.of(m);
+        }
+        if (!h.ready()) {
+          yield Connect.ask(m, msg);
         }
         var prompt = suggestion(session.get().title(), session.get().changes().values());
         var port = env.agent();

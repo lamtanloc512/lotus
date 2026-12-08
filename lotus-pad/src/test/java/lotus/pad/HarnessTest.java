@@ -1039,7 +1039,7 @@ class HarnessTest {
   void withoutAModelTheCardAsksForAKey() {
     var agent = new Scripted();
     agent.ready = false;
-    var app = harness(agent);
+    var app = harness(agent).send(new Harness.ShowView(Harness.View.AGENT)).settle();
     assertThat(app.dump()).contains("Connect a model");
     app.send(new Harness.KeyDraft("sk-ant-test")).send(new Harness.SaveKey()).settle();
     assertThat(agent.key).isEqualTo("sk-ant-test");
@@ -1247,20 +1247,10 @@ class HarnessTest {
     assertThat(app.dump()).contains("text \"Runs on\"");
   }
 
-  /** Without a model, sending shows a warning in the corner whose button opens the settings. */
+  /** Notifications go by themselves, a success after four seconds. */
   @Example
   void notificationsSayWhatToDoAndGoAway() {
-    var agent = new Scripted();
-    agent.ready = false;
-    var app = harness(agent);
-    app.type("Say new").key("enter").settle();
-    assertThat(app.state().toasts().shown())
-        .extracting(Toasts.Toast::title)
-        .containsExactly("Set up a model first");
-    app.press("Open Settings").settle();
-    assertThat(app.state().harness().dialog()).containsInstanceOf(Settings.Open.class);
-    app.key("escape").settle();
-    app.advance(Duration.ofSeconds(9)).settle(); // warnings go after eight seconds
+    var app = harness(new Scripted());
     assertThat(app.state().toasts().shown()).isEmpty();
     app.send(new Menus.Copy("a/b.txt")).settle();
     assertThat(app.dump()).contains("text \"Copied\"");
@@ -1273,10 +1263,9 @@ class HarnessTest {
   /** The page under the notifications still takes clicks; only the cards cover it. */
   @Example
   void notificationsLeaveThePageClickable() {
-    var agent = new Scripted();
-    agent.ready = false;
-    var app = harness(agent);
-    app.type("Say new").key("enter").settle();
+    var app = harness(new Scripted());
+    app.send(new Menus.Copy("a/b.txt")).settle();
+    assertThat(app.state().toasts().shown()).hasSize(1);
     app.press("Ask before edits").settle(); // the composer's mode button, beside the notification
     assertThat(app.state().menu()).isPresent();
   }
@@ -1367,7 +1356,7 @@ class HarnessTest {
   void signingInWithTheConsoleSetsUpTheModel() {
     var agent = new Scripted();
     agent.ready = false;
-    var app = harness(agent);
+    var app = harness(agent).send(new Harness.ShowView(Harness.View.AGENT)).settle();
     assertThat(app.dump()).contains("Sign in with Anthropic");
     app.press("Sign in with Anthropic").settle();
     assertThat(agent.signIns).isEqualTo(1);
@@ -1385,7 +1374,7 @@ class HarnessTest {
     var agent = new Scripted();
     agent.ready = false;
     agent.ant = false;
-    var app = harness(agent);
+    var app = harness(agent).send(new Harness.ShowView(Harness.View.AGENT)).settle();
     app.press("Sign in with Anthropic").settle();
     assertThat(agent.signIns).isZero();
     assertThat(app.state().toasts().shown())
@@ -1403,7 +1392,7 @@ class HarnessTest {
   void codexRunsTheAgentWithItsOwnSignIn() {
     var agent = new Scripted();
     agent.ready = false;
-    var app = harness(agent);
+    var app = harness(agent).send(new Harness.ShowView(Harness.View.AGENT)).settle();
     app.press("Use Codex with ChatGPT").settle();
     assertThat(app.dump())
         .doesNotContain("Connect a model")
@@ -1412,7 +1401,7 @@ class HarnessTest {
     var none = new Scripted();
     none.ready = false;
     none.codex = false;
-    var other = harness(none);
+    var other = harness(none).send(new Harness.ShowView(Harness.View.AGENT)).settle();
     other.press("Use Codex with ChatGPT").settle();
     assertThat(other.state().toasts().shown())
         .extracting(Toasts.Toast::title)

@@ -47,6 +47,8 @@ class PaletteTest {
             Size.of(1200, 800),
             TextMeasurer.monospace(),
             Platform.MAC)
+        .settle()
+        .send(new Harness.ShowView(Harness.View.AGENT))
         .settle();
   }
 
