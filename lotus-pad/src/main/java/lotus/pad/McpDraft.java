@@ -509,7 +509,7 @@ record McpDraft(
     }
   }
 
-  private Map<String, String> values(boolean references) {
+  private Map<String, String> values(Optional<References.Namespace> references) {
     var out = new LinkedHashMap<String, String>();
     for (var r : rows) {
       var k = r.key().strip();
@@ -518,14 +518,14 @@ record McpDraft(
       }
       out.put(
           k,
-          references && r.secret()
-              ? References.secret(References.secretName(name.strip(), k))
+          references.isPresent() && r.secret()
+              ? References.secret(references.get().secretName(name.strip(), k))
               : r.value());
     }
     return out;
   }
 
-  private McpServers.Server build(boolean references) {
+  private McpServers.Server build(Optional<References.Namespace> references) {
     var n = name.strip();
     var kind = kind();
     var vars = values(references);
@@ -577,7 +577,7 @@ record McpDraft(
             "Put the real value in " + k + " (it still says " + r.value().strip() + ")");
       }
     }
-    return Result.ok(build(false));
+    return Result.ok(build(Optional.empty()));
   }
 
   /**
@@ -606,7 +606,7 @@ record McpDraft(
 
   /**
    * What saving writes: the server for the file, a secret's value replaced by its reference, and
-   * the values for the secret store by name ({@link References#secretName}).
+   * the values for the secret store by name ({@link References.Namespace#secretName}).
    */
   record Saving(McpServers.Server file, Map<String, String> secrets) {
     Saving {
@@ -615,16 +615,20 @@ record McpDraft(
     }
   }
 
-  /** What saving writes; see {@link Saving}. */
-  Saving saving() {
+  /**
+   * What saving writes, its secrets named in {@code namespace}, the namespace of {@link #scope} for
+   * the project ({@link McpScope#namespace}); see {@link Saving}. Call it once {@link #server} is
+   * ok, whose checks make every name one a secret can have.
+   */
+  Saving saving(References.Namespace namespace) {
     var secrets = new LinkedHashMap<String, String>();
     for (var r : rows) {
       var k = r.key().strip();
       if (!k.isEmpty() && r.secret()) {
-        secrets.put(References.secretName(name.strip(), k), r.value());
+        secrets.put(namespace.secretName(name.strip(), k), r.value());
       }
     }
-    return new Saving(build(true), secrets);
+    return new Saving(build(Optional.of(namespace)), secrets);
   }
 
   private static final Pattern PIPED_TO_SHELL =

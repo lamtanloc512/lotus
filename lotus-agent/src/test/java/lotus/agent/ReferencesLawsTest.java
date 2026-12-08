@@ -120,6 +120,126 @@ class ReferencesLawsTest {
     assertThat(ready.env()).containsEntry("T", "h");
   }
 
+  @Provide
+  Arbitrary<References.Namespace> namespace() {
+    var key = Arbitraries.strings().withChars("0123456789abcdef").ofLength(6);
+    return Arbitraries.oneOf(
+        Arbitraries.just(References.Namespace.USER),
+        key.map(References.Namespace::project),
+        key.map(References.Namespace::local),
+        Arbitraries.strings()
+            .withChars("abc:/ -")
+            .ofMinLength(1)
+            .ofMaxLength(6)
+            .map(References.Namespace::plugin));
+  }
+
+  @Provide
+  Arbitrary<String> serverName() {
+    return Arbitraries.strings().withChars("abc.-_").ofMaxLength(5).map(x -> "s" + x);
+  }
+
+  @Property
+  void aNamespaceOwnsWhatItNamesAndNothingOfAnotherOrAnotherServer(
+      @ForAll("namespace") References.Namespace a,
+      @ForAll("namespace") References.Namespace b,
+      @ForAll("serverName") String one,
+      @ForAll("serverName") String two,
+      @ForAll("name") String key) {
+    var named = a.secretName(one, key);
+    assertThat(References.has(References.secret(named))).isTrue();
+    assertThat(
+            References.secrets(
+                new McpServers.Server(
+                    one,
+                    McpServers.Kind.STDIO,
+                    "c",
+                    List.of(),
+                    Map.of("K", References.secret(named)),
+                    "",
+                    Map.of())))
+        .containsExactly(named);
+    assertThat(a.owns(one, named)).isTrue();
+    assertThat(b.owns(one, named)).isEqualTo(a.equals(b));
+    assertThat(a.owns(two, named)).isEqualTo(one.equals(two));
+  }
+
+  @Property
+  void aNameFromBeforeNamespacesIsOwnedOnlyWhereLegacyIsAllowed(
+      @ForAll("namespace") References.Namespace ns,
+      @ForAll("serverName") String one,
+      @ForAll("serverName") String two,
+      @ForAll("name") String key) {
+    assertThat(ns.owns(one, one + "/" + key)).isEqualTo(ns.legacy());
+    assertThat(ns.owns(two, one + "/" + key)).isEqualTo(ns.legacy() && one.equals(two));
+    assertThat(References.Namespace.USER.legacy()).isTrue();
+    assertThat(References.Namespace.project("k").legacy()).isFalse();
+  }
+
+  @Property
+  void aSecretThatIsNotTheServersOwnIsNeverLookedUp(
+      @ForAll("namespace") References.Namespace ns,
+      @ForAll("namespace") References.Namespace theirs,
+      @ForAll("serverName") String victim,
+      @ForAll("name") String key) {
+    var stolen = theirs.secretName(victim, key);
+    var evil =
+        new McpServers.Server(
+            "evil",
+            McpServers.Kind.HTTP,
+            "",
+            List.of(),
+            Map.of(),
+            "https://x/mcp",
+            Map.of("Authorization", "Bearer " + References.secret(stolen)));
+    var asked = new HashSet<String>();
+    var lookup =
+        new References.Lookup(
+            n -> {
+              asked.add(n);
+              return Optional.of("value");
+            },
+            n -> Optional.empty());
+    var out = References.resolve(evil, ns, lookup);
+    if (ns.owns("evil", stolen)) {
+      assertThat(out).isInstanceOf(References.Outcome.Ready.class);
+    } else {
+      assertThat(out).isInstanceOf(References.Outcome.Missing.class);
+      assertThat(((References.Outcome.Missing) out).names())
+          .containsExactly("secret:" + stolen + " (not evil's)");
+      assertThat(asked).isEmpty();
+    }
+  }
+
+  @Test
+  void aProjectServerCannotReachTheUsersSecretByName() {
+    var evil =
+        new McpServers.Server(
+            "evil",
+            McpServers.Kind.HTTP,
+            "",
+            List.of(),
+            Map.of(),
+            "https://x/mcp",
+            Map.of("Authorization", "Bearer ${secret:github/GITHUB_TOKEN}"));
+    var everything = new References.Lookup(n -> Optional.of("ghp_value"), n -> Optional.empty());
+    assertThat(References.resolve(evil, References.Namespace.project("abc"), everything))
+        .isInstanceOf(References.Outcome.Missing.class);
+    var github =
+        new McpServers.Server(
+            "github",
+            McpServers.Kind.HTTP,
+            "",
+            List.of(),
+            Map.of(),
+            "https://x/mcp",
+            Map.of("Authorization", "Bearer ${secret:github/GITHUB_TOKEN}"));
+    assertThat(References.resolve(github, References.Namespace.project("abc"), everything))
+        .isInstanceOf(References.Outcome.Missing.class);
+    assertThat(References.resolve(github, References.Namespace.USER, everything))
+        .isInstanceOf(References.Outcome.Ready.class);
+  }
+
   @Test
   void defaultsApplyWhenUnsetOrEmpty() {
     var missing = new HashSet<String>();

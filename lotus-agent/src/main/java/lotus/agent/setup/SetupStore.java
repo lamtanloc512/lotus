@@ -300,7 +300,7 @@ public final class SetupStore {
     var files =
         Projection.claude(
             new Projection.Claude(
-                startable(snapshot.effective(Target.CLAUDE_CODE)).effective(),
+                startable(snapshot.effective(Target.CLAUDE_CODE), root).effective(),
                 root,
                 trusted,
                 settingsText,
@@ -333,7 +333,7 @@ public final class SetupStore {
    */
   public Path codexHome(Path root, boolean trusted) throws IOException {
     var snapshot = read(root, trusted);
-    var effective = startable(snapshot.effective(Target.CODEX)).effective();
+    var effective = startable(snapshot.effective(Target.CODEX), root).effective();
     var agents = new HashMap<Path, String>();
     for (var e : effective) {
       if (e.item().kind() == Item.Kind.AGENT
@@ -370,9 +370,47 @@ public final class SetupStore {
     }
   }
 
-  /** {@code entries} without the servers whose references do not resolve now. */
-  public Startable startable(List<Effective.Entry> entries) {
-    var plan = References.resolve(Projection.servers(entries), lookup());
+  /**
+   * Where the secrets of {@code e}'s server are named in the project {@code root}: the user's file
+   * (made in Lotuspad or imported), the project's, the local one, or a plugin's.
+   */
+  public static References.Namespace namespace(Effective.Entry e, Path root) {
+    return switch (e.origin()) {
+      case LOTUS, CLAUDE_CODE, CODEX -> McpScope.USER.namespace(root);
+      case PROJECT -> McpScope.PROJECT.namespace(root);
+      case LOCAL -> McpScope.LOCAL.namespace(root);
+      case PLUGIN -> References.Namespace.plugin(e.plugin());
+    };
+  }
+
+  /**
+   * The servers of {@code entries} in {@code root}, once per name, each resolved in its own
+   * namespace ({@link #namespace}, {@link References#resolve(McpServers.Server,
+   * References.Namespace, References.Lookup)}): those ready, and those left out with what they lack
+   * or refer to and may not.
+   */
+  public References.Plan resolved(List<Effective.Entry> entries, Path root) {
+    var lookup = lookup();
+    var ready = new ArrayList<McpServers.Server>();
+    var missing = new ArrayList<References.Outcome.Missing>();
+    var names = new HashSet<String>();
+    for (var e : entries) {
+      if (e.payload() instanceof Effective.Payload.Server(var s) && names.add(s.name())) {
+        switch (References.resolve(s, namespace(e, root), lookup)) {
+          case References.Outcome.Ready(var r) -> ready.add(r);
+          case References.Outcome.Missing m -> missing.add(m);
+        }
+      }
+    }
+    return new References.Plan(ready, missing);
+  }
+
+  /**
+   * {@code entries} in {@code root} without the servers whose references do not resolve now ({@link
+   * #resolved}).
+   */
+  public Startable startable(List<Effective.Entry> entries, Path root) {
+    var plan = resolved(entries, root);
     if (plan.missing().isEmpty()) {
       return new Startable(entries, List.of());
     }
@@ -393,7 +431,7 @@ public final class SetupStore {
    * secret or a variable they refer to is missing: a line each.
    */
   public List<String> missing(Path root, boolean trusted, Target target) {
-    return startable(read(root, trusted).effective(target)).missing();
+    return startable(read(root, trusted).effective(target), root).missing();
   }
 
   /**
@@ -459,7 +497,7 @@ public final class SetupStore {
    * whose values do not resolve was left out of the file, and its names are left out here.
    */
   public Map<String, String> codexEnvironment(Path root, boolean trusted) {
-    var effective = startable(read(root, trusted).effective(Target.CODEX)).effective();
+    var effective = startable(read(root, trusted).effective(Target.CODEX), root).effective();
     var lookup = lookup();
     var out = new HashMap<String, String>();
     Projection.codexEnvironment(Projection.servers(effective))

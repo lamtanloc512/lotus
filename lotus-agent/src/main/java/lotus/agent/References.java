@@ -94,9 +94,81 @@ public final class References {
     return "${secret:" + name + "}";
   }
 
-  /** The name a server's secret for {@code key} is kept under: {@code <server>/<key>}. */
-  public static String secretName(String server, String key) {
-    return server + "/" + key;
+  private static final Pattern PART = Pattern.compile("[A-Za-z0-9._@-]+");
+
+  /**
+   * Whether {@code key} may name a secret: letters, digits, {@code .}, {@code _}, {@code @} and
+   * {@code -}, so {@code ${secret:…}} reads it back whole.
+   */
+  public static boolean validKey(String key) {
+    return PART.matcher(key).matches();
+  }
+
+  /**
+   * Where a server's secrets are named, so a server reaches only its own: {@code
+   * <namespace>/<server>/<KEY>}. The namespaces are {@link #USER} ({@code user}), a project's
+   * {@code project@<key>} and {@code local@<key>} (the key as {@code McpScope} computes it), and a
+   * plugin's {@code plugin@<id>}.
+   *
+   * <p>Laws ({@code ReferencesLawsTest}): a namespace owns every name it makes and no name another
+   * namespace or another server makes; the names written before namespaces, {@code <server>/<KEY>},
+   * are a server's own only in a namespace that says {@code legacy}.
+   *
+   * @param name the namespace's word, before the server's name
+   * @param legacy whether {@code <server>/<KEY>} counts as the server's own here: true for the
+   *     files only the user writes (the user's and a local file), false for a project's, which
+   *     anyone who clones it may write
+   */
+  public record Namespace(String name, boolean legacy) {
+    public Namespace {
+      if (!PART.matcher(name).matches()) {
+        throw new IllegalArgumentException("not a namespace: " + name);
+      }
+    }
+
+    /** The user's servers, in {@code ~/.lotuspad/mcp.json}. */
+    public static final Namespace USER = new Namespace("user", true);
+
+    /** A project's shared servers, its {@code .mcp.json}, for the project key {@code key}. */
+    public static Namespace project(String key) {
+      return new Namespace("project@" + key, false);
+    }
+
+    /** A project's servers for this user alone, for the project key {@code key}. */
+    public static Namespace local(String key) {
+      return new Namespace("local@" + key, true);
+    }
+
+    /** A plugin's servers; no secret is ever kept for them. */
+    public static Namespace plugin(String id) {
+      var safe = id.replaceAll("[^A-Za-z0-9._-]", "-");
+      return new Namespace("plugin@" + (safe.isEmpty() ? "-" : safe), false);
+    }
+
+    /**
+     * The name the secret {@code key} of {@code server} is kept under: {@code
+     * <namespace>/<server>/<key>}.
+     *
+     * @throws IllegalArgumentException if {@code server} or {@code key} cannot be part of a name
+     *     ({@link #validKey})
+     */
+    public String secretName(String server, String key) {
+      if (!validKey(server) || !validKey(key)) {
+        throw new IllegalArgumentException("cannot name a secret " + server + "/" + key);
+      }
+      return name + "/" + server + "/" + key;
+    }
+
+    /** Whether the secret {@code secret} is {@code server}'s own here. */
+    public boolean owns(String server, String secret) {
+      return under(name + "/" + server + "/", secret) || (legacy && under(server + "/", secret));
+    }
+
+    private static boolean under(String prefix, String secret) {
+      return secret.startsWith(prefix)
+          && secret.length() > prefix.length()
+          && secret.indexOf('/', prefix.length()) < 0;
+    }
   }
 
   /** Whether {@code value} holds a reference. */
@@ -179,6 +251,20 @@ public final class References {
     }
     return new Outcome.Ready(
         new McpServers.Server(s.name(), s.kind(), s.command(), s.args(), env, s.url(), headers));
+  }
+
+  /**
+   * {@code s}, a server of {@code namespace}, resolved by {@code lookup}: a secret it refers to
+   * that is not its own ({@link Namespace#owns}) is not looked up, and counts as missing with the
+   * words {@code (not <server>'s)}, so a file cannot hand one server another's secret.
+   */
+  public static Outcome resolve(McpServers.Server s, Namespace namespace, Lookup lookup) {
+    var foreign =
+        secrets(s).stream()
+            .filter(name -> !namespace.owns(s.name(), name))
+            .map(name -> "secret:" + name + " (not " + s.name() + "'s)")
+            .toList();
+    return foreign.isEmpty() ? resolve(s, lookup) : new Outcome.Missing(s, foreign);
   }
 
   /** {@code servers} resolved by {@code lookup}, in order. */

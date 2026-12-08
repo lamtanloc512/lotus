@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -324,11 +325,13 @@ final class McpForm {
     }
     var s = ((Result.Ok<McpServers.Server>) server).value();
     var agent = env.agent();
+    var root = Customize.root(m);
+    var scope = o.draft().scope();
     int attempt = o.attempt();
     return Next.of(
         shown(m, o.phase(new Phase.Testing(attempt)).failed("")),
         Cmd.perform(
-            () -> agent.probeMcp(s),
+            () -> agent.probeMcp(s, scope.namespace(root)),
             r ->
                 new Probed(
                     attempt, r.fold(x -> x, e -> new McpProbe.Outcome.Failed(e, List.of())))));
@@ -338,12 +341,13 @@ final class McpForm {
   private static Next<Pad.Model, Pad.Msg> save(Pad.Model m, Open o, Pad.Env env) {
     var agent = env.agent();
     var root = Customize.root(m);
-    var saving = o.draft().saving();
-    var scope = o.draft().scope();
+    var draft = o.draft();
+    var scope = draft.scope();
     return Next.of(
         shown(m, o),
         Cmd.perform(
             () -> {
+              var saving = draft.saving(scope.namespace(root));
               var settings =
                   agent
                       .settingsFolder()
@@ -358,8 +362,8 @@ final class McpForm {
 
   /**
    * Writes {@code saving}: refuses a name {@code file} has already before anything else, puts the
-   * secrets in {@code secrets}, then the server in {@code file}; the secrets put are taken out
-   * again when the file cannot be written.
+   * secrets in {@code secrets}, then the server in {@code file}. When the file cannot be written,
+   * each secret put is given back the value it had before, or taken out if it had none.
    */
   static void write(Path file, McpDraft.Saving saving, Secrets secrets) throws IOException {
     var name = saving.file().name();
@@ -367,17 +371,22 @@ final class McpForm {
     if (McpServers.parseEither(text).servers().stream().anyMatch(s -> s.name().equals(name))) {
       throw new IOException("There is a server named " + name + " in " + file + " already");
     }
-    var put = new ArrayList<String>();
+    var before = new LinkedHashMap<String, Optional<String>>();
     try {
       for (var e : saving.secrets().entrySet()) {
+        var was = secrets.get(References.SERVICE, e.getKey());
         secrets.put(References.SERVICE, e.getKey(), e.getValue());
-        put.add(e.getKey());
+        before.put(e.getKey(), was);
       }
       Customize.addServer(file, saving.file());
     } catch (IOException | RuntimeException e) {
-      for (var p : put) {
+      for (var b : before.entrySet()) {
         try {
-          secrets.delete(References.SERVICE, p);
+          if (b.getValue().isPresent()) {
+            secrets.put(References.SERVICE, b.getKey(), b.getValue().get());
+          } else {
+            secrets.delete(References.SERVICE, b.getKey());
+          }
         } catch (IOException x) {
           e.addSuppressed(x);
         }

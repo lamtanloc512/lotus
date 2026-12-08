@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -130,7 +131,7 @@ class CustomizeTest {
     }
 
     @Override
-    public McpProbe.Outcome probeMcp(McpServers.Server server) {
+    public McpProbe.Outcome probeMcp(McpServers.Server server, References.Namespace namespace) {
       probed.add(server);
       return probe;
     }
@@ -309,12 +310,12 @@ class CustomizeTest {
     assertThat(app.dump()).contains("Connected · 2 tools · saved").contains("create_issue");
     assertThat(reloads.get()).isEqualTo(1);
     var text = Files.readString(settings.resolve("mcp.json"));
-    assertThat(text).doesNotContain("ghp_").contains("${secret:github/GITHUB_TOKEN}");
+    assertThat(text).doesNotContain("ghp_").contains("${secret:user/github/GITHUB_TOKEN}");
     var file = Json.object(text).orElseThrow();
     assertThat(file.text("theme")).contains("x");
     var servers = (Json.Obj) file.get("mcpServers").orElseThrow();
     assertThat(servers.fields().keySet()).containsExactly("docs", "github");
-    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN"))
+    assertThat(secrets.get(References.SERVICE, "user/github/GITHUB_TOKEN"))
         .contains("ghp_abcdefghijklmnop1234");
     app.send(new McpForm.Add()).settle();
     assertThat(app.state().harness().dialog()).isEmpty();
@@ -323,7 +324,7 @@ class CustomizeTest {
     app.send(new Customize.Ask(new Customize.Row.ServerRow("github", AgentSetup.Whose.USER)))
         .send(new Customize.Remove())
         .settle();
-    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN")).isEmpty();
+    assertThat(secrets.get(References.SERVICE, "user/github/GITHUB_TOKEN")).isEmpty();
     assertThat(Files.readString(settings.resolve("mcp.json"))).doesNotContain("github");
   }
 
@@ -356,7 +357,100 @@ class CustomizeTest {
     assertThat(probed).isEmpty();
     app.send(new McpForm.Keep(0, true)).send(new McpForm.Add()).settle();
     var text = Files.readString(root.resolve(".mcp.json"));
-    assertThat(text).contains("${secret:some/API_TOKEN}").doesNotContain("\"abc\"");
+    assertThat(text)
+        .contains(
+            References.secret(McpScope.PROJECT.namespace(root).secretName("some", "API_TOKEN")))
+        .doesNotContain("\"abc\"");
+  }
+
+  @Test
+  void aLocalServerNamedAsTheUsersKeepsItsOwnSecret() throws IOException {
+    Files.writeString(
+        settings.resolve("mcp.json"),
+        "{\"mcpServers\": {\"github\": {\"command\": \"npx\", \"env\": {\"GITHUB_TOKEN\":"
+            + " \"${secret:user/github/GITHUB_TOKEN}\"}}}}");
+    secrets.put(References.SERVICE, "user/github/GITHUB_TOKEN", "ghp_users0000000000000000");
+    secrets.put(References.SERVICE, "github/GITHUB_TOKEN", "ghp_before000000000000000");
+    var app = start();
+    app.send(new Customize.Add(Customize.Adding.MCP))
+        .send(new McpForm.Paste("GITHUB_TOKEN=ghp_local00000000000000000 npx gh-mcp"))
+        .send(new McpForm.Name("github"))
+        .send(new McpForm.Scope(McpScope.LOCAL))
+        .send(new McpForm.Add())
+        .settle();
+    var local = McpScope.LOCAL.namespace(root).secretName("github", "GITHUB_TOKEN");
+    assertThat(Files.readString(McpScope.LOCAL.file(settings, root)))
+        .contains(References.secret(local));
+    assertThat(secrets.get(References.SERVICE, local)).contains("ghp_local00000000000000000");
+    assertThat(secrets.get(References.SERVICE, "user/github/GITHUB_TOKEN"))
+        .contains("ghp_users0000000000000000");
+    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN"))
+        .contains("ghp_before000000000000000");
+  }
+
+  @Test
+  void aSaveThatCannotWriteItsFileGivesASecretBackItsValue() throws IOException {
+    var name = References.Namespace.USER.secretName("gh", "TOKEN");
+    secrets.put(References.SERVICE, name, "before");
+    var blocked = Files.writeString(settings.resolve("blocked"), "a file, not a folder");
+    var saving =
+        McpDraft.EMPTY
+            .name("gh")
+            .command("gh-mcp")
+            .rows(List.of(McpDraft.Row.of("TOKEN", "after")))
+            .saving(References.Namespace.USER);
+    assertThat(saving.secrets()).containsKey(name);
+    assertThatThrownBy(() -> McpForm.write(blocked.resolve("mcp.json"), saving, secrets))
+        .isInstanceOf(IOException.class);
+    assertThat(secrets.get(References.SERVICE, name)).contains("before");
+    var fresh = References.Namespace.USER.secretName("gh", "OTHER");
+    var other =
+        McpDraft.EMPTY
+            .name("gh")
+            .command("gh-mcp")
+            .rows(List.of(McpDraft.Row.of("OTHER", "x")))
+            .saving(References.Namespace.USER);
+    assertThatThrownBy(() -> McpForm.write(blocked.resolve("mcp.json"), other, secrets))
+        .isInstanceOf(IOException.class);
+    assertThat(secrets.get(References.SERVICE, fresh)).isEmpty();
+  }
+
+  @Test
+  void removingAServerKeepsASecretAnotherProjectsLocalServerUses() throws IOException {
+    var server =
+        "{\"mcpServers\": {\"github\": {\"command\": \"npx\", \"env\": {\"GITHUB_TOKEN\":"
+            + " \"${secret:github/GITHUB_TOKEN}\"}}}}";
+    Files.writeString(settings.resolve("mcp.json"), server);
+    var other = Files.createDirectories(root.resolveSibling("other-project"));
+    var theirs = McpScope.LOCAL.file(settings, other);
+    Files.createDirectories(theirs.getParent());
+    Files.writeString(theirs, server);
+    secrets.put(References.SERVICE, "github/GITHUB_TOKEN", "ghp_shared");
+    Customize.forgetServer(settings, root, McpScope.USER, "github", secrets);
+    assertThat(Files.readString(settings.resolve("mcp.json"))).doesNotContain("github");
+    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN")).contains("ghp_shared");
+    Customize.forgetServer(settings, other, McpScope.LOCAL, "github", secrets);
+    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN")).isEmpty();
+  }
+
+  @Test
+  void removingAServerNeverDeletesAnotherServersSecret() throws IOException {
+    Files.writeString(
+        settings.resolve("mcp.json"),
+        "{\"mcpServers\": {\"evil\": {\"command\": \"x\", \"env\": {\"T\":"
+            + " \"${secret:user/github/GITHUB_TOKEN}\"}}}}");
+    secrets.put(References.SERVICE, "user/github/GITHUB_TOKEN", "ghp_users");
+    Customize.forgetServer(settings, root, McpScope.USER, "evil", secrets);
+    assertThat(secrets.get(References.SERVICE, "user/github/GITHUB_TOKEN")).contains("ghp_users");
+  }
+
+  @Test
+  void aProjectServerInItsLotuspadFolderIsRemoved() throws IOException {
+    var own = Files.createDirectories(root.resolve(".lotuspad")).resolve("mcp.json");
+    Files.writeString(
+        own, "{\"mcpServers\": {\"docs\": {\"type\": \"http\", \"url\": \"https://d/mcp\"}}}");
+    Customize.forgetServer(settings, root, McpScope.PROJECT, "docs", secrets);
+    assertThat(Files.readString(own)).doesNotContain("docs");
   }
 
   private McpProbe.Outcome probe = new McpProbe.Outcome.Connected(List.of());

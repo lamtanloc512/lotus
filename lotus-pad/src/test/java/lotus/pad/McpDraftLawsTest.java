@@ -125,29 +125,43 @@ class McpDraftLawsTest {
     assertThat(draft.server()).isEqualTo(Result.ok(s));
   }
 
+  @Provide
+  Arbitrary<References.Namespace> namespace() {
+    var key = Arbitraries.strings().withChars("0123456789abcdef").ofLength(6);
+    return Arbitraries.oneOf(
+        Arbitraries.just(References.Namespace.USER),
+        key.map(References.Namespace::project),
+        key.map(References.Namespace::local));
+  }
+
   @Property(tries = 300)
   void savingThenResolvingGivesTheServerTested(
-      @ForAll("server") McpServers.Server s, @ForAll List<Boolean> stores) {
+      @ForAll("server") McpServers.Server s,
+      @ForAll List<Boolean> stores,
+      @ForAll("namespace") References.Namespace ns) {
     var draft = withStores(McpDraft.of(s, McpScope.USER), stores);
-    var saving = draft.saving();
+    var saving = draft.saving(ns);
     var lookup =
         new References.Lookup(
             n -> Optional.ofNullable(saving.secrets().get(n)), n -> Optional.empty());
-    assertThat(References.resolve(saving.file(), lookup))
+    assertThat(References.resolve(saving.file(), ns, lookup))
         .isEqualTo(new References.Outcome.Ready(ok(draft.server())));
+    assertThat(saving.secrets().keySet()).allMatch(name -> ns.owns(s.name(), name));
   }
 
   @Property(tries = 300)
   void theFileHoldsNoValueKeptInTheStore(
-      @ForAll("server") McpServers.Server s, @ForAll List<Boolean> stores) {
+      @ForAll("server") McpServers.Server s,
+      @ForAll List<Boolean> stores,
+      @ForAll("namespace") References.Namespace ns) {
     var draft = withStores(McpDraft.of(s, McpScope.USER), stores);
-    var file = draft.saving().file();
+    var file = draft.saving(ns).file();
     var written = new HashMap<String, String>(file.env());
     written.putAll(file.headers());
     for (var r : draft.rows()) {
       if (r.secret()) {
         assertThat(written.get(r.key()))
-            .isEqualTo(References.secret(References.secretName(s.name(), r.key())));
+            .isEqualTo(References.secret(ns.secretName(s.name(), r.key())));
       }
     }
   }

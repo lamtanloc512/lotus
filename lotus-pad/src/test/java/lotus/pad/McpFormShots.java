@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
+import lotus.agent.References;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.McpScope;
@@ -104,7 +105,8 @@ final class McpFormShots {
               }
 
               @Override
-              public McpProbe.Outcome probeMcp(McpServers.Server server) {
+              public McpProbe.Outcome probeMcp(
+                  McpServers.Server server, References.Namespace namespace) {
                 return probe.get();
               }
             };

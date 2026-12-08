@@ -17,7 +17,11 @@
 
 A value never goes into a process's arguments, where `ps` would show it. The package is `lotus.agent.secrets`, beside `setup`, because both the run-time resolution (`setup`) and the dialog (`lotus.pad`) use it, and it is an OOP shell around native resources. `setup` stays pure but for `SetupStore`, and `scope` is AgentScope's alone. Tests use `Secrets.memory()`. The system's store is checked only with `-Dlotus.secrets.real=true`, so CI never pops up a keychain prompt.
 
-**References instead of values (`lotus.agent.References`, pure).** An environment or header value may be `${secret:<name>}`, `${env:VAR}`, `${VAR}` or `${VAR:-default}`. They are resolved only when a run starts, from lookup functions handed in. The result is a ready server, or the names it lacks (`secret:<name>`). A server's secret for `KEY` is named `<server>/KEY`, service `mcp`. Each target receives the resolved values differently:
+**References instead of values (`lotus.agent.References`, pure).** An environment or header value may be `${secret:<name>}`, `${env:VAR}`, `${VAR}` or `${VAR:-default}`. They are resolved only when a run starts, from lookup functions handed in. The result is a ready server, or the names it lacks (`secret:<name>`). Secrets are kept under service `mcp`, each named in its server's namespace (`References.Namespace`): `<namespace>/<server>/<KEY>`, where the namespace is `user` for the user's file, `project@<key>` for a project's `.mcp.json`, `local@<key>` for a local file and `plugin@<id>` for a plugin's servers (the key is `McpScope.key`, below). A server, a key and a server's name are letters, digits, `.`, `_`, `@` and `-`, so the name reads back whole and splits one way.
+
+A server resolves only its own secrets: `References.resolve(server, namespace, lookup)` does not look up a `${secret:…}` outside `<namespace>/<server>/`, and leaves the server out with `secret:<name> (not <server>'s)`. So a trusted project's `.mcp.json` cannot hand a server `evil` the user's `user/github/GITHUB_TOKEN`, nor a project server named `github` another scope's token. `SetupStore.resolved` does this for every run: each entry's origin gives its namespace (`SetupStore.namespace`); the run folders and Codex's environment then hold only servers already checked, so they resolve with the plain lookup. Names from before namespaces, `<server>/<KEY>`, keep resolving for the server of that name in the user's file and a local file, which only the user writes; in a project's file they count as another's (`Namespace.legacy`), and its secret must be added again. They are not renamed in the store, since a local file in another project may share one.
+
+Each target receives the resolved values differently:
 
 - **Lotuspad's own agent** resolves its servers before it connects.
 - **Claude Code:** the shared run folder ([0082](0082-one-agent-setup.md)) keeps the references, so its key and its files never hold a value. Each Claude Code process gets its own resolved copy of `mcp.json`, written with mode 600 inside that run folder under a unique name, and deleted when the process ends (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`): at once, after the wait, when Lotuspad stops or replaces the process and in `ClaudeCode.close` (which the shutdown hook calls, so the JVM cannot halt first), else on `Process.onExit`. A copy a crash or `kill -9` left behind is swept at the next launch: `SetupStore.sweep` deletes the `run/claude/*/mcp-*.json` older than a minute, so a copy a process of another Lotuspad is starting with stays. The copy is not deleted as soon as Claude Code has read it: nothing it says marks that moment, and it may read the file again to reconnect a server. The flags compared to decide a restart are the shared ones, so a new secret value does not restart a session.
@@ -30,7 +34,7 @@ A server whose reference does not resolve is not started. The run is told once, 
 
 - **User:** `~/.lotuspad/mcp.json`, for every project.
 - **Project:** `<root>/.mcp.json`, shared through git. It refuses a secret's value and writes only references.
-- **Local:** this project for this user only, in `~/.lotuspad/projects/<key>/mcp.json`. The key is the first 12 bytes of the SHA-256 of the project's absolute path, as the workspace files are named. It sits in the settings folder rather than the project's `.lotuspad`, which a team may commit; git never sees it.
+- **Local:** this project for this user only, in `~/.lotuspad/projects/<key>/mcp.json`. The key (`McpScope.key`) is the first 12 bytes of the SHA-256 of the project's canonical path (`McpScope.canonical`): its real path with links followed, and for a linked git worktree the main worktree's, so a session in a worktree or through a link finds the same local servers and secrets. A folder made under the old key, the hash of the path as given, is read while the new one does not exist. It sits in the settings folder rather than the project's `.lotuspad`, which a team may commit; git never sees it.
 
 Local servers count whether or not the project is trusted, since they are the user's own. They take precedence over project and user servers of the same name (`Origin.LOCAL`, `AgentSetup.Whose.LOCAL`).
 
@@ -41,7 +45,7 @@ Local servers count whether or not the project is trusted, since they are the us
 - **Variables:** an environment table, or headers for an address. A name matching TOKEN, KEY, SECRET, PASSWORD, AUTH or BEARER, or a value that looks like a token, is masked (an eye shows it) and defaults to the store. A switch per row keeps it in the file instead.
 - **Will run** shows the exact command with secrets as `••••`. A warning, which does not block, appears for `npx -y`, `uvx`, `bunx`, `pipx run`, `pnpm dlx`, `docker run` and `curl` or `wget` piped to a shell. A README placeholder left in a value (`<your-key>`) is refused.
 - **Add** first connects with the agent's client (`McpProbe`: the MCP SDK's stdio transport with its stderr kept, or AgentScope's builder for HTTP and SSE; 20 s; list the tools; close), in a command. It succeeds with "Connected · N tools", the tool names, then saves. It fails with the error and the server's last stderr lines, and offers Save anyway. The SDK stops reading stderr once stdout closes, so a server that exits at once may lose its last lines. Phases are a machine with an attempt token: an edit starts a new attempt, so an older answer changes nothing.
-- **Saving** checks that the name is free, puts the secrets, then writes the file, and takes the secrets out again if the file cannot be written. Removing a server, after the existing confirmation, deletes the secrets it referred to that no server left in the three files refers to.
+- **Saving** checks that the name is free in the target file, puts the secrets under the scope's namespace for the project (computed in the command, as it reads the disk), then writes the file. If the file cannot be written, each secret put gets back the value it had, or is deleted if it had none. Removing a server, after the existing confirmation, finds it in `.mcp.json` or the project's `.lotuspad/mcp.json` (`Customize.serverFile`), then deletes the secrets that were its own in its namespace and that no server left refers to in the user's file, any project's local file, or this project's two files (`Customize.serverFiles`); another server's secret it referred to is never deleted.
 
 `NewParts.server` is gone; `McpDraft` replaces it.
 
@@ -52,6 +56,9 @@ Local servers count whether or not the project is trusted, since they are the us
   - `get` after `delete` is empty, and a second `delete` does nothing;
   - one `(service, account)` never reads another's.
 - `ReferencesLawsTest`:
+  - a namespace owns every name it makes, and no name of another namespace or another server;
+  - a name from before namespaces is a server's own only where `legacy` holds;
+  - a secret that is not the server's own is never looked up, and leaves it out with a reason;
   - a server without references resolves to itself;
   - resolving is idempotent once nothing is left to resolve;
   - a missing secret names itself, and its server is not ready;
@@ -62,15 +69,17 @@ Local servers count whether or not the project is trusted, since they are the us
   - a missing secret leaves its server out and names it;
   - Claude Code gets its own mode 600 copy, while the run folder holds only references;
   - Codex gets the value in its environment and a name in its file;
-  - a local server is read for its project only.
+  - a local server is read for its project only;
+  - a project's server cannot read the user's secret, by its new name or its old one, and the line says why; a local server's secret resolves in its project and not in another;
+  - a link to a project and a worktree of it have the project's key.
 - `ClaudeCodeTest`: a process's own copy is gone when `close` returns, even while the pool that runs `onExit` is busy.
 - `SetupSecretsTest`: the sweep deletes a copy older than its age, and keeps a fresh copy and the shared file.
 - `McpProbeLawsTest`: the stderr tail keeps the last lines in order; a missing command and a dying server fail with a reason. A real server is checked with `-Dlotus.mcp.real=true`.
 - `McpDraftLawsTest`:
   - JSON in each shape, and a quoted command line, read back as the server;
-  - saving then resolving gives the server tested;
+  - saving then resolving in the namespace saved under gives the server tested, and every secret saved is the server's own;
   - the file holds a reference for every value kept in the store;
   - a project refuses exactly when a secret's value would be written;
   - a token's name keeps it in the store until the user says otherwise.
 - `McpFormLawsTest`: an answer for another attempt changes nothing; an edit while testing drops the answer; a pasted secret never stays in the Paste field.
-- `CustomizeTest` (headless): try, save, then remove with the secret deleted; a failure, then Save anyway; a project refusing a literal value. The pictures come from `McpFormShots`.
+- `CustomizeTest` (headless): try, save, then remove with the secret deleted; a failure, then Save anyway; a project refusing a literal value; a local server named as the user's keeps its own secret; a save whose file cannot be written gives a secret back its value; removing a server keeps a secret another project's local server uses, and never deletes another server's; a project server in `.lotuspad/mcp.json` is removed. The pictures come from `McpFormShots`.
