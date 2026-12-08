@@ -65,7 +65,7 @@ Left out: a module whose `pom.xml` changes while its folder is closed is read ag
 - Any other entry (`META-INF/MANIFEST.MF`, a `.properties`), or a type the server does not know, is copied as it is by `LanguagePort.keepEntry` into the same store (`~/.lotuspad/sources/jar/<jar>/<hash>/<name>`, a `.class` keeping its name). It opens there read-only. A `.class` with no source therefore opens as `Pad.Tab.Other`.
 - A tab on a zip path was tried first. It broke code that takes a tab's path to be on the disk (the breadcrumbs' `relativize`, the watcher's sorted set), so it is not done.
 
-**Cost.** The rows are the shelf's (0098): a group shows at most `PadView.FOLDER_ROWS` libraries, and a jar's entries list only when opened. `TreeBench` numbers are in the commit that adds this ADR.
+**Cost.** The rows are the shelf's (0098): a group shows at most `PadView.FOLDER_ROWS` libraries, and a jar's entries list only when opened. `TreeBench --jars 300` (a Maven project whose server gives 300 jars, the `Maven` group open, 304 rows) costs what `--crates 300` costs, on this branch and before it. Warm rounds on an Apple Silicon Mac: a frame that rebuilds every row 2.9 to 3.5 ms (crates: 3.1 to 3.6 ms here, 3.2 to 3.6 ms before), a frame that keeps them 0.83 to 0.97 ms (crates 0.85 to 0.93, before 0.91 to 0.93), `rows()` 12 to 14 µs (crates 10 to 12, before 12 to 13).
 
 Laws in `JvmLibrariesLawsTest`:
 

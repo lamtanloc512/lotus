@@ -65,7 +65,7 @@ Chưa làm: module có `pom.xml` đổi khi thư mục của nó đang đóng s�
 - Mục nào khác (`META-INF/MANIFEST.MF`, một `.properties`), hoặc kiểu mà server không biết, được `LanguagePort.keepEntry` chép nguyên vào cùng kho (`~/.lotuspad/sources/jar/<jar>/<hash>/<name>`, `.class` giữ nguyên tên). Nó mở ở đó ở chế độ chỉ đọc. Vì vậy một `.class` không có mã nguồn mở thành `Pad.Tab.Other`.
 - Đã thử một tab trên đường dẫn zip trước. Nó làm hỏng mã vốn coi đường dẫn của tab là nằm trên ổ đĩa (`relativize` của breadcrumb, tập có thứ tự của watcher), nên không làm theo hướng đó.
 
-**Chi phí.** Các dòng là của kệ (ADR 0098): một nhóm hiện tối đa `PadView.FOLDER_ROWS` thư viện, và các mục của một jar chỉ được liệt kê khi mở. Số đo `TreeBench` nằm trong commit thêm ADR này.
+**Chi phí.** Các dòng là của kệ (ADR 0098): một nhóm hiện tối đa `PadView.FOLDER_ROWS` thư viện, và các mục của một jar chỉ được liệt kê khi mở. `TreeBench --jars 300` (một dự án Maven mà server cho 300 jar, nhóm `Maven` mở, 304 dòng) tốn bằng `--crates 300`, trên nhánh này cũng như trước nó. Các vòng đã ấm trên một máy Mac Apple Silicon: khung dựng lại mọi dòng 2,9 đến 3,5 ms (crates: 3,1 đến 3,6 ms ở đây, 3,2 đến 3,6 ms trước đó), khung giữ nguyên dòng 0,83 đến 0,97 ms (crates 0,85 đến 0,93, trước đó 0,91 đến 0,93), `rows()` 12 đến 14 µs (crates 10 đến 12, trước đó 12 đến 13).
 
 Luật trong `JvmLibrariesLawsTest`:
 

@@ -29,6 +29,7 @@ Giữ phím command trên một đường dẫn, `Code.linked` gạch chân cả
 - gopls đến package, typescript-language-server đến tệp của module, pyright đến module, jdtls đến kiểu.
 - Chỗ nằm ngoài dự án được giữ thành bản sao chỉ đọc (`lsp.Library`), như mọi định nghĩa khác.
 - Chỉ khi không có định nghĩa mới hỏi `textDocument/documentLink` (`LanguagePort.links`, `Lsp.DocLink`; client giờ khai báo khả năng này). Link chứa vị trí đó được mở như link trong thẻ: `http(s)` mở trình duyệt, `file:` mở tại dòng của nó.
+- Link `file:`, hay định nghĩa, trỏ tới một đường dẫn không có trên đĩa được đọc như đường dẫn module (`ImportPaths.files`): chính đường dẫn đó, rồi lần lượt thêm mỗi đuôi mà đường dẫn module hay bỏ (`.ts`, `.tsx`, `.d.ts`, `.js`, `.jsx`, `.mjs`, `.cjs`), rồi tệp `index` của thư mục với từng đuôi. Tệp đầu tiên có trên đĩa được mở. Khi không có tệp nào (output build chưa được build, `../lib/…`), một thông báo nói "Nothing at" đường dẫn đó, chứ không báo lỗi mở tệp.
 - Bấm vào phần package của dòng `package` hay `import` trong Java vẫn hiện thư mục của nó (ADR 0084).
 
 **Gốc thư viện: mỗi hệ sinh thái một hàm thuần.** `files.Libraries` biến nội dung manifest, cùng vài dữ kiện về đĩa được truyền vào, thành các giá trị `Lib`: tên, phiên bản, thư mục, nhóm, trực tiếp hay gián tiếp, đã cài chưa, lệnh để cài, và hình của nó.
@@ -67,6 +68,7 @@ Luật trong `ImportPathsLawsTest`:
 - ký tự ngay trước và ngay sau thì không;
 - chuỗi trên dòng không import gì thì không phải đường dẫn;
 - văn bản nào cũng cho một câu trả lời nằm trên dòng của index.
+- một đường dẫn module trước hết là chính nó, sau đó chỉ là các tệp nằm cạnh nó mang tên nó hoặc các tệp `index` trong thư mục của nó, mỗi tệp một lần.
 
 Luật trong `LibrariesLawsTest`:
 
@@ -82,4 +84,4 @@ Luật trong `LibrariesLawsTest`:
 - các thư viện khác nhau về tên, phiên bản hay thư mục có id dòng khác nhau (`ShelfLawsTest`);
 - `sorted` là hoán vị idempotent, giữ thứ tự nhóm, đặt trực tiếp trước gián tiếp, rồi theo tên.
 
-Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc mà cả edit của server lẫn Save with Encoding đều không đổi được, các gói chung namespace nằm cạnh nhau); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Kiểm thử: `ImportFilesTest` (đường dẫn thiếu đuôi, tệp index của thư mục, không có gì trên đĩa); `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc mà cả edit của server lẫn Save with Encoding đều không đổi được, các gói chung namespace nằm cạnh nhau); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.
