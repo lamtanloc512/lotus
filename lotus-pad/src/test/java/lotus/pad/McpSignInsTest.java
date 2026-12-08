@@ -146,10 +146,24 @@ class McpSignInsTest {
   Arbitrary<String> names() {
     return Arbitraries.oneOf(
         Arbitraries.of(
-            "linear", "claude.ai Gmail", "plugin:figma:figma", "it's", "a \"b\" c", "x&y", "a\\"),
+            "linear",
+            "claude.ai Gmail",
+            "plugin:figma:figma",
+            "me@host/x",
+            "it's",
+            "a \"b\" c",
+            "x&y",
+            "a\\",
+            "x\n./pwn.sh",
+            "a\"&calc&\"",
+            "%PATH%",
+            "a^b!c",
+            "-x",
+            "--help",
+            ""),
         Arbitraries.strings()
-            .withChars("ab .:-_'\"&()^;!$`*?<>|\\")
-            .ofMinLength(1)
+            .withChars("ab09 .:-_@/'\"&()^;!$`*?<>|\\%\n\r\t\u0001\u001b\u007fé＂")
+            .ofMinLength(0)
             .ofMaxLength(12));
   }
 
@@ -158,46 +172,122 @@ class McpSignInsTest {
     return Arbitraries.of(
         Optional.empty(),
         Optional.of(Path.of("/opt/homebrew/bin/claude")),
-        Optional.of(Path.of("/Users/a b/.local/bin/claude")));
+        Optional.of(Path.of("/Users/a b/.local/bin/claude")),
+        Optional.of(Path.of("C:/Users/A&B (x)/claude.exe")));
   }
 
   /**
-   * Law: the login line, read back by the shell's rules, is the program Lotuspad runs, {@code mcp
-   * login} and the server's name, whatever the name holds.
+   * Law: a name is plain exactly when it is not empty, does not start with {@code -}, and holds
+   * only ASCII letters, digits and {@code -_.:@/} and space: no control character, and none of what
+   * cmd acts on.
+   */
+  @Property
+  void aPlainNameHoldsOnlyTheSafeCharacters(@ForAll("names") String server) {
+    boolean safe =
+        !server.isEmpty()
+            && !server.startsWith("-")
+            && server
+                .chars()
+                .allMatch(
+                    c -> c < 128 && Character.isLetterOrDigit(c) || "-_.:@/ ".indexOf(c) >= 0);
+    assertThat(McpSignIns.plainName(server)).isEqualTo(safe);
+    if (McpSignIns.plainName(server)) {
+      assertThat(server.chars())
+          .noneMatch(c -> Character.isISOControl(c) || "\"%^!&|<>".indexOf(c) >= 0);
+    }
+  }
+
+  /**
+   * Law: a login line is made exactly for a plain name, and then, read back by the shell's rules
+   * (on Windows cmd's own, then the C runtime's), it is the program Lotuspad runs, {@code mcp
+   * login} and the server's name, with nothing cmd or the shell would act on.
    */
   @Property
   void theLoginLineReadsBackAsItsWords(
       @ForAll("programs") Optional<Path> program, @ForAll("names") String server) {
     var words = List.of(program.map(Path::toString).orElse("claude"), "mcp", "login", server);
     for (var platform : List.of(Platform.MAC, Platform.LINUX)) {
-      var c = McpSignIns.loginCommand(program, server, Map.of("SHELL", "/bin/zsh"), platform);
-      assertThat(c.subList(0, 2)).containsExactly("/bin/zsh", "-lc");
-      assertThat(posixArgs(c.get(2))).isEqualTo(words);
+      var made = McpSignIns.loginCommand(program, server, Map.of("SHELL", "/bin/zsh"), platform);
+      assertThat(made.isPresent()).isEqualTo(McpSignIns.plainName(server));
+      made.ifPresent(c -> {
+        assertThat(c.subList(0, 2)).containsExactly("/bin/zsh", "-lc");
+        assertThat(posixArgs(c.get(2))).isEqualTo(words);
+      });
     }
-    var c = McpSignIns.loginCommand(program, server, Map.of(), Platform.WINDOWS);
-    assertThat(c.subList(0, 4)).containsExactly("cmd.exe", "/d", "/s", "/c");
-    var line = c.get(4);
-    assertThat(line).startsWith("\"").endsWith("\"");
-    assertThat(windowsArgs(line.substring(1, line.length() - 1))).isEqualTo(words);
+    var made = McpSignIns.loginCommand(program, server, Map.of(), Platform.WINDOWS);
+    assertThat(made.isPresent()).isEqualTo(McpSignIns.plainName(server));
+    made.ifPresent(c -> {
+      assertThat(c.subList(0, 4)).containsExactly("cmd.exe", "/d", "/s", "/c");
+      assertThat(windowsArgs(cmdLine(c.get(4)))).isEqualTo(words);
+    });
+  }
+
+  @Example
+  void theNamesQaFoundAreRefused() {
+    for (var platform : List.of(Platform.MAC, Platform.LINUX, Platform.WINDOWS)) {
+      for (var name : List.of("x\n./pwn.sh", "a\"&calc&\"", "x\r\ny", "a%PATH%")) {
+        assertThat(McpSignIns.loginCommand(Optional.empty(), name, Map.of(), platform))
+            .as(platform + " " + name)
+            .isEmpty();
+      }
+    }
+    assertThat(McpSignIns.noTerminal("x\n./pwn.sh", true)).isPresent();
+    assertThat(McpSignIns.noTerminal("linear", false)).isPresent();
+    assertThat(McpSignIns.noTerminal("linear", true)).isEmpty();
   }
 
   @Example
   void onWindowsTheLineQuotesAPathAndANameWithSpaces() {
     var c =
         McpSignIns.loginCommand(
-            Optional.of(Path.of("C:/Program Files/claude/claude.exe")),
-            "claude.ai Gmail",
-            Map.of(),
-            Platform.WINDOWS);
+                Optional.of(Path.of("C:/Program Files/claude/claude.exe")),
+                "claude.ai Gmail",
+                Map.of(),
+                Platform.WINDOWS)
+            .orElseThrow();
     assertThat(c.getLast())
         .isEqualTo("\"\"C:/Program Files/claude/claude.exe\" mcp login \"claude.ai Gmail\"\"");
     assertThat(
             McpSignIns.loginCommand(Optional.empty(), "linear", Map.of(), Platform.WINDOWS)
+                .orElseThrow()
                 .getLast())
         .isEqualTo("\"claude mcp login linear\"");
+    assertThat(
+            McpSignIns.loginCommand(
+                Optional.of(Path.of("C:/Users/50%/claude.exe")),
+                "linear",
+                Map.of(),
+                Platform.WINDOWS))
+        .isEmpty();
   }
 
-  /** {@code line} split as a POSIX shell reads words escaped with backslashes. */
+  /**
+   * What cmd, run as {@code cmd /d /s /c arg}, hands on as the command line: {@code arg} without
+   * its first and last quote. Fails on anything cmd would act on: {@code %} and {@code !} anywhere
+   * (variables), a control character anywhere (a line's end), and {@code & | < > ( ) ^} outside the
+   * quotes cmd sees, which it toggles at every {@code "} with no escape.
+   */
+  static String cmdLine(String arg) {
+    assertThat(arg).startsWith("\"").endsWith("\"");
+    var line = arg.substring(1, arg.length() - 1);
+    boolean quoted = false;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      assertThat("%!".indexOf(c)).as("%s in %s", c, line).isNegative();
+      assertThat(Character.isISOControl(c)).as("a control character in %s", line).isFalse();
+      if (c == '"') {
+        quoted = !quoted;
+      } else if (!quoted) {
+        assertThat("&|<>()^".indexOf(c)).as("an unquoted %s in %s", c, line).isNegative();
+      }
+    }
+    return line;
+  }
+
+  /**
+   * {@code line} split as a POSIX shell reads words escaped with backslashes or put in single
+   * quotes; nothing the shell acts on, and no control character, stands bare.
+   */
   static List<String> posixArgs(String line) {
     var out = new ArrayList<String>();
     var arg = new StringBuilder();
@@ -207,6 +297,12 @@ class McpSignInsTest {
       if (c == '\\' && i + 1 < line.length()) {
         arg.append(line.charAt(++i));
         any = true;
+      } else if (c == '\'') {
+        int close = line.indexOf('\'', i + 1);
+        assertThat(close).as("an unclosed quote in %s", line).isPositive();
+        arg.append(line, i + 1, close);
+        i = close;
+        any = true;
       } else if (c == ' ') {
         if (any) {
           out.add(arg.toString());
@@ -215,6 +311,7 @@ class McpSignInsTest {
         }
       } else {
         assertThat("'\"\\$`!&*()[]{}<>|;?~#").doesNotContain(String.valueOf(c));
+        assertThat(Character.isISOControl(c)).as("a bare control character in %s", line).isFalse();
         arg.append(c);
         any = true;
       }

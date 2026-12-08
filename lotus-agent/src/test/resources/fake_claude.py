@@ -28,13 +28,15 @@ With `--log FILE`, every line it reads is also appended to FILE.input.
 
 Between turns it answers `set_model` (an error for `no-such`), `apply_flag_settings`, `mcp_status`, `mcp_authenticate`
 and `mcp_reconnect`. Its MCP servers are `linear`, which needs a sign-in until FILE.signed exists (the browser's
-part, which a test plays), and `local`, connected; `mcp_authenticate` of another server is refused.
+part, which a test plays), and `local`, connected; `mcp_authenticate` of another server is refused. Once its input
+ends it exits, or lingers 30 s while FILE.linger exists.
 
 `auth status [--text]` says Ann is signed in. `--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
 """
 import json
 import os
 import sys
+import time
 
 args = sys.argv[1:]
 log = None
@@ -360,6 +362,8 @@ def turn(text):
 while True:
     msg = read()
     if msg is None:
+        if log is not None and os.path.exists(log + ".linger"):
+            time.sleep(30)
         break
     if msg.get("type") == "control_request":
         sub = msg["request"].get("subtype")

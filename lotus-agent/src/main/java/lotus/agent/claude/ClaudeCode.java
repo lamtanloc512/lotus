@@ -628,16 +628,20 @@ public final class ClaudeCode implements AutoCloseable {
    * a short-lived Claude Code there is asked to start the sign-in ({@link Control.Authenticate}),
    * the page it gives is handed to {@code open} for the browser, and Claude Code, listening on
    * {@code localhost} for the browser to come back, keeps the tokens in its own store; Lotuspad
-   * never sees them. Waits up to {@code patience} for the server to connect, then tells every
-   * session's process to connect to it again ({@link Control.Reconnect}), so the server is used
-   * without starting a session again. Blocks; call it off the UI thread.
+   * never sees them. Waits up to {@code patience} for the server to connect, then tells the
+   * sessions' processes that use it to connect to it again ({@link Control.Reconnect}), so the
+   * server is used without starting a session again: those in {@code root}, and for a server {@link
+   * Reach#USER} those in every other folder whose Claude Code listed it too, since Claude Code
+   * keeps a server's tokens by server, not by folder. Blocks; call it off the UI thread.
    *
-   * @return how the server stands at the end: {@link McpStatus.State#NEEDS_AUTH} when the user did
-   *     not finish in time
+   * @return how the server stands at the end, {@link McpStatus.State#NEEDS_AUTH} when the user did
+   *     not finish in time; empty when Lotuspad stopped it first ({@link #cancelSignIn}, {@link
+   *     #close})
    * @throws IOException if Claude Code cannot be started, refuses the sign-in (a server it does not
    *     know, one that signs in no way it can), or does not answer; or if interrupted
    */
-  public McpStatus signIn(Path root, String server, Consumer<String> open, Duration patience)
+  public Optional<McpStatus> signIn(
+      Path root, String server, Reach reach, Consumer<String> open, Duration patience)
       throws IOException {
     var dir = real(root);
     var key = new SigningIn(dir, server);
@@ -646,11 +650,12 @@ public final class ClaudeCode implements AutoCloseable {
         throw new IOException("A sign-in to " + server + " already runs");
       }
       try {
-        return signIn(h, dir, server, open, patience);
+        return Optional.of(signIn(h, dir, server, reach, open, patience));
       } catch (IOException e) {
-        throw cancelled.contains(h)
-            ? new IOException("The sign-in to " + server + " was cancelled", e)
-            : e;
+        if (cancelled.contains(h)) {
+          return Optional.empty();
+        }
+        throw e;
       } finally {
         signingIn.remove(key, h);
         cancelled.remove(h);
@@ -659,7 +664,7 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   private McpStatus signIn(
-      Helper h, Path dir, String server, Consumer<String> open, Duration patience)
+      Helper h, Path dir, String server, Reach reach, Consumer<String> open, Duration patience)
       throws IOException {
     var in =
         Control.signIn(
@@ -676,7 +681,7 @@ public final class ClaudeCode implements AutoCloseable {
         && (now.state() == McpStatus.State.NEEDS_AUTH || now.state() == McpStatus.State.PENDING)
         && System.nanoTime() - deadline < 0) {
       pause(Duration.ofSeconds(2));
-      if (!in.callback()) { // the sign-in ends on the page: look again
+      if (!in.callback()) {
         try {
           h.ask(new Control.Reconnect("again-" + requests.incrementAndGet(), server), WAIT);
         } catch (IOException e) {
@@ -685,11 +690,38 @@ public final class ClaudeCode implements AutoCloseable {
       }
       now = find(status(h), server);
     }
-    remember(dir, now);
+    var reached = new HashSet<Path>(reach == Reach.USER ? listing(server) : Set.of());
+    reached.add(dir);
+    for (var d : reached) {
+      remember(d, now);
+    }
     if (now.state() == McpStatus.State.CONNECTED) {
-      reconnect(dir, server);
+      reconnect(reached, server);
     }
     return now;
+  }
+
+  /**
+   * Who uses an MCP server's sign-in. Claude Code keeps it by server: a server the user has in
+   * every folder ({@link #USER}) is signed in everywhere at once; a project's own ({@link #FOLDER})
+   * is reached in its folder alone.
+   */
+  public enum Reach {
+    /** The folder it was signed in from. */
+    FOLDER,
+    /** Every folder whose Claude Code lists it. */
+    USER
+  }
+
+  /** The folders whose Claude Code last listed {@code server}. */
+  private Set<Path> listing(String server) {
+    var out = new HashSet<Path>();
+    mcp.forEach((d, servers) -> {
+      if (servers.stream().anyMatch(s -> s.server().equals(server))) {
+        out.add(d);
+      }
+    });
+    return out;
   }
 
   private record SigningIn(Path root, String server) {}
@@ -705,7 +737,8 @@ public final class ClaudeCode implements AutoCloseable {
 
   /**
    * Cancels the sign-in to {@code server} in {@code root}, if one runs: its helper ends, so Claude
-   * Code stops waiting for the browser and frees its port, and {@link #signIn} fails at once.
+   * Code stops waiting for the browser and frees its port, and {@link #signIn} returns empty at
+   * once.
    */
   public void cancelSignIn(Path root, String server) {
     var h = signingIn.get(new SigningIn(real(root), server));
@@ -744,12 +777,12 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
-   * Tells the process of every session in {@code dir} to connect to {@code server} again, with its
+   * Tells the process of every session in {@code dirs} to connect to {@code server} again, with its
    * new sign-in.
    */
-  private void reconnect(Path dir, String server) {
+  private void reconnect(Set<Path> dirs, String server) {
     for (var p : procs.values()) {
-      if (p.process.isAlive() && !p.stopped && p.root.equals(dir)) {
+      if (p.process.isAlive() && !p.stopped && dirs.contains(p.root)) {
         try {
           p.send(
               Control.render(
@@ -856,18 +889,33 @@ public final class ClaudeCode implements AutoCloseable {
 
     @Override
     public void close() {
-      if (!helpers.remove(this)) {
-        return;
+      if (helpers.remove(this)) {
+        endInput();
+        await(System.nanoTime() + TimeUnit.SECONDS.toNanos(3));
       }
+    }
+
+    /** Closes its input, which tells Claude Code to end; it does not wait. */
+    void endInput() {
       try {
         process.getOutputStream().close();
-        if (!process.waitFor(3, TimeUnit.SECONDS)) {
-          process.destroy();
-        }
       } catch (IOException e) {
         process.destroy();
+      }
+    }
+
+    /**
+     * Waits until {@code deadline} ({@link System#nanoTime}) for it to end, then ends it, and
+     * deletes its files.
+     */
+    void await(long deadline) {
+      try {
+        long left = deadline - System.nanoTime();
+        if (left <= 0 || !process.waitFor(left, TimeUnit.NANOSECONDS)) {
+          process.destroyForcibly();
+        }
       } catch (InterruptedException e) {
-        process.destroy();
+        process.destroyForcibly();
         Thread.currentThread().interrupt();
       }
       forget(own);
@@ -2073,19 +2121,23 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
-   * Ends every helper (a sign-in or a check under way fails) and every session's process, and waits
-   * for them to be gone, 4 s at most; the files made for each ({@link Launch#files}) are deleted
-   * before it returns, so a shutdown hook that calls it leaves none.
+   * Ends every helper (a check under way fails, a sign-in under way returns empty) and every
+   * session's process, and waits for them all to be gone within one deadline, 4 s at most; the
+   * files made for each ({@link Launch#files}) are deleted before it returns, so a shutdown hook
+   * that calls it leaves none.
    */
   @Override
   public void close() {
-    List.copyOf(helpers).forEach(Helper::close);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+    var ending = List.copyOf(helpers).stream().filter(helpers::remove).toList();
+    cancelled.addAll(ending);
+    ending.forEach(Helper::endInput);
     var running = List.copyOf(procs.values());
     for (var session : List.copyOf(procs.keySet())) {
       stop(session);
     }
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
-    for (var p : running) { // each stop gives its process 3 s, then ends it: wait for that
+    ending.forEach(h -> h.await(deadline));
+    for (var p : running) {
       try {
         long left = deadline - System.nanoTime();
         if (left <= 0 || !p.process.waitFor(left, TimeUnit.NANOSECONDS)) {

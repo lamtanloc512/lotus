@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import lotus.agent.McpStatus;
 import lotus.agent.Session;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.setup.Effective;
+import lotus.agent.setup.Projection;
 import lotus.api.Align;
 import lotus.api.Cmd;
 import lotus.api.FontWeight;
@@ -157,33 +159,80 @@ record McpSignIns(
    * before its {@code @marketplace}).
    */
   static Optional<McpStatus> of(List<McpStatus> servers, Effective.Entry e) {
-    var name = e.item().name();
-    var plugin = e.plugin();
-    int at = plugin.indexOf('@');
-    var claude =
-        e.inPlugin() ? "plugin:" + (at < 0 ? plugin : plugin.substring(0, at)) + ":" + name : name;
+    var claude = Projection.claudeServer(e);
     return servers.stream().filter(s -> s.server().equals(claude)).findFirst();
+  }
+
+  /** The characters, besides ASCII letters and digits, a name put on a command line may hold. */
+  static final String PLAIN = "-_.:@/ ";
+
+  /**
+   * Whether {@code server} may go on a command line: not empty, not read as an option (a leading
+   * {@code -}), and only ASCII letters, digits and {@value #PLAIN}, none of which a POSIX shell or
+   * cmd acts on once quoted. A server's name comes from Claude Code, and a cloned project's {@code
+   * .mcp.json} can name a server anything.
+   */
+  static boolean plainName(String server) {
+    if (server.isEmpty() || server.charAt(0) == '-') {
+      return false;
+    }
+    for (int i = 0; i < server.length(); i++) {
+      char c = server.charAt(i);
+      boolean ascii = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9';
+      if (!ascii && PLAIN.indexOf(c) < 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** What cmd acts on even inside quotes, or ends a line at. */
+  private static boolean cmdSafe(String word) {
+    return word.chars().noneMatch(c -> c == '%' || c == '"' || c == '!' || c < 0x20 || c == 0x7f);
   }
 
   /**
    * What runs Claude Code's own sign-in to {@code server} in a terminal on {@code platform}: {@code
    * program} ({@code claude} from the search path when Lotuspad found none) with {@code mcp login}
    * and the server's name, each a word of the platform's shell. On Windows the line goes to {@code
-   * cmd.exe /s /c} in one more pair of quotes, which cmd takes off whole, so a quoted program path
-   * stays quoted.
+   * cmd.exe /d /s /c} in one more pair of quotes, which cmd takes off whole, so a quoted program
+   * path stays quoted. Empty for a name that is not {@link #plainName}, and on Windows for a
+   * program path holding what cmd acts on inside quotes.
    *
-   * <p>Law ({@code McpSignInsLawsTest}): the words read back by the platform's rules are the
-   * program, {@code mcp}, {@code login} and the server.
+   * <p>Laws ({@code McpSignInsTest}): a line is made exactly for a plain name; the words read back
+   * by the platform's rules (on Windows cmd's, then the C runtime's) are the program, {@code mcp},
+   * {@code login} and the server.
    */
-  static List<String> loginCommand(
+  static Optional<List<String>> loginCommand(
       Optional<Path> program, String server, Map<String, String> env, Platform platform) {
-    var line =
-        Interaction.shellWords(
-            List.of(program.map(Path::toString).orElse("claude"), "mcp", "login", server),
-            platform);
-    return platform == Platform.WINDOWS
-        ? List.of("cmd.exe", "/d", "/s", "/c", "\"" + line + "\"")
-        : Tasks.command(line, env, platform);
+    var claude = program.map(Path::toString).orElse("claude");
+    if (!plainName(server) || platform == Platform.WINDOWS && !cmdSafe(claude)) {
+      return Optional.empty();
+    }
+    var line = Interaction.shellWords(List.of(claude, "mcp", "login", server), platform);
+    return Optional.of(
+        platform == Platform.WINDOWS
+            ? List.of("cmd.exe", "/d", "/s", "/c", "\"" + line + "\"")
+            : Tasks.command(line, env, platform));
+  }
+
+  /**
+   * Why {@code claude mcp login} in a terminal cannot sign in to {@code server}, or empty when it
+   * can: its name is not {@link #plainName}, or Claude Code's own settings do not have it ({@code
+   * listed}), since that command reads them alone and none of what Lotuspad hands its sessions.
+   */
+  static Optional<String> noTerminal(String server, boolean listed) {
+    if (!plainName(server)) {
+      return Optional.of(
+          "Lotuspad does not put this server's name on a command line: it holds characters a shell"
+              + " acts on.");
+    }
+    if (!listed) {
+      return Optional.of(
+          "claude mcp login reads only Claude Code's own settings, and this server is set up in"
+              + " Lotuspad alone.");
+    }
+    return Optional.empty();
   }
 
   /** What the sign-ins are told. */
@@ -207,8 +256,13 @@ record McpSignIns(
   /** The page to sign in to {@code server} on, for the browser. */
   record Opened(String server, String url) implements Msg {}
 
-  /** The sign-in to {@code server} ended: how it stands, or why it failed. */
-  record SignedIn(Path root, String server, Result<McpStatus> now) implements Msg {}
+  /**
+   * The sign-in to {@code server} ended: how it stands (empty when Lotuspad stopped it), or why it
+   * failed. {@code listed}: whether Claude Code's own settings have the server, for {@code claude
+   * mcp login} in a terminal.
+   */
+  record SignedIn(Path root, String server, Result<Optional<McpStatus>> now, boolean listed)
+      implements Msg {}
 
   /** Cancel the sign-in to {@code server} in {@code root}: Claude Code stops waiting for it. */
   record Cancel(Path root, String server) implements Msg {}
@@ -259,16 +313,21 @@ record McpSignIns(
         if (s.busy(root, server)) {
           yield Next.of(m);
         }
-        var now = new AtomicReference<McpStatus>();
+        var now = new AtomicReference<Optional<McpStatus>>(Optional.empty());
+        var listed = new AtomicBoolean();
         yield Next.of(
             with(m, s.busy(new At(root, server), true)),
             Cmd.stream(
-                emit ->
-                    now.set(
-                        env.agent()
-                            .signInClaudeMcp(
-                                root, server, url -> emit.accept(new Opened(server, url)))),
-                r -> new SignedIn(root, server, r.flatMap(v -> Result.ok(now.get())))));
+                emit -> {
+                  listed.set(env.agent().claudeListsMcp(root, server));
+                  now.set(
+                      env.agent()
+                          .signInClaudeMcp(
+                              root, server, url -> emit.accept(new Opened(server, url))));
+                },
+                r ->
+                    new SignedIn(
+                        root, server, r.flatMap(v -> Result.ok(now.get())), listed.get())));
       }
       case Opened(var server, var url) -> {
         var told =
@@ -281,52 +340,69 @@ record McpSignIns(
         var opened = Code.update(told.state(), new Code.OpenLink(url), env);
         yield Next.of(opened.state(), told.cmd().combine(opened.cmd()));
       }
-      case SignedIn(var root, var server, var now) -> {
+      case SignedIn(var root, var server, var now, var listed) -> {
         var at = new At(root, server);
         var ended = s.busy(at, false);
-        if (s.cancelled().contains(at)) {
-          yield Next.of(with(m, now.fold(status -> ended.stands(root, status), e -> ended)));
+        var others =
+            s.known().keySet().stream()
+                .filter(r -> !r.equals(root))
+                .map(r -> look(r, env))
+                .reduce(Cmd.none(), Cmd::combine);
+        var stopped = now.fold(Optional::isEmpty, e -> false);
+        if (s.cancelled().contains(at) || stopped) {
+          yield Next.of(
+              with(m, now.fold(o -> o.map(st -> ended.stands(root, st)).orElse(ended), e -> ended)),
+              others);
         }
-        yield now.fold(
-            status -> {
-              var kept = with(m, ended.stands(root, status));
-              var name = shown(server);
-              return switch (status.state()) {
-                case CONNECTED ->
+        var why = noTerminal(server, listed);
+        var terminal =
+            why.isEmpty()
+                ? Optional.of(
+                    new Toasts.Action("Sign in in a terminal", new InTerminal(root, server)))
+                : Optional.<Toasts.Action>empty();
+        var told =
+            now.fold(
+                o -> {
+                  var status = o.orElseThrow();
+                  var kept = with(m, ended.stands(root, status));
+                  var name = shown(server);
+                  return switch (status.state()) {
+                    case CONNECTED ->
+                        Toasts.show(
+                            kept,
+                            Kit.Tone.SUCCESS,
+                            "Signed in to " + name,
+                            "Claude Code's sessions use it from their next step, without starting"
+                                + " again.");
+                    case NEEDS_AUTH, PENDING ->
+                        Toasts.show(
+                            kept,
+                            Kit.Tone.WARNING,
+                            name + " still waits for a sign-in",
+                            "The browser did not come back to Claude Code. "
+                                + why.map(w -> "Try again. " + w)
+                                    .orElse(
+                                        "Try again, or sign in with claude mcp login in a"
+                                            + " terminal."),
+                            terminal);
+                    case FAILED, DISABLED, OTHER ->
+                        Toasts.show(
+                            kept,
+                            Kit.Tone.WARNING,
+                            name + " did not connect",
+                            status.error().isBlank()
+                                ? "Claude Code says it is " + status.state().wire() + "."
+                                : status.error());
+                  };
+                },
+                e ->
                     Toasts.show(
-                        kept,
-                        Kit.Tone.SUCCESS,
-                        "Signed in to " + name,
-                        "Claude Code's sessions use it from their next step, without starting"
-                            + " again.");
-                case NEEDS_AUTH, PENDING ->
-                    Toasts.show(
-                        kept,
-                        Kit.Tone.WARNING,
-                        name + " still waits for a sign-in",
-                        "The browser did not come back to Claude Code. Try again, or sign in"
-                            + " with claude mcp login in a terminal.",
-                        Optional.of(
-                            new Toasts.Action(
-                                "Sign in in a terminal", new InTerminal(root, server))));
-                case FAILED, DISABLED, OTHER ->
-                    Toasts.show(
-                        kept,
-                        Kit.Tone.WARNING,
-                        name + " did not connect",
-                        status.error().isBlank()
-                            ? "Claude Code says it is " + status.state().wire() + "."
-                            : status.error());
-              };
-            },
-            e ->
-                Toasts.show(
-                    with(m, ended),
-                    Kit.Tone.ERROR,
-                    "Could not sign in to " + shown(server),
-                    e,
-                    Optional.of(
-                        new Toasts.Action("Sign in in a terminal", new InTerminal(root, server)))));
+                        with(m, ended),
+                        Kit.Tone.ERROR,
+                        "Could not sign in to " + shown(server),
+                        e + why.map(w -> " " + w).orElse(""),
+                        terminal));
+        yield Next.of(told.state(), told.cmd().combine(others));
       }
       case Cancel(var root, var server) -> {
         var at = new At(root, server);
@@ -349,13 +425,19 @@ record McpSignIns(
                   () -> env.agent().claudeProgram(),
                   r -> new Login(root, server, r.fold(p -> p, e -> Optional.empty()))));
       case Login(var root, var server, var program) ->
-          Terminals.update(
-              m,
-              new Terminals.Run(
-                  "Sign in to " + shown(server),
-                  root,
-                  loginCommand(program, server, System.getenv(), Platform.current())),
-              env);
+          loginCommand(program, server, System.getenv(), Platform.current())
+              .map(c ->
+                  Terminals.update(
+                      m, new Terminals.Run("Sign in to " + shown(server), root, c), env))
+              .orElseGet(() ->
+                  Toasts.show(
+                      m,
+                      Kit.Tone.WARNING,
+                      "Lotuspad cannot run claude mcp login for " + shown(server),
+                      noTerminal(server, true)
+                          .orElse(
+                              "Lotuspad does not put the claude program's path on a command"
+                                  + " line: it holds characters cmd acts on.")));
     };
   }
 

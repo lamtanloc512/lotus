@@ -794,6 +794,7 @@ class ClaudeCodeTest {
         claude.signIn(
             root,
             "linear",
+            ClaudeCode.Reach.FOLDER,
             url -> {
               opened.add(url);
               try {
@@ -804,8 +805,8 @@ class ClaudeCodeTest {
             },
             Duration.ofSeconds(20));
     assertThat(opened).containsExactly("https://linear.example/authorize?state=s1");
-    assertThat(now).isEqualTo(new McpStatus("linear", McpStatus.State.CONNECTED, ""));
-    assertThat(claude.mcpServers(root).orElseThrow()).contains(now);
+    assertThat(now).contains(new McpStatus("linear", McpStatus.State.CONNECTED, ""));
+    assertThat(claude.mcpServers(root).orElseThrow()).contains(now.orElseThrow());
     long deadline = System.nanoTime() + 5_000_000_000L;
     while (input().stream()
             .noneMatch(l ->
@@ -825,7 +826,9 @@ class ClaudeCodeTest {
   @Example
   void anMcpSignInClaudeCodeRefusesFailsWithItsReason() {
     var opened = new ArrayList<String>();
-    assertThatThrownBy(() -> claude.signIn(root, "nope", opened::add, Duration.ofSeconds(5)))
+    assertThatThrownBy(() ->
+            claude.signIn(
+                root, "nope", ClaudeCode.Reach.FOLDER, opened::add, Duration.ofSeconds(5)))
         .isInstanceOf(IOException.class)
         .hasMessage("Server not found: nope");
     assertThat(opened).isEmpty();
@@ -852,19 +855,26 @@ class ClaudeCodeTest {
   }
 
   /**
-   * A sign-in the user cancels fails at once with that reason, and a sign-in under way when Claude
-   * Code is closed fails too: its helper ends with it.
+   * A sign-in the user cancels, or one under way when Claude Code is closed (a sign-out), ends at
+   * once and fails with no error: it says only that Lotuspad stopped it.
    */
   @Example
   void aSignInEndsWhenCancelledOrClosed() throws Exception {
     for (var how : List.of("cancel", "close")) {
       var opened = new CopyOnWriteArrayList<String>();
       var failed = new AtomicReference<Throwable>();
+      var ended = new AtomicReference<Optional<McpStatus>>();
       var t =
           Thread.ofVirtual()
               .start(() -> {
                 try {
-                  claude.signIn(root, "linear", opened::add, Duration.ofSeconds(60));
+                  ended.set(
+                      claude.signIn(
+                          root,
+                          "linear",
+                          ClaudeCode.Reach.FOLDER,
+                          opened::add,
+                          Duration.ofSeconds(60)));
                 } catch (IOException e) {
                   failed.set(e);
                 }
@@ -882,19 +892,77 @@ class ClaudeCodeTest {
       }
       assertThat(t.join(Duration.ofSeconds(10))).as(how).isTrue();
       assertThat(System.nanoTime() - asked).as(how).isLessThan(8_000_000_000L);
-      assertThat(failed.get()).as(how).isInstanceOf(IOException.class);
-      if (how.equals("cancel")) {
-        assertThat(failed.get()).hasMessage("The sign-in to linear was cancelled");
-      }
+      assertThat(failed.get()).as(how).isNull();
+      assertThat(ended.get()).as(how).isEmpty();
     }
   }
 
   /**
-   * A sign-in in one folder changes how its server stands there alone, and tells only the sessions
-   * in that folder to connect again.
+   * Closing waits for every helper and session within one deadline: helpers that linger after their
+   * input ends are waited on together, not one after another.
    */
   @Example
-  void aSignInStaysInItsFolder() throws Exception {
+  void closeWaitsForEveryHelperWithinOneDeadline() throws Exception {
+    Files.writeString(Path.of(log + ".linger"), "");
+    var opened = new CopyOnWriteArrayList<String>();
+    var threads = new ArrayList<Thread>();
+    for (var name : List.of("a", "b", "c")) {
+      var folder = Files.createDirectory(dir.resolve(name)).toRealPath();
+      threads.add(
+          Thread.ofVirtual()
+              .start(() -> {
+                try {
+                  claude.signIn(
+                      folder,
+                      "linear",
+                      ClaudeCode.Reach.FOLDER,
+                      opened::add,
+                      Duration.ofSeconds(60));
+                } catch (IOException e) {
+                  throw new UncheckedIOException(e);
+                }
+              }));
+    }
+    long deadline = System.nanoTime() + 10_000_000_000L;
+    while (opened.size() < 3 && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertThat(opened).hasSize(3);
+    long asked = System.nanoTime();
+    claude.close();
+    assertThat(System.nanoTime() - asked).isLessThan(5_500_000_000L);
+    for (var t : threads) {
+      assertThat(t.join(Duration.ofSeconds(5))).isTrue();
+    }
+  }
+
+  /**
+   * A sign-in to a project's own server in one folder changes how it stands there alone, and tells
+   * only the sessions in that folder to connect again.
+   */
+  @Example
+  void aProjectServersSignInStaysInItsFolder() throws Exception {
+    var other = signInBesideAnotherFolder(ClaudeCode.Reach.FOLDER);
+    assertThat(claude.mcpServers(other).orElseThrow())
+        .contains(new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""));
+    assertThat(reconnectsSettle(1)).isEqualTo(1);
+  }
+
+  /**
+   * A sign-in to the user's own server, which Claude Code keeps by server rather than by folder,
+   * reaches every folder that lists it: it stands connected there too, and its sessions connect
+   * again.
+   */
+  @Example
+  void aUserServersSignInReachesEveryFolder() throws Exception {
+    var other = signInBesideAnotherFolder(ClaudeCode.Reach.USER);
+    assertThat(claude.mcpServers(other).orElseThrow())
+        .contains(new McpStatus("linear", McpStatus.State.CONNECTED, ""));
+    assertThat(reconnectsSettle(2)).isEqualTo(2);
+  }
+
+  /** Signs in to linear from {@code root} with a session there and one in another folder. */
+  private Path signInBesideAnotherFolder(ClaudeCode.Reach reach) throws Exception {
     var other = Files.createDirectory(dir.resolve("other")).toRealPath();
     run("hello", Session.Mode.ASK, c -> false);
     claude.run(
@@ -903,6 +971,7 @@ class ClaudeCodeTest {
         claude.signIn(
             root,
             "linear",
+            reach,
             url -> {
               try {
                 Files.writeString(Path.of(log + ".signed"), "");
@@ -911,15 +980,18 @@ class ClaudeCodeTest {
               }
             },
             Duration.ofSeconds(20));
-    assertThat(now.state()).isEqualTo(McpStatus.State.CONNECTED);
-    assertThat(claude.mcpServers(other).orElseThrow())
-        .contains(new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""));
+    assertThat(now.orElseThrow().state()).isEqualTo(McpStatus.State.CONNECTED);
+    return other;
+  }
+
+  /** The reconnects sent, once {@code expected} came or five seconds passed, and a moment more. */
+  private long reconnectsSettle(long expected) throws Exception {
     long deadline = System.nanoTime() + 5_000_000_000L;
-    while (reconnects() == 0 && System.nanoTime() < deadline) {
+    while (reconnects() < expected && System.nanoTime() < deadline) {
       Thread.sleep(20);
     }
     Thread.sleep(300);
-    assertThat(reconnects()).isEqualTo(1);
+    return reconnects();
   }
 
   /** The reconnects written to sessions' processes, not to a helper. */

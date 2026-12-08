@@ -110,6 +110,20 @@ public final class Projection {
     }
   }
 
+  /**
+   * Claude Code's name for the MCP server entry {@code e}: its own name, or for a plugin's server
+   * {@code plugin:<plugin>:<name>}, with the plugin's name before its {@code @marketplace}.
+   */
+  public static String claudeServer(Effective.Entry e) {
+    var name = e.item().name();
+    if (!e.inPlugin()) {
+      return name;
+    }
+    var plugin = e.plugin();
+    int at = plugin.indexOf('@');
+    return "plugin:" + (at < 0 ? plugin : plugin.substring(0, at)) + ":" + name;
+  }
+
   /** Claude Code's files for {@code c}. */
   public static Files claude(Claude c) {
     var files = new TreeMap<String, File>();

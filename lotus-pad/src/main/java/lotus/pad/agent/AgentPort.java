@@ -200,15 +200,26 @@ public interface AgentPort {
   /**
    * Signs in to Claude Code's MCP server {@code server} in {@code root}: the page to sign in on is
    * handed to {@code open}, and Claude Code keeps what the sign-in gives, which Lotuspad never
-   * reads; sessions' processes connect to the server again once it is signed in. Blocks until the
-   * server connects or a few minutes pass; call it in a command.
+   * reads; sessions' processes connect to the server again once it is signed in: those in {@code
+   * root}, and for a server of the user's own (not a project's) those in every folder. Blocks until
+   * the server connects or a few minutes pass; call it in a command.
    *
-   * @return how the server stands at the end
+   * @return how the server stands at the end; empty when Lotuspad stopped the sign-in first (the
+   *     user cancelled it, or Claude Code was closed, as signing out does)
    * @throws IOException if Claude Code is not installed, refuses the sign-in or does not answer
    */
-  default McpStatus signInClaudeMcp(Path root, String server, Consumer<String> open)
+  default Optional<McpStatus> signInClaudeMcp(Path root, String server, Consumer<String> open)
       throws IOException {
     throw new IOException("Claude Code is not installed");
+  }
+
+  /**
+   * Whether Claude Code's own settings, with none of Lotuspad's flags, name MCP server {@code
+   * server} for {@code root}, so that {@code claude mcp login} in a terminal can sign in to it.
+   * Reads files; call it in a command.
+   */
+  default boolean claudeListsMcp(Path root, String server) {
+    return false;
   }
 
   /** Whether a model is set up (a key, or a local address). */

@@ -51,7 +51,12 @@ import lotus.agent.scope.Checks;
 import lotus.agent.scope.ConsoleLogin;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.scope.Memories;
+import lotus.agent.setup.ClaudeFiles;
+import lotus.agent.setup.Effective;
 import lotus.agent.setup.Importer;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Origin;
+import lotus.agent.setup.Projection;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
 import lotus.api.Result;
@@ -1035,13 +1040,57 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   }
 
   @Override
-  public McpStatus signInClaudeMcp(Path root, String server, Consumer<String> open)
+  public Optional<McpStatus> signInClaudeMcp(Path root, String server, Consumer<String> open)
       throws IOException {
     var c = claude();
     if (c.isEmpty()) {
       throw new IOException("Claude Code is not installed");
     }
-    return c.get().signIn(root, server, open, SIGN_IN);
+    var home = Path.of(System.getProperty("user.home"));
+    var reach = reach(setup.read(root, ClaudeTrust.trusted(root, home)).inventory(), server);
+    return c.get().signIn(root, server, reach, open, SIGN_IN);
+  }
+
+  /**
+   * Who a sign-in to Claude Code's server {@code server} reaches, by where {@code inventory} has it
+   * from: a project's own server ({@link Origin#PROJECT}, {@link Origin#LOCAL}) its folder alone,
+   * any other (the user's, an import, a plugin's) every folder; a server it does not have, its
+   * folder alone.
+   */
+  static ClaudeCode.Reach reach(List<Effective.Entry> inventory, String server) {
+    return inventory.stream()
+        .filter(e -> e.item().kind() == Item.Kind.MCP && Projection.claudeServer(e).equals(server))
+        .findFirst()
+        .map(e ->
+            switch (e.origin()) {
+              case PROJECT, LOCAL -> ClaudeCode.Reach.FOLDER;
+              case LOTUS, CLAUDE_CODE, CODEX, PLUGIN -> ClaudeCode.Reach.USER;
+            })
+        .orElse(ClaudeCode.Reach.FOLDER);
+  }
+
+  @Override
+  public boolean claudeListsMcp(Path root, String server) {
+    var home = Path.of(System.getProperty("user.home"));
+    var claudeDir = home.resolve(".claude");
+    var plugins =
+        ClaudeFiles.plugins(
+            readOrEmpty(claudeDir.resolve("plugins/installed_plugins.json")),
+            readOrEmpty(claudeDir.resolve("settings.json")));
+    return ClaudeFiles.lists(
+        server,
+        readOrEmpty(home.resolve(".claude.json")),
+        root.toAbsolutePath().normalize(),
+        readOrEmpty(root.resolve(".mcp.json")),
+        plugins);
+  }
+
+  private static String readOrEmpty(Path file) {
+    try {
+      return Files.isRegularFile(file) ? Files.readString(file) : "";
+    } catch (IOException e) {
+      return "";
+    }
   }
 
   @Override

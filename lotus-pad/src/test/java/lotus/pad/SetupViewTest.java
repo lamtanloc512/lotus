@@ -119,10 +119,10 @@ class SetupViewTest {
     }
 
     @Override
-    public McpStatus signInClaudeMcp(Path folder, String server, Consumer<String> open) {
+    public Optional<McpStatus> signInClaudeMcp(Path folder, String server, Consumer<String> open) {
       open.accept("https://c.example/authorize");
       context7 = McpStatus.State.CONNECTED;
-      return new McpStatus(server, context7, "");
+      return Optional.of(new McpStatus(server, context7, ""));
     }
 
     @Override
@@ -324,13 +324,87 @@ class SetupViewTest {
     var ended =
         McpSignIns.update(
                 cancel.state(),
-                new McpSignIns.SignedIn(
-                    root, "context7", Result.err("The sign-in to context7 was cancelled")),
+                new McpSignIns.SignedIn(root, "context7", Result.ok(Optional.empty()), true),
                 env)
             .state();
     assertThat(ended.harness().layout().chat().signIns().busy()).isEmpty();
     assertThat(ended.harness().layout().chat().signIns().cancelled()).isEmpty();
     assertThat(ended.toasts()).isEqualTo(cancel.state().toasts());
+  }
+
+  /**
+   * A sign-in Lotuspad stopped without the user's Cancel (signing out of Claude Code closes it)
+   * ends like a cancel: no error.
+   */
+  @Test
+  void aSignInStoppedBySigningOutShowsNoError() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var running =
+        McpSignIns.update(app.state(), new McpSignIns.SignIn(root, "context7"), env).state();
+    var ended =
+        McpSignIns.update(
+                running,
+                new McpSignIns.SignedIn(root, "context7", Result.ok(Optional.empty()), true),
+                env)
+            .state();
+    assertThat(ended.harness().layout().chat().signIns().busy()).isEmpty();
+    assertThat(ended.toasts()).isEqualTo(running.toasts());
+  }
+
+  /** The notice after a sign-in that did not finish, for {@code server}. */
+  private Toasts.Toast unfinished(String server, Result<Optional<McpStatus>> now, boolean listed) {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var running = McpSignIns.update(app.state(), new McpSignIns.SignIn(root, server), env).state();
+    return McpSignIns.update(running, new McpSignIns.SignedIn(root, server, now, listed), env)
+        .state()
+        .toasts()
+        .shown()
+        .getLast();
+  }
+
+  /**
+   * {@code claude mcp login} in a terminal is offered only for a plain name Claude Code's own
+   * settings have; otherwise the notice says why and has no button.
+   */
+  @Test
+  void theTerminalIsOfferedOnlyForAPlainNameClaudeCodeItselfHas() {
+    var waits = Result.ok(Optional.of(new McpStatus("context7", McpStatus.State.NEEDS_AUTH, "")));
+    assertThat(unfinished("context7", waits, true).action()).isPresent();
+    var lotusOnly = unfinished("context7", waits, false);
+    assertThat(lotusOnly.action()).isEmpty();
+    assertThat(lotusOnly.message()).contains("set up in Lotuspad alone");
+    Result<Optional<McpStatus>> refused = Result.err("Server not found");
+    assertThat(unfinished("context7", refused, true).action()).isPresent();
+    assertThat(unfinished("context7", refused, false).action()).isEmpty();
+    for (var hostile : List.of("x\n./pwn.sh", "a\"&calc&\"", "--help", "a;b", "a%PATH%")) {
+      var told =
+          unfinished(
+              hostile,
+              Result.ok(Optional.of(new McpStatus(hostile, McpStatus.State.NEEDS_AUTH, ""))),
+              true);
+      assertThat(told.action()).as(hostile).isEmpty();
+      assertThat(told.message()).as(hostile).contains("characters a shell acts on");
+      var failed = unfinished(hostile, refused, true);
+      assertThat(failed.action()).as(hostile).isEmpty();
+    }
+  }
+
+  /**
+   * A sign-in that ends reads again how the servers stand in every other folder Claude Code spoke
+   * of, where a user's server it reached now stands signed in too.
+   */
+  @Test
+  void aSignInReadsTheOtherFoldersAgain() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var other = Path.of("/elsewhere");
+    app.send(new McpSignIns.Seen(other, Result.ok(Optional.of(port.servers())), false)).settle();
+    assertThat(app.state().harness().layout().chat().signIns().waiting(other))
+        .extracting(McpStatus::server)
+        .contains("context7");
+    app.send(new McpSignIns.SignIn(root, "context7")).settle();
+    assertThat(app.state().harness().layout().chat().signIns().waiting(other))
+        .extracting(McpStatus::server)
+        .doesNotContain("context7");
   }
 
   /** The sign-in row shows Cancel while it runs, and Cancel reaches Claude Code. */
