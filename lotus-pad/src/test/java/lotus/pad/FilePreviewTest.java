@@ -715,8 +715,32 @@ class FilePreviewTest {
   }
 
   @Example
-  void aFolderOutsideTheProjectOpensInTheFileManager() throws IOException {
+  void aPlainPressOnALinkToNothingSaysSoAndOpensNoTab() {
+    var app = start();
+    app.send(new Harness.OpenChatLink(root.resolve("gone/Missing.java").toString())).settle();
+    assertThat(app.state().toasts().shown())
+        .extracting(Toasts.Toast::title)
+        .contains("Nothing at Missing.java");
+    assertThat(preview(app).tabs()).isEmpty();
+    assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
+  }
+
+  @Example
+  void aPlainPressOnAFolderInTheProjectOpensItInTheFolderPanel() throws IOException {
+    var deep = Files.createDirectories(root.resolve("src/main/app"));
+    Files.writeString(deep.resolve("Main.java"), "class Main {}\n");
+    var app = start();
+    app.send(new Harness.OpenChatLink(deep + "/")).settle();
+    assertThat(preview(app).tabs()).isEmpty();
+    assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
+    assertThat(app.state().expanded()).contains(deep);
+  }
+
+  @Example
+  void aFolderOutsideTheProjectIsRevealedInTheFileManagerAndNeverLaunched() throws IOException {
     var outside = Files.createTempDirectory("elsewhere");
+    var bundle = Files.createDirectories(outside.resolve("Tool.app"));
+    var revealed = new ArrayList<Path>();
     var opened = new ArrayList<Path>();
     var env =
         new Pad.Env(
@@ -728,7 +752,9 @@ class FilePreviewTest {
             Pad.Watcher.NONE,
             new Pad.Shell() {
               @Override
-              public void reveal(Path file) {}
+              public void reveal(Path file) {
+                revealed.add(file);
+              }
 
               @Override
               public void trash(Path file) {}
@@ -750,7 +776,11 @@ class FilePreviewTest {
                 Platform.MAC)
             .settle();
     app.send(new Harness.OpenChatLink(outside + "/", "elsewhere", true)).settle();
-    assertThat(opened).containsExactly(outside);
+    app.send(new Harness.OpenChatLink(bundle + "/")).settle();
+    assertThat(revealed).containsExactly(outside, bundle);
+    assertThat(opened).isEmpty();
+    assertThat(preview(app).tabs()).isEmpty();
+    Files.delete(bundle);
     Files.delete(outside);
   }
 
