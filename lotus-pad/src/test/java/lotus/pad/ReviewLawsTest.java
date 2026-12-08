@@ -8,13 +8,16 @@ import java.util.List;
 import java.util.Set;
 import lotus.agent.Diff;
 import lotus.git.Git;
+import lotus.pad.diff.Ribbons;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
 
 /**
  * The review's pure parts: the request its notes make, how a note is kept, and the paths a commit
@@ -211,5 +214,31 @@ class ReviewLawsTest {
                 + "A.java:3\n"
                 + "> int x;\n"
                 + "Name it\n");
+  }
+
+  @Property
+  void aCommentCutsASplitHunkUnderItsLineOrItsRunAndCutsNoBand(
+      @ForAll("source") String before,
+      @ForAll("source") String after,
+      @ForAll @IntRange(min = 0, max = 100) int pick) {
+    var lines = Diff.lines(before, after);
+    Assume.that(!lines.isEmpty());
+    int i = pick % lines.size();
+    var note = Review.Note.line("A.java", lines.get(i));
+    int cut = Review.cut(lines, "A.java", note);
+    assertThat(cut).isGreaterThan(i).isLessThanOrEqualTo(lines.size());
+    if (lines.get(i).kind() == Diff.Kind.SAME) {
+      assertThat(cut).isEqualTo(i + 1);
+    } else {
+      assertThat(lines.subList(i, cut)).allMatch(l -> l.kind() != Diff.Kind.SAME);
+      assertThat(cut == lines.size() || lines.get(cut).kind() == Diff.Kind.SAME).isTrue();
+    }
+    var parts = new ArrayList<>(Ribbons.blocks(lines.subList(0, cut)));
+    parts.addAll(Ribbons.blocks(lines.subList(cut, lines.size())));
+    assertThat(parts.stream().map(b -> List.of(b.leftCount(), b.rightCount())))
+        .containsExactlyElementsOf(
+            Ribbons.blocks(lines).stream()
+                .map(b -> List.of(b.leftCount(), b.rightCount()))
+                .toList());
   }
 }

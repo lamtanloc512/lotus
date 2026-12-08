@@ -1403,7 +1403,9 @@ final class Review {
   /**
    * A hunk side by side: each side's lines in a column of its own, joined across the gutter by a
    * band for each run of changes ({@link Ribbons}), with Keep and Revert at the first band when
-   * {@code act} names the hunk. A comment being written on one of its lines opens below it.
+   * {@code act} names the hunk. A comment being written on one of its lines opens below it: the
+   * hunk is drawn in two parts with the comment between, cut under the line, or under the end of
+   * its run of changes when it is changed, so no band is cut.
    */
   private static void ribbonRows(
       List<Node.Keyed<Pad.Msg>> rows,
@@ -1414,10 +1416,83 @@ final class Review {
       List<Diff.Line> lines,
       Optional<Integer> act,
       Kit<Pad.Msg> k) {
-    var ui = k.ui();
-    var t = k.theme();
     var before = code.rows(lines, DiffCode.Layout.BEFORE, k);
     var after = code.rows(lines, DiffCode.Layout.AFTER, k);
+    var note =
+        d.writing().filter(n -> lines.stream().anyMatch(l -> Note.line(path, l).sameLine(n)));
+    if (note.isEmpty()) {
+      rows.add(sides(d, path, code.row(), lines, before, after, act, k).key(hunkKey + "-sides"));
+      return;
+    }
+    int cut = cut(lines, path, note.get());
+    var head = lines.subList(0, cut);
+    var tail = lines.subList(cut, lines.size());
+    int left = (int) head.stream().filter(l -> l.kind() != Diff.Kind.ADDED).count();
+    int right = (int) head.stream().filter(l -> l.kind() != Diff.Kind.REMOVED).count();
+    boolean headActs = head.stream().anyMatch(l -> l.kind() != Diff.Kind.SAME);
+    rows.add(
+        sides(
+                d,
+                path,
+                code.row(),
+                head,
+                before.subList(0, left),
+                after.subList(0, right),
+                headActs ? act : Optional.empty(),
+                k)
+            .key(hunkKey + "-sides"));
+    rows.add(writing(note.get(), k).key(hunkKey + "-note-" + place(note.get())));
+    if (!tail.isEmpty()) {
+      rows.add(
+          sides(
+                  d,
+                  path,
+                  code.row(),
+                  tail,
+                  before.subList(left, before.size()),
+                  after.subList(right, after.size()),
+                  headActs ? Optional.empty() : act,
+                  k)
+              .key(hunkKey + "-sides-rest"));
+    }
+  }
+
+  /**
+   * Where a split hunk is cut for a comment on {@code note}'s line: after the line when it is
+   * unchanged, else after the run of changes it is in. Pure.
+   */
+  static int cut(List<Diff.Line> lines, String path, Note note) {
+    int i = 0;
+    while (i < lines.size() && !Note.line(path, lines.get(i)).sameLine(note)) {
+      i++;
+    }
+    if (i == lines.size()) {
+      return lines.size();
+    }
+    if (lines.get(i).kind() == Diff.Kind.SAME) {
+      return i + 1;
+    }
+    while (i < lines.size() && lines.get(i).kind() != Diff.Kind.SAME) {
+      i++;
+    }
+    return i;
+  }
+
+  /**
+   * {@code lines} side by side, drawn as {@code before} and {@code after} rows {@code row} pixels
+   * tall, with their bands between.
+   */
+  private static Node.Box<Pad.Msg> sides(
+      Open d,
+      String path,
+      float row,
+      List<Diff.Line> lines,
+      List<Node.Box<Pad.Msg>> before,
+      List<Node.Box<Pad.Msg>> after,
+      Optional<Integer> act,
+      Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
     var left = new ArrayList<Node.Keyed<Pad.Msg>>();
     var right = new ArrayList<Node.Keyed<Pad.Msg>>();
     for (var line : lines) {
@@ -1429,7 +1504,6 @@ final class Review {
         right.add(commentCell(after.get(right.size()), note, k).key(right.size()));
       }
     }
-    float row = code.row();
     int tall = Ribbons.rows(lines);
     var blocks = Ribbons.blocks(lines);
     var inks = new Ribbons.Inks(t.destructive(), t.success(), t.mutedForeground());
@@ -1460,15 +1534,10 @@ final class Review {
               gutter,
               ui.column(ui.row().height(y), ui.row(revert, ui.spacer(), keep)).passThrough(true));
     }
-    rows.add(
-        ui.row(
-                gapped(left, Ribbons.gaps(blocks, true, inks), row, k).width(0).grow(1).clip(),
-                ui.column(gutter).width(GUTTER),
-                gapped(right, Ribbons.gaps(blocks, false, inks), row, k).width(0).grow(1).clip())
-            .key(hunkKey + "-sides"));
-    d.writing()
-        .filter(n -> lines.stream().anyMatch(line -> Note.line(path, line).sameLine(n)))
-        .ifPresent(n -> rows.add(writing(n, k).key(hunkKey + "-note-" + place(n))));
+    return ui.row(
+        gapped(left, Ribbons.gaps(blocks, true, inks), row, k).width(0).grow(1).clip(),
+        ui.column(gutter).width(GUTTER),
+        gapped(right, Ribbons.gaps(blocks, false, inks), row, k).width(0).grow(1).clip());
   }
 
   /**

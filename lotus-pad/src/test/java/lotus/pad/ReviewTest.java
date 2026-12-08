@@ -483,4 +483,20 @@ class ReviewTest {
   private static int blueness(int argb) {
     return (argb & 0xFF) - ((argb >> 16) & 0xFF);
   }
+
+  @Example
+  void sideBySideACommentOpensUnderItsLineNotAfterTheHunk() {
+    var app = pad(new Editing(), new Browsing(), engine);
+    app.type("Say new").key("enter").settle().send(new Review.Show());
+    app.resize(Size.of(1845, 900)).settle().clickOn("Split").settle();
+    var top = textBounds(reviewPanel(app), "Greeting").orElseThrow();
+    var end = textBounds(reviewPanel(app), "}").orElseThrow();
+    app.clickOn("Greeting").settle();
+    var form = textBounds(reviewPanel(app), "Add to Queue").orElseThrow();
+    assertThat(form.y()).isGreaterThan(top.bottom());
+    assertThat(textBounds(reviewPanel(app), "}").orElseThrow().y())
+        .as("the rest of the hunk goes on under the comment")
+        .isGreaterThan(form.bottom())
+        .isGreaterThan(end.y());
+  }
 }
