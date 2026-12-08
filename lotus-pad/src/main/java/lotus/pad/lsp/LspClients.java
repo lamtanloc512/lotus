@@ -1574,7 +1574,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     }
     try {
       var file = place(server, source.get().uri());
-      return Javadocs.mend(text, Files.readString(file), source.get().line()).orElse(text);
+      return Javadocs.mend(text, sourceOf(file, sentText(file)), source.get().line()).orElse(text);
     } catch (IOException | RuntimeException e) {
       return text;
     }
@@ -3258,6 +3258,20 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       }
     }
     return Optional.empty();
+  }
+
+  /** The text of document {@code file} as the servers last had it, while it is open. */
+  private synchronized Optional<String> sentText(Path file) {
+    var d = docs.get(file);
+    return d != null && d.open ? Optional.of(d.text.toString()) : Optional.empty();
+  }
+
+  /**
+   * The text a server's line numbers in {@code file} count in: what it was {@code sent} while the
+   * file is open (the editor's buffer, perhaps unsaved), else what the disk holds.
+   */
+  static String sourceOf(Path file, Optional<String> sent) throws IOException {
+    return sent.isPresent() ? sent.get() : Files.readString(file);
   }
 
   /** The text of each open document as the servers last had it. */
