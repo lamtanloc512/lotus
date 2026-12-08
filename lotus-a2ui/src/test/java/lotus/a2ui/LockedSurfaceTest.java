@@ -107,16 +107,45 @@ class LockedSurfaceTest {
   }
 
   @Test
-  void onlyThePressedButtonKeepsItsLook() {
+  void onlyThePressedButtonAndTheChosenOptionsKeepTheirLook() {
     var app = start();
     app.press("Send").settle();
-    var dump = app.dump();
-    assertThat(dump).contains("text \"Ann\"").doesNotContain("input").doesNotContain("onPress");
-    assertThat(
-            dump.lines().filter(l -> l.contains("opacity=0.5") && !l.startsWith("layer")).toList())
-        .hasSize(1);
-    var at = dump.indexOf("opacity=0.5");
-    assertThat(dump.substring(at)).contains("text \"Skip\"").doesNotContain("text \"Send\"");
+    assertThat(app.dump())
+        .contains("text \"Ann\"")
+        .doesNotContain("input")
+        .doesNotContain("onPress");
+    var view =
+        SurfaceView.view(
+            app.state().surface(), K, x -> x, SurfaceView.Assets.NONE.locked(app.state().sent()));
+    for (var shown : List.of("Send", "Tabs", "Git")) {
+      assertThat(faded(view, shown)).as(shown).contains(false);
+    }
+    for (var faded : List.of("Skip", "Spaces", "Lint")) {
+      assertThat(faded(view, faded)).as(faded).contains(true);
+    }
+  }
+
+  /** Whether the box holding the text {@code label} as a child is drawn faded, if one does. */
+  private static Optional<Boolean> faded(Node<Signal> node, String label) {
+    return switch (node) {
+      case Node.Box<Signal> b -> {
+        for (var c : b.children()) {
+          var inner = c instanceof Node.Keyed<Signal> k ? k.node() : c;
+          if (inner instanceof Node.Text<Signal> t && t.content().equals(label)) {
+            yield Optional.of(b.style().opacity().orElse(1) < 1);
+          }
+        }
+        for (var c : b.children()) {
+          var found = faded(c, label);
+          if (found.isPresent()) {
+            yield found;
+          }
+        }
+        yield Optional.empty();
+      }
+      case Node.Keyed<Signal> k -> faded(k.node(), label);
+      default -> Optional.empty();
+    };
   }
 
   private static int handlers(Node<Signal> node) {

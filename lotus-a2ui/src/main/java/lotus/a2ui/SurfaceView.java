@@ -53,6 +53,11 @@ public final class SurfaceView {
 
   private SurfaceView() {}
 
+  /**
+   * How a locked surface shows what was not its answer: a button not pressed, a choice not made.
+   */
+  private static final Style FADED = Style.empty().opacity(0.5f);
+
   /** The deepest nesting drawn; deeper, or a component that holds itself, stops there. */
   static final int DEEPEST = 32;
 
@@ -70,10 +75,10 @@ public final class SurfaceView {
    * addresses, whether the block is still being written (missing components are then left out
    * rather than named), and whether the surface is locked: answered, or shown again later.
    *
-   * <p>A locked surface is read only: its inputs show their values and take neither focus nor
-   * input, its buttons and sliders send nothing, and every button but the {@code pressed} one (the
-   * action, by name, that answered it) is dimmed. Tabs, modals and links still open, since they
-   * change nothing an action sends.
+   * <p>A locked surface is read only: its inputs show their values and take neither focus nor input
+   * (a field on the muted fill), its buttons and sliders send nothing, and every button but the
+   * {@code pressed} one (the action, by name, that answered it) and every option not chosen is
+   * dimmed. Tabs, modals and links still open, since they change nothing an action sends.
    *
    * @param images the picture for an address, if the host has it
    * @param writing whether the surface's text is still coming
@@ -699,7 +704,7 @@ public final class SurfaceView {
         boolean answer =
             press instanceof Signal.Acted a
                 && assets.pressed().filter(a.name()::equals).isPresent();
-        return answer ? still : still.style(Style.empty().opacity(0.5f));
+        return answer ? still : still.style(FADED);
       }
       var wrong = failing(o, scope);
       if (!wrong.isEmpty() || !failures(o, scope).isEmpty()) {
@@ -927,7 +932,7 @@ public final class SurfaceView {
             chips
                 ? k.chip(label, on, press, Kit.Size.SM)
                 : many ? k.checkbox(label, on, press) : k.radio(label, on, press);
-        options.add(assets.locked() ? still(option) : option);
+        options.add(!assets.locked() ? option : on ? still(option) : still(option).style(FADED));
       }
       Node<M> list =
           chips
@@ -1030,14 +1035,14 @@ public final class SurfaceView {
               .lineHeight(m.leading())
               .color(text.isEmpty() ? t.mutedForeground() : t.foreground());
       if (!"longText".equals(variant)) {
-        return k.framed(shown.noWrap().grow(1), Kit.Size.DEFAULT).clip();
+        return k.framed(shown.noWrap().grow(1), Kit.Size.DEFAULT).background(t.muted()).clip();
       }
       return k.ui()
           .row(shown.grow(1))
           .padding(Insets.symmetric(t.space(1.5f), t.space(3)))
           .radius(t.radiusMd())
           .border(1, t.fieldBorder())
-          .background(t.fieldBackground());
+          .background(t.muted());
     }
 
     private Node<M> labelled(Optional<String> label, Node<M> control) {
