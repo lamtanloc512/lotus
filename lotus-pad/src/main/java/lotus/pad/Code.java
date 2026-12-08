@@ -1240,10 +1240,11 @@ final class Code {
    * Where a command-clicked import path at {@code at} leads: its definitions, else the address the
    * server links the path to.
    */
-  record Followed(List<Placed> places, Optional<String> link) {
+  record Followed(List<Placed> places, Optional<String> link, Optional<Path> missing) {
     Followed {
       places = List.copyOf(places);
       Objects.requireNonNull(link, "link");
+      Objects.requireNonNull(missing, "missing");
     }
   }
 
@@ -1845,9 +1846,16 @@ final class Code {
       case ImportFollowed(var at, var symbol, var found) ->
           found.fold(
               f ->
-                  !f.places().isEmpty() || f.link().isEmpty()
-                      ? clicked(m, at, symbol, f.places(), env)
-                      : openLink(m.notice(""), f.link().get(), env),
+                  f.missing().isPresent()
+                      ? Toasts.show(
+                          m.notice(""),
+                          Kit.Tone.INFO,
+                          "Nothing at " + shown(m, f.missing().get()),
+                          "The import names a file that is not on the disk, such as built output"
+                              + " not built yet.")
+                      : !f.places().isEmpty() || f.link().isEmpty()
+                          ? clicked(m, at, symbol, f.places(), env)
+                          : openLink(m.notice(""), f.link().get(), env),
               e -> failed(m, "Go to definition failed", e));
       case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
       case Defined(var places) -> jumpTo(m, "definition", places, env);
@@ -2545,17 +2553,62 @@ final class Code {
                 var all = new ArrayList<Lsp.Location>();
                 places.forEach(x -> all.add(x.place()));
                 var one = ImportPaths.entry(all, symbol).orElseThrow();
+                if (!Library.holds(one.file()) && !Files.exists(one.file())) {
+                  return onDisk(one.file().toUri().toString());
+                }
                 return new Followed(
-                    List.of(new Placed(one, same(one.file(), file))), Optional.empty());
+                    List.of(new Placed(one, same(one.file(), file))),
+                    Optional.empty(),
+                    Optional.empty());
               }
               for (var link : port.links(file)) {
                 if (link.holds(pos)) {
-                  return new Followed(List.of(), Optional.of(link.target()));
+                  return onDisk(link.target());
                 }
               }
-              return new Followed(List.of(), Optional.empty());
+              return new Followed(List.of(), Optional.empty(), Optional.empty());
             },
             r -> new ImportFollowed(pos, symbol, r)));
+  }
+
+  /** {@code file} as the project names it: from its root when it is inside, else whole. */
+  private static String shown(Pad.Model m, Path file) {
+    return file.startsWith(m.root()) ? m.root().relativize(file).toString() : file.toString();
+  }
+
+  /**
+   * Where a document link to {@code target} leads: a {@code file:} address to the first of the
+   * files it may mean that is on the disk ({@link ImportPaths#files}), or nothing when none is
+   * (built output not built yet); any other address as it is.
+   */
+  private static Followed onDisk(String target) {
+    Path path;
+    try {
+      var uri = new URI(target.strip());
+      if (!"file".equalsIgnoreCase(uri.getScheme())) {
+        return new Followed(List.of(), Optional.of(target), Optional.empty());
+      }
+      path = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
+    } catch (URISyntaxException | RuntimeException e) {
+      return new Followed(List.of(), Optional.of(target), Optional.empty());
+    }
+    if (Files.isDirectory(path)) {
+      for (var f : ImportPaths.files(path)) {
+        if (Files.isRegularFile(f)) {
+          return new Followed(List.of(), Optional.of(f.toUri().toString()), Optional.empty());
+        }
+      }
+      return new Followed(List.of(), Optional.of(target), Optional.empty());
+    }
+    for (var f : ImportPaths.files(path)) {
+      if (Files.isRegularFile(f)) {
+        return new Followed(
+            List.of(),
+            Optional.of(f.equals(path) ? target : f.toUri().toString()),
+            Optional.empty());
+      }
+    }
+    return new Followed(List.of(), Optional.empty(), Optional.of(path));
   }
 
   /**

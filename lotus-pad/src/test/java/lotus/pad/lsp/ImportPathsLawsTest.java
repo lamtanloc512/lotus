@@ -289,4 +289,34 @@ class ImportPathsLawsTest {
     assertThat(List.of(ImportPaths.at("A.kt", "import a.b.C as D\n", 16)))
         .containsOnly(Optional.empty());
   }
+
+  @Property
+  void aModulePathMeansItselfFirstThenFilesBesideOrInsideIt(
+      @ForAll("moduleSegments") List<String> segments) {
+    var target = Path.of("/", segments.toArray(String[]::new));
+    var files = ImportPaths.files(target);
+    assertThat(files.getFirst()).isEqualTo(target);
+    assertThat(files).doesNotHaveDuplicates();
+    for (var f : files.subList(1, files.size())) {
+      boolean beside =
+          target.getParent().equals(f.getParent())
+              && f.getFileName().toString().startsWith(target.getFileName() + ".");
+      boolean inside =
+          target.equals(f.getParent()) && f.getFileName().toString().startsWith("index.");
+      assertThat(beside || inside).isTrue();
+    }
+  }
+
+  @Provide
+  Arbitrary<List<String>> moduleSegments() {
+    return Arbitraries.strings()
+        .withCharRange('a', 'z')
+        .withChars('_', '-', '.')
+        .ofMinLength(1)
+        .ofMaxLength(8)
+        .filter(x -> !x.equals(".") && !x.equals(".."))
+        .list()
+        .ofMinSize(1)
+        .ofMaxSize(5);
+  }
 }
