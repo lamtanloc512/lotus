@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
@@ -150,6 +151,54 @@ class TextSelectionsLawsTest {
             new TextSelection.Mark(pieces.getFirst().id(), 0),
             new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length()));
     assertThat(all).isEqualTo(String.join("", words.stream().map(Word::content).toList()));
+  }
+
+  /**
+   * A paragraph cut into texts: each inner list is one text's graphemes, some with marks of their
+   * own (precomposed and decomposed), some texts empty.
+   */
+  @Provide
+  Arbitrary<List<List<String>>> paragraphs() {
+    var grapheme =
+        Arbitraries.of("a", "b", "c", "1", "\u1EBF", "e\u0302\u0301", "\u0111", " ", ".", "/", "_");
+    return grapheme.list().ofMaxSize(6).list().ofMinSize(1).ofMaxSize(6);
+  }
+
+  /** The texts of {@code paragraph} on one line of one wrapping row. */
+  private static List<TextSelections.Piece> flowing(List<List<String>> paragraph) {
+    var flow = NodeId.ROOT.child(99);
+    return pieces(paragraph.stream().map(g -> new Word(String.join("", g), 0)).toList()).stream()
+        .map(p -> new TextSelections.Piece(p.id(), p.box(), p.dx(), p.dy(), flow))
+        .toList();
+  }
+
+  /**
+   * Law: a double click selects the same word however the paragraph is cut into texts: what it
+   * selects at a place of the cut paragraph is what it selects there in the paragraph as one text.
+   */
+  @Property
+  void aDoubleClickSelectsTheSameWordHoweverTheParagraphIsCut(
+      @ForAll("paragraphs") List<List<String>> paragraph, @ForAll int which, @ForAll int where) {
+    var cut = flowing(paragraph);
+    int k = Math.floorMod(which, cut.size());
+    int graphemes = Math.floorMod(where, paragraph.get(k).size() + 1);
+    int index = String.join("", paragraph.get(k).subList(0, graphemes)).length();
+    int before = cut.subList(0, k).stream().mapToInt(p -> p.content().length()).sum();
+    var whole = flowing(List.of(paragraph.stream().flatMap(List::stream).toList()));
+    var one = whole.getFirst();
+    var expected = TextSelections.word(whole, new TextSelection.Mark(one.id(), before + index));
+    var selected = TextSelections.word(cut, new TextSelection.Mark(cut.get(k).id(), index));
+    assertThat(TextSelections.copied(TextSelections.parts(cut, selected)))
+        .isEqualTo(TextSelections.copied(TextSelections.parts(whole, expected)));
+  }
+
+  /** Law: a triple click selects the whole paragraph however it is cut into texts. */
+  @Property
+  void aTripleClickSelectsTheParagraphHoweverItIsCut(
+      @ForAll("paragraphs") List<List<String>> paragraph) {
+    var cut = flowing(paragraph);
+    assertThat(TextSelections.copied(TextSelections.parts(cut, TextSelections.whole(cut))))
+        .isEqualTo(paragraph.stream().flatMap(List::stream).collect(Collectors.joining()));
   }
 
   @Example

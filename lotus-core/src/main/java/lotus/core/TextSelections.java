@@ -20,7 +20,8 @@ import lotus.api.Style;
  * <p>Laws (see {@code TextSelectionsLawsTest}): a selection over the whole of one text copies its
  * content; a selection copies the same text whichever end it was dragged from; a selection from the
  * start of the first of a row of word texts to the end of the last copies them joined, on one line
- * or across the lines of a row that wraps.
+ * or across the lines of a row that wraps; a double click selects the same word, and a triple click
+ * the same paragraph, however the paragraph is cut into texts.
  */
 final class TextSelections {
 
@@ -375,20 +376,122 @@ final class TextSelections {
   }
 
   /**
-   * The word (or run of spaces or punctuation) around {@code index} of {@code piece}: a double
-   * click.
+   * The texts of the paragraph {@code hit} is in, in order: those of the nearest row that wraps
+   * ({@link Style#wraps}) around it when it sets no gap, as a paragraph of words does (its texts
+   * continue each other; a row that wraps with a gap holds chips, each text its own), else {@code
+   * hit} alone when it is a text; none when it is neither or is not selectable. Visits that row
+   * only.
    */
-  static TextSelection word(Piece piece, int index) {
-    var range = Graphemes.wordAt(piece.content(), Math.clamp(index, 0, piece.content().length()));
-    return new TextSelection(
-        new TextSelection.Mark(piece.id(), range[0]), new TextSelection.Mark(piece.id(), range[1]));
+  static List<Piece> paragraph(Measured<?> placed, FocusTree.Target<?> hit) {
+    var path = hit.path();
+    if (!selectable(path)) {
+      return List.of();
+    }
+    var id = hit.id();
+    for (int i = path.size() - 1; i >= 0; i--, id = id.parent()) {
+      if (path.get(i).content() instanceof Node.Box<?> b && b.style().wraps().orElse(false)) {
+        if (b.style().gap().orElse(0) > 0) {
+          break;
+        }
+        var shift = placed.offsets().shift(path, i);
+        var out = new ArrayList<Piece>();
+        walk(
+            path.get(i),
+            id,
+            selectable(path.subList(0, i)),
+            null,
+            placed.offsets(),
+            shift[0],
+            shift[1],
+            out);
+        return out;
+      }
+    }
+    if (!(hit.box().content() instanceof Node.Text<?>)) {
+      return List.of();
+    }
+    var shift = placed.offsets().shift(path, path.size() - 1);
+    return List.of(new Piece(hit.id(), hit.box(), shift[0], shift[1]));
   }
 
-  /** All of {@code piece}: a triple click. */
-  static TextSelection whole(Piece piece) {
+  /**
+   * What the press at {@code at} on {@code hit} selects when it is the {@code count}th in a row (2
+   * or more): the word under the pointer for the second, the whole paragraph from the third on;
+   * nothing where no selectable paragraph is ({@link #paragraph}). {@code pressed} is where the
+   * press begins ({@link #pressAt}): kept when it is on the paragraph, so its text is measured
+   * once; beside the paragraph's texts (a code span's padding, the room after a line's last word)
+   * the place is the nearest one of the paragraph, as a drag reaches it ({@link #markAt}).
+   */
+  static Optional<TextSelection> clicked(
+      Measured<?> placed,
+      FocusTree.Target<?> hit,
+      Point at,
+      TextSelection.Mark pressed,
+      int count,
+      TextMeasurer text) {
+    var pieces = paragraph(placed, hit);
+    if (pieces.isEmpty()) {
+      return Optional.empty();
+    }
+    if (count > 2) {
+      return Optional.of(whole(pieces));
+    }
+    var mark = indexOf(pieces, pressed.text()) >= 0 ? pressed : markAt(pieces, at, text);
+    return Optional.of(word(pieces, mark));
+  }
+
+  /**
+   * The word (or run of spaces or punctuation) around {@code mark} in the paragraph {@code pieces}
+   * (not empty, {@code mark} on one of them), read as one text: a double click. A word cut across
+   * texts is selected whole.
+   */
+  static TextSelection word(List<Piece> pieces, TextSelection.Mark mark) {
+    var joined = new StringBuilder();
+    int at = -1;
+    for (var p : pieces) {
+      if (at < 0 && p.id().equals(mark.text())) {
+        at = joined.length() + Math.clamp(mark.index(), 0, p.content().length());
+      }
+      joined.append(p.content());
+    }
+    if (at < 0) {
+      throw new IllegalArgumentException("the mark is on none of the paragraph's texts: " + mark);
+    }
+    var range = Graphemes.wordAt(joined.toString(), at);
+    return new TextSelection(start(pieces, range[0]), end(pieces, range[1]));
+  }
+
+  /** All of the paragraph {@code pieces} (not empty): a triple click. */
+  static TextSelection whole(List<Piece> pieces) {
     return new TextSelection(
-        new TextSelection.Mark(piece.id(), 0),
-        new TextSelection.Mark(piece.id(), piece.content().length()));
+        new TextSelection.Mark(pieces.getFirst().id(), 0),
+        new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length()));
+  }
+
+  /** Where the character at {@code offset} of the joined {@code pieces} is: a selection's start. */
+  private static TextSelection.Mark start(List<Piece> pieces, int offset) {
+    int before = 0;
+    for (var p : pieces) {
+      int length = p.content().length();
+      if (offset < before + length) {
+        return new TextSelection.Mark(p.id(), offset - before);
+      }
+      before += length;
+    }
+    return new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length());
+  }
+
+  /** Where the joined {@code pieces} reach {@code offset}: a selection's end. */
+  private static TextSelection.Mark end(List<Piece> pieces, int offset) {
+    int before = 0;
+    for (var p : pieces) {
+      int length = p.content().length();
+      if (offset <= before + length) {
+        return new TextSelection.Mark(p.id(), offset - before);
+      }
+      before += length;
+    }
+    return new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length());
   }
 
   /**

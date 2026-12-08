@@ -2,6 +2,7 @@ package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Cmd;
@@ -38,7 +39,17 @@ class TextSelectionTest {
                             UI.text("Next line"),
                             UI.text("aaaa bbbb cccc").style(Style.empty().width(70)),
                             UI.button("Go", "go"),
-                            m.log().contains("drop") ? UI.spacer() : UI.text("Last"))
+                            m.log().contains("drop") ? UI.spacer() : UI.text("Last"),
+                            UI.row(
+                                    UI.text("inter"),
+                                    UI.text("national "),
+                                    UI.row(UI.text("code")).padding(4),
+                                    UI.text(" words"))
+                                .wraps(),
+                            UI.row(UI.text("chip"), UI.text("other")).wraps().gap(8),
+                            UI.row(
+                                UI.row(UI.text("left "), UI.text("cell")).wraps().padding(6),
+                                UI.row(UI.text("right "), UI.text("cell")).wraps().padding(6)))
                         .selectable(),
                     UI.text("Not selectable"),
                     UI.input("", "type", s -> "typed " + s)),
@@ -154,6 +165,68 @@ class TextSelectionTest {
     assertThat(app.selectedText()).isEqualTo("line");
     app.click(p.x(), p.y());
     assertThat(app.selectedText()).isEqualTo("Next line");
+  }
+
+  @Example
+  void aDoubleClickSelectsTheWordThoughItIsCutAcrossTexts() {
+    var app = app();
+    var p = at(app, "inter", 2);
+    app.click(p.x(), p.y()).click(p.x(), p.y());
+    assertThat(app.selectedText()).isEqualTo("international");
+    var q = at(app, "national ", 3);
+    app.advance(Duration.ofSeconds(1)).click(q.x(), q.y()).click(q.x(), q.y());
+    assertThat(app.selectedText()).isEqualTo("international");
+  }
+
+  @Example
+  void aTripleClickSelectsTheParagraphOfARowThatWraps() {
+    var app = app();
+    var p = at(app, "Hello ", 2);
+    app.click(p.x(), p.y()).click(p.x(), p.y()).click(p.x(), p.y());
+    assertThat(app.selectedText()).isEqualTo("Hello world.");
+    var q = at(app, "national ", 3);
+    app.advance(Duration.ofSeconds(1));
+    app.click(q.x(), q.y()).click(q.x(), q.y()).click(q.x(), q.y());
+    assertThat(app.selectedText()).isEqualTo("international code words");
+  }
+
+  @Example
+  void aDoubleClickBesideATextOfAParagraphSelectsTheNearestWord() {
+    var app = app();
+    var code = boundsOf(app, "code");
+    app.click(code.x() - 2, code.y() + 8).click(code.x() - 2, code.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("code");
+    app.advance(Duration.ofSeconds(1));
+    app.click(code.right() + 2, code.y() + 8).click(code.right() + 2, code.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("code");
+  }
+
+  @Example
+  void aDoubleClickBesideAParagraphSelectsInItNotInTheOneBeforeIt() {
+    var app = app();
+    var right = boundsOf(app, "right ");
+    app.click(right.x() - 3, right.y() + 8).click(right.x() - 3, right.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("right");
+    app.click(right.x() - 3, right.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("right cell");
+  }
+
+  @Example
+  void aRowThatWrapsWithAGapIsChipsNotAParagraph() {
+    var app = app();
+    var chip = boundsOf(app, "chip");
+    app.click(chip.x() + 8, chip.y() + 8).click(chip.x() + 8, chip.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("chip");
+    app.click(chip.x() + 8, chip.y() + 8);
+    assertThat(app.selectedText()).isEqualTo("chip");
+  }
+
+  @Example
+  void aDoubleClickOutsideEveryParagraphSelectsNothing() {
+    var app = app();
+    var go = boundsOf(app, "Go");
+    app.click(go.right() + 150, go.y() + 4).click(go.right() + 150, go.y() + 4);
+    assertThat(app.interaction().textSelection()).isEmpty();
   }
 
   @Example

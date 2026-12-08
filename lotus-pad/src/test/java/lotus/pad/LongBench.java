@@ -9,10 +9,14 @@ import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.SessionCodec;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Interaction;
 import lotus.core.Layout;
+import lotus.core.LayoutBox;
 import lotus.core.Point;
+import lotus.core.Pointer;
+import lotus.core.Scrolling;
 import lotus.kit.Theme;
 import lotus.render.SkiaText;
 
@@ -21,8 +25,9 @@ import lotus.render.SkiaText;
  * per input event and per message, {@code Session.apply} per streamed delta, and what one save
  * encodes. Not a test: {@code mvn verify} never runs it. Modes {@code frames} ({@code
  * -Dbench.items=100,500,2000}), {@code apply}, {@code codec}, {@code grow} ({@code
- * -Dbench.grow=3000}) and {@code review} (a session's review of {@code -Dbench.files=127} changed
- * files of 40 lines: opening it, a frame after a message, the wheel through it).
+ * -Dbench.grow=3000}), {@code clicks} (the press of a double and of a triple click that selects
+ * rendered text) and {@code review} (a session's review of {@code -Dbench.files=127} changed files
+ * of 40 lines: opening it, a frame after a message, the wheel through it).
  *
  * <pre>
  * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.LongBench frames apply codec
@@ -87,6 +92,12 @@ final class LongBench {
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         for (var n : System.getProperty("bench.items", "100,500,2000").split(","))
           frames(theme, skia, Integer.parseInt(n));
+      }
+    }
+    if (which.contains("clicks")) {
+      try (var skia = SkiaText.of(theme.fonts().sans())) {
+        for (var n : System.getProperty("bench.items", "100,500,2000").split(","))
+          clicks(theme, skia, Integer.parseInt(n));
       }
     }
     if (which.contains("review")) {
@@ -285,6 +296,97 @@ final class LongBench {
         rig.state.harness().dialog().map(d -> d.getClass().getSimpleName()).orElse("none"));
     for (var a : List.of(open, openView, openLayout, view, layout, refresh, wheel))
       System.out.println("  " + a.toString2());
+  }
+
+  /**
+   * A double and a triple click on rendered text against the transcript's length: the press that
+   * selects (the second, the third), on a word of a paragraph drawn word by word and on a paragraph
+   * drawn as one text.
+   */
+  static void clicks(Theme theme, SkiaText skia, int items) throws Exception {
+    var root = Files.createTempDirectory("lb");
+    var rig = FrameBench.Rig.start(root, theme, skia, h -> {});
+    rig.paint = false;
+    rig.state =
+        rig.state.harness(
+            rig.state.harness().put(FrameBench.transcript(items, Session.Phase.IDLE)));
+    rig.warm(30);
+    var onScreen = Scrolling.copy(Interaction.placed(rig.input, rig.measured));
+    var word = new Point[1];
+    var whole = new Point[1];
+    spots(onScreen.root(), false, false, word, whole);
+    if (word[0] == null || whole[0] == null) {
+      throw new IllegalStateException("no selectable text on screen at " + items + " items");
+    }
+    System.out.printf(
+        Locale.ROOT,
+        "items %d, %,d layout boxes (median/p95 of the press that selects, alloc per call)%n",
+        items,
+        count(rig.measured.root()));
+    for (var at : new Point[] {word[0], whole[0]}) {
+      for (int count = 2; count <= 3; count++) {
+        var acc =
+            new Acc(
+                (count == 2 ? "double" : "triple")
+                    + " click, "
+                    + (at == word[0] ? "word by word" : "one text"));
+        int selected = 0;
+        for (int i = 0; i < 200; i++) {
+          rig.now += 1;
+          rig.feed(new Interaction.PointerInput(new Pointer.Move(at)));
+          for (int k = 1; k <= count; k++) {
+            rig.now += 0.1;
+            var down = new Interaction.PointerInput(new Pointer.Down(at));
+            if (k == count) {
+              time(acc, () -> rig.feed(down));
+            } else {
+              rig.feed(down);
+            }
+            rig.feed(new Interaction.PointerInput(new Pointer.Up(at)));
+          }
+          selected += rig.input.textSelection().isPresent() ? 1 : 0;
+          rig.queue.clear();
+        }
+        var sorted = new ArrayList<>(acc.ns);
+        Collections.sort(sorted);
+        System.out.printf(
+            Locale.ROOT,
+            "  %s %.1f/%.1f us %,d bytes, %d of %d selected%n",
+            acc.name,
+            sorted.get(sorted.size() / 2) / 1e3,
+            sorted.get((int) (sorted.size() * 0.95)) / 1e3,
+            acc.bytes / acc.n,
+            selected,
+            acc.n);
+      }
+    }
+  }
+
+  /**
+   * The middle of the first selectable text inside the window that flows in a row that wraps
+   * ({@code word}) and of the first that flows in none and holds a space ({@code whole}).
+   */
+  private static void spots(
+      LayoutBox<?> box, boolean selectable, boolean wraps, Point[] word, Point[] whole) {
+    var r = box.bounds();
+    if (box.content() instanceof Node.Box<?> b) {
+      selectable = b.style().selectable().orElse(selectable);
+      wraps |= b.style().wraps().orElse(false);
+    }
+    if (box.content() instanceof Node.Text<?> t
+        && selectable
+        && r.y() > 120
+        && r.bottom() < 600
+        && r.width() > 8) {
+      if (wraps && word[0] == null && t.content().strip().length() > 2) {
+        word[0] = r.center();
+      } else if (!wraps && whole[0] == null && t.content().strip().contains(" ")) {
+        whole[0] = Point.of(r.x() + 12, r.y() + 6);
+      }
+    }
+    for (var c : box.children()) {
+      spots(c, selectable, wraps, word, whole);
+    }
   }
 
   static int count(lotus.core.LayoutBox<?> b) {

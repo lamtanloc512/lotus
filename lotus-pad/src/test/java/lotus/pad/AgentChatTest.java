@@ -6,6 +6,8 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -34,6 +36,10 @@ import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
 import lotus.pad.agent.Excerpt;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.constraints.FloatRange;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -476,6 +482,162 @@ class AgentChatTest {
       }
     }
     return style == null ? Optional.empty() : style.background();
+  }
+
+  private static final String STYLED =
+      "Chạy `Lotuspad` rồi xem **internationalization** ở [trang này](https://example.com) nhé.";
+
+  private static final String STYLED_SHOWN =
+      "Chạy Lotuspad rồi xem internationalization ở trang này nhé.";
+
+  private static final String PLAIN = "Đoạn thường không có gì cả.";
+
+  private static String decomposed(String text) {
+    return Normalizer.normalize(text, Normalizer.Form.NFD);
+  }
+
+  private static void clicks(Headless<Pad.Model, Pad.Msg> app, Point at, int count) {
+    app.advance(Duration.ofSeconds(1));
+    for (int i = 0; i < count; i++) {
+      app.click(at.x(), at.y());
+    }
+    app.settle();
+  }
+
+  /**
+   * A double click selects the word under the pointer and a triple click its paragraph, in a
+   * paragraph drawn as one text and in one drawn word by word alike: around a code span, in bold,
+   * in a link, in a word cut into fragments, with marks precomposed or decomposed, in a list item
+   * and in the user's own message.
+   */
+  @Example
+  void aDoubleClickSelectsTheWordAndATripleClickItsParagraph() {
+    var port = new Port();
+    port.reply =
+        STYLED
+            + "\n\n"
+            + PLAIN
+            + "\n\n"
+            + decomposed("Đường dẫn tới **thư mục** này.")
+            + "\n\n- mục có `mã` bên cạnh";
+    var app = asked(port);
+    for (var word : List.of("rồi ", "Lotuspad", "trang ", "nhé.")) {
+      clicks(app, boundsOf(app, word).center(), 2);
+      assertThat(app.selectedText()).isEqualTo(word.strip().replace(".", ""));
+      clicks(app, boundsOf(app, word).center(), 3);
+      assertThat(app.selectedText()).isEqualTo(STYLED_SHOWN);
+    }
+    clicks(app, boundsOf(app, "internatio").center(), 2);
+    assertThat(app.selectedText()).isEqualTo("internationalization");
+
+    var plain = boundsOf(app, PLAIN);
+    var inPlain = Point.of(plain.x() + 7 * 7.5f, plain.center().y());
+    clicks(app, inPlain, 2);
+    assertThat(app.selectedText()).isEqualTo("thường");
+    clicks(app, inPlain, 3);
+    assertThat(app.selectedText()).isEqualTo(PLAIN);
+
+    clicks(app, boundsOf(app, decomposed("dẫn ")).center(), 2);
+    assertThat(app.selectedText()).isEqualTo(decomposed("dẫn"));
+    clicks(app, boundsOf(app, decomposed("dẫn ")).center(), 3);
+    assertThat(app.selectedText()).isEqualTo(decomposed("Đường dẫn tới thư mục này."));
+
+    clicks(app, boundsOf(app, "bên ").center(), 2);
+    assertThat(app.selectedText()).isEqualTo("bên");
+    clicks(app, boundsOf(app, "bên ").center(), 3);
+    assertThat(app.selectedText()).isEqualTo("mục có mã bên cạnh");
+
+    var bubble = allBoundsOf(app, "Look around").getLast();
+    var inBubble = Point.of(bubble.x() + 7 * 6.5f, bubble.center().y());
+    clicks(app, inBubble, 2);
+    assertThat(app.selectedText()).isEqualTo("around");
+    clicks(app, inBubble, 3);
+    assertThat(app.selectedText()).isEqualTo("Look around");
+  }
+
+  /** 0 for a character of a word, 1 for white space, 2 for anything else. */
+  private static int kind(int cp) {
+    int type = Character.getType(cp);
+    return Character.isLetterOrDigit(cp)
+            || type == Character.NON_SPACING_MARK
+            || type == Character.COMBINING_SPACING_MARK
+            || type == Character.CONNECTOR_PUNCTUATION
+        ? 0
+        : Character.isWhitespace(cp) ? 1 : 2;
+  }
+
+  /** Whether {@code run} stands in {@code text} as a whole run of one kind of character. */
+  private static boolean wholeRun(String text, String run) {
+    if (run.isEmpty() || run.codePoints().map(AgentChatTest::kind).distinct().count() != 1) {
+      return false;
+    }
+    int kind = kind(run.codePointAt(0));
+    for (int at = text.indexOf(run); at >= 0; at = text.indexOf(run, at + 1)) {
+      int end = at + run.length();
+      if ((at == 0 || kind(text.codePointBefore(at)) != kind)
+          && (end == text.length() || kind(text.codePointAt(end)) != kind)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Law: wherever the pointer is on a text of a reply, a double click selects one whole word (or
+   * one whole run of spaces or of punctuation) of the paragraph it is in, and a triple click that
+   * paragraph, however the paragraph is drawn.
+   */
+  @Property(tries = 60)
+  void aDoubleClickAnywhereSelectsAWholeWordOfItsParagraph(
+      @ForAll @IntRange(min = 0, max = 10_000) int which,
+      @ForAll @FloatRange(min = 0.02f, max = 0.98f) float across,
+      @ForAll @FloatRange(min = 0.02f, max = 0.98f) float down) {
+    var paragraphs =
+        List.of("Tiêu đề đậm", STYLED_SHOWN, PLAIN, decomposed("Đường dẫn tới thư mục này."));
+    var port = new Port();
+    port.reply =
+        "## Tiêu đề **đậm**\n\n"
+            + STYLED
+            + "\n\n"
+            + PLAIN
+            + "\n\n"
+            + decomposed("Đường dẫn tới **thư mục** này.");
+    var app = asked(port);
+    var top = boundsOf(app, "Tiêu ");
+    var bottom = boundsOf(app, decomposed("này."));
+    var texts = new ArrayList<Rect>();
+    textsIn(app.measured().root(), top.x(), top.y(), bottom.bottom(), texts);
+    assertThat(texts).as("the reply's texts, word by word").hasSizeGreaterThan(12);
+    var box = texts.get(which % texts.size());
+    var at = Point.of(box.x() + box.width() * across, box.y() + box.height() * down);
+    clicks(app, at, 3);
+    var paragraph = app.selectedText();
+    assertThat(paragraphs).contains(paragraph);
+    clicks(app, at, 2);
+    assertThat(wholeRun(paragraph, app.selectedText()))
+        .as("\"%s\" in \"%s\"", app.selectedText(), paragraph)
+        .isTrue();
+  }
+
+  private static void textsIn(
+      LayoutBox<?> box, float left, float top, float bottom, List<Rect> found) {
+    var r = box.bounds();
+    if (box.content() instanceof Node.Text<?>
+        && r.width() > 0
+        && r.x() >= left
+        && r.y() >= top
+        && r.bottom() <= bottom + 1) {
+      found.add(r);
+    }
+    for (var c : box.children()) {
+      textsIn(c, left, top, bottom, found);
+    }
+  }
+
+  private static List<Rect> allBoundsOf(Headless<Pad.Model, Pad.Msg> app, String label) {
+    var found = new ArrayList<Rect>();
+    find(app.measured().root(), label, found);
+    return found;
   }
 
   private static Rect boundsOf(Headless<Pad.Model, Pad.Msg> app, String label) {

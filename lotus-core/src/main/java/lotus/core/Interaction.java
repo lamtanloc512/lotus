@@ -337,8 +337,9 @@ public final class Interaction {
    * as a machine: a primary press on selectable text arms a sweep (dropping the selection there
    * was), which becomes a drag once the pointer moves {@link Pointer#SLOP} with the button down,
    * and the press is then no press; a release ends it, the selection kept. A press that does not
-   * move stays an ordinary press. Double and triple clicks select a word and a whole text at once.
-   * Value types: immutable and thread-safe.
+   * move stays an ordinary press. A double click selects the word under the pointer and a triple
+   * click its paragraph (the texts of the row that wraps with no gap around it, else the text), at
+   * once. Value types: immutable and thread-safe.
    */
   public sealed interface Sweep {
 
@@ -1874,13 +1875,12 @@ public final class Interaction {
         if (mark.isEmpty()) {
           yield new Swept<>(Sweep.NONE, pressed);
         }
-        if (count > 1 && hit.get().box().content() instanceof Node.Text<M>) {
-          var piece = new TextSelections.Piece(hit.get().id(), hit.get().box());
-          var chosen =
-              count == 2
-                  ? TextSelections.word(piece, mark.get().index())
-                  : TextSelections.whole(piece);
-          yield new Swept<>(new Sweep.Still(Optional.of(chosen)), pressed);
+        var chosen =
+            count > 1
+                ? TextSelections.clicked(measured, hit.get(), at, mark.get(), count, text)
+                : Optional.<TextSelection>empty();
+        if (chosen.isPresent()) {
+          yield new Swept<>(new Sweep.Still(chosen), pressed);
         }
         yield new Swept<>(new Sweep.Armed(at, mark.get()), pressed);
       }
