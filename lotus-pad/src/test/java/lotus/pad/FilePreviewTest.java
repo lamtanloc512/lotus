@@ -678,6 +678,82 @@ class FilePreviewTest {
     assertThat(preview(app).shown()).contains("Greeting.java");
   }
 
+  /**
+   * A reply that names files by their absolute paths shows them short, and a plain press opens
+   * them: a code span and a path in prose alike.
+   */
+  @Example
+  void anAbsolutePathInAReplyReadsShortAndAPressOpensIt() {
+    var app =
+        asked(
+            "Changed `"
+                + root.resolve("Greeting.java")
+                + ":2` and read "
+                + root.resolve("Long.txt")
+                + ".");
+    var dump = app.dump();
+    assertThat(dump)
+        .contains("text \"Greeting.\"") // the span, cut where a narrow line may break it
+        .contains("text \"Long.txt\"")
+        .contains("OpenChatLink[target=" + root.resolve("Long.txt")); // it leads to the whole path
+    assertThat(dump.lines().filter(l -> l.contains("text \"")))
+        .noneMatch(l -> l.contains(root.toString()));
+    app.press("Greeting.").settle();
+    assertThat(preview(app).shown()).contains("Greeting.java");
+    app.press("Long.txt").settle();
+    assertThat(preview(app).shown()).contains("Long.txt");
+  }
+
+  @Example
+  void aLinkToNothingSaysSo() {
+    var app = start();
+    app.send(new Harness.OpenChatLink(root.resolve("gone/Missing.java").toString(), "", true))
+        .settle();
+    assertThat(app.state().toasts().shown())
+        .extracting(Toasts.Toast::title)
+        .contains("Nothing at Missing.java");
+  }
+
+  @Example
+  void aFolderOutsideTheProjectOpensInTheFileManager() throws IOException {
+    var outside = Files.createTempDirectory("elsewhere");
+    var opened = new ArrayList<Path>();
+    var env =
+        new Pad.Env(
+            () -> {},
+            Optional::empty,
+            p -> {},
+            new AgentFilesTest.Making(),
+            p -> {},
+            Pad.Watcher.NONE,
+            new Pad.Shell() {
+              @Override
+              public void reveal(Path file) {}
+
+              @Override
+              public void trash(Path file) {}
+
+              @Override
+              public void copy(String text) {}
+
+              @Override
+              public void open(Path file) {
+                opened.add(file);
+              }
+            },
+            List::of);
+    var app =
+        Headless.start(
+                Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1500, 900),
+                TextMeasurer.monospace(),
+                Platform.MAC)
+            .settle();
+    app.send(new Harness.OpenChatLink(outside + "/", "elsewhere", true)).settle();
+    assertThat(opened).containsExactly(outside);
+    Files.delete(outside);
+  }
+
   @Example
   void aLinkToTheWebStillGoesToTheBrowser() {
     var opened = new ArrayList<String>();

@@ -91,6 +91,31 @@ class ChatLawsTest {
     assertThat(link).isEqualTo(root.resolve(dir).resolve(name + ".java").toUri() + "#L" + line);
   }
 
+  @Property
+  void aRangeOpensAtItsFirstLine(
+      @ForAll("words") String name,
+      @ForAll @IntRange(min = 1, max = 9999) int line,
+      @ForAll @IntRange(min = 1, max = 99) int more,
+      @ForAll boolean hash) {
+    var root = Path.of("/work/project");
+    var range = hash ? "#L" + line + "-L" + (line + more) : ":" + line + "-" + (line + more);
+    assertThat(Harness.chatLink(root, name + ".java" + range))
+        .isEqualTo(root.resolve(name + ".java").toUri() + "#L" + line);
+  }
+
+  @Property
+  void aLinkInAWorktreeIsLookedForInTheProjectToo(
+      @ForAll("words") String dir, @ForAll("words") String name) {
+    var project = Path.of("/work/project");
+    var worktree = Path.of("/work/project-wt");
+    var file = worktree.resolve(dir).resolve(name);
+    assertThat(Harness.places(file, worktree, project))
+        .containsExactly(file, project.resolve(dir).resolve(name));
+    assertThat(Harness.places(file, project, project)).containsExactly(file);
+    assertThat(Harness.places(Path.of("/etc/hosts"), worktree, project))
+        .containsExactly(Path.of("/etc/hosts"));
+  }
+
   private static String lines(int n) {
     var out = new StringBuilder();
     for (int i = 1; i <= n; i++) {

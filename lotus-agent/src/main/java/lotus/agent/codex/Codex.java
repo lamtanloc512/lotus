@@ -455,9 +455,7 @@ public final class Codex {
       c.addAll(List.of("-m", model));
     }
     c.addAll(List.of("-c", "model_reasoning_effort=\"" + effort + "\""));
-    if (UiBlocks.on()) {
-      c.addAll(List.of("-c", "developer_instructions=" + UiBlocks.toml()));
-    }
+    c.addAll(List.of("-c", "developer_instructions=" + UiBlocks.toml()));
     crewAt
         .apply(session)
         .ifPresent(url ->
@@ -771,6 +769,7 @@ public final class Codex {
             unmeasured,
             every,
             "Codex writes it and does not show it"));
+    parts.add(UiBlocks.references());
     parts.add(UiBlocks.part(UiBlocks.on()));
     var home = home();
     var dir = root.toAbsolutePath().normalize();

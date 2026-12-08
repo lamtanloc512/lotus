@@ -784,6 +784,7 @@ public final class Agents implements AutoCloseable {
             basePrompt(root).length(),
             every,
             "How to work, the folder, the tools' rules"));
+    parts.add(UiBlocks.references());
     parts.add(UiBlocks.part(options.generativeUi()));
     if (options.readAgentsMd()) {
       rules(settingsFolder.resolve(AGENTS_MD), USER_HEADING, "Yours, for every project")
@@ -1080,11 +1081,11 @@ public final class Agents implements AutoCloseable {
   }
 
   /**
-   * The harness's own prompt for {@code root}, with the generative UI instructions when {@code
-   * options} ask.
+   * The harness's own prompt for {@code root}, then how to name files ({@link UiBlocks#REFERENCES})
+   * and the generative UI instructions when {@code options} ask.
    */
   static String basePrompt(Path root, AgentOptions options) {
-    return basePrompt(root) + (options.generativeUi() ? UiBlocks.INSTRUCTIONS : "");
+    return basePrompt(root) + UiBlocks.instructions(options.generativeUi());
   }
 
   static String basePrompt(Path root) {

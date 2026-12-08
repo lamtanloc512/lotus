@@ -19,7 +19,24 @@ class UiBlocksTest {
   void theTomlStringHoldsTheInstructionsQuoted() {
     var toml = UiBlocks.toml();
     assertThat(toml).startsWith("\"").endsWith("\"");
-    assertThat(toml.substring(1, toml.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\"))
-        .isEqualTo(UiBlocks.INSTRUCTIONS);
+    assertThat(
+            toml.substring(1, toml.length() - 1)
+                .replace("\\n", "\n")
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\"))
+        .isEqualTo(UiBlocks.instructions());
+  }
+
+  @Test
+  void fileLinksAreAskedForWhetherOrNotTheUiIs() {
+    assertThat(UiBlocks.REFERENCES)
+        .contains("absolute path")
+        .contains("](/home/me/app/src/Harness.java:120)")
+        .contains("</home/me/My Docs/Notes.md>")
+        .doesNotContain("\n");
+    assertThat(UiBlocks.instructions(false)).isEqualTo(UiBlocks.REFERENCES);
+    assertThat(UiBlocks.instructions(true))
+        .startsWith(UiBlocks.REFERENCES)
+        .endsWith(UiBlocks.INSTRUCTIONS);
   }
 }
