@@ -105,7 +105,8 @@ jobs:
       matrix:
         include:
           - name: macos
-            runner: macos-15
+            # GitHub's arm64 Macs often do not take a job (cancelled after 15 minutes); the Intel ones do
+            runner: macos-15-intel
             modules: lotus-api,lotus-motion,lotus-process,lotus-core,lotus-git,lotus-kit,lotus-a2ui,lotus-agent,lotus-pad
           - name: windows
             runner: windows-latest
