@@ -10,7 +10,7 @@ set -euo pipefail
 OUT=${1:-target/dist}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-VERSION=0.1.6
+VERSION=0.1.6.1
 JAVA_BIN="${JAVA_HOME:+$(cygpath -u "$JAVA_HOME")/bin/}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -34,6 +34,7 @@ if [ -z "$ISCC" ]; then
   exit 1
 fi
 # Git Bash would turn /DName=… into a path; Inno Setup's switches must reach it as written
-MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DAppVersion=$VERSION" "/DSourceDir=$(cygpath -w "$IMAGE")" \
+FILE_VERSION=$(echo "$VERSION.0.0.0" | cut -d. -f1-4)
+MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DAppVersion=$VERSION" "/DFileVersion=$FILE_VERSION" "/DSourceDir=$(cygpath -w "$IMAGE")" \
   "/DRepoDir=$(cygpath -w "$REPO")" "/DOutputDir=$(cygpath -w "$OUT")" "$(cygpath -w "$HERE/Lotuspad.iss")"
 echo "$OUT/Lotuspad-$VERSION-windows-x64-setup.exe"

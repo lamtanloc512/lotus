@@ -1,11 +1,15 @@
 ; Lotuspad's Windows installer: a setup wizard made by Inno Setup 6 from the jpackage app image. build-windows.sh runs
-;   ISCC /DAppVersion=0.1.6 /DSourceDir=<app image>\Lotuspad /DRepoDir=<repository> /DOutputDir=<dist> Lotuspad.iss
+;   ISCC /DAppVersion=0.1.6.1 /DSourceDir=<app image>\Lotuspad /DRepoDir=<repository> /DOutputDir=<dist> Lotuspad.iss
 ; It installs into Program Files for every user, or into %LOCALAPPDATA%\Programs for the current user alone when the
 ; user picks that (no administrator needed). A newer version installs over an older one: the same AppId, and the old
 ; runtime and app folders are removed first. The uninstaller leaves the user's ~/.lotuspad alone.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z
+#endif
+; the file version Windows shows has exactly four numbers: build-windows.sh passes the version padded with zeros
+#ifndef FileVersion
+  #define FileVersion AppVersion + ".0"
 #endif
 #ifndef SourceDir
   #error Pass /DSourceDir=the app image's Lotuspad folder
@@ -27,7 +31,7 @@ AppPublisherURL=https://lotus.auvyx.org/
 AppSupportURL=https://github.com/lamtanloc512/lotus-ui/issues
 AppUpdatesURL=https://github.com/lamtanloc512/lotus-ui/releases
 AppCopyright=Apache-2.0
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#FileVersion}
 VersionInfoDescription=Lotuspad setup
 DefaultDirName={autopf}\Lotuspad
 DefaultGroupName=Lotuspad

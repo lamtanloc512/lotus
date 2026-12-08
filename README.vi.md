@@ -61,15 +61,15 @@ Xem thêm ở [Lotuspad chi tiết](docs/guide/lotuspad.vi.md).
 
 ## Cài đặt
 
-Lotuspad đang ở giai đoạn beta công khai; 0.1.6 là bản beta mới nhất. Tải bản cho máy của bạn ở
+Lotuspad đang ở giai đoạn beta công khai; 0.1.6.1 là bản beta mới nhất. Tải bản cho máy của bạn ở
 [bản phát hành mới nhất](https://github.com/lamtanloc512/lotus-ui/releases) (bản beta được GitHub đánh dấu *Pre-release*).
 Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. Gặp lỗi gì thì báo ở
 [Issues](https://github.com/lamtanloc512/lotus-ui/issues).
 
 | Nền tảng | File | Lần mở đầu tiên |
 |---|---|---|
-| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.6-macos-arm64.zip` hoặc `-macos-x64.zip` | Từ 0.1.3 được ký bằng Developer ID và Apple notarize: kéo vào Applications rồi mở. Với 0.1.2 trở về trước, chưa ký, chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
-| **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.6-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
+| **macOS** 12+ (Apple silicon hoặc Intel) | `Lotuspad-0.1.6.1-macos-arm64.zip` hoặc `-macos-x64.zip` | Từ 0.1.3 được ký bằng Developer ID và Apple notarize: kéo vào Applications rồi mở. Với 0.1.2 trở về trước, chưa ký, chạy `xattr -dr com.apple.quarantine /Applications/Lotuspad.app` một lần. |
+| **Linux** (x86_64 hoặc aarch64) | `Lotuspad-0.1.6.1-linux-x86_64.AppImage` hoặc `-linux-aarch64.AppImage` | `chmod +x Lotuspad-*.AppImage`, rồi chạy nó. Cần OpenGL và EGL, máy desktop nào cũng có. `./Lotuspad-*.AppImage agent …` chạy agent. |
 | **Windows** x64 (bản xem trước) | `Lotuspad-<version>-windows-x64-setup.exe`, hoặc `-windows-x64.zip` để chạy từ thư mục bất kỳ | Bộ cài đặt là một wizard: cài vào Program Files (hoặc, chỉ cho riêng bạn, vào `%LOCALAPPDATA%\Programs`), có mục trong Start menu và trình gỡ cài đặt. Chưa có chữ ký, nên SmartScreen hỏi một lần: *More info › Run anyway*. Panel terminal còn chờ ConPTY. |
 
 Lotuspad theo chế độ sáng hay tối của hệ thống. `--dark` hoặc `--light` để chọn khác.
@@ -362,7 +362,7 @@ flowchart LR
 
 ## Tình trạng
 
-Lotus và Lotuspad còn non trẻ (0.1.6 beta), và API vẫn sẽ thay đổi. Lotuspad được làm trên macOS trước. Bản
+Lotus và Lotuspad còn non trẻ (0.1.6.1 beta), và API vẫn sẽ thay đổi. Lotuspad được làm trên macOS trước. Bản
 Linux chạy được (đã kiểm tra trong cửa sổ X thật). Bản Windows là bản xem trước.
 
 Tiếp theo: ConPTY cho terminal trên Windows, bản build có chữ ký, và việc vẽ không bao
