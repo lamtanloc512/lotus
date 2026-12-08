@@ -893,7 +893,7 @@ public final class SurfaceView {
                     .row(k.toggle(on, press), k.body(label).color(k.theme().foreground()))
                     .gap(k.theme().space(2))
                     .align(Align.CENTER)
-                : k.segment(label, on, press, Kit.Size.SM));
+                : k.chip(label, on, press, Kit.Size.SM));
       }
       Node<M> list =
           boxes

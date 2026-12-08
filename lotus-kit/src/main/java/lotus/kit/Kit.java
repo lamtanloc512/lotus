@@ -469,16 +469,31 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * the track's height around the raised or quiet pill, which is inset by {@link #segmentInset}.
    */
   public Node.Box<M> segment(String label, boolean chosen, M onPress, Size size) {
+    return choice(label, chosen, onPress, size, false);
+  }
+
+  /**
+   * One chip of a wrapping row of choices, looking as a {@link #segment} of {@code size} does:
+   * while its label fits on a line it is exactly as tall as that segment, and when the row is
+   * narrower than the label the chip is no wider than the row and the label wraps onto more lines
+   * inside it, the chip growing in height.
+   */
+  public Node.Box<M> chip(String label, boolean chosen, M onPress, Size size) {
+    return choice(label, chosen, onPress, size, true);
+  }
+
+  private Node.Box<M> choice(String label, boolean chosen, M onPress, Size size, boolean wraps) {
     var m = metrics(size);
     float inset = segmentInset(m);
+    var text =
+        label(label, m)
+            .fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
+            .color(chosen ? theme.foreground() : theme.mutedForeground());
+    float across = wraps ? Math.max(0, (m.height() - m.text() * m.leading()) / 2 - inset) : 0;
     var pill =
-        ui.row(
-                label(label, m)
-                    .fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
-                    .color(chosen ? theme.foreground() : theme.mutedForeground())
-                    .noWrap()) // a choice is one line
+        ui.row(wraps ? text : text.noWrap()) // a segment is one line, a chip's label may wrap
             .align(Align.CENTER)
-            .padding(Insets.symmetric(0, m.padding() - inset))
+            .padding(Insets.symmetric(across, m.padding() - inset))
             .radius(Math.max(0, m.radius() - inset));
     // the press area is the whole segment, so the hover is on it; the chosen one is the answer
     // already, and
@@ -486,9 +501,9 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     var area =
         ui.row(chosen ? pill.background(theme.background()).shadow(shadowXs()) : pill)
             .padding(Insets.all(inset))
-            .height(m.height())
             .radius(m.radius())
             .onPress(onPress);
+    area = wraps ? area : area.height(m.height());
     area = area.access(Access.of(Role.RADIO).checked(chosen));
     return chosen
         ? area.hover(Style.empty())
