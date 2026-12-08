@@ -314,7 +314,12 @@ final class SetupView {
     if (e.inPlugin()) {
       return Optional.empty();
     }
-    var whose = e.origin() == Origin.PROJECT ? AgentSetup.Whose.PROJECT : AgentSetup.Whose.USER;
+    var whose =
+        switch (e.origin()) {
+          case PROJECT -> AgentSetup.Whose.PROJECT;
+          case LOCAL -> AgentSetup.Whose.LOCAL;
+          case LOTUS, CLAUDE_CODE, CODEX, PLUGIN -> AgentSetup.Whose.USER;
+        };
     Optional<Customize.Row> row =
         switch (e.item().kind()) {
           case PLUGIN ->
@@ -323,7 +328,7 @@ final class SetupView {
                   .findFirst()
                   .map(p -> new Customize.Row.PluginRow(p.id(), p.name(), p.enabled()));
           case MCP ->
-              whose == AgentSetup.Whose.USER
+              whose != AgentSetup.Whose.PLUGIN
                   ? Optional.of(new Customize.Row.ServerRow(e.item().name(), whose))
                   : Optional.empty();
           case SKILL, COMMAND, AGENT ->

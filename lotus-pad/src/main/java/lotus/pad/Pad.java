@@ -1308,6 +1308,7 @@ public final class Pad {
           ThemePicker.Msg,
           TitlePickers.Msg,
           Customize.Msg,
+          McpForm.Msg,
           SetupView.Msg,
           ModelMenu.Msg,
           Toasts.Msg,
@@ -2436,6 +2437,7 @@ public final class Pad {
       case ThemePicker.Msg x -> ThemePicker.update(m, x, env);
       case TitlePickers.Msg x -> TitlePickers.update(m, x, env);
       case Customize.Msg x -> Customize.update(m, x, env);
+      case McpForm.Msg x -> McpForm.update(m, x, env);
       case SetupView.Msg x -> SetupView.update(m, x, env);
       case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
       case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));

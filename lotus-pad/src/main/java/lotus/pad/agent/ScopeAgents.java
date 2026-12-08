@@ -48,6 +48,7 @@ import lotus.agent.scope.Caching;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.Checks;
 import lotus.agent.scope.ConsoleLogin;
+import lotus.agent.scope.McpProbe;
 import lotus.agent.scope.Memories;
 import lotus.agent.setup.Importer;
 import lotus.agent.setup.Projection;
@@ -542,6 +543,15 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   @Override
   public Optional<SetupStore> setupStore() {
     return Optional.of(setup);
+  }
+
+  @Override
+  public McpProbe.Outcome probeMcp(McpServers.Server server) {
+    return switch (References.resolve(server, setup.lookup())) {
+      case References.Outcome.Ready(var ready) -> McpProbe.probe(ready, mcpEnv, McpProbe.TIMEOUT);
+      case References.Outcome.Missing m ->
+          new McpProbe.Outcome.Failed("Missing " + String.join(", ", m.names()), List.of());
+    };
   }
 
   @Override

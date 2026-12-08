@@ -3983,6 +3983,9 @@ final class HarnessView {
     if (d instanceof Customize.Removing r) {
       return Customize.confirm(r, k);
     }
+    if (d instanceof McpForm.Open o) {
+      return McpForm.view(o, k);
+    }
     var ui = k.ui();
     var t = k.theme();
     String path;
@@ -4000,6 +4003,7 @@ final class HarnessView {
       case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
       case Harness.GroupEdit _ -> throw new IllegalStateException("drawn by groupEditor");
       case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
+      case McpForm.Open _ -> throw new IllegalStateException("drawn by McpForm");
       case Customize.Form _, Customize.Removing _ ->
           throw new IllegalStateException("drawn by Customize");
       case Crews.Editing _ -> throw new IllegalStateException("drawn by Crews");
