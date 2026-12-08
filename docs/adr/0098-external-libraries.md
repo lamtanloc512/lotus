@@ -59,7 +59,7 @@ A library that is not installed is dimmed, with its install command muted after 
 - Collapse All closes the shelves too.
 - Revealing a JDK package opens the External Libraries row first.
 
-Left out: Maven and Gradle jars. They need a jar's sources opened as a file system per dependency, which the JDK's sources do for one archive only.
+Left out here: Maven and Gradle jars. They need a jar's sources opened as a file system per dependency, which the JDK's sources do for one archive only. ADR 0100 adds them.
 
 Laws in `ImportPathsLawsTest`:
 

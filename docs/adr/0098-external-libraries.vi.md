@@ -59,7 +59,7 @@ Thư viện chưa cài thì mờ đi, lệnh cài hiện màu nhạt phía sau v
 - Collapse All cũng gập luôn các dòng thư viện.
 - Reveal một package của JDK sẽ mở dòng External Libraries trước.
 
-Chưa làm: jar của Maven và Gradle. Chúng cần mở mã nguồn trong jar thành file system cho từng dependency, điều mà mã nguồn JDK mới chỉ làm cho một archive.
+Chưa làm ở đây: jar của Maven và Gradle. Chúng cần mở mã nguồn trong jar thành file system cho từng dependency, điều mà mã nguồn JDK mới chỉ làm cho một archive. ADR 0100 thêm chúng.
 
 Luật trong `ImportPathsLawsTest`:
 
