@@ -465,6 +465,21 @@ class TerminalsTest {
     assertThat(app.state().panes().drop()).isEmpty();
   }
 
+  /** A tab dragged past the window's top edge shows its ghost at the edge. */
+  @Example
+  void aTerminalTabDraggedPastTheWindowsEdgeKeepsItsGhostInside() {
+    var app = pad().send(new Terminals.Toggle()).settle();
+    int id = Terminals.inPanel(app.state()).getFirst().id();
+    var room = new Drag.Room(0, 0, 1200, 800);
+    app.send(
+            new Terminals.DragTerminal(
+                id, new Drag(Drag.Phase.MOVE, -300, -720, 140, -20, room, List.of())))
+        .settle();
+    assertThat(app.faults()).isEmpty();
+    assertThat(app.state().panes().drop()).isPresent();
+    assertThat(app.dump()).doesNotContain("padding=-");
+  }
+
   /**
    * The panel's terminal tabs drag too: among themselves to another place, and up into a pane's
    * strip.

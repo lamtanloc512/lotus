@@ -1151,10 +1151,7 @@ final class PadView {
               .shadow(k.shadowLg())
               .opacity(0.92f);
       return Optional.of(
-          ui.column(ui.row(pill))
-              .padding(Insets.of(drop.get().y() + 10, 0, 0, drop.get().x() + 12))
-              .grow(1)
-              .passThrough(true));
+          ui.column(ui.row(pill)).padding(ghostAt(drop.get())).grow(1).passThrough(true));
     }
     var tab = m.docs().stream().filter(d -> d.id() == drop.get().doc()).findFirst();
     if (tab.isEmpty()) {
@@ -1171,10 +1168,15 @@ final class PadView {
             .shadow(k.shadowLg())
             .opacity(0.92f);
     return Optional.of(
-        ui.column(ui.row(pill))
-            .padding(Insets.of(drop.get().y() + 10, 0, 0, drop.get().x() + 12))
-            .grow(1)
-            .passThrough(true));
+        ui.column(ui.row(pill)).padding(ghostAt(drop.get())).grow(1).passThrough(true));
+  }
+
+  /**
+   * Where a dragged tab's ghost stands: just below and right of the pointer, and inside the window
+   * when the pointer has gone past its top or left edge.
+   */
+  private static Insets ghostAt(Panes.Drop drop) {
+    return Insets.of(Math.max(0, drop.y() + 10), 0, 0, Math.max(0, drop.x() + 12));
   }
 
   /**
