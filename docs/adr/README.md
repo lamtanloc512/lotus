@@ -11,7 +11,7 @@ row to this index, all in the same commit. `CLAUDE.md` only points here.
 | ADR | Decision | Date | In short |
 |---|---|---|---|
 | [0001](0001-runtime-model.md) | Runtime model | 2026-12-02 | both handler styles (`Program.simple`, `Program.of`), our own flexbox in `lotus.core`, Skia behind `lotus.render` |
-| [0002](0002-animation.md) | Animation | 2026-12-02 | `lotus.motion` springs; the runtime animates `transition`, `enter`/`exit` (ghosts) and `cycle` (spin, pulse, shimmer); every duration in `lotus.kit.Motion` |
+| [0002](0002-animation.md) | Animation | 2026-12-02 | `lotus.motion` springs; the runtime animates `transition`, `enter`/`exit` (ghosts) and `cycle` (spin, pulse, shimmer); the focus ring and scrollbars drawn in their box's layer; every duration in `lotus.kit.Motion` |
 | [0003](0003-design-system.md) | Design system | 2026-12-02 | views use `lotus.kit` tokens and components only; fonts belong to the theme |
 | [0004](0004-controls.md) | Controls | 2026-12-02 | one pill shape; `Kit.Size` names a row of `Metrics`; one size, one height, radius and baseline |
 | [0005](0005-rows-shrink.md) | Rows shrink | 2026-12-02 | `flex-shrink: 1`, never below min-content; `giveUp(n)` and `keepEnd()` |

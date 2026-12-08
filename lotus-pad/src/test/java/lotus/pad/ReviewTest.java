@@ -2,6 +2,7 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -15,14 +16,17 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import javax.imageio.ImageIO;
 import lotus.agent.AgentEvent;
 import lotus.agent.FileChange;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
+import lotus.api.Color;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Rect;
 import lotus.core.Size;
@@ -237,6 +241,11 @@ class ReviewTest {
   }
 
   private static LayoutBox<Pad.Msg> reviewPanel(Headless<Pad.Model, Pad.Msg> app) {
+    return entering(app).children().getFirst();
+  }
+
+  /** The box the dialog enters and leaves with: the review's panel, centred. */
+  private static LayoutBox<Pad.Msg> entering(Headless<Pad.Model, Pad.Msg> app) {
     var dialog =
         app.measured().root().children().stream()
             .filter(box ->
@@ -244,7 +253,7 @@ class ReviewTest {
                     && keyed.key().value().equals("dialog"))
             .findFirst()
             .orElseThrow();
-    return dialog.children().getLast().children().getFirst().children().getFirst();
+    return dialog.children().getLast().children().getFirst();
   }
 
   private static Optional<Rect> textBounds(LayoutBox<Pad.Msg> box, String label) {
@@ -439,5 +448,55 @@ class ReviewTest {
             Snapshot.png(app.overlay(), text, options));
       }
     }
+  }
+
+  @Example
+  void aCommentOpenedWithTheReviewComesInWithTheDialogNotBeforeIt() throws IOException {
+    var app = pad(new Editing(), new Browsing(), engine);
+    app.type("Say new").key("enter").settle();
+    var id = app.state().harness().session().id();
+    var line = new Review.Note("Greeting.java", 2, false, "    String text = \"new\";", "");
+    app.send(new Review.OpenAt(id, line)).frame();
+    var ring = app.overlay().ring().orElseThrow();
+    var entering = entering(app);
+    assertThat(app.overlay().layerOf(entering).opacity()).isZero();
+    assertThat(ring.within().map(Interaction.Within::box)).containsSame(entering);
+    var options =
+        new RenderOptions(
+            Theme.light().background(), Theme.light().foreground(), Color.hex(0x0000FF), 1);
+    try (var text = SkiaText.inter()) {
+      var b = ring.bounds();
+      int x = Math.round(b.x());
+      int y = Math.round(b.y() + b.height() / 2);
+      var opening =
+          ImageIO.read(new ByteArrayInputStream(Snapshot.png(app.overlay(), text, options)));
+      assertThat(blueness(opening.getRGB(x, y))).as("no ring before the dialog").isLessThan(0x40);
+      app.settle().idle();
+      assertThat(app.overlay().ring().orElseThrow().within()).isEmpty();
+      var shown =
+          ImageIO.read(new ByteArrayInputStream(Snapshot.png(app.overlay(), text, options)));
+      assertThat(blueness(shown.getRGB(x, y))).as("the ring, with the dialog").isGreaterThan(0x80);
+    }
+  }
+
+  /** How much bluer than red a pixel is: the test's ring is pure blue. */
+  private static int blueness(int argb) {
+    return (argb & 0xFF) - ((argb >> 16) & 0xFF);
+  }
+
+  @Example
+  void sideBySideACommentOpensUnderItsLineNotAfterTheHunk() {
+    var app = pad(new Editing(), new Browsing(), engine);
+    app.type("Say new").key("enter").settle().send(new Review.Show());
+    app.resize(Size.of(1845, 900)).settle().clickOn("Split").settle();
+    var top = textBounds(reviewPanel(app), "Greeting").orElseThrow();
+    var end = textBounds(reviewPanel(app), "}").orElseThrow();
+    app.clickOn("Greeting").settle();
+    var form = textBounds(reviewPanel(app), "Add to Queue").orElseThrow();
+    assertThat(form.y()).isGreaterThan(top.bottom());
+    assertThat(textBounds(reviewPanel(app), "}").orElseThrow().y())
+        .as("the rest of the hunk goes on under the comment")
+        .isGreaterThan(form.bottom())
+        .isGreaterThan(end.y());
   }
 }

@@ -4328,6 +4328,10 @@ public final class Interaction {
      * entering, turning, pulsing, shimmering), else its style's opacity.
      */
     public Stage.Layer layerOf(LayoutBox<?> box) {
+      return layerOf(layers, box);
+    }
+
+    private static Stage.Layer layerOf(Map<LayoutBox<?>, Stage.Layer> layers, LayoutBox<?> box) {
       var layer = layers.get(box);
       if (layer != null) {
         return layer;
@@ -4664,16 +4668,78 @@ public final class Interaction {
    *
    * @param bounds where it is
    * @param alpha how visible: auto-hiding bars (macOS) fade out after scrolling stops
+   * @param within the layer it is drawn in, when its box is inside one
    */
-  public record Scrollbar(Rect bounds, float alpha) {}
+  public record Scrollbar(Rect bounds, float alpha, Optional<Within> within) {
+    public Scrollbar {
+      Objects.requireNonNull(bounds, "bounds");
+      Objects.requireNonNull(within, "within");
+    }
+
+    /** A thumb drawn over the whole frame. */
+    public Scrollbar(Rect bounds, float alpha) {
+      this(bounds, alpha, Optional.empty());
+    }
+  }
 
   /**
    * A focus ring.
    *
    * @param bounds the box it surrounds
    * @param radius that box's corner radius
+   * @param within the layer it is drawn in, when its box is inside one
    */
-  public record Ring(Rect bounds, float radius) {}
+  public record Ring(Rect bounds, float radius, Optional<Within> within) {
+    public Ring {
+      Objects.requireNonNull(bounds, "bounds");
+      Objects.requireNonNull(within, "within");
+    }
+
+    /** A ring drawn over the whole frame. */
+    public Ring(Rect bounds, float radius) {
+      this(bounds, radius, Optional.empty());
+    }
+  }
+
+  /**
+   * The innermost box drawn as a layer this frame ({@link Overlay#layerOf} not plain: entering,
+   * fading, moving, scaled) around something the runtime draws over the tree (a focus ring, a
+   * scrollbar). That thing is drawn in the box's layer after its children, so it comes, goes and
+   * moves with the box and never shows before it.
+   *
+   * <p>Law: {@code bounds} moved by {@code (dx, dy)} is where it goes in the coordinates {@code
+   * box} is painted in, which differ from the screen by the offsets of the boxes scrolling around
+   * it.
+   *
+   * @param box the layered box, compared by identity
+   * @param dx what to add to an x on screen
+   * @param dy what to add to a y on screen
+   */
+  public record Within(LayoutBox<?> box, float dx, float dy) {
+    public Within {
+      Objects.requireNonNull(box, "box");
+    }
+  }
+
+  /**
+   * The innermost box of {@code path[0..i]} drawn as a layer in {@code layers}, with the shift from
+   * the screen into the coordinates it is painted in; empty when none is.
+   */
+  private static <M> Optional<Within> within(
+      Measured<M> measured,
+      Map<LayoutBox<?>, Stage.Layer> layers,
+      List<? extends LayoutBox<M>> path,
+      int i) {
+    for (int j = Math.min(i, path.size() - 1); j >= 0; j--) {
+      var box = path.get(j);
+      if (!Overlay.layerOf(layers, box).plain()) {
+        var screen = measured.screen(path, j);
+        var own = box.bounds();
+        return Optional.of(new Within(box, own.x() - screen.x(), own.y() - screen.y()));
+      }
+    }
+    return Optional.empty();
+  }
 
   /**
    * The focused text input, drawn from its editing state instead of its node.
@@ -5060,10 +5126,14 @@ public final class Interaction {
       State<M> state, Measured<M> laidOut, TextMeasurer text, Platform platform) {
     var measured = placed(state, laidOut);
     double now = state.now();
+    var layers = layers(state, measured);
     var bars = new ArrayList<Scrollbar>();
     for (var thumb : thumbs(state, laidOut, measured, platform, text, true)) {
       if (thumb.alpha() > 0) {
-        bars.add(new Scrollbar(thumb.bar(), thumb.alpha()));
+        var within =
+            FocusTree.find(measured, thumb.id())
+                .flatMap(t -> within(measured, layers, t.path(), t.path().size() - 1));
+        bars.add(new Scrollbar(thumb.bar(), thumb.alpha(), within));
       }
     }
     var styles = styles(state, measured);
@@ -5101,7 +5171,6 @@ public final class Interaction {
     for (var g : state.motion().stage().ghosts()) { // an editor leaving shows the lines it showed
       ghostEditors(state, g.box(), new ArrayList<>(g.id().steps()), editors, text);
     }
-    var layers = layers(state, measured);
     var shades = Stage.shades(state.motion().stage(), now, measured);
     var selected =
         state
@@ -5127,7 +5196,7 @@ public final class Interaction {
     // editors draw no ring; nor does a node a layer covers (a dialog over the page)
     Optional<Ring> ring =
         focus.visible() && target.get().editor().isEmpty() && !covered(measured, target.get())
-            ? Optional.of(ring(measured, target.get()))
+            ? Optional.of(ring(measured, layers, target.get()))
             : Optional.empty();
     boolean caretOn =
         Math.floorMod((long) Math.floor((now - state.motion().caretSince()) / BLINK), 2L) == 0;
@@ -5647,19 +5716,24 @@ public final class Interaction {
     return !path.isEmpty() && !path.contains(target.box());
   }
 
-  private static <M> Ring ring(Measured<M> measured, FocusTree.Target<M> target) {
+  private static <M> Ring ring(
+      Measured<M> measured, Map<LayoutBox<?>, Stage.Layer> layers, FocusTree.Target<M> target) {
     var path = target.path();
     if (target.input().isPresent()) {
       for (int i = path.size() - 2; i >= 0; i--) {
         if (path.get(i).content() instanceof Node.Box<M> b && b.style().border().isPresent()) {
-          return new Ring(measured.screen(path, i), (float) b.style().radius().orElse(0));
+          return new Ring(
+              measured.screen(path, i),
+              (float) b.style().radius().orElse(0),
+              within(measured, layers, path, i));
         }
       }
     }
     var box = target.box();
     float radius =
         box.content() instanceof Node.Box<M> b ? (float) b.style().radius().orElse(0) : 0;
-    return new Ring(measured.screen(target), radius);
+    return new Ring(
+        measured.screen(target), radius, within(measured, layers, path, path.size() - 1));
   }
 
   private static <M> Field field(

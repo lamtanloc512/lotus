@@ -11,7 +11,7 @@ tất cả trong cùng một commit. `CLAUDE.md` chỉ trỏ tới đây.
 | ADR | Quyết định | Ngày | Tóm tắt |
 |---|---|---|---|
 | [0001](0001-runtime-model.vi.md) | Mô hình runtime | 2026-12-02 | cả hai kiểu handler (`Program.simple`, `Program.of`), flexbox tự viết trong `lotus.core`, Skia sau `lotus.render` |
-| [0002](0002-animation.vi.md) | Animation | 2026-12-02 | spring của `lotus.motion`; runtime animate `transition`, `enter`/`exit` (bóng ma) và `cycle` (spin, pulse, shimmer); mọi thời lượng trong `lotus.kit.Motion` |
+| [0002](0002-animation.vi.md) | Animation | 2026-12-02 | spring của `lotus.motion`; runtime animate `transition`, `enter`/`exit` (bóng ma) và `cycle` (spin, pulse, shimmer); vòng focus và thanh cuộn vẽ trong lớp của box chứa chúng; mọi thời lượng trong `lotus.kit.Motion` |
 | [0003](0003-design-system.vi.md) | Design system | 2026-12-02 | view chỉ dùng token và component của `lotus.kit`; font thuộc về theme |
 | [0004](0004-controls.vi.md) | Control | 2026-12-02 | một hình viên thuốc; `Kit.Size` đặt tên một hàng `Metrics`; cùng cỡ thì cùng chiều cao, bo góc và baseline |
 | [0005](0005-rows-shrink.vi.md) | Hàng co | 2026-12-02 | `flex-shrink: 1`, không dưới min-content; `giveUp(n)` và `keepEnd()` |

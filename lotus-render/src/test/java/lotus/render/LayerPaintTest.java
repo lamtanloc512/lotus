@@ -132,6 +132,46 @@ class LayerPaintTest {
     assertThat(rgb(rest, 50, 22)).containsExactly(0xFF, 0, 0);
   }
 
+  @Example
+  void aFocusRingInAnEnteringBoxComesWithTheBoxNotBeforeIt() throws IOException {
+    var accent = Color.hex(0x0000FF);
+    var options = new RenderOptions(PAPER, Color.BLACK, accent, 1);
+    Program<Boolean, Boolean> program =
+        Program.of(
+            false,
+            Cmd.none(),
+            (shown, ui) ->
+                Ui.<Boolean>of()
+                    .column(
+                        shown
+                            ? Ui.<Boolean>of()
+                                .row(
+                                    Ui.<Boolean>of()
+                                        .input("", "", v -> true)
+                                        .autofocus(true)
+                                        .grow(1))
+                                .size(200, 40)
+                                .border(1, INK)
+                                .enter(Offstage.fade(new Spring(0.2, 0)).scaled(0.9f))
+                                .key("form")
+                            : Ui.<Boolean>of().row().key("none"))
+                    .padding(20),
+            (s, msg) -> Next.of(msg));
+    var app = Headless.start(program, Size.of(300, 100), TextMeasurer.monospace(), Platform.MAC);
+    app.settle().send(true).frame();
+    var ring = app.overlay().ring().orElseThrow().bounds();
+    int x = Math.round(ring.x());
+    int y = Math.round(ring.y() + ring.height() / 2);
+    var opening =
+        ImageIO.read(new ByteArrayInputStream(Snapshot.png(app.overlay(), SKIA, options)));
+    assertThat(rgb(opening, x, y))
+        .as("the box is not drawn yet, nor its ring")
+        .containsExactly(0x80, 0x80, 0x80);
+    app.idle();
+    var rest = ImageIO.read(new ByteArrayInputStream(Snapshot.png(app.overlay(), SKIA, options)));
+    assertThat(rgb(rest, x, y)[2]).as("the ring, once the box is there").isGreaterThan(0xC0);
+  }
+
   private static Drawing square(float x) {
     return new Drawing(20, 10, List.of(Drawing.Path.filled("M" + x + " 0h10v10h-10z", RED)));
   }

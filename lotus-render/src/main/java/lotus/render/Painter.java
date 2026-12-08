@@ -61,7 +61,8 @@ import lotus.core.TextSpec;
  * selection of rendered text draws its selected spans behind its glyphs in the selection colour of
  * fields and editors (the accent at 35%), and a focus ring is drawn last: a 3 px halo in {@link
  * RenderOptions#accent()} at half strength around a 1 px accent line, the shadcn {@code
- * focus-visible} look.
+ * focus-visible} look. A ring or a scrollbar inside a box drawn as a layer ({@link
+ * Interaction.Within}) is drawn last in that layer instead, so it comes, goes and moves with it.
  *
  * <p>A box the overlay draws as a {@link Stage.Layer} (fading, entering, leaving, turning, pulsing,
  * shimmering) is moved, scaled and turned about its centre, then drawn with everything in it as one
@@ -98,12 +99,7 @@ public final class Painter {
     PictureCache.SHARED.drain();
     try (var fill = new Paint().setAntiAlias(true)) {
       paint(measured.root(), EVERYWHERE, canvas, text, options, overlay, fill);
-      for (var bar : overlay.scrollbars()) {
-        var r = bar.bounds();
-        fill.setColor(options.text().withAlpha(0.22 * bar.alpha()).argb());
-        canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), r.width() / 2), fill);
-      }
-      overlay.ring().ifPresent(ring -> ring(ring, canvas, options));
+      over(null, canvas, options, overlay, fill);
       overlay.tip().ifPresent(tip -> tip(tip, canvas, text, options));
     }
   }
@@ -227,7 +223,42 @@ public final class Painter {
     paintBoxAndChildren(box, visible, canvas, text, options, overlay, fill);
     layer.frame().ifPresent(p -> shapes(p.drawing(), Layout.fit(p.drawing(), r), canvas, text, ""));
     layer.shimmer().ifPresent(sweep -> shimmer(sweep, r, canvas));
+    over(box, canvas, options, overlay, fill);
     canvas.restoreToCount(save);
+  }
+
+  /**
+   * The scrollbars and the focus ring the runtime draws in {@code layered}'s layer, or over the
+   * whole frame when it is {@code null}: each in the layer of the innermost layered box around it.
+   */
+  private static void over(
+      LayoutBox<?> layered,
+      Canvas canvas,
+      RenderOptions options,
+      Interaction.Overlay overlay,
+      Paint fill) {
+    for (var bar : overlay.scrollbars()) {
+      var within = bar.within().orElse(null);
+      if ((within == null ? null : within.box()) == layered) {
+        var r = moved(bar.bounds(), within);
+        fill.setColor(options.text().withAlpha(0.22 * bar.alpha()).argb());
+        canvas.drawRRect(RRect.makeXYWH(r.x(), r.y(), r.width(), r.height(), r.width() / 2), fill);
+      }
+    }
+    overlay
+        .ring()
+        .ifPresent(ring -> {
+          var within = ring.within().orElse(null);
+          if ((within == null ? null : within.box()) == layered) {
+            ring(moved(ring.bounds(), within), ring.radius(), canvas, options);
+          }
+        });
+  }
+
+  private static Rect moved(Rect r, Interaction.Within within) {
+    return within == null
+        ? r
+        : new Rect(r.x() + within.dx(), r.y() + within.dy(), r.width(), r.height());
   }
 
   /**
@@ -1350,9 +1381,7 @@ public final class Painter {
         canvas, in.placeholder(), TextSpec.of(style).singleLine(), color, r.x(), r.y(), UNBOUNDED);
   }
 
-  private static void ring(Interaction.Ring ring, Canvas canvas, RenderOptions options) {
-    var r = ring.bounds();
-    float radius = ring.radius();
+  private static void ring(Rect r, float radius, Canvas canvas, RenderOptions options) {
     try (var halo =
             new Paint()
                 .setAntiAlias(true)
