@@ -43,7 +43,9 @@ Work of 2026-12-03 on Lotuspad's built-in terminal (`lotus.core.vt`, `Node.Grid`
   only moved up costs nothing. `BoxGlyphs` draws box drawing (read from the Unicode names), blocks and the
   Powerline separators as shapes that fill their cell, with no gap between rows of any height.
 - Reflow: resize wraps the primary screen and its scrollback again; the cursor keeps its character and the
-  prompt stays at the bottom. It runs in the feed, off the UI thread (10,000 rows take 3 to 6 ms).
+  prompt stays at the bottom. It runs in the feed, off the UI thread (10,000 rows take 3 to 6 ms). At a
+  shell's prompt (OSC 133 A, until C) the prompt's rows are blanked and keep their count instead: the shell
+  redraws it by moving up the rows it drew, and a prompt wrapped again would leave copies of itself.
 
 ## Numbers
 
