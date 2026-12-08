@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.syntax;
 
 import java.util.HashMap;
 import java.util.List;

@@ -22,6 +22,7 @@ import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Lsp;
+import lotus.pad.syntax.Languages;
 
 /**
  * The two symbol pickers, fed by the language servers: Go to Symbol in File (⇧⌘O, the active

@@ -20,6 +20,7 @@ import lotus.api.Rope;
 import lotus.api.Syntax;
 import lotus.api.TextRange;
 import lotus.kit.Theme;
+import lotus.pad.syntax.Languages;
 
 /**
  * Edit prediction (task 6.6): when the user stops typing at the end of a line, the model is asked

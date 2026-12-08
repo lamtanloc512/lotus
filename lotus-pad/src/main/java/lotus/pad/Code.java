@@ -56,6 +56,7 @@ import lotus.pad.lsp.Lsp;
 import lotus.pad.lsp.LspPolicy;
 import lotus.pad.lsp.ServerConfig;
 import lotus.pad.lsp.ServerSources;
+import lotus.pad.syntax.Languages;
 
 /**
  * Language features in the editor, from language servers: problems, completion as you type, hover

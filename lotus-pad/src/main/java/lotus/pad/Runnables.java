@@ -20,6 +20,7 @@ import lotus.api.Result;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.pad.syntax.Languages;
 
 /**
  * What a file can run: its program's entry point and its tests, found in its text ({@link #find}),

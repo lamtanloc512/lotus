@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.syntax;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,7 +26,7 @@ import lotus.kit.Theme;
  * imported TextMate or VS Code theme. Pure; each highlighter is made once per language and syntax
  * theme, so editors can remember its work.
  */
-final class Languages {
+public final class Languages {
 
   private Languages() {}
 
@@ -182,13 +182,13 @@ final class Languages {
   }
 
   /** The language of a file name, as the status bar names it and the lexer to use. */
-  record Language(String name, String lexer, String keywords) {
+  public record Language(String name, String lexer, String keywords) {
 
     /**
      * Its TextMate root scope, as grammars name it: {@code source.java}, {@code
      * text.html.markdown}...
      */
-    String scope() {
+    public String scope() {
       return switch (name) {
         case "C++" -> "source.cpp";
         case "Shell" -> "source.shell";
@@ -214,7 +214,7 @@ final class Languages {
      * double quotes); a catalog language closes its family's quotes ({@link LanguageCatalog.Lex}).
      * Languages Lotuspad knows nothing about close nothing.
      */
-    Syntax syntax() {
+    public Syntax syntax() {
       return syntax(true);
     }
 
@@ -222,7 +222,7 @@ final class Languages {
      * {@link #syntax()} closing pairs as typed or not: one value per language and setting, made
      * once.
      */
-    Syntax syntax(boolean autoClose) {
+    public Syntax syntax(boolean autoClose) {
       return SYNTAXES.computeIfAbsent(
           name + (autoClose ? "" : "/off"), _ -> pairs().autoClose(autoClose));
     }
@@ -282,7 +282,7 @@ final class Languages {
     }
 
     /** What opens a block at the end of a line: a colon too in Python and YAML. */
-    String opens() {
+    public String opens() {
       return name.equals("Python") || name.equals("YAML") ? "{([:" : "{([";
     }
   }
@@ -303,7 +303,7 @@ final class Languages {
    * The language a fenced code block's info word names: {@code java}, {@code ts}, {@code python},
    * {@code bash}...
    */
-  static Language ofFence(String word) {
+  public static Language ofFence(String word) {
     var w = word.strip().toLowerCase(Locale.ROOT);
     var ext =
         switch (w) {
@@ -328,7 +328,7 @@ final class Languages {
    * Dockerfile}, {@code .gitignore}, {@code CMakeLists.txt}), then by the extension; one Lotuspad
    * does not know is named by its extension and coloured by nothing.
    */
-  static Language of(String fileName) {
+  public static Language of(String fileName) {
     var base =
         fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1);
     var name = base.toLowerCase(Locale.ROOT);
@@ -447,12 +447,12 @@ final class Languages {
   private static final Map<List<Object>, Highlighter> MADE = new ConcurrentHashMap<>();
 
   /** The highlighter for {@code language} in {@code theme}'s own syntax colours. */
-  static Highlighter highlighter(Language language, Theme theme) {
+  public static Highlighter highlighter(Language language, Theme theme) {
     return highlighter(language, SyntaxTheme.of(theme));
   }
 
   /** The highlighter for {@code language} in {@code syntax}: the same instance every time. */
-  static Highlighter highlighter(Language language, SyntaxTheme syntax) {
+  public static Highlighter highlighter(Language language, SyntaxTheme syntax) {
     return MADE.computeIfAbsent(
         List.of(language, syntax), k -> lexer(language, Palette.of(syntax, language.scope())));
   }
@@ -505,7 +505,7 @@ final class Languages {
    * string, a comment or any other markup. This reads the lexer's kinds, not its colours, so a
    * theme that colours keywords as names does not change it.
    */
-  static boolean names(Language language, CharSequence text, int index) {
+  public static boolean names(Language language, CharSequence text, int index) {
     if (index < 0 || index >= text.length()) {
       return false;
     }

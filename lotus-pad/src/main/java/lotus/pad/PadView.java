@@ -38,6 +38,7 @@ import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
 import lotus.pad.Pad.Panel;
 import lotus.pad.lsp.JdkSources;
+import lotus.pad.syntax.Languages;
 
 /** Lotuspad's view: only kit components and theme tokens. Pure. */
 final class PadView {

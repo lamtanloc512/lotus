@@ -15,6 +15,7 @@ import lotus.api.Indent;
 import lotus.api.Syntax;
 import lotus.git.Git;
 import lotus.kit.Spinners;
+import lotus.pad.syntax.Languages;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

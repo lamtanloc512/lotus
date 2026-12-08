@@ -42,6 +42,7 @@ import lotus.pad.Disk.Eol;
 import lotus.pad.lsp.JdkSources;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Library;
+import lotus.pad.syntax.Languages;
 import lotus.process.ProcessPort;
 
 /**

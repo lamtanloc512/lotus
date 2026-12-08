@@ -19,6 +19,7 @@ import lotus.git.Gutter;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.syntax.Languages;
 
 /**
  * The Agent view's right-hand panel ({@link FilePreview}): a strip of tabs, the overview first and

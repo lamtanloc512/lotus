@@ -22,6 +22,7 @@ import lotus.api.Rope;
 import lotus.api.Style;
 import lotus.kit.SyntaxTheme;
 import lotus.pad.lsp.Lsp;
+import lotus.pad.syntax.Languages;
 
 /**
  * What the language servers add to the shown text besides its problems: inlay hints ({@code

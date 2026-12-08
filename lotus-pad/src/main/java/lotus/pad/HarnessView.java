@@ -55,6 +55,7 @@ import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.syntax.Languages;
 
 /**
  * The harness's views: the sessions and changes in the side panel, the conversation with tool cards

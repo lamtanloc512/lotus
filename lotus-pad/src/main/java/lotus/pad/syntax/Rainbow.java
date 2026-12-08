@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.syntax;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +19,7 @@ import lotus.api.Syntax;
  * <p>Laws ({@code RainbowLawsTest}): tokens stay sorted and apart; a line without brackets is
  * coloured as the other colours it; a closer has the colour of its opener.
  */
-final class Rainbow implements Highlighter {
+public final class Rainbow implements Highlighter {
 
   private static final int LOW = 0xFFFF;
   private static final int DEEPEST = 0x7FFF;
@@ -40,7 +40,7 @@ final class Rainbow implements Highlighter {
    * {@code inner} with the brackets of {@code syntax} in {@code colors} by depth; the same instance
    * for the same three.
    */
-  static Highlighter of(Highlighter inner, Syntax syntax, List<Color> colors) {
+  public static Highlighter of(Highlighter inner, Syntax syntax, List<Color> colors) {
     if (colors.isEmpty()) {
       return inner;
     }
