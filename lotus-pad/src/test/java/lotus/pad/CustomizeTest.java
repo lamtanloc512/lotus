@@ -10,10 +10,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
 import lotus.agent.Json;
 import lotus.agent.PluginStore;
 import lotus.agent.Plugins;
+import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Anchor;
 import lotus.api.Platform;
@@ -107,7 +111,18 @@ class CustomizeTest {
     public void reload() {
       reloads.incrementAndGet();
     }
+
+    @Override
+    public void run(
+        Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+      runs.add(new Run(folder, session, request, mode));
+      super.run(folder, session, request, mode, emit);
+    }
   }
+
+  private record Run(Path folder, String session, String request, Session.Mode mode) {}
+
+  private final List<Run> runs = new CopyOnWriteArrayList<>();
 
   private final List<Path> trashed = new ArrayList<>();
 
@@ -305,6 +320,55 @@ class CustomizeTest {
         .send(new Customize.Submit())
         .settle();
     assertThat(form(app).error()).contains("is there already");
+  }
+
+  @Test
+  void aDraftedCommandIsWrittenOpensAndANewSessionWritesIt() throws IOException {
+    var app = start();
+    var before = app.state().harness().sessions().size();
+    var shown = app.state().harness().session().id();
+    var wish = "Summarise the open pull request,\nthen list what is left to do.";
+    app.send(new Customize.Add(Customize.Adding.COMMAND))
+        .send(new Customize.Name("pr-summary"))
+        .send(new Customize.Wish(wish))
+        .send(new Customize.Whose(true))
+        .send(new Customize.Draft())
+        .settle();
+    var file = root.resolve(".claude/commands/pr-summary.md");
+    assertThat(Files.readString(file))
+        .isEqualTo(NewParts.text(NewParts.Kind.COMMAND, "pr-summary", ""));
+    var h = app.state().harness();
+    assertThat(h.dialog()).isEmpty();
+    assertThat(h.view()).isEqualTo(Harness.View.EDITOR);
+    assertThat(app.state().docs()).anySatisfy(t -> assertThat(t.path()).contains(file));
+    assertThat(h.sessions()).hasSize(before + 1);
+    assertThat(h.session().id()).isNotEqualTo(shown);
+    assertThat(h.session().title()).isEqualTo("Draft command pr-summary");
+    assertThat(runs)
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.session()).isEqualTo(h.session().id());
+          assertThat(r.folder()).isEqualTo(root);
+          assertThat(r.mode()).isEqualTo(app.state().prefs().defaultMode());
+          assertThat(r.request())
+              .isEqualTo(NewParts.prompt(NewParts.Kind.COMMAND, "pr-summary", file, wish));
+        });
+  }
+
+  @Test
+  void draftingAsksWhatItShouldDoAndThePlainPathStartsNoSession() {
+    var app = start();
+    var before = app.state().harness().sessions().size();
+    app.send(new Customize.Add(Customize.Adding.AGENT))
+        .send(new Customize.Name("reviewer2"))
+        .send(new Customize.Draft())
+        .settle();
+    assertThat(form(app).error()).contains("Say what it should do");
+    assertThat(root.resolve(".lotuspad")).doesNotExist();
+    app.send(new Customize.Wish("Reviews diffs")).send(new Customize.Submit()).settle();
+    assertThat(settings.resolve("agents/reviewer2.md")).exists();
+    assertThat(app.state().harness().sessions()).hasSize(before);
+    assertThat(runs).isEmpty();
   }
 
   @Test

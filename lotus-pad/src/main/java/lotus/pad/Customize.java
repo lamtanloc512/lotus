@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +29,7 @@ import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -233,6 +235,8 @@ final class Customize {
    * @param market the marketplace whose plugins it lists, once one was added, or {@code ""}
    * @param busy whether the disk or the network is being asked
    * @param error why the last try failed, or {@code ""}
+   * @param wish what a skill, command or subagent should do, in the user's words, for the agent to
+   *     draft it from, or {@code ""}
    */
   record Form(
       Adding adding,
@@ -241,7 +245,8 @@ final class Customize {
       boolean project,
       String market,
       boolean busy,
-      String error)
+      String error,
+      String wish)
       implements Harness.Dialog {
 
     Form {
@@ -250,6 +255,18 @@ final class Customize {
       Objects.requireNonNull(detail, "detail");
       Objects.requireNonNull(market, "market");
       Objects.requireNonNull(error, "error");
+      Objects.requireNonNull(wish, "wish");
+    }
+
+    Form(
+        Adding adding,
+        String name,
+        String detail,
+        boolean project,
+        String market,
+        boolean busy,
+        String error) {
+      this(adding, name, detail, project, market, busy, error, "");
     }
 
     static Form of(Adding adding) {
@@ -257,11 +274,11 @@ final class Customize {
     }
 
     Form busy(boolean b) {
-      return new Form(adding, name, detail, project, market, b, b ? "" : error);
+      return new Form(adding, name, detail, project, market, b, b ? "" : error, wish);
     }
 
     Form failed(String why) {
-      return new Form(adding, name, detail, project, market, false, why);
+      return new Form(adding, name, detail, project, market, false, why, wish);
     }
   }
 
@@ -279,6 +296,18 @@ final class Customize {
 
   /** Add what the dialog says. */
   record Submit() implements Msg {}
+
+  /** What a new skill, command or subagent should do, as typed. */
+  record Wish(String text) implements Msg {}
+
+  /** Make the part the dialog says, then have a new session draft it from the dialog's wish. */
+  record Draft() implements Msg {}
+
+  /**
+   * The part {@code made} made, for a new session titled {@code title} to draft with the first
+   * request {@code prompt}.
+   */
+  record Drafted(Made made, String title, String prompt) implements Msg {}
 
   /** Install {@code plugin} of marketplace {@code market}. */
   record Install(String market, String plugin) implements Msg {}
@@ -452,7 +481,8 @@ final class Customize {
                               f.project(),
                               f.market(),
                               f.busy(),
-                              f.error()))))
+                              f.error(),
+                              f.wish()))))
               .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
       case Detail(var text) ->
           form(m)
@@ -467,7 +497,8 @@ final class Customize {
                               f.project(),
                               f.market(),
                               f.busy(),
-                              f.error()))))
+                              f.error(),
+                              f.wish()))))
               .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
       case Whose(var project) ->
           form(m)
@@ -482,13 +513,40 @@ final class Customize {
                               project,
                               f.market(),
                               f.busy(),
-                              f.error()))))
+                              f.error(),
+                              f.wish()))))
               .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
       case Submit() ->
           form(m)
               .filter(f -> !f.busy())
-              .map(f -> submit(m, f, env))
+              .map(f -> submit(m, f, env, false))
               .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
+      case Wish(var text) ->
+          form(m)
+              .map(f ->
+                  Next.<Pad.Model, Pad.Msg>of(
+                      dialog(
+                          m,
+                          new Form(
+                              f.adding(),
+                              f.name(),
+                              f.detail(),
+                              f.project(),
+                              f.market(),
+                              f.busy(),
+                              f.error(),
+                              text))))
+              .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
+      case Draft() ->
+          form(m)
+              .filter(f -> !f.busy() && f.adding().part().isPresent())
+              .map(f -> submit(m, f, env, true))
+              .orElseGet(() -> Next.<Pad.Model, Pad.Msg>of(m));
+      case Drafted(var made, var title, var prompt) -> {
+        var opened = update(m, made, env);
+        var started = Harness.start(opened.state(), title, made.root(), prompt, env);
+        yield Next.of(started.state(), opened.cmd().combine(started.cmd()));
+      }
       case Install(var market, var plugin) ->
           form(m)
               .filter(f -> !f.busy())
@@ -665,8 +723,12 @@ final class Customize {
     return agent.settingsFolder().orElseThrow(() -> new IOException("Settings are not kept here"));
   }
 
-  /** Checks the dialog's fields, then makes what it asks for off the UI thread. */
-  private static Next<Pad.Model, Pad.Msg> submit(Pad.Model m, Form f, Pad.Env env) {
+  /**
+   * Checks the dialog's fields, then makes what it asks for off the UI thread; a skill, command or
+   * subagent made to be {@code drafted} goes on to a new session that writes it.
+   */
+  private static Next<Pad.Model, Pad.Msg> submit(
+      Pad.Model m, Form f, Pad.Env env, boolean drafted) {
     var agent = env.agent();
     var root = root(m);
     Cmd<Pad.Msg> work;
@@ -695,8 +757,12 @@ final class Customize {
         if (problem.isPresent()) {
           return Next.of(dialog(m, f.failed(problem.get())));
         }
+        if (drafted && f.wish().isBlank()) {
+          return Next.of(dialog(m, f.failed("Say what it should do, for the agent to draft it")));
+        }
         boolean project = f.project();
         var description = f.detail();
+        var wish = f.wish();
         work =
             Cmd.perform(
                 () -> {
@@ -709,9 +775,17 @@ final class Customize {
                   Files.writeString(
                       file, NewParts.text(kind, name, description), StandardOpenOption.CREATE_NEW);
                   agent.reload();
-                  return new Made(root, agent.setup(root), Optional.of(file), Optional.empty());
+                  var made = new Made(root, agent.setup(root), Optional.of(file), Optional.empty());
+                  Msg next =
+                      drafted
+                          ? new Drafted(
+                              made,
+                              "Draft " + kind.label.toLowerCase(Locale.ROOT) + " " + name,
+                              NewParts.prompt(kind, name, file, wish))
+                          : made;
+                  return next;
                 },
-                r -> r.fold(made -> made, Refused::new));
+                r -> r.fold(msg -> msg, Refused::new));
       }
       case PLUGIN -> {
         var text = f.detail().strip();
@@ -988,6 +1062,7 @@ final class Customize {
                       k.segment("You · ~/.lotuspad", !f.project(), new Whose(false)),
                       k.segment("This project · .claude", f.project(), new Whose(true))))
               .key("whose"));
+      parts.add(field(k, "What should it do?", wish(f, k)).key("wish"));
     }
     if (f.adding() == Adding.PLUGIN && !f.market().isEmpty()) {
       parts.add(shelf(m, f, k).key("shelf"));
@@ -1015,6 +1090,18 @@ final class Customize {
                 submit,
                 Kit.Variant.PRIMARY,
                 Kit.Size.SM);
+    var drafts = !f.busy() && f.adding().part().isPresent();
+    var draft =
+        drafts
+            ? k.button(
+                "Draft with the agent",
+                new Draft(),
+                f.wish().isBlank() ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY,
+                Kit.Size.SM)
+            : ui.row();
+    if (drafts && !f.wish().isBlank()) {
+      go = k.button("Create", submit, Kit.Variant.SECONDARY, Kit.Size.SM);
+    }
     parts.add(
         ui.row(
                 f.busy() ? k.spinner(14, t.mutedForeground()) : ui.row(),
@@ -1024,7 +1111,8 @@ final class Customize {
                     cancel,
                     Kit.Variant.GHOST,
                     Kit.Size.SM),
-                go)
+                go,
+                draft)
             .gap(t.space(2))
             .align(Align.CENTER)
             .key("buttons"));
@@ -1042,6 +1130,43 @@ final class Customize {
             .onKey("escape", cancel);
     var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
     return k.modal(scrim, panel);
+  }
+
+  /**
+   * The multi-line field where the user says what a new part should do, for the agent to draft it;
+   * ⌘↩ drafts.
+   */
+  private static Node<Pad.Msg> wish(Form f, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    float size = t.size(Type.SM);
+    int lines = Math.clamp(f.wish().split("\n", -1).length, 3, 8);
+    var editor =
+        ui.editor(f.wish(), Wish::new)
+            .label("What should it do?")
+            .lineNumbers(false)
+            .style(
+                Style.empty()
+                    .fontSize(size)
+                    .lineHeight(1.5f)
+                    .color(t.foreground())
+                    .height(lines * size * 1.5f + 2))
+            .captures(Map.of("mod-enter", new Draft()))
+            .key("wish-editor");
+    var hint =
+        f.wish().isEmpty()
+            ? ui.column(
+                    k.text("Describe it, and the agent drafts the file (⌘↩)", Type.SM)
+                        .color(t.mutedForeground())
+                        .maxLines(1))
+                .padding(Insets.of(0, 0, 0, size * 0.6f))
+            : ui.row();
+    Node<Pad.Msg> field = ui.stack(hint, editor);
+    return ui.column(field)
+        .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+        .radius(t.radiusMd())
+        .border(1, t.fieldBorder())
+        .background(t.fieldBackground());
   }
 
   /**
@@ -1159,11 +1284,14 @@ final class Customize {
           "A command Lotuspad starts, or an address it calls. It goes in ~/.lotuspad/mcp.json, and"
               + " the agent connects with its next request.";
       case SKILL ->
-          "Instructions the agent loads when a task needs them. The file opens for you to write.";
+          "Instructions the agent loads when a task needs them. The file opens for you to write,"
+              + " or the agent drafts it from what you describe.";
       case COMMAND ->
-          "A prompt you start with /name in the composer. The file opens for you to write.";
+          "A prompt you start with /name in the composer. The file opens for you to write, or the"
+              + " agent drafts it from what you describe.";
       case AGENT ->
-          "A helper the agent can hand a focused task to. The file opens for you to write.";
+          "A helper the agent can hand a focused task to. The file opens for you to write, or the"
+              + " agent drafts it from what you describe.";
       case PLUGIN ->
           "A marketplace in the Claude Code format (owner/repo or a git address) lists plugins to"
               + " install; a folder with a plugin installs it.";
