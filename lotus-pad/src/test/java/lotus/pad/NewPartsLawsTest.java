@@ -131,6 +131,33 @@ class NewPartsLawsTest {
     assertThat(file.startsWith(base.resolve(kind.folder))).isTrue();
   }
 
+  @Property
+  void aDraftsPromptNamesItsFileAndHoldsTheWishVerbatim(
+      @ForAll("names") String name, @ForAll NewParts.Kind kind, @ForAll String wish) {
+    var file = NewParts.file(kind, Path.of("/home/me/project/.claude"), name);
+    var prompt = NewParts.prompt(kind, name, file, wish);
+    assertThat(prompt).contains(file.toString()).contains(wish).contains("one file only");
+  }
+
+  @Property
+  void aDraftsPromptGivesTheRulesOfItsKind(
+      @ForAll("names") String name, @ForAll NewParts.Kind kind, @ForAll String wish) {
+    Assume.that(!wish.contains("$ARGUMENTS") && !wish.contains("tools:"));
+    var prompt = NewParts.prompt(kind, name, NewParts.file(kind, Path.of("/b"), name), wish);
+    switch (kind) {
+      case SKILL ->
+          assertThat(prompt)
+              .contains("SKILL.md", "name: " + name, "description:", "when to use it")
+              .doesNotContain("$ARGUMENTS", "tools:");
+      case COMMAND ->
+          assertThat(prompt).contains("/" + name, "$ARGUMENTS").doesNotContain("tools:");
+      case AGENT ->
+          assertThat(prompt)
+              .contains("name: " + name, "description:", "tools:", "model:")
+              .doesNotContain("$ARGUMENTS");
+    }
+  }
+
   @Example
   void whatCannotBeAServerSaysWhy() {
     assertThat(NewParts.server("", "npx x")).isInstanceOf(Result.Err.class);
