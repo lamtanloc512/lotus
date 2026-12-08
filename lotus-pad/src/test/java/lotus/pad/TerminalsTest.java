@@ -43,7 +43,12 @@ import lotus.process.ProcessEvent;
 import lotus.process.ProcessId;
 import lotus.process.ProcessPort;
 import lotus.process.WindowSize;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
@@ -831,6 +836,47 @@ class TerminalsTest {
         .containsEntry("TERM_PROGRAM", "Lotuspad");
     assertThat(Terminals.environment(Map.of("LANG", "vi_VN.UTF-8"))).doesNotContainKey("LANG");
     assertThat(Terminals.environment(Map.of("LC_ALL", "C.UTF-8"))).doesNotContainKey("LANG");
+  }
+
+  /**
+   * Law: a task's environment holds every variable of the login shell, under the terminal's own
+   * ({@code TERM}...) and under those the user adds; a locale from the login shell is kept.
+   */
+  @Property
+  void theLoginShellsVariablesLieUnderTheTerminalsAndTheUsers(
+      @ForAll("variables") Map<String, String> login,
+      @ForAll("variables") Map<String, String> extra) {
+    var env = Terminals.environment(Map.of(), login, extra);
+    for (var e : login.entrySet()) {
+      if (!extra.containsKey(e.getKey()) && !Terminals.ENVIRONMENT.containsKey(e.getKey())) {
+        assertThat(env).containsEntry(e.getKey(), e.getValue());
+      }
+    }
+    Terminals.ENVIRONMENT.forEach(
+        (k, v) -> assertThat(env).containsEntry(k, extra.getOrDefault(k, v)));
+    assertThat(env).containsAllEntriesOf(extra);
+  }
+
+  @Provide
+  Arbitrary<Map<String, String>> variables() {
+    return Arbitraries.maps(
+            Arbitraries.of("PATH", "JAVA_HOME", "TERM", "LANG", "GOPATH", "COLORTERM"),
+            Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8))
+        .ofMaxSize(5);
+  }
+
+  @Example
+  void aTaskFindsTheJavaHomeTheShellSetAndItsLocale() {
+    var env =
+        Terminals.environment(
+            Map.of("PATH", "/usr/bin"),
+            Map.of(
+                "JAVA_HOME", "/sdk/java", "PATH", "/sdk/java/bin:/usr/bin", "LANG", "vi_VN.UTF-8"),
+            Map.of());
+    assertThat(env)
+        .containsEntry("JAVA_HOME", "/sdk/java")
+        .containsEntry("PATH", "/sdk/java/bin:/usr/bin")
+        .containsEntry("LANG", "vi_VN.UTF-8");
   }
 
   @Example
