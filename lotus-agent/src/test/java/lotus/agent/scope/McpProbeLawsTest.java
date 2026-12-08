@@ -57,7 +57,7 @@ class McpProbeLawsTest {
             "dies",
             McpServers.Kind.STDIO,
             "sh",
-            List.of("-c", "echo 'missing GITHUB_TOKEN' >&2; exit 3"),
+            List.of("-c", "echo 'missing GITHUB_TOKEN' >&2; sleep 1; exit 3"),
             Map.of(),
             "",
             Map.of());

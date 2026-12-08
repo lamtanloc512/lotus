@@ -25,7 +25,9 @@ import lotus.agent.McpServers;
  * Connects to an MCP server once, with the client the agent uses (the MCP SDK's, as {@link
  * Agents#connect} builds it), lists its tools and closes: what the add dialog does before it saves
  * a server. Blocks for at most the time given; call it off the UI thread. A failure never throws:
- * it comes back as {@link Outcome.Failed} with the last lines the server wrote to its error stream.
+ * it comes back as {@link Outcome.Failed} with the last lines the server wrote to its error stream,
+ * as the SDK hands them over: it stops reading that stream once standard output closes, so a server
+ * that exits at once may lose its last lines.
  */
 public final class McpProbe {
 
@@ -66,6 +68,7 @@ public final class McpProbe {
    */
   public static Outcome probe(McpServers.Server server, Map<String, String> env, Duration timeout) {
     var tail = new Tail(TAIL);
+    String why;
     try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
       var holder =
           new Object() {
@@ -82,17 +85,17 @@ public final class McpProbe {
       } catch (TimeoutException e) {
         task.cancel(true);
         close(holder.open);
-        return new Outcome.Failed(
-            "It did not answer in " + timeout.toSeconds() + " s", tail.lines());
+        why = "It did not answer in " + timeout.toSeconds() + " s";
       } catch (ExecutionException e) {
         close(holder.open);
-        return new Outcome.Failed(message(e.getCause()), tail.lines());
+        why = message(e.getCause());
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         close(holder.open);
-        return new Outcome.Failed("Stopped", tail.lines());
+        why = "Stopped";
       }
     }
+    return new Outcome.Failed(why, tail.lines());
   }
 
   private interface Opened {
