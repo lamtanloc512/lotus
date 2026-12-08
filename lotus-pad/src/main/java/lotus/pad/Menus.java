@@ -642,8 +642,9 @@ final class Menus {
         var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
         var projects = files.projects();
         if (jdk.isPresent()) {
-          expanded.add(m.root());
-          var heading = new Tree.Heading(m.root()).id();
+          var project = PadView.javaProject(m);
+          expanded.add(project);
+          var heading = new Tree.Heading(project).id();
           if (!projects.tree().shelves().contains(heading)) {
             projects = projects.tree(projects.tree().toggled(heading));
           }

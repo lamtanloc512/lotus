@@ -224,6 +224,31 @@ class ExternalLibrariesTest {
   }
 
   @Example
+  void theJdkShowsUnderTheJavaProjectNotUnderAWorkingProjectInAnotherLanguage() throws IOException {
+    Files.writeString(root.resolve("pom.xml"), "<project><artifactId>app</artifactId></project>\n");
+    var go = Files.createTempDirectory("external-go").toRealPath();
+    try {
+      Files.writeString(go.resolve("main.go"), "package main\n\nfunc main() {}\n");
+      var app = pad(new Port());
+      app.send(new Projects.Open(go)).settle();
+      assertThat(app.state().root()).isEqualTo(go);
+      assertThat(PadView.javaProject(app.state())).isEqualTo(root);
+      if (!app.state().expanded().contains(root)) {
+        app.send(new Pad.Toggle(root)).settle();
+      }
+      app.press("External Libraries").settle();
+      var dump = app.dump();
+      assertThat(dump).contains("JDK 25.0.4");
+      assertThat(dump.indexOf("JDK 25.0.4"))
+          .isGreaterThan(dump.indexOf("Other Projects".toUpperCase()));
+    } finally {
+      try (var walk = Files.walk(go)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  @Example
   void aFileOfTheJdkOpensAsItsTypesReadOnlySource() {
     var port = new Port();
     var app = pad(port);

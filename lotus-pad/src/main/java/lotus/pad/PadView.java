@@ -923,15 +923,32 @@ final class PadView {
   }
 
   /**
+   * The project the JDK's row is shown under: the first of {@link #folders} that holds a JVM build
+   * module, else the working project. One project, so the JDK is one row.
+   */
+  static Path javaProject(Model m) {
+    var modules = m.projects().tree().modules();
+    for (var folder : folders(m)) {
+      for (var module : modules) {
+        if (module.startsWith(folder)) {
+          return folder;
+        }
+      }
+    }
+    return m.root();
+  }
+
+  /**
    * The External Libraries rows of {@code project}, at the bottom of its entries: the heading, then
-   * while it is open the JDK of the working project, each library at the top or in its group (and a
-   * package in its scope), and the folders of each open library, listed as they are opened.
+   * while it is open the JDK when {@code project} is the {@link #javaProject}, each library at the
+   * top or in its group (and a package in its scope), and the folders of each open library, listed
+   * as they are opened.
    */
   private static void shelf(Model m, Path project, List<Row> out) {
     var facts = m.projects().tree();
     var libs = facts.libraries().getOrDefault(project, List.of());
     var jdk =
-        project.equals(m.root())
+        project.equals(javaProject(m))
             ? m.code().servers().jdk().found()
             : Optional.<JdkSources.Root>empty();
     if (libs.isEmpty() && jdk.isEmpty()) {
