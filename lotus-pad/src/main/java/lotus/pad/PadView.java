@@ -1202,7 +1202,7 @@ final class PadView {
     for (var seg : h.layout().segments(shownTabs)) {
       switch (seg) {
         case TabGroups.Plain p ->
-            sessionPill(m, k, p.id(), index, longest, whole).ifPresent(pills::add);
+            sessionPill(m, k, p.id(), index, longest, whole, false).ifPresent(pills::add);
         case TabGroups.Group g -> pills.add(group(m, k, g, index, longest, whole));
       }
     }
@@ -1313,7 +1313,7 @@ final class PadView {
             .key("group-chip-" + g.root()));
     for (int i = 0; i < shown.size(); i++) {
       var id = shown.get(i);
-      var pill = sessionPill(m, k, id, index, longest, whole).orElseThrow();
+      var pill = sessionPill(m, k, id, index, longest, whole, i == current).orElseThrow();
       var beside =
           current < 0
               ? Kit.Beside.NONE
@@ -1329,9 +1329,18 @@ final class PadView {
     return k.group(hue, row).key("session-group-" + g.root());
   }
 
-  /** Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there. */
+  /**
+   * Session {@code id}'s pill, with the drop bar beside it when a dragged tab would land there;
+   * unfilled when {@code framed}, the shown tab of a group, whose frame is its fill.
+   */
   private static Optional<Node.Keyed<Msg>> sessionPill(
-      Model m, Kit<Msg> k, String id, Map<String, Integer> index, int longest, boolean whole) {
+      Model m,
+      Kit<Msg> k,
+      String id,
+      Map<String, Integer> index,
+      int longest,
+      boolean whole,
+      boolean framed) {
     var ui = k.ui();
     var t = k.theme();
     var h = m.harness();
@@ -1369,6 +1378,9 @@ final class PadView {
             .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
             .onDrag(Axis.ROW, drag -> new Harness.DragSession(id, drag))
             .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
+    if (framed) {
+      pill = pill.background(Color.TRANSPARENT);
+    }
     if (gone) {
       pill = pill.opacity(0.6f);
     }

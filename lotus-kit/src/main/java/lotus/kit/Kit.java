@@ -837,7 +837,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     float line = high - w / 2;
     float turn = rc - w / 2;
     float reach = g / 2 + 1.5f * w;
-    var under = theme.selected();
+    var under = groupFill();
     if (before) {
       float side = wide + g / 2 + w / 2;
       String curve =
@@ -931,7 +931,7 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     float r = m.radius();
     float lift = GROUP_LIFT;
     float tall = m.height() + g + w + lift;
-    var under = theme.selected();
+    var under = groupFill();
     float sides = tall - (g + w + r);
     var outline =
         ui.column(ui.column().radius(r).border(w, hue).background(under).height(sides + r))
@@ -950,6 +950,15 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
                 .align(Align.STRETCH)
                 .height(tall))
         .padding(Insets.symmetric(0, g / 2));
+  }
+
+  /**
+   * What a group's shown tab is filled with: the selected colour as it reads on the window's grey,
+   * made opaque, so the group's line under the tab is hidden and the frame, its corners and the tab
+   * read as one surface however much of the selected colour is see-through.
+   */
+  private Color groupFill() {
+    return Colors.over(theme.selected(), theme.muted());
   }
 
   /**
