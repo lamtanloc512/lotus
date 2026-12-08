@@ -526,7 +526,7 @@ final class PadView {
                 press)
             .height(look.tall());
     row = named(row, Style.empty().fontSize(look.textSize()));
-    if (r.folder() && (look.boldFolders() && !r.project() || r.shape() == Tree.Shape.MODULE)) {
+    if (r.folder() && look.boldFolders() && !r.project()) {
       row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
     }
     if (r.project() && !key.lit() && r.shape() != Tree.Shape.MODULE) {

@@ -71,7 +71,10 @@ class ProjectTreeTest {
         .isEqualTo(Tree.Shape.RESOURCES_ROOT);
     assertThat(shape(app, root.resolve("docs"))).isEqualTo(Tree.Shape.PLAIN);
     assertThat(shape(app, pkg.resolve("files"))).isEqualTo(Tree.Shape.PACKAGE);
-    assertThat(app.dump()).contains("text \"lotus-pad\"").contains("weight=700");
+    assertThat(app.dump())
+        .as("a module reads in the usual weight")
+        .contains("text \"lotus-pad\"")
+        .doesNotContain("weight=700");
   }
 
   @Example
