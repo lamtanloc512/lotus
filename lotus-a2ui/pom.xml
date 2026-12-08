@@ -20,5 +20,18 @@
             <artifactId>lotus-kit</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <!-- tests lay surfaces out; ChipShots paints them -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-render</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
