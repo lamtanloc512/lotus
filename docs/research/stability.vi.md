@@ -242,7 +242,7 @@ Các lần resize bằng script bị System Events điều nhịp (khoảng 30 m
 
 ### Câu trả lời đang stream bên cạnh editor (mới)
 
-[ADR 0090](../adr/0090-streaming-beside-the-editor.vi.md). `FrameBench beside` (mới: view Editor mở một file Java 3.000 dòng, cuộc trò chuyện ở panel bên phải, 80 mẩu mỗi giây, 240 frame) và `FrameBench agent` (cuộc trò chuyện một mình), `-Dbench.record=true`, 2.000 item, trên Apple M3 Pro. Mỗi bên chạy hai lần, trên `dev` (b8b6ab53) và trên thay đổi này; trung vị mỗi frame stream, và số byte một frame cấp phát (mới có trong `FrameBench`):
+[ADR 0092](../adr/0092-streaming-beside-the-editor.vi.md). `FrameBench beside` (mới: view Editor mở một file Java 3.000 dòng, cuộc trò chuyện ở panel bên phải, 80 mẩu mỗi giây, 240 frame) và `FrameBench agent` (cuộc trò chuyện một mình), `-Dbench.record=true`, 2.000 item, trên Apple M3 Pro. Mỗi bên chạy hai lần, trên `dev` (b8b6ab53) và trên thay đổi này; trung vị mỗi frame stream, và số byte một frame cấp phát (mới có trong `FrameBench`):
 
 | Trường hợp | Trước | Sau |
 |---|---|---|

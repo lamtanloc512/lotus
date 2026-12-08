@@ -1,6 +1,6 @@
 # 90. Câu trả lời đang stream bên cạnh editor
 
-> Bản đọc tiếng Việt của [0090-streaming-beside-the-editor.md](0090-streaming-beside-the-editor.md). Sửa bản này thì sửa bản kia trong cùng commit.
+> Bản đọc tiếng Việt của [0092-streaming-beside-the-editor.md](0092-streaming-beside-the-editor.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-08
 - **Trạng thái:** Đã chấp nhận

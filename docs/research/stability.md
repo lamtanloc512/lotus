@@ -242,7 +242,7 @@ The scripted resizes are paced by System Events (about 30 ms each), so the time 
 
 ### A reply streaming beside the editor (new)
 
-[ADR 0090](../adr/0090-streaming-beside-the-editor.md). `FrameBench beside` (new: the Editor view with a 3,000-line Java file open and the conversation in the right panel, 80 pieces a second, 240 frames) and `FrameBench agent` (the conversation alone), `-Dbench.record=true`, 2,000 items, on an Apple M3 Pro. Two runs each on `dev` (b8b6ab53) and on the change; medians per streamed frame, and the bytes a frame allocates (new in `FrameBench`):
+[ADR 0092](../adr/0092-streaming-beside-the-editor.md). `FrameBench beside` (new: the Editor view with a 3,000-line Java file open and the conversation in the right panel, 80 pieces a second, 240 frames) and `FrameBench agent` (the conversation alone), `-Dbench.record=true`, 2,000 items, on an Apple M3 Pro. Two runs each on `dev` (b8b6ab53) and on the change; medians per streamed frame, and the bytes a frame allocates (new in `FrameBench`):
 
 | Case | Before | After |
 |---|---|---|
