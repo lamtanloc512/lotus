@@ -315,6 +315,14 @@ final class WorkbenchSettings {
             "Each file's icon.",
             true),
         toggle(
+            "project_panel.compact_packages",
+            p,
+            "Project panel",
+            "Compact packages",
+            "Under a source root, a chain of folders that each hold only one folder shows as"
+                + " one row, a package such as lotus.pad.",
+            true),
+        toggle(
             "project_panel.folder_icons",
             p,
             "Project panel",

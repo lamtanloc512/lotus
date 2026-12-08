@@ -40,6 +40,7 @@ import lotus.pad.Pad.Panel;
 import lotus.pad.agent.TabGroups;
 import lotus.pad.commands.Keymap;
 import lotus.pad.commands.ZedKeys;
+import lotus.pad.files.Builds.Root;
 import lotus.pad.files.FileSymbols;
 import lotus.pad.files.Picked;
 import lotus.pad.lsp.JdkSources;
@@ -278,7 +279,27 @@ final class PadView {
    * {@code project} a project's own folder, the top of its entries when the panel shows several
    * projects ({@link #folders}).
    */
-  record Row(Path path, boolean folder, int depth, int hidden, boolean project) {
+  record Row(
+      Path path,
+      boolean folder,
+      int depth,
+      int hidden,
+      boolean project,
+      List<Path> chain,
+      Tree.Shape shape) {
+    Row {
+      chain = List.copyOf(chain);
+    }
+
+    Row(Path path, boolean folder, int depth, int hidden, boolean project) {
+      this(path, folder, depth, hidden, project, List.of(), Tree.Shape.PLAIN);
+    }
+
+    /** The package name a row of several folders shows ({@link Tree#chain}). */
+    Optional<String> compact() {
+      return chain.size() > 1 ? Optional.of(Tree.label(chain)) : Optional.empty();
+    }
+
     Row(Path path, boolean folder, int depth, int hidden) {
       this(path, folder, depth, hidden, false);
     }
@@ -322,7 +343,7 @@ final class PadView {
                     .orElseGet(() -> ui.row()),
                 hidden)
             .align(Align.CENTER);
-    var header = header(k, folders(m).size() > 1 ? "Projects" : name, Optional.of(actions));
+    var header = header(k, folders(m).size() > 1 ? "Projects" : "Project", Optional.of(actions));
     var reveal = picked.reveal().orElse(null);
     var selected = reveal == null ? current : reveal.path();
     float tall = treeRow(m.prefs());
@@ -338,7 +359,8 @@ final class PadView {
             Workbench.on(m, "project_panel.bold_folder_labels"),
             Workbench.on(m, "project_panel.git_status"));
     var keyed = new ArrayList<Node.Keyed<Msg>>(rows.size() + 3);
-    int projectRows = 0;
+    int projectRows = folders(m).size() > 1 ? 0 : 2;
+    var names = m.projects().tree().names();
     var jdk = m.code().servers().jdk().found();
     for (var r : rows) {
       if (r.project() && projectRows++ < 2) {
@@ -358,7 +380,9 @@ final class PadView {
               look.tints() && !JdkSources.holds(r.path())
                   ? Changes.tint(m, r.path(), r.folder())
                   : Optional.empty(),
-              jdk.filter(j -> r.path().equals(j.zip())).map(JdkSources.Root::label));
+              jdk.filter(j -> r.path().equals(j.zip())).map(JdkSources.Root::label),
+              r.project() ? Optional.ofNullable(names.get(r.path())) : Optional.empty(),
+              r.project() && r.path().getParent() != null ? Welcome.shown(HOME, r.path()) : "");
       keyed.add(ROWS.get(key, x -> row(x, k)));
     }
     // no gap: the guides run on
@@ -417,7 +441,12 @@ final class PadView {
       boolean lit,
       Optional<Picked.Reveal> reveal,
       Optional<Git.Tint> tint,
-      Optional<String> name) {}
+      Optional<String> name,
+      Optional<String> build,
+      String where) {}
+
+  /** The user's home folder, which a project's path is shown under with a tilde. */
+  private static final Path HOME = Path.of(System.getProperty("user.home", "/"));
 
   /**
    * The rows drawn lately: enough for a panel of many open folders, so drawing it in order never
@@ -454,6 +483,7 @@ final class PadView {
             : ui.row().width(14);
     var label =
         key.name()
+            .or(r::compact)
             .orElseGet(() ->
                 r.path().getFileName() == null
                     ? r.path().toString()
@@ -465,12 +495,19 @@ final class PadView {
             ? k.icon(Icons.PACKAGE, GLYPH)
             : !pictured
                 ? ui.row().width(0)
-                : r.folder() ? folderGlyph(k, label, open, GLYPH) : fileGlyph(k, label, GLYPH);
+                : r.folder()
+                    ? shapedFolder(k, r.shape(), label, open)
+                    : r.shape().type()
+                        ? typeGlyph(k, r.shape(), GLYPH)
+                        : fileGlyph(k, label, GLYPH);
     // one click shows a file in the preview tab; a double click keeps it open
     // a plain click picks the row alone; the command key adds or takes it away, Shift picks a
     // range, as Zed
     Msg opens = library ? new Code.OpenJdkFile(r.path(), false) : new Pad.Open(r.path(), false);
-    Msg then = r.folder() ? new Pad.Toggle(r.path()) : opens;
+    Msg then =
+        !r.folder()
+            ? opens
+            : r.chain().isEmpty() ? new Pad.Toggle(r.path()) : new Tree.ToggleChain(r.chain());
     Msg press = library ? then : new Menus.PickOne(r.path(), then);
     Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
     var row =
@@ -482,11 +519,14 @@ final class PadView {
                 press)
             .height(look.tall());
     row = named(row, Style.empty().fontSize(look.textSize()));
-    if (r.folder() && look.boldFolders() && !r.project()) {
+    if (r.folder() && (look.boldFolders() && !r.project() || r.shape() == Tree.Shape.MODULE)) {
       row = named(row, Style.empty().fontWeight(FontWeight.BOLD));
     }
-    if (r.project() && !key.lit()) {
+    if (r.project() && !key.lit() && r.shape() != Tree.Shape.MODULE) {
       row = named(row, Style.empty().color(t.info()));
+    }
+    if (r.project()) {
+      row = described(k, row, key.build().filter(b -> !b.equals(label)), key.where(), look);
     }
     var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1);
     var item =
@@ -616,6 +656,73 @@ final class PadView {
         .orElseGet(() -> k.icon(open ? Icons.FOLDER_OPEN : Icons.FOLDER, side));
   }
 
+  /**
+   * A project's row {@code item} with the build's name in brackets when it differs from the
+   * folder's, then the folder's path, muted, giving way first when the panel is narrow.
+   */
+  private static Node.Box<Msg> described(
+      Kit<Msg> k, Node.Box<Msg> item, Optional<String> build, String where, RowLook look) {
+    var t = k.theme();
+    var children = new ArrayList<Node<Msg>>();
+    boolean named = false;
+    for (var c : item.children()) {
+      if (!named && c instanceof Node.Text<Msg> name) {
+        children.add(name.style(Style.empty().grow(0).noWrap(true)));
+        build.ifPresent(
+            b -> children.add(k.text("[" + b + "]", Type.SM).fontSize(look.textSize()).noWrap()));
+        if (!where.isEmpty()) {
+          children.add(
+              k.text(where, Type.XS)
+                  .color(t.mutedForeground())
+                  .maxLines(1)
+                  .keepEnd()
+                  .width(0)
+                  .grow(1));
+        }
+        named = true;
+      } else {
+        children.add(c);
+      }
+    }
+    return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
+  }
+
+  /**
+   * The picture of a folder by its {@link Tree.Shape}: a module, a source, test or resources root,
+   * a package, else its own by name ({@link #folderGlyph}).
+   */
+  static Node<Msg> shapedFolder(Kit<Msg> k, Tree.Shape shape, String name, boolean open) {
+    var icon =
+        switch (shape) {
+          case MODULE -> Optional.of("folder-modules");
+          case SOURCE_ROOT -> Optional.of("folder-blue-code");
+          case TEST_ROOT -> Optional.of("folder-green-code");
+          case RESOURCES_ROOT -> Optional.of("folder-yellow");
+          case TEST_RESOURCES_ROOT -> Optional.of("folder-green");
+          case PACKAGE -> Optional.of("folder-gray");
+          default -> Optional.<String>empty();
+        };
+    return icon.flatMap(i -> symbol(k, i, GLYPH))
+        .orElseGet(() -> folderGlyph(k, name, open, GLYPH));
+  }
+
+  /**
+   * The picture of a Java or Kotlin type of {@code shape}, {@code side} wide: a disc in the kind's
+   * hue with its letter cut out, as IDEs draw them; an abstract class is a ring round its letter.
+   */
+  static Node<Msg> typeGlyph(Kit<Msg> k, Tree.Shape shape, float side) {
+    var hues = k.hues();
+    var hue =
+        switch (shape) {
+          case INTERFACE, ANNOTATION -> hues.get(3);
+          case RECORD -> hues.get(1);
+          case ENUM -> hues.get(4);
+          case TEST -> hues.get(2);
+          default -> hues.get(0);
+        };
+    return k.ui().icon(TypeIcons.of(shape)).size(side).color(hue);
+  }
+
   private static Optional<Node<Msg>> symbol(Kit<Msg> k, String icon, float side) {
     return FileSymbols.picture(icon).map(image -> k.ui().picture(image).width(side).height(side));
   }
@@ -643,15 +750,19 @@ final class PadView {
    */
   static List<Row> rows(Model m) {
     var out = new ArrayList<Row>();
-    var folders = folders(m);
-    if (folders.size() == 1) {
-      walk(m, m.root(), 0, out);
-    } else {
-      for (var f : folders) {
-        out.add(new Row(f, true, 0, 0, true));
-        if (m.expanded().contains(f)) {
-          walk(m, f, 1, out);
-        }
+    var facts = m.projects().tree();
+    for (var f : folders(m)) {
+      out.add(
+          new Row(
+              f,
+              true,
+              0,
+              0,
+              true,
+              List.of(),
+              facts.modules().contains(f) ? Tree.Shape.MODULE : Tree.Shape.PLAIN));
+      if (m.expanded().contains(f)) {
+        walk(m, f, 1, out, Tree.within(facts, f));
       }
     }
     m.code()
@@ -661,7 +772,7 @@ final class PadView {
         .ifPresent(jdk -> {
           out.add(new Row(jdk.zip(), true, 0, 0));
           if (m.expanded().contains(jdk.zip())) {
-            walk(m, jdk.zip(), 1, out);
+            walk(m, jdk.zip(), 1, out, Optional.empty());
           }
         });
     return out;
@@ -685,12 +796,31 @@ final class PadView {
     return out;
   }
 
-  private static void walk(Model m, Path folder, int depth, List<Row> out) {
+  /**
+   * The rows of {@code folder}'s entries, {@code depth} levels in, {@code in} the source root the
+   * folder is in: a folder as its {@link Tree.Shape}, a package that holds one folder as the chain
+   * of them when packages are compacted, a file as the kind it declares.
+   */
+  private static void walk(Model m, Path folder, int depth, List<Row> out, Optional<Root> in) {
     var entries = Workbench.shown(m, m.listings().getOrDefault(folder, List.of()));
+    var facts = m.projects().tree();
+    boolean compact = Workbench.on(m, "project_panel.compact_packages");
     for (var e : entries.subList(0, Math.min(entries.size(), FOLDER_ROWS))) {
-      out.add(new Row(e.path(), e.folder(), depth, 0));
-      if (e.folder() && m.expanded().contains(e.path())) {
-        walk(m, e.path(), depth + 1, out);
+      if (!e.folder()) {
+        out.add(
+            new Row(e.path(), false, depth, 0, false, List.of(), Tree.file(facts, e.path(), in)));
+        continue;
+      }
+      var shape = Tree.folder(facts, e.path(), in);
+      var path = e.path();
+      List<Path> chain = List.of();
+      if (shape == Tree.Shape.PACKAGE && compact) {
+        chain = Tree.chain(m, path);
+        path = chain.getLast();
+      }
+      out.add(new Row(path, true, depth, 0, false, chain.size() > 1 ? chain : List.of(), shape));
+      if (m.expanded().contains(path)) {
+        walk(m, path, depth + 1, out, Tree.root(facts, e.path()).or(() -> in));
       }
     }
     if (entries.size() > FOLDER_ROWS) {

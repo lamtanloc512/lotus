@@ -1344,6 +1344,7 @@ public final class Pad {
           Trusting.Msg,
           MdPreview.Msg,
           Outline.Msg,
+          Tree.Msg,
           Problems.Msg,
           Workbench.Msg,
           Decor.Msg,
@@ -1393,7 +1394,11 @@ public final class Pad {
   public record Toggle(Path folder) implements Msg {}
 
   /** A folder's entries arrived. */
-  public record Listed(Path folder, Result<List<Entry>> entries) implements Msg {}
+  public record Listed(Path folder, Result<List<Entry>> entries, Tree.Peek peek) implements Msg {
+    public Listed(Path folder, Result<List<Entry>> entries) {
+      this(folder, entries, Tree.Peek.NONE);
+    }
+  }
 
   /**
    * A folder asked to be listed is no longer there (deleted, a worktree removed, a disk gone): it
@@ -1622,16 +1627,34 @@ public final class Pad {
   }
 
   static Cmd<Msg> list(Path folder) {
+    return list(folder, false);
+  }
+
+  /** List {@code folder}, peeking into its subfolders as {@link Tree#peek} does. */
+  static Cmd<Msg> list(Model m, Path folder) {
+    return list(folder, Tree.compacts(m, folder));
+  }
+
+  private static Cmd<Msg> list(Path folder, boolean compacts) {
+    record Found(List<Entry> entries, Tree.Peek peek) {}
     return Cmd.perform(
-        () ->
-            Files.isDirectory(folder)
-                ? Optional.of(Disk.list(folder))
-                : Optional.<List<Entry>>empty(),
+        () -> {
+          if (!Files.isDirectory(folder)) {
+            return Optional.<Found>empty();
+          }
+          var entries = Disk.list(folder);
+          return Optional.of(
+              new Found(
+                  entries,
+                  JdkSources.holds(folder)
+                      ? Tree.Peek.NONE
+                      : Tree.peek(folder, entries, compacts)));
+        },
         r ->
             r.fold(
                 found ->
                     found
-                        .<Msg>map(list -> new Listed(folder, Result.ok(list)))
+                        .<Msg>map(f -> new Listed(folder, Result.ok(f.entries()), f.peek()))
                         .orElseGet(() -> new Vanished(folder)),
                 e -> new Listed(folder, Result.err(e))));
   }
@@ -2230,6 +2253,7 @@ public final class Pad {
       case Servers.Msg s -> Servers.background(s);
       case ProjectSearch.Msg s -> ProjectSearch.background(s);
       case Outline.Msg o -> Outline.background(o);
+      case Tree.Msg t -> Tree.background(t);
       case Decor.Msg d -> Decor.background(d);
       case Problems.Msg o -> Problems.background(o);
       case Saves.Msg s -> Saves.background(s);
@@ -2292,6 +2316,11 @@ public final class Pad {
                             env),
                         env)),
                 env));
+    if (msg instanceof Opened o) {
+      next = Next.of(next.state(), next.cmd().combine(Tree.tabOpened(next.state(), o.file())));
+    } else if (msg instanceof Saved s) {
+      next = Next.of(next.state(), next.cmd().combine(Tree.kinds(List.of(s.file()))));
+    }
     var folders = watched(next.state());
     if (env.watcher() == Watcher.NONE
         || next.state().welcome()
@@ -2457,17 +2486,13 @@ public final class Pad {
           expanded.add(folder);
           yield Next.of(
               m.tree(m.listings(), expanded),
-              m.listings().containsKey(folder) ? Cmd.none() : list(folder));
+              m.listings().containsKey(folder) ? Cmd.none() : list(m, folder));
         }
         yield Next.of(m.tree(m.listings(), expanded));
       }
-      case Listed(var folder, var entries) ->
+      case Listed(var folder, var entries, var peek) ->
           entries.fold(
-              list -> {
-                var listings = new HashMap<>(m.listings());
-                listings.put(folder, list);
-                return Next.of(m.tree(listings, m.expanded()));
-              },
+              list -> Tree.listed(m, folder, list, peek),
               err -> Toasts.show(m, Kit.Tone.ERROR, "Cannot list " + folder.getFileName(), err));
       case Vanished(var folder) -> {
         boolean known = m.listings().containsKey(folder);
@@ -2566,7 +2591,7 @@ public final class Pad {
         var cmds = new ArrayList<Cmd<Msg>>();
         for (var f : folders) {
           if (m.listings().containsKey(f)) {
-            cmds.add(list(f));
+            cmds.add(list(m, f));
           }
         }
         for (var d : m.docs()) {
@@ -2621,6 +2646,7 @@ public final class Pad {
       case Watched(), WatchEnded _ -> Next.of(m);
       case Menus.Msg f -> Menus.update(m, f, env);
       case Projects.Msg p -> Projects.update(m, p, env);
+      case Tree.Msg t -> Tree.update(m, t);
       case Changes.Msg g -> Changes.update(m, g, env);
       case GitPanel.Msg g -> GitPanel.update(m, g, env);
       case Review.Msg r -> Review.update(m, r, env);

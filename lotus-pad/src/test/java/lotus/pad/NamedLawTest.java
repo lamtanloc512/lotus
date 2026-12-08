@@ -207,12 +207,12 @@ class NamedLawTest {
     var rows = under(tree, folders.getFirst());
     assertThat(rows).isNotEmpty().allMatch(r -> r.role() == Role.TREE_ITEM);
     var src = rows.stream().filter(r -> r.name().equals("src")).findFirst().orElseThrow();
-    assertThat(src.access().level()).hasValue(1);
+    assertThat(src.access().level()).hasValue(2);
     assertThat(src.access().expanded()).hasValue(true);
     var inner = rows.stream().filter(r -> r.name().equals("inner")).findFirst().orElseThrow();
-    assertThat(inner.access().level()).hasValue(2);
+    assertThat(inner.access().level()).hasValue(3);
     var c = rows.stream().filter(r -> r.name().equals("C.java")).findFirst().orElseThrow();
-    assertThat(c.access().level()).hasValue(3);
+    assertThat(c.access().level()).hasValue(4);
     assertThat(c.access().expanded()).isEmpty();
     assertThat(rows).allMatch(r -> r.setSize() == rows.size() && r.position() >= 1);
 

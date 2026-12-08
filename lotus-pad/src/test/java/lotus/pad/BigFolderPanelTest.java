@@ -45,12 +45,12 @@ class BigFolderPanelTest {
       @ForAll @IntRange(min = 0, max = 3_000) int n) {
     var model = Pad.initial(ROOT).tree(Map.of(ROOT, files(ROOT, n)), Set.of(ROOT));
     var rows = PadView.rows(model);
-    int shown = (int) rows.stream().filter(r -> r.hidden() == 0).count();
+    int shown = (int) rows.stream().filter(r -> r.hidden() == 0 && !r.project()).count();
     assertThat(shown).isEqualTo(Math.min(n, PadView.FOLDER_ROWS));
     var notes = rows.stream().filter(r -> r.hidden() > 0).toList();
     assertThat(notes).hasSize(n > PadView.FOLDER_ROWS ? 1 : 0);
     notes.forEach(note -> assertThat(note.hidden()).isEqualTo(n - PadView.FOLDER_ROWS));
-    assertThat(rows.size()).isLessThanOrEqualTo(PadView.FOLDER_ROWS + 1);
+    assertThat(rows.size()).isLessThanOrEqualTo(PadView.FOLDER_ROWS + 2);
   }
 
   @Example
@@ -63,11 +63,11 @@ class BigFolderPanelTest {
     listings.put(sub, files(sub, 2_000));
     var model = Pad.initial(ROOT).tree(listings, new HashSet<>(List.of(ROOT, sub)));
     var rows = PadView.rows(model);
-    assertThat(rows).hasSize(2 * PadView.FOLDER_ROWS + 2);
+    assertThat(rows).hasSize(2 * PadView.FOLDER_ROWS + 3);
     assertThat(rows.stream().filter(r -> r.hidden() > 0).map(PadView.Row::hidden))
         .containsExactly(1_000, 501);
     assertThat(rows.stream().filter(r -> r.hidden() > 0).map(PadView.Row::depth))
-        .containsExactly(1, 0);
+        .containsExactly(2, 1);
   }
 
   @Example

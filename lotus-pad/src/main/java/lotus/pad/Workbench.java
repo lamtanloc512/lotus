@@ -334,7 +334,7 @@ final class Workbench {
     Cmd<Pad.Msg> lists = Cmd.none();
     for (var p = file.get().getParent(); p != null && p.startsWith(m.root()); p = p.getParent()) {
       if (expanded.add(p) && !m.listings().containsKey(p)) {
-        lists = lists.combine(Pad.list(p));
+        lists = lists.combine(Pad.list(m, p));
       }
     }
     if (expanded.size() == m.expanded().size()) {

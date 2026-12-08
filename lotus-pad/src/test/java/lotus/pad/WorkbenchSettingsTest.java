@@ -557,7 +557,7 @@ class WorkbenchSettingsTest {
   void theEyeButtonShowsHiddenFiles() {
     var app = pad();
     assertThat(app.dump()).doesNotContain("text \".env\"");
-    assertThat(PadView.rows(app.state())).noneMatch(PadView.Row::project);
+    assertThat(PadView.rows(app.state())).filteredOn(PadView.Row::project).hasSize(1);
     click(app, "Set[key=project_panel.hide_hidden, value=false]");
     assertThat(app.dump()).contains("text \".env\"");
     click(app, "Set[key=project_panel.hide_hidden, value=true]");

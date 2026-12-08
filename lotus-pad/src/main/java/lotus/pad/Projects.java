@@ -87,7 +87,8 @@ final class Projects {
       ProjectSearch.State search,
       Picked picked,
       Outline.State outline,
-      Set<Trust.Source> declined) {
+      Set<Trust.Source> declined,
+      Tree.Facts tree) {
     State {
       declined = Set.copyOf(declined);
       Objects.requireNonNull(search, "search");
@@ -98,6 +99,7 @@ final class Projects {
       expanded = Set.copyOf(expanded);
       Objects.requireNonNull(changes, "changes");
       Objects.requireNonNull(panel, "panel");
+      Objects.requireNonNull(tree, "tree");
     }
 
     State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded, Changes.State changes) {
@@ -110,7 +112,8 @@ final class Projects {
           ProjectSearch.State.EMPTY,
           Picked.NONE,
           Outline.State.EMPTY,
-          Set.of());
+          Set.of(),
+          Tree.Facts.EMPTY);
     }
 
     State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -118,29 +121,29 @@ final class Projects {
     }
 
     State panel(GitPanel.State p) {
-      return new State(roots, git, expanded, changes, p, search, picked, outline, declined);
+      return new State(roots, git, expanded, changes, p, search, picked, outline, declined, tree);
     }
 
     /** The sidebar's search page. */
     State search(ProjectSearch.State s) {
-      return new State(roots, git, expanded, changes, panel, s, picked, outline, declined);
+      return new State(roots, git, expanded, changes, panel, s, picked, outline, declined, tree);
     }
 
     /** The sidebar's outline page. */
     State outline(Outline.State o) {
-      return new State(roots, git, expanded, changes, panel, search, picked, o, declined);
+      return new State(roots, git, expanded, changes, panel, search, picked, o, declined, tree);
     }
 
     /** These projects with the configuration file {@code source} answered "Not now" about. */
     State declined(Trust.Source source) {
       var out = new HashSet<>(declined);
       out.add(source);
-      return new State(roots, git, expanded, changes, panel, search, picked, outline, out);
+      return new State(roots, git, expanded, changes, panel, search, picked, outline, out, tree);
     }
 
     /** What the folder panel has picked. */
     State picked(Picked p) {
-      return new State(roots, git, expanded, changes, panel, search, p, outline, declined);
+      return new State(roots, git, expanded, changes, panel, search, p, outline, declined, tree);
     }
 
     static State of(List<Path> roots) {
@@ -148,7 +151,14 @@ final class Projects {
     }
 
     State changes(Changes.State c) {
-      return new State(roots, git, expanded, c, panel, search, picked, outline, declined);
+      return new State(roots, git, expanded, c, panel, search, picked, outline, declined, tree);
+    }
+
+    /** What the folder panel knows of the build and the files ({@link Tree}). */
+    State tree(Tree.Facts t) {
+      return t == tree
+          ? this
+          : new State(roots, git, expanded, changes, panel, search, picked, outline, declined, t);
     }
 
     /** These projects with {@code root} among them (at the end, if new). */
@@ -158,7 +168,8 @@ final class Projects {
       }
       var list = new ArrayList<>(roots);
       list.add(root);
-      return new State(list, git, expanded, changes, panel, search, picked, outline, declined);
+      return new State(
+          list, git, expanded, changes, panel, search, picked, outline, declined, tree);
     }
 
     /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -317,7 +328,8 @@ final class Projects {
               p.search(),
               p.picked(),
               p.outline(),
-              p.declined());
+              p.declined(),
+              p.tree());
     }
     return kept(m, p, env, Cmd.batch(next.cmd(), read(owner, env)));
   }
@@ -355,7 +367,8 @@ final class Projects {
                       s.search(),
                       s.picked(),
                       s.outline(),
-                      s.declined())),
+                      s.declined(),
+                      s.tree())),
               read(main.get(), env));
         }
         if (found.isPresent() && found.get().worktrees().getFirst().path().equals(root)) {
@@ -379,7 +392,8 @@ final class Projects {
                     s.search(),
                     s.picked(),
                     s.outline(),
-                    s.declined()),
+                    s.declined(),
+                    s.tree()),
                 env,
                 Cmd.none()),
             env);
@@ -411,7 +425,8 @@ final class Projects {
                 s.search(),
                 s.picked(),
                 s.outline(),
-                s.declined()),
+                s.declined(),
+                s.tree()),
             env,
             Cmd.none());
       }
@@ -432,7 +447,8 @@ final class Projects {
                     s.search(),
                     s.picked(),
                     s.outline(),
-                    s.declined())),
+                    s.declined(),
+                    s.tree())),
             opens ? read(root, env) : Cmd.none());
       }
     };
