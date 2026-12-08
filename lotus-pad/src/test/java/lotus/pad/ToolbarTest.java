@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import lotus.api.Anchor;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Rope;
@@ -178,7 +179,10 @@ class ToolbarTest {
     var app = pad(new Scripted());
     var place = root.getFileName() + "/src/greet.py";
     assertThat(Toolbar.place(app.state(), app.state().doc().orElseThrow())).isEqualTo(place);
-    assertThat(app.dump()).contains(place);
+    assertThat(app.dump())
+        .contains("\"" + root.getFileName() + "\"")
+        .contains("\"src\"")
+        .contains("\"greet.py\"");
     var placed = Scrolling.copy(app.overlay().placed()).root();
     for (var tip :
         List.of(
@@ -331,5 +335,104 @@ class ToolbarTest {
     assertThat(tooltip(app.overlay().placed().root(), "Editor Controls")).isNull();
     app.type("?").settle();
     assertThat(app.state().doc().orElseThrow().text().toString()).startsWith("class Greeter:!?\n");
+  }
+
+  private static LayoutBox<?> text(LayoutBox<?> box, String content) {
+    if (box.content() instanceof Node.Text<?> node && node.content().equals(content)) {
+      return box;
+    }
+    for (var child : box.children()) {
+      var found = text(child, content);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  private static void clickText(Headless<Pad.Model, Pad.Msg> app, String content) {
+    var box = text(Scrolling.copy(app.overlay().placed()).root(), content);
+    assertThat(box).as(content).isNotNull();
+    var at = box.bounds().center();
+    app.click(at.x(), at.y()).settle();
+  }
+
+  private Headless<Pad.Model, Pad.Msg> outlined(Scripted port) {
+    var app = pad(port);
+    app.key("down").key("end").settle();
+    return app.advance(Outline.REST.plus(Duration.ofMillis(50))).settle();
+  }
+
+  @Example
+  void aFolderOfThePathListsItsEntriesWithTheWayCheckedAndAFileOpens() throws IOException {
+    Files.writeString(root.resolve("src/other.py"), "x = 1\n");
+    Files.createDirectories(root.resolve("src/sub"));
+    var app = pad(new Scripted());
+    click(app, root.resolve("src").toString());
+    var target = (Menus.CrumbFolder) app.state().menu().orElseThrow().target();
+    assertThat(target.folder()).isEqualTo(root.resolve("src"));
+    var entries = Crumbs.folderEntries(target);
+    assertThat(items(entries))
+        .extracting(MenuEntry.Item::label)
+        .containsExactly("sub", "greet.py", "other.py");
+    assertThat(item(entries, "greet.py").checked()).isTrue();
+    assertThat(item(entries, "other.py").checked()).isFalse();
+    app.press("other.py").settle();
+    assertThat(app.state().menu()).isEmpty();
+    assertThat(app.state().doc().orElseThrow().name()).isEqualTo("other.py");
+  }
+
+  @Example
+  void aFolderInTheListOpensItsOwnListInItsPlace() {
+    var app = pad(new Scripted());
+    click(app, root.toString());
+    var first = app.state().menu().orElseThrow();
+    assertThat(((Menus.CrumbFolder) first.target()).chosen()).isEqualTo(root.resolve("src"));
+    var src = item(Crumbs.folderEntries((Menus.CrumbFolder) first.target()), "src");
+    assertThat(src.checked()).isTrue();
+    app.send(src.message()).settle();
+    var into = app.state().menu().orElseThrow();
+    assertThat(((Menus.CrumbFolder) into.target()).folder()).isEqualTo(root.resolve("src"));
+    assertThat(into.at()).isEqualTo(first.at());
+  }
+
+  @Example
+  void aSymbolOfTheCaretListsTheFilesSymbolsWithItCheckedAndAChoiceGoesThere() {
+    var app = outlined(new Scripted());
+    clickText(app, "Greeter");
+    var target = (Menus.CrumbSymbols) app.state().menu().orElseThrow().target();
+    assertThat(target.chosen()).map(Lsp.Symbol::name).contains("Greeter");
+    var entries = Crumbs.symbolEntries(app.state(), target);
+    assertThat(items(entries)).extracting(MenuEntry.Item::checked).containsExactly(true, false);
+    app.key("escape").settle();
+    app.key("cmd-up").settle();
+    app.send(new Menus.ShowMenu(target, new Anchor(0, 0, 1200, 800))).settle();
+    app.press("\u2003greet").settle();
+    var d = app.state().doc().orElseThrow();
+    assertThat(Lsp.pos(d.text(), d.caret().index()).line()).isEqualTo(1);
+  }
+
+  @Example
+  void theFileNamesListChecksTheCaretsSymbol() {
+    var app = outlined(new Scripted());
+    click(app, "Show Symbol Outline");
+    var target = (Menus.CrumbSymbols) app.state().menu().orElseThrow().target();
+    assertThat(target.chosen()).map(Lsp.Symbol::name).contains("greet");
+  }
+
+  @Example
+  void movingTheCaretChangesTheSymbolsWithoutAskingTheServer() {
+    var port = new Scripted();
+    var app = outlined(port);
+    int asked = port.asked;
+    assertThat(text(app.overlay().placed().root(), "greet")).isNotNull();
+    for (int i = 0; i < 5; i++) {
+      app.key("up").settle().key("down").settle();
+    }
+    app.key("cmd-up").settle();
+    assertThat(text(Scrolling.copy(app.overlay().placed()).root(), "greet")).isNull();
+    assertThat(text(Scrolling.copy(app.overlay().placed()).root(), "Greeter")).isNotNull();
+    app.advance(Outline.REST.plus(Duration.ofMillis(50))).settle();
+    assertThat(port.asked).as("the outline is about the same text").isEqualTo(asked);
   }
 }

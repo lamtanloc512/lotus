@@ -1,0 +1,17 @@
+# 91. Clickable breadcrumbs
+
+> Vietnamese reader copy: [0094-clickable-breadcrumbs.vi.md](0094-clickable-breadcrumbs.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-08
+- **Status:** Accepted
+- **Context:** The breadcrumbs above each editor ([0063](0063-editor-toolbar.md)) were one string for the path and one press for the whole bar (Go to Symbol in File). The owner asked for segments that each open what they name, as JetBrains' and VS Code's breadcrumbs do.
+
+## Decision
+
+The bar is a row of segments, each pressed on its own; `Crumbs` holds what they open, pure but for one command.
+
+- **Folders.** The project folder by its name, then each folder down to the file's own (`Crumbs.segments`; a file outside the project gets every folder of its path from the top), each followed by `›`. A press lists that folder beside the segment as a menu (`Crumbs.ShowFolder` → a command runs `Disk.list` → `Crumbs.Listed` → `Menus.CrumbFolder`): the folder's name as a header, its entries as the folder panel shows them (`Workbench.shown`: hidden files and exclusions by its settings, its sort), folders with the folder icon and files with the file icon, the next folder on the way (or the file) checked, at most `Crumbs.MAX_ENTRIES` (200) and a disabled `N more` row. A file opens as a preview tab (`Pad.Open(file, false)`); a folder lists itself in the same place (`Crumbs.Into`, which keeps the menu's anchor). A folder whose list fails is a notification. Each folder segment is its own box with its `›`, cut at once when the bar is narrow, the outermost first (`giveUp`), so the file's name and the symbols stay longest.
+- **The file and its symbols.** The file's name, then the symbols the caret is in (`Outline.path`, unchanged), in their kinds' colours. A press on the name lists the file's symbols with the caret's own checked; a press on a symbol lists them with that one checked (`Menus.CrumbSymbols`, rows from `Crumbs.symbolRows`: the outline in order, indented by depth, the kind's icon, at most `Crumbs.MAX_SYMBOLS` (200)); choosing one goes there through `Outline.Go` (so Go Back returns). With no outline yet (no server, or not answered) the name opens Go to Symbol in File as before. A right-click anywhere on the bar still copies the relative path.
+- **Cost.** The symbols are the outline `Outline.follow` already keeps for the shown document's text ([0053](0053-outline.md)); a caret move only recomputes `Outline.path` over it and asks the server nothing, and an edit asks once the text rests 400 ms. A folder is read only when its segment is pressed, in a command. The bar has a few more boxes (one per folder) than the single text it replaces; `LongBench frames` numbers are in `docs/research/stability.md`.
+
+Laws in `CrumbsLawsTest`: the segments go down one folder at a time to the file's own and each holds the file; inside the project their labels with the file's name are `Toolbar.place`; outside it they start at the top of the path; bounding keeps the first and counts the rest; the symbol rows are the outline's first in order with at most one checked, the pressed one exactly when it is shown. Headless in `ToolbarTest` (a folder's list with the way checked, a file from it opens; a folder in it lists itself in the same place; a symbol lists the file's symbols with it checked, and a choice goes there; the name checks the caret's symbol; the caret moving changes the symbols with no new request). Pictures from `NavigationShots`.

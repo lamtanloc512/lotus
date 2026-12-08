@@ -920,6 +920,7 @@ class TextMenuTest {
               "Go to Type Definition",
               "Go to Implementation",
               "Find References",
+              "Show Usages",
               "Show Incoming Calls",
               "Show Outgoing Calls",
               "Go to Symbol in File…",
@@ -973,13 +974,14 @@ class TextMenuTest {
             .map(g -> g.stream().map(MenuEntry.Item::label).toList())
             .toList();
     assertThat(labels).isEqualTo(GROUPS);
-    assertThat(labels.get(0).subList(0, 7))
+    assertThat(labels.get(0).subList(0, 8))
         .containsExactly(
             "Go to Definition",
             "Go to Declaration",
             "Go to Type Definition",
             "Go to Implementation",
             "Find References",
+            "Show Usages",
             "Show Incoming Calls",
             "Show Outgoing Calls");
   }
@@ -1058,6 +1060,7 @@ class TextMenuTest {
     ids.put("Go to Type Definition", "code.type-definition");
     ids.put("Go to Implementation", "code.implementation");
     ids.put("Find References", "code.references");
+    ids.put("Show Usages", "code.usages");
     ids.put("Show Incoming Calls", "code.incoming-calls");
     ids.put("Show Outgoing Calls", "code.outgoing-calls");
     ids.put("Go to Symbol in File…", "go.symbol-in-file");
@@ -1108,6 +1111,7 @@ class TextMenuTest {
     assertThat(shown)
         .containsEntry("Go to Definition", key.apply("f12"))
         .containsEntry("Find References", key.apply("alt-shift-f12"))
+        .containsEntry("Show Usages", key.apply("mod-alt-f7"))
         .containsEntry(
             "Go to Implementation",
             platform == Platform.WINDOWS ? key.apply("mod-f12") : key.apply("shift-f12"))

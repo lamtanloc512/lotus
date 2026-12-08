@@ -60,6 +60,19 @@ final class References {
    */
   static final int POPUP_MAX = 8;
 
+  /** The most places the usages popup draws; the header says how many more there are. */
+  static final int USAGES_MAX = 100;
+
+  /** Where an answer is shown. */
+  enum Where {
+    /** A results tab. */
+    TAB,
+    /** A popup at the caret when the places are a short choice, else a results tab. */
+    CHOICE,
+    /** The usages popup at the caret, whatever the count; its header opens the results tab. */
+    USAGES
+  }
+
   /** What was asked. */
   enum Kind {
     REFERENCES("References"),
@@ -697,14 +710,20 @@ final class References {
   // ------------------------------------------------------------------
 
   /**
-   * A short list of places to choose from, over the caret: several definitions.
+   * A list of places to choose from, over the caret: several definitions, or every use of a symbol
+   * ({@code usages}).
    *
    * @param query what was asked
-   * @param hits the places
+   * @param hits the places, grouped as {@link #group} orders them
    * @param texts the lines of their files
    * @param root what paths are shown relative to
    * @param typed the filter typed in the popup
-   * @param selected the chosen row of {@link #rows}
+   * @param selected the chosen row of {@link #drawn}
+   * @param usages whether it is the usages popup: at most {@link #USAGES_MAX} rows, grouped by
+   *     file, and a way to the results tab
+   * @param origin the document the question was asked in
+   * @param found how many places the server answered with, more than {@code hits} when some were
+   *     dropped
    */
   record Choice(
       Query query,
@@ -712,10 +731,24 @@ final class References {
       Map<Path, List<String>> texts,
       Path root,
       String typed,
-      int selected) {
+      int selected,
+      boolean usages,
+      int origin,
+      int found) {
     Choice {
       hits = List.copyOf(hits);
       texts = Map.copyOf(texts);
+    }
+
+    /** A short choice of {@code hits}. */
+    Choice(
+        Query query,
+        List<Hit> hits,
+        Map<Path, List<String>> texts,
+        Path root,
+        String typed,
+        int selected) {
+      this(query, hits, texts, root, typed, selected, false, -1, hits.size());
     }
 
     /** The places that hold every word typed, in the order given. */
@@ -726,15 +759,110 @@ final class References {
           .toList();
     }
 
+    /** The rows drawn: every one of a short choice, the first {@link #USAGES_MAX} of usages. */
+    Bounded drawn() {
+      return bounded(rows(), usages ? USAGES_MAX : Integer.MAX_VALUE);
+    }
+
     Choice typed(String t) {
-      return new Choice(query, hits, texts, root, t, 0);
+      return new Choice(query, hits, texts, root, t, 0, usages, origin, found);
     }
 
     Choice moved(int delta) {
-      int n = rows().size();
+      int n = drawn().hits().size();
       return new Choice(
-          query, hits, texts, root, typed, n == 0 ? 0 : Math.floorMod(selected + delta, n));
+          query,
+          hits,
+          texts,
+          root,
+          typed,
+          n == 0 ? 0 : Math.floorMod(selected + delta, n),
+          usages,
+          origin,
+          found);
     }
+
+    /** What the results tab of the same answer shows. */
+    Loaded loaded() {
+      return new Loaded(hits, texts, found);
+    }
+  }
+
+  /**
+   * The first places of a list, cut into runs of one file each.
+   *
+   * @param groups the runs, in the list's order
+   * @param more how many places were left out
+   */
+  record Bounded(List<Group> groups, int more) {
+    Bounded {
+      groups = List.copyOf(groups);
+    }
+
+    /** The places kept, in order. */
+    List<Hit> hits() {
+      var out = new ArrayList<Hit>();
+      for (var g : groups) {
+        out.addAll(g.hits());
+      }
+      return out;
+    }
+  }
+
+  /**
+   * The first {@code max} of {@code rows}, each run of places in one file a group, and how many
+   * were left out. Pure. Laws ({@code ReferencesLawsTest}): the groups' places are the first {@code
+   * min(n, max)} rows in order; the kept and the left out make {@code n}; neighbouring groups are
+   * of different files; rows grouped by {@link #group} give each file one group.
+   */
+  static Bounded bounded(List<Hit> rows, int max) {
+    int kept = Math.min(rows.size(), Math.max(0, max));
+    var groups = new ArrayList<Group>();
+    int start = 0;
+    for (int i = 1; i <= kept; i++) {
+      if (i == kept || !rows.get(i).file().equals(rows.get(start).file())) {
+        groups.add(new Group(rows.get(start).file(), rows.subList(start, i)));
+        start = i;
+      }
+    }
+    return new Bounded(groups, rows.size() - kept);
+  }
+
+  /**
+   * A line cut around a place: the text before it, the place's own text and the text after.
+   *
+   * @param before what comes before, its start cut behind an ellipsis when long
+   * @param name the place's text on its first line
+   * @param after what follows it on that line
+   */
+  record Marked(String before, String name, String after) {
+    Marked {
+      Objects.requireNonNull(before, "before");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(after, "after");
+    }
+  }
+
+  /**
+   * {@code line}, the line of {@code h}, without its white space at both ends, cut at the place: at
+   * most {@code context} characters of what comes before it, after an ellipsis. Pure. Laws ({@code
+   * ReferencesLawsTest}): when nothing before is cut the three parts make the stripped line; the
+   * name is the span's text on its first line, clipped to the line.
+   */
+  static Marked marked(String line, Hit h, int context) {
+    int lead = line.length() - line.stripLeading().length();
+    var text = line.strip();
+    int n = text.length();
+    int from = Math.clamp(h.span().start().character() - lead, 0, n);
+    int to =
+        h.span().end().line() == h.line()
+            ? Math.clamp(h.span().end().character() - lead, from, n)
+            : n;
+    var before = text.substring(0, from);
+    if (before.length() > context) {
+      before = "\u2026" + before.substring(before.length() - Math.max(0, context));
+    }
+    return new Marked(before, text.substring(from, to), text.substring(to));
   }
 
   /** The text of the line of {@code h}, or "". */
@@ -778,13 +906,11 @@ final class References {
           ChoiceText,
           ChoiceMove,
           ChoiceEnter,
-          ChoicePick {}
+          ChoicePick,
+          ChoiceTab {}
 
-  /**
-   * The server answered, and the files were read. {@code choice}: a short list opens as a popup at
-   * the caret instead of a tab.
-   */
-  record Found(Query query, int origin, boolean choice, Result<Loaded> result) implements Msg {}
+  /** The server answered, and the files were read; {@code where} says where they go. */
+  record Found(Query query, int origin, Where where, Result<Loaded> result) implements Msg {}
 
   /** Ask the server the tab's question again. */
   record Refresh(int tab) implements Msg {}
@@ -854,10 +980,14 @@ final class References {
   /** Follow {@code hit}, a row of the choice popup. */
   record ChoicePick(Hit hit) implements Msg {}
 
+  /** Show the choice popup's places in a results tab instead. */
+  record ChoiceTab() implements Msg {}
+
   /** Messages that keep a popup open. */
   static boolean background(Msg msg) {
     return switch (msg) {
-      case Found _, Refreshed _, Read _, ChoiceText _, ChoiceMove _, ChoiceEnter _ -> true;
+      case Found _, Refreshed _, Read _, ChoiceText _, ChoiceMove _, ChoiceEnter _, ChoiceTab _ ->
+          true;
       default -> false;
     };
   }
@@ -955,9 +1085,9 @@ final class References {
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
     return switch (msg) {
-      case Found(var query, var origin, var choice, var result) ->
+      case Found(var query, var origin, var where, var result) ->
           result.fold(
-              loaded -> found(m, query, origin, choice, loaded),
+              loaded -> found(m, query, origin, where, loaded),
               e -> Code.failed(m, "Could not list the " + plural(query.noun()), e));
       case Refresh(var tab) ->
           find(m, tab)
@@ -1083,7 +1213,7 @@ final class References {
               .map(t -> (Menus.Choose) t)
               .map(Menus.Choose::choice)
               .map(c -> {
-                var rows = c.rows();
+                var rows = c.drawn().hits();
                 var closed = m.menu(Optional.empty());
                 return c.selected() < rows.size()
                     ? Code.update(
@@ -1094,6 +1224,14 @@ final class References {
               })
               .orElse(Next.of(m));
       case ChoicePick(var hit) -> Code.update(m, new Code.GoTo(hit.file(), hit.span()), env);
+      case ChoiceTab() ->
+          m.menu()
+              .map(Menus.Menu::target)
+              .filter(t -> t instanceof Menus.Choose)
+              .map(t -> ((Menus.Choose) t).choice())
+              .map(c ->
+                  found(m.menu(Optional.empty()), c.query(), c.origin(), Where.TAB, c.loaded()))
+              .orElse(Next.of(m));
     };
   }
 
@@ -1130,7 +1268,7 @@ final class References {
    * new one).
    */
   private static Next<Pad.Model, Pad.Msg> found(
-      Pad.Model m, Query query, int origin, boolean choice, Loaded loaded) {
+      Pad.Model m, Query query, int origin, Where where, Loaded loaded) {
     var distinct = loaded.hits();
     if (distinct.isEmpty()) {
       return Toasts.show(
@@ -1142,7 +1280,13 @@ final class References {
               + (query.symbol().isEmpty() ? "" : " for " + query.symbol()),
           "");
     }
-    if (choice && distinct.size() <= POPUP_MAX) {
+    boolean popup =
+        switch (where) {
+          case TAB -> false;
+          case CHOICE -> distinct.size() <= POPUP_MAX;
+          case USAGES -> true;
+        };
+    if (popup) {
       var at =
           m.code()
               .caretAt()
@@ -1157,7 +1301,16 @@ final class References {
                       new Menus.Menu(
                           at,
                           new Menus.Choose(
-                              new Choice(query, ordered, loaded.texts(), m.root(), "", 0))))));
+                              new Choice(
+                                  query,
+                                  ordered,
+                                  loaded.texts(),
+                                  m.root(),
+                                  "",
+                                  0,
+                                  where == Where.USAGES,
+                                  origin,
+                                  loaded.found()))))));
     }
     var view = View.of(query, loaded, m.root(), origin);
     var tab = new Pad.Results(m.nextId(), view, true, false);

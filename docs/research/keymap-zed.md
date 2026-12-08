@@ -138,6 +138,7 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `code.type-definition` | Go to Type Definition | `editor::GoToTypeDefinition` | ⌘F12 | Ctrl+F12 | - | ⌥F12 | Zed has none on Windows. The old ⌥F12 is Zed's "definition in a split". |
 | `code.implementation` | Go to Implementation | `editor::GoToImplementation` | ⇧F12 | Shift+F12 | Ctrl+F12 | ⌘F12 | The old ⇧F12 (references) moved to ⌥⇧F12. |
 | `code.references` | Find References | `editor::FindAllReferences` | ⌥⇧F12 | Alt+Shift+F12 | Alt+Shift+F12 | ⇧F12, ⌥⇧F12 |  |
+| `code.usages` | Show Usages | none | ⌥⌘F7 | Ctrl+Alt+F7 | Ctrl+Alt+F7 | - | Ours (Zed has none): JetBrains' Show Usages, a popup of the uses at the caret; pressed again, or the popup's header button, it opens them as a results tab. On Linux a desktop may take Ctrl+Alt+F7 to switch consoles. |
 | `references.next` | Go to Next Reference | none | F4 | F4 | F4 | - | Ours (Zed has no next-result action; its F4 starts the debugger, which Lotuspad lacks). Also JetBrains' and VS Code's keys. Works while a results tab exists. |
 | `references.previous` | Go to Previous Reference | none | ⇧F4 | Shift+F4 | Shift+F4 | - | The same, backwards. |
 | `code.incoming-calls` | Show Incoming Calls | `call_hierarchy::ShowIncomingCalls` | ⌘K ⌘H | Ctrl+K Ctrl+H | Ctrl+K Ctrl+H | ⌥⇧H | The old ⌥⇧H is gone. |

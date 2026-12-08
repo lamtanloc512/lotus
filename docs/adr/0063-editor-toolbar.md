@@ -18,3 +18,5 @@ Zed's rows for what Lotuspad does not have (Expand and Shrink Selection, Code Le
 Three settings with Zed's keys, on the Editor page's Toolbar group, all on by default: `toolbar.breadcrumbs`, `toolbar.quick_actions`, `toolbar.selections_menu`. With both parts off the bar is an empty row, so the editor below keeps its place in the tree, its caret and its focus. A pane that is not focused sends what its bar sends through `Panes.In`, so a press focuses that pane first.
 
 Laws in `OutlineLawsTest` (the caret's path ends at its symbol, starts at the top, goes down one level at a time and keeps the outline's order); headless in `ToolbarTest`; pictures from `OutlineShots`.
+
+Pressable segments (2026-12-08): the breadcrumbs are now segments pressed one by one, a folder listing its entries and the file's name or a symbol listing the file's symbols; see [0094](0094-clickable-breadcrumbs.md).
