@@ -1907,7 +1907,8 @@ class CodeTest {
     assertThat(dump)
         .contains("text \"example-\"")
         .contains("text \"support\"") // a long word in fragments a narrow card breaks between
-        .contains("text \"void com.example.Handler.setCommand(String command)\"")
+        .contains("text \"com.\"")
+        .contains("text \"setCommand\"") // code in the editor's colours, broken between parts
         .contains("text \"both \"")
         .contains("text \"code\""); // a word carries the space after it
     var shown = dump.lines().filter(l -> l.contains("text \"")).toList();
