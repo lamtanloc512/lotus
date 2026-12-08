@@ -4130,15 +4130,19 @@ final class Harness {
           Next.of(m.harness(h.draft("").layout(h.layout().steers(s.id(), steers)))), s.id(), env);
     }
     if (!h.ready()) {
-      return Toasts.show(
-          m,
-          Kit.Tone.WARNING,
-          "Set up a model first",
-          "Paste an API key in Settings to let the agent work.",
-          Optional.of(
-              new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
+      return unready(m);
     }
     return send(m.harness(h.draft("")), s.id(), request, env);
+  }
+
+  /** {@code m} warning that no model is set up, so the agent cannot work. */
+  static Next<Pad.Model, Pad.Msg> unready(Pad.Model m) {
+    return Toasts.show(
+        m,
+        Kit.Tone.WARNING,
+        "Set up a model first",
+        "Paste an API key in Settings to let the agent work.",
+        Optional.of(new Toasts.Action("Open Settings", new Settings.Show(Settings.Section.MODEL))));
   }
 
   /**
