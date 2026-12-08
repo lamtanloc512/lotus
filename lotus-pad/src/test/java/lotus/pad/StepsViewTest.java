@@ -271,8 +271,8 @@ class StepsViewTest {
   void aRequestIsABubbleOnTheRightAtMostSeventyPercentOfTheWidth() {
     var long_ =
         ("Please read the whole repository and then write a README that explains what Lotus is, who"
-             + " it is for, how to build it, and what the modules do, with screenshots of each view"
-             + " and a short note on the licence. ")
+                + " it is for, how to build it, and what the modules do, with screenshots of each view"
+                + " and a short note on the licence. ")
             .repeat(2)
             .strip();
     var app = app(long_, 0);

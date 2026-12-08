@@ -71,7 +71,8 @@ final class WrapShots {
           app.send(new Settings.ToggleWrap()).settle();
         }
         var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
-        Files.write(out.resolve("wrap" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
+        Files.write(
+            out.resolve("wrap" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
         System.out.println("wrote " + out.resolve("wrap" + suffix + ".png"));
       }
     }
