@@ -1,6 +1,6 @@
 # 91. Clickable breadcrumbs
 
-> Vietnamese reader copy: [0091-clickable-breadcrumbs.vi.md](0091-clickable-breadcrumbs.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0094-clickable-breadcrumbs.vi.md](0094-clickable-breadcrumbs.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-08
 - **Status:** Accepted

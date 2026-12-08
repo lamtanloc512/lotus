@@ -19,4 +19,4 @@ Three settings with Zed's keys, on the Editor page's Toolbar group, all on by de
 
 Laws in `OutlineLawsTest` (the caret's path ends at its symbol, starts at the top, goes down one level at a time and keeps the outline's order); headless in `ToolbarTest`; pictures from `OutlineShots`.
 
-Pressable segments (2026-12-08): the breadcrumbs are now segments pressed one by one, a folder listing its entries and the file's name or a symbol listing the file's symbols; see [0091](0091-clickable-breadcrumbs.md).
+Pressable segments (2026-12-08): the breadcrumbs are now segments pressed one by one, a folder listing its entries and the file's name or a symbol listing the file's symbols; see [0094](0094-clickable-breadcrumbs.md).

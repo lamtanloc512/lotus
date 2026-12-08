@@ -19,4 +19,4 @@ Ba cài đặt dùng key của Zed, trong nhóm Toolbar của trang Editor, mặ
 
 Luật trong `OutlineLawsTest` (đường đi của caret kết thúc ở symbol của nó, bắt đầu từ cấp trên cùng, đi xuống từng cấp một và giữ thứ tự của outline); headless trong `ToolbarTest`; ảnh từ `OutlineShots`.
 
-Các đoạn bấm được (2026-12-08): breadcrumbs giờ là các đoạn bấm riêng từng cái, thư mục liệt kê các mục của nó, tên file hoặc một symbol liệt kê các symbol của file; xem [0091](0091-clickable-breadcrumbs.vi.md).
+Các đoạn bấm được (2026-12-08): breadcrumbs giờ là các đoạn bấm riêng từng cái, thư mục liệt kê các mục của nó, tên file hoặc một symbol liệt kê các symbol của file; xem [0094](0094-clickable-breadcrumbs.vi.md).

@@ -1,6 +1,6 @@
 # 90. Show Usages
 
-> Vietnamese reader copy: [0090-show-usages.vi.md](0090-show-usages.vi.md). Keep both in sync in the same commit.
+> Vietnamese reader copy: [0093-show-usages.vi.md](0093-show-usages.vi.md). Keep both in sync in the same commit.
 
 - **Date:** 2026-12-08
 - **Status:** Accepted

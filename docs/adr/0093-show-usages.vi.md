@@ -1,6 +1,6 @@
 # 90. Show Usages
 
-> Bản đọc tiếng Việt của [0090-show-usages.md](0090-show-usages.md). Sửa bản này thì sửa bản kia trong cùng commit.
+> Bản đọc tiếng Việt của [0093-show-usages.md](0093-show-usages.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-08
 - **Trạng thái:** Đã chấp nhận

@@ -1,6 +1,6 @@
 # 91. Breadcrumbs bấm được
 
-> Bản đọc tiếng Việt của [0091-clickable-breadcrumbs.md](0091-clickable-breadcrumbs.md). Sửa bản này thì sửa bản kia trong cùng commit.
+> Bản đọc tiếng Việt của [0094-clickable-breadcrumbs.md](0094-clickable-breadcrumbs.md). Sửa bản này thì sửa bản kia trong cùng commit.
 
 - **Ngày:** 2026-12-08
 - **Trạng thái:** Đã chấp nhận
