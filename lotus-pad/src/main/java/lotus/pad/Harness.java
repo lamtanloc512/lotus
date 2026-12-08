@@ -1,8 +1,12 @@
 package lotus.pad;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -5173,10 +5177,11 @@ final class Harness {
       text = home + text.substring(1);
     }
     var line = LINE_END.matcher(text);
-    // a name with a line ("Chat.java:12") is a path, though "Chat.java" is also what a scheme looks
-    // like
     var bare = line.find() ? text.substring(0, line.start()) : text;
-    if (bare.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*") && !bare.matches("^[a-zA-Z]:[\\\\/].*")) {
+    boolean file = bare.regionMatches(true, 0, "file:", 0, 5);
+    if (!file
+        && bare.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*")
+        && !bare.matches("^[a-zA-Z]:[\\\\/].*")) {
       return text;
     }
     line.reset();
@@ -5186,15 +5191,53 @@ final class Harness {
       text = text.substring(0, line.start());
     }
     try {
-      var file = root.resolve(text).toAbsolutePath().normalize();
-      return file.toUri() + at;
-    } catch (RuntimeException e) {
+      if (file) {
+        var uri = new URI(text);
+        var path = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
+        return path.toUri()
+            + (at.isEmpty() && uri.getRawFragment() != null ? "#" + uri.getRawFragment() : at);
+      }
+      return root.resolve(decoded(text)).toAbsolutePath().normalize().toUri() + at;
+    } catch (URISyntaxException | RuntimeException e) {
+      return text;
+    }
+  }
+
+  /**
+   * {@code text} with each {@code %XX} run read as the UTF-8 bytes it encodes, as a Markdown link's
+   * target writes a space ({@code %20}); as it is when a run is no valid UTF-8. Pure.
+   */
+  static String decoded(String text) {
+    if (text.indexOf('%') < 0) {
+      return text;
+    }
+    var bytes = new ByteArrayOutputStream(text.length());
+    for (int i = 0; i < text.length(); ) {
+      char c = text.charAt(i);
+      int hi = i + 2 < text.length() ? Character.digit(text.charAt(i + 1), 16) : -1;
+      int lo = hi >= 0 ? Character.digit(text.charAt(i + 2), 16) : -1;
+      if (c == '%' && lo >= 0) {
+        bytes.write(hi * 16 + lo);
+        i += 3;
+      } else {
+        int cp = text.codePointAt(i);
+        bytes.writeBytes(new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8));
+        i += Character.charCount(cp);
+      }
+    }
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .decode(ByteBuffer.wrap(bytes.toByteArray()))
+          .toString();
+    } catch (CharacterCodingException e) {
       return text;
     }
   }
 
   private static final Pattern BARE =
-      Pattern.compile("[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?|#L\\d+)?");
+      Pattern.compile(
+          "[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?(?:-\\d+)?|#L\\d+(?:-L?\\d+)?)?");
 
   /**
    * Whether a code span's {@code text} reads as a file a command-press may open: a path ({@code

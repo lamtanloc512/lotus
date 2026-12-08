@@ -866,6 +866,17 @@ class FilePreviewTest {
     assertThat(app.state().doc().orElseThrow().path()).contains(root.resolve("src/deep/Deep.java"));
   }
 
+  @Example
+  void aNameWithALineRangeIsFoundInTheProject() throws IOException {
+    Files.createDirectories(root.resolve("src/deep"));
+    Files.writeString(root.resolve("src/deep/Deep.java"), "class Deep {\n  int a;\n}\n");
+    var app = start();
+    app.send(new Harness.OpenChatLink("Deep.java:2-3")).settle();
+    assertThat(preview(app).tabs())
+        .extracting(FilePreview.Tab::path)
+        .containsExactly("src/deep/Deep.java");
+  }
+
   /** The centre of the text {@code label} shows, wherever it is laid out. */
   private static Point at(Headless<Pad.Model, Pad.Msg> app, String label) {
     var found = new ArrayList<Rect>();
@@ -890,7 +901,9 @@ class FilePreviewTest {
                 "src/A.java",
                 "./run.sh",
                 "Harness.java:12",
+                "Harness.java:12-20",
                 "README.md#L3",
+                "README.md#L3-L9",
                 ".gitignore"))
         .allMatch(Harness::pathLike);
     assertThat(
