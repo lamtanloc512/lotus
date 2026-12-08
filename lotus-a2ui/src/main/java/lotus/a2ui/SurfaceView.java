@@ -35,18 +35,18 @@ import lotus.kit.Type;
  * <p>The A2UI v0.9 basic catalog: {@code Text} (h1–h5, caption, body), {@code Row}, {@code Column},
  * {@code List}, {@code Card}, {@code Divider}, {@code Tabs}, {@code Modal} (its trigger opens its
  * content in a card under it, with a close button), {@code Button}, {@code TextField} (short, long,
- * number, obscured), {@code CheckBox}, {@code ChoicePicker} (chips or check boxes, filterable),
- * {@code Slider} (dragged, or stepped with − and +), {@code DateTimeInput}, {@code Image} (the
- * picture {@link Assets#images} has for its address), {@code Icon}, {@code Video} and {@code
- * AudioPlayer} (a link to open them); and the lotus catalog's {@code Table}, {@code Chart} ({@link
- * Charts}) and {@code Stat}. A prop is a literal, {@code {"path": …}} read from the model (relative
- * paths inside a template's item), or {@code {"call": …}} ({@link Functions}). {@code checks} and
- * {@code validationRegexp} say what is wrong under an input once the user typed or pressed a
- * button, and a button whose checks fail sends nothing. The surface's theme colour is the kit's
- * primary. A component that is missing, unknown or nested past {@value #DEEPEST} levels is a muted
- * line saying so (nothing while the block is still being written), never an exception. What the
- * view keeps of its own (the shown tab, an open modal, a filter) lives under {@value #OWN} in the
- * model, which an action never sends.
+ * number, obscured), {@code CheckBox}, {@code ChoicePicker} (radio buttons or check boxes by
+ * default, chips with {@code displayStyle: "chips"}, filterable), {@code Slider} (dragged, or
+ * stepped with − and +), {@code DateTimeInput}, {@code Image} (the picture {@link Assets#images}
+ * has for its address), {@code Icon}, {@code Video} and {@code AudioPlayer} (a link to open them);
+ * and the lotus catalog's {@code Table}, {@code Chart} ({@link Charts}) and {@code Stat}. A prop is
+ * a literal, {@code {"path": …}} read from the model (relative paths inside a template's item), or
+ * {@code {"call": …}} ({@link Functions}). {@code checks} and {@code validationRegexp} say what is
+ * wrong under an input once the user typed or pressed a button, and a button whose checks fail
+ * sends nothing. The surface's theme colour is the kit's primary. A component that is missing,
+ * unknown or nested past {@value #DEEPEST} levels is a muted line saying so (nothing while the
+ * block is still being written), never an exception. What the view keeps of its own (the shown tab,
+ * an open modal, a filter) lives under {@value #OWN} in the model, which an action never sends.
  */
 public final class SurfaceView {
 
@@ -862,7 +862,7 @@ public final class SurfaceView {
       var path = bound(id, o, "value", scope);
       var chosen = value(o, "value", scope).map(SurfaceView::strings).orElse(List.of());
       var many = "multipleSelection".equals(o.text("variant").orElse(""));
-      var boxes = "checkbox".equals(o.text("displayStyle").orElse(""));
+      var chips = "chips".equals(o.text("displayStyle").orElse(""));
       var filterPath = OWN + "/filter/" + id;
       var filter = Data.get(s.data(), filterPath).flatMap(Json::scalarText).orElse("");
       var options = new ArrayList<Node<M>>();
@@ -888,17 +888,14 @@ public final class SurfaceView {
         }
         var press = send(new Signal.Changed(s.id(), path, new Json.Arr(next)));
         options.add(
-            boxes
-                ? k.ui()
-                    .row(k.toggle(on, press), k.body(label).color(k.theme().foreground()))
-                    .gap(k.theme().space(2))
-                    .align(Align.CENTER)
-                : k.chip(label, on, press, Kit.Size.SM));
+            chips
+                ? k.chip(label, on, press, Kit.Size.SM)
+                : many ? k.checkbox(label, on, press) : k.radio(label, on, press));
       }
       Node<M> list =
-          boxes
-              ? columnOf(options).gap(k.theme().space(1.5f))
-              : rowOf(options).gap(k.theme().space(1.5f)).wraps();
+          chips
+              ? rowOf(options).gap(k.theme().space(1.5f)).wraps()
+              : columnOf(options).gap(k.theme().space(0.5f));
       if (bool(o, "filterable", scope)) {
         var search =
             k.input(

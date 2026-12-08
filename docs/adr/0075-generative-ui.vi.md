@@ -31,7 +31,9 @@ có trình duyệt, nên không thể hiện HTML hay iframe trong chat. Cả ba
     body; `Row`, `Column` với `justify`, `align` và `weight`; `List`; `Card`; `Divider`; `Tabs`; `Modal`, nút kích hoạt
     mở nội dung trong một card ngay bên dưới, có nút đóng; `Button`; `TextField` ngắn, dài (editor nhiều dòng), số và
     obscured (hiện dấu chấm; gõ thì thêm vào cuối, xoá thì bớt từ cuối); `CheckBox` dạng công tắc; `ChoicePicker`
-    dạng chip hoặc ô chọn, có `filterable`; `Slider` kéo trên thanh hoặc bấm − và +; `DateTimeInput` là ô nhập theo
+    mặc định theo `displayStyle` của spec là `checkbox`, mỗi lựa chọn một dòng (nút radio cho `mutuallyExclusive`, biến
+    thể mặc định, ô chọn cho `multipleSelection`, bấm cả dòng), hoặc dạng chip khi `displayStyle: "chips"`, có
+    `filterable`; `Slider` kéo trên thanh hoặc bấm − và +; `DateTimeInput` là ô nhập theo
     dạng mà `enableDate` và `enableTime` yêu cầu, giữ trong `min` và `max`; `Image` với ảnh mà host cung cấp cho địa
     chỉ của nó (`Assets.images`), cỡ theo variant; `Icon` lấy từ icon của kit; `Video` và `AudioPlayer` là một link
     mở chúng) và một catalog của lotus: `Table`, `Chart` (cột, đường, tròn, một `Drawing` bằng màu series của bảng màu

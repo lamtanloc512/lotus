@@ -38,7 +38,7 @@ class ChipWrapTest {
     }
     return """
     {"surfaceId":"c","components":[
-      {"id":"root","component":"ChoicePicker","variant":"multipleSelection",
+      {"id":"root","component":"ChoicePicker","variant":"multipleSelection","displayStyle":"chips",
        "options":[%s],"value":{"path":"/pick"}}
     ],"data":{"pick":["v0"]}}
     """

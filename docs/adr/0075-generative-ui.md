@@ -31,7 +31,9 @@ agent, Claude Code, Codex) all write text, and only the first has tools Lotuspad
     caption and body; `Row`, `Column` with `justify`, `align` and `weight`; `List`; `Card`; `Divider`; `Tabs`;
     `Modal`, whose trigger opens its content in a card under it with a close button; `Button`; `TextField` short,
     long (a multi-line editor), number and obscured (dots; typing appends, deleting takes from the end);
-    `CheckBox` as a switch; `ChoicePicker` as chips or check boxes, `filterable`; `Slider` dragged on its track or
+    `CheckBox` as a switch; `ChoicePicker` as the spec's default `displayStyle`, `checkbox`, one option per row (a radio for
+    `mutuallyExclusive`, the default variant, a check box for `multipleSelection`, the whole row pressed), or as chips
+    with `displayStyle: "chips"`, `filterable`; `Slider` dragged on its track or
     stepped with − and +; `DateTimeInput` as a field in the shape `enableDate` and `enableTime` ask, held to `min`
     and `max`; `Image` with the picture the host gives for its address (`Assets.images`), sized by its variant;
     `Icon` from the kit's icons; `Video` and `AudioPlayer` as a link that opens them) and a lotus catalog: `Table`,

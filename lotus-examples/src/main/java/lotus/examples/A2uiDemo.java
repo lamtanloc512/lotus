@@ -32,7 +32,7 @@ public final class A2uiDemo {
         "checks":[{"condition":{"call":"required","args":{"value":{"path":"/name"}}},"message":"Who is the table for?"}]},
        {"id":"row","component":"Row","children":["date","time"]},
        {"id":"date","component":"DateTimeInput","label":"Date","value":{"path":"/date"},"enableDate":true,"min":"2026-01-01","weight":1},
-       {"id":"time","component":"ChoicePicker","label":"Time","options":[{"label":"18:00","value":"18"},{"label":"19:00","value":"19"},{"label":"20:00","value":"20"}],"value":{"path":"/time"},"weight":1},
+       {"id":"time","component":"ChoicePicker","label":"Time","displayStyle":"chips","options":[{"label":"18:00","value":"18"},{"label":"19:00","value":"19"},{"label":"20:00","value":"20"}],"value":{"path":"/time"},"weight":1},
        {"id":"seat","component":"ChoicePicker","label":"Seating","displayStyle":"checkbox","variant":"multipleSelection","options":[{"label":"Terrace","value":"out"},{"label":"Quiet corner","value":"quiet"}],"value":{"path":"/seat"}},
        {"id":"guests","component":"Slider","label":"Guests","min":1,"max":12,"value":{"path":"/guests"}},
        {"id":"note","component":"TextField","label":"Notes","variant":"longText","value":{"path":"/notes"}},
