@@ -1075,11 +1075,21 @@ final class PadView {
     var ui = k.ui();
     var t = k.theme();
     var h = m.harness();
-    var hue = TabGroups.hue(h.library().files().getOrDefault(g.root(), g.root()), k.hues());
+    var groups = h.layout().groups();
+    var hue =
+        TabGroups.hue(
+            groups,
+            g.root(),
+            h.library().files().getOrDefault(g.root(), g.root()),
+            k.hues(),
+            k::hue);
     var title =
-        Optional.ofNullable(index.get(g.root()))
-            .map(i -> h.sessions().get(i).title())
-            .orElse("Group");
+        TabGroups.title(
+            groups,
+            g.root(),
+            Optional.ofNullable(index.get(g.root()))
+                .map(i -> h.sessions().get(i).title())
+                .orElse("Group"));
     var hidden = g.hidden(h.session().id());
     int running = 0;
     boolean asking = false;
@@ -1124,7 +1134,7 @@ final class PadView {
             + (asking ? ", one waits for you" : "");
     Node.Box<Msg> chip =
         k.groupChip(hue, name, content, new Harness.ToggleGroup(g.root()))
-            .onContextMenu(a -> new Menus.ShowMenu(new Menus.Group(g.root()), a))
+            .onContextMenuAt(a -> new Menus.ShowMenu(new Menus.Group(g.root(), a), a))
             .onDrag(Axis.ROW, drag -> new Harness.DragGroup(g.root(), drag))
             .tooltip(g.collapsed() ? "Expand " + title : "Collapse " + title);
     if (asking) {

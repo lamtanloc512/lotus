@@ -11,6 +11,7 @@ import lotus.agent.scope.AgentSettings;
 import lotus.api.Axis;
 import lotus.api.Result;
 import lotus.api.Viewport;
+import lotus.kit.Hue;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -97,9 +98,12 @@ class WorkspaceLawsTest {
                 model,
                 draft,
                 Arbitraries.of(true, false, false),
-                Arbitraries.of(true, false, false))
-            .as((file, m, d, collapsed, apart) ->
-                new Workspace.SessionTab(file, m, Map.of(), Optional.empty(), d, collapsed, apart));
+                Arbitraries.of(true, false, false),
+                Arbitraries.of("Refactor", "two  words", "ünï 😀", "a \\n b\\", "x").optional(0.4),
+                Arbitraries.of(Hue.values()).optional(0.4))
+            .as((file, m, d, collapsed, apart, name, hue) ->
+                new Workspace.SessionTab(
+                    file, m, Map.of(), Optional.empty(), d, collapsed, apart, name, hue));
     var folder = Arbitraries.of("/p", "/p/with space", "/q/ünï").map(Path::of);
     var git =
         Combinators.combine(

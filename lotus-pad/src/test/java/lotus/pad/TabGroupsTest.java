@@ -17,13 +17,19 @@ import java.util.stream.Collectors;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Access;
+import lotus.api.Color;
 import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
+import lotus.api.Role;
 import lotus.core.Headless;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Hue;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.pad.agent.Bots;
 import lotus.pad.agent.CrewDesk;
@@ -583,6 +589,106 @@ class TabGroupsTest {
     app.send(new Harness.Draft(Optional.empty(), "/")).settle();
 
     assertThat(agent.listed).containsExactly(AgentSettings.Provider.CLAUDE_CODE);
+  }
+
+  /**
+   * Edit Group… from the chip's menu opens a popover under the chip: the name typed replaces the
+   * one selected and shows on the chip at once, a swatch colours the chip, Enter keeps both; Escape
+   * gives the next edit up; an empty name goes back to the root's title.
+   */
+  @Example
+  void theChipsMenuNamesAndColoursTheGroup() {
+    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var k = Kit.<Pad.Msg>of(Theme.light());
+    var chip = chipBounds(app);
+    app.rightClick(chip.center().x(), chip.center().y()).settle();
+    app.press("Edit Group…").settle();
+
+    var edit = (Harness.GroupEdit) app.state().harness().dialog().orElseThrow();
+    assertThat(edit.root()).isEqualTo("s1");
+    assertThat(edit.at().y()).isLessThanOrEqualTo(chip.y());
+    assertThat(edit.at().y() + edit.at().spanY()).isGreaterThanOrEqualTo(chip.y() + chip.height());
+    assertThat(edit.at().x()).isLessThanOrEqualTo(chip.x());
+    assertThat(app.access().nodes())
+        .anyMatch(n -> n.access().label().equals(Optional.of("Group name")));
+
+    app.type("Docs pass").settle();
+    assertThat(groupDump(app)).contains("\"Docs pass\"");
+    clickNamed(app, "Pink");
+    assertThat(groupDump(app)).contains(hex(k.hue(Hue.PINK)));
+    assertThat(radio(app, "Pink")).contains(Access.Checked.ON);
+    app.key("enter").settle();
+
+    assertThat(app.state().harness().dialog()).isEmpty();
+    var groups = app.state().harness().layout().groups();
+    assertThat(groups.name("s1")).contains("Docs pass");
+    assertThat(groups.hue("s1")).contains(Hue.PINK);
+    var saved = Workspace.encode(Workspace.of(app.state(), SessionStore.NONE));
+    assertThat(saved)
+        .contains("session-group 0 name Docs pass")
+        .contains("session-group 0 hue pink");
+
+    chip = chipBounds(app);
+    app.rightClick(chip.center().x(), chip.center().y()).settle();
+    app.press("Edit Group…").settle();
+    app.type("Other").settle();
+    clickNamed(app, "Green");
+    app.key("escape").settle();
+    groups = app.state().harness().layout().groups();
+    assertThat(groups.name("s1")).contains("Docs pass");
+    assertThat(groups.hue("s1")).contains(Hue.PINK);
+    assertThat(groupDump(app)).contains("\"Docs pass\"").contains(hex(k.hue(Hue.PINK)));
+
+    app.send(new Harness.EditGroup("s1", edit.at())).settle();
+    app.key("backspace").key("enter").settle();
+    assertThat(app.state().harness().layout().groups().name("s1")).isEmpty();
+    assertThat(groupDump(app)).contains("\"Ship the feature\"");
+  }
+
+  /** A group never edited is drawn in its hashed hue, as before groups could be coloured. */
+  @Example
+  void aGroupNeverEditedKeepsItsHashedHue() {
+    var app = crewed(root, Theme.dark(), TextMeasurer.monospace(), new Grouping());
+    var k = Kit.<Pad.Msg>of(Theme.dark());
+    var key = app.state().harness().library().files().getOrDefault("s1", "s1");
+    assertThat(groupDump(app)).contains(hex(TabGroups.hue(key, k.hues())));
+  }
+
+  static Rect chipBounds(Headless<Pad.Model, Pad.Msg> app) {
+    return app.access().nodes().stream()
+        .filter(n -> n.access().role().equals(Optional.of(Role.BUTTON)))
+        .filter(n -> n.access().label().filter(l -> l.startsWith(chipName(app))).isPresent())
+        .map(n -> app.access().screen(n.id()).orElseThrow())
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static String chipName(Headless<Pad.Model, Pad.Msg> app) {
+    var groups = app.state().harness().layout().groups();
+    return TabGroups.title(groups, "s1", "Ship the feature");
+  }
+
+  static void clickNamed(Headless<Pad.Model, Pad.Msg> app, String name) {
+    var at =
+        app.access().nodes().stream()
+            .filter(n -> n.access().label().equals(Optional.of(name)))
+            .map(n -> app.access().screen(n.id()).orElseThrow())
+            .findFirst()
+            .orElseThrow()
+            .center();
+    app.click(at.x(), at.y()).settle();
+  }
+
+  private static Optional<Access.Checked> radio(Headless<Pad.Model, Pad.Msg> app, String name) {
+    return app.access().nodes().stream()
+        .filter(n -> n.access().role().equals(Optional.of(Role.RADIO)))
+        .filter(n -> n.access().label().equals(Optional.of(name)))
+        .findFirst()
+        .flatMap(n -> n.access().checked());
+  }
+
+  private static String hex(Color c) {
+    return "background=" + String.format("#%08X", c.argb());
   }
 
   /** Deleting the root of a folded group forgets its fold. */

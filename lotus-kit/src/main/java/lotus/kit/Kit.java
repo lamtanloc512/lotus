@@ -683,41 +683,14 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     return List.of(ansi.get(4), ansi.get(5), ansi.get(6), ansi.get(2), ansi.get(3), ansi.get(1));
   }
 
-  /**
-   * A colour the user may give a group of tabs, by name. Each has a shade for light looks and one
-   * for dark looks ({@link #hue(Hue)}), so a chip filled with it keeps its ink ({@link #groupInk})
-   * readable in either.
-   */
-  public enum Hue {
-    GREY("Grey", 0x5F6368, 0xDADCE0),
-    BLUE("Blue", 0x1A73E8, 0x8AB4F8),
-    PURPLE("Purple", 0xA142F4, 0xD7AEFB),
-    PINK("Pink", 0xD01884, 0xFF8BCB),
-    RED("Red", 0xD93025, 0xF28B82),
-    ORANGE("Orange", 0xFA903E, 0xFCAD70),
-    YELLOW("Yellow", 0xF9AB00, 0xFDD663),
-    GREEN("Green", 0x188038, 0x81C995),
-    CYAN("Cyan", 0x007B83, 0x78D9EC);
-
-    private final String label;
-    private final int light;
-    private final int dark;
-
-    Hue(String label, int light, int dark) {
-      this.label = label;
-      this.light = light;
-      this.dark = dark;
-    }
-
-    /** Its name as a reader says it: "Blue". */
-    public String label() {
-      return label;
-    }
+  /** How wide and tall a {@link #swatch} is, its ring included. */
+  public float swatchSide() {
+    return markSide() * 1.25f + 2 * (GROUP_STROKE + 1);
   }
 
   /** {@code hue} in the shade for this theme's mode. */
   public Color hue(Hue hue) {
-    return Color.hex(theme.darkMode() ? hue.dark : hue.light);
+    return hue.shade(theme.darkMode());
   }
 
   /**
@@ -725,13 +698,13 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
    * hover, a reader hears a {@link Role#RADIO} named {@code name}.
    */
   public Node.Box<M> swatch(Color color, String name, boolean chosen, M onPress) {
-    float d = markSide() * 1.25f;
     float ring = GROUP_STROKE;
+    float d = swatchSide() - 2 * (ring + 1);
     var dot = ui.row().width(d).height(d).radius(d).background(color);
     return quiet(
             ui.row(dot)
                 .padding(Insets.all(ring + 1))
-                .radius(d + 2 * ring + 2)
+                .radius(swatchSide())
                 .border(ring, chosen ? color : Color.TRANSPARENT))
         .onPress(onPress)
         .access(Access.of(Role.RADIO).checked(chosen))
@@ -1215,8 +1188,26 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
       Function<? super String, ? extends M> onChange,
       Size size,
       String label) {
+    return input(value, placeholder, onChange, false, size, label);
+  }
+
+  /**
+   * An input of {@code size} named {@code label}, taking focus when it appears with {@code
+   * autofocus}.
+   */
+  public Node.Box<M> input(
+      String value,
+      String placeholder,
+      Function<? super String, ? extends M> onChange,
+      boolean autofocus,
+      Size size,
+      String label) {
     return frame(
-        field(value, placeholder, onChange, size).style(Style.empty().label(label)).grow(1), size);
+        field(value, placeholder, onChange, size)
+            .style(Style.empty().label(label))
+            .autofocus(autofocus)
+            .grow(1),
+        size);
   }
 
   /**

@@ -20,7 +20,7 @@ class GroupHueTest {
     for (var look : Look.bundled()) {
       var k = Kit.<String>of(look.theme());
       var seen = new HashSet<>();
-      for (var hue : Kit.Hue.values()) {
+      for (var hue : Hue.values()) {
         var c = k.hue(hue);
         assertThat(Colors.contrast(k.groupInk(c), c))
             .as("%s on %s", hue, look.name())
@@ -35,7 +35,7 @@ class GroupHueTest {
   void aSwatchIsARadioNamedByItsColour() {
     var k = Kit.<String>of(Theme.dark());
     for (var on : new boolean[] {true, false}) {
-      var s = k.swatch(k.hue(Kit.Hue.PINK), Kit.Hue.PINK.label(), on, "p");
+      var s = k.swatch(k.hue(Hue.PINK), Hue.PINK.label(), on, "p");
       var access = s.style().access().orElseThrow();
       assertThat(access.role()).contains(Role.RADIO);
       assertThat(access.label()).contains("Pink");

@@ -62,6 +62,7 @@ import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.Viewport;
 import lotus.git.Git;
+import lotus.kit.Hue;
 import lotus.kit.Kit;
 import lotus.pad.agent.AgentPort;
 import lotus.pad.agent.BackgroundTasks;
@@ -107,6 +108,7 @@ final class Harness {
           AgentView,
           ContextView,
           RenameView,
+          GroupEdit,
           CommandView,
           Settings.Open,
           GitPanel.Diff,
@@ -116,6 +118,20 @@ final class Harness {
           Customize.Removing,
           Crews.Editing,
           Trusting.Ask {}
+
+  /**
+   * The group headed by {@code root} being named and coloured in a popover under its chip ({@code
+   * at}): the name as typed, applied to the groups as it is typed, and the groups as they were
+   * before, which Escape gives back.
+   */
+  record GroupEdit(String root, Anchor at, String name, TabGroups.State before) implements Dialog {
+    public GroupEdit {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(at, "at");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(before, "before");
+    }
+  }
 
   /** The session being renamed and its unsubmitted title. */
   record RenameView(String session, String title) implements Dialog {}
@@ -1834,6 +1850,24 @@ final class Harness {
   /** The tabs of the group headed by {@code root} closed (asked first); the sessions are kept. */
   record CloseGroup(String root) implements Msg {}
 
+  /**
+   * The popover that names and colours the group headed by {@code root} opened under its chip,
+   * {@code at}.
+   */
+  record EditGroup(String root, Anchor at) implements Msg {}
+
+  /** The name typed in the group's popover, shown on its chip at once. */
+  record GroupName(String name) implements Msg {}
+
+  /** The colour chosen in the group's popover, shown at once. */
+  record GroupHue(Hue hue) implements Msg {}
+
+  /** The group's popover closed with its edits kept (Enter, a click outside it). */
+  record KeepGroup() implements Msg {}
+
+  /** The group's popover closed with its edits given up (Escape). */
+  record CancelGroup() implements Msg {}
+
   /** Session {@code id} taken out of its tab group, its tab staying open. */
   record RemoveFromGroup(String id) implements Msg {}
 
@@ -2552,6 +2586,41 @@ final class Harness {
                 h.layout(
                     h.layout().groups(h.layout().groups().apart(others).collapsed(root, false)))));
       }
+      case EditGroup(var root, var at) -> {
+        var groups = h.layout().groups();
+        var title = h.byId(root).map(Session::title).orElse("");
+        yield Next.of(
+            m.harness(
+                h.dialog(
+                    Optional.of(
+                        new GroupEdit(root, at, TabGroups.title(groups, root, title), groups)))));
+      }
+      case GroupName(var name) ->
+          h.dialog().orElse(null) instanceof GroupEdit e
+              ? Next.of(
+                  m.harness(
+                      h.dialog(Optional.of(new GroupEdit(e.root(), e.at(), name, e.before())))
+                          .layout(h.layout().groups(h.layout().groups().named(e.root(), name)))))
+              : Next.of(m);
+      case GroupHue(var hue) ->
+          h.dialog().orElse(null) instanceof GroupEdit e
+              ? Next.of(
+                  m.harness(
+                      h.layout(
+                          h.layout().groups(h.layout().groups().hued(e.root(), Optional.of(hue))))))
+              : Next.of(m);
+      case KeepGroup() ->
+          h.dialog().orElse(null) instanceof GroupEdit
+              ? Next.of(m.harness(h.dialog(Optional.empty())))
+              : Next.of(m);
+      case CancelGroup() ->
+          h.dialog().orElse(null) instanceof GroupEdit e
+              ? Next.of(
+                  m.harness(
+                      h.dialog(Optional.empty())
+                          .layout(
+                              h.layout().groups(h.layout().groups().looked(e.root(), e.before())))))
+              : Next.of(m);
       case RemoveFromGroup(var id) ->
           Next.of(
               h.layout()

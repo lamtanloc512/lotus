@@ -28,6 +28,7 @@ import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.api.Viewport;
+import lotus.kit.Hue;
 import lotus.kit.Kit;
 import lotus.pad.agent.Bots;
 import lotus.pad.agent.SessionStore;
@@ -235,8 +236,9 @@ record Workspace(
   /**
    * A session tab: the file its conversation is kept in, empty while nothing was asked in it, the
    * model it runs on when it has its own ({@link Harness.Layout#picks}), the request written in its
-   * composer and not sent, whether the tab group it heads is folded ({@code collapsed}) and whether
-   * it was taken out of its group ({@code apart}, ADR 0087).
+   * composer and not sent, whether the tab group it heads is folded ({@code collapsed}), whether it
+   * was taken out of its group ({@code apart}), and the name and colour the user gave the group it
+   * heads ({@code name}, {@code hue}; ADR 0087).
    */
   record SessionTab(
       Optional<String> file,
@@ -245,9 +247,19 @@ record Workspace(
       Optional<By> by,
       String draft,
       boolean collapsed,
-      boolean apart) {
+      boolean apart,
+      Optional<String> name,
+      Optional<Hue> hue) {
     SessionTab {
       Objects.requireNonNull(file, "file");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(hue, "hue");
+      name.ifPresent(n -> {
+        line(n, "a group's name");
+        if (n.isBlank() || !n.equals(n.strip())) {
+          throw new IllegalArgumentException("not a group's name: " + n);
+        }
+      });
       Objects.requireNonNull(draft, "draft");
       Objects.requireNonNull(model, "model");
       Objects.requireNonNull(by, "by");
@@ -259,6 +271,18 @@ record Workspace(
               throw new IllegalArgumentException("not a bot's id: " + b);
             }
           });
+    }
+
+    /** Heading no named or coloured tab group. */
+    SessionTab(
+        Optional<String> file,
+        Optional<Model> model,
+        Map<String, Bots.Override> bots,
+        Optional<By> by,
+        String draft,
+        boolean collapsed,
+        boolean apart) {
+      this(file, model, bots, by, draft, collapsed, apart, Optional.empty(), Optional.empty());
     }
 
     /** Heading no folded tab group, and in its group if it has one. */
@@ -504,7 +528,9 @@ record Workspace(
               by,
               h.drafts().getOrDefault(id, ""),
               groups.collapsed(id),
-              groups.apart().contains(id)));
+              groups.apart().contains(id),
+              groups.name(id),
+              groups.hue(id)));
     }
     var terminals = m.terminals();
     var shells = new ArrayList<Path>();
@@ -720,6 +746,22 @@ record Workspace(
       if (w.sessions().get(i).apart()) {
         out.append("session-group ").append(i).append(" apart\n");
       }
+      var groupName = w.sessions().get(i).name();
+      if (groupName.isPresent()) {
+        out.append("session-group ")
+            .append(i)
+            .append(" name ")
+            .append(escaped(groupName.get()))
+            .append('\n');
+      }
+      var hue = w.sessions().get(i).hue();
+      if (hue.isPresent()) {
+        out.append("session-group ")
+            .append(i)
+            .append(" hue ")
+            .append(hue.get().name().toLowerCase(Locale.ROOT))
+            .append('\n');
+      }
       var draft = w.sessions().get(i).draft();
       if (!draft.isEmpty()) {
         out.append("session-draft ").append(i).append(' ').append(escaped(draft)).append('\n');
@@ -860,6 +902,8 @@ record Workspace(
     var draftOf = new HashMap<Integer, String>();
     var collapsedAt = new HashSet<Integer>();
     var apartAt = new HashSet<Integer>();
+    var nameAt = new HashMap<Integer, String>();
+    var hueAt = new HashMap<Integer, Hue>();
     var panes = new ArrayList<String>();
     var docked = new ArrayList<Integer>();
     int dockShown = -1;
@@ -928,12 +972,28 @@ record Workspace(
             byOf.put(Integer.parseInt(words[0]), new By(Integer.parseInt(words[1]), words[2]));
           }
           case "session-group" -> {
-            var words = rest.strip().split(" +");
+            var words = rest.split(" ", 3);
             var place = Integer.parseInt(words[0]);
-            if (words.length > 1 && words[1].equals("collapsed")) {
-              collapsedAt.add(place);
-            } else if (words.length > 1 && words[1].equals("apart")) {
-              apartAt.add(place);
+            var what = words.length > 1 ? words[1].strip() : "";
+            var value = words.length > 2 ? words[2] : "";
+            switch (what) {
+              case "collapsed" -> collapsedAt.add(place);
+              case "apart" -> apartAt.add(place);
+              case "name" -> {
+                var name = unescaped(value).strip();
+                if (!name.isEmpty() && name.lines().count() == 1) {
+                  nameAt.put(place, name);
+                }
+              }
+              case "hue" -> {
+                for (var hue : Hue.values()) {
+                  if (hue.name().equalsIgnoreCase(value.strip())) {
+                    hueAt.put(place, hue);
+                  }
+                }
+              }
+              default -> { // a newer Lotuspad's
+              }
             }
           }
           case "session-draft" -> {
@@ -974,7 +1034,9 @@ record Workspace(
                 by,
                 draftOf.getOrDefault(i, ""),
                 collapsedAt.contains(i),
-                apartAt.contains(i)));
+                apartAt.contains(i),
+                Optional.ofNullable(nameAt.get(i)),
+                Optional.ofNullable(hueAt.get(i))));
       }
       number = -1;
       var tree = panes.isEmpty() ? Optional.<Pane>empty() : Optional.of(tree(panes, new int[] {0}));
@@ -1628,8 +1690,15 @@ record Workspace(
     }
     var collapsed = new HashSet<String>();
     var apart = new HashSet<String>();
+    var names = new HashMap<String, String>();
+    var hues = new HashMap<String, Hue>();
     for (int i = 0; i < ids.size(); i++) {
       var tab = f.sessions().get(i).tab();
+      var id = ids.get(i);
+      if (!id.isEmpty()) {
+        tab.name().ifPresent(n -> names.put(id, n));
+        tab.hue().ifPresent(c -> hues.put(id, c));
+      }
       if (!ids.get(i).isEmpty() && tab.collapsed()) {
         collapsed.add(ids.get(i));
       }
@@ -1637,7 +1706,7 @@ record Workspace(
         apart.add(ids.get(i));
       }
     }
-    h = h.layout(h.layout().groups(new TabGroups.State(collapsed, apart)));
+    h = h.layout(h.layout().groups(new TabGroups.State(collapsed, apart, names, hues)));
     if (untouched && !taken.contains(first.id())) {
       h = h.without(0, m.prefs().defaultMode());
     }

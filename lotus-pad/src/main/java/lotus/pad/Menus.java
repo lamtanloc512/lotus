@@ -266,8 +266,8 @@ final class Menus {
   /** The agent's session {@code index}. */
   record Session(int index) implements Target {}
 
-  /** The chip of the session tab group headed by session {@code root}. */
-  record Group(String root) implements Target {}
+  /** The chip of the session tab group headed by session {@code root}, standing at {@code chip}. */
+  record Group(String root, Anchor chip) implements Target {}
 
   /** Every session, newest first: the way back to one whose tab was closed. */
   record History() implements Target {}
@@ -1336,8 +1336,9 @@ final class Menus {
         out.add(MenuEntry.separator());
         out.add(item("New Branch…", new GitPanel.NewBranch()).icon(Icons.PLUS));
       }
-      case Group(var root) -> {
+      case Group(var root, var chip) -> {
         boolean folded = m.harness().layout().groups().collapsed(root);
+        out.add(item("Edit Group…", new Harness.EditGroup(root, chip)).icon(Icons.PENCIL));
         out.add(item(folded ? "Expand Group" : "Collapse Group", new Harness.ToggleGroup(root)));
         out.add(item("Ungroup", new Harness.Ungroup(root)));
         out.add(MenuEntry.separator());

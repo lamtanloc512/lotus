@@ -10,19 +10,24 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import lotus.kit.Hue;
 
 /**
  * Session tab groups, derived from who started whom ({@link Bots.Spawned}): a session another
  * started joins the group of its root ancestor, and a root with one grouped tab or more heads a
- * group. Nobody makes a group by hand; the user only folds one ({@link State#collapsed}) or takes
- * sessions out of theirs ({@link State#apart}). Values and pure functions.
+ * group. Nobody makes a group by hand; the user only folds one ({@link State#collapsed}), takes
+ * sessions out of theirs ({@link State#apart}), or names and colours one ({@link State#names},
+ * {@link State#hues}). Values and pure functions.
  *
  * <p>Laws ({@code TabGroupsLawsTest}): every tab is in exactly one segment; a group's tabs are
  * contiguous and in tab order; {@link #ordered} is a permutation of the tabs and ordering twice is
  * ordering once; collapsing then expanding a group gives the state back; folding never hides the
  * shown session's tab; a session apart from its group is a plain tab; a new child placed by {@link
  * #ordered} lands right after the last tab of its group, which stays contiguous; {@link #movedTab}
- * keeps every tab in its group and {@link #movedGroup} keeps the group whole.
+ * keeps every tab in its group and {@link #movedGroup} keeps the group whole; a group the user
+ * neither named nor coloured is labelled by its root's title and coloured by the hash of its key,
+ * as before ({@link #title}, {@link #hue(State, String, String, List, Function)}).
  */
 public final class TabGroups {
 
@@ -33,13 +38,28 @@ public final class TabGroups {
    *
    * @param collapsed the roots of the groups folded to their chip and root tab
    * @param apart the sessions taken out of their group (Ungroup, Remove from Group)
+   * @param names the name the user gave a group, by its root; none means the root's title
+   * @param hues the colour the user gave a group, by its root; none means the hashed one
    */
-  public record State(Set<String> collapsed, Set<String> apart) {
-    public static final State EMPTY = new State(Set.of(), Set.of());
+  public record State(
+      Set<String> collapsed, Set<String> apart, Map<String, String> names, Map<String, Hue> hues) {
+    public static final State EMPTY = new State(Set.of(), Set.of(), Map.of(), Map.of());
 
     public State {
       collapsed = Set.copyOf(collapsed);
       apart = Set.copyOf(apart);
+      names = Map.copyOf(names);
+      hues = Map.copyOf(hues);
+      for (var name : names.values()) {
+        if (name.isBlank() || !name.equals(name.strip()) || name.contains("\n")) {
+          throw new IllegalArgumentException("not a group's name: " + name);
+        }
+      }
+    }
+
+    /** Folded and apart only: no group named or coloured. */
+    public State(Set<String> collapsed, Set<String> apart) {
+      this(collapsed, apart, Map.of(), Map.of());
     }
 
     public boolean collapsed(String root) {
@@ -57,7 +77,7 @@ public final class TabGroups {
       } else {
         set.remove(root);
       }
-      return new State(set, apart);
+      return new State(set, apart, names, hues);
     }
 
     /** {@code ids} out of their groups from now on. */
@@ -67,7 +87,47 @@ public final class TabGroups {
       }
       var set = new HashSet<>(apart);
       set.addAll(ids);
-      return new State(collapsed, set);
+      return new State(collapsed, set, names, hues);
+    }
+
+    /** The name the user gave the group headed by {@code root}. */
+    public Optional<String> name(String root) {
+      return Optional.ofNullable(names.get(root));
+    }
+
+    /**
+     * The group headed by {@code root} named {@code name}, on one line and stripped; a blank name
+     * forgets it, so the group is labelled by its root's title again.
+     */
+    public State named(String root, String name) {
+      var plain = name.replaceAll("\\s+", " ").strip();
+      var map = new HashMap<>(names);
+      if (plain.isEmpty()) {
+        map.remove(root);
+      } else {
+        map.put(root, plain);
+      }
+      return map.equals(names) ? this : new State(collapsed, apart, map, hues);
+    }
+
+    /** The colour the user gave the group headed by {@code root}. */
+    public Optional<Hue> hue(String root) {
+      return Optional.ofNullable(hues.get(root));
+    }
+
+    /** The group headed by {@code root} coloured {@code hue}, or by its hash again when empty. */
+    public State hued(String root, Optional<Hue> hue) {
+      var map = new HashMap<>(hues);
+      hue.ifPresentOrElse(h -> map.put(root, h), () -> map.remove(root));
+      return map.equals(hues) ? this : new State(collapsed, apart, names, map);
+    }
+
+    /**
+     * These with the name and colour of the group headed by {@code root} as they are in {@code
+     * before}: an edit given up. Law: {@code s.looked(r, s)} is {@code s}.
+     */
+    public State looked(String root, State before) {
+      return named(root, before.name(root).orElse("")).hued(root, before.hue(root));
     }
 
     /**
@@ -80,7 +140,16 @@ public final class TabGroups {
       c.retainAll(open);
       var a = new HashSet<>(apart);
       a.retainAll(open);
-      return c.size() == collapsed.size() && a.size() == apart.size() ? this : new State(c, a);
+      var n = new HashMap<>(names);
+      n.keySet().retainAll(open);
+      var h = new HashMap<>(hues);
+      h.keySet().retainAll(open);
+      return c.size() == collapsed.size()
+              && a.size() == apart.size()
+              && n.size() == names.size()
+              && h.size() == hues.size()
+          ? this
+          : new State(c, a, n, h);
     }
   }
 
@@ -318,6 +387,20 @@ public final class TabGroups {
    */
   public static <C> C hue(String root, List<C> hues) {
     return hues.get(Math.floorMod(root.hashCode(), hues.size()));
+  }
+
+  /**
+   * The colour of the group headed by {@code root}: the one the user gave it, through {@code
+   * named}, else one of {@code hues} picked by the hash of {@code key} as {@link #hue(String,
+   * List)} picks it.
+   */
+  public static <C> C hue(State s, String root, String key, List<C> hues, Function<Hue, C> named) {
+    return s.hue(root).map(named).orElseGet(() -> hue(key, hues));
+  }
+
+  /** The name of the group headed by {@code root}: the user's, else its root's {@code title}. */
+  public static String title(State s, String root, String title) {
+    return s.name(root).orElse(title);
   }
 
   /** A group's chip label: the root's title cut to {@code longest} characters. */
