@@ -260,6 +260,69 @@ class HarnessTest {
         .settle();
   }
 
+  /** A form the scripted agent draws: a choice, a switch, a name and a button. */
+  private static final String FORM =
+      """
+      {"surfaceId":"pick","components":[
+        {"id":"root","component":"Column","children":["style","agree","name","go"]},
+        {"id":"style","component":"ChoicePicker","variant":"mutuallyExclusive",
+         "options":[{"label":"Tabs","value":"tabs"},{"label":"Spaces","value":"spaces"}],
+         "value":{"path":"/style"}},
+        {"id":"agree","component":"CheckBox","label":"Agree","value":{"path":"/agree"}},
+        {"id":"name","component":"TextField","label":"Name","value":{"path":"/name"}},
+        {"id":"go","component":"Button","child":"goLabel","variant":"primary",
+         "action":{"event":{"name":"choose","context":{"style":{"path":"/style"}}}}},
+        {"id":"goLabel","component":"Text","text":"Use this"}
+      ],"data":{"style":["tabs"],"agree":false,"name":"Ann"}}\
+      """;
+
+  /**
+   * Once its button sent the action, a UI block is answered: it shows what was sent under a quiet
+   * line, and pressing, typing or toggling on it again changes nothing and sends nothing.
+   */
+  @Example
+  void aSurfaceWhoseActionWasSentTakesNoMoreInput() {
+    var agent =
+        new Scripted() {
+          @Override
+          public void run(
+              Path folder,
+              String session,
+              String request,
+              Session.Mode mode,
+              Consumer<AgentEvent> emit) {
+            requests.add(request);
+            emit.accept(
+                new AgentEvent.Text(
+                    "b1",
+                    request.startsWith("UI action")
+                        ? "Tabs it is."
+                        : "Pick one:\n\n```a2ui\n" + FORM + "\n```\n"));
+            emit.accept(new AgentEvent.Finished("", false));
+          }
+        };
+    var app = harness(agent);
+    app.type("Ask me").key("enter").settle();
+    assertThat(app.dump()).contains("input \"Ann\"").doesNotContain("text \"Sent\"");
+
+    app.press("Spaces").settle();
+    app.press("Use this").settle();
+    assertThat(agent.requests).hasSize(2);
+    assertThat(agent.requests.getLast()).startsWith("UI action \"choose\" on surface pick");
+    assertThat(agent.requests.getLast()).contains("\"spaces\"");
+    var forms = app.state().harness().layout().chat().forms();
+    var dump = app.dump();
+    assertThat(dump).contains("text \"Sent\"").contains("text \"Ann\"");
+    assertThat(dump).doesNotContain("input \"Ann\"");
+
+    app.clickOn("Tabs").clickOn("Agree").clickOn("Ann").type("x").clickOn("Use this").settle();
+    assertThat(app.state().harness().layout().chat().forms()).isEqualTo(forms);
+    assertThat(agent.requests).hasSize(2);
+    assertThat(app.state().harness().session().items())
+        .filteredOn(i -> i instanceof Session.User)
+        .hasSize(2);
+  }
+
   @Example
   void theAgentAsksThenEditsAndTheChangeOpensAsADiff() throws IOException {
     var agent = new Scripted();

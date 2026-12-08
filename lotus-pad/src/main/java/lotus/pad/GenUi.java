@@ -20,10 +20,12 @@ import lotus.a2ui.Signal;
 import lotus.a2ui.Surface;
 import lotus.a2ui.SurfaceView;
 import lotus.agent.Session;
+import lotus.api.Align;
 import lotus.api.Image;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Result;
+import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.pad.markdown.Markdown;
@@ -34,8 +36,9 @@ import lotus.pad.text.Memo;
  * drawn in place ({@link SurfaceView}); a block may continue a surface an earlier reply made
  * ({@link #before}); a block still being written is drawn as far as it goes; what the user enters
  * stays in {@link Chat#form} under the block's key; a pressed button sends its action to the agent
- * as the next request ({@link #request}); pictures come from the project's files or, fetched once a
- * turn ends ({@link #wanted}, {@link #fetch}), from the web. Pure but for {@link #fetch}.
+ * as the next request ({@link #request}), after which the block is drawn read only ({@link
+ * Answers}, ADR 0097); pictures come from the project's files or, fetched once a turn ends ({@link
+ * #wanted}, {@link #fetch}), from the web. Pure but for {@link #fetch}.
  */
 final class GenUi {
 
@@ -96,14 +99,20 @@ final class GenUi {
 
   /**
    * What a block is drawn with besides its text: the surfaces earlier replies made, the pictures
-   * fetched from the web, and the folder relative picture paths are read in.
+   * fetched from the web, the folder relative picture paths are read in, and, by block key, the
+   * blocks that take no input ({@link Answers}).
    */
-  record Shows(Map<String, Surface> before, Map<String, Image> pictures, Path root) {
-    static final Shows NONE = new Shows(Map.of(), Map.of(), Path.of("."));
+  record Shows(
+      Map<String, Surface> before,
+      Map<String, Image> pictures,
+      Path root,
+      Map<String, Answers.Lock> locks) {
+    static final Shows NONE = new Shows(Map.of(), Map.of(), Path.of("."), Map.of());
 
     Shows {
       before = Map.copyOf(before);
       pictures = Map.copyOf(pictures);
+      locks = Map.copyOf(locks);
     }
 
     /** The picture for {@code address}: fetched from the web, or read from a file. */
@@ -138,9 +147,10 @@ final class GenUi {
       Supplier<Node<Pad.Msg>> code) {
     var t = k.theme();
     var read = Surface.read(f.text(), shows.before());
+    var lock = Optional.ofNullable(shows.locks().get(key));
     var assets = new SurfaceView.Assets(shows::picture, false);
     if (read instanceof Result.Ok<Surface>(var s)) {
-      return draw(s, key, form, assets, k);
+      return draw(s, key, form, assets, lock, k);
     }
     var partial =
         Surface.partial(f.text(), shows.before())
@@ -148,7 +158,7 @@ final class GenUi {
     if (partial.isPresent()) {
       return k.ui()
           .column(
-              draw(partial.get(), key, form, new SurfaceView.Assets(shows::picture, true), k),
+              draw(partial.get(), key, form, new SurfaceView.Assets(shows::picture, true), lock, k),
               k.text("Still being written, or cut short", Type.XS).color(t.mutedForeground()))
           .gap(t.space(1));
     }
@@ -158,14 +168,48 @@ final class GenUi {
         .gap(t.space(1.5f));
   }
 
+  /**
+   * Surface {@code s} with what the user entered; locked, with a quiet line under it, when {@code
+   * lock} says it takes no input.
+   */
   private static Node<Pad.Msg> draw(
-      Surface s, String key, Optional<Json> form, SurfaceView.Assets assets, Kit<Pad.Msg> k) {
+      Surface s,
+      String key,
+      Optional<Json> form,
+      SurfaceView.Assets assets,
+      Optional<Answers.Lock> lock,
+      Kit<Pad.Msg> k) {
+    var t = k.theme();
     var shown = form.map(s::withData).orElse(s);
-    return k.ui()
-        .column(
-            SurfaceView.view(
-                shown, k, signal -> new Harness.UiSignal(key, signal, s.data()), assets))
-        .padding(Insets.symmetric(k.theme().space(1), 0));
+    var locked =
+        switch (lock.orElse(null)) {
+          case Answers.Lock.Sent sent -> assets.locked(Optional.of(sent.action()));
+          case Answers.Lock.Stale _ -> assets.locked(Optional.empty());
+          case Answers.Lock.Live _ -> assets;
+          case null -> assets;
+        };
+    var surface =
+        SurfaceView.view(shown, k, signal -> new Harness.UiSignal(key, signal, s.data()), locked);
+    var note =
+        switch (lock.orElse(null)) {
+          case Answers.Lock.Sent _ ->
+              Optional.of(
+                  k.ui()
+                      .row(
+                          k.icon(Icons.CHECK, 12).color(t.mutedForeground()),
+                          k.text("Sent", Type.XS).color(t.mutedForeground()))
+                      .gap(t.space(1))
+                      .align(Align.CENTER));
+          case Answers.Lock.Stale _ ->
+              Optional.of(k.text("Shown again further down", Type.XS).color(t.mutedForeground()));
+          case Answers.Lock.Live _ -> Optional.<Node<Pad.Msg>>empty();
+          case null -> Optional.<Node<Pad.Msg>>empty();
+        };
+    var column =
+        note.isPresent()
+            ? k.ui().column(surface, note.get()).gap(t.space(2))
+            : k.ui().column(surface);
+    return column.padding(Insets.symmetric(t.space(1), 0));
   }
 
   /**
@@ -179,6 +223,35 @@ final class GenUi {
         + ":\n```json\n"
         + a.message(timestamp).render()
         + "\n```";
+  }
+
+  /** The words a request made by {@link #request} starts with. */
+  private static final String ACTION = "UI action \"";
+
+  /** The fence a request made by {@link #request} holds its client message in. */
+  private static final String MESSAGE = "```json\n";
+
+  /** What an action request names: the action and its surface. */
+  record Action(String name, String surface) {}
+
+  /**
+   * The action and surface the request {@code text} names, when {@link #request} made it. Law
+   * ({@code AnswersLawsTest}): it gives back the name and surface of the action a request was made
+   * from.
+   */
+  static Optional<Action> acted(String text) {
+    if (!text.startsWith(ACTION)) {
+      return Optional.empty();
+    }
+    int open = text.lastIndexOf(MESSAGE), close = text.lastIndexOf("\n```");
+    if (open < 0 || close < open + MESSAGE.length()) {
+      return Optional.empty();
+    }
+    return Json.parse(text.substring(open + MESSAGE.length(), close))
+        .flatMap(v -> v instanceof Json.Obj o ? o.get("action") : Optional.empty())
+        .flatMap(v -> v instanceof Json.Obj a ? Optional.of(a) : Optional.empty())
+        .flatMap(a ->
+            a.text("name").flatMap(name -> a.text("surfaceId").map(id -> new Action(name, id))));
   }
 
   /** The UI blocks of {@code text}, in order. */
