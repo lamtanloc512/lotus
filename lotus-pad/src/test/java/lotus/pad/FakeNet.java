@@ -10,6 +10,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lotus.pad.lsp.Archive;
+import lotus.pad.lsp.Checksum;
+import lotus.pad.lsp.ManagedServers;
 
 /**
  * A publisher's pages and files, in memory: what {@link ManagedServers} fetches in tests, with

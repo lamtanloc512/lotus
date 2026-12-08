@@ -22,6 +22,8 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.Bots;
+import lotus.pad.agent.CrewDesk;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;

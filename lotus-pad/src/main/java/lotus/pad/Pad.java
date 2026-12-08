@@ -37,8 +37,19 @@ import lotus.kit.Kit;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
-import lotus.pad.Disk.Entry;
-import lotus.pad.Disk.Eol;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
+import lotus.pad.commands.Keymap;
+import lotus.pad.files.Disk;
+import lotus.pad.files.Disk.Entry;
+import lotus.pad.files.Disk.Eol;
+import lotus.pad.files.Picked;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Library;
+import lotus.pad.syntax.Languages;
+import lotus.pad.text.GoToLine;
+import lotus.pad.text.Search;
 import lotus.process.ProcessPort;
 
 /**

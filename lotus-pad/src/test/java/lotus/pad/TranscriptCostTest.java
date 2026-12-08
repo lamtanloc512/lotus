@@ -11,6 +11,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.diff.Diffs;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;

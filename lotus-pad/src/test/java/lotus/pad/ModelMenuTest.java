@@ -33,6 +33,8 @@ import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.ModelPicks;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

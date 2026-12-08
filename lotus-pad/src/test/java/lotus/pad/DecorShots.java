@@ -11,6 +11,8 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.lsp.Lsp;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;

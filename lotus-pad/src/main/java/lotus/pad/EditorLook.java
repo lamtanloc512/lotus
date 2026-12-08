@@ -13,6 +13,7 @@ import lotus.api.Style;
 import lotus.api.Syntax;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.syntax.Rainbow;
 
 /**
  * The code editors' look and behaviour as the Editor settings say ({@link EditorSettings}): the

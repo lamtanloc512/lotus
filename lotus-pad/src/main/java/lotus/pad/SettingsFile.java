@@ -14,6 +14,8 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
 import lotus.kit.Kit;
+import lotus.pad.lsp.Trust;
+import lotus.pad.lsp.TrustFile;
 
 /**
  * The settings as a {@code settings.json} in Zed's shape: the user's in {@code

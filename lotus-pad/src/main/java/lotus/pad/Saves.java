@@ -8,6 +8,9 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
 import lotus.api.Rope;
+import lotus.pad.files.Disk;
+import lotus.pad.files.EditorConfig;
+import lotus.pad.lsp.Lsp;
 
 /**
  * What a save does before it writes (task 5.11): reads the file's {@code .editorconfig}, has the

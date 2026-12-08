@@ -37,6 +37,17 @@ import lotus.kit.Type;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
 import lotus.pad.Pad.Panel;
+import lotus.pad.agent.TabGroups;
+import lotus.pad.commands.Keymap;
+import lotus.pad.commands.ZedKeys;
+import lotus.pad.files.FileSymbols;
+import lotus.pad.files.Picked;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.syntax.Languages;
+import lotus.pad.text.GoToLine;
+import lotus.pad.text.Memo;
+import lotus.pad.text.Occurrences;
+import lotus.pad.text.Search;
 
 /** Lotuspad's view: only kit components and theme tokens. Pure. */
 final class PadView {

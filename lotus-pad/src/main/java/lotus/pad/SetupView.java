@@ -18,6 +18,7 @@ import lotus.api.Node;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.agent.AgentSetup;
 
 /**
  * Settings › Skills & MCP (ADR 0082): every MCP server, plugin, skill, command and subagent

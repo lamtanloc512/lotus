@@ -28,6 +28,9 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Motion;
 import lotus.kit.Type;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.ModelPicks;
+import lotus.pad.commands.Keymap;
 
 /**
  * The composer's model menu, after opencode's: one searchable list of the models of every provider

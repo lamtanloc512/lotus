@@ -1,6 +1,8 @@
 package lotus.pad;
 
 import lotus.core.Headless;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.Keymap;
 
 /** The key a command has in the default key map on this platform, for tests that press it. */
 final class TestKeys {

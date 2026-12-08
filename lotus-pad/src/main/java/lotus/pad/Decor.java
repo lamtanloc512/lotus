@@ -21,6 +21,8 @@ import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.Style;
 import lotus.kit.SyntaxTheme;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.syntax.Languages;
 
 /**
  * What the language servers add to the shown text besides its problems: inlay hints ({@code
@@ -48,48 +50,6 @@ final class Decor {
    * How long to wait before asking again a server that is still starting and answered with nothing.
    */
   static final Duration RETRY = Duration.ofSeconds(2);
-
-  /** The token types Lotuspad tells servers it knows: the protocol's standard ones. */
-  static final List<String> TYPES =
-      List.of(
-          "namespace",
-          "type",
-          "class",
-          "enum",
-          "interface",
-          "struct",
-          "typeParameter",
-          "parameter",
-          "variable",
-          "property",
-          "enumMember",
-          "event",
-          "function",
-          "method",
-          "macro",
-          "keyword",
-          "modifier",
-          "comment",
-          "string",
-          "number",
-          "regexp",
-          "operator",
-          "decorator",
-          "label");
-
-  /** The token modifiers Lotuspad tells servers it knows: the protocol's standard ones. */
-  static final List<String> MODIFIERS =
-      List.of(
-          "declaration",
-          "definition",
-          "readonly",
-          "static",
-          "deprecated",
-          "abstract",
-          "async",
-          "modification",
-          "documentation",
-          "defaultLibrary");
 
   // ---- the pure part
   // ------------------------------------------------------------------------------

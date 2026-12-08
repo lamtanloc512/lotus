@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import lotus.pad.agent.Mentions;
+import lotus.pad.text.Search;
 
 /**
  * What the composer's popup offers while a request is typed: after {@code /}, the commands; after

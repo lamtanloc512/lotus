@@ -25,6 +25,10 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.terminal.TermPrefs;
 import lotus.process.ProcessEvent;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -149,7 +153,7 @@ class TerminalSettingsTest {
 
   @Example
   void theShellSettingNamesTheProgramAndItsArguments() {
-    open(pad(TerminalSettings.SHELL, "/usr/bin/fish --private"));
+    open(pad(TermPrefs.SHELL, "/usr/bin/fish --private"));
     assertThat(port.launches.getFirst().command()).containsExactly("/usr/bin/fish", "--private");
     assertThat(Terminals.name(port.launches.getFirst().command())).isEqualTo("fish");
     assertThat(Terminals.shell("system", Map.of("SHELL", "/bin/zsh"), Platform.MAC))
@@ -209,7 +213,7 @@ class TerminalSettingsTest {
 
   @Example
   void environmentVariablesAreAddedOverTheTerminalsOwn() {
-    open(pad(TerminalSettings.ENV, "FOO=bar baz, TERM=xterm, broken, =x"));
+    open(pad(TermPrefs.ENV, "FOO=bar baz, TERM=xterm, broken, =x"));
     assertThat(port.launches.getFirst().environment())
         .containsEntry("FOO", "bar baz")
         .containsEntry("TERM", "xterm")
@@ -221,9 +225,9 @@ class TerminalSettingsTest {
   void aVirtualEnvironmentIsActivatedWhenAsked() throws IOException {
     Files.createDirectories(root.resolve("venv/bin"));
     Files.writeString(root.resolve("venv/bin/activate"), "");
-    open(pad(TerminalSettings.SHELL, "/bin/bash -l"));
+    open(pad(TermPrefs.SHELL, "/bin/bash -l"));
     assertThat(port.written.toString()).as("off by default").isEmpty();
-    open(pad(TerminalSettings.SHELL, "/bin/bash -l", TerminalSettings.DETECT_VENV, "on"));
+    open(pad(TermPrefs.SHELL, "/bin/bash -l", TermPrefs.DETECT_VENV, "on"));
     assertThat(port.written.toString())
         .isEqualTo("source '" + root.resolve("venv/bin/activate") + "'\r");
     assertThat(Terminals.activation(Path.of("/p/.venv"), List.of("/usr/bin/fish")))

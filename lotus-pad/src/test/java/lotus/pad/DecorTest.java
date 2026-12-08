@@ -18,6 +18,10 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspClients;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -238,7 +242,7 @@ class DecorTest {
             new Lsp.Hint(new Lsp.Pos(2, 7), ": List< String>", Lsp.HintKind.TYPE, true, false));
     var text = LspClients.capabilities().getTextDocument();
     assertThat(text.getInlayHint()).isNotNull();
-    assertThat(text.getSemanticTokens().getTokenTypes()).isEqualTo(Decor.TYPES);
+    assertThat(text.getSemanticTokens().getTokenTypes()).isEqualTo(Lsp.TOKEN_TYPES);
     assertThat(text.getSemanticTokens().getRequests().getFull().getLeft()).isTrue();
   }
 

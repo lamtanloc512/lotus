@@ -17,6 +17,7 @@ import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.markdown.Markdown;
 
 /**
  * Draws what {@link Markdown#read} reads: paragraphs as runs that wrap, headings, list items with a

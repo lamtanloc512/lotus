@@ -20,6 +20,8 @@ import lotus.kit.Look;
 import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.commands.Command;
+import lotus.pad.look.ThemeChoice;
 
 /**
  * Select Color Theme (⌘K ⌘T, Ctrl+K Ctrl+T): a picker over the window of every theme there is to

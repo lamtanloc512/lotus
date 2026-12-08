@@ -31,6 +31,14 @@ import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.agent.SessionList;
+import lotus.pad.agent.Spending;
+import lotus.pad.commands.Command;
+import lotus.pad.files.Disk;
+import lotus.pad.files.Picked;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.text.CopyTrim;
+import lotus.pad.text.SelectedLines;
 
 /**
  * The menus a right click opens in Lotuspad (on a file, a folder, a tab, the editor's text or a

@@ -16,6 +16,9 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.ServerConfig;
+import lotus.pad.lsp.Trust;
+import lotus.pad.lsp.TrustFile;
 
 /**
  * The question asked when a project's configuration names programs to run ({@link Trust}): a dialog

@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Locale;
+import lotus.pad.text.Search;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;

@@ -14,6 +14,7 @@ import lotus.api.Node;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.markdown.Markdown;
 import org.junit.jupiter.api.Test;
 
 /** A reply's {@code ```a2ui} block in the conversation ({@link GenUi}). */

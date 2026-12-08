@@ -24,6 +24,7 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Changes shown where they are: a press on a bar of the editor's gutter opens the change inline, as

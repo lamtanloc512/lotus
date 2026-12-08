@@ -9,7 +9,7 @@ the Maven build and changes nothing in Lotuspad.
 
 ## What the code does today
 
-`lotus.pad.Languages` has five hand-written lexers (`c`, `hash`, `json`, `md`, `xml`) and keyword tables
+`lotus.pad.syntax.Languages` has five hand-written lexers (`c`, `hash`, `json`, `md`, `xml`) and keyword tables
 for ten languages. Each lexer is a `lotus.api.Highlighter`. It takes one line and an `int` state (inside a
 block comment, inside a text block) and returns styled tokens and the next state. Tokens are named with
 TextMate scopes (`keyword.control`, `string.quoted`) and coloured by `lotus.kit.SyntaxTheme`.

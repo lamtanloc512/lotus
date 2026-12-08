@@ -31,6 +31,8 @@ import lotus.api.Result;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.AgentSetup;
 
 /**
  * The right-hand panel's Customize section: what the agent may use besides Lotuspad's own tools

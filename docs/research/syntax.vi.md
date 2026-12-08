@@ -9,7 +9,7 @@ trong bản build Maven và không đổi gì trong Lotuspad.
 
 ## Code hiện nay làm gì
 
-`lotus.pad.Languages` có năm lexer viết tay (`c`, `hash`, `json`, `md`, `xml`) và bảng từ khoá cho mười
+`lotus.pad.syntax.Languages` có năm lexer viết tay (`c`, `hash`, `json`, `md`, `xml`) và bảng từ khoá cho mười
 ngôn ngữ. Mỗi lexer là một `lotus.api.Highlighter`. Nó nhận một dòng và một trạng thái `int` (đang trong
 comment khối, đang trong text block) rồi trả về các token có style và trạng thái kế tiếp. Token được đặt
 tên bằng scope TextMate (`keyword.control`, `string.quoted`) và được `lotus.kit.SyntaxTheme` tô màu.

@@ -33,6 +33,10 @@ import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.diff.Diffs;
+import lotus.pad.diff.Ribbons;
+import lotus.pad.diff.Unfold;
+import lotus.pad.text.Memo;
 
 /**
  * Reviewing a session's work (task 4.11): every file the agent changed in one dialog, hunk by hunk,

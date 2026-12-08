@@ -21,6 +21,12 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Library;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspClients;
+import lotus.pad.markdown.Markdown;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

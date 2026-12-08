@@ -16,6 +16,8 @@ import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.files.Disk;
+import lotus.pad.syntax.Rainbow;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.BeforeTry;
 import org.assertj.core.data.Offset;

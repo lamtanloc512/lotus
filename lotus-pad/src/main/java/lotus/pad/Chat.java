@@ -14,6 +14,8 @@ import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
 import lotus.api.Image;
+import lotus.pad.agent.AgentSetup;
+import lotus.pad.agent.FilePreview;
 
 /**
  * What the conversation and its right-hand panel show open, closed or how tall: view state the user

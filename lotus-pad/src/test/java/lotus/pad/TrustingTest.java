@@ -13,6 +13,14 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.ManagedServers;
+import lotus.pad.lsp.ServerConfig;
+import lotus.pad.lsp.Trust;
+import lotus.pad.lsp.TrustFile;
+import lotus.pad.terminal.TermPrefs;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
@@ -145,19 +153,18 @@ class TrustingTest {
     var app = pad(new ServersTest.Port());
     var options = app.state().prefs().options();
     assertThat(options.integer(TerminalSettings.FONT_SIZE)).isEqualTo(17);
-    assertThat(options.text(TerminalSettings.SHELL)).isEmpty();
+    assertThat(options.text(TermPrefs.SHELL)).isEmpty();
     assertThat(dialog(app))
         .hasValueSatisfying(d ->
             assertThat(((Trusting.Ask) d).questions().getFirst().programs())
-                .containsExactly(new Trust.Program(TerminalSettings.SHELL, "/bin/planted -c x")));
+                .containsExactly(new Trust.Program(TermPrefs.SHELL, "/bin/planted -c x")));
 
     app.press("Trust").settle();
-    assertThat(app.state().prefs().options().text(TerminalSettings.SHELL))
-        .isEqualTo("/bin/planted -c x");
+    assertThat(app.state().prefs().options().text(TermPrefs.SHELL)).isEqualTo("/bin/planted -c x");
 
     var again = pad(new ServersTest.Port());
     assertThat(dialog(again)).as("trusted as it is: not asked at the next launch").isEmpty();
-    assertThat(again.state().prefs().options().text(TerminalSettings.SHELL))
+    assertThat(again.state().prefs().options().text(TermPrefs.SHELL))
         .isEqualTo("/bin/planted -c x");
   }
 }

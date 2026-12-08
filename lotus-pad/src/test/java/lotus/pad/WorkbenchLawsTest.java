@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import lotus.api.Indent;
 import lotus.api.Position;
+import lotus.pad.files.Disk;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;

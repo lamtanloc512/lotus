@@ -8,6 +8,7 @@ import static lotus.pad.SettingsCatalog.text;
 import static lotus.pad.SettingsCatalog.toggle;
 
 import java.util.List;
+import lotus.pad.terminal.TermPrefs;
 
 /**
  * The settings of the Terminal pages kept in {@link Options}, as {@link SettingsCatalog} lists
@@ -17,10 +18,7 @@ final class TerminalSettings {
 
   private TerminalSettings() {}
 
-  static final String SHELL = "terminal.shell";
   static final String WORKING_DIRECTORY = "terminal.working_directory";
-  static final String ENV = "terminal.env";
-  static final String DETECT_VENV = "terminal.detect_venv";
   static final String FONT_FAMILY = "terminal.font_family";
   static final String FONT_SIZE = "terminal.font_size";
   static final String FONT_WEIGHT = "terminal.font_weight";
@@ -70,7 +68,7 @@ final class TerminalSettings {
     var p = Settings.Section.PANELS;
     return List.of(
         text(
-            SHELL,
+            TermPrefs.SHELL,
             t,
             "Environment",
             "Shell",
@@ -92,7 +90,7 @@ final class TerminalSettings {
             "always_home",
             "Home folder"),
         list(
-            ENV,
+            TermPrefs.ENV,
             t,
             "Environment",
             "Environment variables",
@@ -100,7 +98,7 @@ final class TerminalSettings {
             "",
             "NAME=value"),
         choice(
-            DETECT_VENV,
+            TermPrefs.DETECT_VENV,
             t,
             "Environment",
             "Activate Python environments",

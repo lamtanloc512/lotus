@@ -12,6 +12,7 @@ import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.files.Disk;
 
 /**
  * Reopen with Encoding and Save with Encoding (task 1.13): a bar above the editor lists the

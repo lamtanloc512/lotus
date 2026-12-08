@@ -14,6 +14,8 @@ import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Kit;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.Keymap;
 
 /**
  * The user's key map (task 2.5): {@code ~/.lotuspad/keymap}, laid over the defaults as {@code

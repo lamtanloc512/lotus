@@ -20,6 +20,7 @@ import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.pad.text.Chars;
 
 /**
  * Git blame and the diff against HEAD for the file in the editor (task 4.5). The caret's line shows

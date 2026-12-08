@@ -15,6 +15,7 @@ import lotus.agent.Session;
 import lotus.agent.scope.FolderSnapshot;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.pad.text.Memo;
 
 /**
  * Which files a session made or changed, as the conversation and the editor need to find them: pure

@@ -11,6 +11,9 @@ import java.util.Map;
 import lotus.api.Keystroke;
 import lotus.api.Platform;
 import lotus.core.EditKeys;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.Keymap;
+import lotus.pad.commands.ZedKeys;
 import net.jqwik.api.Example;
 
 /**

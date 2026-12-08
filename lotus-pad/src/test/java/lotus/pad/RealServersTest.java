@@ -11,6 +11,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import lotus.pad.lsp.HttpTransport;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspClients;
+import lotus.pad.lsp.Managed;
+import lotus.pad.lsp.ManagedServers;
+import lotus.pad.lsp.ServerSources;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

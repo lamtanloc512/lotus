@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import java.util.Map;
+import lotus.pad.files.EditorConfig;
 
 /**
  * What a save does to the text first (task 5.11): trims the spaces and tabs at the ends of lines

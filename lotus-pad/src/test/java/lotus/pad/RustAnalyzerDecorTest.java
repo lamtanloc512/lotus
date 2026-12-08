@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import lotus.api.Rope;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspClients;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

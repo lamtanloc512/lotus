@@ -49,6 +49,20 @@ import lotus.kit.Motion;
 import lotus.kit.SymbolIcons;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.commands.Keymap;
+import lotus.pad.files.Disk;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Library;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspPolicy;
+import lotus.pad.lsp.ServerConfig;
+import lotus.pad.lsp.ServerSources;
+import lotus.pad.markdown.Markdown;
+import lotus.pad.syntax.Languages;
+import lotus.pad.text.Chars;
+import lotus.pad.text.SelectedLines;
+import lotus.pad.text.Tabstops;
 
 /**
  * Language features in the editor, from language servers: problems, completion as you type, hover

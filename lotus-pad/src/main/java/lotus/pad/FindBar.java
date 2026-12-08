@@ -11,6 +11,7 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Panel;
+import lotus.pad.text.Search;
 
 /**
  * The find and replace bar: the four options (regular expression, match case, whole word, in

@@ -55,6 +55,18 @@ import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.agent.BackgroundTasks;
+import lotus.pad.agent.Excerpt;
+import lotus.pad.agent.Mentions;
+import lotus.pad.agent.Recall;
+import lotus.pad.agent.Spending;
+import lotus.pad.commands.Keymap;
+import lotus.pad.diff.Diffs;
+import lotus.pad.files.Disk;
+import lotus.pad.markdown.Markdown;
+import lotus.pad.markdown.Mermaid;
+import lotus.pad.syntax.Languages;
+import lotus.pad.text.Memo;
 
 /**
  * The harness's views: the sessions and changes in the side panel, the conversation with tool cards
@@ -2340,7 +2352,7 @@ final class HarnessView {
                                   k,
                                   () -> codeBlock(f, d.syntax(), k))
                               : f.language().equalsIgnoreCase("mermaid") && i != writing
-                                  ? Mermaid.view(f.text(), k)
+                                  ? mermaid(f.text(), k)
                                   : codeBlock(f, d.syntax(), k),
                       Harness.OpenChatLink::new)
                   .held((address, word) -> new Harness.OpenChatLink(address, word, true));
@@ -2401,6 +2413,14 @@ final class HarnessView {
 
   /** The code font's size in the conversation, and its line height. */
   private static final float CODE = 13, CODE_LINE = 1.5f;
+
+  /**
+   * A fenced {@code mermaid} block: its drawing, or its text as a {@link #codeBlock} in the theme's
+   * own syntax colours when it cannot be drawn.
+   */
+  static Node<Pad.Msg> mermaid(String source, Kit<Pad.Msg> k) {
+    return Mermaid.view(source, k, f -> codeBlock(f, SyntaxTheme.of(k.theme()), k));
+  }
 
   /**
    * A fenced code block: its language and a copy button over the code, which is a read-only editor
