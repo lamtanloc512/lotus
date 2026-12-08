@@ -31,6 +31,8 @@ import lotus.agent.AtomicFile;
  *     signed in
  * @param keys the keys of the other services, by host ({@code openrouter.ai}, {@code
  *     opencode.ai}...), kept for when the user goes back to one ({@link #withAddress})
+ * @param search the engine Lotuspad's own agent searches the web with; its key, when it takes one,
+ *     is kept with the other secrets ({@link Search#SECRETS}), never in the settings file
  */
 public record AgentSettings(
     Provider provider,
@@ -39,7 +41,68 @@ public record AgentSettings(
     String baseUrl,
     Effort effort,
     Auth auth,
-    Map<String, String> keys) {
+    Map<String, String> keys,
+    Search search) {
+
+  /** Searching with DuckDuckGo. */
+  public AgentSettings(
+      Provider provider,
+      String apiKey,
+      String model,
+      String baseUrl,
+      Effort effort,
+      Auth auth,
+      Map<String, String> keys) {
+    this(provider, apiKey, model, baseUrl, effort, auth, keys, Search.DUCKDUCKGO);
+  }
+
+  /**
+   * The engine {@code web_search} asks. DuckDuckGo needs no key, so a fresh install can search;
+   * Brave Search and Tavily each take the user's key.
+   */
+  public enum Search {
+    DUCKDUCKGO("DuckDuckGo", false),
+    BRAVE("Brave Search", true),
+    TAVILY("Tavily", true);
+
+    /**
+     * The service name its key is kept under in the secrets store, by {@link #name()} lowercase.
+     */
+    public static final String SECRETS = "lotuspad.web-search";
+
+    private final String label;
+    private final boolean keyed;
+
+    Search(String label, boolean keyed) {
+      this.label = label;
+      this.keyed = keyed;
+    }
+
+    /** What Settings calls it. */
+    public String label() {
+      return label;
+    }
+
+    /** Whether it takes a key. */
+    public boolean keyed() {
+      return keyed;
+    }
+
+    /** The account its key is kept under in the secrets store. */
+    public String account() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+
+    /** The engine {@code name} names, without case; DuckDuckGo for any other. */
+    public static Search named(String name) {
+      for (var s : values()) {
+        if (s.name().equalsIgnoreCase(name == null ? "" : name.strip())) {
+          return s;
+        }
+      }
+      return DUCKDUCKGO;
+    }
+  }
 
   /** Without other services' keys. */
   public AgentSettings(
@@ -136,17 +199,22 @@ public record AgentSettings(
 
   /** These settings with {@code m} as the model. */
   public AgentSettings withModel(String m) {
-    return new AgentSettings(provider, apiKey, m, baseUrl, effort, auth, keys);
+    return new AgentSettings(provider, apiKey, m, baseUrl, effort, auth, keys, search);
   }
 
   /** These settings at effort {@code e}. */
   public AgentSettings withEffort(Effort e) {
-    return new AgentSettings(provider, apiKey, model, baseUrl, e, auth, keys);
+    return new AgentSettings(provider, apiKey, model, baseUrl, e, auth, keys, search);
   }
 
   /** These settings authenticating with {@code a} (Claude only: other providers keep their key). */
   public AgentSettings withAuth(Auth a) {
-    return new AgentSettings(provider, apiKey, model, baseUrl, effort, a, keys);
+    return new AgentSettings(provider, apiKey, model, baseUrl, effort, a, keys, search);
+  }
+
+  /** These settings searching the web with {@code s}. */
+  public AgentSettings withSearch(Search s) {
+    return new AgentSettings(provider, apiKey, model, baseUrl, effort, auth, keys, s);
   }
 
   /** Whether calls go out with the Console account {@code ant} signed in, not a key. */
@@ -200,6 +268,7 @@ public record AgentSettings(
     Objects.requireNonNull(effort, "effort");
     Objects.requireNonNull(auth, "auth");
     keys = Map.copyOf(keys);
+    Objects.requireNonNull(search, "search");
   }
 
   /** The host a provider's own service is at, when no address is set. */
@@ -280,7 +349,7 @@ public record AgentSettings(
     }
     map.remove(to);
     var a = next == Provider.ANTHROPIC && address.isBlank() ? auth : Auth.KEY;
-    return new AgentSettings(next, key, model, address.strip(), effort, a, map);
+    return new AgentSettings(next, key, model, address.strip(), effort, a, map, search);
   }
 
   /**
@@ -304,7 +373,14 @@ public record AgentSettings(
       return this;
     }
     return new AgentSettings(
-        claudeCode ? Provider.CLAUDE_CODE : Provider.CODEX, "", "", "", effort, Auth.KEY, keys);
+        claudeCode ? Provider.CLAUDE_CODE : Provider.CODEX,
+        "",
+        "",
+        "",
+        effort,
+        Auth.KEY,
+        keys,
+        search);
   }
 
   /**
@@ -322,7 +398,7 @@ public record AgentSettings(
 
   /** These settings with {@code key}, which they then use. */
   public AgentSettings withKey(String key) {
-    return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY, keys);
+    return new AgentSettings(provider, key.strip(), model, baseUrl, effort, Auth.KEY, keys, search);
   }
 
   /** The file the app keeps the settings in. */
@@ -394,7 +470,15 @@ public record AgentSettings(
             ? (own.equals(defaultHost(provider)) ? envKey : keys.getOrDefault(own, ""))
             : key;
     keys.remove(own);
-    return new AgentSettings(provider, chosen, model, baseUrl, effort, auth, keys);
+    return new AgentSettings(
+        provider,
+        chosen,
+        model,
+        baseUrl,
+        effort,
+        auth,
+        keys,
+        Search.named(p.getProperty("search")));
   }
 
   /** The environment variables services' keys are read from when none is saved, by host. */
@@ -426,6 +510,7 @@ public record AgentSettings(
     p.setProperty("baseUrl", baseUrl);
     p.setProperty("effort", effort.name().toLowerCase(Locale.ROOT));
     p.setProperty("auth", auth.name().toLowerCase(Locale.ROOT));
+    p.setProperty("search", search.account());
     for (var e : keys.entrySet()) {
       var fromEnv = Optional.ofNullable(ENV_KEYS.get(e.getKey())).map(env).orElse("");
       if (!e.getValue().equals(fromEnv.strip())) { // a key from the environment stays there

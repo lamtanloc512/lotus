@@ -154,7 +154,8 @@ public final class Wire {
     return switch (t) {
       case "read_file", "list_files", "diagnostics", "skill", "read_background" -> "read";
       case "glob_files", "grep_files" -> "search";
-      case "write_file", "edit_file", "multi_edit" -> "edit";
+      case "write_file", "edit_file", "multi_edit", "notebook_edit" -> "edit";
+      case "web_search" -> "search";
       case "execute", "start_background", "stop_background" -> "execute";
       case "web_fetch" -> "fetch";
       case "todo_write", "task" -> "think";

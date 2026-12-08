@@ -164,6 +164,17 @@ public final class Diffs {
     return pairs;
   }
 
+  /**
+   * The number argument {@code name} of a tool's JSON input as written, or {@code ""} when it is
+   * not a number there.
+   */
+  public static String number(String input, String name) {
+    return input(input)
+        .flatMap(o -> o.get(name))
+        .map(n -> n instanceof Json.Num(var text) ? text : "")
+        .orElse("");
+  }
+
   /** {@link Json#object}{@code (input)}. */
   public static Optional<Json.Obj> input(String input) {
     return INPUTS.get(

@@ -1,0 +1,37 @@
+{
+  "query": {"original": "java records", "more_results_available": true},
+  "mixed": {"type": "mixed", "main": [{"type": "web", "index": 0, "all": false}]},
+  "type": "search",
+  "web": {
+    "type": "search",
+    "results": [
+      {
+        "title": "Record Classes - Oracle Help Center",
+        "url": "https://docs.oracle.com/en/java/javase/21/language/records.html",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "<strong>Record</strong> classes, which are a special kind of class, help to model plain data aggregates with less ceremony than normal classes.",
+        "page_age": "2023-09-19T00:00:00",
+        "profile": {"name": "Oracle", "url": "https://docs.oracle.com", "long_name": "docs.oracle.com"},
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "meta_url": {"scheme": "https", "netloc": "docs.oracle.com", "hostname": "docs.oracle.com", "path": "› en  › java  › javase"}
+      },
+      {
+        "title": "Java Record Keyword | Baeldung",
+        "url": "https://www.baeldung.com/java-record-keyword",
+        "description": "Records are immutable data classes that require only the type and name of fields &amp; nothing else.",
+        "type": "search_result"
+      },
+      {
+        "title": "not a web address",
+        "url": "ftp://example.com/x",
+        "description": "left out",
+        "type": "search_result"
+      }
+    ],
+    "family_friendly": true
+  }
+}

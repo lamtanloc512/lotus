@@ -40,13 +40,33 @@ class AgentSettingsLawsTest {
             address,
             Arbitraries.of(AgentSettings.Effort.class),
             Arbitraries.of(AgentSettings.Auth.class),
-            kept)
+            kept,
+            Arbitraries.of(AgentSettings.Search.class))
         .as(AgentSettings::new);
   }
 
   @Property
   void whatIsWrittenReadsBack(@ForAll("settings") AgentSettings s) {
     assertThat(AgentSettings.read(s.render(NO_ENV), NO_ENV)).isEqualTo(s);
+  }
+
+  /** Law: the engine chosen is kept by name, and changing the rest of the settings keeps it. */
+  @Property
+  void theSearchEngineStays(
+      @ForAll("settings") AgentSettings s, @ForAll AgentSettings.Search engine) {
+    var chosen = s.withSearch(engine);
+    assertThat(chosen.render(NO_ENV).getProperty("search")).isEqualTo(engine.account());
+    assertThat(chosen.withModel("m").withEffort(AgentSettings.Effort.LOW).withKey("k").search())
+        .isEqualTo(engine);
+    assertThat(chosen.withAddress(AgentSettings.Provider.OPENAI, "https://x.example/v1").search())
+        .isEqualTo(engine);
+    assertThat(AgentSettings.Search.named(engine.account())).isEqualTo(engine);
+  }
+
+  @Example
+  void aFileWithoutAnEngineSearchesWithDuckDuckGo() {
+    assertThat(AgentSettings.read(new Properties(), NO_ENV).search())
+        .isEqualTo(AgentSettings.Search.DUCKDUCKGO);
   }
 
   @Example

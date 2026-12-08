@@ -104,7 +104,8 @@ final class Settings {
           baseUrl.strip(),
           saved.effort(),
           key.isBlank() ? auth : AgentSettings.Auth.KEY,
-          moved.keys());
+          moved.keys(),
+          saved.search());
     }
 
     /** The host requests go to. */
@@ -733,6 +734,15 @@ final class Settings {
   /** Think this hard from now on. */
   record SetEffort(AgentSettings.Effort effort) implements Msg {}
 
+  /** Search the web with {@code search} from now on. */
+  record SetSearch(AgentSettings.Search search) implements Msg {}
+
+  /** The draft the web search key is typed into, among {@link Open#drafts}. */
+  static final String SEARCH_KEY = "search.key";
+
+  /** Keep the typed key for the chosen search engine in the secrets store. */
+  record SaveSearchKey() implements Msg {}
+
   /** Use a model from the list, on the API that serves it. */
   record UseModel(Catalog.Entry entry) implements Msg {}
 
@@ -1071,6 +1081,34 @@ final class Settings {
               new Terminals.Run(
                   title, m.root(), Tasks.command(line, System.getenv(), Platform.current())),
               env);
+      case SetSearch(var search) -> {
+        var port = env.agent();
+        var options = p.agent();
+        yield Next.of(
+            with(m, o.saved(o.saved().withSearch(search)).typed(SEARCH_KEY, null)),
+            Cmd.perform(
+                () -> {
+                  port.configure(port.settings().withSearch(search), options);
+                  return "Web search: " + search.label();
+                },
+                Saved::new));
+      }
+      case SaveSearchKey() -> {
+        var key = o.drafts().getOrDefault(SEARCH_KEY, "").strip();
+        var search = o.saved().search();
+        if (key.isEmpty() || !search.keyed()) {
+          yield Next.of(m);
+        }
+        var secrets = env.agent().secrets();
+        yield Next.of(
+            with(m, o.typed(SEARCH_KEY, null)),
+            Cmd.perform(
+                () -> {
+                  secrets.put(AgentSettings.Search.SECRETS, search.account(), key);
+                  return "Kept the " + search.label() + " key in " + secrets.where();
+                },
+                Saved::new));
+      }
       case SetEffort(var effort) ->
           ModelMenu.update(
               with(m, o.saved(o.saved().withEffort(effort))), new ModelMenu.SetEffort(effort), env);

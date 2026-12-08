@@ -1240,11 +1240,12 @@ final class HarnessView {
       case "glob_files" -> "Finding files matching " + arg(input, "pattern");
       case "grep_files" -> "Searching for " + arg(input, "pattern");
       case "write_file" -> "Writing " + tool.path();
-      case "edit_file", "multi_edit" -> "Editing " + tool.path();
+      case "edit_file", "multi_edit", "notebook_edit" -> "Editing " + tool.path();
       case "execute" ->
           "Running " + cut(shown(input, "command").strip().lines().findFirst().orElse("a command"));
       case "web_fetch" ->
           arg(input, "url").isBlank() ? "Fetching a page" : "Fetching " + host(arg(input, "url"));
+      case "web_search" -> "Searching the web for " + cut(arg(input, "query"));
       case "todo_write" -> "Planning";
       default -> "Using " + tool.name();
     };
@@ -2305,7 +2306,8 @@ final class HarnessView {
   }
 
   /** The tools that change a file. */
-  private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
+  private static final Set<String> EDITS =
+      Set.of("write_file", "edit_file", "multi_edit", "notebook_edit");
 
   /**
    * The model's thinking, set apart from the calls beside it: a header with its own icon that opens
@@ -2635,12 +2637,15 @@ final class HarnessView {
       case "grep_files" ->
           t.verb("Searched", "Searching", "Search") + " for " + arg(input, "pattern");
       case "write_file" -> t.verb("Wrote", "Writing", "Write") + " " + tool.path();
-      case "edit_file", "multi_edit" -> t.verb("Edited", "Editing", "Edit") + " " + tool.path();
+      case "edit_file", "multi_edit", "notebook_edit" ->
+          t.verb("Edited", "Editing", "Edit") + " " + tool.path();
       case "execute" -> t.verb("Ran", "Running", "Run") + " a command";
       case "web_fetch" ->
           t.verb("Fetched", "Fetching", "Fetch")
               + " "
               + (arg(input, "url").isBlank() ? "a page" : host(arg(input, "url")));
+      case "web_search" ->
+          t.verb("Searched", "Searching", "Search") + " the web for " + cut(arg(input, "query"));
       default -> t.verb("Used", "Using", "Use") + " " + tool.name();
     };
   }
@@ -2664,7 +2669,7 @@ final class HarnessView {
   static boolean code(Session.Tool tool) {
     return switch (tool.name()) {
       case "execute" -> true;
-      case "read_file", "write_file", "edit_file", "multi_edit", "list_files" ->
+      case "read_file", "write_file", "edit_file", "multi_edit", "notebook_edit", "list_files" ->
           !tool.path().isEmpty();
       default -> false;
     };
@@ -2689,9 +2694,10 @@ final class HarnessView {
       case "read_file" -> Icons.FILE_TEXT;
       case "list_files" -> Icons.FOLDER_OPEN;
       case "glob_files", "grep_files" -> Icons.SEARCH;
-      case "write_file", "edit_file", "multi_edit" -> Icons.FILE_CODE;
+      case "write_file", "edit_file", "multi_edit", "notebook_edit" -> Icons.FILE_CODE;
       case "execute" -> Icons.TERMINAL;
       case "web_fetch" -> Icons.ARROW_RIGHT;
+      case "web_search" -> Icons.SEARCH;
       default -> Icons.SETTINGS;
     };
   }
@@ -2918,9 +2924,10 @@ final class HarnessView {
           parts.add(copyable(clip(output, whole, true), output, false, k).key("output"));
         }
       }
-      case "edit_file", "multi_edit", "write_file" -> {
+      case "edit_file", "multi_edit", "write_file", "notebook_edit" -> {
         var lines =
             switch (tool.name()) {
+              case "notebook_edit" -> notebookLines(tool.input());
               case "edit_file" ->
                   Diffs.lines(arg(tool.input(), "old_string"), arg(tool.input(), "new_string"));
               case "multi_edit" ->
@@ -2982,6 +2989,16 @@ final class HarnessView {
           }
           shownLines = lines.size();
         } else if (!output.isEmpty()) {
+          parts.add(copyable(clip(output, whole, false), output, false, k).key("output"));
+        }
+      }
+      case "web_search" -> {
+        var query = shown(tool.input(), "query");
+        parts.add(
+            ui.column(copyable(query, query, true, k))
+                .padding(Insets.symmetric(t.space(1), t.space(3)))
+                .key("search"));
+        if (!output.isEmpty()) {
           parts.add(copyable(clip(output, whole, false), output, false, k).key("output"));
         }
       }
@@ -3126,6 +3143,7 @@ final class HarnessView {
                       .reduce((a, b) -> new int[] {a[0] + b[0], a[1] + b[1]})
                       .orElse(new int[] {0, 0});
               case "write_file" -> Diffs.counts(Diffs.lines("", arg(tool.input(), "content")));
+              case "notebook_edit" -> Diffs.counts(notebookLines(tool.input()));
               default -> null;
             };
     if (n == null || n[0] == 0 && n[1] == 0) {
@@ -3208,6 +3226,22 @@ final class HarnessView {
         .background(t.muted().withAlpha(0.6));
   }
 
+  /** A {@code notebook_edit} call's new source as added lines; none for a delete. */
+  static List<Diff.Line> notebookLines(String input) {
+    return "delete".equals(arg(input, "edit_mode"))
+        ? List.of()
+        : Diffs.lines("", arg(input, "new_source"));
+  }
+
+  /** The cell a {@code notebook_edit} call names: its id, else its index. */
+  static String notebookCell(String input) {
+    var id = arg(input, "cell_id");
+    if (!id.isBlank()) {
+      return id;
+    }
+    return Diffs.number(input, "index");
+  }
+
   /**
    * The {old_string, new_string} pairs of a multi_edit call's {@code edits} array, in order; empty
    * when the input is not JSON.
@@ -3221,7 +3255,14 @@ final class HarnessView {
    * as it is.
    */
   private static final Set<String> PREVIEWED =
-      Set.of("edit_file", "multi_edit", "write_file", "execute", "web_fetch");
+      Set.of(
+          "edit_file",
+          "multi_edit",
+          "write_file",
+          "notebook_edit",
+          "execute",
+          "web_fetch",
+          "web_search");
 
   /** The card that asks the user to allow what the agent waits on, with a preview of each call. */
   private static Node<Pad.Msg> approval(Session s, Kit<Pad.Msg> k) {
@@ -3252,6 +3293,11 @@ final class HarnessView {
                 case "write_file" -> diffRows(Diffs.lines("", arg(tool.input(), "content")), k, 14);
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
                 case "web_fetch" -> mono(arg(tool.input(), "url"), k);
+                case "web_search" -> mono(arg(tool.input(), "query"), k);
+                case "notebook_edit" ->
+                    "delete".equals(arg(tool.input(), "edit_mode"))
+                        ? mono("Delete cell " + notebookCell(tool.input()), k)
+                        : diffRows(notebookLines(tool.input()), k, 14);
                 default -> ui.row();
               };
       previews.add(

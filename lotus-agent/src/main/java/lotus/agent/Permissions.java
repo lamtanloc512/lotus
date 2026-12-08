@@ -36,7 +36,8 @@ public final class Permissions {
   private Permissions() {}
 
   /** The tools that change files. */
-  public static final List<String> EDITS = List.of("write_file", "edit_file", "multi_edit");
+  public static final List<String> EDITS =
+      List.of("write_file", "edit_file", "multi_edit", "notebook_edit");
 
   /**
    * A tool call as the rules see it.

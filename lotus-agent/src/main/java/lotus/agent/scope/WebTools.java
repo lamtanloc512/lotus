@@ -11,18 +11,25 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import lotus.agent.scope.AgentSettings.Search;
 
 /**
- * The coding agent's way to the web: {@code web_fetch} reads one http or https page and returns its
- * text. One GET, no cookies, no credentials, no body; only text, JSON and XML come back, and no
- * more than {@link #MAX_BODY_BYTES} of the body is read. It sends the address off the machine, so
- * the agent never runs it without the user's yes except in the mode that runs everything ({@link
- * Agents} sets that).
+ * The coding agent's way to the web: {@code web_search} asks a search engine ({@link
+ * AgentSettings.Search}: DuckDuckGo with no key, Brave Search or Tavily with the user's) and
+ * returns a short ranked list of titles, addresses and snippets, read by the pure {@link Searches};
+ * {@code web_fetch} reads one http or https page and returns its text. One GET, no cookies, no
+ * credentials, no body; only text, JSON and XML come back, and no more than {@link #MAX_BODY_BYTES}
+ * of the body is read. It sends the address off the machine, so the agent never runs it without the
+ * user's yes except in the mode that runs everything ({@link Agents} sets that).
  *
  * <p>What is checked. The user approves one URL. The HTTP client never follows a redirect by
  * itself: the tool follows at most {@value WebPages#MAX_REDIRECTS}, and each hop must (1) be http
@@ -39,11 +46,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * name whose answer changes between the two (DNS rebinding) is not caught; nothing limits what a
  * public host sends back; the resolution of a redirect target is not under the deadline.
  *
- * <p>Engine (OOP) with no state beyond its two time limits: each call builds its own client and
- * shuts it down, so nothing outlives a call and any thread may call it. It lives beside {@link
- * ProjectTools} rather than in it because it has no project folder and a different permission. The
- * decisions (which address, which type, which redirect, how the result reads) are the pure
- * functions of {@link WebPages} and {@link HtmlText}.
+ * <p>A search sends the query, and nothing else of the project, to the chosen engine, and reads at
+ * most {@link #MAX_SEARCH_BYTES} of its answer within the same deadline as a fetch. It is asked
+ * about as {@code web_fetch} is. The engine's key is read from the secrets store at each search and
+ * goes only in that request's header or body.
+ *
+ * <p>Engine (OOP) whose only state is its two time limits and the search engine in use (set by
+ * {@link #searchWith}, read once per call): each call builds its own client and shuts it down, so
+ * nothing outlives a call and any thread may call it. It lives beside {@link ProjectTools} rather
+ * than in it because it has no project folder and a different permission. The decisions (which
+ * address, which type, which redirect, how the result reads) are the pure functions of {@link
+ * WebPages} and {@link HtmlText}.
  */
 public final class WebTools {
 
@@ -55,6 +68,11 @@ public final class WebTools {
   /** The most bytes of an error page read, for the start of it shown with the status. */
   private static final int MAX_ERROR_BYTES = 64 * 1024;
 
+  /** The most bytes of a search engine's answer read. */
+  static final int MAX_SEARCH_BYTES = 1024 * 1024;
+
+  private static final String SEARCH_AGENT = "Mozilla/5.0 (compatible; Lotuspad/0.1; web_search)";
+
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration TOTAL_TIMEOUT = Duration.ofSeconds(30);
   private static final String USER_AGENT = "Lotuspad/0.1 (coding agent; web_fetch)";
@@ -63,6 +81,12 @@ public final class WebTools {
 
   private final Duration connectTimeout;
   private final Duration totalTimeout;
+  private final UnaryOperator<URI> route;
+
+  /** The engine searches go to and how its key is found, swapped whole. */
+  private record Engine(Search search, Function<Search, Optional<String>> keys) {}
+
+  private volatile Engine engine = new Engine(Search.DUCKDUCKGO, s -> Optional.empty());
 
   WebTools() {
     this(CONNECT_TIMEOUT, TOTAL_TIMEOUT);
@@ -73,8 +97,108 @@ public final class WebTools {
    * totalTimeout}.
    */
   WebTools(Duration connectTimeout, Duration totalTimeout) {
+    this(connectTimeout, totalTimeout, UnaryOperator.identity());
+  }
+
+  /** As above, each search engine's address sent where {@code route} says: for tests. */
+  WebTools(Duration connectTimeout, Duration totalTimeout, UnaryOperator<URI> route) {
     this.connectTimeout = Objects.requireNonNull(connectTimeout, "connectTimeout");
     this.totalTimeout = Objects.requireNonNull(totalTimeout, "totalTimeout");
+    this.route = Objects.requireNonNull(route, "route");
+  }
+
+  /** Searches go to {@code search} from now on, with the key {@code keys} gives for it. */
+  void searchWith(Search search, Function<Search, Optional<String>> keys) {
+    engine =
+        new Engine(Objects.requireNonNull(search, "search"), Objects.requireNonNull(keys, "keys"));
+  }
+
+  @Tool(
+      converter = PlainText.class,
+      name = "web_search",
+      description =
+          "Search the web and get a short ranked list of results: each with its title, address"
+              + " and a snippet. Use it for what you do not know or what may have changed since"
+              + " you learned it: a library's current API or version, an error message, release"
+              + " notes, documentation to read next with web_fetch. Write the query as you would"
+              + " in a search box. Only the query leaves the machine; the user may be asked to"
+              + " allow each search.")
+  public String webSearch(
+      @ToolParam(name = "query", description = "What to search for") String query,
+      @ToolParam(
+              name = "count",
+              description = "How many results (default 8, at most 20)",
+              required = false)
+          Integer count) {
+    var q = Searches.query(query);
+    if (q.isEmpty()) {
+      return "Error: the query is empty";
+    }
+    var now = engine;
+    var search = now.search();
+    var key = search.keyed() ? now.keys().apply(search).orElse("").strip() : "";
+    if (search.keyed() && key.isEmpty()) {
+      return "Error: no "
+          + search.label()
+          + " key is set. The user can enter one in Settings › Agent, or choose DuckDuckGo there,"
+          + " which needs none.";
+    }
+    int n = Searches.count(count);
+    var request = Searches.request(search, q, n, key);
+    var uri = route.apply(request.uri());
+    try {
+      return search(search, q, n, request, uri);
+    } catch (IOException | IllegalArgumentException e) {
+      return "Error: " + WebPages.describe(e, uri);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return "Error: the search was stopped";
+    }
+  }
+
+  private String search(Search search, String query, int count, Searches.Request request, URI uri)
+      throws IOException, InterruptedException {
+    long deadline = System.nanoTime() + totalTimeout.toNanos();
+    var client =
+        HttpClient.newBuilder()
+            .connectTimeout(connectTimeout)
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    try {
+      var b = HttpRequest.newBuilder(uri).timeout(totalTimeout).header("User-Agent", SEARCH_AGENT);
+      request.headers().forEach(b::header);
+      b.method(
+          request.method(),
+          request.body().isEmpty()
+              ? HttpRequest.BodyPublishers.noBody()
+              : HttpRequest.BodyPublishers.ofString(request.body(), StandardCharsets.UTF_8));
+      var response = client.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+      try (var in = response.body()) {
+        int status = response.statusCode();
+        var body = readCapped(in, MAX_SEARCH_BYTES, deadline);
+        var text = new String(body.bytes(), StandardCharsets.UTF_8);
+        if (search == Search.DUCKDUCKGO && status == 202) {
+          return Searches.emptyDuckDuckGo(query);
+        }
+        if (status != 200) {
+          return "Error: "
+              + search.label()
+              + " answered HTTP status "
+              + status
+              + (status == 401 || status == 403
+                  ? "; the key was refused. The user can check it in Settings › Agent."
+                  : status == 429 ? "; too many searches, try again later." : "")
+              + (search.keyed() ? "" : " " + WebPages.shorten(HtmlText.toText(text).strip(), 300));
+        }
+        var hits = Searches.parse(search, text);
+        if (hits.isEmpty() && search == Search.DUCKDUCKGO) {
+          return Searches.emptyDuckDuckGo(query);
+        }
+        return Searches.render(query, search, hits, count);
+      }
+    } finally {
+      client.shutdownNow();
+    }
   }
 
   @Tool(
