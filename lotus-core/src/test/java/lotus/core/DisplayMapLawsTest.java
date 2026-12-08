@@ -81,9 +81,7 @@ class DisplayMapLawsTest {
       var s = lines.line(row.line());
       int base = lines.start(row.line());
       int width =
-          map.indent(row)
-              + Lines.column(s, row.end() - base)
-              - Lines.column(s, row.start() - base);
+          map.indent(row) + Lines.column(s, row.end() - base) - Lines.column(s, row.start() - base);
       int chars = Graphemes.boundaries(text.substring(row.start(), row.end())).length - 1;
       if (chars > 1) {
         assertThat(width).isLessThanOrEqualTo(wrap);
@@ -148,7 +146,8 @@ class DisplayMapLawsTest {
    * The cuts with each row's first column counted from the line's start, as they were found before.
    */
   private static int[] cutsCountedAfresh(String s, int wrap) {
-    int hang = indentation(s) == s.length() ? 0 : Math.min(Lines.column(s, indentation(s)), wrap / 2);
+    int hang =
+        indentation(s) == s.length() ? 0 : Math.min(Lines.column(s, indentation(s)), wrap / 2);
     var out = new ArrayList<Integer>(List.of(0));
     int rowStart = 0;
     int col = 0;
@@ -207,7 +206,8 @@ class DisplayMapLawsTest {
   @Example
   void aLineIsNotCutInsideItsIndentation() {
     assertThat(DisplayMap.cuts("    call(alpha, beta)", 14)).containsExactly(0, 14);
-    assertThat(DisplayMap.cuts("          ", 4)).containsExactly(0, 4, 8); // a blank line: where full
+    assertThat(DisplayMap.cuts("          ", 4))
+        .containsExactly(0, 4, 8); // a blank line: where full
   }
 
   @Example
@@ -215,7 +215,9 @@ class DisplayMapLawsTest {
     var map = map("    call(alpha, beta)\n", List.of(), 16);
     assertThat(map.all())
         .containsExactly(
-            new DisplayMap.Row(0, 0, 16), new DisplayMap.Row(0, 16, 21), new DisplayMap.Row(1, 22, 22));
+            new DisplayMap.Row(0, 0, 16),
+            new DisplayMap.Row(0, 16, 21),
+            new DisplayMap.Row(1, 22, 22));
     assertThat(map.indent(1)).isEqualTo(4);
     assertThat(map.column(16)).isEqualTo(4); // the caret at the cut stands under the indent
     assertThat(map.offset(1, 0)).isEqualTo(16); // a column inside the indent is the row's start

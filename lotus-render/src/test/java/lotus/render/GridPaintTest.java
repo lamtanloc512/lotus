@@ -46,9 +46,9 @@ class GridPaintTest {
         new TermCells.Palette(Color.hex(0xD4D4D4), GROUND, ansi, CURSOR, Color.hex(0x264F78));
     var bytes =
         ("\u001b[1;32m~/lotus-ui\u001b[0m on \u001b[35mmain\u001b[0m $ ls\r\n"
-             + "\u001b[44m README.md \u001b[0m pom.xml  \u001b[4mlotus-core\u001b[0m 日本語\r\n"
-             + "\u001b[7m reversed \u001b[0m \u001b[9mstruck\u001b[0m \u001b[2mfaint\u001b[0m\r\n"
-             + "$ ")
+                + "\u001b[44m README.md \u001b[0m pom.xml  \u001b[4mlotus-core\u001b[0m 日本語\r\n"
+                + "\u001b[7m reversed \u001b[0m \u001b[9mstruck\u001b[0m \u001b[2mfaint\u001b[0m\r\n"
+                + "$ ")
             .getBytes(StandardCharsets.UTF_8);
     var screen = Terminal.of(40, 6).feed(bytes).screen();
     var cells = TermCells.of(screen, palette, 0, Optional.empty(), true);
