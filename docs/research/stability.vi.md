@@ -277,7 +277,13 @@ Profile JFR của `FrameBench beside` trước thay đổi, gom theo frame `lotu
 - **Pane của editor được dựng lại mỗi frame.** Một mẩu stream chỉ đổi harness, vậy mà view vẫn dựng lại editor và các thanh của nó, nên layout đo lại chúng. Giờ `PadView.text` vẽ chúng từ model có harness cố định và giữ lại lần vẽ cuối (luật trong `TextAreaMemoLawsTest`).
 - **Các dòng của editor được tính lại mỗi frame.** `Interaction.overlay` hỏi `Editors.view` hàng, màu cú pháp và minimap của editor ở mọi frame. `Area` của nó là instance mới mỗi frame chỉ vì `usedAt` thay đổi. Giờ view được giữ theo từng editor khi đầu vào của nó vẽ ra như nhau (luật trong `EditorViewMemoLawsTest`).
 - **Mỗi mẩu là một bước.** Các mẩu của một câu trả lời đến trong cùng một frame giờ là một bước (`Program.joins`, `Harness.join`; luật trong `JoinLawsTest` và `StreamJoinLawsTest`). Với 80 mẩu mỗi giây của bench thì tiết kiệm không nhiều, vì mỗi frame chỉ có một hai mẩu. Nó giới hạn việc của một stream nhanh hơn ở mức một bước mỗi frame.
-- **Vẫn tốn theo mỗi bước:** `Session.apply` sao chép danh sách item của session, nên một bước lớn dần theo transcript (2,8 µs ở 1.000 item, 8,8 µs ở 5.000), giờ là mỗi frame một lần thay vì mỗi mẩu một lần. Thanh tiêu đề, sidebar, activity bar và thanh trạng thái vẫn được dựng lại mỗi frame, và painter vẫn ghi lại cả cửa sổ.
+- **Vẫn tốn theo mỗi frame:** thanh tiêu đề, sidebar, activity bar và thanh trạng thái vẫn được dựng lại mỗi frame, và painter vẫn ghi lại cả cửa sổ.
+
+### Một bước không sao chép gì của transcript (mới)
+
+Danh sách item của session là một `Seq` (lotus-agent: một trie bất biến rộng 32 với node cuối để riêng, `SeqLawsTest`), nên một mẩu stream chỉ thay một item với chi phí O(log n) thay vì sao chép cả danh sách; một mẩu chữ hay suy nghĩ chỉ nhìn item cuối; và danh sách file đã đổi chỉ bị sao chép ở bước có đổi file (`Session.Frozen`). `LongBench apply`, mỗi bên hai lần, reply dài 1.000 ký tự: trước là 2,3 và 2,3 µs và 8.293 byte mỗi mẩu ở 100 item, 2,8 và 2,6 µs và 22.677 byte ở 1.000, 6,4 và 6,4 µs và 86.677 byte ở 5.000; sau là 1,0 và 4,6 µs (khởi động) và 6.453 byte ở 100, 0,4 và 0,4 µs và 6.469 byte ở 1.000, 0,2 và 0,2 µs và 6.469 byte ở 5.000. Có file đã đổi, ở 1.000 item: 50 file trước là 9,5 và 8,3 µs và 29.712 byte, sau là 0,7 và 2,0 µs và 472 byte; 300 file trước là 9,1 và 8,9 µs và 62.288 byte, sau là 0,4 và 0,4 µs và 448 byte. `LongBench frames` ở 2.000 item sau khi đổi: view 1,07 và 0,90 ms, layout 0,40 và 0,41 ms, refresh 0,14 và 0,10 ms, như trước trong phạm vi nhiễu.
+
+- **Vẫn tốn theo mỗi mẩu:** chữ của reply đang stream được nối lại (`r.text() + delta`), nên một mẩu lớn dần theo độ dài của chính reply đó (khoảng một byte mỗi ký tự: 25 KB ở 20.000 ký tự), không bao giờ theo độ dài session.
 
 ## Vẫn chưa biết
 

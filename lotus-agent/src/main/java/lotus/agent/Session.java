@@ -1,5 +1,6 @@
 package lotus.agent;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -154,10 +156,10 @@ public record Session(
   public Session {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(title, "title");
-    items = List.copyOf(items);
+    items = Seq.copyOf(items);
     Objects.requireNonNull(phase, "phase");
     Objects.requireNonNull(reply, "reply");
-    changes = Collections.unmodifiableMap(new LinkedHashMap<>(changes));
+    changes = Frozen.of(changes);
     Objects.requireNonNull(mode, "mode");
     Objects.requireNonNull(usage, "usage");
     Objects.requireNonNull(backend, "backend");
@@ -444,7 +446,7 @@ public record Session(
             : new Session(
                 s.id,
                 s.title,
-                s.items.subList(0, s.items.size() - tail.size()),
+                Seq.copyOf(s.items).dropLast(tail.size()),
                 s.phase,
                 s.reply,
                 s.changes,
@@ -664,11 +666,11 @@ public record Session(
         if (upTo < 0) {
           return s;
         }
-        var list = new ArrayList<>(s.items);
+        var list = Seq.copyOf(s.items);
         int at = list.size() - tail.size();
         for (int i = 0; i <= upTo; i++) {
           var st = tail.get(i);
-          list.set(at + i, new Steer(st.id(), st.text(), true));
+          list = list.with(at + i, new Steer(st.id(), st.text(), true));
         }
         return new Session(
             s.id, s.title, list, s.phase, s.reply, s.changes, s.mode, s.usage, s.backend);
@@ -682,7 +684,7 @@ public record Session(
         new Session(
             s.id,
             s.title,
-            s.items.subList(0, s.items.size() - tail.size()),
+            Seq.copyOf(s.items).dropLast(tail.size()),
             s.phase,
             s.reply,
             s.changes,
@@ -690,8 +692,10 @@ public record Session(
             s.usage,
             s.backend);
     var next = step(base, event);
-    var list = new ArrayList<>(next.items);
-    list.addAll(tail);
+    var list = Seq.copyOf(next.items);
+    for (var steer : tail) {
+      list = list.plus(steer);
+    }
     return new Session(
         next.id,
         next.title,
@@ -711,38 +715,36 @@ public record Session(
         || event instanceof AgentEvent.Limits) {
       return s; // what the backend is doing now is shown while it lasts, never kept
     }
-    var items = new ArrayList<>(s.items());
+    var items = Seq.copyOf(s.items());
     var phase = s.phase();
     var reply = s.reply();
-    var changes = new LinkedHashMap<>(s.changes());
+    Map<String, FileChange> changes = s.changes();
     var usage = s.usage();
     var backend = s.backend();
     switch (event) {
       case AgentEvent.Text(var block, var delta) -> {
-        int at = lastIndex(items, i -> i instanceof Reply r && r.block().equals(block));
-        if (at >= 0 && at == items.size() - 1) {
-          var r = (Reply) items.get(at);
-          items.set(at, new Reply(block, r.text() + delta));
+        int last = items.size() - 1;
+        if (last >= 0 && items.get(last) instanceof Reply r && r.block().equals(block)) {
+          items = items.with(last, new Reply(block, r.text() + delta));
         } else if (!delta.isEmpty()) {
-          items.add(new Reply(block, delta));
+          items = items.plus(new Reply(block, delta));
         }
       }
       case AgentEvent.Thinking(var block, var delta) -> {
-        int at = lastIndex(items, i -> i instanceof Thought r && r.block().equals(block));
-        if (at >= 0 && at == items.size() - 1) {
-          var r = (Thought) items.get(at);
-          items.set(at, new Thought(block, r.text() + delta));
+        int last = items.size() - 1;
+        if (last >= 0 && items.get(last) instanceof Thought r && r.block().equals(block)) {
+          items = items.with(last, new Thought(block, r.text() + delta));
         } else if (!delta.isEmpty()) {
-          items.add(new Thought(block, delta));
+          items = items.plus(new Thought(block, delta));
         }
       }
       case AgentEvent.ToolCall(var call, var name, var input, var path) -> {
         int at = lastIndex(items, i -> i instanceof Tool t && t.call().equals(call));
         var tool = new Tool(call, name, input, path, ToolState.RUNNING, "");
         if (at >= 0) {
-          items.set(at, tool);
+          items = items.with(at, tool);
         } else {
-          items.add(tool);
+          items = items.plus(tool);
         }
       }
       case AgentEvent.ToolResult(var call, var output, var outcome) -> {
@@ -755,7 +757,7 @@ public record Session(
             };
         int agent = lastIndex(items, i -> i instanceof SubAgent a && a.id().equals(call));
         if (at >= 0) {
-          items.set(at, ((Tool) items.get(at)).with(state, output));
+          items = items.with(at, ((Tool) items.get(at)).with(state, output));
         } else if (agent
             >= 0) { // the call that ran a sub-agent (Claude Code's Task) gave its answer
           var sub = (SubAgent) items.get(agent);
@@ -774,16 +776,18 @@ public record Session(
                         case DENIED -> AgentState.STOPPED;
                       },
                       outcome == AgentEvent.Outcome.FAILED ? output : ""));
-          items.set(agent, outcome == AgentEvent.Outcome.DONE ? reported(ended, output) : ended);
+          items =
+              items.with(
+                  agent, outcome == AgentEvent.Outcome.DONE ? reported(ended, output) : ended);
         }
       }
       case AgentEvent.Approval(var id, var calls) -> {
         for (int i = 0; i < items.size(); i++) {
           switch (items.get(i)) {
             case Tool t when calls.contains(t.call()) ->
-                items.set(i, t.with(ToolState.ASKING, t.output()));
+                items = items.with(i, t.with(ToolState.ASKING, t.output()));
             case SubAgent a when a.session().calls(calls) ->
-                items.set(i, a.session(apply(a.session(), event)));
+                items = items.with(i, a.session(apply(a.session(), event)));
             default -> {}
           }
         }
@@ -793,26 +797,29 @@ public record Session(
       case AgentEvent.SubAgent e -> {
         int at = holder(items, e.id());
         if (at < 0) {
-          items.add(update(fresh(e.id(), s.mode()), e));
+          items = items.plus(update(fresh(e.id(), s.mode()), e));
         } else {
           var a = (SubAgent) items.get(at);
-          items.set(at, a.id().equals(e.id()) ? update(a, e) : a.session(apply(a.session(), e)));
+          items =
+              items.with(
+                  at, a.id().equals(e.id()) ? update(a, e) : a.session(apply(a.session(), e)));
         }
       }
       case AgentEvent.Within(var agent, var inner) -> {
         int at = holder(items, agent);
         if (at < 0) { // heard of only now: it joins where the agent is
-          items.add(fresh(agent, s.mode()));
+          items = items.plus(fresh(agent, s.mode()));
           at = items.size() - 1;
         }
         var a = (SubAgent) items.get(at);
-        items.set(
-            at,
-            !a.id().equals(agent)
-                ? a.session(apply(a.session(), event))
-                : inner instanceof AgentEvent.Text(var block, var text) && block.equals(REPORT)
-                    ? reported(a, text)
-                    : enter(a, inner));
+        items =
+            items.with(
+                at,
+                !a.id().equals(agent)
+                    ? a.session(apply(a.session(), event))
+                    : inner instanceof AgentEvent.Text(var block, var text) && block.equals(REPORT)
+                        ? reported(a, text)
+                        : enter(a, inner));
         // what the sub-agent changed is this session's change too, and what it asks pauses this
         // session
         if (inner instanceof AgentEvent.Approval(var id, var _)) {
@@ -826,7 +833,7 @@ public record Session(
       }
       case AgentEvent.Usage call -> usage = usage.after(call);
       case AgentEvent.Backend(var name, var known) -> backend = new Backend(name, known);
-      case AgentEvent.Note(var text) -> items.add(new Notice(text, false));
+      case AgentEvent.Note(var text) -> items = items.plus(new Notice(text, false));
       case AgentEvent.Todos(var todos) -> {
         int at = -1; // this request's plan, if it has one already
         for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {
@@ -836,9 +843,9 @@ public record Session(
           }
         }
         if (at >= 0) {
-          items.set(at, new Plan(todos));
+          items = items.with(at, new Plan(todos));
         } else {
-          items.add(new Plan(todos));
+          items = items.plus(new Plan(todos));
         }
       }
       case AgentEvent.FileChanged(var path, var before, var after) -> {
@@ -847,15 +854,17 @@ public record Session(
           kept |= items.get(i) instanceof Checkpoint c && c.path().equals(path);
         }
         if (!kept) {
-          items.add(new Checkpoint(path, before));
+          items = items.plus(new Checkpoint(path, before));
         }
-        var first = changes.containsKey(path) ? changes.get(path).before() : before;
+        var edited = new LinkedHashMap<>(changes);
+        var first = edited.containsKey(path) ? edited.get(path).before() : before;
         if (first.equals(after)) {
-          changes.remove(path); // back where it started: nothing to review
+          edited.remove(path); // back where it started: nothing to review
         } else {
-          var seen = changes.containsKey(path) ? changes.get(path).accepted() : first;
-          changes.put(path, new FileChange(path, first, after, seen));
+          var seen = edited.containsKey(path) ? edited.get(path).accepted() : first;
+          edited.put(path, new FileChange(path, first, after, seen));
         }
+        changes = edited;
       }
       case AgentEvent.Status _, AgentEvent.Steered _, AgentEvent.Limits _ -> {}
       case AgentEvent.Spent(var dollars) -> usage = usage.spending(dollars);
@@ -863,30 +872,32 @@ public record Session(
         for (int i = 0; i < items.size(); i++) {
           if (items.get(i) instanceof Tool t
               && (t.state() == ToolState.RUNNING || t.state() == ToolState.ASKING)) {
-            items.set(
-                i,
-                t.with(
-                    stopped ? ToolState.DENIED : ToolState.FAILED,
-                    stopped ? "Stopped" : t.output()));
+            items =
+                items.with(
+                    i,
+                    t.with(
+                        stopped ? ToolState.DENIED : ToolState.FAILED,
+                        stopped ? "Stopped" : t.output()));
           } else if (items.get(i) instanceof SubAgent a
               && (a.state() == AgentState.RUNNING
                   || a.state() == AgentState.WAITING
                   || stopped && a.state() == AgentState.BACKGROUND)) {
-            items.set(
-                i,
-                update(
-                    a,
-                    AgentEvent.SubAgent.state(
-                        a.id(),
-                        stopped
-                            ? AgentState.STOPPED
-                            : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
+            items =
+                items.with(
+                    i,
+                    update(
+                        a,
+                        AgentEvent.SubAgent.state(
+                            a.id(),
+                            stopped
+                                ? AgentState.STOPPED
+                                : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
           }
         }
         if (stopped) {
-          items.add(new Notice("Stopped", false));
+          items = items.plus(new Notice("Stopped", false));
         } else if (!error.isEmpty()) {
-          items.add(new Notice(error, true));
+          items = items.plus(new Notice(error, true));
         }
         phase = Phase.IDLE;
         reply = "";
@@ -1124,6 +1135,42 @@ public record Session(
       }
     }
     return false;
+  }
+
+  /**
+   * The changed files of a session, read only, kept as they are by every session made from it: a
+   * step that changes no file copies none of them.
+   */
+  private static final class Frozen extends AbstractMap<String, FileChange> {
+    private final Map<String, FileChange> map;
+
+    private Frozen(Map<String, FileChange> map) {
+      this.map = Collections.unmodifiableMap(map);
+    }
+
+    static Map<String, FileChange> of(Map<String, FileChange> changes) {
+      return changes instanceof Frozen frozen ? frozen : new Frozen(new LinkedHashMap<>(changes));
+    }
+
+    @Override
+    public Set<Entry<String, FileChange>> entrySet() {
+      return map.entrySet();
+    }
+
+    @Override
+    public FileChange get(Object key) {
+      return map.get(key);
+    }
+
+    @Override
+    public boolean containsKey(Object key) {
+      return map.containsKey(key);
+    }
+
+    @Override
+    public int size() {
+      return map.size();
+    }
   }
 
   private static int lastIndex(List<Item> items, Predicate<Item> test) {
