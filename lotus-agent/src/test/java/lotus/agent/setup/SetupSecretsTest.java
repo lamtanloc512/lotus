@@ -10,6 +10,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import lotus.agent.McpServers;
 import lotus.agent.References;
@@ -156,6 +157,31 @@ class SetupSecretsTest {
     assertThat(McpScope.folder(settings, link)).isEqualTo(McpScope.folder(settings, tree));
     assertThat(McpScope.LOCAL.namespace(tree)).isEqualTo(McpScope.LOCAL.namespace(link));
     assertThat(McpScope.key(project)).isNotEqualTo(McpScope.key(main));
+  }
+
+  @Test
+  void codexLeavesOutAServerWhoseVariableAnotherHasOrThatWouldSetItsOwn() throws IOException {
+    Files.writeString(
+        settings.resolve("mcp.json"),
+        "{\"mcpServers\": {\"a\": {\"command\": \"a\", \"env\": {\"GITHUB_TOKEN\":"
+            + " \"${secret:user/a/GITHUB_TOKEN}\"}}, \"b\": {\"command\": \"b\", \"env\":"
+            + " {\"GITHUB_TOKEN\": \"${secret:user/b/GITHUB_TOKEN}\"}}, \"c\": {\"command\":"
+            + " \"c\", \"env\": {\"OPENAI_API_KEY\": \"${secret:user/c/OPENAI_API_KEY}\"}}}}");
+    secrets.put(References.SERVICE, "user/a/GITHUB_TOKEN", "token-a");
+    secrets.put(References.SERVICE, "user/b/GITHUB_TOKEN", "token-b");
+    secrets.put(References.SERVICE, "user/c/OPENAI_API_KEY", "sk-c");
+    assertThat(store.missing(project, false, Target.CODEX))
+        .containsExactly(
+            "b: Codex gives one value of GITHUB_TOKEN to every server, and a has it",
+            "c: OPENAI_API_KEY is Codex's own variable, which a server may not set");
+    assertThat(store.missing(project, false, Target.CLAUDE_CODE)).isEmpty();
+    assertThat(store.codexEnvironment(project, false))
+        .containsExactlyEntriesOf(Map.of("GITHUB_TOKEN", "token-a"));
+    var toml = Files.readString(store.codexHome(project, false).resolve("config.toml"));
+    assertThat(toml)
+        .contains("mcp_servers.a")
+        .doesNotContain("mcp_servers.b")
+        .doesNotContain("mcp_servers.c");
   }
 
   @Test

@@ -300,7 +300,8 @@ public final class SetupStore {
     var files =
         Projection.claude(
             new Projection.Claude(
-                startable(snapshot.effective(Target.CLAUDE_CODE), root).effective(),
+                startable(snapshot.effective(Target.CLAUDE_CODE), root, Target.CLAUDE_CODE)
+                    .effective(),
                 root,
                 trusted,
                 settingsText,
@@ -333,7 +334,7 @@ public final class SetupStore {
    */
   public Path codexHome(Path root, boolean trusted) throws IOException {
     var snapshot = read(root, trusted);
-    var effective = startable(snapshot.effective(Target.CODEX), root).effective();
+    var effective = startable(snapshot.effective(Target.CODEX), root, Target.CODEX).effective();
     var agents = new HashMap<Path, String>();
     for (var e : effective) {
       if (e.item().kind() == Item.Kind.AGENT
@@ -407,23 +408,33 @@ public final class SetupStore {
 
   /**
    * {@code entries} in {@code root} without the servers whose references do not resolve now ({@link
-   * #resolved}).
+   * #resolved}), and for Codex without those it cannot be handed ({@link Projection#forwarding}).
    */
-  public Startable startable(List<Effective.Entry> entries, Path root) {
+  public Startable startable(List<Effective.Entry> entries, Path root, Target target) {
     var plan = resolved(entries, root);
-    if (plan.missing().isEmpty()) {
+    var gone = new HashSet<String>();
+    var lines = new ArrayList<String>();
+    for (var m : plan.missing()) {
+      gone.add(m.server().name());
+      lines.add(m.line());
+    }
+    if (target == Target.CODEX) {
+      var forwarding =
+          Projection.forwarding(
+              Projection.servers(entries).stream().filter(s -> !gone.contains(s.name())).toList());
+      lines.addAll(forwarding.lines());
+      gone.addAll(forwarding.left().keySet());
+    }
+    if (gone.isEmpty()) {
       return new Startable(entries, List.of());
     }
-    var gone = new HashSet<String>();
-    plan.missing().forEach(m -> gone.add(m.server().name()));
     var kept =
         entries.stream()
             .filter(e ->
                 !(e.payload() instanceof Effective.Payload.Server(var s)
                     && gone.contains(s.name())))
             .toList();
-    return new Startable(
-        kept, plan.missing().stream().map(References.Outcome.Missing::line).toList());
+    return new Startable(kept, lines);
   }
 
   /**
@@ -431,7 +442,7 @@ public final class SetupStore {
    * secret or a variable they refer to is missing: a line each.
    */
   public List<String> missing(Path root, boolean trusted, Target target) {
-    return startable(read(root, trusted).effective(target), root).missing();
+    return startable(read(root, trusted).effective(target), root, target).missing();
   }
 
   /**
@@ -497,7 +508,8 @@ public final class SetupStore {
    * whose values do not resolve was left out of the file, and its names are left out here.
    */
   public Map<String, String> codexEnvironment(Path root, boolean trusted) {
-    var effective = startable(read(root, trusted).effective(Target.CODEX), root).effective();
+    var effective =
+        startable(read(root, trusted).effective(Target.CODEX), root, Target.CODEX).effective();
     var lookup = lookup();
     var out = new HashMap<String, String>();
     Projection.codexEnvironment(Projection.servers(effective))

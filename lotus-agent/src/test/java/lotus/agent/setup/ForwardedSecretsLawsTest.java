@@ -2,14 +2,19 @@ package lotus.agent.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.IntFunction;
 import lotus.agent.McpServers;
 import lotus.agent.References;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -86,6 +91,113 @@ class ForwardedSecretsLawsTest {
                 .isEqualTo(References.resolve(original.headers().get(k), lookup, new HashSet<>()));
           });
     }
+  }
+
+  @Provide
+  Arbitrary<List<McpServers.Server>> crowd() {
+    var envKey = Arbitraries.of("GITHUB_TOKEN", "API_KEY", "PATH", "OPENAI_API_KEY", "CODEX_HOME");
+    var header = Arbitraries.of("Authorization", "X-Key", "x-key");
+    var shared = Arbitraries.of(true, false);
+    var one =
+        Combinators.combine(
+                Arbitraries.of(McpServers.Kind.STDIO, McpServers.Kind.HTTP),
+                envKey.set().ofMaxSize(3),
+                header.set().ofMaxSize(2),
+                shared)
+            .as((kind, keys, headers, same) ->
+                (IntFunction<McpServers.Server>)
+                    i -> {
+                      var name = "s-" + i;
+                      var env = new TreeMap<String, String>();
+                      var hs = new TreeMap<String, String>();
+                      for (var k : keys) {
+                        env.put(
+                            k, References.secret(same ? "shared/" + k : "user/" + name + "/" + k));
+                      }
+                      for (var h : headers) {
+                        hs.put(h, "Bearer " + References.secret("user/" + name + "/" + h));
+                      }
+                      return kind == McpServers.Kind.STDIO
+                          ? new McpServers.Server(name, kind, "npx", List.of(), env, "", Map.of())
+                          : new McpServers.Server(
+                              name, kind, "", List.of(), Map.of(), "https://x/mcp", hs);
+                    });
+    return one.list()
+        .ofMinSize(1)
+        .ofMaxSize(5)
+        .map(makers -> {
+          var out = new ArrayList<McpServers.Server>();
+          for (int i = 0; i < makers.size(); i++) {
+            out.add(makers.get(i).apply(i));
+          }
+          return out;
+        });
+  }
+
+  @Property(tries = 300)
+  void eachServerKeptGetsItsOwnValuesAndCodexKeepsItsOwnVariables(
+      @ForAll("crowd") List<McpServers.Server> servers) {
+    var f = Projection.forwarding(servers);
+    var names = servers.stream().map(McpServers.Server::name).toList();
+    var kept = f.kept().stream().map(McpServers.Server::name).toList();
+    assertThat(kept).noneMatch(f.left()::containsKey);
+    var all = new ArrayList<>(kept);
+    all.addAll(f.left().keySet());
+    assertThat(all).containsExactlyInAnyOrderElementsOf(names);
+    assertThat(f.env().keySet()).noneMatch(Projection::codexOwn);
+    var lookup = new References.Lookup(n -> Optional.of("v:" + n), n -> Optional.empty());
+    for (var s : f.kept()) {
+      s.env()
+          .forEach((k, v) ->
+              assertThat(f.env().get(Projection.forwardedName(s.name(), "ENV", k))).isEqualTo(v));
+      s.headers()
+          .forEach((k, v) ->
+              assertThat(f.env().get(Projection.forwardedName(s.name(), "HEADER", k)))
+                  .isEqualTo(v));
+    }
+    var files = Projection.codex(new Projection.Codex(entries(servers), "", Map.of(), Map.of()));
+    var toml = ((Projection.File.Text) files.files().get("config.toml")).text();
+    assertThat(toml).doesNotContain("${secret:");
+    var read = CodexToml.servers(toml).servers();
+    assertThat(read.stream().map(McpServers.Server::name).toList())
+        .containsExactlyInAnyOrderElementsOf(kept.stream().map(CodexToml::name).toList());
+    for (var r : read) {
+      var original =
+          f.kept().stream()
+              .filter(o -> CodexToml.name(o.name()).equals(r.name()))
+              .findFirst()
+              .orElseThrow();
+      r.env()
+          .forEach((k, v) ->
+              assertThat(resolveForwarded(v, f.env(), lookup))
+                  .isEqualTo(References.resolve(original.env().get(k), lookup, new HashSet<>())));
+    }
+  }
+
+  @Example
+  void twoServersWithTheirOwnTokenUnderOneNameAreNeverBothKept() {
+    var a =
+        new McpServers.Server(
+            "a",
+            McpServers.Kind.STDIO,
+            "a",
+            List.of(),
+            Map.of("GITHUB_TOKEN", References.secret("user/a/GITHUB_TOKEN")),
+            "",
+            Map.of());
+    var b =
+        new McpServers.Server(
+            "b",
+            McpServers.Kind.STDIO,
+            "b",
+            List.of(),
+            Map.of("GITHUB_TOKEN", References.secret("user/b/GITHUB_TOKEN")),
+            "",
+            Map.of());
+    var f = Projection.forwarding(List.of(a, b));
+    assertThat(f.kept()).containsExactly(a);
+    assertThat(f.lines())
+        .containsExactly("b: Codex gives one value of GITHUB_TOKEN to every server, and a has it");
   }
 
   private static String resolveForwarded(

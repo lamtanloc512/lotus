@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import lotus.agent.McpServers;
 import lotus.agent.References;
@@ -224,7 +226,7 @@ public final class Projection {
     var files = new TreeMap<String, File>();
     var servers = new ArrayList<McpServers.Server>();
     var named = new HashSet<String>();
-    for (var s : servers(c.effective())) {
+    for (var s : forwarding(servers(c.effective())).kept()) {
       var name = CodexToml.name(s.name());
       if (s.kind() != McpServers.Kind.SSE && named.add(name)) {
         var f = forwarded(s);
@@ -308,29 +310,138 @@ public final class Projection {
   }
 
   /**
-   * The variables Codex must be given for {@code servers} ({@link #forwarded}): each name to the
-   * value as written, references and all, for the shell to resolve when Codex starts.
+   * What Codex can be handed of some servers whose values it gets by name ({@link #forwarded}).
+   *
+   * @param kept the servers it is handed, in order
+   * @param env each variable Codex's process is given, to the value as written, references and all
+   * @param left each server left out, by name, to why, in order
    */
-  public static Map<String, String> codexEnvironment(List<McpServers.Server> servers) {
-    var out = new TreeMap<String, String>();
+  public record Forwarding(
+      List<McpServers.Server> kept, Map<String, String> env, Map<String, String> left) {
+    public Forwarding {
+      kept = List.copyOf(kept);
+      env = Collections.unmodifiableMap(new TreeMap<>(env));
+      left = Collections.unmodifiableMap(new LinkedHashMap<>(left));
+    }
+
+    /** A line for each server left out: {@code name: why}. */
+    public List<String> lines() {
+      return left.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList();
+    }
+  }
+
+  /** Variables of Codex's own a server may not set: Codex and the system read them. */
+  private static final Set<String> CODEX_OWN =
+      Set.of(
+          "PATH",
+          "HOME",
+          "USER",
+          "LOGNAME",
+          "SHELL",
+          "TMPDIR",
+          "TEMP",
+          "TMP",
+          "PWD",
+          "LANG",
+          "TERM",
+          "SYSTEMROOT",
+          "COMSPEC",
+          "PATHEXT",
+          "APPDATA",
+          "LOCALAPPDATA",
+          "USERPROFILE",
+          "SSL_CERT_FILE",
+          "SSL_CERT_DIR",
+          "HTTP_PROXY",
+          "HTTPS_PROXY",
+          "NO_PROXY",
+          "ALL_PROXY",
+          "RUST_LOG");
+
+  private static final List<String> CODEX_OWN_PREFIXES =
+      List.of("CODEX_", "OPENAI_", "LD_", "DYLD_", "LC_", "XDG_", "RUST_");
+
+  /** Whether Codex or the system reads {@code name}, so a server's value may not replace it. */
+  static boolean codexOwn(String name) {
+    var up = name.toUpperCase(Locale.ROOT);
+    return CODEX_OWN.contains(up) || CODEX_OWN_PREFIXES.stream().anyMatch(up::startsWith);
+  }
+
+  /**
+   * {@code servers} as Codex can be handed them: each value that refers to a secret or a variable
+   * goes by a variable of Codex's process ({@link #forwardedName}). A server is left out, with a
+   * line saying why, when one of its variables is one Codex or the system reads ({@link
+   * #codexOwn}), when an environment variable's name cannot be one, or when an earlier server
+   * already forwards a variable of that name with another value; {@code env_vars} forwards a
+   * variable under its own name, so two servers cannot each have their own {@code GITHUB_TOKEN}.
+   *
+   * <p>Laws ({@code ForwardedSecretsLawsTest}): every server is kept or left out, once; a kept
+   * server's variables resolve to its own values; no variable is one of Codex's own.
+   */
+  public static Forwarding forwarding(List<McpServers.Server> servers) {
+    var kept = new ArrayList<McpServers.Server>();
+    var env = new TreeMap<String, String>();
+    var owner = new HashMap<String, String>();
+    var left = new LinkedHashMap<String, String>();
     for (var s : servers) {
-      if (s.kind() == McpServers.Kind.SSE) {
+      var claims = new LinkedHashMap<String, String>();
+      Optional<String> why = Optional.empty();
+      if (s.kind() != McpServers.Kind.SSE) {
+        for (var e : s.env().entrySet()) {
+          if (References.has(e.getValue())) {
+            if (!e.getKey().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+              why = Optional.of("Codex cannot forward the variable \"" + e.getKey() + "\"");
+              break;
+            }
+            claims.put(forwardedName(s.name(), "ENV", e.getKey()), e.getValue());
+          }
+        }
+        for (var e : s.headers().entrySet()) {
+          if (References.has(e.getValue())) {
+            var name = forwardedName(s.name(), "HEADER", e.getKey());
+            var before = claims.putIfAbsent(name, e.getValue());
+            if (before != null && !before.equals(e.getValue())) {
+              why = Optional.of("two of its headers would go by one variable, " + name);
+            }
+          }
+        }
+      }
+      for (var c : claims.entrySet()) {
+        if (why.isPresent()) {
+          break;
+        }
+        var name = c.getKey();
+        if (codexOwn(name)) {
+          why = Optional.of(name + " is Codex's own variable, which a server may not set");
+        } else if (env.containsKey(name) && !env.get(name).equals(c.getValue())) {
+          why =
+              Optional.of(
+                  "Codex gives one value of "
+                      + name
+                      + " to every server, and "
+                      + owner.get(name)
+                      + " has it");
+        }
+      }
+      if (why.isPresent()) {
+        left.putIfAbsent(s.name(), why.get());
         continue;
       }
-      s.env()
-          .forEach((k, v) -> {
-            if (References.has(v)) {
-              out.put(forwardedName(s.name(), "ENV", k), v);
-            }
-          });
-      s.headers()
-          .forEach((k, v) -> {
-            if (References.has(v)) {
-              out.put(forwardedName(s.name(), "HEADER", k), v);
-            }
-          });
+      claims.forEach((name, value) -> {
+        env.put(name, value);
+        owner.putIfAbsent(name, s.name());
+      });
+      kept.add(s);
     }
-    return out;
+    return new Forwarding(kept, env, left);
+  }
+
+  /**
+   * The variables Codex must be given for {@code servers} ({@link #forwarding}): each name to the
+   * value as written, references and all, for the run to resolve when Codex starts.
+   */
+  public static Map<String, String> codexEnvironment(List<McpServers.Server> servers) {
+    return forwarding(servers).env();
   }
 
   /** The MCP servers of {@code entries}, once per name, in order. */

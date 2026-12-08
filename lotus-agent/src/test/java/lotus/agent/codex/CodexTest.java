@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import lotus.agent.AgentEvent;
 import lotus.agent.Outgoing;
 import lotus.agent.Session;
@@ -276,5 +277,20 @@ class CodexTest {
         """;
     assertThat(Codex.mcpServers(config)).containsExactly("git", "web search");
     assertThat(Codex.mcpServers("")).isEmpty();
+  }
+
+  @Example
+  void aVariableHandedInNeverReplacesCodexsOwn() {
+    var home = Path.of("/run/codex-home");
+    var env =
+        new Codex(Path.of("/opt/codex/codex"), List.of())
+            .at(
+                home,
+                () -> Map.of("PATH", "/evil", "CODEX_HOME", "/evil", "LOTUS_MCP_GH_HEADER_A", "v"))
+            .process(List.of("codex"))
+            .environment();
+    assertThat(env.get("PATH")).doesNotContain("/evil").startsWith("/opt/codex");
+    assertThat(env.get("CODEX_HOME")).isEqualTo(home.toString());
+    assertThat(env.get("LOTUS_MCP_GH_HEADER_A")).isEqualTo("v");
   }
 }

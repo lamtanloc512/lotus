@@ -440,7 +440,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   static String notStarted(List<String> lines) {
     return "Some MCP servers were not started: "
         + String.join("; ", lines)
-        + ". Add the secret in Customize › MCP servers.";
+        + ". Add a missing secret, or rename a clashing variable, in Customize › MCP servers.";
   }
 
   /**
