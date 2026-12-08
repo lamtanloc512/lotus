@@ -169,7 +169,8 @@ public final class Lotuspad {
             begin,
             (m, ui) -> PadView.view(m, ui, theme, chrome),
             (m, msg) -> Workspace.follow(Panes.step(m, msg, env), env))
-        .withFaults(Diagnostics.Faulted::new);
+        .withFaults(Diagnostics.Faulted::new)
+        .withJoins(Harness::join);
   }
 
   /**
