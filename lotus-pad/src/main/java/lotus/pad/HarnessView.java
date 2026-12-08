@@ -18,10 +18,10 @@ import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lotus.a2ui.Json;
 import lotus.agent.Attachments;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
-import lotus.agent.Json;
 import lotus.agent.Permissions;
 import lotus.agent.PlanReview;
 import lotus.agent.Questions;
@@ -834,7 +834,7 @@ final class HarnessView {
       Steps.Part part,
       PartContext context,
       boolean last,
-      Map<String, lotus.a2ui.Json> forms,
+      Map<String, Json> forms,
       Map<String, Answers.Lock> locks) {}
 
   /**
@@ -2371,8 +2371,7 @@ final class HarnessView {
       SyntaxTheme syntax,
       Path root,
       Kit<Pad.Msg> k) {
-    var forms =
-        GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : Map.<String, lotus.a2ui.Json>of();
+    var forms = GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : Map.<String, Json>of();
     return REPLIES.get(
         new Drawn(text, k.theme(), syntax, prefix, forms, shows, root),
         d -> {
@@ -2427,7 +2426,7 @@ final class HarnessView {
       Theme theme,
       SyntaxTheme syntax,
       String prefix,
-      Map<String, lotus.a2ui.Json> forms,
+      Map<String, Json> forms,
       GenUi.Shows shows,
       Path root) {}
 
@@ -2446,7 +2445,7 @@ final class HarnessView {
       Theme theme,
       SyntaxTheme syntax,
       String prefix,
-      Map<String, lotus.a2ui.Json> forms,
+      Map<String, Json> forms,
       GenUi.Shows shows,
       Path root) {}
 
@@ -2557,9 +2556,9 @@ final class HarnessView {
   }
 
   /**
-   * A string argument of a tool's JSON input, read as the tool reads it ({@link Json}: top-level
-   * object only, the last duplicate wins, escaped keys unescaped), or {@code ""} when the input is
-   * not a JSON object or lacks it.
+   * A string argument of a tool's JSON input, read as the tool reads it ({@link Diffs#input}:
+   * top-level object only, the last duplicate wins, escaped keys unescaped), or {@code ""} when the
+   * input is not a JSON object or lacks it.
    */
   static String arg(String json, String name) {
     return Diffs.input(json).flatMap(o -> o.text(name)).orElse("");
@@ -3170,13 +3169,7 @@ final class HarnessView {
    * when the input is not JSON.
    */
   static List<String[]> editPairs(String json) {
-    var pairs = new ArrayList<String[]>();
-    for (var edit : Diffs.input(json).map(o -> o.array("edits")).orElse(List.of())) {
-      if (edit instanceof Json.Obj e) {
-        pairs.add(new String[] {e.text("old_string").orElse(""), e.text("new_string").orElse("")});
-      }
-    }
-    return pairs;
+    return Diffs.editPairs(json);
   }
 
   /**
