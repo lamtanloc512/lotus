@@ -1,6 +1,6 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
-import static lotus.pad.Mermaid.f;
+import static lotus.pad.markdown.Mermaid.f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -12,8 +12,8 @@ import lotus.api.Drawing.Anchor;
 import lotus.api.Drawing.Label;
 import lotus.api.Drawing.Path;
 import lotus.api.FontWeight;
-import lotus.pad.Mermaid.Box;
-import lotus.pad.Mermaid.Palette;
+import lotus.pad.markdown.Mermaid.Box;
+import lotus.pad.markdown.Mermaid.Palette;
 
 /**
  * Mermaid pie charts ({@code pie}): a title ({@code pie title Name} or a {@code title} line),

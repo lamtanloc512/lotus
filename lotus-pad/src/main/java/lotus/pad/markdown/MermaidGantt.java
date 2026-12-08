@@ -1,6 +1,6 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
-import static lotus.pad.Mermaid.f;
+import static lotus.pad.markdown.Mermaid.f;
 
 import java.time.DateTimeException;
 import java.time.DayOfWeek;
@@ -29,8 +29,8 @@ import lotus.api.Drawing.Anchor;
 import lotus.api.Drawing.Label;
 import lotus.api.Drawing.Path;
 import lotus.api.FontWeight;
-import lotus.pad.Mermaid.Box;
-import lotus.pad.Mermaid.Palette;
+import lotus.pad.markdown.Mermaid.Box;
+import lotus.pad.markdown.Mermaid.Palette;
 
 /**
  * Mermaid Gantt charts ({@code gantt}): a title, {@code dateFormat} (dates read by its tokens,

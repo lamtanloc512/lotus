@@ -1,18 +1,18 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.List;
 import java.util.Optional;
-import lotus.pad.Markdown.Break;
-import lotus.pad.Markdown.Fence;
-import lotus.pad.Markdown.Heading;
-import lotus.pad.Markdown.Item;
-import lotus.pad.Markdown.Paragraph;
-import lotus.pad.Markdown.Rule;
-import lotus.pad.Markdown.Span;
-import lotus.pad.Markdown.Text;
+import lotus.pad.markdown.Markdown.Break;
+import lotus.pad.markdown.Markdown.Fence;
+import lotus.pad.markdown.Markdown.Heading;
+import lotus.pad.markdown.Markdown.Item;
+import lotus.pad.markdown.Markdown.Paragraph;
+import lotus.pad.markdown.Markdown.Rule;
+import lotus.pad.markdown.Markdown.Span;
+import lotus.pad.markdown.Markdown.Text;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;

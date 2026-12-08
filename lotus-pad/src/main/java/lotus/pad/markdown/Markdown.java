@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,7 +8,7 @@ import lotus.pad.text.Memo;
 
 /**
  * Reads the Markdown language servers send in hover cards and signature help into blocks of styled
- * runs. Pure: text in, a small value out; {@link Code} draws it. It reads what servers really
+ * runs. Pure: text in, a small value out; {@code Code} draws it. It reads what servers really
  * write, not all of CommonMark.
  *
  * <ul>
@@ -26,23 +26,23 @@ import lotus.pad.text.Memo;
  *   <li>Anything that does not close stays as written: {@code [not a link}, a lone {@code *}.
  * </ul>
  */
-final class Markdown {
+public final class Markdown {
 
   private Markdown() {}
 
   /** A block of a document. */
-  sealed interface Block permits Paragraph, Heading, Item, Fence, Rule, Quote, Table {}
+  public sealed interface Block permits Paragraph, Heading, Item, Fence, Rule, Quote, Table {}
 
   /** Running text. */
-  record Paragraph(List<Span> spans) implements Block {
-    Paragraph {
+  public record Paragraph(List<Span> spans) implements Block {
+    public Paragraph {
       spans = List.copyOf(spans);
     }
   }
 
   /** A heading of {@code level} 1 to 6. */
-  record Heading(int level, List<Span> spans) implements Block {
-    Heading {
+  public record Heading(int level, List<Span> spans) implements Block {
+    public Heading {
       spans = List.copyOf(spans);
     }
   }
@@ -51,51 +51,52 @@ final class Markdown {
    * A list item: nested {@code depth} levels deep (0 for the outermost), its {@code marker} ({@code
    * •} or {@code 3.}).
    */
-  record Item(int depth, String marker, List<Span> spans) implements Block {
-    Item {
+  public record Item(int depth, String marker, List<Span> spans) implements Block {
+    public Item {
       spans = List.copyOf(spans);
     }
   }
 
   /** Fenced code, as written; {@code language} is the first word of the info string, or empty. */
-  record Fence(String language, String text) implements Block {}
+  public record Fence(String language, String text) implements Block {}
 
   /** A thematic break. */
-  record Rule() implements Block {}
+  public record Rule() implements Block {}
 
   /** A block quote: the blocks it holds. */
-  record Quote(List<Block> blocks) implements Block {
-    Quote {
+  public record Quote(List<Block> blocks) implements Block {
+    public Quote {
       blocks = List.copyOf(blocks);
     }
   }
 
   /** One cell of a table: its runs. */
-  record Cell(List<Span> spans) {
-    Cell {
+  public record Cell(List<Span> spans) {
+    public Cell {
       spans = List.copyOf(spans);
     }
   }
 
   /** A pipe table: the header's cells, and each body row with as many cells as the header. */
-  record Table(List<Cell> header, List<List<Cell>> rows) implements Block {
-    Table {
+  public record Table(List<Cell> header, List<List<Cell>> rows) implements Block {
+    public Table {
       header = List.copyOf(header);
       rows = rows.stream().map(List::copyOf).toList();
     }
   }
 
   /** A piece of a paragraph. */
-  sealed interface Span permits Text, Break {}
+  public sealed interface Span permits Text, Break {}
 
   /**
    * Text in one style.
    *
    * @param link where it leads, if it is (part of) a link
    */
-  record Text(String text, boolean strong, boolean emphasis, boolean code, Optional<String> link)
+  public record Text(
+      String text, boolean strong, boolean emphasis, boolean code, Optional<String> link)
       implements Span {
-    Text {
+    public Text {
       link = link == null ? Optional.empty() : link;
     }
 
@@ -105,12 +106,12 @@ final class Markdown {
   }
 
   /** A line break inside a paragraph. */
-  record Break() implements Span {}
+  public record Break() implements Span {}
 
   /**
    * What is shown of {@code spans}: their text, a line break as a newline, never a link's address.
    */
-  static String shown(List<Span> spans) {
+  public static String shown(List<Span> spans) {
     var out = new StringBuilder();
     for (var span : spans) {
       switch (span) {
@@ -122,7 +123,7 @@ final class Markdown {
   }
 
   /** What is shown of {@code blocks}, one block to a line (code as written). For tests and logs. */
-  static String shownBlocks(List<Block> blocks) {
+  public static String shownBlocks(List<Block> blocks) {
     var lines = new ArrayList<String>();
     for (var block : blocks) {
       lines.add(
@@ -170,7 +171,7 @@ final class Markdown {
    * {@link #read}, remembered for the texts read lately: a conversation draws every reply each
    * frame, and a reply that does not change is not read again. The same answer as {@link #read}.
    */
-  static List<Block> cached(String text) {
+  public static List<Block> cached(String text) {
     return READ.get(text, Markdown::read);
   }
 
@@ -178,7 +179,7 @@ final class Markdown {
    * Whether {@code text} ends inside a fence it opened at its top level and has not closed: a reply
    * still being written whose last block is code that goes on.
    */
-  static boolean endsInFence(String text) {
+  public static boolean endsInFence(String text) {
     String ticks = null;
     for (var line : text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
       if (ticks == null) {
@@ -198,7 +199,7 @@ final class Markdown {
   }
 
   /** The blocks of {@code text}. Never throws. */
-  static List<Block> read(String text) {
+  public static List<Block> read(String text) {
     return read(text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1), 0);
   }
 

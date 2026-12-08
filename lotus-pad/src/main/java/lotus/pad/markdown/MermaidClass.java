@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -11,13 +11,13 @@ import lotus.api.Drawing.Anchor;
 import lotus.api.Drawing.Label;
 import lotus.api.Drawing.Path;
 import lotus.api.FontWeight;
-import lotus.pad.Mermaid.Box;
-import lotus.pad.Mermaid.Dir;
-import lotus.pad.Mermaid.Group;
-import lotus.pad.Mermaid.Head;
-import lotus.pad.Mermaid.Palette;
-import lotus.pad.Mermaid.Point;
-import lotus.pad.Mermaid.Shape;
+import lotus.pad.markdown.Mermaid.Box;
+import lotus.pad.markdown.Mermaid.Dir;
+import lotus.pad.markdown.Mermaid.Group;
+import lotus.pad.markdown.Mermaid.Head;
+import lotus.pad.markdown.Mermaid.Palette;
+import lotus.pad.markdown.Mermaid.Point;
+import lotus.pad.markdown.Mermaid.Shape;
 
 /**
  * Mermaid class diagrams ({@code classDiagram}): classes with their annotations ({@code

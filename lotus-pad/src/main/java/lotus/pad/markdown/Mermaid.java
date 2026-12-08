@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -46,7 +46,7 @@ import lotus.pad.text.Memo;
  * the places by the neighbours' mean. Text is measured by an estimate of the sans face, never by
  * the renderer.
  */
-final class Mermaid {
+public final class Mermaid {
 
   private Mermaid() {}
 
@@ -2500,7 +2500,8 @@ final class Mermaid {
    * A fenced {@code mermaid} block in a preview: its drawing on a card, or its text, as {@code
    * asCode} shows a fence, with a line saying why not.
    */
-  static <M> Node<M> view(String source, Kit<M> k, Function<Markdown.Fence, Node<M>> asCode) {
+  public static <M> Node<M> view(
+      String source, Kit<M> k, Function<Markdown.Fence, Node<M>> asCode) {
     var ui = k.ui();
     var t = k.theme();
     var palette = Palette.of(t);

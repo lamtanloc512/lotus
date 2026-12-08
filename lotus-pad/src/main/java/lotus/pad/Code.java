@@ -56,6 +56,7 @@ import lotus.pad.lsp.Lsp;
 import lotus.pad.lsp.LspPolicy;
 import lotus.pad.lsp.ServerConfig;
 import lotus.pad.lsp.ServerSources;
+import lotus.pad.markdown.Markdown;
 import lotus.pad.syntax.Languages;
 import lotus.pad.text.Chars;
 import lotus.pad.text.SelectedLines;

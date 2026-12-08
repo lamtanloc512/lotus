@@ -9,6 +9,8 @@ import lotus.api.Node;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.markdown.Markdown;
+import lotus.pad.markdown.Mermaid;
 import lotus.pad.syntax.Languages;
 import lotus.pad.text.Memo;
 

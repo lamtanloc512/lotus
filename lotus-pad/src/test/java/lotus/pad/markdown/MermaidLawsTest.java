@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.markdown;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
