@@ -3,9 +3,13 @@ package lotus.agent.claude;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lotus.agent.McpStatus;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -169,5 +173,156 @@ class ControlLawsTest {
         .isEqualTo(
             JSON.readTree(
                 "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"r1\",\"error\":\"no\"}}"));
+  }
+
+  @Provide
+  Arbitrary<Control.Request> requests() {
+    var ids = Arbitraries.strings().ofMinLength(1).ofMaxLength(12);
+    var words = Arbitraries.strings().ofMaxLength(16);
+    return Arbitraries.oneOf(
+        Combinators.combine(ids, Arbitraries.of(Session.Mode.class)).as(Control.Mode::new),
+        Combinators.combine(ids, words).as(Control.Model::new),
+        Combinators.combine(ids, words).as(Control.Effort::new),
+        ids.map(Control.Status::new),
+        Combinators.combine(ids, words).as(Control.Authenticate::new),
+        Combinators.combine(ids, words).as(Control.Reconnect::new));
+  }
+
+  /** Law: a request the host renders reads back as itself. */
+  @Property
+  void aRequestReadsBack(@ForAll("requests") Control.Request r) {
+    assertThat(Control.readRequest(Control.render(r))).contains(r);
+  }
+
+  /** Law: Claude Code's permission mode for a mode names that mode again. */
+  @Property
+  void aPermissionModeNamesItsMode(@ForAll Session.Mode mode) {
+    assertThat(Control.mode(Control.permissionMode(mode))).contains(mode);
+  }
+
+  @Provide
+  Arbitrary<List<McpStatus>> statuses() {
+    var one =
+        Combinators.combine(
+                Arbitraries.strings().ofMinLength(1).ofMaxLength(12),
+                Arbitraries.of(McpStatus.State.class),
+                Arbitraries.strings().ofMaxLength(10))
+            .as(McpStatus::new);
+    return one.list().ofMaxSize(5).uniqueElements(McpStatus::server);
+  }
+
+  /** {@code servers} as Claude Code answers {@code mcp_status}. */
+  static String answer(List<McpStatus> servers) {
+    var o = JSON.createObjectNode();
+    var a = o.putArray("mcpServers");
+    for (var s : servers) {
+      var e = a.addObject().put("name", s.server()).put("status", s.state().wire());
+      if (!s.error().isEmpty()) {
+        e.put("error", s.error());
+      }
+    }
+    return o.toString();
+  }
+
+  /** Law: how the servers stand reads back from Claude Code's answer. */
+  @Property
+  void theServersReadBack(@ForAll("statuses") List<McpStatus> servers) {
+    assertThat(Control.servers(answer(servers))).isEqualTo(servers);
+  }
+
+  /**
+   * Law: the servers an {@code init} line lists read back, without their errors, which it does not
+   * carry.
+   */
+  @Property
+  void theServersAnInitLineListsReadBack(@ForAll("statuses") List<McpStatus> servers) {
+    var line = JSON.createObjectNode().put("type", "system").put("subtype", "init");
+    line.put("session_id", "s");
+    var a = line.putArray("mcp_servers");
+    for (var s : servers) {
+      a.addObject().put("name", s.server()).put("status", s.state().wire());
+    }
+    var listed =
+        ClaudeEvents.parse(line.toString(), Path.of("/r")).stream()
+            .filter(ClaudeEvents.Listed.class::isInstance)
+            .map(ClaudeEvents.Listed.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertThat(listed.servers())
+        .isEqualTo(servers.stream().map(s -> new McpStatus(s.server(), s.state(), "")).toList());
+  }
+
+  @Example
+  void aSignInGivesThePageToOpen() {
+    var body =
+        "{\"authUrl\":\"https://x/a?state=1\",\"requiresUserAction\":true,"
+            + "\"callbackExpected\":true,\"callbackPort\":5}";
+    assertThat(Control.signIn(body)).contains(new Control.SignIn("https://x/a?state=1", true));
+    assertThat(Control.signIn("{\"requiresUserAction\":false,\"callbackExpected\":false}"))
+        .contains(new Control.SignIn("", false));
+    assertThat(Control.signIn("not json")).isEmpty();
+  }
+
+  @Example
+  void aBlankModelIsClaudeCodesDefaultAndABlankEffortTheModelsOwn() throws Exception {
+    var model = JSON.readTree(Control.render(new Control.Model("m", " ")));
+    assertThat(model.path("request").path("model").asText()).isEqualTo("default");
+    var effort = JSON.readTree(Control.render(new Control.Effort("e", "")));
+    assertThat(effort.path("request").path("settings").path("effortLevel").isNull()).isTrue();
+  }
+
+  @Provide
+  Arbitrary<List<String>> flagLists() {
+    var flag =
+        Arbitraries.of(
+            "--setting-sources", "--strict-mcp-config", "--mcp-config", "/tmp/m.json", "--add-dir");
+    var settings =
+        Arbitraries.maps(
+                Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8),
+                Arbitraries.strings().ofMaxLength(10))
+            .ofMaxSize(3)
+            .map(m -> {
+              var o = JSON.createObjectNode();
+              m.forEach(o::put);
+              return List.of("--settings", o.toString());
+            });
+    return Arbitraries.oneOf(flag.map(List::of), settings)
+        .list()
+        .ofMaxSize(6)
+        .map(parts -> parts.stream().flatMap(List::stream).toList());
+  }
+
+  /**
+   * Hooks off: one {@code --settings}, last; its JSON is the last settings given with {@code
+   * disableAllHooks} true; every other flag kept in order.
+   */
+  @Property
+  void hooksOffKeepsTheSettingsAndTheOtherFlags(@ForAll("flagLists") List<String> flags)
+      throws Exception {
+    var out = Control.hooksOff(flags, v -> v);
+    assertThat(out.stream().filter("--settings"::equals).count()).isEqualTo(1);
+    assertThat(out.get(out.size() - 2)).isEqualTo("--settings");
+    var expected = JSON.createObjectNode();
+    var others = new ArrayList<String>();
+    for (int i = 0; i < flags.size(); i++) {
+      if (flags.get(i).equals("--settings")) {
+        expected = (ObjectNode) JSON.readTree(flags.get(++i));
+      } else {
+        others.add(flags.get(i));
+      }
+    }
+    expected.put("disableAllHooks", true);
+    assertThat(JSON.readTree(out.getLast())).isEqualTo(expected);
+    assertThat(out.subList(0, out.size() - 2)).isEqualTo(others);
+  }
+
+  /** A settings file it is pointed at is read, and what is not JSON counts as no settings. */
+  @Example
+  void hooksOffReadsTheSettingsFile() {
+    var read = Map.of("/a.json", "{\"model\":\"opus\"}", "/b.json", "not json");
+    assertThat(Control.hooksOff(List.of("--settings", "/a.json"), read::get))
+        .containsExactly("--settings", "{\"model\":\"opus\",\"disableAllHooks\":true}");
+    assertThat(Control.hooksOff(List.of("--settings", "/b.json"), read::get))
+        .containsExactly("--settings", "{\"disableAllHooks\":true}");
   }
 }

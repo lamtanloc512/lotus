@@ -4,8 +4,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import lotus.agent.Json;
@@ -38,6 +40,44 @@ public final class ClaudeFiles {
     return root.get().get("mcpServers").orElse(null) instanceof Json.Obj servers
         ? McpServers.servers(servers)
         : new McpServers.Read(List.of(), List.of());
+  }
+
+  /**
+   * Whether Claude Code's own settings name MCP server {@code server} for the project {@code root},
+   * as {@code claude mcp list} and {@code claude mcp login} read them with none of Lotuspad's
+   * flags: the user's servers and those {@code claudeJson} ({@code ~/.claude.json}) keeps for
+   * {@code root} alone, the project's {@code projectMcp} ({@code <root>/.mcp.json}), or for {@code
+   * plugin:<plugin>:<name>} a plugin among {@code plugins} that Claude Code turns on. A server
+   * Lotuspad set up for its own sessions alone is in none of them.
+   */
+  public static boolean lists(
+      String server, String claudeJson, Path root, String projectMcp, List<Plugin> plugins) {
+    if (server.startsWith("plugin:")) {
+      var rest = server.substring("plugin:".length());
+      int colon = rest.indexOf(':');
+      var plugin = colon < 0 ? rest : rest.substring(0, colon);
+      return plugins.stream().anyMatch(p -> p.enabled() && p.name().equals(plugin));
+    }
+    var user = Json.object(claudeJson);
+    var local =
+        user.flatMap(o -> o.get("projects"))
+            .flatMap(ps ->
+                ps instanceof Json.Obj o
+                    ? o.fields().entrySet().stream()
+                        .filter(e -> e.getKey().equals(root.toString()))
+                        .map(Map.Entry::getValue)
+                        .findFirst()
+                    : Optional.empty());
+    return names(user.map(o -> (Json) o)).contains(server)
+        || names(local).contains(server)
+        || names(Json.object(projectMcp).map(o -> (Json) o)).contains(server);
+  }
+
+  private static Set<String> names(Optional<Json> holder) {
+    return holder
+        .flatMap(h -> h instanceof Json.Obj o ? o.get("mcpServers") : Optional.empty())
+        .map(m -> m instanceof Json.Obj o ? o.fields().keySet() : Set.<String>of())
+        .orElse(Set.of());
   }
 
   /**

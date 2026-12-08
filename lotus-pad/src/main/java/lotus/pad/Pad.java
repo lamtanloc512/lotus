@@ -1310,6 +1310,7 @@ public final class Pad {
           Customize.Msg,
           McpForm.Msg,
           SetupView.Msg,
+          McpSignIns.Msg,
           ModelMenu.Msg,
           Toasts.Msg,
           Alerts.Msg,
@@ -2440,6 +2441,7 @@ public final class Pad {
       case Customize.Msg x -> Customize.update(m, x, env);
       case McpForm.Msg x -> McpForm.update(m, x, env);
       case SetupView.Msg x -> SetupView.update(m, x, env);
+      case McpSignIns.Msg x -> McpSignIns.update(m, x, env);
       case ModelMenu.Msg x -> ModelMenu.update(m, x, env);
       case CycleIndent() -> Next.of(m.doc().map(d -> m.doc(d.nextIndent())).orElse(m));
       case OpenFolder() -> {

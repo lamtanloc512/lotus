@@ -866,7 +866,7 @@ public record Session(
         }
         changes = edited;
       }
-      case AgentEvent.Status _, AgentEvent.Steered _, AgentEvent.Limits _ -> {}
+      case AgentEvent.Status _, AgentEvent.Steered _, AgentEvent.Limits _, AgentEvent.Model _ -> {}
       case AgentEvent.Spent(var dollars) -> usage = usage.spending(dollars);
       case AgentEvent.Finished(var error, var stopped) -> {
         for (int i = 0; i < items.size(); i++) {

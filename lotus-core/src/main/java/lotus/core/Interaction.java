@@ -2857,15 +2857,16 @@ public final class Interaction {
   /**
    * Files pasted into a grid (a terminal), as {@code platform}'s shell reads them, one space
    * between them. On macOS and Linux each path has its spaces and the shell's special characters
-   * escaped by a backslash. On Windows, whose paths use the backslash as their separator, a path
-   * with a space or a character cmd or PowerShell acts on is put in double quotes as the C runtime
-   * reads a command line (backslashes kept, those before a quote doubled), and any other path is
-   * left as it is.
+   * escaped by a backslash, and each control character (a line break, a tab) put in single quotes,
+   * where the shell keeps it as it is rather than ending the command or dropping it. On Windows,
+   * whose paths use the backslash as their separator, a path with a space or a character cmd or
+   * PowerShell acts on is put in double quotes as the C runtime reads a command line (backslashes
+   * kept, those before a quote doubled), and any other path is left as it is.
    *
    * <p>Law ({@code ShellWordsLawsTest}): the words, read back by the platform's rules, are the
    * paths.
    */
-  static String shellWords(List<String> files, Platform platform) {
+  public static String shellWords(List<String> files, Platform platform) {
     var out = new StringBuilder();
     for (int f = 0; f < files.size(); f++) {
       var file = files.get(f);
@@ -2878,7 +2879,11 @@ public final class Interaction {
       }
       for (int i = 0; i < file.length(); i++) {
         char c = file.charAt(i);
-        if (" \t'\"\\$`!&*()[]{}<>|;?~#".indexOf(c) >= 0) {
+        if (Character.isISOControl(c)) {
+          out.append('\'').append(c).append('\'');
+          continue;
+        }
+        if (" '\"\\$`!&*()[]{}<>|;?~#".indexOf(c) >= 0) {
           out.append('\\');
         }
         out.append(c);

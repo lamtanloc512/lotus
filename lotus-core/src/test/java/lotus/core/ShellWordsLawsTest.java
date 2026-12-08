@@ -18,7 +18,7 @@ class ShellWordsLawsTest {
   @Provide
   Arbitrary<List<String>> paths() {
     return Arbitraries.strings()
-        .withChars("aZ09.-_:\\/ \t'\"$`!&*()[]{}<>|;?~#%^=+,@é")
+        .withChars("aZ09.-_:\\/ \t'\"$`!&*()[]{}<>|;?~#%^=+,@é\n\r\u0001\u001b\u007f")
         .ofMinLength(0)
         .ofMaxLength(24)
         .list()
@@ -98,8 +98,9 @@ class ShellWordsLawsTest {
   }
 
   /**
-   * Words as a POSIX shell splits unquoted text: a backslash keeps the next character, blanks part
-   * words, and no character the shell would act on stands unescaped.
+   * Words as a POSIX shell splits text: a backslash keeps the next character (never a line break,
+   * which it would drop), single quotes keep what they hold, blanks part words, and no character
+   * the shell would act on, nor any control character, stands bare.
    */
   static List<String> posixArgs(String line) {
     var out = new ArrayList<String>();
@@ -108,7 +109,16 @@ class ShellWordsLawsTest {
     for (int i = 0; i < line.length(); i++) {
       char c = line.charAt(i);
       if (c == '\\' && i + 1 < line.length()) {
+        assertThat(line.charAt(i + 1))
+            .as("a backslash before a line break, which the shell drops, in %s", line)
+            .isNotIn('\n', '\r');
         arg.append(line.charAt(++i));
+        any = true;
+      } else if (c == '\'') {
+        int close = line.indexOf('\'', i + 1);
+        assertThat(close).as("an unclosed quote in %s", line).isPositive();
+        arg.append(line, i + 1, close);
+        i = close;
         any = true;
       } else if (c == ' ' || c == '\t') {
         if (any) {
@@ -120,6 +130,7 @@ class ShellWordsLawsTest {
         assertThat("'\"\\$`!&*()[]{}<>|;?~#")
             .as("an unescaped %s in %s", c, line)
             .doesNotContain(String.valueOf(c));
+        assertThat(Character.isISOControl(c)).as("a bare control character in %s", line).isFalse();
         arg.append(c);
         any = true;
       }

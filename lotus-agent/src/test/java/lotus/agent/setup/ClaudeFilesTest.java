@@ -3,6 +3,7 @@ package lotus.agent.setup;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.McpServers;
@@ -76,5 +77,33 @@ class ClaudeFilesTest {
             "{\"mcpServers\": {\"ctx\": {\"type\": \"http\", \"url\": \"https://c\"},"
                 + " \"icm\": {\"command\": \"icm\", \"args\": [\"serve\"]}}, \"projects\": {}}");
     assertThat(read.servers()).extracting(McpServers.Server::name).containsExactly("ctx", "icm");
+  }
+
+  @Test
+  void claudeCodesOwnSettingsListTheUsersTheProjectsAndItsPluginsServers() {
+    var root = Path.of("/work/app");
+    var claudeJson =
+        """
+        {"mcpServers": {"linear": {"type": "http", "url": "https://mcp.linear.app/mcp"}},
+         "projects": {"/work/app": {"mcpServers": {"sentry": {"type": "http", "url": "https://s"}}},
+                      "/work/other": {"mcpServers": {"notion": {"type": "http", "url": "https://n"}}}}}
+        """;
+    var projectMcp = "{\"mcpServers\": {\"docs\": {\"command\": \"docs-mcp\"}}}";
+    var plugins =
+        List.of(
+            new ClaudeFiles.Plugin("figma@official", Path.of("/p/figma"), "1", true),
+            new ClaudeFiles.Plugin("stripe@official", Path.of("/p/stripe"), "1", false));
+    for (var listed : List.of("linear", "sentry", "docs", "plugin:figma:figma")) {
+      assertThat(ClaudeFiles.lists(listed, claudeJson, root, projectMcp, plugins))
+          .as(listed)
+          .isTrue();
+    }
+    for (var unlisted : List.of("notion", "lotus-only", "plugin:stripe:stripe", "x\n./pwn.sh")) {
+      assertThat(ClaudeFiles.lists(unlisted, claudeJson, root, projectMcp, plugins))
+          .as(unlisted)
+          .isFalse();
+    }
+    assertThat(ClaudeFiles.lists("linear", "", root, "", List.of())).isFalse();
+    assertThat(ClaudeFiles.lists("linear", "not json", root, "[]", List.of())).isFalse();
   }
 }
