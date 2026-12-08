@@ -1311,7 +1311,7 @@ final class Menus {
                   + (b.behind() > 0 ? "↓" + b.behind() : "")
                   + (b.gone() ? "upstream gone" : "");
           out.add(
-              item(b.name(), new GitPanel.SwitchTo(b.name(), false))
+              item(b.name(), new GitPanel.Ask(b.name()))
                   .detail(sync.strip())
                   .checked(b.current())
                   .enabled(!b.current()));
@@ -1328,9 +1328,7 @@ final class Menus {
           out.add(MenuEntry.header("Remote"));
           for (var b : remote) { // git switch makes a local branch that tracks it
             out.add(
-                item(
-                    b.name(),
-                    new GitPanel.SwitchTo(b.name().substring(b.name().indexOf('/') + 1), false)));
+                item(b.name(), new GitPanel.Ask(b.name().substring(b.name().indexOf('/') + 1))));
           }
         }
         out.add(MenuEntry.separator());

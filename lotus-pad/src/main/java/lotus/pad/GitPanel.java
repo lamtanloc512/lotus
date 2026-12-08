@@ -503,6 +503,7 @@ final class GitPanel {
           ShowBranches,
           BranchesRead,
           SwitchTo,
+          Ask,
           NewBranch,
           BranchName,
           CreateBranch,
@@ -577,6 +578,13 @@ final class GitPanel {
 
   /** Check out {@code branch}, first making it at HEAD with {@code create}. */
   record SwitchTo(String branch, boolean create) implements Msg {}
+
+  /**
+   * Check out {@code branch}, asking first when the working tree has changes to tracked files
+   * ({@link #dirty}): git carries them over to the branch, or refuses when they would be
+   * overwritten.
+   */
+  record Ask(String branch) implements Msg {}
 
   /** Open the field for a new branch's name. */
   record NewBranch() implements Msg {}
@@ -782,6 +790,19 @@ final class GitPanel {
                 () -> git.switchTo(root, branch, create)));
       }
       case SwitchTo _ -> Next.of(m);
+      case Ask(var branch) -> {
+        var closed = m.menu(Optional.empty());
+        if (repo(m).map(r -> dirty(r.status())).orElse(false)) {
+          yield Alerts.ask(
+              closed,
+              "Switch to " + branch + " with uncommitted changes?",
+              "Changes to tracked files go with you to the branch; git refuses to switch if any"
+                  + " would be overwritten.",
+              "Switch",
+              new SwitchTo(branch, false));
+        }
+        yield update(closed, new SwitchTo(branch, false), env);
+      }
       case NewBranch() ->
           Next.of(
               with(m.menu(Optional.empty()).sidebar(true), s.shown(true).branch(Optional.of(""))));
@@ -1169,6 +1190,19 @@ final class GitPanel {
     var t = message.strip();
     int nl = t.indexOf('\n');
     return nl < 0 ? t : t.substring(0, nl);
+  }
+
+  /**
+   * Whether {@code status} has changes to tracked files, staged or not, or conflicts: what a switch
+   * of branches carries over or refuses on. Untracked and ignored files do not count.
+   */
+  static boolean dirty(Git.Status status) {
+    for (var e : status.entries()) {
+      if (e instanceof Git.Changed || e instanceof Git.Renamed || e instanceof Git.Unmerged) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

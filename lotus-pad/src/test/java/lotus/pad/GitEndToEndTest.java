@@ -317,6 +317,13 @@ class GitEndToEndTest {
     assertThat(menu.target()).isInstanceOf(Menus.Branches.class);
     assertThat(app.dump()).contains("text \"main\"").contains("text \"New Branch…\"");
     app.press("main").settle();
+    assertThat(app.state().toasts().alert())
+        .as("the tree has changes: the switch asks first")
+        .map(Alerts.Alert::title)
+        .contains("Switch to main with uncommitted changes?");
+    assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch())
+        .isEqualTo("feature/x");
+    app.send(new Alerts.Confirm()).settle();
     assertThat(app.state().projects().changes().repo().orElseThrow().status().head().branch())
         .isEqualTo("main");
   }
