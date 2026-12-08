@@ -19,7 +19,8 @@ import lotus.api.Style;
  *
  * <p>Laws (see {@code TextSelectionsLawsTest}): a selection over the whole of one text copies its
  * content; a selection copies the same text whichever end it was dragged from; a selection from the
- * start of the first of a row of word texts to the end of the last copies them joined.
+ * start of the first of a row of word texts to the end of the last copies them joined, on one line
+ * or across the lines of a row that wraps.
  */
 final class TextSelections {
 
@@ -40,8 +41,10 @@ final class TextSelections {
    * @param box its node, whose content is a {@link Node.Text}
    * @param dx how far left of its laid-out place it stands on screen (the scroll offsets around it)
    * @param dy how far above its laid-out place it stands on screen
+   * @param flow the row that wraps ({@link Style#wraps}) it flows in, or {@code id} when it flows
+   *     in none: texts of one flow continue each other across its line breaks
    */
-  record Piece(NodeId id, LayoutBox<?> box, float dx, float dy) {
+  record Piece(NodeId id, LayoutBox<?> box, float dx, float dy, NodeId flow) {
 
     Piece {
       if (!(box.content() instanceof Node.Text<?>)) {
@@ -49,7 +52,12 @@ final class TextSelections {
       }
     }
 
-    /** A piece at its laid-out place. */
+    /** A piece in no flow. */
+    Piece(NodeId id, LayoutBox<?> box, float dx, float dy) {
+      this(id, box, dx, dy, id);
+    }
+
+    /** A piece at its laid-out place, in no flow. */
     Piece(NodeId id, LayoutBox<?> box) {
       this(id, box, 0, 0);
     }
@@ -87,7 +95,7 @@ final class TextSelections {
   /** Every selectable text of {@code placed}, in tree order. */
   static List<Piece> pieces(Measured<?> placed) {
     var out = new ArrayList<Piece>();
-    walk(placed.root(), NodeId.ROOT, false, placed.offsets(), 0, 0, out);
+    walk(placed.root(), NodeId.ROOT, false, null, placed.offsets(), 0, 0, out);
     return out;
   }
 
@@ -95,20 +103,23 @@ final class TextSelections {
       LayoutBox<?> box,
       NodeId id,
       boolean inherited,
+      NodeId flow,
       Offsets offsets,
       float dx,
       float dy,
       List<Piece> out) {
     boolean on = styleOf(box.content()).selectable().orElse(inherited);
     if (on && box.content() instanceof Node.Text<?>) {
-      out.add(new Piece(id, box, dx, dy));
+      out.add(new Piece(id, box, dx, dy, flow == null ? id : flow));
     }
+    var inner =
+        box.content() instanceof Node.Box<?> b && b.style().wraps().orElse(false) ? id : flow;
     var children = box.children();
     float innerX = dx + offsets.x(box);
     float innerY = dy + offsets.y(box);
     for (int i = 0; i < children.size(); i++) {
       var child = children.get(i);
-      walk(child, id.child(Scrolling.step(child, i)), on, offsets, innerX, innerY, out);
+      walk(child, id.child(Scrolling.step(child, i)), on, inner, offsets, innerX, innerY, out);
     }
   }
 
@@ -273,8 +284,8 @@ final class TextSelections {
 
   /**
    * The text {@code parts} copy: each part's characters in order; between two, nothing when the
-   * first ends in white space or the two sit on one line (their boxes overlap in height), else a
-   * line break.
+   * first ends in white space, the two flow in one wrapping row (its line breaks are not the
+   * text's) or sit on one line (their boxes overlap in height), else a line break.
    */
   static String copied(List<Part> parts) {
     var out = new StringBuilder();
@@ -283,6 +294,7 @@ final class TextSelections {
       var piece = part.piece().content().substring(part.from(), part.to());
       if (before != null
           && !Character.isWhitespace(out.charAt(out.length() - 1))
+          && !before.piece().flow().equals(part.piece().flow())
           && !level(before.piece().bounds(), part.piece().bounds())) {
         out.append('\n');
       }
