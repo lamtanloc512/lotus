@@ -1244,7 +1244,7 @@ final class HarnessView {
       case "grep_files" -> "Searching for " + arg(input, "pattern");
       case "write_file" -> "Writing " + tool.path();
       case "edit_file", "multi_edit", "notebook_edit" -> "Editing " + tool.path();
-      case "execute" ->
+      case "execute", "execute_outside_sandbox" ->
           "Running " + cut(shown(input, "command").strip().lines().findFirst().orElse("a command"));
       case "web_fetch" ->
           arg(input, "url").isBlank() ? "Fetching a page" : "Fetching " + host(arg(input, "url"));
@@ -2643,6 +2643,8 @@ final class HarnessView {
       case "edit_file", "multi_edit", "notebook_edit" ->
           t.verb("Edited", "Editing", "Edit") + " " + tool.path();
       case "execute" -> t.verb("Ran", "Running", "Run") + " a command";
+      case "execute_outside_sandbox" ->
+          t.verb("Ran", "Running", "Run") + " a command outside the sandbox";
       case "web_fetch" ->
           t.verb("Fetched", "Fetching", "Fetch")
               + " "
@@ -2658,7 +2660,7 @@ final class HarnessView {
    * {@link #summary}.
    */
   static String stepLabel(Session.Tool tool) {
-    return tool.name().equals("execute")
+    return COMMAND_TOOLS.contains(tool.name())
         ? Steps.Tense.of(tool.state()).verb("Ran", "Running", "Run")
             + " "
             + shown(tool.input(), "command").strip().lines().findFirst().orElse("a command")
@@ -2671,7 +2673,7 @@ final class HarnessView {
    */
   static boolean code(Session.Tool tool) {
     return switch (tool.name()) {
-      case "execute" -> true;
+      case "execute", "execute_outside_sandbox" -> true;
       case "read_file", "write_file", "edit_file", "multi_edit", "notebook_edit", "list_files" ->
           !tool.path().isEmpty();
       default -> false;
@@ -2698,7 +2700,7 @@ final class HarnessView {
       case "list_files" -> Icons.FOLDER_OPEN;
       case "glob_files", "grep_files" -> Icons.SEARCH;
       case "write_file", "edit_file", "multi_edit", "notebook_edit" -> Icons.FILE_CODE;
-      case "execute" -> Icons.TERMINAL;
+      case "execute", "execute_outside_sandbox" -> Icons.TERMINAL;
       case "web_fetch" -> Icons.ARROW_RIGHT;
       case "web_search" -> Icons.SEARCH;
       default -> Icons.SETTINGS;
@@ -2917,7 +2919,7 @@ final class HarnessView {
     boolean asking = tool.state() == Session.ToolState.ASKING;
     int shownLines = shownOutput.lines();
     switch (tool.name()) {
-      case "execute" -> {
+      case "execute", "execute_outside_sandbox" -> {
         var command = shown(tool.input(), "command");
         parts.add(
             ui.column(command(command, syntax, k))
@@ -3285,8 +3287,12 @@ final class HarnessView {
           "write_file",
           "notebook_edit",
           "execute",
+          "execute_outside_sandbox",
           "web_fetch",
           "web_search");
+
+  /** The tools that run a command line: in the sandbox, or outside it with the user's yes. */
+  static final Set<String> COMMAND_TOOLS = Set.of("execute", "execute_outside_sandbox");
 
   /** The card that asks the user to allow what the agent waits on, with a preview of each call. */
   private static Node<Pad.Msg> approval(Session s, Kit<Pad.Msg> k) {
@@ -3316,6 +3322,13 @@ final class HarnessView {
                 }
                 case "write_file" -> diffRows(Diffs.lines("", arg(tool.input(), "content")), k, 14);
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
+                case "execute_outside_sandbox" ->
+                    mono(
+                        "$ "
+                            + arg(tool.input(), "command")
+                            + "\n\nOutside the sandbox, with your full rights: "
+                            + arg(tool.input(), "reason"),
+                        k);
                 case "web_fetch" -> mono(arg(tool.input(), "url"), k);
                 case "web_search" -> mono(arg(tool.input(), "query"), k);
                 case "notebook_edit" -> {

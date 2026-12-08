@@ -179,10 +179,17 @@ class GitCliProgramTest {
     engine.status(root);
     var lines = Files.readAllLines(dump);
     assertThat(lines.get(0)).isEqualTo(root.toRealPath().toString());
-    assertThat(lines.subList(1, 1 + 4 + Git.Args.STATUS.size()))
+    assertThat(lines.subList(1, 1 + 6 + Git.Args.STATUS.size()))
         .containsExactlyElementsOf(
             Stream.concat(
-                    List.of("-c", "color.ui=false", "-c", "core.quotePath=false").stream(),
+                    List.of(
+                        "-c",
+                        "color.ui=false",
+                        "-c",
+                        "core.quotePath=false",
+                        "-c",
+                        "core.fsmonitor=false")
+                        .stream(),
                     Git.Args.STATUS.stream())
                 .toList());
     assertThat(lines)

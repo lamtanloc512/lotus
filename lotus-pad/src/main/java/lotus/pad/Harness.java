@@ -4276,13 +4276,13 @@ final class Harness {
   }
 
   /**
-   * For a run on Claude Code or Codex in {@code root}: the project's own files of that backend that
-   * would run something and are not trusted, asked about ({@link ClaudeTrust}, {@link CodexTrust});
-   * until they are, the backend loads only the user's settings.
+   * For a run on Claude Code, Lotuspad's own agent or Codex in {@code root}: the project's own
+   * files of that backend that would run something and are not trusted, asked about ({@link
+   * ClaudeTrust}, {@link CodexTrust}); until they are, the backend loads only the user's settings.
    */
-  private static Cmd<Pad.Msg> projectTrust(String by, Path root) {
+  static Cmd<Pad.Msg> projectTrust(String by, Path root) {
     var home = Path.of(System.getProperty("user.home"));
-    if (by.equals(ClaudeCode.NAME)) {
+    if (by.equals(ClaudeCode.NAME) || by.equals(Agents.NAME)) {
       return Cmd.perform(() -> ClaudeTrust.asked(root, home), Trusting.Found::new);
     }
     if (by.equals(Codex.NAME)) {

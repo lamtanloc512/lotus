@@ -13,10 +13,11 @@ import lotus.pad.lsp.Trust;
 import lotus.pad.lsp.TrustFile;
 
 /**
- * A project's own Claude Code files ({@link ProjectSettings#FILES}) under the {@link Trust} record:
- * Claude Code run by Lotuspad loads them only while every one of them that would run or allow
- * something is trusted as it is; until then only the user's own settings load, and the files are
- * asked about ({@code Trusting}).
+ * A project's own files that run something ({@link ProjectSettings#TRUSTED}: Claude Code's, and
+ * Lotuspad's hooks and servers) under the {@link Trust} record: Claude Code run by Lotuspad, and
+ * Lotuspad's own agent, load them only while every one of them that would run or allow something is
+ * trusted as it is; until then only the user's own settings load, and the files are asked about
+ * ({@code Trusting}).
  *
  * <p>Laws: a folder whose files run nothing is trusted; a file trusted as it is asks nothing; a
  * file whose text changed since it was trusted is asked about again; {@link #trusted} holds exactly
@@ -57,7 +58,7 @@ public final class ClaudeTrust {
    */
   static Map<String, String> read(Path root) {
     var out = new LinkedHashMap<String, String>();
-    for (var name : ProjectSettings.FILES) {
+    for (var name : ProjectSettings.TRUSTED) {
       text(root.resolve(name)).ifPresent(s -> out.put(name, s));
     }
     return out;

@@ -29,11 +29,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.AtomicFile;
 import lotus.agent.CellEdit;
 import lotus.agent.Hooks;
+import lotus.agent.Permissions;
+import lotus.agent.Sandbox;
 import lotus.agent.Todo;
 
 /**
@@ -243,7 +246,7 @@ public final class ProjectTools {
     var out = new StringBuilder();
     for (var command : commands) {
       try {
-        var result = execute(null, command, 60);
+        var result = run(null, command, 60, false);
         var failed = !result.startsWith("Exit code 0");
         out.append("\nRan the hook ").append(command).append(failed ? ": " + result.strip() : "");
       } catch (IOException e) {
@@ -912,12 +915,26 @@ public final class ProjectTools {
    */
   public record Edit(String old_string, String new_string, Boolean replace_all) {}
 
+  /** What each command line runs as: in the sandbox while it is on (ADR 0103). */
+  private volatile UnaryOperator<List<String>> sandbox = UnaryOperator.identity();
+
+  /** Runs each of the agent's command lines as {@code wrap} makes it. */
+  void sandbox(UnaryOperator<List<String>> wrap) {
+    sandbox = Objects.requireNonNull(wrap, "wrap");
+  }
+
+  /** The tool that runs a command outside the sandbox, always asked about. */
+  static final String OUTSIDE = Permissions.OUTSIDE_SANDBOX;
+
   @Tool(
       converter = PlainText.class,
       name = "execute",
       description =
           "Run a shell command in the project folder (bash on macOS and Linux, cmd on Windows) and"
-              + " return its output and exit code. For builds, tests, git and the like.")
+              + " return its output and exit code. For builds, tests, git and the like. It may run"
+              + " in a sandbox that lets it write only in the project, the temporary folders and the"
+              + " build caches (~/.m2, ~/.gradle, ~/.npm, ~/.cache and the like), hides the user's"
+              + " keys, and may cut the network.")
   public String execute(
       RuntimeContext ctx,
       @ToolParam(name = "command", description = "The command line") String command,
@@ -927,14 +944,52 @@ public final class ProjectTools {
               required = false)
           Integer timeout)
       throws IOException, InterruptedException {
+    return run(ctx, command, timeout, true);
+  }
+
+  @Tool(
+      converter = PlainText.class,
+      name = OUTSIDE,
+      description =
+          "Run a shell command as execute does, but outside the sandbox, with the user's full"
+              + " rights. Only when execute failed because the sandbox refused it (a write outside"
+              + " the project, a key, the network). The user is always asked first; say why it"
+              + " needs to run outside.")
+  public String executeOutsideSandbox(
+      RuntimeContext ctx,
+      @ToolParam(name = "command", description = "The command line") String command,
+      @ToolParam(name = "reason", description = "Why it must run outside the sandbox")
+          String reason,
+      @ToolParam(
+              name = "timeout",
+              description = "Seconds before it is stopped (default 120)",
+              required = false)
+          Integer timeout)
+      throws IOException, InterruptedException {
+    return run(ctx, command, timeout, false);
+  }
+
+  /** What a sandboxed command's result says when the sandbox may have refused it. */
+  static final String REFUSED =
+      "\nThe sandbox may have refused this: commands may write only in the project, the"
+          + " temporary folders and the build caches, cannot read the user's keys, and may have no"
+          + " network. If it must"
+          + " run outside, call "
+          + OUTSIDE
+          + " with the same command and the reason; the user is asked first.";
+
+  private String run(RuntimeContext ctx, String command, Integer timeout, boolean sandboxed)
+      throws IOException, InterruptedException {
     var listener =
         ctx == null || ctx.getSessionId() == null ? null : listeners.get(ctx.getSessionId());
     var snapshot =
         listener == null
             ? null
             : FolderSnapshot.take(root); // what the command changes is shown too
-    var pb =
-        new ProcessBuilder(Shell.of(command)).directory(root.toFile()).redirectErrorStream(true);
+    var plain = Shell.of(command);
+    var line = sandboxed ? sandbox.apply(plain) : plain;
+    boolean boxed = !line.equals(plain);
+    var pb = new ProcessBuilder(line).directory(root.toFile()).redirectErrorStream(true);
     var process = pb.start();
     var output = new Captured(MAX_OUTPUT, MAX_CAPTURED);
     var reader =
@@ -997,10 +1052,13 @@ public final class ProjectTools {
       changes.files().forEach(listener);
       note = changes.note().isEmpty() ? "" : "\n" + changes.note();
     }
+    var refused =
+        boxed && finished && process.exitValue() != 0 && Sandbox.refused(text) ? REFUSED : "";
     return (finished ? "Exit code " + process.exitValue() : "Stopped after the timeout")
         + "\n"
         + text
-        + note;
+        + note
+        + refused;
   }
 
   /** A matched line cut to 300 characters, so one minified file cannot fill the result. */

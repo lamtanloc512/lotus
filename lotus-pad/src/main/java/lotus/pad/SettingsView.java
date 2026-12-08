@@ -895,8 +895,9 @@ final class SettingsView {
             "Runs as in a terminal",
             "Your ~/.claude settings, CLAUDE.md files, hooks, plugins and MCP servers apply, and"
                 + " Claude Code uses its own tools: Lotuspad's tools, language-server checks and"
-                + " hooks.json do not. Its questions come here as approval cards, and your allowed"
-                + " commands answer first.",
+                + " after-edit hooks do not, and a hook switched off for it in Skills & MCP is left"
+                + " out. Its questions come here as approval cards, and your allowed commands"
+                + " answer first.",
             ui.column()));
     out.add(
         block(

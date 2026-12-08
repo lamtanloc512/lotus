@@ -43,6 +43,9 @@ final class GitAiSettings {
   static final String AUTO_COMPACT = "agent.auto_compact.enabled";
   static final String PLAN_REMINDER = "agent.plan_reminder";
   static final String GENERATIVE_UI = "agent.generative_ui";
+  static final String SANDBOX = "agent.sandbox";
+  static final String SANDBOX_NETWORK = "agent.sandbox_network";
+  static final String SANDBOX_FOLDERS = "agent.sandbox_writable_folders";
   static final String NOTIFY = "agent.notify_when_agent_waiting";
   static final String SPINNER = "agent.spinner";
 
@@ -188,6 +191,33 @@ final class GitAiSettings {
             "",
             "comment, string"),
         toggle(
+            SANDBOX,
+            a,
+            "Safety",
+            "Sandbox commands",
+            "Lotuspad's own agent runs commands where they can write only in the project, the"
+                + " temporary folders and the build caches (~/.m2, ~/.gradle, ~/.npm, ~/.cargo's"
+                + " registry, ~/go/pkg, ~/.cache and the like), and cannot read your keys, in"
+                + " every mode. Running one"
+                + " outside always asks you first (Seatbelt on macOS, bubblewrap on Linux).",
+            true),
+        toggle(
+            SANDBOX_NETWORK,
+            a,
+            "Safety",
+            "Network in the sandbox",
+            "Sandboxed commands may reach the network: downloads, package installs, git push.",
+            true),
+        list(
+            SANDBOX_FOLDERS,
+            a,
+            "Safety",
+            "Writable folders",
+            "More folders sandboxed commands may write in, besides the project and the caches."
+                + " A folder that holds your keys (~, ~/.ssh, ~/.aws) is left out.",
+            "",
+            "~/.local/bin, /opt/work"),
+        toggle(
             AUTO_COMPACT,
             a,
             "Sessions",
@@ -321,6 +351,9 @@ final class GitAiSettings {
   static AgentOptions agent(Prefs p) {
     return p.agent()
         .planReminder(p.options().bool(PLAN_REMINDER))
-        .generativeUi(p.options().bool(GENERATIVE_UI));
+        .generativeUi(p.options().bool(GENERATIVE_UI))
+        .sandbox(p.options().bool(SANDBOX))
+        .sandboxNetwork(p.options().bool(SANDBOX_NETWORK))
+        .sandboxFolders(List.of(p.options().text(SANDBOX_FOLDERS).split(",")));
   }
 }

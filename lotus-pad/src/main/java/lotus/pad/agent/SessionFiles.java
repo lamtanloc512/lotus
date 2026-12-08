@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
 import lotus.agent.AtomicFile;
@@ -83,6 +84,15 @@ public final class SessionFiles implements SessionStore {
   @Override
   public String name(String id) {
     return launch + "-" + id;
+  }
+
+  @Override
+  public Optional<Path> where(String file) {
+    try {
+      return Optional.of(path(file));
+    } catch (IOException e) {
+      return Optional.empty();
+    }
   }
 
   private Path path(String file) throws IOException {

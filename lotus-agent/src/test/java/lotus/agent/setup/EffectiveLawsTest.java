@@ -60,6 +60,7 @@ class EffectiveLawsTest {
       case Effective.Payload.Folder(var p) -> p;
       case Effective.Payload.File(var p) -> p;
       case Effective.Payload.Server s -> null;
+      case Effective.Payload.Hook h -> null;
     };
   }
 

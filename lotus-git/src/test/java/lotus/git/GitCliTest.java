@@ -90,6 +90,21 @@ class GitCliTest {
   }
 
   @Test
+  void aMonitorTheRepositoryNamesNeverRuns(@TempDir Path tmp) throws IOException {
+    var repo = Repos.init(tmp.resolve("repo"));
+    commit(repo, "a.txt", "one\n");
+    var ran = tmp.resolve("ran");
+    git(repo, "config", "core.fsmonitor", "touch '" + ran + "'; false");
+    write(repo.resolve("a.txt"), "two\n");
+
+    assertThat(engine.status(repo).entries()).hasSize(1);
+    engine.stage(repo, List.of("a.txt"));
+    engine.commit(repo, "edit", false);
+
+    assertThat(ran).doesNotExist();
+  }
+
+  @Test
   void oneCommit(@TempDir Path tmp) throws IOException {
     var repo = Repos.init(tmp.resolve("repo"));
     commit(repo, "a.txt", "one\ntwo\n");

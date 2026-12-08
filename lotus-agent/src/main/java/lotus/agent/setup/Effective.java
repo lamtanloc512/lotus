@@ -3,6 +3,7 @@ package lotus.agent.setup;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 
 /**
@@ -38,6 +39,13 @@ public final class Effective {
     record File(Path path) implements Payload {
       public File {
         Objects.requireNonNull(path, "path");
+      }
+    }
+
+    /** A lifecycle hook command. */
+    record Hook(Lifecycle.Command value) implements Payload {
+      public Hook {
+        Objects.requireNonNull(value, "value");
       }
     }
   }

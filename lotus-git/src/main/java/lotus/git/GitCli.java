@@ -65,11 +65,12 @@ public final class GitCli implements GitPort {
   public static final long MAX_OUTPUT = 64L << 20;
 
   /**
-   * What every command starts with: no colour, and paths unquoted, whatever the user's
-   * configuration says.
+   * What every command starts with: no colour, paths unquoted, and no file system monitor, whatever
+   * the repository's configuration says. A monitor is a program the repository's config names, and
+   * git would run it on every status read; a sandboxed agent may write that config (ADR 0103).
    */
   private static final List<String> OPTIONS =
-      List.of("-c", "color.ui=false", "-c", "core.quotePath=false");
+      List.of("-c", "color.ui=false", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false");
 
   private static final int MAX_ERROR = 64 << 10;
   private static final Duration GRACE = Duration.ofSeconds(5);

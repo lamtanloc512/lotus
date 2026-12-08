@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lotus.a2ui.Json;
 import lotus.agent.AgentEvent;
@@ -27,6 +28,7 @@ import lotus.agent.AtomicFile;
 import lotus.agent.Context;
 import lotus.agent.CrewServer;
 import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
@@ -393,6 +395,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   }
 
   private volatile LanguagePort languages = LanguagePort.NONE;
+  private volatile Function<String, Optional<Path>> transcripts = name -> Optional.empty();
   private volatile Map<String, String> mcpEnv = Map.of();
 
   /** What the MCP servers' connection said, to tell the next run once. */
@@ -416,6 +419,22 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     } catch (IOException e) {
       return new Hooks.Read(List.of(), List.of(e.getMessage()));
     }
+  }
+
+  /**
+   * The lifecycle hooks Lotuspad's own agent runs in {@code root}: those of the setup switched on
+   * for it (ADR 0102).
+   */
+  List<Lifecycle.Command> lifecycle(Path root) {
+    var snapshot =
+        setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
+    var out = new ArrayList<Lifecycle.Command>();
+    for (var e : snapshot.effective(Target.LOTUS)) {
+      if (e.payload() instanceof Effective.Payload.Hook(var c)) {
+        out.add(c);
+      }
+    }
+    return out;
   }
 
   /** The servers Lotuspad's own agent leaves out in {@code root}, for want of a secret. */
@@ -464,6 +483,14 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
           notStarted(plan.missing().stream().map(References.Outcome.Missing::line).toList()));
     }
     return new McpServers.Read(plan.ready(), problems);
+  }
+
+  /**
+   * Where the sessions are kept, for the hooks' {@code transcript_path}: {@code where} maps the
+   * name a session is kept under to its file.
+   */
+  public void transcripts(Function<String, Optional<Path>> where) {
+    transcripts = Objects.requireNonNull(where, "where");
   }
 
   /** The language servers whose problems the agent is told of after its edits. */
@@ -605,6 +632,8 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
         }
         var hooks = hooks();
         made.hooks(hooks.afterEdit());
+        made.lifecycle(lifecycle(dir));
+        made.transcripts(transcripts);
         var mcp = mcpServers(dir);
         var problems =
             new ArrayList<>(hooks.problems().stream().map(p -> "hooks.json: " + p).toList());

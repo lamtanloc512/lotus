@@ -346,7 +346,9 @@ final class SetupView {
               ? snapshot.project().get(e.item(), target).isPresent()
               : snapshot.globalLayers().get(e.item(), target).isPresent();
       overridden |= project && own;
-      boolean none = target == Target.CODEX && e.item().kind() == Item.Kind.COMMAND;
+      boolean none =
+          target == Target.CODEX
+              && (e.item().kind() == Item.Kind.COMMAND || e.item().kind() == Item.Kind.HOOK);
       Node<Pad.Msg> control =
           none
               ? k.text("—", Type.XS).color(t.mutedForeground())
@@ -441,6 +443,7 @@ final class SetupView {
                               folder.resolve("SKILL.md"),
                               whose))
                       : Optional.empty();
+          case HOOK -> Optional.empty();
         };
     return row.filter(Customize::removable);
   }
@@ -449,7 +452,7 @@ final class SetupView {
     return switch (kind) {
       case SKILL -> NewParts.Kind.SKILL;
       case COMMAND -> NewParts.Kind.COMMAND;
-      case AGENT, MCP, PLUGIN -> NewParts.Kind.AGENT;
+      case AGENT, MCP, PLUGIN, HOOK -> NewParts.Kind.AGENT;
     };
   }
 }

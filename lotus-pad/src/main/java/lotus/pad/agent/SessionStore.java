@@ -3,6 +3,7 @@ package lotus.pad.agent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.SessionCodec;
@@ -50,6 +51,11 @@ public interface SessionStore {
   /** The time now, in milliseconds since 1970: what History's relative times count from. */
   default long now() {
     return System.currentTimeMillis();
+  }
+
+  /** Where {@code file} is on disk, when this store keeps sessions on disk. */
+  default Optional<Path> where(String file) {
+    return Optional.empty();
   }
 
   /** Removes {@code file}; nothing happens if it is not there. */

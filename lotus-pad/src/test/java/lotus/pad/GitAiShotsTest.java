@@ -19,8 +19,9 @@ import net.jqwik.api.Example;
 
 /**
  * Pictures of the Version Control, AI and Agent pages of Settings (the Agent page again with a
- * keyed search engine), and of a turn with its edits and commands open, its time under it and a
- * tall composer, written only when {@code -Dlotus.shots=<dir>} is given.
+ * keyed search engine, and the Safety group with a folder added), and of a turn with its edits and
+ * commands open, its time under it and a tall composer, written only when {@code
+ * -Dlotus.shots=<dir>} is given.
  */
 class GitAiShotsTest {
 
@@ -54,7 +55,8 @@ class GitAiShotsTest {
       app.send(new Settings.SetSearch(AgentSettings.Search.BRAVE)).settle();
       Files.write(
           out.resolve("settings-agent-brave.png"), Snapshot.png(app.overlay(), text, options));
-      for (var query : new String[] {"predict", "conversation", "fetch"}) {
+      app.send(new Settings.Set(GitAiSettings.SANDBOX_FOLDERS, "~/.local/bin, /opt/work")).settle();
+      for (var query : new String[] {"predict", "conversation", "fetch", "sandbox"}) {
         app.send(new Settings.Search(query)).settle();
         Files.write(
             out.resolve("search-" + query + ".png"), Snapshot.png(app.overlay(), text, options));

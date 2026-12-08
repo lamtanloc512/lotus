@@ -300,7 +300,7 @@ final class Steps {
   /** The kind of a call, as the summary groups it: a name for what it did. */
   static String kind(Session.Tool tool) {
     return switch (tool.name()) {
-      case "execute" -> "command";
+      case "execute", "execute_outside_sandbox" -> "command";
       case "read_file" -> "read";
       case "list_files" -> "list";
       case "glob_files", "grep_files" -> "search";

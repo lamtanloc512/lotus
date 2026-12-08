@@ -358,6 +358,8 @@ public final class Lotuspad {
             .openCode(() -> OpenCode.find(path).map(o -> new OpenCode(o, path)))
             .serveCrew();
     agents.languages(languages); // the agent hears the servers' problems after its edits
+    var sessions = SessionFiles.home();
+    agents.transcripts(sessions::where);
     agents.mcpEnvironment(Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
     agents
         .setupStore()
@@ -385,7 +387,7 @@ public final class Lotuspad {
             new DesktopShell(Platform.current()),
             Lotuspad::chooseFiles,
             languages,
-            SessionFiles.home(),
+            sessions,
             git(path),
             processes,
             HotExit.FileBackups.home(),

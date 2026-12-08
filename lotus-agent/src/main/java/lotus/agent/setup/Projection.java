@@ -148,6 +148,7 @@ public final class Projection {
             case Effective.Payload.Folder(var p) -> p;
             case Effective.Payload.File(var p) -> p;
             case Effective.Payload.Server s -> null;
+            case Effective.Payload.Hook h -> null;
           };
       if (path == null || c.trusted() && path.toAbsolutePath().normalize().startsWith(claudeDir)) {
         continue; // Claude Code loads a trusted project's own .claude itself
@@ -158,7 +159,7 @@ public final class Projection {
         case SKILL -> files.put(base + "skills/" + name, new File.Link(path));
         case COMMAND -> files.put(base + "commands/" + name + ".md", new File.Link(path));
         case AGENT -> files.put(base + "agents/" + name + ".md", new File.Link(path));
-        case MCP, PLUGIN -> {}
+        case MCP, PLUGIN, HOOK -> {}
       }
     }
     if (files.keySet().stream().anyMatch(p -> p.startsWith("plugins/" + OWN_PLUGIN + "/"))) {
@@ -275,7 +276,7 @@ public final class Projection {
             files.putIfAbsent("agents/" + name + ".toml", new File.Text(CodexAgents.toml(def)));
           }
         }
-        case MCP, PLUGIN, COMMAND -> {}
+        case MCP, PLUGIN, COMMAND, HOOK -> {}
       }
     }
     c.keep().forEach((name, target) -> files.put(name, new File.Link(target)));

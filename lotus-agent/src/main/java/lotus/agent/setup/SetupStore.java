@@ -16,7 +16,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import lotus.agent.AtomicFile;
+import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
 import lotus.agent.References;
@@ -242,6 +245,22 @@ public final class SetupStore {
           new Effective.Entry(
               item, origin(f, item, ledger), plugin(f, ids), new Effective.Payload.File(f.file())));
     }
+    var hooks = new LinkedHashMap<Item, Effective.Entry>();
+    for (var c : hooks(settings.resolve(Hooks.FILE), problems)) {
+      var item = Item.hook(c);
+      hooks.putIfAbsent(
+          item, new Effective.Entry(item, own(ledger, item), "", new Effective.Payload.Hook(c)));
+    }
+    if (trusted) {
+      for (var file : projectHooks(dir)) {
+        for (var c : hooks(file, problems)) {
+          var item = Item.hook(c);
+          hooks.putIfAbsent(
+              item, new Effective.Entry(item, Origin.PROJECT, "", new Effective.Payload.Hook(c)));
+        }
+      }
+    }
+    out.addAll(hooks.values());
     return new Snapshot(
         out,
         plugins,
@@ -268,6 +287,57 @@ public final class SetupStore {
     return f.plugin().map(name -> ids.getOrDefault(name, name)).orElse("");
   }
 
+  /**
+   * The project files whose lifecycle hooks Lotuspad's own agent runs once the project is trusted:
+   * Claude Code's {@code .claude/settings.json} and {@code .claude/settings.local.json}, and
+   * Lotuspad's {@code .lotuspad/hooks.json}.
+   */
+  static List<Path> projectHooks(Path dir) {
+    return List.of(
+        dir.resolve(".claude").resolve("settings.json"),
+        dir.resolve(".claude").resolve("settings.local.json"),
+        dir.resolve(".lotuspad").resolve(Hooks.FILE));
+  }
+
+  private static List<Lifecycle.Command> hooks(Path file, List<String> problems) {
+    var text = read(file);
+    if (text.isEmpty()) {
+      return List.of();
+    }
+    var parsed = Lifecycle.parse(text.get());
+    parsed.problems().forEach(p -> problems.add(file.getFileName() + ": " + p));
+    return parsed.commands();
+  }
+
+  /**
+   * Claude Code's own {@code settings} with the hooks it gets here: its own but those switched off
+   * for it, and those switched on for it that came from elsewhere than Claude Code. A hook imported
+   * from Claude Code is never handed back to it, so one the user deleted there stays deleted. A
+   * project's hooks Claude Code reads itself. Idempotent: applied to what it gives, it gives that.
+   */
+  static Optional<String> claudeHooks(Optional<String> settings, Snapshot snapshot) {
+    var on = new ArrayList<Lifecycle.Command>();
+    for (var e : snapshot.effective(Target.CLAUDE_CODE)) {
+      if (e.origin() != Origin.PROJECT
+          && e.origin() != Origin.CLAUDE_CODE
+          && e.payload() instanceof Effective.Payload.Hook(var c)) {
+        on.add(c);
+      }
+    }
+    var own = settings.map(t -> Lifecycle.parse(t).commands()).orElse(List.of());
+    Predicate<Lifecycle.Command> off =
+        c ->
+            snapshot
+                .entry(Item.hook(c))
+                .filter(e -> !snapshot.on(e, Target.CLAUDE_CODE))
+                .isPresent();
+    var add = on.stream().filter(c -> !own.contains(c)).distinct().toList();
+    if (add.isEmpty() && own.stream().noneMatch(off)) {
+      return settings;
+    }
+    return Lifecycle.edit(settings.orElse(""), off, add).or(() -> settings);
+  }
+
   private static List<McpServers.Server> servers(Path file, List<String> problems) {
     var text = read(file);
     if (text.isEmpty()) {
@@ -285,7 +355,8 @@ public final class SetupStore {
   public List<String> claude(Path root, boolean trusted) throws IOException {
     var snapshot = read(root, trusted);
     var dir = claudeDir();
-    var settingsText = read(dir.resolve("settings.json")).flatMap(ClaudeFiles::settings);
+    var settingsText =
+        claudeHooks(read(dir.resolve("settings.json")), snapshot).flatMap(ClaudeFiles::settings);
     var memory = new StringBuilder();
     read(dir.resolve("CLAUDE.md"))
         .ifPresent(

@@ -5,11 +5,13 @@ import io.agentscope.core.tool.ToolParam;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import lotus.process.Exit;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;
@@ -47,6 +49,14 @@ public final class BackgroundTools implements AutoCloseable {
    */
   private record Adopted(Process process, Captured output) {}
 
+  /** What each command line runs as: in the sandbox while it is on (ADR 0103). */
+  private volatile UnaryOperator<List<String>> sandbox = UnaryOperator.identity();
+
+  /** Runs each command line as {@code wrap} makes it. */
+  void sandbox(UnaryOperator<List<String>> wrap) {
+    sandbox = Objects.requireNonNull(wrap, "wrap");
+  }
+
   BackgroundTools(Path root, ProcessPort port) {
     this.root = Objects.requireNonNull(root, "root");
     this.port = Objects.requireNonNull(port, "port");
@@ -78,7 +88,7 @@ public final class BackgroundTools implements AutoCloseable {
           try {
             port.run(
                 id,
-                Launch.pipes(Shell.of(command), root),
+                Launch.pipes(sandbox.apply(Shell.of(command)), root),
                 e -> states.computeIfPresent(key, (k, s) -> s.step(e)));
           } catch (RuntimeException e) {
             states.computeIfPresent(
