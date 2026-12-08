@@ -1467,13 +1467,20 @@ public final class Interaction {
               Editors.miniScale(
                   Editors.map(area, m, measured.screen(target)), m, measured.screen(target));
           float y = at.y() - strip.get().y();
-          float to = scale.press(area.scrollY(), y);
+          float off = miniOffset(s, target.id());
+          float to = scale.press(area.scrollY(), y + off);
           var areas = new HashMap<>(s.areas());
           areas.put(
               target.id(),
               area.scrolled(area.scrollX(), to)
-                  .grabbing(Optional.of(scale.hold(area.scrollY(), y))));
+                  .grabbing(Optional.of(new Hold(y, scale.bandTop(to)))));
           s = s.withAreas(areas);
+          float kept = scale.shift(area.scrollY()) + off - scale.shift(to);
+          if (to != area.scrollY() && kept != 0 && !s.motion().reduce()) {
+            var scroll = new HashMap<>(s.scroll());
+            scroll.put(Scrolling.mini(target.id()), new Scroll(Track.at(kept), false, s.now()));
+            s = s.withScroll(scroll);
+          }
           focus =
               Optional.of(
                   new Focus(target.id(), focus.map(Focus::visible).orElse(true), Optional.empty()));
@@ -1607,6 +1614,7 @@ public final class Interaction {
         }
       }
       case Pointer.Move(var at) when grabbing -> { // the band follows the pointer
+        s = unheld(s, grabbed(s).get().getKey());
         var grab = grabbed(s).get();
         var target = FocusTree.find(measured, grab.getKey());
         if (target.isPresent() && target.get().editor().isPresent()) {
@@ -1616,7 +1624,7 @@ public final class Interaction {
           var box = measured.screen(target.get());
           float to =
               Editors.miniScale(Editors.map(area, m, box), m, box)
-                  .drag(at.y() - box.y(), area.grab().get());
+                  .drag(at.y() - box.y(), area.grab().get(), miniOffset(s, grab.getKey()));
           var areas = new HashMap<>(s.areas());
           areas.put(grab.getKey(), area.scrolled(area.scrollX(), to));
           s = s.withAreas(areas);
@@ -2148,7 +2156,44 @@ public final class Interaction {
     }
     var areas = new HashMap<>(s.areas());
     areas.put(held.get().getKey(), held.get().getValue().grabbing(Optional.empty()));
-    return s.withAreas(areas);
+    return eased(s.withAreas(areas), held.get().getKey());
+  }
+
+  /**
+   * How far editor {@code id}'s miniature is drawn from where its scroll puts it, now: 0 unless a
+   * press on its minimap holds it still or it eases back.
+   */
+  static float miniOffset(State<?> s, NodeId id) {
+    var held = s.scroll().get(Scrolling.mini(id));
+    return held == null ? 0 : (float) held.track().value(s.now());
+  }
+
+  /**
+   * {@code s} with editor {@code id}'s minimap offset gone, if a press holds it: a drag moves the
+   * band from where the scroll puts it, so it reaches both ends of the file.
+   */
+  private static <M> State<M> unheld(State<M> s, NodeId id) {
+    var key = Scrolling.mini(id);
+    var held = s.scroll().get(key);
+    if (held == null || held.track().to() == 0) {
+      return s;
+    }
+    var scroll = new HashMap<>(s.scroll());
+    scroll.remove(key);
+    return s.withScroll(scroll);
+  }
+
+  /** {@code s} with editor {@code id}'s minimap offset easing to 0, if it is held. */
+  private static <M> State<M> eased(State<M> s, NodeId id) {
+    var key = Scrolling.mini(id);
+    var held = s.scroll().get(key);
+    if (held == null || held.track().to() == 0) {
+      return s;
+    }
+    double now = s.now();
+    var scroll = new HashMap<>(s.scroll());
+    scroll.put(key, new Scroll(held.track().with(now, GLIDE).retarget(now, 0), false, now));
+    return s.withScroll(scroll);
   }
 
   /**
@@ -3757,6 +3802,18 @@ public final class Interaction {
     HashMap<NodeId, Area> areas = null;
     double now = s.now();
     for (var e : s.scroll().entrySet()) {
+      var held = Scrolling.minied(e.getKey());
+      if (held != null) {
+        var track = e.getValue().track();
+        if (!s.areas().containsKey(held) || track.to() == 0 && track.settled(now, 0.1)) {
+          if (scroll == null) {
+            scroll = new HashMap<>(s.scroll());
+            areas = new HashMap<>(s.areas());
+          }
+          scroll.remove(e.getKey());
+        }
+        continue;
+      }
       var id = Scrolling.glided(e.getKey());
       if (id == null) {
         continue;
@@ -5035,6 +5092,7 @@ public final class Interaction {
               t.box(),
               ed,
               area,
+              miniOffset(state, t.id()),
               focused,
               blinkOn,
               state.hover().map(p -> local(measured, t, p)),
@@ -5224,6 +5282,7 @@ public final class Interaction {
               box,
               ed,
               area != null ? area : Area.of(ed.text(), state.now()),
+              0,
               false,
               false,
               Optional.empty(),
@@ -5325,7 +5384,8 @@ public final class Interaction {
   public static <M> boolean moving(State<M> state, Measured<M> laidOut, Platform platform) {
     double now = state.now();
     for (var e : state.scroll().entrySet()) {
-      if (Scrolling.glided(e.getKey()) != null && !e.getValue().track().settled(now, 0.1)) {
+      if ((Scrolling.glided(e.getKey()) != null || Scrolling.minied(e.getKey()) != null)
+          && !e.getValue().track().settled(now, 0.1)) {
         return true;
       }
     }
@@ -5426,6 +5486,9 @@ public final class Interaction {
     });
     for (var e : next.scroll().entrySet()) {
       var editor = Scrolling.glided(e.getKey());
+      if (editor == null) {
+        editor = Scrolling.minied(e.getKey());
+      }
       if (editor != null && next.areas().containsKey(editor)) {
         scroll.put(e.getKey(), e.getValue());
       }

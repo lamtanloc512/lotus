@@ -100,8 +100,17 @@ record MiniScale(int lines, float height, float lineHeight) {
    * strip's top and to its end as it reaches the bottom. Always within {@code [0, max]}.
    */
   float drag(float y, Interaction.Hold hold) {
+    return drag(y, hold, 0);
+  }
+
+  /**
+   * As {@link #drag(float, Interaction.Hold)}, the miniature drawn {@code off} further up than the
+   * scroll puts it while the button is held: the hold counts as on the band when it was on the band
+   * as drawn.
+   */
+  float drag(float y, Interaction.Hold hold, float off) {
     float grab = hold.y() - hold.top();
-    if (grab >= 0 && grab <= bandHeight()) {
+    if (grab + off >= 0 && grab + off <= bandHeight()) {
       return scrollAt(y, grab);
     }
     float travel = travel();

@@ -22,7 +22,7 @@ row to this index, all in the same commit. `CLAUDE.md` only points here.
 | [0010](0010-editors.md) | Editors | 2026-12-02 | `Indent` and `Syntax` data (pairs, brackets, comments), TextMate scopes, several selections (`Multi`), wrap and folds (`DisplayMap`, `Folds`); wrapped rows hang under their line's indentation (`DisplayMap.hang`) |
 | [0011](0011-editor-menu.md) | Editor menu | 2026-12-02 | Zed's four groups; items that cannot work stay disabled; keys from `PadCommands.keyLabel` |
 | [0012](0012-command-click.md) | Command-click | 2026-12-02 | `Assist.Links` and `Interaction.Held`; `Code.click` decides a jump, the references or a popup |
-| [0013](0013-minimap.md) | Minimap | 2026-12-02 | grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale` |
+| [0013](0013-minimap.md) | Minimap | 2026-12-02 | grab the band, or press to go to the line under the pointer, and drag past the strip; `MiniScale`; a press holds the miniature still and it eases back after |
 | [0014](0014-pictures.md) | Pictures | 2026-12-02 | `Node.Picture` of an `Image` read from its header; decoded once by the renderer |
 | [0015](0015-windows.md) | Windows | 2026-12-02 | JWM and Skia on the GPU in `lotus.desktop`; headless and windowed hosts share `Loop` |
 | [0016](0016-scrolling.md) | Scrolling | 2026-12-02 | offsets are runtime state by `NodeId`; `END` follows new content; `scrollX` sideways (the folder panel); scrollbars drag (`Pointer.Thumbing`), an editor without a minimap has them too; a box that pans goes past its ends by half its size (`Scrolling.slack`); a mouse wheel's notches glide an editor (`Interaction.GLIDE`) |

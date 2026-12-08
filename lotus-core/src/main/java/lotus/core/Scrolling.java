@@ -61,6 +61,20 @@ public final class Scrolling {
   }
 
   /**
+   * The key of editor {@code id}'s minimap offset in a map of offsets: how far its miniature is
+   * drawn from where the editor's scroll puts it, held while a press keeps it still and easing to 0
+   * after. The index -3, which no child has.
+   */
+  static NodeId mini(NodeId id) {
+    return id.child(-3);
+  }
+
+  /** The editor whose minimap offset {@code key} is, or null when it is no such key. */
+  static NodeId minied(NodeId key) {
+    return Integer.valueOf(-3).equals(key.last()) ? key.parent() : null;
+  }
+
+  /**
    * How far past its content's ends a box that pans ({@link lotus.api.Style#pans}) can be pushed,
    * sideways when {@code across}: half its own width or height, so an edge of what it shows comes
    * as far as its middle and the content never leaves it. 0 for a box that does not pan. Its

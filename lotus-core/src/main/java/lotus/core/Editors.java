@@ -840,6 +840,7 @@ final class Editors {
       LayoutBox<?> box,
       Node.Editor<?> ed,
       Interaction.Area area,
+      float mini,
       boolean focused,
       boolean caretOn,
       Optional<Point> pointer,
@@ -1084,7 +1085,7 @@ final class Editors {
         guides,
         waves,
         links,
-        minimap(id, ed, map, area, m, b),
+        minimap(id, ed, map, area, mini, m, b),
         bars(ed, map, first, last, m, b, area, pointer),
         ghost(ed, edit, map, first, last, m, b, left, area, text),
         ellipses,
@@ -1900,8 +1901,18 @@ final class Editors {
     return new MiniScale(map.screenRows(), b.height(), m.lineHeight());
   }
 
+  /**
+   * The minimap of {@code ed}, its miniature drawn {@code mini} further up than the scroll puts it
+   * ({@link Interaction#miniOffset}).
+   */
   private static Optional<Interaction.Minimap> minimap(
-      NodeId id, Node.Editor<?> ed, DisplayMap map, Interaction.Area area, Metrics m, Rect b) {
+      NodeId id,
+      Node.Editor<?> ed,
+      DisplayMap map,
+      Interaction.Area area,
+      float mini,
+      Metrics m,
+      Rect b) {
     var strip = miniArea(ed, b);
     if (strip.isEmpty()) {
       return Optional.empty();
@@ -1909,7 +1920,7 @@ final class Editors {
     var a = strip.get();
     var lines = map.lines();
     var scale = miniScale(map, m, b);
-    float scroll = scale.shift(area.scrollY());
+    float scroll = scale.shift(area.scrollY()) + mini;
     int first = map.atOrAbove((int) Math.floor(scroll / MINI_LINE));
     int last = map.atOrAbove((int) Math.ceil((scroll + a.height()) / MINI_LINE));
     int firstLine = map.row(first).line();
@@ -1980,7 +1991,8 @@ final class Editors {
         new Interaction.Minimap(
             a,
             blocks,
-            new Rect(a.x(), a.y() + scale.bandTop(area.scrollY()), a.width(), scale.bandHeight()),
+            new Rect(
+                a.x(), a.y() + scale.bandTop(area.scrollY()) - mini, a.width(), scale.bandHeight()),
             ticks));
   }
 

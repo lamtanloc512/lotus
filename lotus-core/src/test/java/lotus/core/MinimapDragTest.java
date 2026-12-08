@@ -280,4 +280,29 @@ class MinimapDragTest {
     overText.scroll(100, 100, 120).frame();
     assertThat(scrollY(overMini)).isEqualTo(120f).isEqualTo(scrollY(overText));
   }
+
+  /**
+   * In a file whose miniature is longer than the strip, a press off the band keeps the miniature
+   * still while the button is held: the band comes under the pointer around the line pressed. Let
+   * go, the miniature eases back to where the scroll puts it, and the scroll stays.
+   */
+  @Example
+  void aPressHoldsTheMiniatureStillAndItEasesBackAfter() {
+    var app = editor(3000);
+    float x = stripX(app) + 10;
+    float y = 200;
+    assertThat(band(app).contains(Point.of(x, y))).as("off the band").isFalse();
+    app.down(x, y).frame();
+    float pressed = scrollY(app);
+    assertThat(pressed).isPositive();
+    assertThat(band(app).contains(Point.of(x, y))).as("the band under the pointer").isTrue();
+    app.up(x, y).frame();
+    app.idle();
+    assertThat(scrollY(app)).isEqualTo(pressed);
+    assertThat(app.moving()).isFalse();
+    var same = editor(3000);
+    same.scroll(x - 100, y, pressed);
+    assertThat(scrollY(same)).isEqualTo(pressed);
+    assertThat(band(app)).as("drawn where the scroll puts it").isEqualTo(band(same));
+  }
 }
