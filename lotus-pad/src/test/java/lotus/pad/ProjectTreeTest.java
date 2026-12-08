@@ -113,6 +113,13 @@ class ProjectTreeTest {
   }
 
   @Example
+  void tabsShowTheKindOfTheirFile() {
+    var dump = app().dump();
+    int tabs = dump.indexOf("text \"Row.java\"");
+    assertThat(dump.substring(0, tabs)).contains("icon type-class").contains("icon type-record");
+  }
+
+  @Example
   void collapseAllLeavesTheProjectOpenAndExpandSelectedOpensWhatIsUnder() {
     var app = app();
     app.send(new Tree.CollapseAll()).settle();
