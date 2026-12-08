@@ -20,7 +20,7 @@ A value never goes into a process's arguments, where `ps` would show it. The pac
 **References instead of values (`lotus.agent.References`, pure).** An environment or header value may be `${secret:<name>}`, `${env:VAR}`, `${VAR}` or `${VAR:-default}`. They are resolved only when a run starts, from lookup functions handed in. The result is a ready server, or the names it lacks (`secret:<name>`). A server's secret for `KEY` is named `<server>/KEY`, service `mcp`. Each target receives the resolved values differently:
 
 - **Lotuspad's own agent** resolves its servers before it connects.
-- **Claude Code:** the shared run folder ([0082](0082-one-agent-setup.md)) keeps the references, so its key and its files never hold a value. Each Claude Code process gets its own resolved copy of `mcp.json`, written with mode 600 inside that run folder under a unique name, and deleted when the process ends (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`, deleted on `Process.onExit`). The flags compared to decide a restart are the shared ones, so a new secret value does not restart a session.
+- **Claude Code:** the shared run folder ([0082](0082-one-agent-setup.md)) keeps the references, so its key and its files never hold a value. Each Claude Code process gets its own resolved copy of `mcp.json`, written with mode 600 inside that run folder under a unique name, and deleted when the process ends (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`): at once, after the wait, when Lotuspad stops or replaces the process and in `ClaudeCode.close` (which the shutdown hook calls, so the JVM cannot halt first), else on `Process.onExit`. A copy a crash or `kill -9` left behind is swept at the next launch: `SetupStore.sweep` deletes the `run/claude/*/mcp-*.json` older than a minute, so a copy a process of another Lotuspad is starting with stays. The copy is not deleted as soon as Claude Code has read it: nothing it says marks that moment, and it may read the file again to reconnect a server. The flags compared to decide a restart are the shared ones, so a new secret value does not restart a session.
 - **Codex** is handed names, never values. In its `config.toml` a referring stdio variable becomes `env_vars = ["KEY"]` and a referring header becomes `env_http_headers = {H = "LOTUS_MCP_<SERVER>_HEADER_<H>"}`. The values go into the Codex process's environment as it starts (`Projection.forwarded`, `Projection.codexEnvironment`, `Codex.at(home, env)`). Two servers that forward the same variable name share it; the second one's value wins.
 - **OpenCode** reads its own MCP servers and gets none from Lotuspad, as before.
 
@@ -63,7 +63,8 @@ Local servers count whether or not the project is trusted, since they are the us
   - Claude Code gets its own mode 600 copy, while the run folder holds only references;
   - Codex gets the value in its environment and a name in its file;
   - a local server is read for its project only.
-- `ClaudeCodeTest`: a process's own copy is deleted when it ends.
+- `ClaudeCodeTest`: a process's own copy is gone when `close` returns, even while the pool that runs `onExit` is busy.
+- `SetupSecretsTest`: the sweep deletes a copy older than its age, and keeps a fresh copy and the shared file.
 - `McpProbeLawsTest`: the stderr tail keeps the last lines in order; a missing command and a dying server fail with a reason. A real server is checked with `-Dlotus.mcp.real=true`.
 - `McpDraftLawsTest`:
   - JSON in each shape, and a quoted command line, read back as the server;

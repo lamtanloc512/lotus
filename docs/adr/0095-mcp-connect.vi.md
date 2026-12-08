@@ -20,7 +20,7 @@ Giá trị không bao giờ nằm trong tham số của một tiến trình, nơ
 **Tham chiếu thay cho giá trị (`lotus.agent.References`, thuần).** Giá trị biến môi trường hay header có thể là `${secret:<name>}`, `${env:VAR}`, `${VAR}` hoặc `${VAR:-default}`. Chúng chỉ được giải khi một lần chạy bắt đầu, từ các hàm tra được truyền vào. Kết quả là một server đã sẵn sàng, hoặc danh sách những tên nó thiếu (`secret:<name>`). Bí mật của một server cho `KEY` có tên `<server>/KEY`, service `mcp`. Mỗi nơi nhận giá trị đã giải theo một cách:
 
 - **Agent của chính Lotuspad** giải các server của nó trước khi kết nối.
-- **Claude Code:** thư mục chạy dùng chung ([0082](0082-one-agent-setup.vi.md)) chỉ giữ tham chiếu, nên khoá và các file của nó không bao giờ chứa giá trị. Mỗi tiến trình Claude Code có bản `mcp.json` đã giải riêng, ghi với mode 600 trong chính thư mục chạy đó dưới một tên riêng, và bị xoá khi tiến trình kết thúc (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`, xoá ở `Process.onExit`). Việc có khởi động lại hay không được quyết bằng các cờ dùng chung, nên đổi giá trị bí mật không làm phiên khởi động lại.
+- **Claude Code:** thư mục chạy dùng chung ([0082](0082-one-agent-setup.vi.md)) chỉ giữ tham chiếu, nên khoá và các file của nó không bao giờ chứa giá trị. Mỗi tiến trình Claude Code có bản `mcp.json` đã giải riêng, ghi với mode 600 trong chính thư mục chạy đó dưới một tên riêng, và bị xoá khi tiến trình kết thúc (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`): xoá ngay, sau khi chờ, khi Lotuspad dừng hay thay tiến trình và trong `ClaudeCode.close` (shutdown hook gọi hàm này, nên JVM không thể dừng trước), còn lại thì ở `Process.onExit`. Bản sót lại sau một lần sập hay `kill -9` được dọn ở lần mở sau: `SetupStore.sweep` xoá các `run/claude/*/mcp-*.json` cũ hơn một phút, để bản mà một Lotuspad khác đang khởi động tiến trình với nó vẫn còn. Bản này không bị xoá ngay khi Claude Code đã đọc xong: không có tín hiệu nào báo đúng lúc đó, và nó có thể đọc lại file để nối lại một server. Việc có khởi động lại hay không được quyết bằng các cờ dùng chung, nên đổi giá trị bí mật không làm phiên khởi động lại.
 - **Codex** nhận tên, không bao giờ nhận giá trị. Trong `config.toml`, một biến stdio có tham chiếu thành `env_vars = ["KEY"]`, một header có tham chiếu thành `env_http_headers = {H = "LOTUS_MCP_<SERVER>_HEADER_<H>"}`. Giá trị được đặt vào môi trường của tiến trình Codex khi nó khởi động (`Projection.forwarded`, `Projection.codexEnvironment`, `Codex.at(home, env)`). Hai server chuyển tiếp cùng một tên biến thì dùng chung biến đó; giá trị của server sau thắng.
 - **OpenCode** đọc MCP server của riêng nó và không nhận gì từ Lotuspad, như trước.
 
@@ -63,7 +63,8 @@ Server Local được tính dù dự án có được tin hay không, vì đó l
   - Claude Code nhận bản riêng mode 600, còn thư mục chạy chỉ giữ tham chiếu;
   - Codex nhận giá trị trong môi trường và tên trong file;
   - server Local chỉ được đọc cho đúng dự án của nó.
-- `ClaudeCodeTest`: bản riêng của một tiến trình bị xoá khi tiến trình kết thúc.
+- `ClaudeCodeTest`: bản riêng của một tiến trình đã mất khi `close` trả về, kể cả khi pool chạy `onExit` đang bận.
+- `SetupSecretsTest`: lượt dọn xoá bản cũ hơn tuổi cho trước, giữ bản mới và file dùng chung.
 - `McpProbeLawsTest`: phần đuôi stderr giữ các dòng cuối theo thứ tự; lệnh không tồn tại và server chết giữa chừng đều thất bại kèm lý do. Server thật được kiểm tra khi có `-Dlotus.mcp.real=true`.
 - `McpDraftLawsTest`:
   - JSON ở mọi dạng, và dòng lệnh có trích dẫn, đọc lại ra đúng server;

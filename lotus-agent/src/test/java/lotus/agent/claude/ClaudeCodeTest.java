@@ -13,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -804,8 +807,8 @@ class ClaudeCodeTest {
 
   /**
    * A process is started with the flags its launch gives (its own resolved copy of the servers),
-   * the same process kept while the setup's flags stay the same, and that copy deleted when it
-   * ends.
+   * the same process kept while the setup's flags stay the same, and that copy deleted before
+   * {@link ClaudeCode#close} returns, as a shutdown hook may halt the JVM right after.
    */
   @Example
   void aProcessGetsItsOwnCopyDeletedWhenItEnds() throws Exception {
@@ -830,11 +833,22 @@ class ClaudeCodeTest {
     run("hello", Session.Mode.AUTO, c -> true);
     assertThat(made).hasSize(1);
     assertThat(commandLines().getFirst()).contains(made.getFirst().toString());
-    claude.close();
-    var deadline = System.nanoTime() + 10_000_000_000L;
-    while (Files.exists(made.getFirst()) && System.nanoTime() < deadline) {
-      Thread.sleep(20);
+    var held = new CountDownLatch(1);
+    var pool = ForkJoinPool.commonPool();
+    var busy = new ArrayList<ForkJoinTask<?>>();
+    for (int i = 0; i < Math.max(1, pool.getParallelism()); i++) {
+      busy.add(
+          pool.submit(() -> {
+            held.await();
+            return null;
+          }));
     }
-    assertThat(made.getFirst()).doesNotExist();
+    try {
+      claude.close();
+      assertThat(made.getFirst()).doesNotExist();
+    } finally {
+      held.countDown();
+      busy.forEach(ForkJoinTask::join);
+    }
   }
 }

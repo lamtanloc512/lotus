@@ -3,6 +3,9 @@ package lotus.agent.setup;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -419,6 +422,35 @@ public final class SetupStore {
     var out = new ArrayList<>(flags);
     out.set(at + 1, resolved.toString());
     return new ClaudeCode.Launch(out, List.of(resolved));
+  }
+
+  /**
+   * Deletes the resolved copies of Claude Code's servers ({@link #claudeLaunch}) that a process
+   * left in the run folders when it ended without Lotuspad deleting them (a crash, a kill), those
+   * last written more than {@code age} before {@code now}, so a copy a process is starting with
+   * stays. Never throws: a file it cannot delete is named on the error stream.
+   *
+   * @return the files deleted
+   */
+  public List<Path> sweep(Duration age, Instant now) {
+    var out = new ArrayList<Path>();
+    var before = FileTime.from(now.minus(age));
+    for (var folder : list(settings.resolve("run").resolve("claude"))) {
+      for (var file : list(folder)) {
+        var name = file.getFileName().toString();
+        if (!(name.startsWith("mcp-") && name.endsWith(".json"))) {
+          continue;
+        }
+        try {
+          if (Files.getLastModifiedTime(file).compareTo(before) < 0 && Files.deleteIfExists(file)) {
+            out.add(file);
+          }
+        } catch (IOException e) {
+          System.err.println("lotuspad: could not delete " + file + ": " + e.getMessage());
+        }
+      }
+    }
+    return out;
   }
 
   /**

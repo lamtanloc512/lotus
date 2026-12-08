@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import lotus.agent.McpServers;
 import lotus.agent.References;
@@ -70,6 +73,22 @@ class SetupSecretsTest {
     assumeTrue(own.getFileSystem().supportedFileAttributeViews().contains("posix"));
     assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(own)))
         .isEqualTo("rw-------");
+  }
+
+  @Test
+  void aCopyLeftByAProcessThatDiedIsSweptAndAFreshOneStays() throws IOException {
+    secrets.put(References.SERVICE, "gh/GITHUB_TOKEN", "ghp_secret123");
+    var flags = store.claude(project, false);
+    var stale = store.claudeLaunch(flags).files().getFirst();
+    var fresh = store.claudeLaunch(flags).files().getFirst();
+    var now = Instant.now();
+    Files.setLastModifiedTime(stale, FileTime.from(now.minus(Duration.ofHours(1))));
+    var shared = Path.of(flags.get(flags.indexOf("--mcp-config") + 1));
+    Files.setLastModifiedTime(shared, FileTime.from(now.minus(Duration.ofHours(1))));
+    assertThat(store.sweep(Duration.ofMinutes(1), now)).containsExactly(stale);
+    assertThat(stale).doesNotExist();
+    assertThat(fresh).exists();
+    assertThat(shared).exists();
   }
 
   @Test
