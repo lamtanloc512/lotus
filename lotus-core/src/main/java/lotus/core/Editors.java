@@ -1023,6 +1023,24 @@ final class Editors {
                       m.lineHeight() * 0.8f),
                   inlay.look().background().get()));
         }
+        for (var p : paints.between(r.start(), r.end())) {
+          var fill = p.style().background();
+          int a = seg.at(Math.max(p.start(), r.start()));
+          int z = seg.at(Math.min(p.end(), r.end()));
+          if (fill.isEmpty() || z <= a) {
+            continue;
+          }
+          float x0 = caretX(seg, a, m, text);
+          float x1 = caretX(seg, z, m, text);
+          pills.add(
+              new Interaction.Band(
+                  new Rect(
+                      left + x0 - PILL_PAD,
+                      y + m.lineHeight() * 0.1f,
+                      x1 - x0 + 2 * PILL_PAD,
+                      m.lineHeight() * 0.8f),
+                  fill.get()));
+        }
       }
       if (closed.contains(r.line())
           && r.end() == lines.end(r.line())) { // a folded line ends in a marker

@@ -4411,8 +4411,8 @@ public final class Interaction {
    * @param toolbars the blocks' buttons, at the right end of each block's first row, when it shows
    * @param lane without a minimap, the file's diff marks in a lane at the editor's right edge,
    *     scaled to its height, so a change shows before it is scrolled to
-   * @param pills the backgrounds of the visible {@link lotus.api.Inlay}s that ask for one, behind
-   *     their text
+   * @param pills the backgrounds of the visible {@link lotus.api.Inlay}s and {@link
+   *     lotus.api.Paints} that ask for one, behind their text
    */
   public record EditorView(
       LayoutBox<?> box,

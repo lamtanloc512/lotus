@@ -10,8 +10,9 @@ import java.util.Objects;
  * Styles laid over ranges of an editor's text, over its highlighter's colours, as code editors
  * colour names by what a language server says they are. Where a paint lies, the style set in it
  * wins and the highlighter's fills in what it leaves unset; elsewhere the highlighter's colours
- * stand. Value type: make it once per answer and hand the editor the same instance each frame,
- * since the editor finds a row's paints by halving.
+ * stand. A paint whose style has a background has it drawn as a pill behind its text, as an {@link
+ * Inlay}'s is. Value type: make it once per answer and hand the editor the same instance each
+ * frame, since the editor finds a row's paints by halving.
  *
  * <p>Laws ({@code PaintsLawsTest}): the paints are sorted, not overlapping and not empty; {@link
  * #between} gives exactly the paints that reach into its range, in order.

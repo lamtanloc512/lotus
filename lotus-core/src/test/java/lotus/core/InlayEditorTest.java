@@ -74,6 +74,22 @@ class InlayEditorTest {
   }
 
   @Example
+  void aPaintWithABackgroundHasAPillBehindItsTextAndOneWithoutHasNone() {
+    var app =
+        editor(
+            "see @pom.xml now",
+            List.of(),
+            Paints.of(List.of(new Paints.Paint(4, 12, HINT), new Paints.Paint(13, 16, NAME))));
+    var v = view(app);
+    assertThat(v.rows().getFirst().text()).isEqualTo("see @pom.xml now");
+    assertThat(v.pills()).hasSize(1);
+    float cell =
+        TextMeasurer.monospace().caretX("0000000000", v.spec(), 10) / 10; // monospace: one advance
+    var pill = v.pills().getFirst().rect();
+    assertThat(pill.width()).isCloseTo(8 * cell + 2 * Editors.PILL_PAD, Offset.offset(0.5f));
+  }
+
+  @Example
   void aPressOnTheInlayPutsTheCaretAtItsIndexAndTheCaretStepsOverIt() {
     var app = editor("call(true)", List.of(new Inlay(5, "on:", HINT, false, true)), Paints.NONE);
     var v = view(app);
