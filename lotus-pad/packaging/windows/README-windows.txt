@@ -1,6 +1,6 @@
-Lotuspad 0.1.6.2 for Windows (preview, not signed)
+Lotuspad 0.1.6.4 for Windows (preview, not signed)
 
-1. Install it with Lotuspad-0.1.6.2-windows-x64-setup.exe, which puts it in Program Files (or, for you alone, in
+1. Install it with Lotuspad-0.1.6.4-windows-x64-setup.exe, which puts it in Program Files (or, for you alone, in
    %LOCALAPPDATA%\Programs) with a Start menu entry and an uninstaller. Or unzip the Lotuspad folder of the zip
    anywhere and run Lotuspad.exe from there.
 2. Windows SmartScreen asks once because the program is not signed: More info > Run anyway.

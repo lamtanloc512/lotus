@@ -1,4 +1,4 @@
-Lotuspad 0.1.6.2 for macOS (preview)
+Lotuspad 0.1.6.4 for macOS (preview)
 
 1. Drag Lotuspad.app into your Applications folder.
 2. Open it. A release is signed with a Developer ID and notarized by Apple, so macOS opens it after asking once
@@ -18,7 +18,7 @@ Licence: Apache-2.0.
 
 -------- Tiếng Việt --------
 
-Lotuspad 0.1.6.2 cho macOS (bản thử)
+Lotuspad 0.1.6.4 cho macOS (bản thử)
 
 1. Kéo Lotuspad.app vào thư mục Applications.
 2. Mở app. Bản phát hành được ký bằng Developer ID và Apple notarize, nên macOS mở được sau khi hỏi
