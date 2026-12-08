@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -17,9 +18,9 @@ import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 
 /**
- * Pictures of the Version Control, AI and Agent pages of Settings, and of a turn with its edits and
- * commands open, its time under it and a tall composer, written only when {@code
- * -Dlotus.shots=<dir>} is given.
+ * Pictures of the Version Control, AI and Agent pages of Settings (the Agent page again with a
+ * keyed search engine), and of a turn with its edits and commands open, its time under it and a
+ * tall composer, written only when {@code -Dlotus.shots=<dir>} is given.
  */
 class GitAiShotsTest {
 
@@ -50,6 +51,9 @@ class GitAiShotsTest {
         var name = "settings-" + section.name().toLowerCase(Locale.ROOT) + ".png";
         Files.write(out.resolve(name), Snapshot.png(app.overlay(), text, options));
       }
+      app.send(new Settings.SetSearch(AgentSettings.Search.BRAVE)).settle();
+      Files.write(
+          out.resolve("settings-agent-brave.png"), Snapshot.png(app.overlay(), text, options));
       for (var query : new String[] {"predict", "conversation", "fetch"}) {
         app.send(new Settings.Search(query)).settle();
         Files.write(

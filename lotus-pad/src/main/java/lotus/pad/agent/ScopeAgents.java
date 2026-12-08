@@ -1448,7 +1448,8 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
                 "",
                 settings.effort(),
                 AgentSettings.Auth.KEY,
-                settings.keys());
+                settings.keys(),
+                settings.search());
         settings.save();
         reset();
       }
@@ -1496,12 +1497,13 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     synchronized (this) {
       settings =
           new AgentSettings(
-              AgentSettings.Provider.CODEX,
-              settings.apiKey(),
-              "",
-              "",
-              settings.effort(),
-              AgentSettings.Auth.KEY);
+                  AgentSettings.Provider.CODEX,
+                  settings.apiKey(),
+                  "",
+                  "",
+                  settings.effort(),
+                  AgentSettings.Auth.KEY)
+              .withSearch(settings.search());
       settings.save();
       reset();
       return Codex.DEFAULT;

@@ -1101,6 +1101,7 @@ final class SettingsView {
                 + " fetch:docs.python.org or fetch:*.mozilla.org. \"Always allow\" on a request"
                 + " adds these.",
             ui.column(ui.column(patterns).gap(t.space(1.5f)), add).gap(t.space(2))));
+    out.addAll(webSearch(o, k));
     var at = a.compactAt();
     var model = m.harness().model();
     out.add(
@@ -1120,6 +1121,53 @@ final class SettingsView {
             "When the conversation fills this much of the model's window, a summary is made in the"
                 + " background and offered in the chat; you choose whether the model reads it.",
             shares(k, OTHER_SHARES, at.other(), s -> new CompactAt(at.strong(), s))));
+    return out;
+  }
+
+  /**
+   * Which engine Lotuspad's own agent searches the web with and, for one that takes a key, where to
+   * paste it: the key goes to the system's keyring, never to a settings file.
+   */
+  static List<Node<Pad.Msg>> webSearch(Settings.Open o, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var search = o.saved().search();
+    var engines = new ArrayList<Node<Pad.Msg>>();
+    for (var e : AgentSettings.Search.values()) {
+      engines.add(k.segment(e.label(), e == search, new Settings.SetSearch(e)));
+    }
+    var out = new ArrayList<Node<Pad.Msg>>();
+    out.add(
+        row(
+            k,
+            "Web search",
+            "What web_search asks, for Lotuspad's own agent. DuckDuckGo needs no key; Brave Search"
+                + " and Tavily answer more reliably with your key. Only the query is sent.",
+            k.segmented(engines.get(0), engines.get(1), engines.get(2))));
+    if (search.keyed()) {
+      var typed = o.drafts().getOrDefault(Settings.SEARCH_KEY, "");
+      out.add(
+          block(
+              k,
+              search.label() + " key",
+              "Kept in your system's keyring (or a file only you can read), not in"
+                  + " agent.properties. Paste a key and press Keep; a new one replaces the old.",
+              ui.row(
+                      k.input(
+                              typed,
+                              search == AgentSettings.Search.TAVILY ? "tvly-…" : "BSA…",
+                              s -> new Settings.Typed(Settings.SEARCH_KEY, s),
+                              Kit.Size.DEFAULT)
+                          .grow(1)
+                          .onKey("enter", new Settings.SaveSearchKey()),
+                      k.button(
+                          "Keep",
+                          new Settings.SaveSearchKey(),
+                          Kit.Variant.SECONDARY,
+                          Kit.Size.DEFAULT))
+                  .gap(t.space(2))
+                  .align(Align.CENTER)));
+    }
     return out;
   }
 

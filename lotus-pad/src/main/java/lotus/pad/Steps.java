@@ -304,9 +304,10 @@ final class Steps {
       case "read_file" -> "read";
       case "list_files" -> "list";
       case "glob_files", "grep_files" -> "search";
-      case "edit_file", "multi_edit" -> "edit";
+      case "edit_file", "multi_edit", "notebook_edit" -> "edit";
       case "write_file" -> "write";
       case "web_fetch" -> "fetch";
+      case "web_search" -> "web search";
       default -> "use " + tool.name();
     };
   }
