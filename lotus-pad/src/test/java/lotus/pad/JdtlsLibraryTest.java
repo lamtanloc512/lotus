@@ -22,10 +22,13 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
+import lotus.pad.lsp.HttpTransport;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Library;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.lsp.LspClients;
+import lotus.pad.lsp.ManagedServers;
+import lotus.pad.lsp.ServerSources;
 import lotus.pad.markdown.Markdown;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -65,12 +68,10 @@ class JdtlsLibraryTest {
   void definitionOfStringAndItsMethodsOpensTheJdksSource() throws Exception {
     assumeTrue(!Boolean.getBoolean("lotus.skipRealServers"), "real servers are skipped");
     var spec = LspClients.spec(Path.of("Main.java")).orElseThrow();
-    assumeTrue(
-        new LspClients(LspClients.searchPath()).command(spec).isPresent(),
-        "jdtls is not installed");
     var home = Files.createTempDirectory("jdtls-home").toRealPath();
+    var clients = new LspClients(LspClients.searchPath(), home, usersManagedServers());
+    assumeTrue(clients.command(spec).isPresent(), "jdtls is not installed");
     var folder = Files.createTempDirectory("jdtls-project").toRealPath();
-    var clients = new LspClients(LspClients.searchPath(), home);
     var root = folder;
     var main = root.resolve("Main.java");
     Files.writeString(main, MAIN);
@@ -132,12 +133,10 @@ class JdtlsLibraryTest {
   void goToDefinitionInLotuspadShowsAReadOnlyTabAndGoBackReturns() throws Exception {
     assumeTrue(!Boolean.getBoolean("lotus.skipRealServers"), "real servers are skipped");
     var spec = LspClients.spec(Path.of("Main.java")).orElseThrow();
-    assumeTrue(
-        new LspClients(LspClients.searchPath()).command(spec).isPresent(),
-        "jdtls is not installed");
     var home = Files.createTempDirectory("jdtls-home").toRealPath();
+    var clients = new LspClients(LspClients.searchPath(), home, usersManagedServers());
+    assumeTrue(clients.command(spec).isPresent(), "jdtls is not installed");
     var folder = Files.createTempDirectory("jdtls-project").toRealPath();
-    var clients = new LspClients(LspClients.searchPath(), home);
     var root = folder;
     Files.writeString(root.resolve("Main.java"), MAIN);
     var quiet =
@@ -215,6 +214,19 @@ class JdtlsLibraryTest {
         // a temporary folder: the system cleans it up
       }
     }
+  }
+
+  /**
+   * The servers Lotuspad fetched into the user's own home: the run keeps its settings and the
+   * library's copies in a temporary home, but starts the jdtls the user has.
+   */
+  private static ManagedServers usersManagedServers() {
+    return new ManagedServers(
+        Path.of(System.getProperty("user.home")),
+        new HttpTransport(),
+        ManagedServers.Runner.system(),
+        ServerSources.Target.current(),
+        ManagedServers.ownJava());
   }
 
   private static String lineOf(String source, Lsp.Span span) {
