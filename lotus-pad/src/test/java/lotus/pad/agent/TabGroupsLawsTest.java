@@ -7,7 +7,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import lotus.kit.Hue;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -38,8 +40,10 @@ class TabGroupsLawsTest {
           var open = Arbitraries.of(true, true, true, false).list().ofSize(n + 2);
           var order = Arbitraries.shuffle(ids);
           var marks = Arbitraries.integers().between(0, 3).list().ofSize(n + 2);
-          return Combinators.combine(parents, open, order, marks)
-              .as((ps, os, shuffled, ms) -> {
+          var names = Arbitraries.of("Docs", "two words", "ünï").optional(0.3).list().ofSize(n + 2);
+          var hues = Arbitraries.of(Hue.values()).optional(0.3).list().ofSize(n + 2);
+          return Combinators.combine(parents, open, order, marks, names, hues)
+              .as((ps, os, shuffled, ms, ns, hs) -> {
                 var spawned = new HashMap<String, Bots.Spawned>();
                 for (int i = 0; i < ids.size(); i++) {
                   int p = ps.get(i);
@@ -62,7 +66,15 @@ class TabGroupsLawsTest {
                     apart.add(ids.get(i));
                   }
                 }
-                return new Strip(List.copyOf(tabs), spawned, new TabGroups.State(collapsed, apart));
+                var named = new HashMap<String, String>();
+                var hued = new HashMap<String, Hue>();
+                for (int i = 0; i < ids.size(); i++) {
+                  var id = ids.get(i);
+                  ns.get(i).ifPresent(x -> named.put(id, x));
+                  hs.get(i).ifPresent(x -> hued.put(id, x));
+                }
+                return new Strip(
+                    List.copyOf(tabs), spawned, new TabGroups.State(collapsed, apart, named, hued));
               });
         });
   }
@@ -165,8 +177,16 @@ class TabGroupsLawsTest {
     apart.retainAll(open);
     assertThat(kept.collapsed()).isEqualTo(collapsed);
     assertThat(kept.apart()).isEqualTo(apart);
+    var names = new HashMap<>(s.state().names());
+    names.keySet().retainAll(open);
+    var hues = new HashMap<>(s.state().hues());
+    hues.keySet().retainAll(open);
+    assertThat(kept.names()).isEqualTo(names);
+    assertThat(kept.hues()).isEqualTo(hues);
     var all = new HashSet<>(s.state().collapsed());
     all.addAll(s.state().apart());
+    all.addAll(s.state().names().keySet());
+    all.addAll(s.state().hues().keySet());
     assertThat(s.state().kept(all)).isSameAs(s.state());
   }
 
@@ -279,6 +299,72 @@ class TabGroupsLawsTest {
     for (var g : groups(segments(s))) {
       assertThat(TabGroups.hue(g.root(), hues))
           .isEqualTo(TabGroups.hue(new String(g.root()), hues));
+    }
+  }
+
+  /**
+   * Law: a group the user neither named nor coloured looks as it did before groups could be: its
+   * root's title and its hashed hue.
+   */
+  @Property
+  void anUnsetNameAndHueGiveTheDefaultLook(@ForAll("strips") Strip s) {
+    var hues = List.of("blue", "magenta", "cyan", "green", "yellow", "red");
+    for (var g : groups(segments(s))) {
+      var plain = s.state().named(g.root(), "").hued(g.root(), Optional.empty());
+      assertThat(TabGroups.title(plain, g.root(), "Root title")).isEqualTo("Root title");
+      assertThat(TabGroups.hue(plain, g.root(), "key", hues, Hue::name))
+          .isEqualTo(TabGroups.hue("key", hues));
+    }
+  }
+
+  /**
+   * Law: a name or hue set is the one shown; a blank name forgets it; naming and colouring touch no
+   * fold, no session apart and no other group.
+   */
+  @Property
+  void aGroupShowsTheNameAndHueItWasGiven(
+      @ForAll("strips") Strip s, @ForAll("names") String name, @ForAll Hue hue) {
+    for (var g : groups(segments(s))) {
+      var r = g.root();
+      var edited = s.state().named(r, name).hued(r, Optional.of(hue));
+      var plain = name.replaceAll("\\s+", " ").strip();
+      assertThat(TabGroups.title(edited, r, "Root")).isEqualTo(plain.isEmpty() ? "Root" : plain);
+      assertThat(TabGroups.hue(edited, r, "key", List.of("a", "b"), Hue::name))
+          .isEqualTo(hue.name());
+      assertThat(edited.collapsed()).isEqualTo(s.state().collapsed());
+      assertThat(edited.apart()).isEqualTo(s.state().apart());
+      for (var other : groups(segments(s))) {
+        if (!other.root().equals(r)) {
+          assertThat(edited.name(other.root())).isEqualTo(s.state().name(other.root()));
+          assertThat(edited.hue(other.root())).isEqualTo(s.state().hue(other.root()));
+        }
+      }
+    }
+  }
+
+  @Provide
+  Arbitrary<String> names() {
+    return Arbitraries.oneOf(
+        Arbitraries.of("", "  ", "Docs", " padded ", "two\nlines", "ünï 😀"),
+        Arbitraries.strings().ofMaxLength(10));
+  }
+
+  /**
+   * Law: giving up an edit brings back the name and hue from before it, and only those; giving up
+   * none is the identity.
+   */
+  @Property
+  void lookedGivesBackTheEditsBefore(
+      @ForAll("strips") Strip s, @ForAll("names") String name, @ForAll Hue hue) {
+    for (var g : groups(segments(s))) {
+      var r = g.root();
+      var before = s.state();
+      var edited = before.named(r, name).hued(r, Optional.of(hue)).collapsed(r, true);
+      var undone = edited.looked(r, before);
+      assertThat(undone.name(r)).isEqualTo(before.name(r));
+      assertThat(undone.hue(r)).isEqualTo(before.hue(r));
+      assertThat(undone.collapsed(r)).isTrue();
+      assertThat(before.looked(r, before)).isSameAs(before);
     }
   }
 

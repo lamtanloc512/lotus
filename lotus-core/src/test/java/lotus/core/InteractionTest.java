@@ -8,6 +8,9 @@ import lotus.api.Cursor;
 import lotus.api.Keystroke;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Ui;
+import lotus.api.Update;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -147,6 +150,27 @@ class InteractionTest {
     assertThat(app.state().name()).isEmpty();
     assertThat(app.dump())
         .contains("focus /0/0 input \"|\""); // the program cleared it: the field follows
+  }
+
+  /** A field that appears focused holds its text selected, so typing replaces it. */
+  @Example
+  void aFieldThatAppearsFocusedSelectsItsText() {
+    record Rename(boolean open, String name) {}
+    Ui<Update<Rename>> ui = Ui.of();
+    var program =
+        Program.<Rename>simple(
+            new Rename(false, "Docs"),
+            (s, u) ->
+                u.column(
+                    u.button("open", r -> new Rename(true, r.name())),
+                    s.open()
+                        ? u.input(s.name(), "", v -> r -> new Rename(true, v)).autofocus(true)
+                        : u.row()));
+    var app = Headless.start(program, Size.of(400, 300), TextMeasurer.monospace(), MAC);
+    var button = FocusTree.focusables(app.measured()).getFirst().box().bounds().center();
+    app.click(button.x(), button.y()).frame();
+    app.type("Tests").frame();
+    assertThat(app.state().name()).isEqualTo("Tests");
   }
 
   @Example

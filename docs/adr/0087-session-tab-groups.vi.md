@@ -12,7 +12,7 @@
 
 ## Quyết định
 
-- **Nhóm sinh ra từ việc ai khởi động ai**, không ai tạo tay. `TabGroups` (thuần, luật trong `TabGroupsLawsTest`)
+- **Nhóm sinh ra từ việc ai khởi động ai**, không ai tạo tay (người dùng có thể đặt tên và tô màu nhóm, xem bên dưới). `TabGroups` (thuần, luật trong `TabGroupsLawsTest`)
   đọc `Bots.State.spawned`: session do session khác khởi động thì vào nhóm của tổ tiên gốc (đầu dòng những session đã
   khởi động nó); một gốc có ít nhất một tab trong nhóm thì đứng đầu một nhóm; session không ai khởi động và không khởi
   động ai là tab thường, như trước. `TabGroups.segments(tabs, spawned, state)` cắt dải tab thành các tab `Plain` và các
@@ -32,6 +32,8 @@
   đoạn cong cuối, dù có đang hiện hay không, nên chọn tab khác không làm tab nào xê dịch. Sắc màu là một trong `Kit.hues()` (xanh dương, tím
   hồng, xanh lơ, xanh lá, vàng, đỏ: các màu ANSI theo chế độ sáng tối của theme), chọn theo hash tên file của session
   gốc (`Library.files`), nên mở lại app vẫn ra đúng màu đó; id của session được cấp lại mỗi lần mở app nên không dùng.
+  Nhãn và màu của chip chỉ là như vậy cho tới khi người dùng đặt tên hay tô màu cho nhóm (phần Sửa nhóm, bên dưới):
+  `TabGroups.title` và `TabGroups.hue(state, …)` ưu tiên tên và màu người dùng đã chọn.
 - **Gập nhóm.** Bấm chip để gập nhóm (`Harness.ToggleGroup`): tab gốc ở lại, các tab khác ẩn đi, và chip hiện `+n`
   cho số tab bị ẩn, một spinner kèm số tab đang làm việc, và một chấm cùng màu chữ của chip khi có tab đang chờ người dùng, lúc đó
   chip nhấp nháy (`Kit.pulse`). Gập nhóm của session đang hiện thì session gốc được hiện thay.
@@ -41,14 +43,30 @@
 - **Kéo.** Kéo chip là kéo cả nhóm (`Harness.DragGroup`, `TabGroups.movedGroup`): thả lên một tab thì nhóm nằm cạnh
   đoạn chứa tab đó, phía sau nếu kéo từ bên trái sang. Kéo một tab ra ngoài nhóm thì nó dừng ở mép nhóm
   (`TabGroups.movedTab`, mà `Layout.moved` dùng); thả một tab thường vào giữa nhóm thì nó nằm sau nhóm.
-- **Menu.** Menu chuột phải của chip (`Menus.Group`): Collapse hoặc Expand Group, Ungroup (mọi tab của nhóm được tách
+- **Sửa nhóm.** Mục đầu tiên trong menu của chip là Edit Group…, mở một popover ngay dưới chip
+  (`Harness.GroupEdit`, một `Dialog`): một ô nhập có nhãn "Group name" chứa tên nhóm, được focus sẵn với chữ đã bôi
+  chọn, placeholder là tiêu đề session gốc, và bên dưới là một hàng ô màu tròn, mỗi ô một `Hue` (xám, xanh dương,
+  tím, hồng, đỏ, cam, vàng, xanh lá, xanh lơ; `Kit.swatch`, là các nút radio mang tên màu trong một nhóm radio, ô
+  đang chọn có vòng viền). Mỗi màu có một sắc cho giao diện sáng và một sắc cho giao diện tối (`Kit.hue`), và chữ trên
+  chip (`Kit.groupInk`) đạt độ tương phản 4.5:1 trên mọi màu, ở mọi look đi kèm (`GroupHueTest`). Gõ tên
+  (`GroupName`) và bấm ô màu (`GroupHue`) có hiệu lực ngay, nên chip, đường kẻ và viền của tab đang hiện đổi theo trong
+  lúc sửa; Enter hoặc bấm ra ngoài thì giữ (`KeepGroup`), Escape thì bỏ (`CancelGroup`, `TabGroups.State.looked`, trở
+  về trạng thái lúc mở popover). Tên được giữ trên một dòng và cắt khoảng trắng hai đầu; tên rỗng thì quay về tiêu đề
+  của gốc. Không chọn gì thì giữ màu theo hash, nên nhóm chưa từng sửa trông như trước. Popover nằm dưới chip vì chip
+  xin menu tại chỗ của nó (`Node.Box.onContextMenuAt`, `Handler.OnContextMenu.whole`: anchor là góc và kích thước của
+  box, như `onPressAt` đưa ra), nên menu của chip cũng mở ngay dưới chip. Một ô nhập vừa xuất hiện với `autofocus`
+  giờ nhận focus với chữ đã bôi chọn, như khi Tab vào (`Interaction`), nên gõ là thay tên cũ.
+- **Menu.** Menu chuột phải của chip (`Menus.Group`): Edit Group…, Collapse hoặc Expand Group, Ungroup (mọi tab của nhóm được tách
   ra, tab vẫn giữ), Close Group (hỏi trước qua `Alerts`, [ADR 0085](0085-alerts-and-toasts.vi.md); đóng các tab, giữ
   các session). Tab trong nhóm mà không phải gốc thì có thêm Remove from Group.
 - **Giữ theo từng thư mục** trong workspace ([ADR 0046](0046-workspace-restore.vi.md)): `session-group <place>
   collapsed` cho gốc của nhóm đang gập và `session-group <place> apart` cho session đã bị tách khỏi nhóm
-  (`Workspace.SessionTab.collapsed`, `apart`). File không có các dòng này vẫn đọc như trước: không nhóm nào gập, không
-  ai bị tách. Khi khôi phục, các tab được xếp theo thứ tự đã lưu bằng `Layout.arranged`, giữ nhóm nguyên vẹn. Xoá một
-  session thì quên luôn trạng thái gập và việc tách nhóm của nó (`TabGroups.State.kept`, trong `Harness.State.without`).
+  (`Workspace.SessionTab.collapsed`, `apart`); `session-group <place> name <chữ đã escape>` và
+  `session-group <place> hue <màu>` (`grey` … `cyan`) cho tên và màu người dùng đặt cho nhóm mà session gốc đó đứng đầu
+  (`Workspace.SessionTab.name`, `hue`). File không có các dòng này vẫn đọc như trước: không nhóm nào gập, không
+  ai bị tách, không nhóm nào có tên hay màu riêng; màu mà phiên bản này không biết thì bỏ qua. Khi khôi phục, các tab được xếp theo thứ tự đã lưu bằng `Layout.arranged`, giữ nhóm nguyên vẹn. Xoá một
+  session thì quên luôn trạng thái gập, việc tách nhóm, và tên cùng màu của nhóm nó đứng đầu (`TabGroups.State.kept`,
+  trong `Harness.State.without`).
 - **Session hiện cùng session đã khởi động nó.** `Harness.shownTabs` hiện một tab nếu tổ tiên gốc của nó thuộc
   project đang làm, dù bản thân session làm việc ở đâu, nên một nhóm không bao giờ bị chia giữa các project. Mở
   project hay khôi phục workspace của nó vẫn giữ session đang hiện như thế (`Harness.ofWorkingProject`).
@@ -79,8 +97,10 @@
   sắp hai lần bằng sắp một lần; gập rồi mở lại thì như cũ; nhóm đang gập chỉ hiện gốc và tab
   đang hiện, nên gập nhóm không bao giờ ẩn tab đang hiện; session bị tách là tab thường;
   nhóm giữ đúng dòng của gốc; con mới nằm ở cuối nhóm; tab bị kéo vẫn ở trong nhóm; nhóm bị kéo vẫn nguyên; sắc màu
-  ổn định; kept giữ đúng những gì các session đang mở nêu tên. Phép khứ hồi của `WorkspaceLawsTest` có cả nhóm gập và
-  session bị tách.
+  ổn định; kept giữ đúng những gì các session đang mở nêu tên, kể cả tên và màu nhóm; chưa đặt tên và màu thì ra
+  tiêu đề của gốc và màu theo hash; tên hay màu đã đặt là thứ được hiện và không đụng tới gì khác; bỏ một lần sửa thì
+  trả lại tên và màu từ trước đó. Phép khứ hồi của `WorkspaceLawsTest` có cả nhóm gập, session bị tách, và tên cùng
+  màu của nhóm.
 - `TabGroupsTest`: session được khởi động vào nhóm của session khởi động nó, ở cuối nhóm; nhóm gập đếm tab ẩn, đang
   làm và đang chờ, nhấp nháy, và mở ra cho một session đang ẩn; gập nhóm của session con đang hiện thì hiện gốc, hoặc giữ tab
   của con khi tab của gốc đã đóng;
@@ -88,5 +108,9 @@
   ở trong nhóm; workspace giữ nhóm gập và session bị tách, và đọc được file cũ; session có worktree đã mất giữ cửa sổ
   ở yên, hiện dòng chỉ đọc, từ chối Send và `message_session`, và làm việc lại khi thư mục trở lại; xoá session đang
   hiện để hiện một session đã mất, gửi vào một thư mục bị xoá sau khi session được hiện, và compact một session đã mất
-  đều không tới backend. `WorkspaceTest`: session được mang lại lúc mở app mà worktree đã bị xoá thì chỉ đọc.
-- `TabGroupShots` vẽ nhóm đang mở, nhóm gập với một session đang chờ, và một session chỉ đọc, sáng và tối.
+  đều không tới backend; Edit Group… mở dưới chip, tên gõ vào thay tên đang bôi chọn và hiện ngay trên chip, một ô
+  màu tô chip, Enter giữ cả hai và workspace ghi lại, Escape bỏ một lần sửa, tên rỗng đưa tiêu đề của gốc trở lại;
+  nhóm chưa từng sửa giữ màu theo hash. `WorkspaceTest`: session được mang lại lúc mở app mà worktree đã bị xoá thì chỉ đọc.
+- `TabGroupShots` vẽ nhóm đang mở, nhóm gập với một session đang chờ, một session chỉ đọc, và popover Edit Group
+  lúc mở và sau khi đóng, sáng và tối. `MenuHandlersTest`: menu tại node nhận được chỗ của node;
+  `InteractionTest`: ô nhập vừa xuất hiện đã có focus thì bôi chọn chữ của nó.

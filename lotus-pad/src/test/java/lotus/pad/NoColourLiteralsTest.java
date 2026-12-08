@@ -26,6 +26,7 @@ class NoColourLiteralsTest {
           "Theme.java",
           "VsDefaults.java",
           "TermColors.java",
+          "Hue.java",
           "Languages.java",
           "Colors.java",
           "VsTheme.java");

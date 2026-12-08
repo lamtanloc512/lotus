@@ -49,6 +49,7 @@ import lotus.api.Role;
 import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import lotus.api.TextRange;
+import lotus.kit.Hue;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Motion;
@@ -3967,6 +3968,9 @@ final class HarnessView {
     if (d instanceof Harness.RenameView r) {
       return renameDialog(r, k);
     }
+    if (d instanceof Harness.GroupEdit e) {
+      return groupEditor(m, e, k);
+    }
     if (d instanceof Harness.CommandView c) {
       return commandDialog(m, c, k, theme);
     }
@@ -3994,6 +3998,7 @@ final class HarnessView {
       case Unsaved.Ask _ -> throw new IllegalStateException("drawn by Unsaved");
       case Trusting.Ask _ -> throw new IllegalStateException("drawn by Trusting");
       case Harness.RenameView _ -> throw new IllegalStateException("drawn by renameDialog");
+      case Harness.GroupEdit _ -> throw new IllegalStateException("drawn by groupEditor");
       case Harness.CommandView _ -> throw new IllegalStateException("drawn by commandDialog");
       case Customize.Form _, Customize.Removing _ ->
           throw new IllegalStateException("drawn by Customize");
@@ -4242,6 +4247,51 @@ final class HarnessView {
             .background(Color.rgba(0, 0, 0, theme.darkMode() ? 150 : 90))
             .onPress(new Harness.CloseDialog());
     return k.modal(scrim, panel);
+  }
+
+  /**
+   * The popover under a tab group's chip that names and colours the group: its name, the root
+   * session's title as the placeholder, and a row of swatches, the chosen one ringed. Enter and a
+   * click outside keep what was done, Escape gives it up.
+   */
+  private static Node<Pad.Msg> groupEditor(Pad.Model m, Harness.GroupEdit e, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var root = m.harness().byId(e.root()).map(Session::title).orElse("Group");
+    var chosen = m.harness().layout().groups().hue(e.root());
+    var swatches =
+        ui.row(
+                ui.each(
+                    List.of(Hue.values()),
+                    Hue::name,
+                    hue ->
+                        k.swatch(
+                            k.hue(hue),
+                            hue.label(),
+                            chosen.filter(hue::equals).isPresent(),
+                            new Harness.GroupHue(hue))))
+            .gap(t.space(1))
+            .access(Access.of(Role.RADIO_GROUP).label("Group colour"));
+    var field = k.input(e.name(), root, Harness.GroupName::new, true, Kit.Size.SM, "Group name");
+    float pad = t.space(3);
+    float gap = t.space(2);
+    int n = Hue.values().length;
+    float width = 2 * pad + n * k.swatchSide() + (n - 1) * t.space(1);
+    float height = 2 * pad + gap + k.metrics(Kit.Size.SM).height() + k.swatchSide();
+    var panel =
+        ui.column(field, swatches)
+            .gap(gap)
+            .width(width)
+            .height(height)
+            .padding(Insets.all(pad))
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.card())
+            .shadow(k.shadowLg())
+            .onKey("enter", new Harness.KeepGroup())
+            .onKey("escape", new Harness.CancelGroup())
+            .access(Access.of(Role.DIALOG).label("Edit Group"));
+    return k.popover(e.at(), width, height, panel, new Harness.KeepGroup());
   }
 
   /** The session title editor, with Enter to save and Escape to cancel. */

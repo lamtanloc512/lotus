@@ -683,6 +683,34 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     return List.of(ansi.get(4), ansi.get(5), ansi.get(6), ansi.get(2), ansi.get(3), ansi.get(1));
   }
 
+  /** How wide and tall a {@link #swatch} is, its ring included. */
+  public float swatchSide() {
+    return markSide() * 1.25f + 2 * (GROUP_STROKE + 1);
+  }
+
+  /** {@code hue} in the shade for this theme's mode. */
+  public Color hue(Hue hue) {
+    return hue.shade(theme.darkMode());
+  }
+
+  /**
+   * A round swatch of {@code color} to choose it by: ringed in it when {@code chosen}, the quiet
+   * hover, a reader hears a {@link Role#RADIO} named {@code name}.
+   */
+  public Node.Box<M> swatch(Color color, String name, boolean chosen, M onPress) {
+    float ring = GROUP_STROKE;
+    float d = swatchSide() - 2 * (ring + 1);
+    var dot = ui.row().width(d).height(d).radius(d).background(color);
+    return quiet(
+            ui.row(dot)
+                .padding(Insets.all(ring + 1))
+                .radius(swatchSide())
+                .border(ring, chosen ? color : Color.TRANSPARENT))
+        .onPress(onPress)
+        .access(Access.of(Role.RADIO).checked(chosen))
+        .label(name);
+  }
+
   /**
    * The chip that heads a group of tabs: a pill standing where a {@link #tab} stands, centred on it
    * and {@link #GROUP_CHIP_INSET} short of it above and below, since a filled pill reads larger
@@ -1152,8 +1180,26 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
       Function<? super String, ? extends M> onChange,
       Size size,
       String label) {
+    return input(value, placeholder, onChange, false, size, label);
+  }
+
+  /**
+   * An input of {@code size} named {@code label}, taking focus when it appears with {@code
+   * autofocus}.
+   */
+  public Node.Box<M> input(
+      String value,
+      String placeholder,
+      Function<? super String, ? extends M> onChange,
+      boolean autofocus,
+      Size size,
+      String label) {
     return frame(
-        field(value, placeholder, onChange, size).style(Style.empty().label(label)).grow(1), size);
+        field(value, placeholder, onChange, size)
+            .style(Style.empty().label(label))
+            .autofocus(autofocus)
+            .grow(1),
+        size);
   }
 
   /**

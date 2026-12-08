@@ -53,8 +53,9 @@ import lotus.motion.Track;
  * order (Tab into a field selects its text); clicking a field focuses it and places the caret;
  * clicking empty space blurs; clicking a button leaves focus where it is (as macOS does, so a Send
  * button keeps the composer focused). A field marked {@code autofocus} takes focus while nothing
- * has it, until the user blurs by clicking away. Focus follows a node by its {@link NodeId}, so it
- * survives re-renders.
+ * has it, until the user blurs by clicking away; one that just appeared takes it with its text
+ * selected, as Tab gives it, so typing replaces what it was opened with. Focus follows a node by
+ * its {@link NodeId}, so it survives re-renders.
  *
  * <p><b>Keys.</b> A focused text input keeps its editing shortcuts ({@link EditKeys}) and typing
  * keys (printable without Control or Command) for itself; while an input method is composing, it
@@ -2675,11 +2676,19 @@ public final class Interaction {
               out.add(
                   new Send<>(
                       menu.message(
-                          new Anchor(
-                              at.x() + at.width() / 2,
-                              at.y() + at.height() / 2,
-                              window.width(),
-                              window.height()))));
+                          menu.whole()
+                              ? new Anchor(
+                                  at.x(),
+                                  at.y(),
+                                  window.width(),
+                                  window.height(),
+                                  at.width(),
+                                  at.height())
+                              : new Anchor(
+                                  at.x() + at.width() / 2,
+                                  at.y() + at.height() / 2,
+                                  window.width(),
+                                  window.height()))));
               break;
             }
           }
@@ -3541,7 +3550,10 @@ public final class Interaction {
       var t = appeared.get(); // a grid shows its own cursor, no ring
       focus =
           Optional.of(
-              new Focus(t.id(), t.grid().isEmpty(), t.input().map(in -> TextEdit.of(in.value()))));
+              new Focus(
+                  t.id(),
+                  t.grid().isEmpty(),
+                  t.input().map(in -> TextEdit.selectingAll(in.value()))));
     } else if (focus.isEmpty() && !s.blurred() && !autofocus.isEmpty()) {
       var t = autofocus.getFirst();
       focus =
