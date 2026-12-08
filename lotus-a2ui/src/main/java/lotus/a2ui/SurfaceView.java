@@ -78,7 +78,9 @@ public final class SurfaceView {
    * <p>A locked surface is read only: its inputs show their values and take neither focus nor input
    * (a field on the muted fill), its buttons and sliders send nothing, and every button but the
    * {@code pressed} one (the action, by name, that answered it) and every option not chosen is
-   * dimmed. Tabs, modals and links still open, since they change nothing an action sends.
+   * dimmed. Its primary colour is the theme's muted foreground, whatever colour the surface names,
+   * so a primary button or a mark reads as done rather than waiting to be pressed. Tabs, modals and
+   * links still open, since they change nothing an action sends.
    *
    * @param images the picture for an address, if the host has it
    * @param writing whether the surface's text is still coming
@@ -118,12 +120,11 @@ public final class SurfaceView {
   /** {@code surface} drawn in {@code k}'s theme with what the host gives ({@code assets}). */
   public static <M> Node<M> view(
       Surface surface, Kit<M> k, Function<? super Signal, ? extends M> on, Assets assets) {
-    var kit =
-        surface
-            .primary()
-            .flatMap(SurfaceView::color)
-            .map(c -> new Kit<M>(k.ui(), k.theme().withPrimary(c), k.tips()))
-            .orElse(k);
+    var primary =
+        assets.locked()
+            ? Optional.of(k.theme().mutedForeground())
+            : surface.primary().flatMap(SurfaceView::color);
+    var kit = primary.map(c -> new Kit<M>(k.ui(), k.theme().withPrimary(c), k.tips())).orElse(k);
     return new Drawer<M>(surface, kit, on, assets).node(Surface.ROOT, "/", 0, new HashSet<>());
   }
 
