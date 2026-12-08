@@ -118,6 +118,7 @@ class HarnessAgentTest {
             "write_file",
             "edit_file",
             "multi_edit",
+            "notebook_edit",
             "execute",
             "todo_write",
             "diagnostics",
@@ -125,6 +126,7 @@ class HarnessAgentTest {
             "read_background",
             "stop_background",
             "web_fetch",
+            "web_search",
             "skill",
             "task");
     var system = calls.getFirst().messages().getFirst();

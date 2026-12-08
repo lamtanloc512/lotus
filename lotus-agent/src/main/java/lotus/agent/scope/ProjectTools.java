@@ -13,12 +13,14 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -370,7 +372,10 @@ public final class ProjectTools {
       readOnly = true,
       description =
           "Read a text file in the project. Returns its lines"
-              + " numbered from 1. Use offset and limit (in lines) for long files.")
+              + " numbered from 1. Use offset and limit (in lines) for long files. A Jupyter"
+              + " notebook (.ipynb) comes as its cells instead: each with its index (from 0), id,"
+              + " type, source and outputs as text; offset and limit then count cells, offset from"
+              + " 0.")
   public String readFile(
       RuntimeContext ctx,
       @ToolParam(name = "path", description = "File path, relative to the project") String path,
@@ -383,6 +388,17 @@ public final class ProjectTools {
     var file = outside.orElseGet(() -> resolve(path));
     if (!Files.isRegularFile(file)) {
       return "Error: no file " + path;
+    }
+    if (Notebook.is(path)) {
+      var shown =
+          Notebook.render(
+              Files.readString(file, StandardCharsets.UTF_8),
+              offset == null ? 0 : offset,
+              limit == null ? Integer.MAX_VALUE : limit,
+              MAX_READ);
+      if (shown.isPresent()) {
+        return shown.get() + (outside.isPresent() ? "" : rules(ctx, file));
+      }
     }
     var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
     int from = Math.max(1, offset == null ? 1 : offset);
@@ -663,6 +679,108 @@ public final class ProjectTools {
             + rules(ctx, file);
       }
     };
+  }
+
+  @Tool(
+      converter = PlainText.class,
+      name = "notebook_edit",
+      description =
+          "Edit one cell of a Jupyter notebook (.ipynb) in the project: replace its source, insert"
+              + " a new cell, or delete one. Name the cell by cell_id or by index (from 0, as"
+              + " read_file shows them); insert puts the new cell after the named one, or first"
+              + " when none is named. Only that cell changes in the file; the rest keeps its"
+              + " formatting and metadata. Outputs are kept as they are; run the notebook to"
+              + " renew them.")
+  public String notebookEdit(
+      RuntimeContext ctx,
+      @ToolParam(name = "path", description = "The notebook's path, relative to the project")
+          String path,
+      @ToolParam(
+              name = "edit_mode",
+              description = "replace (default), insert or delete",
+              required = false)
+          String editMode,
+      @ToolParam(name = "cell_id", description = "The cell's id", required = false) String cellId,
+      @ToolParam(name = "index", description = "The cell's index, from 0", required = false)
+          Integer index,
+      @ToolParam(
+              name = "cell_type",
+              description = "code, markdown or raw; needed to insert, optional to replace",
+              required = false)
+          String cellType,
+      @ToolParam(
+              name = "new_source",
+              description = "The cell's whole new source; not used to delete",
+              required = false)
+          String newSource)
+      throws IOException {
+    if (!Notebook.is(path)) {
+      return "Error: " + path + " is not a notebook (.ipynb); use edit_file";
+    }
+    var file = resolve(path);
+    if (!Files.isRegularFile(file)) {
+      return "Error: no file " + path;
+    }
+    var mode = editMode == null || editMode.isBlank() ? "replace" : editMode.strip();
+    Optional<Notebook.Ref> ref =
+        cellId != null && !cellId.isBlank()
+            ? Optional.of(new Notebook.Ref.Id(cellId.strip()))
+            : Optional.ofNullable(index).map(Notebook.Ref.At::new);
+    var type = Notebook.Kind.named(cellType);
+    if (cellType != null && !cellType.isBlank() && type.isEmpty()) {
+      return "Error: cell_type must be code, markdown or raw, not " + cellType;
+    }
+    var before = Files.readString(file, StandardCharsets.UTF_8);
+    var source = newSource == null ? "" : newSource;
+    var edited =
+        switch (mode) {
+          case "replace" ->
+              ref.isEmpty()
+                  ? new Notebook.Edited.Failed("name the cell to replace by cell_id or index")
+                  : Notebook.replace(before, ref.get(), type, source);
+          case "insert" ->
+              type.isEmpty()
+                  ? new Notebook.Edited.Failed("cell_type is needed to insert a cell")
+                  : Notebook.insert(before, ref, type.get(), source, newId(before));
+          case "delete" ->
+              ref.isEmpty()
+                  ? new Notebook.Edited.Failed("name the cell to delete by cell_id or index")
+                  : Notebook.delete(before, ref.get());
+          default ->
+              new Notebook.Edited.Failed(
+                  "edit_mode must be replace, insert or delete, not " + editMode);
+        };
+    return switch (edited) {
+      case Notebook.Edited.Failed(var reason) -> "Error: " + reason + " in " + path;
+      case Notebook.Edited.Done(var after, var at, var id) -> {
+        AtomicFile.writeString(file, after);
+        report(ctx, file, before, after);
+        var verb =
+            switch (mode) {
+              case "insert" -> "Inserted";
+              case "delete" -> "Deleted";
+              default -> "Replaced";
+            };
+        yield verb
+            + " cell "
+            + at
+            + (id.isEmpty() ? "" : " (id " + id + ")")
+            + " in "
+            + relative(file)
+            + afterEdit(ctx, file, after)
+            + rules(ctx, file);
+      }
+    };
+  }
+
+  /** A cell id of eight hex digits no cell of {@code text} has. */
+  private static String newId(String text) {
+    while (true) {
+      var id = HexFormat.of().toHexDigits(ThreadLocalRandom.current().nextInt());
+      if (!text.contains("\"" + id + "\"")) {
+        return id;
+      }
+    }
   }
 
   /**

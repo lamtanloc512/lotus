@@ -1,0 +1,23 @@
+{
+  "query": "java records",
+  "follow_up_questions": null,
+  "answer": null,
+  "images": [],
+  "results": [
+    {
+      "url": "https://openjdk.org/jeps/395",
+      "title": "JEP 395: Records",
+      "content": "Enhance the Java programming language with records, which are classes that act as transparent carriers for immutable data.",
+      "score": 0.91,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.baeldung.com/java-record-keyword",
+      "title": "Java Record Keyword | Baeldung",
+      "content": "Records are immutable data classes.",
+      "score": 0.83,
+      "raw_content": null
+    }
+  ],
+  "response_time": 1.09
+}

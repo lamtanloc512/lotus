@@ -82,18 +82,20 @@ import lotus.agent.Session;
 import lotus.agent.Skills;
 import lotus.agent.Todo;
 import lotus.agent.UiBlocks;
+import lotus.agent.secrets.Secrets;
 import lotus.process.PipeProcesses;
 
 /**
  * A coding agent on one project folder, built on AgentScope Java's {@code HarnessAgent} ({@link
  * Harness}), which wraps its {@link ReActAgent}: it reasons, calls the {@link ProjectTools} (read,
- * search, write, edit, run commands) and {@link WebTools} (fetch a page), and pauses for the user's
- * approval as the session's {@link Session.Mode} says. Every run reports {@link AgentEvent}s, the
- * app's own values, so the rest of the app never sees AgentScope's types.
+ * search, write, edit, edit notebook cells, run commands) and {@link WebTools} (search the web,
+ * fetch a page), and pauses for the user's approval as the session's {@link Session.Mode} says.
+ * Every run reports {@link AgentEvent}s, the app's own values, so the rest of the app never sees
+ * AgentScope's types.
  *
- * <p>{@code web_fetch} sends an address off the machine, so it is in neither {@code READS} nor
- * {@code EDITS} and no command pattern covers it: it is asked about in the ask and edits modes,
- * refused in plan mode, and runs unasked only in auto mode.
+ * <p>{@code web_fetch} and {@code web_search} send an address or a query off the machine, so they
+ * are in neither {@code READS} nor {@code EDITS} and no command pattern covers them: they are asked
+ * about in the ask and edits modes, refused in plan mode, and run unasked only in auto mode.
  *
  * <p>Engine (OOP): owns the agent, its tools and the paused calls of each session. {@link #run} and
  * {@link #answer} block until the run ends or pauses, so call them from a worker thread (a {@code
@@ -140,10 +142,12 @@ public final class Agents implements AutoCloseable {
           Crew.DELETE_BOT);
 
   /** Tools that change files: run without asking in {@link Session.Mode#ACCEPT_EDITS}. */
-  private static final Set<String> EDITS = Set.of("write_file", "edit_file", "multi_edit");
+  private static final Set<String> EDITS =
+      Set.of("write_file", "edit_file", "multi_edit", "notebook_edit");
 
   private final Path root;
   private final ProjectTools tools;
+  private final WebTools web = new WebTools();
   private final Toolkit toolkit;
   private final BackgroundTools background;
   private volatile HarnessAgent agent;
@@ -433,7 +437,7 @@ public final class Agents implements AutoCloseable {
     this.toolkit = toolkit;
     toolkit.registerTool(tools);
     toolkit.registerTool(background);
-    toolkit.registerTool(new WebTools());
+    toolkit.registerTool(web);
     var skills = new SkillFiles(settingsFolder, this.root);
     this.skills = skills;
     this.settingsFolder = settingsFolder;
@@ -543,12 +547,38 @@ public final class Agents implements AutoCloseable {
       AgentOptions options,
       Supplier<String> tokens,
       Path settingsFolder) {
-    return new Agents(
-        root,
-        Models.of(settings, tokens, Caching.key(root)),
-        named(root, settings, tokens),
-        options,
-        settingsFolder);
+    var made =
+        new Agents(
+            root,
+            Models.of(settings, tokens, Caching.key(root)),
+            named(root, settings, tokens),
+            options,
+            settingsFolder);
+    made.searchWith(settings.search(), keys(Secrets.platform(settingsFolder)));
+    return made;
+  }
+
+  /**
+   * {@code web_search} asks {@code search} from now on, with the key {@code keys} gives for it
+   * (read at each search).
+   */
+  public void searchWith(
+      AgentSettings.Search search, Function<AgentSettings.Search, Optional<String>> keys) {
+    web.searchWith(search, keys);
+  }
+
+  /**
+   * The search engines' keys in {@code secrets}: none when the store cannot be read, so a locked
+   * keyring makes a search say no key is set rather than fail the run.
+   */
+  static Function<AgentSettings.Search, Optional<String>> keys(Secrets secrets) {
+    return s -> {
+      try {
+        return secrets.get(AgentSettings.Search.SECRETS, s.account());
+      } catch (IOException e) {
+        return Optional.empty();
+      }
+    };
   }
 
   /**
@@ -1093,7 +1123,8 @@ public final class Agents implements AutoCloseable {
     You are a coding agent working in the project folder %s, inside Lotuspad, a desktop app.
     Use the tools to look before you change anything: list_files, glob_files, grep_files and
     read_file. Change files with edit_file or multi_edit (exact text replacements, several at once
-    in one file) or write_file (new files).
+    in one file) or write_file (new files). read_file shows a Jupyter notebook as its cells; change
+    one cell with notebook_edit.
     Run builds, tests and git with execute; commands run in the project folder. Start commands that
     keep running (a dev server, a watcher) with start_background and check them with read_background.
     For a task of three steps or more, create a plan with todo_write and update it as steps start or finish.
@@ -1102,9 +1133,11 @@ public final class Agents implements AutoCloseable {
     unfinished steps open. Explain any blockers in your final answer.
     After editing code, read the problems the language server reports in the edit's result (or ask
     with diagnostics) and fix the ones you caused.
-    Read a web page with web_fetch, only for a page the user points to or one the task clearly
-    needs (documentation, an API reference, an issue); it returns text, and the user
-    may be asked to allow each fetch.
+    Search the web with web_search when the task needs something you do not know or that may have
+    changed (a library's current API, an error message, a release); it returns a short ranked list
+    of titles, addresses and snippets. Read a web page with web_fetch, only for a page
+    the user points to, one a search found, or one the task clearly needs (documentation, an API
+    reference, an issue); it returns text. The user may be asked to allow each search and fetch.
     Paths are relative to the project folder. Keep changes small and focused on the request.
     When you are done, say briefly what you changed and why. The user reviews every change as a
     diff, and may be asked to allow your edits and commands before they run.
@@ -2081,7 +2114,7 @@ public final class Agents implements AutoCloseable {
   private HarnessAgent subagent(Skills.AgentDef def, Session.Mode mode, Model runs) {
     var kit = new Toolkit();
     kit.registerTool(tools);
-    kit.registerTool(new WebTools());
+    kit.registerTool(web);
     kit.registerTool(skills);
     kit.registerTool(new AskParent());
     var permissions = PermissionContextState.builder().mode(permission(mode));
