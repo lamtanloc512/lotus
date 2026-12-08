@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -16,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
@@ -493,19 +495,24 @@ record Workspace(
   // ---- reading a window
   // ----------------------------------------------------------------------------------
 
-  /** What {@code m} shows, as a workspace; {@code store} names the files sessions are kept in. */
+  /**
+   * What {@code m} shows, as a workspace; {@code store} names the files sessions are kept in. Its
+   * sessions are the folder's own ({@link Harness#shownTabs}): the tabs of other projects open in
+   * the window are kept in their own folders' workspaces.
+   */
   static Workspace of(Pad.Model m, SessionStore store) {
     var h = m.harness();
     var sessions = new ArrayList<SessionTab>();
     int shown = -1;
+    var tabs = Harness.shownTabs(m);
     var placeOf = new HashMap<String, Integer>();
-    for (var id : h.layout().tabs()) {
+    for (var id : tabs) {
       if (h.byId(id).isPresent()) {
         placeOf.put(id, placeOf.size());
       }
     }
     var crew = h.layout().bots();
-    for (var id : h.layout().tabs()) {
+    for (var id : tabs) {
       var s = h.byId(id);
       if (s.isEmpty()) {
         continue;
@@ -1635,9 +1642,12 @@ record Workspace(
     var target = "";
     int place = 0;
     var ids = new ArrayList<String>(); // each tab's session, by its place in the workspace
+    var foreign = foreign(m, f.sessions());
     for (var l : f.sessions()) {
       String id;
-      if (l.saved().isPresent() && !open.contains(l.tab().file().get())) {
+      if (foreign.contains(place)) {
+        id = ""; // another project's, written before each folder kept only its own: left out
+      } else if (l.saved().isPresent() && !open.contains(l.tab().file().get())) {
         h = h.reopen(l.saved().get(), l.tab().file().get());
         id = h.session().id();
       } else if (l.saved().isPresent()) {
@@ -1724,7 +1734,11 @@ record Workspace(
     }
     h = h.layout(h.layout().arranged(order));
     if (target.isEmpty() && w.session() >= 0) { // the shown one is gone: the last that came back
-      target = h.sessions().getLast().id();
+      target =
+          ids.reversed().stream()
+              .filter(x -> !x.isEmpty())
+              .findFirst()
+              .orElse(h.sessions().getLast().id());
     }
     for (int i = 0; i < h.sessions().size(); i++) {
       if (h.sessions().get(i).id().equals(target)) {
@@ -1732,6 +1746,41 @@ record Workspace(
       }
     }
     return m.harness(h);
+  }
+
+  /**
+   * The places in {@code loaded} of the sessions of another project on {@code m}'s list, and of
+   * those such a session started: a session started by another shows with its starter, wherever it
+   * works ({@link Harness#shownTabs}). A session whose folder is no project known yet (a worktree
+   * not listed so far) is kept.
+   */
+  private static Set<Integer> foreign(Pad.Model m, List<Loaded> loaded) {
+    var project = Harness.workingProject(m);
+    var out = new HashSet<Integer>();
+    for (int i = 0; i < loaded.size(); i++) {
+      int at = i;
+      for (int step = 0; step < loaded.size(); step++) { // up to the first starter, past no cycle
+        var by = loaded.get(at).tab().by();
+        if (by.isEmpty() || by.get().parent() == at || by.get().parent() >= loaded.size()) {
+          break;
+        }
+        at = by.get().parent();
+      }
+      var owner =
+          loaded.get(at).saved().flatMap(s -> folder(s.root())).flatMap(m.projects()::owner);
+      if (owner.isPresent() && !owner.get().equals(project)) {
+        out.add(i);
+      }
+    }
+    return out;
+  }
+
+  private static Optional<Path> folder(String root) {
+    try {
+      return Optional.of(Path.of(root).toAbsolutePath().normalize());
+    } catch (InvalidPathException e) {
+      return Optional.empty();
+    }
   }
 
   /**

@@ -847,6 +847,103 @@ class WorkspaceTest {
     }
   }
 
+  private List<String> titles(Headless<Pad.Model, Pad.Msg> app) {
+    var h = app.state().harness();
+    return h.layout().tabs().stream()
+        .flatMap(id -> h.byId(id).stream())
+        .map(Session::title)
+        .toList();
+  }
+
+  /**
+   * A session tab closed in one folder stays closed after a visit to another: each folder keeps
+   * only its own sessions, so another folder's window cannot bring the closed one back.
+   */
+  @Example
+  void aSessionClosedInOneFolderStaysClosedAfterVisitingAnother() throws IOException {
+    var home = root;
+    var other =
+        Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj"))
+            .toAbsolutePath()
+            .normalize();
+    try {
+      var app = launch();
+      app.type("Home request").key("enter").settle();
+      var homeSession = app.state().harness().session().id();
+      chosen = Optional.of(other);
+      app.key("mod-o").settle();
+      app.type("Other request").key("enter").settle();
+      chosen = Optional.of(home);
+      app.key("mod-o").settle();
+      assertThat(app.state().root()).isEqualTo(home);
+      int kept = Workspace.decode(store.kept.get(other)).fold(w -> w.sessions().size(), e -> -1);
+      assertThat(kept).as("the other folder keeps only its own session").isEqualTo(1);
+
+      app.send(new Harness.CloseTab(homeSession)).settle();
+      chosen = Optional.of(other);
+      app.key("mod-o").settle();
+      chosen = Optional.of(home);
+      app.key("mod-o").settle();
+      assertThat(titles(app)).doesNotContain("Home request");
+    } finally {
+      try (var walk = Files.walk(other.getParent())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * A window written before each folder kept only its own sessions brings back none of another
+   * project's, nor the sessions those started.
+   */
+  @Example
+  void aWindowBringsBackNoSessionOfAnotherProject() throws IOException {
+    var home = root;
+    var other =
+        Files.createDirectories(Files.createTempDirectory("workspace-other").resolve("proj"))
+            .toAbsolutePath()
+            .normalize();
+    try {
+      var files = new SessionFiles(sessions, 0, () -> now);
+      files.save("home-old", Session.start("home-old", Session.Mode.ASK).titled("Home old"), home);
+      files.save("bot-old", Session.start("bot-old", Session.Mode.ASK).titled("Bot old"), home);
+      files.save("mine", Session.start("mine", Session.Mode.ASK).titled("Other own"), other);
+      var app = launch();
+      app.type("Home request").key("enter").settle();
+      store.kept.put(
+          other,
+          Workspace.encode(
+              new Workspace(
+                  true,
+                  true,
+                  Workspace.Page.FILES,
+                  false,
+                  List.of(
+                      new Workspace.SessionTab(Optional.of("home-old")),
+                      new Workspace.SessionTab(
+                          Optional.of("bot-old"),
+                          Optional.empty(),
+                          Map.of(),
+                          Optional.of(new Workspace.By(0, "dev"))),
+                      new Workspace.SessionTab(Optional.of("mine"))),
+                  2,
+                  List.of(),
+                  -1,
+                  Optional.empty(),
+                  false,
+                  List.of(),
+                  -1,
+                  Workspace.GitLook.DEFAULT)));
+      chosen = Optional.of(other);
+      app.key("mod-o").settle();
+      assertThat(titles(app)).contains("Other own").doesNotContain("Home old", "Bot old");
+    } finally {
+      try (var walk = Files.walk(other.getParent())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
   /**
    * The working project shows only its own session tabs; choosing another project shows one of its
    * sessions.
