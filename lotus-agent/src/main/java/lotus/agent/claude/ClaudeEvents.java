@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpStatus;
 import lotus.agent.RateLimits;
 import lotus.agent.Session;
 import lotus.agent.Todo;
@@ -81,6 +82,20 @@ public final class ClaudeEvents {
       agents = List.copyOf(agents);
       skills = List.copyOf(skills);
       plugins = List.copyOf(plugins);
+    }
+
+    /** How each MCP server stood, from {@link #mcpServers}' {@code name: state} lines. */
+    public List<McpStatus> servers() {
+      var out = new ArrayList<McpStatus>();
+      for (var line : mcpServers) {
+        int at = line.lastIndexOf(": ");
+        out.add(
+            at < 0
+                ? new McpStatus(line, McpStatus.State.OTHER, "")
+                : new McpStatus(
+                    line.substring(0, at), McpStatus.State.of(line.substring(at + 2)), ""));
+      }
+      return List.copyOf(out);
     }
   }
 

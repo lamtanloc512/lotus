@@ -1,12 +1,15 @@
 package lotus.agent.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -21,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
 import lotus.agent.Questions;
@@ -699,6 +703,130 @@ class ClaudeCodeTest {
     assertThat(second)
         .containsSubsequence("--permission-mode", "auto", "--model", "haiku", "--resume", "sess-1");
     assertThat(second).doesNotContain("--effort");
+  }
+
+  /**
+   * Another model or effort goes to the running process (ADR 0104): one process, the switches
+   * written before the request they apply to.
+   */
+  @Example
+  void anotherModelOrEffortSwitchesTheRunningProcess() throws IOException {
+    run("hello", Session.Mode.ASK, c -> false);
+    var events = new ArrayList<AgentEvent>();
+    claude.run(
+        root,
+        "s1",
+        Outgoing.of("hello"),
+        Session.Mode.ASK,
+        "haiku",
+        "high",
+        c -> false,
+        events::add);
+    assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
+    assertThat(commandLines()).hasSize(1);
+    var lines = input();
+    int model = -1, effort = -1, second = -1;
+    for (int i = 0; i < lines.size(); i++) {
+      var r = Control.readRequest(lines.get(i));
+      if (r.isPresent() && r.get() instanceof Control.Model(var _, var m) && m.equals("haiku")) {
+        model = i;
+      } else if (r.isPresent()
+          && r.get() instanceof Control.Effort(var _, var e)
+          && e.equals("high")) {
+        effort = i;
+      } else if (lines.get(i).contains("\"type\":\"user\"")) {
+        second = i;
+      }
+    }
+    assertThat(model).isGreaterThanOrEqualTo(0).isLessThan(second);
+    assertThat(effort).isGreaterThanOrEqualTo(0).isLessThan(second);
+  }
+
+  /** A model Claude Code refuses is said, and asked for again with the next request. */
+  @Example
+  void aModelClaudeCodeRefusesIsSaidAndTriedAgain() throws IOException {
+    run("hello", Session.Mode.ASK, c -> false);
+    for (int i = 0; i < 2; i++) {
+      var events = new ArrayList<AgentEvent>();
+      claude.run(
+          root,
+          "s1",
+          Outgoing.of("hello"),
+          Session.Mode.ASK,
+          "no-such",
+          "low",
+          c -> false,
+          events::add);
+      assertThat(events)
+          .contains(
+              new AgentEvent.Note(
+                  "Claude Code could not switch to no-such: Model 'no-such' not found. It goes on"
+                      + " as it was."));
+    }
+    assertThat(commandLines()).hasSize(1);
+  }
+
+  /**
+   * A sign-in to an MCP server: the page goes to the browser, the server connects once the browser
+   * came back, and a session's running process is told to connect to it again.
+   */
+  @Example
+  void anMcpSignInConnectsTheServerAndTellsTheSessions() throws Exception {
+    run("hello", Session.Mode.ASK, c -> false);
+    assertThat(claude.mcpServers(root))
+        .contains(new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""));
+    var opened = new ArrayList<String>();
+    var now =
+        claude.signIn(
+            root,
+            "linear",
+            url -> {
+              opened.add(url);
+              try {
+                Files.writeString(Path.of(log + ".signed"), "");
+              } catch (IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            },
+            Duration.ofSeconds(20));
+    assertThat(opened).containsExactly("https://linear.example/authorize?state=s1");
+    assertThat(now).isEqualTo(new McpStatus("linear", McpStatus.State.CONNECTED, ""));
+    assertThat(claude.mcpServers(root)).contains(now);
+    long deadline = System.nanoTime() + 5_000_000_000L;
+    while (input().stream()
+            .noneMatch(l ->
+                Control.readRequest(l)
+                    .filter(r -> r instanceof Control.Reconnect(var _, var s) && s.equals("linear"))
+                    .isPresent())
+        && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertThat(input())
+        .anyMatch(
+            l -> Control.readRequest(l).filter(r -> r instanceof Control.Reconnect).isPresent());
+    assertThat(commandLines()).hasSize(2); // the session's, and the sign-in's own
+  }
+
+  /** A sign-in Claude Code refuses fails with its reason, and nothing is opened. */
+  @Example
+  void anMcpSignInClaudeCodeRefusesFailsWithItsReason() {
+    var opened = new ArrayList<String>();
+    assertThatThrownBy(() -> claude.signIn(root, "nope", opened::add, Duration.ofSeconds(5)))
+        .isInstanceOf(IOException.class)
+        .hasMessage("Server not found: nope");
+    assertThat(opened).isEmpty();
+  }
+
+  /** A check asks a process of its own how the servers stand, before any session ran there. */
+  @Example
+  void aCheckSaysHowTheServersStand() throws IOException {
+    assertThat(claude.mcpServers(root)).isEmpty();
+    var servers = claude.checkMcp(root);
+    assertThat(servers)
+        .containsExactly(
+            new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""),
+            new McpStatus("local", McpStatus.State.CONNECTED, ""));
+    assertThat(claude.mcpServers(root)).isEqualTo(servers);
   }
 
   @Example

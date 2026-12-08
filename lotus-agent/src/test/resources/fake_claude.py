@@ -26,6 +26,10 @@ stream-json and control protocol from a script chosen by the request's words, in
 
 With `--log FILE`, every line it reads is also appended to FILE.input.
 
+Between turns it answers `set_model` (an error for `no-such`), `apply_flag_settings`, `mcp_status`, `mcp_authenticate`
+and `mcp_reconnect`. Its MCP servers are `linear`, which needs a sign-in until FILE.signed exists (the browser's
+part, which a test plays), and `local`, connected; `mcp_authenticate` of another server is refused.
+
 `auth status [--text]` says Ann is signed in. `--log FILE` (before Claude Code's arguments) appends each command line to FILE; `--resume ID` is the session's id.
 """
 import json
@@ -128,11 +132,18 @@ def take():
     return taken
 
 
+def servers():
+    signed = log is not None and os.path.exists(log + ".signed")
+    return [{"name": "linear", "status": "connected" if signed else "needs-auth"},
+            {"name": "local", "status": "connected"}]
+
+
 def init():
     global started
     out({"type": "system", "subtype": "hook_started", "hook_name": "SessionStart:startup"})
     if not started:
-        out({"type": "system", "subtype": "init", "session_id": session, "model": model, "tools": ["Bash", "Edit"]})
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model, "tools": ["Bash", "Edit"],
+             "mcp_servers": servers()})
         started = True
 
 
@@ -353,10 +364,27 @@ while True:
     if msg.get("type") == "control_request":
         sub = msg["request"].get("subtype")
         body = {}
+        req = msg["request"]
         if sub == "initialize":
             body = {"models": [{"value": "default", "displayName": "Default (recommended)"},
                                {"value": "sonnet", "displayName": "Sonnet"},
                                {"value": "claude-fable-5-1[1m]", "displayName": "Fable"}]}
+        elif sub == "set_model" and req.get("model") == "no-such":
+            out({"type": "control_response", "response": {"subtype": "error", "request_id": msg["request_id"],
+                                                          "error": "Model 'no-such' not found"}})
+            continue
+        elif sub == "set_model":
+            model = req.get("model")
+            body = {"model": model}
+        elif sub == "mcp_status":
+            body = {"mcpServers": servers()}
+        elif sub == "mcp_authenticate" and req.get("serverName") != "linear":
+            out({"type": "control_response", "response": {"subtype": "error", "request_id": msg["request_id"],
+                                                          "error": "Server not found: " + req.get("serverName")}})
+            continue
+        elif sub == "mcp_authenticate":
+            body = {"authUrl": "https://linear.example/authorize?state=s1", "requiresUserAction": True,
+                    "callbackExpected": True, "redirectScheme": "localhost", "callbackPort": 50123}
         out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"],
                                                       "response": body}})
         if sub == "interrupt":

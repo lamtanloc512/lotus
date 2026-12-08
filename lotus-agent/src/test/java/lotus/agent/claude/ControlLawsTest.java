@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lotus.agent.McpStatus;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -169,5 +171,101 @@ class ControlLawsTest {
         .isEqualTo(
             JSON.readTree(
                 "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"r1\",\"error\":\"no\"}}"));
+  }
+
+  @Provide
+  Arbitrary<Control.Request> requests() {
+    var ids = Arbitraries.strings().ofMinLength(1).ofMaxLength(12);
+    var words = Arbitraries.strings().ofMaxLength(16);
+    return Arbitraries.oneOf(
+        Combinators.combine(ids, Arbitraries.of(Session.Mode.class)).as(Control.Mode::new),
+        Combinators.combine(ids, words).as(Control.Model::new),
+        Combinators.combine(ids, words).as(Control.Effort::new),
+        ids.map(Control.Status::new),
+        Combinators.combine(ids, words).as(Control.Authenticate::new),
+        Combinators.combine(ids, words).as(Control.Reconnect::new));
+  }
+
+  /** Law: a request the host renders reads back as itself. */
+  @Property
+  void aRequestReadsBack(@ForAll("requests") Control.Request r) {
+    assertThat(Control.readRequest(Control.render(r))).contains(r);
+  }
+
+  /** Law: Claude Code's permission mode for a mode names that mode again. */
+  @Property
+  void aPermissionModeNamesItsMode(@ForAll Session.Mode mode) {
+    assertThat(Control.mode(Control.permissionMode(mode))).contains(mode);
+  }
+
+  @Provide
+  Arbitrary<List<McpStatus>> statuses() {
+    var one =
+        Combinators.combine(
+                Arbitraries.strings().ofMinLength(1).ofMaxLength(12),
+                Arbitraries.of(McpStatus.State.class),
+                Arbitraries.strings().ofMaxLength(10))
+            .as(McpStatus::new);
+    return one.list().ofMaxSize(5).uniqueElements(McpStatus::server);
+  }
+
+  /** {@code servers} as Claude Code answers {@code mcp_status}. */
+  static String answer(List<McpStatus> servers) {
+    var o = JSON.createObjectNode();
+    var a = o.putArray("mcpServers");
+    for (var s : servers) {
+      var e = a.addObject().put("name", s.server()).put("status", s.state().wire());
+      if (!s.error().isEmpty()) {
+        e.put("error", s.error());
+      }
+    }
+    return o.toString();
+  }
+
+  /** Law: how the servers stand reads back from Claude Code's answer. */
+  @Property
+  void theServersReadBack(@ForAll("statuses") List<McpStatus> servers) {
+    assertThat(Control.servers(answer(servers))).isEqualTo(servers);
+  }
+
+  /**
+   * Law: the servers an {@code init} line lists read back, without their errors, which it does not
+   * carry.
+   */
+  @Property
+  void theServersAnInitLineListsReadBack(@ForAll("statuses") List<McpStatus> servers) {
+    var line = JSON.createObjectNode().put("type", "system").put("subtype", "init");
+    line.put("session_id", "s");
+    var a = line.putArray("mcp_servers");
+    for (var s : servers) {
+      a.addObject().put("name", s.server()).put("status", s.state().wire());
+    }
+    var listed =
+        ClaudeEvents.parse(line.toString(), Path.of("/r")).stream()
+            .filter(ClaudeEvents.Listed.class::isInstance)
+            .map(ClaudeEvents.Listed.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertThat(listed.servers())
+        .isEqualTo(servers.stream().map(s -> new McpStatus(s.server(), s.state(), "")).toList());
+  }
+
+  @Example
+  void aSignInGivesThePageToOpen() {
+    var body =
+        "{\"authUrl\":\"https://x/a?state=1\",\"requiresUserAction\":true,"
+            + "\"callbackExpected\":true,\"callbackPort\":5}";
+    assertThat(Control.signIn(body)).contains(new Control.SignIn("https://x/a?state=1", true));
+    assertThat(Control.signIn("{\"requiresUserAction\":false,\"callbackExpected\":false}"))
+        .contains(new Control.SignIn("", false));
+    assertThat(Control.signIn("not json")).isEmpty();
+  }
+
+  @Example
+  void aBlankModelIsClaudeCodesDefaultAndABlankEffortTheModelsOwn() throws Exception {
+    var model = JSON.readTree(Control.render(new Control.Model("m", " ")));
+    assertThat(model.path("request").path("model").asText()).isEqualTo("default");
+    var effort = JSON.readTree(Control.render(new Control.Effort("e", "")));
+    assertThat(effort.path("request").path("settings").path("effortLevel").isNull()).isTrue();
   }
 }

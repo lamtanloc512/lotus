@@ -38,6 +38,7 @@ import lotus.agent.Attachments;
 import lotus.agent.Context;
 import lotus.agent.Crew;
 import lotus.agent.CrewServer;
+import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
 import lotus.agent.Patience;
 import lotus.agent.Permissions;
@@ -58,9 +59,10 @@ import lotus.process.Programs;
  * session keeps one long-lived {@code claude -p --input-format stream-json --output-format
  * stream-json --verbose --permission-prompts host} process; a request is one user line on its
  * input, and {@link #run} reads the output ({@link ClaudeEvents}) until the turn's {@code result}
- * or a question ({@link Control.Ask}). A process that ends (stopped, or another model, effort or
- * folder) is started again with {@code --resume} and Claude Code's session id, so Claude Code keeps
- * the conversation.
+ * or a question ({@link Control.Ask}). A process that ends (stopped, or another folder or setup) is
+ * started again with {@code --resume} and Claude Code's session id, so Claude Code keeps the
+ * conversation; another model, effort or mode goes to the running process ({@link Control.Request},
+ * ADR 0104), which keeps its MCP connections and background tasks.
  *
  * <p>Lotuspad's modes are Claude Code's permission modes ({@link Control#permissionMode}): Plan is
  * {@code plan} (read only; the plan Claude Code proposes is shown as the reply and leaving plan
@@ -133,6 +135,8 @@ public final class ClaudeCode implements AutoCloseable {
   private final Map<Path, ClaudeEvents.Listed> listed =
       new ConcurrentHashMap<>(); // folder → what it loaded last
   private final AtomicLong requests = new AtomicLong();
+  private final Map<Path, List<McpStatus>> mcp =
+      new ConcurrentHashMap<>(); // real folder → how its MCP servers stood last
   private final Set<String> starting =
       ConcurrentHashMap.newKeySet(); // sessions whose request is being written
 
@@ -144,8 +148,17 @@ public final class ClaudeCode implements AutoCloseable {
         new LinkedBlockingDeque<>(); // empty: it ended
     final StringBuilder err = new StringBuilder();
     final Path root;
-    final String model;
-    final String effort;
+
+    /**
+     * The model and effort it was last set to: at its start, or by {@link Control.Model} and {@link
+     * Control.Effort} since; {@link #UNSURE} after Claude Code refused a switch.
+     */
+    volatile String model;
+
+    volatile String effort;
+
+    /** The switches sent and not answered yet: request id → what was asked, for a notice. */
+    final Map<String, String> switching = new ConcurrentHashMap<>();
 
     /** Whether the folder's own Claude Code files were loaded. */
     final boolean project;
@@ -568,6 +581,232 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
+   * How Claude Code's MCP servers stood in {@code root}, as the last process there said (its {@code
+   * system/init} line, a {@link #checkMcp} or a {@link #signIn}); none before any said.
+   */
+  public List<McpStatus> mcpServers(Path root) {
+    return mcp.getOrDefault(real(root), List.of());
+  }
+
+  /**
+   * Asks a short-lived Claude Code in {@code root}, started as a session's would be, how its MCP
+   * servers stand, waiting up to fifteen seconds for those still connecting; {@link #mcpServers}
+   * gives the answer afterwards too. Blocks; call it off the UI thread.
+   *
+   * @throws IOException if Claude Code cannot be started or does not answer
+   */
+  public List<McpStatus> checkMcp(Path root) throws IOException {
+    var dir = real(root);
+    try (var h = new Helper(dir)) {
+      long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+      var servers = status(h);
+      while (servers.stream().anyMatch(s -> s.state() == McpStatus.State.PENDING)
+          && System.nanoTime() - deadline < 0) {
+        pause(Duration.ofSeconds(1));
+        servers = status(h);
+      }
+      mcp.put(dir, servers);
+      return servers;
+    }
+  }
+
+  /**
+   * Signs in to MCP server {@code server} as Claude Code configures it in {@code root} (ADR 0104):
+   * a short-lived Claude Code there is asked to start the sign-in ({@link Control.Authenticate}),
+   * the page it gives is handed to {@code open} for the browser, and Claude Code, listening on
+   * {@code localhost} for the browser to come back, keeps the tokens in its own store; Lotuspad
+   * never sees them. Waits up to {@code patience} for the server to connect, then tells every
+   * session's process to connect to it again ({@link Control.Reconnect}), so the server is used
+   * without starting a session again. Blocks; call it off the UI thread.
+   *
+   * @return how the server stands at the end: {@link McpStatus.State#NEEDS_AUTH} when the user did
+   *     not finish in time
+   * @throws IOException if Claude Code cannot be started, refuses the sign-in (a server it does not
+   *     know, one that signs in no way it can), or does not answer; or if interrupted
+   */
+  public McpStatus signIn(Path root, String server, Consumer<String> open, Duration patience)
+      throws IOException {
+    var dir = real(root);
+    try (var h = new Helper(dir)) {
+      var in =
+          Control.signIn(
+                  h.ask(
+                      new Control.Authenticate("auth-" + requests.incrementAndGet(), server),
+                      Duration.ofSeconds(60)))
+              .orElseThrow(() -> new IOException("Claude Code gave no sign-in for " + server));
+      if (!in.url().isEmpty()) {
+        open.accept(in.url());
+      }
+      long deadline = System.nanoTime() + patience.toNanos();
+      var now = find(status(h), server);
+      while (!in.url().isEmpty()
+          && (now.state() == McpStatus.State.NEEDS_AUTH || now.state() == McpStatus.State.PENDING)
+          && System.nanoTime() - deadline < 0) {
+        pause(Duration.ofSeconds(2));
+        if (!in.callback()) { // the sign-in ends on the page: look again
+          try {
+            h.ask(new Control.Reconnect("again-" + requests.incrementAndGet(), server), WAIT);
+          } catch (IOException e) {
+            Report.line("Claude Code could not reconnect " + server + ": " + e.getMessage());
+          }
+        }
+        now = find(status(h), server);
+      }
+      remember(now);
+      if (now.state() == McpStatus.State.CONNECTED) {
+        reconnect(server);
+      }
+      return now;
+    }
+  }
+
+  /** How long a helper waits for an answer to a request. */
+  private static final Duration WAIT = Duration.ofSeconds(20);
+
+  private List<McpStatus> status(Helper h) throws IOException {
+    return Control.servers(h.ask(new Control.Status("status-" + requests.incrementAndGet()), WAIT));
+  }
+
+  private static McpStatus find(List<McpStatus> servers, String server) {
+    return servers.stream()
+        .filter(s -> s.server().equals(server))
+        .findFirst()
+        .orElse(new McpStatus(server, McpStatus.State.OTHER, "Claude Code no longer lists it"));
+  }
+
+  private static void pause(Duration d) throws IOException {
+    try {
+      Thread.sleep(d);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("Stopped while waiting for Claude Code", e);
+    }
+  }
+
+  /** {@code now} as how its server stands in every folder that lists it. */
+  private void remember(McpStatus now) {
+    mcp.replaceAll((dir, servers) ->
+        servers.stream().map(s -> s.server().equals(now.server()) ? now : s).toList());
+  }
+
+  /** Tells every session's process to connect to {@code server} again, with its new sign-in. */
+  private void reconnect(String server) {
+    for (var p : procs.values()) {
+      if (p.process.isAlive() && !p.stopped) {
+        try {
+          p.send(
+              Control.render(
+                  new Control.Reconnect("reconnect-" + requests.incrementAndGet(), server)));
+        } catch (IOException e) {
+          Report.line("could not reconnect " + server + ": " + e.getMessage());
+        }
+      }
+    }
+  }
+
+  /**
+   * A Claude Code that serves no session, started in a folder as a session's process would be and
+   * asked {@link Control.Request}s alone; it is sent no conversation, so it calls no model. A
+   * resource: closing it ends the process and deletes the files made for it.
+   */
+  private final class Helper implements AutoCloseable {
+    private final Process process;
+    private final LinkedBlockingDeque<Optional<String>> lines = new LinkedBlockingDeque<>();
+    private final List<Path> own;
+
+    Helper(Path dir) throws IOException {
+      boolean project = trusted.test(dir);
+      var given = setup;
+      var flags = given == null ? List.<String>of() : given.flags(dir, project);
+      var launch = given == null ? new Launch(flags, List.of()) : given.launch(flags);
+      made.addAll(launch.files());
+      own = launch.files();
+      try {
+        process =
+            process(command(Session.Mode.ASK, "", "", Optional.empty(), project, launch.flags()))
+                .directory(dir.toFile())
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+      } catch (IOException | RuntimeException e) {
+        forget(own);
+        throw e;
+      }
+      Thread.ofPlatform()
+          .daemon()
+          .name("claude-code-helper")
+          .start(() -> {
+            try (var in =
+                new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+              String line;
+              while ((line = in.readLine()) != null) {
+                lines.add(Optional.of(line));
+              }
+            } catch (IOException e) {
+              Report.line("Claude Code's helper went away: " + e.getMessage());
+            } finally {
+              lines.add(Optional.empty());
+            }
+          });
+    }
+
+    /**
+     * Sends {@code r} and waits up to {@code wait} for its answer's body.
+     *
+     * @throws IOException with Claude Code's reason when it refuses, or when it ends or is silent
+     */
+    String ask(Control.Request r, Duration wait) throws IOException {
+      synchronized (this) {
+        var out = process.getOutputStream();
+        out.write((Control.render(r) + "\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+      }
+      long deadline = System.nanoTime() + wait.toNanos();
+      while (true) {
+        long left = deadline - System.nanoTime();
+        Optional<String> line;
+        try {
+          line = left <= 0 ? null : lines.poll(left, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IOException("Stopped while waiting for Claude Code", e);
+        }
+        if (line == null) {
+          throw new IOException("Claude Code did not answer in " + wait.toSeconds() + " s");
+        }
+        if (line.isEmpty()) {
+          lines.add(line);
+          throw new IOException("Claude Code ended");
+        }
+        for (var e : ClaudeEvents.parse(line.get(), Path.of(""))) {
+          if (e instanceof ClaudeEvents.Answered(var id, var ok, var body) && id.equals(r.id())) {
+            if (!ok) {
+              throw new IOException(body.isBlank() ? "Claude Code refused it" : body);
+            }
+            return body;
+          }
+        }
+      }
+    }
+
+    @Override
+    public void close() {
+      try {
+        process.getOutputStream().close();
+        if (!process.waitFor(3, TimeUnit.SECONDS)) {
+          process.destroy();
+        }
+      } catch (IOException e) {
+        process.destroy();
+      } catch (InterruptedException e) {
+        process.destroy();
+        Thread.currentThread().interrupt();
+      }
+      forget(own);
+    }
+  }
+
+  /**
    * Whether Claude Code's message {@code message} says the conversation a {@code --resume} named is
    * gone.
    */
@@ -733,8 +972,6 @@ public final class ClaudeCode implements AutoCloseable {
         && (!p.process.isAlive()
             || p.stopped
             || !p.root.equals(dir)
-            || !p.model.equals(model)
-            || !p.effort.equals(effort)
             || p.project != project
             || !p.flags.equals(flags))) {
       end(session, p);
@@ -770,7 +1007,27 @@ public final class ClaudeCode implements AutoCloseable {
       p.send(Control.setMode("mode-" + requests.incrementAndGet(), mode));
       p.mode = mode;
     }
+    if (!p.model.equals(model)) {
+      var id = "model-" + requests.incrementAndGet();
+      p.switching.put(id, model.isBlank() ? "its default model" : model);
+      p.send(Control.render(new Control.Model(id, model)));
+      p.model = model;
+    }
+    if (!p.effort.equals(effort)) {
+      var id = "effort-" + requests.incrementAndGet();
+      p.switching.put(id, effort.isBlank() ? "the model's own effort" : effort + " effort");
+      p.send(Control.render(new Control.Effort(id, effort)));
+      p.effort = effort;
+    }
     return p;
+  }
+
+  /** A model or effort no name equals: the process is set again at its next request. */
+  private static final String UNSURE = "\u0000";
+
+  /** {@code value}, or Claude Code's own for {@link #UNSURE}. */
+  private static String known(String value) {
+    return value.equals(UNSURE) ? "" : value;
   }
 
   private static void read(Proc p) {
@@ -1422,7 +1679,10 @@ public final class ClaudeCode implements AutoCloseable {
             emit.accept(new AgentEvent.Backend(NAME, id));
           }
         }
-        case ClaudeEvents.Listed l -> listed.put(p.root.toAbsolutePath().normalize(), l);
+        case ClaudeEvents.Listed l -> {
+          listed.put(p.root.toAbsolutePath().normalize(), l);
+          mcp.put(p.root, l.servers());
+        }
         case ClaudeEvents.TaskEnded(var call, var state, var summary, var asCommand) -> {
           boolean agent;
           synchronized (p) {
@@ -1525,6 +1785,20 @@ public final class ClaudeCode implements AutoCloseable {
         case ClaudeEvents.Request(var request, var subtype) ->
             p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
         case ClaudeEvents.Answered(var request, var ok, var body) -> {
+          var asked = p.switching.remove(request);
+          if (asked != null && !ok) {
+            if (request.startsWith("model-")) {
+              p.model = UNSURE;
+            } else {
+              p.effort = UNSURE;
+            }
+            emit.accept(
+                new AgentEvent.Note(
+                    "Claude Code could not switch to "
+                        + asked
+                        + (body.isBlank() ? "" : ": " + body)
+                        + ". It goes on as it was."));
+          }
           var reply =
               p.replies.remove(
                   request); // else the mode was set, an interrupt taken, a steer dropped
@@ -1614,7 +1888,7 @@ public final class ClaudeCode implements AutoCloseable {
                 + " said so far."));
     Proc q;
     try {
-      q = proc(p.root, session, p.mode, p.model, p.effort);
+      q = proc(p.root, session, p.mode, known(p.model), known(p.effort));
       q.allowed = p.allowed;
       synchronized (q) {
         begin(q, q.root);

@@ -4,8 +4,12 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.McpStatus;
 import lotus.agent.Session;
 
 /**
@@ -164,11 +168,190 @@ public final class Control {
 
   /** Asks Claude Code to work in {@code mode} from now on. */
   public static String setMode(String request, Session.Mode mode) {
-    return request(
-        request,
-        JSON.createObjectNode()
-            .put("subtype", "set_permission_mode")
-            .put("mode", permissionMode(mode)));
+    return render(new Mode(request, mode));
+  }
+
+  /**
+   * Lotuspad's mode for Claude Code's permission mode {@code word}, the inverse of {@link
+   * #permissionMode}; empty for a mode Lotuspad does not offer.
+   */
+  public static Optional<Session.Mode> mode(String word) {
+    for (var m : Session.Mode.values()) {
+      if (permissionMode(m).equals(word)) {
+        return Optional.of(m);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * A request the host sends a running Claude Code to change it without starting it again (ADR
+   * 0104), each answered by a {@code control_response} naming its {@link #id}:
+   *
+   * <pre>{@code
+   * host → {"type":"control_request","request_id":"m1","request":{"subtype":"set_model","model":"sonnet"}}
+   * host → ... {"subtype":"apply_flag_settings","settings":{"effortLevel":"high"}}     (null: its own)
+   * host → ... {"subtype":"set_permission_mode","mode":"plan"}
+   * host → ... {"subtype":"mcp_status"}               → {"mcpServers":[{"name":..,"status":"needs-auth"}]}
+   * host → ... {"subtype":"mcp_authenticate","serverName":"linear"}
+   *                                                  → {"authUrl":..,"requiresUserAction":true,"callbackExpected":true}
+   * host → ... {"subtype":"mcp_reconnect","serverName":"linear"}
+   * }</pre>
+   *
+   * <p>Law ({@code ControlLawsTest}): {@link #readRequest} of {@link #render} gives the request
+   * back.
+   */
+  public sealed interface Request permits Mode, Model, Effort, Status, Authenticate, Reconnect {
+    /** The request's id, which its answer names. */
+    String id();
+  }
+
+  /** Work in {@code mode} from now on. */
+  public record Mode(String id, Session.Mode mode) implements Request {
+    public Mode {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(mode, "mode");
+    }
+  }
+
+  /**
+   * Use {@code model} from the next call to the model on; a blank one is Claude Code's own default,
+   * {@link ClaudeCode#DEFAULT}.
+   */
+  public record Model(String id, String model) implements Request {
+    public Model {
+      Objects.requireNonNull(id, "id");
+      model = model.isBlank() ? ClaudeCode.DEFAULT : model.strip();
+    }
+  }
+
+  /** Think with {@code effort} from the next call on; {@code ""}: the model's own. */
+  public record Effort(String id, String effort) implements Request {
+    public Effort {
+      Objects.requireNonNull(id, "id");
+      effort = effort.strip();
+    }
+  }
+
+  /** Say how each MCP server stands ({@link #servers}). */
+  public record Status(String id) implements Request {
+    public Status {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** Start signing in to MCP server {@code server} ({@link #signIn}). */
+  public record Authenticate(String id, String server) implements Request {
+    public Authenticate {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(server, "server");
+    }
+  }
+
+  /** Connect to MCP server {@code server} again, with the sign-in it has now. */
+  public record Reconnect(String id, String server) implements Request {
+    public Reconnect {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(server, "server");
+    }
+  }
+
+  /** {@code r} as the line the host writes. */
+  public static String render(Request r) {
+    var body = JSON.createObjectNode();
+    switch (r) {
+      case Mode(var _, var mode) ->
+          body.put("subtype", "set_permission_mode").put("mode", permissionMode(mode));
+      case Model(var _, var model) -> body.put("subtype", "set_model").put("model", model);
+      case Effort(var _, var effort) -> {
+        body.put("subtype", "apply_flag_settings");
+        var settings = body.putObject("settings");
+        if (effort.isEmpty()) {
+          settings.putNull("effortLevel");
+        } else {
+          settings.put("effortLevel", effort);
+        }
+      }
+      case Status _ -> body.put("subtype", "mcp_status");
+      case Authenticate(var _, var server) ->
+          body.put("subtype", "mcp_authenticate").put("serverName", server);
+      case Reconnect(var _, var server) ->
+          body.put("subtype", "mcp_reconnect").put("serverName", server);
+    }
+    return request(r.id(), body);
+  }
+
+  /** The request {@code line} makes, if it is one of {@link Request}'s; never throws. */
+  public static Optional<Request> readRequest(String line) {
+    return tree(line)
+        .filter(o -> o.path("type").asText().equals("control_request"))
+        .flatMap(o -> {
+          var id = o.path("request_id").asText("");
+          var r = o.path("request");
+          return switch (r.path("subtype").asText()) {
+            case "set_permission_mode" ->
+                mode(r.path("mode").asText()).map(m -> (Request) new Mode(id, m));
+            case "set_model" -> Optional.of(new Model(id, r.path("model").asText("")));
+            case "apply_flag_settings" -> {
+              var level = r.path("settings").path("effortLevel");
+              yield r.path("settings").has("effortLevel")
+                  ? Optional.of(new Effort(id, level.isNull() ? "" : level.asText("")))
+                  : Optional.empty();
+            }
+            case "mcp_status" -> Optional.of(new Status(id));
+            case "mcp_authenticate" ->
+                Optional.of(new Authenticate(id, r.path("serverName").asText("")));
+            case "mcp_reconnect" -> Optional.of(new Reconnect(id, r.path("serverName").asText("")));
+            default -> Optional.empty();
+          };
+        });
+  }
+
+  /**
+   * How each MCP server stands, from Claude Code's answer {@code body} to {@link Status} ({@code
+   * {"mcpServers":[{"name","status","error"}]}}) or the {@code mcp_servers} of its {@code
+   * system/init} line; none for a body of another shape.
+   */
+  public static List<McpStatus> servers(String body) {
+    return tree(body).map(o -> servers(o.path("mcpServers"))).orElse(List.of());
+  }
+
+  /** The servers of a JSON array of {@code {"name","status","error"}}, each name once. */
+  static List<McpStatus> servers(JsonNode array) {
+    var out = new ArrayList<McpStatus>();
+    var seen = new HashSet<String>();
+    for (var s : array) {
+      var name = s.path("name").asText("");
+      if (!name.isEmpty() && seen.add(name)) {
+        out.add(
+            new McpStatus(
+                name, McpStatus.State.of(s.path("status").asText("")), s.path("error").asText("")));
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  /**
+   * Where the user signs in to an MCP server, from Claude Code's answer to {@link Authenticate}.
+   *
+   * @param url the page to open in the browser; {@code ""} when no sign-in is wanted (the server
+   *     holds one already)
+   * @param callback whether Claude Code waits for the browser to come back to it on this machine
+   *     (it listens on {@code localhost}); else the sign-in ends on the page itself
+   */
+  public record SignIn(String url, boolean callback) {
+    public SignIn {
+      Objects.requireNonNull(url, "url");
+    }
+  }
+
+  /** The sign-in Claude Code's answer {@code body} to {@link Authenticate} gives; never throws. */
+  public static Optional<SignIn> signIn(String body) {
+    return tree(body)
+        .map(o ->
+            new SignIn(
+                o.path("requiresUserAction").asBoolean(false) ? o.path("authUrl").asText("") : "",
+                o.path("callbackExpected").asBoolean(false)));
   }
 
   private static String request(String id, ObjectNode body) {
