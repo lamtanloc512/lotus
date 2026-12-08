@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Cursor;
 import lotus.api.Handler;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -780,6 +781,66 @@ class FilePreviewTest {
     assertThat(revealed).containsExactly(outside, bundle);
     assertThat(opened).isEmpty();
     assertThat(preview(app).tabs()).isEmpty();
+    Files.delete(bundle);
+    Files.delete(outside);
+  }
+
+  /**
+   * A code span that is the absolute path of an app bundle outside the project and the home folder
+   * is a link as it stands: the pointing hand over it, and a plain press reveals the bundle in the
+   * file manager.
+   */
+  @Example
+  void aCodeSpanNamingABundleOutsideTheProjectIsALinkAPressReveals() throws IOException {
+    var outside = Files.createTempDirectory("elsewhere");
+    var bundle = Files.createDirectories(outside.resolve("Tool.app"));
+    var revealed = new ArrayList<Path>();
+    var port = new AgentFilesTest.Making();
+    port.reply = "Installed in `" + bundle + "`, built today.";
+    var env =
+        new Pad.Env(
+            () -> {},
+            Optional::empty,
+            p -> {},
+            port,
+            p -> {},
+            Pad.Watcher.NONE,
+            new Pad.Shell() {
+              @Override
+              public void reveal(Path file) {
+                revealed.add(file);
+              }
+
+              @Override
+              public void trash(Path file) {}
+
+              @Override
+              public void copy(String text) {}
+            },
+            List::of);
+    var app =
+        Headless.start(
+                Lotuspad.program(root, Theme.light(), Optional.empty(), env, PadView.Chrome.PLAIN),
+                Size.of(1500, 900),
+                TextMeasurer.monospace(),
+                Platform.MAC)
+            .settle()
+            .type("Make Fresh")
+            .key("enter")
+            .settle();
+    var name =
+        find(
+                app.measured().root(),
+                b -> b.content() instanceof Node.Text<Pad.Msg> t && t.content().equals("Tool."))
+            .getFirst()
+            .bounds()
+            .center();
+    app.hover(name.x(), name.y());
+    assertThat(app.cursor()).isEqualTo(Cursor.HAND);
+    app.click(name.x(), name.y()).settle();
+    assertThat(revealed).containsExactly(bundle);
+    assertThat(preview(app).tabs()).isEmpty();
+    assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
     Files.delete(bundle);
     Files.delete(outside);
   }
