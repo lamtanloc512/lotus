@@ -1,0 +1,75 @@
+# 95. Thêm MCP server, giữ bí mật của nó ngoài file
+
+> Bản đọc tiếng Việt của [0095-mcp-connect.md](0095-mcp-connect.md). Sửa bản này thì sửa bản kia trong cùng commit.
+
+- **Ngày:** 2026-12-08
+- **Trạng thái:** Đã chấp nhận
+- **Bối cảnh:** Menu + của phần Customize thêm MCP server từ một ô chữ tự do (`NewParts.server`) và ghi nó thành chữ thường vào `~/.lotuspad/mcp.json`, cả token, chỉ ở phạm vi người dùng, và chưa bao giờ thử kết nối. Chủ dự án muốn việc thêm server vừa dễ (dán gì cũng chạy) vừa an toàn (không bao giờ ghi bí mật thành chữ thường vào file cấu hình). Marketplace để ngoài, vì nó mới là bản xem trước. Quyết định này dựa trên một cấu hình agent cho mọi nhà cung cấp ([0082](0082-one-agent-setup.vi.md)) và plugin của agent ([0067](0067-agent-plugins.vi.md)).
+
+## Quyết định
+
+**Một port kho bí mật, `lotus.agent.secrets.Secrets`.** Nó có `put`, `get`, `delete` theo `(service, account)`, và `where()`, dòng chữ UI hiện ra. `Secrets.platform(settings)` chọn kho ở lần gọi đầu, không sớm hơn:
+
+- **macOS:** login keychain, dạng generic password với service là `lotuspad:<service>` (`Keychain`). Nó gọi Security.framework ngay trong tiến trình qua FFM (`SecKeychainAddGenericPassword`, `…FindGenericPassword`, `…ItemModifyAttributesAndData`, `…ItemDelete`). Các hàm cũ này nhận chuỗi C kèm độ dài; dùng `SecItem*` thì phải dựng CFDictionary cho cùng việc.
+- **Windows:** Credential Manager (`CredentialManager`) qua advapi32 (`CredWriteW`, `CredReadW`, `CredDeleteW`, `CredFree`). Credential loại `CRED_TYPE_GENERIC`, target `lotuspad:<service>/<account>`, lưu cho người dùng trên máy này. Giá trị dài quá 2560 byte bị từ chối, kèm thông báo nói rõ và gợi ý để giá trị trong file.
+- **Linux:** Secret Service, qua libsecret ngay trong tiến trình khi nạp được `libsecret-1.so.0` (`LibSecret`, schema `org.lotuspad.Secret`), nếu không thì qua `secret-tool` trên `PATH`, giá trị đưa vào stdin của nó (`SecretTool`). Mỗi cách chỉ được dùng khi lần tra đầu có trả lời, nên máy không có session bus rơi xuống phương án dự phòng.
+- **Dự phòng:** `~/.lotuspad/secrets.json` với mode 600 (`FileSecrets`). File được đặt lại về chỉ chủ sở hữu nếu mode của nó bị nới. Nó không mã hoá, và nói thẳng điều đó: `where()` là "a file only you can read".
+
+Giá trị không bao giờ nằm trong tham số của một tiến trình, nơi `ps` nhìn thấy. Gói là `lotus.agent.secrets`, cạnh `setup`, vì cả phần giải tham chiếu lúc chạy (`setup`) lẫn hộp thoại (`lotus.pad`) đều dùng nó, và nó là lớp vỏ OOP bọc tài nguyên native. `setup` vẫn thuần trừ `SetupStore`, còn `scope` chỉ dành cho AgentScope. Test dùng `Secrets.memory()`. Kho của hệ thống chỉ được kiểm tra khi có `-Dlotus.secrets.real=true`, nên CI không bao giờ bật hộp hỏi keychain.
+
+**Tham chiếu thay cho giá trị (`lotus.agent.References`, thuần).** Giá trị biến môi trường hay header có thể là `${secret:<name>}`, `${env:VAR}`, `${VAR}` hoặc `${VAR:-default}`. Chúng chỉ được giải khi một lần chạy bắt đầu, từ các hàm tra được truyền vào. Kết quả là một server đã sẵn sàng, hoặc danh sách những tên nó thiếu (`secret:<name>`). Bí mật của một server cho `KEY` có tên `<server>/KEY`, service `mcp`. Mỗi nơi nhận giá trị đã giải theo một cách:
+
+- **Agent của chính Lotuspad** giải các server của nó trước khi kết nối.
+- **Claude Code:** thư mục chạy dùng chung ([0082](0082-one-agent-setup.vi.md)) chỉ giữ tham chiếu, nên khoá và các file của nó không bao giờ chứa giá trị. Mỗi tiến trình Claude Code có bản `mcp.json` đã giải riêng, ghi với mode 600 trong chính thư mục chạy đó dưới một tên riêng, và bị xoá khi tiến trình kết thúc (`ClaudeCode.Launch`, `SetupStore.claudeLaunch`, xoá ở `Process.onExit`). Việc có khởi động lại hay không được quyết bằng các cờ dùng chung, nên đổi giá trị bí mật không làm phiên khởi động lại.
+- **Codex** nhận tên, không bao giờ nhận giá trị. Trong `config.toml`, một biến stdio có tham chiếu thành `env_vars = ["KEY"]`, một header có tham chiếu thành `env_http_headers = {H = "LOTUS_MCP_<SERVER>_HEADER_<H>"}`. Giá trị được đặt vào môi trường của tiến trình Codex khi nó khởi động (`Projection.forwarded`, `Projection.codexEnvironment`, `Codex.at(home, env)`). Hai server chuyển tiếp cùng một tên biến thì dùng chung biến đó; giá trị của server sau thắng.
+- **OpenCode** đọc MCP server của riêng nó và không nhận gì từ Lotuspad, như trước.
+
+Server có tham chiếu không giải được thì không được khởi động. Lần chạy được báo một lần, kèm tên server và thứ nó thiếu (`SetupStore.missing`, `AgentEvent.Note`), và agent của Lotuspad hiện server đó là lỗi với lý do này.
+
+**Phạm vi (`lotus.agent.setup.McpScope`).**
+
+- **User:** `~/.lotuspad/mcp.json`, cho mọi dự án.
+- **Project:** `<root>/.mcp.json`, chia sẻ qua git. Nó từ chối giá trị bí mật và chỉ ghi tham chiếu.
+- **Local:** dự án này, chỉ cho người dùng này, trong `~/.lotuspad/projects/<key>/mcp.json`. Khoá là 12 byte đầu của SHA-256 đường dẫn tuyệt đối của dự án, giống cách đặt tên file workspace. Nó nằm trong thư mục cài đặt chứ không trong `.lotuspad` của dự án, thư mục mà một nhóm có thể commit; git không bao giờ thấy nó.
+
+Server Local được tính dù dự án có được tin hay không, vì đó là của chính người dùng. Chúng được ưu tiên hơn server Project và User cùng tên (`Origin.LOCAL`, `AgentSetup.Whose.LOCAL`).
+
+**Hộp thoại (`McpDraft`, thuần; `McpForm`, giao diện và máy trạng thái).**
+
+- **Paste** đọc dòng lệnh (các từ `NAME=value` ở đầu, hoặc `claude mcp add` và `codex mcp add` với `-e`, `-H`, `-s`, `--transport`), địa chỉ `http(s)`, hoặc JSON như README hay ghi: `{"mcpServers": …}`, `{"name": {…}}`, hay một server. Nó tách những gì đọc được ra các ô vẫn sửa được, và đoán tên từ gói hoặc host. Dán xong mà có bí mật thì ô Paste được xoá trống, để bí mật chỉ còn hiện dạng che.
+- **Runs as:** lệnh cục bộ (Command và Arguments) hoặc địa chỉ từ xa (Address; SSE khi đường dẫn kết thúc bằng `/sse`).
+- **Biến:** bảng biến môi trường, hoặc header với địa chỉ. Tên khớp TOKEN, KEY, SECRET, PASSWORD, AUTH, BEARER, hoặc giá trị trông như token, thì được che (nút mắt để xem) và mặc định vào kho. Mỗi dòng có công tắc để giữ trong file thay vào đó.
+- **Will run** hiện đúng lệnh sẽ chạy, bí mật thay bằng `••••`. Cảnh báo, không chặn, hiện khi gặp `npx -y`, `uvx`, `bunx`, `pipx run`, `pnpm dlx`, `docker run` và `curl` hay `wget` nối vào shell. Giá trị giữ chỗ còn sót từ README (`<your-key>`) bị từ chối.
+- **Add** kết nối trước bằng client của agent (`McpProbe`: transport stdio của MCP SDK có giữ stderr, hoặc builder của AgentScope cho HTTP và SSE; 20 giây; liệt kê tool; đóng), trong một command. Thành công thì hiện "Connected · N tools" kèm tên các tool, rồi lưu. Thất bại thì hiện lỗi và mấy dòng stderr cuối của server, kèm nút Save anyway. Các pha là một máy trạng thái có attempt token: mỗi lần sửa mở một attempt mới, nên câu trả lời cũ không thay đổi gì.
+- **Lưu** kiểm tra tên còn trống, cất bí mật, rồi ghi file, và gỡ các bí mật đã cất nếu không ghi được file. Gỡ một server, sau hộp xác nhận vốn có, sẽ xoá các bí mật nó tham chiếu mà không server nào còn lại trong ba file tham chiếu tới.
+
+`NewParts.server` bị bỏ; `McpDraft` thay thế nó.
+
+## Luật
+
+- `SecretsLawsTest` đúng với kho giả và kho file, và với kho hệ thống khi có `-Dlotus.secrets.real=true`:
+  - `get` sau `put` trả về giá trị đã put, và `put` lần hai thay giá trị lần đầu;
+  - `get` sau `delete` thì rỗng, và `delete` lần hai không làm gì;
+  - một `(service, account)` không bao giờ đọc được của cặp khác.
+- `ReferencesLawsTest`:
+  - server không có tham chiếu giải ra chính nó;
+  - giải là idempotent khi không còn gì để giải;
+  - bí mật thiếu tự nêu tên mình, và server của nó không sẵn sàng;
+  - chỉ biến môi trường và header thay đổi.
+- `ForwardedSecretsLawsTest`: file của Codex chỉ chứa tên, không chứa giá trị, và các biến chuyển tiếp giải ra đúng giá trị như đã viết.
+- `ProjectionLawsTest`: `config.toml` của Codex đọc lại được đúng các server đã giao, ở dạng chuyển tiếp.
+- `SetupSecretsTest`:
+  - bí mật thiếu thì server bị bỏ ra và được nêu tên;
+  - Claude Code nhận bản riêng mode 600, còn thư mục chạy chỉ giữ tham chiếu;
+  - Codex nhận giá trị trong môi trường và tên trong file;
+  - server Local chỉ được đọc cho đúng dự án của nó.
+- `ClaudeCodeTest`: bản riêng của một tiến trình bị xoá khi tiến trình kết thúc.
+- `McpProbeLawsTest`: phần đuôi stderr giữ các dòng cuối theo thứ tự; lệnh không tồn tại và server chết giữa chừng đều thất bại kèm lý do. Server thật được kiểm tra khi có `-Dlotus.mcp.real=true`.
+- `McpDraftLawsTest`:
+  - JSON ở mọi dạng, và dòng lệnh có trích dẫn, đọc lại ra đúng server;
+  - lưu rồi giải thì ra đúng server đã thử;
+  - file chứa tham chiếu cho mọi giá trị giữ trong kho;
+  - Project từ chối đúng khi một giá trị bí mật sắp bị ghi;
+  - tên dạng token giữ giá trị trong kho cho tới khi người dùng chọn khác.
+- `McpFormLawsTest`: câu trả lời cho attempt khác không thay đổi gì; sửa trong lúc đang thử thì bỏ câu trả lời; bí mật đã dán không bao giờ ở lại trong ô Paste.
+- `CustomizeTest` (headless): thử, lưu, rồi gỡ và bí mật bị xoá; thất bại rồi Save anyway; Project từ chối giá trị chữ thường. Ảnh từ `McpFormShots`.
