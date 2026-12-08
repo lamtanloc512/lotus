@@ -1,0 +1,82 @@
+# 98. Đường dẫn import mở được, và External Libraries trong cây dự án
+
+> Bản đọc tiếng Việt của [0098-external-libraries.md](0098-external-libraries.md). Sửa bản này thì sửa bản kia trong cùng commit.
+
+- **Ngày:** 2026-12-08
+- **Trạng thái:** Đã chấp nhận
+- **Bối cảnh:** Command-click chỉ đi theo tên. Một đường dẫn import như `"github.com/micro-editor/micro/v2/internal/util"` nằm trong chuỗi, nên chưa bao giờ là link; còn document link mà server đưa cho nó (gopls đưa địa chỉ pkg.go.dev) sẽ mở trình duyệt chứ không mở mã nguồn của package. Bảng thư mục (ADR 0091) chỉ hiện mã nguồn JDK dưới External Libraries. Thư viện của dự án Go, Node, Rust hay Python không có trong bảng, còn `node_modules` làm cây đầy hàng nghìn thư mục.
+
+## Quyết định
+
+**Đường dẫn import.** `lsp.ImportPaths.at(file, text, index)` là hàm thuần. Nó trả về toàn bộ đường dẫn mà câu import nêu, tại một vị trí:
+
+- Go: trong dòng `import "…"` hoặc trong khối `import ( … )`;
+- TS và JS: `from "…"`, `import "…"`, `import("…")`, `require("…")`;
+- Python: `import a.b, c as d`, `from a.b import …`;
+- Java, Kotlin, Scala và Groovy: tên được import, bỏ `.*`;
+- Rust: `use a::b`, `extern crate`;
+- C, C++ và Objective-C: `#include` và `#import`;
+- C#: `using`;
+- Swift và Haskell: `import`;
+- PHP: `use A\B` và `require '…'`;
+- Ruby: `require`;
+- Dart: `import '…'`;
+- Lua: `require`;
+- Zig: `@import`.
+
+Giữ phím command trên một đường dẫn, `Code.linked` gạch chân cả đường dẫn ngay, không hỏi server trước như với một tên. Command-click (`Code.followImport`) hỏi định nghĩa tại ký tự được bấm:
+
+- gopls đến package, typescript-language-server đến tệp của module, pyright đến module, jdtls đến kiểu.
+- Chỗ nằm ngoài dự án được giữ thành bản sao chỉ đọc (`lsp.Library`), như mọi định nghĩa khác.
+- Chỉ khi không có định nghĩa mới hỏi `textDocument/documentLink` (`LanguagePort.links`, `Lsp.DocLink`; client giờ khai báo khả năng này). Link chứa vị trí đó được mở như link trong thẻ: `http(s)` mở trình duyệt, `file:` mở tại dòng của nó.
+- Bấm vào phần package của dòng `package` hay `import` trong Java vẫn hiện thư mục của nó (ADR 0084).
+
+**Gốc thư viện: mỗi hệ sinh thái một hàm thuần.** `files.Libraries` biến nội dung manifest, cùng vài dữ kiện về đĩa được truyền vào, thành các giá trị `Lib`: tên, phiên bản, thư mục, nhóm, trực tiếp hay gián tiếp, đã cài chưa, lệnh để cài, và hình của nó.
+
+- `go`: các dòng `require` của `go.mod`, đứng lẻ hay trong khối. `// indirect` đánh dấu gián tiếp. Gốc là `$GOMODCACHE/<đường dẫn đã mã hoá>@<phiên bản đã mã hoá>`, trong đó `escape` viết chữ hoa thành `!` cùng chữ thường. `replace` đưa module sang một thư mục hoặc một module khác.
+- `goSdk`: `$GOROOT/src`, phiên bản đọc từ `$GOROOT/VERSION`.
+- `node`: `dependencies`, `devDependencies`, `peerDependencies` và `optionalDependencies`; một package thuộc nhóm đầu tiên nêu nó, nằm ở `node_modules/<tên>`. Phiên bản là bản đã cài, không thì bản được yêu cầu. Tên nào sẽ trỏ ra ngoài `node_modules` thì bỏ. `installer` đọc lockfile để chọn npm, pnpm, yarn hay bun.
+- `cargo`: các bảng dependency của `Cargo.toml`, bảng thường và `target.…`, theo phiên bản `Cargo.lock` ghim. Gốc là `~/.cargo/registry/src/<index>/<tên>-<phiên bản>`. Các crate khác từ registry trong lockfile là gián tiếp, trong nhóm `Cargo.lock`. Crate theo đường dẫn bị bỏ qua.
+- `python`: mỗi `*.dist-info` trong `site-packages` của môi trường ảo (`.venv`, `venv`, `env`, `.env` có `pyvenv.cfg`), tại thư mục mà `top_level.txt` của nó nêu. Package là trực tiếp khi `requirements.txt` hay `pyproject.toml` yêu cầu (`wanted`, PEP 621, Poetry; tên so bằng `normalize`). Chính thư mục `site-packages` đứng cuối danh sách.
+- `sorted`: các nhóm theo thứ tự xuất hiện đầu tiên, rồi trực tiếp trước gián tiếp, rồi theo tên không phân biệt hoa thường.
+
+**Lớp vỏ.** `files.Ecosystems` đọc các tệp của từng hệ sinh thái và nhớ kết quả của mỗi dự án theo thời điểm sửa của các tệp đó (64 dự án, LRU). Cùng các tệp ấy thì trả về cùng một instance danh sách. Nó chạy trong một command (`Tree.libraries`) mỗi lần chính thư mục của dự án được liệt kê: lúc mở và sau mỗi thay đổi watcher báo trong thư mục đó, nên sửa `go.mod`, `go.sum`, `package.json`, một lockfile hay `node_modules` đều khiến nó đọc lại. Thư mục của Go lấy từ `go env GOMODCACHE GOROOT`, hỏi một lần; không được thì dùng `$GOMODCACHE`, `$GOPATH/pkg/mod` hoặc `~/go/pkg/mod`. Thêm hệ sinh thái là thêm một `Ecosystem` (các tệp, các manifest, cách đọc) vào `Ecosystems.ALL`; cây chỉ đọc `Lib`.
+
+**Cây.** `Tree.Facts` giữ thư viện của từng dự án và những dòng External Libraries đang mở (`shelves`, theo id). Bên dưới các mục của chính dự án, `PadView.shelf` đặt một dòng **External Libraries** đang gập. Trong đó có:
+
+- JDK, với dự án đang làm việc (không còn là một mục riêng);
+- các thư viện không thuộc nhóm nào, ở trên cùng (Go SDK, `node_modules`, `site-packages`);
+- một dòng cho mỗi nhóm, một dòng scope cho package có scope (`@types`);
+- mỗi thư viện: hình, tên, phiên bản màu nhạt đứng sau (thư viện gián tiếp có thêm chữ `indirect`).
+
+Thư viện chưa cài thì mờ đi, lệnh cài hiện màu nhạt phía sau và trong tooltip (`go mod download`, `npm install`, `cargo fetch`).
+
+- `PadView.Row` mang một `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` và `Held`. Thư mục của một thư viện được đặt khoá theo dòng mà nó treo dưới, nên một thư mục hiện ở hai nơi là hai dòng.
+- Thư mục của thư viện chỉ được liệt kê khi mở ra (`Pad.Toggle`, `Pad.list`), như thư mục của dự án.
+- Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện.
+- `node_modules` bị ẩn khỏi các dòng của chính dự án, trừ khi bật `project_panel.show_node_modules` (Show node_modules trong menu ⋯).
+- Collapse All cũng gập luôn các dòng thư viện.
+- Reveal một package của JDK sẽ mở dòng External Libraries trước.
+
+Chưa làm: jar của Maven và Gradle. Chúng cần mở mã nguồn trong jar thành file system cho từng dependency, điều mà mã nguồn JDK mới chỉ làm cho một archive.
+
+Luật trong `ImportPathsLawsTest`:
+
+- mọi index trong đường dẫn của một câu import đều cho cả đường dẫn, ở mọi ngôn ngữ trên;
+- ký tự ngay trước và ngay sau thì không;
+- chuỗi trên dòng không import gì thì không phải đường dẫn;
+- văn bản nào cũng cho một câu trả lời nằm trên dòng của index.
+
+Luật trong `LibrariesLawsTest`:
+
+- mỗi module được require là một gốc tại đường dẫn đã mã hoá, trực tiếp trừ khi bị đánh dấu;
+- module thiếu mang `go mod download`;
+- mã hoá giữ nguyên chữ thường và không để hai chữ khác hoa thường trùng nhau;
+- mỗi package là một gốc trong nhóm đầu tiên của nó, với phiên bản đã cài;
+- mỗi crate là một gốc ở phiên bản bị khoá, trực tiếp khi manifest nêu tên;
+- chuẩn hoá tên là idempotent;
+- mỗi `dist-info` là một package, trực tiếp khi được yêu cầu;
+- văn bản nào cũng cho một câu trả lời;
+- `sorted` là hoán vị idempotent, giữ thứ tự nhóm, đặt trực tiếp trước gián tiếp, rồi theo tên.
+
+Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.

@@ -213,11 +213,10 @@ class ExternalLibrariesTest {
     var found = app.state().code().servers().jdk().found().orElseThrow();
     assertThat(found.home()).isEqualTo(jdk);
     assertThat(found.label()).isEqualTo("JDK 25.0.4");
-    assertThat(app.dump())
-        .contains("EXTERNAL LIBRARIES")
-        .contains("JDK 25.0.4")
-        .doesNotContain("java.base");
+    assertThat(app.dump()).contains("External Libraries").doesNotContain("JDK 25.0.4");
 
+    app.press("External Libraries").settle();
+    assertThat(app.dump()).contains("JDK 25.0.4").doesNotContain("java.base");
     app.press("JDK 25.0.4").settle();
     assertThat(app.dump()).contains("java.base").contains("java.sql");
     app.press("java.base").settle().press("java").settle().press("lang").settle();
@@ -228,7 +227,9 @@ class ExternalLibrariesTest {
   void aFileOfTheJdkOpensAsItsTypesReadOnlySource() {
     var port = new Port();
     var app = pad(port);
-    app.press("JDK 25.0.4")
+    app.press("External Libraries")
+        .settle()
+        .press("JDK 25.0.4")
         .settle()
         .press("java.base")
         .settle()
@@ -270,7 +271,7 @@ class ExternalLibrariesTest {
   }
 
   @Example
-  void holdingTheCommandKeyOverAPackageUnderlinesItAtOnce() {
+  void holdingTheCommandKeyOverAnImportUnderlinesTheWholePathAtOnce() {
     var port = new Port();
     var app = pad(port);
     app.send(new Pad.Open(root.resolve("src/main/java/app/Main.java"), true)).settle();
@@ -279,7 +280,7 @@ class ExternalLibrariesTest {
     var shown = app.state().code().links().shown();
     assertThat(shown).isPresent();
     assertThat(MAIN.substring(shown.get().range().start(), shown.get().range().end()))
-        .isEqualTo("util");
+        .isEqualTo("java.util.List");
     assertThat(app.state().code().links().asking()).isEmpty();
   }
 

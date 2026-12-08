@@ -641,6 +641,13 @@ final class Menus {
         }
         var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
         var projects = files.projects();
+        if (jdk.isPresent()) { // the JDK is under the working project's External Libraries
+          expanded.add(m.root());
+          var heading = new Tree.Heading(m.root()).id();
+          if (!projects.tree().shelves().contains(heading)) {
+            projects = projects.tree(projects.tree().toggled(heading));
+          }
+        }
         yield Next.of(
             files
                 .tree(m.listings(), expanded)
@@ -670,7 +677,10 @@ final class Menus {
           Next.of(m.projects(m.projects().picked(m.projects().picked().toggle(path))));
       case PickRange(var path) -> {
         var shown =
-            PadView.rows(m).stream().filter(r -> r.hidden() == 0).map(PadView.Row::path).toList();
+            PadView.rows(m).stream()
+                .filter(r -> r.hidden() == 0 && !r.shelfOnly() && !r.held())
+                .map(PadView.Row::path)
+                .toList();
         var from = m.tab().flatMap(Pad.Tab::path);
         yield Next.of(
             m.projects(m.projects().picked(m.projects().picked().range(path, shown, from))));
@@ -1233,6 +1243,12 @@ final class Menus {
                     "Compact Packages",
                     new Settings.Set("project_panel.compact_packages", compact ? "false" : "true"))
                 .checked(compact));
+        boolean modules = Workbench.on(m, "project_panel.show_node_modules");
+        out.add(
+            item(
+                    "Show node_modules",
+                    new Settings.Set("project_panel.show_node_modules", modules ? "false" : "true"))
+                .checked(modules));
       }
       case GitOptions() -> {
         var panel = m.projects().panel();

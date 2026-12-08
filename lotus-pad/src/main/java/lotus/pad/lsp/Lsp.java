@@ -282,6 +282,22 @@ public final class Lsp {
     }
   }
 
+  /**
+   * A span of a document that links to {@code target}, an address the server gave ({@code
+   * https://pkg.go.dev/fmt}): {@code textDocument/documentLink}.
+   */
+  public record DocLink(Span span, String target) {
+    public DocLink {
+      Objects.requireNonNull(span, "span");
+      Objects.requireNonNull(target, "target");
+    }
+
+    /** Whether {@code at} is in it, its end excluded. */
+    public boolean holds(Pos at) {
+      return at.compareTo(span.start()) >= 0 && at.compareTo(span.end()) < 0;
+    }
+  }
+
   /** A place in a file. */
   public record Location(Path file, Span span) {
     public Location {

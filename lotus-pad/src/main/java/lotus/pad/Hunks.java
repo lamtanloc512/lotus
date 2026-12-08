@@ -367,7 +367,7 @@ final class Hunks {
   private static Next<Pad.Model, Pad.Msg> restore(Pad.Model m, Path file, int base) {
     var d = doc(m, file);
     var b = m.projects().changes().files().get(file);
-    if (d.isEmpty() || d.get().readOnly()) {
+    if (d.isEmpty() || Pad.readOnly(m, d.get())) {
       return d.isPresent() ? Pad.refuse(m) : Next.of(m);
     }
     if (!(b instanceof Changes.Based based)) {
@@ -471,7 +471,7 @@ final class Hunks {
    */
   static Node.Editor<Pad.Msg> decorate(
       Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, Theme t) {
-    if (d.path().isEmpty() || d.readOnly()) {
+    if (d.path().isEmpty() || Pad.readOnly(m, d)) {
       return editor;
     }
     var file = d.path().get();

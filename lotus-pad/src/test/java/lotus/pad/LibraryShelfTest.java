@@ -1,0 +1,169 @@
+package lotus.pad;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.lsp.LanguagePort;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** A Node project's packages under External Libraries, in the folder panel (ADR 0098). */
+class LibraryShelfTest {
+
+  private Path root;
+
+  @BeforeEach
+  void project() throws IOException {
+    root = Files.createTempDirectory("shelf").toRealPath();
+    Files.writeString(
+        root.resolve("package.json"),
+        """
+        {"name":"app",
+         "dependencies":{"react":"^18.0.0","@types/node":"^20.0.0","@types/react":"^18.0.0"},
+         "devDependencies":{"vitest":"^1.0.0"}}
+        """);
+    for (var p : List.of("react", "@types/node", "@types/react")) {
+      var dir = Files.createDirectories(root.resolve("node_modules").resolve(p));
+      Files.writeString(
+          dir.resolve("package.json"), "{\"name\":\"" + p + "\",\"version\":\"18.3.1\"}");
+      Files.writeString(dir.resolve("index.js"), "module.exports = {};\n");
+    }
+    Files.writeString(root.resolve("index.js"), "require('react');\n");
+  }
+
+  @AfterEach
+  void clean() throws IOException {
+    try (var walk = Files.walk(root)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
+  }
+
+  private Headless<Pad.Model, Pad.Msg> pad(Theme theme, TextMeasurer text) {
+    var env =
+        new Pad.Env(
+            () -> {},
+            Optional::empty,
+            p -> {},
+            AgentPort.NONE,
+            p -> {},
+            Pad.Watcher.NONE,
+            Pad.Shell.NONE,
+            List::of,
+            LanguagePort.NONE);
+    return Headless.start(
+            Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN),
+            Size.of(1200, 800),
+            text,
+            Platform.MAC)
+        .send(new Harness.ShowView(Harness.View.EDITOR))
+        .settle();
+  }
+
+  private static List<String> labels(Headless<Pad.Model, Pad.Msg> app) {
+    return PadView.rows(app.state()).stream()
+        .map(r ->
+            switch (r.shelf()) {
+              case Tree.Heading _ -> "External Libraries";
+              case Tree.Group g -> g.name();
+              case Tree.Scope s -> s.name();
+              case Tree.Held h when h.top() ->
+                  h.lib().version().isEmpty()
+                      ? h.lib().name()
+                      : h.lib().name() + "@" + h.lib().version();
+              default -> String.valueOf(r.path().getFileName());
+            })
+        .toList();
+  }
+
+  @Test
+  void packagesShowUnderTheirGroupsAndScopesAndNodeModulesIsHidden() {
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    assertThat(labels(app))
+        .contains("External Libraries", "index.js")
+        .doesNotContain("node_modules");
+    app.press("External Libraries").settle();
+    assertThat(labels(app)).containsSubsequence("dependencies", "devDependencies", "node_modules");
+    app.press("dependencies").settle();
+    assertThat(labels(app)).containsSubsequence("@types", "react@18.3.1");
+    app.press("@types").settle();
+    assertThat(labels(app))
+        .containsSubsequence("@types", "@types/node@18.3.1", "@types/react@18.3.1", "react@18.3.1");
+    app.press("devDependencies").settle();
+    assertThat(labels(app)).contains("vitest@^1.0.0");
+    assertThat(PadView.rows(app.state()))
+        .map(PadView.Row::shelf)
+        .filteredOn(sh -> sh instanceof Tree.Held h && h.lib().name().equals("vitest"))
+        .singleElement()
+        .satisfies(sh -> {
+          var lib = ((Tree.Held) sh).lib();
+          assertThat(lib.installed()).isFalse();
+          assertThat(lib.hint()).isEqualTo("npm install");
+        });
+  }
+
+  @Test
+  void aLibrarysFoldersListOnlyWhenOpenedAndItsFilesOpenReadOnly() {
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    app.press("External Libraries").settle().press("dependencies").settle();
+    var react = root.resolve("node_modules/react");
+    assertThat(app.state().listings()).doesNotContainKey(react);
+    app.press("react").settle();
+    assertThat(app.state().listings()).containsKey(react);
+    app.send(new Pad.Open(react.resolve("index.js"), true)).settle();
+    var d = app.state().doc().orElseThrow();
+    assertThat(Pad.readOnly(app.state())).isTrue();
+    app.send(new Pad.Open(root.resolve("index.js"), true)).settle();
+    assertThat(Pad.readOnly(app.state())).isFalse();
+    assertThat(d.path()).contains(react.resolve("index.js"));
+  }
+
+  @Test
+  void theOptionShowsNodeModulesAmongTheFilesAgain() {
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    app.send(new Settings.Set("project_panel.show_node_modules", "true")).settle();
+    assertThat(labels(app)).contains("node_modules");
+  }
+
+  @Test
+  void drawsThePanelWhenAskedTo() throws IOException {
+    var dir = System.getenv("LOTUS_SHOTS");
+    if (dir == null || dir.isBlank()) {
+      return;
+    }
+    var out = Files.createDirectories(Path.of(dir));
+    for (var theme : List.of(Theme.light(), Theme.dark())) {
+      try (var text = SkiaText.of(theme.fonts().sans())) {
+        var app = pad(theme, text);
+        app.press("External Libraries")
+            .settle()
+            .press("dependencies")
+            .settle()
+            .press("react")
+            .settle()
+            .press("@types")
+            .settle()
+            .press("devDependencies")
+            .settle();
+        var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+        Files.write(
+            out.resolve("library-shelf-node" + (theme.darkMode() ? "-dark" : "") + ".png"),
+            Snapshot.png(app.overlay(), text, options));
+      }
+    }
+  }
+}

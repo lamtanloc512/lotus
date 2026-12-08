@@ -68,6 +68,14 @@ public interface LanguagePort {
   List<Lsp.Location> definition(Path file, Lsp.Pos at) throws Exception;
 
   /**
+   * The spans of {@code file} the server links to addresses ({@code textDocument/documentLink}):
+   * what an import path follows when the server gives it no definition.
+   */
+  default List<Lsp.DocLink> links(Path file) throws Exception {
+    return List.of();
+  }
+
+  /**
    * Whether the thing at {@code at} has a definition, asked by the pointer with the command key
    * held: a passive question, superseded by the next one and quiet when it fails, and nothing is
    * copied out of a library to say so.

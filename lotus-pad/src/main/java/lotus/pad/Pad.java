@@ -2849,7 +2849,15 @@ public final class Pad {
 
   /** Whether the shown document is a library's source, which no command may change. */
   static boolean readOnly(Model m) {
-    return m.doc().filter(Doc::readOnly).isPresent();
+    return m.doc().filter(d -> readOnly(m, d)).isPresent();
+  }
+
+  /**
+   * Whether tab {@code t} is a library's source: a copy {@link Library} keeps, or a file of a
+   * library shown under External Libraries ({@link Tree#shelved}).
+   */
+  static boolean readOnly(Model m, Tab t) {
+    return t.readOnly() || t.path().filter(p -> Tree.shelved(m.projects().tree(), p)).isPresent();
   }
 
   /** Says that the shown document cannot be changed or saved, and how to get a copy that can. */

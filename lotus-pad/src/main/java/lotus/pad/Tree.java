@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -20,8 +21,10 @@ import lotus.pad.files.Builds;
 import lotus.pad.files.Builds.Root;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Disk.Entry;
+import lotus.pad.files.Ecosystems;
 import lotus.pad.files.JavaKinds;
 import lotus.pad.files.JavaKinds.Kind;
+import lotus.pad.files.Libraries.Lib;
 import lotus.pad.lsp.JdkSources;
 
 /**
@@ -55,15 +58,20 @@ final class Tree {
    * @param declared each module's folders its build declares as roots, by the module
    * @param kinds each Java or Kotlin file read so far, with the kind it declares, if any
    * @param expanding the folder Expand Selected is opening and how many folders it may still open
+   * @param libraries each project's libraries ({@link Ecosystems#read}), sorted
+   * @param shelves the {@link Shelf#id ids} of the External Libraries rows that are open
    */
   record Facts(
       Set<Path> modules,
       Map<Path, String> names,
       Map<Path, Map<Path, Root>> declared,
       Map<Path, Optional<Kind>> kinds,
-      Optional<Expanding> expanding) {
+      Optional<Expanding> expanding,
+      Map<Path, List<Lib>> libraries,
+      Set<String> shelves) {
 
-    static final Facts EMPTY = new Facts(Set.of(), Map.of(), Map.of(), Map.of(), Optional.empty());
+    static final Facts EMPTY =
+        new Facts(Set.of(), Map.of(), Map.of(), Map.of(), Optional.empty(), Map.of(), Set.of());
 
     Facts {
       modules = Set.copyOf(modules);
@@ -71,6 +79,57 @@ final class Tree {
       declared = Map.copyOf(declared);
       kinds = Map.copyOf(kinds);
       Objects.requireNonNull(expanding, "expanding");
+      libraries = Map.copyOf(libraries);
+      shelves = Set.copyOf(shelves);
+    }
+
+    Facts(
+        Set<Path> modules,
+        Map<Path, String> names,
+        Map<Path, Map<Path, Root>> declared,
+        Map<Path, Optional<Kind>> kinds,
+        Optional<Expanding> expanding) {
+      this(modules, names, declared, kinds, expanding, Map.of(), Set.of());
+    }
+
+    private Facts with(
+        Set<Path> modules,
+        Map<Path, String> names,
+        Map<Path, Map<Path, Root>> declared,
+        Map<Path, Optional<Kind>> kinds,
+        Optional<Expanding> expanding) {
+      return new Facts(modules, names, declared, kinds, expanding, libraries, shelves);
+    }
+
+    /** These facts with {@code libs} as {@code project}'s; the same instance when they are. */
+    Facts libraries(Path project, List<Lib> libs) {
+      var now = libraries.get(project);
+      if (now == libs || libs.equals(now) || now == null && libs.isEmpty()) {
+        return this;
+      }
+      var out = new HashMap<>(libraries);
+      if (libs.isEmpty()) {
+        out.remove(project);
+      } else {
+        out.put(project, libs);
+      }
+      return new Facts(modules, names, declared, kinds, expanding, out, shelves);
+    }
+
+    /** These facts with the External Libraries row {@code id} opened or closed. */
+    Facts toggled(String id) {
+      var out = new HashSet<>(shelves);
+      if (!out.remove(id)) {
+        out.add(id);
+      }
+      return new Facts(modules, names, declared, kinds, expanding, libraries, out);
+    }
+
+    /** These facts with every External Libraries row closed. */
+    Facts shut() {
+      return shelves.isEmpty()
+          ? this
+          : new Facts(modules, names, declared, kinds, expanding, libraries, Set.of());
     }
 
     /** These facts with what {@link #peek} found of {@code folder}. */
@@ -89,7 +148,7 @@ final class Tree {
       if (!p.declared().isEmpty()) {
         roots.put(folder, p.declared());
       }
-      return new Facts(mods, named, roots, kinds, expanding);
+      return with(mods, named, roots, kinds, expanding);
     }
 
     /** These facts with the kinds {@code read}; the same instance when they add nothing. */
@@ -103,7 +162,7 @@ final class Tree {
       }
       var out = new HashMap<>(kinds);
       out.putAll(read);
-      return new Facts(modules, names, declared, out, expanding);
+      return with(modules, names, declared, out, expanding);
     }
 
     /** These facts without the kinds of files in {@code folder} that its listing no longer has. */
@@ -121,11 +180,11 @@ final class Tree {
       }
       var out = new HashMap<>(kinds);
       out.keySet().removeIf(p -> folder.equals(p.getParent()) && !there.contains(p));
-      return new Facts(modules, names, declared, out, expanding);
+      return with(modules, names, declared, out, expanding);
     }
 
     Facts expanding(Optional<Expanding> e) {
-      return new Facts(modules, names, declared, kinds, e);
+      return with(modules, names, declared, kinds, e);
     }
   }
 
@@ -388,10 +447,113 @@ final class Tree {
     return !JdkSources.holds(folder) && within(m.projects().tree(), folder).isPresent();
   }
 
+  // ---- External Libraries (ADR 0098) ---------------------------------------------------------
+
+  /**
+   * Where a row of the panel stands in External Libraries: nowhere ({@link #PLAIN}), the heading of
+   * a project's libraries, a group, a scope of packages, or a library (its own row, {@code top}, or
+   * a row of its folders). A library's rows are keyed under the row they hang from, so a folder
+   * shown in two places is two rows.
+   */
+  sealed interface Shelf {
+    /** What it is known by: its open state and its rows' keys. Empty for {@link #PLAIN}. */
+    String id();
+  }
+
+  /** A row of the project's own folders. */
+  record Plain() implements Shelf {
+    @Override
+    public String id() {
+      return "";
+    }
+  }
+
+  static final Shelf PLAIN = new Plain();
+
+  /** A project's External Libraries row. */
+  record Heading(Path project) implements Shelf {
+    @Override
+    public String id() {
+      return "libs:" + project;
+    }
+  }
+
+  /** A group of a project's libraries ({@code dependencies}). */
+  record Group(Path project, String name) implements Shelf {
+    @Override
+    public String id() {
+      return new Heading(project).id() + "\u0000" + name;
+    }
+  }
+
+  /** The packages of one scope ({@code @types}) in a group, {@code under} its row's id. */
+  record Scope(String under, String name) implements Shelf {
+    @Override
+    public String id() {
+      return under + "\u0000" + name;
+    }
+  }
+
+  /** A library's row ({@code top}) or a row of its folders, {@code under} the row above it. */
+  record Held(String under, Lib lib, boolean top) implements Shelf {
+    @Override
+    public String id() {
+      return under + "\u0000" + lib.path();
+    }
+  }
+
+  /** The External Libraries row {@code id} was pressed: open or close it. */
+  record ToggleShelf(String id) implements Msg {}
+
+  /** {@link Ecosystems#read} gave {@code project}'s libraries. */
+  record LibrariesRead(Path project, List<Lib> libs) implements Msg {
+    LibrariesRead {
+      libs = List.copyOf(libs);
+    }
+  }
+
+  /** A command that reads {@code project}'s libraries, off the UI thread. */
+  static Cmd<Pad.Msg> libraries(Path project) {
+    return Cmd.perform(
+        () -> Ecosystems.read(project),
+        r -> new LibrariesRead(project, r.fold(libs -> libs, e -> List.of())));
+  }
+
+  private record Shelved(Map<Path, List<Lib>> libraries, Set<Path> roots) {}
+
+  private static final AtomicReference<Shelved> SHELVED = new AtomicReference<>();
+
+  /**
+   * Whether {@code file} is in a library some project uses: a file shown under External Libraries,
+   * which opens read-only. A walk up its folders, against the roots kept for the libraries' map.
+   */
+  static boolean shelved(Facts f, Path file) {
+    if (f.libraries().isEmpty()) {
+      return false;
+    }
+    var last = SHELVED.get();
+    if (last == null || last.libraries() != f.libraries()) {
+      var roots = new HashSet<Path>();
+      for (var libs : f.libraries().values()) {
+        for (var l : libs) {
+          roots.add(l.path());
+        }
+      }
+      last = new Shelved(f.libraries(), Set.copyOf(roots));
+      SHELVED.set(last);
+    }
+    for (var p = file.getParent(); p != null; p = p.getParent()) {
+      if (last.roots().contains(p)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ---- messages -------------------------------------------------------------------------------
 
   sealed interface Msg extends Pad.Msg
-      permits KindsRead, CollapseAll, ExpandSelected, ToggleChain {}
+      permits KindsRead, CollapseAll, ExpandSelected, ToggleChain, ToggleShelf, LibrariesRead {}
 
   /**
    * Open or close a package row that stands for {@code chain}: every folder of it, so the folders
@@ -413,7 +575,7 @@ final class Tree {
   record ExpandSelected() implements Msg {}
 
   static boolean background(Msg msg) {
-    return msg instanceof KindsRead;
+    return msg instanceof KindsRead || msg instanceof LibrariesRead;
   }
 
   /** A command that reads the kinds of the Java and Kotlin files among {@code entries}. */
@@ -448,6 +610,11 @@ final class Tree {
     var facts = m.projects().tree();
     return switch (msg) {
       case KindsRead(var kinds) -> Next.of(m.projects(m.projects().tree(facts.kinds(kinds))));
+      case ToggleShelf(var id) -> Next.of(m.projects(m.projects().tree(facts.toggled(id))));
+      case LibrariesRead(var project, var libs) -> {
+        var next = facts.libraries(project, libs);
+        yield next == facts ? Next.of(m) : Next.of(m.projects(m.projects().tree(next)));
+      }
       case CollapseAll() -> {
         var keep = new HashSet<Path>();
         keep.add(m.root());
@@ -455,7 +622,7 @@ final class Tree {
         keep.retainAll(m.expanded());
         yield Next.of(
             m.tree(m.listings(), keep)
-                .projects(m.projects().tree(facts.expanding(Optional.empty()))));
+                .projects(m.projects().tree(facts.expanding(Optional.empty()).shut())));
       }
       case ToggleChain(var chain) -> {
         var expanded = new HashSet<>(m.expanded());
@@ -551,7 +718,11 @@ final class Tree {
                 && folder.startsWith(expanding.get().root())
             ? opened(next, folder)
             : Next.of(next);
-    return Next.of(then.state(), then.cmd().combine(kinds(files(all))));
+    var cmd = then.cmd().combine(kinds(files(all)));
+    if (PadView.folders(m).contains(folder)) {
+      cmd = cmd.combine(libraries(folder));
+    }
+    return Next.of(then.state(), cmd);
   }
 
   /** The kind of a file just opened in a tab, asked for when it is not known. */
