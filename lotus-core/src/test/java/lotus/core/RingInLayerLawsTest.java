@@ -116,7 +116,7 @@ class RingInLayerLawsTest {
     var bars = app.overlay().scrollbars();
     assertThat(bars).hasSize(1);
     var panel = find(app.overlay().placed().root(), "panel").orElseThrow();
-    assertThat(bars.getFirst().within().map(Interaction.Within::box)).containsSame(panel);
+    assertThat(bars.getFirst().within().orElseThrow().box()).isSameAs(panel);
     app.idle();
     assertThat(app.overlay().scrollbars().getFirst().within()).isEmpty();
   }

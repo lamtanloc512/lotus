@@ -2781,9 +2781,8 @@ final class Harness {
       case ChooseMode(var mode) -> Next.of(m.harness(h.put(h.session().mode(mode))));
       case Event(var id, AgentEvent.Limits(var backend, var report)) ->
           limited(m, backend, report, env);
-      case Event(
-              var id,
-              AgentEvent.Within(var agent, AgentEvent.Limits(var backend, var report))) ->
+      case Event(var id, AgentEvent.Within(var agent, var inner))
+          when inner instanceof AgentEvent.Limits(var backend, var report) ->
           limited(m, backend, report, env);
       case LimitsRead(var backend, var read) ->
           read.fold(r -> limited(m, backend, r, env), e -> Next.of(m));

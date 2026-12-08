@@ -147,6 +147,17 @@ class SpendingLawsTest {
                     new RateLimits(List.of(new RateLimits.Window("primary", "5h", 0.9, 0))))))
         .settle();
     assertThat(app.dump()).as("another backend's limits are its own").contains("5h 58% left");
+    app.send(
+            new Harness.Event(
+                id,
+                new AgentEvent.Within(
+                    "reviewer",
+                    new AgentEvent.Limits(
+                        ClaudeCode.NAME,
+                        new RateLimits(
+                            List.of(new RateLimits.Window("five_hour", "5h", 0.5, 0)))))))
+        .settle();
+    assertThat(app.dump()).as("a subagent's limits are its backend's").contains("5h 50% left");
   }
 
   /** A port that kept Claude Code's limits from the last run and reads Codex's when asked. */

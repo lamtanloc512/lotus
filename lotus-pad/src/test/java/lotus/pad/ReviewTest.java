@@ -26,7 +26,6 @@ import lotus.api.Color;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
-import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Rect;
 import lotus.core.Size;
@@ -460,7 +459,7 @@ class ReviewTest {
     var ring = app.overlay().ring().orElseThrow();
     var entering = entering(app);
     assertThat(app.overlay().layerOf(entering).opacity()).isZero();
-    assertThat(ring.within().map(Interaction.Within::box)).containsSame(entering);
+    assertThat(ring.within().orElseThrow().box()).isSameAs(entering);
     var options =
         new RenderOptions(
             Theme.light().background(), Theme.light().foreground(), Color.hex(0x0000FF), 1);

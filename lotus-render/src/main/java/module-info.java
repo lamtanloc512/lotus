@@ -10,7 +10,8 @@ module lotus.render {
   // Painter.paint takes a Skija Canvas, so readers of lotus.render must read Skija too (implied
   // readability)
   requires transitive io.github.humbleui.skija.shared;
-  requires io.github.humbleui.types;
+  // Skija's own signatures name its geometry (Path.computeTightBounds gives a Rect), so the same
+  requires transitive io.github.humbleui.types;
 
   exports lotus.render;
 }
