@@ -61,8 +61,10 @@
  * <p>OSC 0 and 2 set the title; OSC 7 the working folder ({@code Screen.cwd}); OSC 8 a hyperlink on
  * the cells printed after it ({@code Line.link}, kept in the scrollback and through a reflow); OSC
  * 52 a clipboard write ({@code Screen.clipboardWrites} and {@code clipboard}; a read, {@code ?}, is
- * never answered). BEL is counted ({@code Screen.bells}). Counts rather than events, so frames that
- * coalesce many reads lose none. Every other OSC reaches the host through {@code
+ * never answered); OSC 133, the shell's marks: {@code A} starts a prompt on the cursor's row
+ * ({@code redraw=0} and {@code redraw=last} are read), {@code C} a command's output, the others are
+ * ignored. BEL is counted ({@code Screen.bells}). Counts rather than events, so frames that
+ * coalesce many reads lose none. Every OSC also reaches the host through {@code
  * Terminal.actions()}.
  *
  * <p>Text: valid UTF-8 only (a bad byte becomes U+FFFD). Wide characters (East Asian wide and emoji
@@ -77,8 +79,15 @@
  * <p>Resize wraps the primary screen and its scrollback again (reflow, {@code Reflow}): rows that
  * wrapped are joined into their logical line and cut again at the new width; the screen shows the
  * last rows, so the prompt stays at the bottom, the cursor keeps its character and growing taller
- * brings rows back from the scrollback. The alternate screen is cut or padded. Laws: reflow keeps
- * every character in order; resizing and back keeps the text; the cursor stays on its character.
+ * brings rows back from the scrollback. At a shell's prompt (after OSC 133 A, before C) the
+ * prompt's rows, from its first to the bottom, are blanked instead and keep their count, the cursor
+ * on the last: the shell redraws its prompt on SIGWINCH by moving up the rows it drew, which at a
+ * narrower width would land inside the old prompt wrapped again, leave its first rows on the screen
+ * and join them to the next prompt; {@code redraw=last} blanks only the cursor's row, {@code
+ * redraw=0} none, and erasing the whole screen at a prompt moves its start to the cursor. The
+ * alternate screen is cut or padded. Laws: reflow keeps every character in order; resizing and back
+ * keeps the text; the cursor stays on its character; a prompt redrawn after a resize leaves no
+ * trace.
  *
  * <p>Synchronized output (mode 2026): a {@code TermFeed} with an interval holds the frame while the
  * program is mid-update, up to 150 ms.

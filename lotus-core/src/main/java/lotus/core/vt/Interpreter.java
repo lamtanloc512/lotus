@@ -458,6 +458,26 @@ final class Interpreter {
           }
         }
       }
+      case 133 -> promptMark(o.data());
+      default -> {}
+    }
+  }
+
+  /**
+   * OSC 133, the shell's marks: {@code A} starts a prompt on the cursor's row, {@code C} starts a
+   * command's output. Marks on the alternate screen are not the shell's.
+   */
+  private void promptMark(String data) {
+    if (s.primary != null || data.isEmpty()) {
+      return;
+    }
+    switch (data.charAt(0)) {
+      case 'A' -> {
+        var options = Arrays.asList(data.split(";"));
+        s.prompt = options.contains("redraw=0") ? -1 : s.scrolledOff + s.row;
+        s.promptLast = options.contains("redraw=last");
+      }
+      case 'C' -> s.prompt = -1;
       default -> {}
     }
   }
@@ -778,6 +798,9 @@ final class Interpreter {
         for (int r = 0; r < s.rows; r++) {
           s.lines[r] = fresh();
         }
+        if (s.prompt >= 0) {
+          s.prompt = s.scrolledOff + s.row;
+        }
       }
       case 3 -> clearScrollback();
       default -> {}
@@ -933,9 +956,25 @@ final class Interpreter {
    * Reflow}), and the screen shows the last rows of the result, so the prompt stays at the bottom
    * where it was; growing taller brings rows back from the scrollback. The cursor keeps its
    * character.
+   *
+   * <p>At a shell's prompt the rows from the prompt's first to the bottom are blanked instead, and
+   * the prompt keeps its count of rows with the cursor on its last: the shell, told the new size,
+   * moves up by the rows it drew and redraws the prompt from there. Wrapped again, its old rows
+   * would take more rows at a narrower width, the shell would land inside them, and what it did not
+   * erase would join the prompt it draws next.
    */
   private void reflowBuffer(int cols, int rows) {
     int oldRing = s.ringSize;
+    int prompt = promptRow();
+    int cursorCol = s.col;
+    boolean pending = s.wrapPending;
+    if (prompt >= 0) {
+      for (int r = prompt; r < s.rows; r++) {
+        s.lines[r] = new Line(s.cols, token, 0);
+      }
+      cursorCol = Math.min(s.col, cols - 1);
+      pending = false;
+    }
     int last = s.row;
     for (int r = s.rows - 1; r > s.row; r--) {
       if (!s.lines[r].isBlank()) {
@@ -950,7 +989,15 @@ final class Interpreter {
     for (int r = 0; r <= last; r++) {
       all.add(s.lines[r]);
     }
-    var wrapped = Reflow.wrap(all, oldRing + s.row, s.col, s.wrapPending, cols, token);
+    int above = oldRing + prompt - 1;
+    if (prompt >= 0 && above >= 0 && all.get(above).wrapped) {
+      var unwrapped = all.get(above).copy(token);
+      unwrapped.wrapped = false;
+      unwrapped.padded = false;
+      all.set(above, unwrapped);
+    }
+    int oldRow = s.row;
+    var wrapped = Reflow.wrap(all, oldRing + s.row, cursorCol, pending, cols, token);
     var out = wrapped.rows();
     int total = out.size();
     int top = Math.max(0, Math.max(total - rows, wrapped.cursorRow() - rows + 1));
@@ -980,6 +1027,19 @@ final class Interpreter {
     s.top = 0;
     s.bottom = rows - 1;
     clamp();
+    s.prompt = prompt < 0 ? -1 : Math.max(0, s.scrolledOff + s.row - (oldRow - prompt));
+  }
+
+  /**
+   * The screen row the shell redraws its prompt from after a resize, or -1 when the cursor is not
+   * at a prompt or the prompt does not start on the screen above the cursor.
+   */
+  private int promptRow() {
+    long r = s.prompt - s.scrolledOff;
+    if (s.prompt < 0 || r < 0 || r > s.row) {
+      return -1;
+    }
+    return s.promptLast ? s.row : (int) r;
   }
 
   private void resizeBuffer(int cols, int rows) {

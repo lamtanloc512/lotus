@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Assume;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -419,6 +420,33 @@ class VtLawsTest {
     if (!under.text().isBlank() && under.width() > 0) {
       assertThat(resized.line(d.row()).cell(d.col()).text()).isEqualTo(under.text());
     }
+  }
+
+  /**
+   * Law: at a shell's prompt (OSC 133 A), a resize leaves the shell the rows it drew: moving up by
+   * them, erasing and drawing the prompt again at the new width gives the text there was, with no
+   * copy of the old prompt, as zsh does on SIGWINCH.
+   */
+  @Property(tries = 300)
+  void aPromptRedrawnAfterAResizeLeavesNoTrace(
+      @ForAll("reflowText") String before,
+      @ForAll("reflowText") String prompt,
+      @ForAll("sizes") int[] from,
+      @ForAll("sizes") int[] to) {
+    var marked =
+        Terminal.of(Screen.blank(Math.max(2, from[0]), from[1], 1000))
+            .feed(Vt.bytes(before + "\r\n" + ESC + "]133;A\u0007"));
+    long start = marked.screen().scrolledOff() + marked.screen().cursor().row();
+    var drawn = marked.feed(Vt.bytes(prompt));
+    var s = drawn.screen();
+    long up = s.scrolledOff() + s.cursor().row() - start;
+    Assume.that(up < Math.min(from[1], to[1]));
+    var redrawn =
+        drawn
+            .resize(Math.max(2, to[0]), to[1])
+            .feed(Vt.bytes("\r" + (up > 0 ? ESC + "[" + up + "A" : "") + ESC + "[J" + prompt));
+    assertThat(logical(redrawn.screen())).isEqualTo(logical(s));
+    assertSound(redrawn.screen());
   }
 
   @Property

@@ -72,6 +72,20 @@ public final class Screen {
   String link;
 
   /**
+   * The row the shell's prompt begins on, counted from the first row the screen ever had ({@code
+   * scrolledOff + row} when the mark came), or -1 when the cursor is not at a prompt the shell
+   * redraws: no OSC 133 A yet, a command's output after OSC 133 C, or a mark with {@code redraw=0}.
+   * Erasing the whole screen at a prompt (Ctrl-L) moves it to the cursor's row, where the shell
+   * draws it again.
+   */
+  long prompt = -1;
+
+  /**
+   * The shell redraws only the prompt's last row on a resize (OSC 133 A with {@code redraw=last}).
+   */
+  boolean promptLast;
+
+  /**
    * What the next character joins: 0 nothing, 1 the cell before (a ZWJ came), 2 a flag's first
    * half.
    */
@@ -109,6 +123,8 @@ public final class Screen {
     clipboards = o.clipboards;
     clipboard = o.clipboard;
     link = o.link;
+    prompt = o.prompt;
+    promptLast = o.promptLast;
     join = o.join;
   }
 
@@ -309,9 +325,10 @@ public final class Screen {
   }
 
   /**
-   * The screen at a new size. The grid keeps its rows; columns are cut or padded, with no reflow.
-   * On the primary screen, rows lost at the bottom are blank ones first, then rows from the top go
-   * to the scrollback. The scroll region is reset.
+   * The screen at a new size. The primary screen and its scrollback are wrapped again at the new
+   * width (see the package doc); when the cursor is at a shell's prompt (OSC 133 A), the prompt's
+   * rows are blanked and keep their count, since the shell redraws them from where it left them.
+   * The alternate screen keeps its rows, cut or padded. The scroll region is reset.
    *
    * @throws IllegalArgumentException if {@code cols} or {@code rows} is below 1
    */
@@ -341,6 +358,9 @@ public final class Screen {
     out.ringHead = 0;
     out.ringSize = 0;
     out.ringOwner = null;
+    if (prompt >= 0) {
+      out.prompt = scrolledOff + Math.max(0, prompt - scrolledOff - from);
+    }
     if (out.saved != null) {
       out.saved =
           new Saved(
@@ -385,6 +405,8 @@ public final class Screen {
         && clipboards == s.clipboards
         && clipboard.equals(s.clipboard)
         && Objects.equals(link, s.link)
+        && prompt == s.prompt
+        && promptLast == s.promptLast
         && join == s.join
         && Arrays.equals(tabs, s.tabs)
         && Arrays.equals(lines, s.lines)
