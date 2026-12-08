@@ -175,6 +175,24 @@ public interface LanguagePort {
     return Optional.empty();
   }
 
+  /**
+   * The resolved class path of the Java projects inside {@code folder}, as the Java server running
+   * for it lists them ({@link Classpaths}): jars and module folders, each once. Empty when no Java
+   * server runs for it or the server cannot say; never starts one.
+   */
+  default List<String> classpath(Path folder) throws Exception {
+    return List.of();
+  }
+
+  /**
+   * A read-only copy of {@code entry}, a file of a library's archive ({@link
+   * lotus.pad.files.Archives}), kept with the servers' copies of library sources ({@link Library}),
+   * so its tab is on the disk like any other.
+   */
+  default Path keepEntry(Path entry) throws Exception {
+    throw new IOException("No copy of " + entry.getFileName() + " can be kept");
+  }
+
   /** Whether any server is running or starting. Does not block. */
   default boolean running() {
     return false;

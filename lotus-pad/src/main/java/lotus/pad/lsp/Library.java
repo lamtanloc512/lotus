@@ -127,14 +127,15 @@ public final class Library {
   }
 
   /**
-   * The file's name in a URI, decoded; a compiled class ({@code String.class}) is shown by its
-   * source ({@code String.java}). Taken by hand, not with {@link java.net.URI}, which refuses what
-   * a server's address may hold (backticks, spaces).
+   * The file's name in a URI, decoded; a compiled class a server gives ({@code String.class}) is
+   * shown by its source ({@code String.java}), and an entry of a jar ({@code jar:}) keeps its name.
+   * Taken by hand, not with {@link java.net.URI}, which refuses what a server's address may hold
+   * (backticks, spaces).
    */
   static String name(String uri) {
     var parts = segments(uri);
     var last = parts.isEmpty() ? "" : parts.getLast();
-    return last.endsWith(".class")
+    return last.endsWith(".class") && !uri.regionMatches(true, 0, "jar:", 0, 4)
         ? last.substring(0, last.length() - ".class".length()) + ".java"
         : last;
   }
@@ -144,6 +145,11 @@ public final class Library {
    * the container (the module or the jar); for a file, the folder it is in; else the scheme.
    */
   static String container(String uri) {
+    int bang = uri.indexOf("!/");
+    if (uri.regionMatches(true, 0, "jar:", 0, 4) && bang > 0) {
+      var archive = uri.substring(0, bang);
+      return archive.substring(archive.lastIndexOf('/') + 1);
+    }
     var parts = segments(uri);
     if (uri.regionMatches(true, 0, "file:", 0, 5)) {
       return parts.size() >= 2 ? parts.get(parts.size() - 2) : "files";

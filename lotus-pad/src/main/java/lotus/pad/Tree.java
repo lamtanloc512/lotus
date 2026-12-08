@@ -26,6 +26,7 @@ import lotus.pad.files.JavaKinds;
 import lotus.pad.files.JavaKinds.Kind;
 import lotus.pad.files.Libraries.Lib;
 import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.LanguagePort;
 
 /**
  * The folder panel read as a project (ADR 0091): which folders are Maven or Gradle modules, which
@@ -516,12 +517,32 @@ final class Tree {
     }
   }
 
-  /** A command that reads {@code project}'s libraries, off the UI thread. */
-  static Cmd<Pad.Msg> libraries(Path project) {
+  /**
+   * A command that reads {@code project}'s libraries off the UI thread: its ecosystems' and the
+   * jars of the class path its Java server gives through {@code port} (ADR 0100), the ecosystems'
+   * alone when the server cannot say.
+   */
+  static Cmd<Pad.Msg> libraries(Path project, LanguagePort port) {
     return Cmd.perform(
-        () -> Ecosystems.read(project),
+        () -> Ecosystems.read(project, classpath(project, port)),
         r -> new LibrariesRead(project, r.fold(libs -> libs, e -> List.of())));
   }
+
+  private static List<String> classpath(Path project, LanguagePort port) {
+    try {
+      return port.classpath(project);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return List.of();
+    } catch (Exception e) {
+      return List.of();
+    }
+  }
+
+  /** The files whose change may change a Java project's class path. */
+  static final Set<String> BUILD_FILES =
+      Set.of(
+          "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts");
 
   private record Shelved(Map<Path, List<Lib>> libraries, Set<Path> roots) {}
 
@@ -706,7 +727,8 @@ final class Tree {
    * chains' listings kept, facts learnt, the files' kinds asked for, and Expand Selected carried
    * on.
    */
-  static Next<Pad.Model, Pad.Msg> listed(Pad.Model m, Path folder, List<Entry> entries, Peek p) {
+  static Next<Pad.Model, Pad.Msg> listed(
+      Pad.Model m, Path folder, List<Entry> entries, Peek p, LanguagePort port) {
     var listings = new HashMap<>(m.listings());
     listings.put(folder, entries);
     listings.putAll(p.chains());
@@ -723,8 +745,18 @@ final class Tree {
             ? opened(next, folder)
             : Next.of(next);
     var cmd = then.cmd().combine(kinds(files(all)));
-    if (PadView.folders(m).contains(folder)) {
-      cmd = cmd.combine(libraries(folder));
+    var projects = PadView.folders(m);
+    if (projects.contains(folder)) {
+      cmd = cmd.combine(libraries(folder, port));
+    } else if (entries.stream()
+        .anyMatch(
+            e -> !e.folder() && BUILD_FILES.contains(String.valueOf(e.path().getFileName())))) {
+      for (var project : projects) {
+        if (folder.startsWith(project)) {
+          cmd = cmd.combine(libraries(project, port));
+          break;
+        }
+      }
     }
     return Next.of(then.state(), cmd);
   }

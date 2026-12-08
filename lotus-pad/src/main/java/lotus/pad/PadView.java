@@ -590,7 +590,7 @@ final class PadView {
                     library ? new Code.OpenJdkFile(r.path(), true) : new Pad.Open(r.path(), true));
     return key.reveal().isPresent()
         ? shown.key(key.reveal().get())
-        : shown.key(library ? "jdk:" + r.path() : heldKey(r) + r.path());
+        : shown.key(library && !r.held() ? "jdk:" + r.path() : heldKey(r) + r.path());
   }
 
   /** What a row of a library's folders is keyed under, so one folder shown twice is two rows. */
@@ -618,6 +618,7 @@ final class PadView {
     String label;
     String version = "";
     String hint = "";
+    String sources = "";
     Node<Msg> glyph;
     Msg press;
     switch (shelf) {
@@ -644,6 +645,7 @@ final class PadView {
                 : lib.name();
         version = lib.direct() ? lib.version() : (lib.version() + " indirect").strip();
         hint = lib.installed() ? "" : lib.hint();
+        sources = lib.installed() ? lib.hint() : "";
         glyph = symbol(k, lib.icon(), GLYPH).orElseGet(() -> k.icon(Icons.PACKAGE, GLYPH));
         press = lib.installed() ? new Pad.Toggle(r.path()) : new Tree.ToggleShelf(shelf.id());
       }
@@ -679,6 +681,8 @@ final class PadView {
             .access(installed ? said.expanded(open) : said);
     if (!hint.isEmpty()) {
       row = row.tooltip("Not installed: run " + hint + " in the project's folder");
+    } else if (!sources.isEmpty()) {
+      row = row.tooltip("No sources, so its classes are shown: run " + sources + " for them");
     }
     return row.key("shelf:" + shelf.id());
   }

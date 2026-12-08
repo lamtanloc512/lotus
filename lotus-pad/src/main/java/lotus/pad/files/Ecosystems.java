@@ -276,6 +276,79 @@ public final class Ecosystems {
     return sorted;
   }
 
+  /** What the last {@link #read(Path, List)} of a project gave, and from what. */
+  private record Joined(List<Lib> own, List<Lib> jvm, List<Lib> libs) {}
+
+  private static final Map<Path, Joined> JOINED =
+      new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Path, Joined> eldest) {
+          return size() > KEPT;
+        }
+      };
+
+  /**
+   * The libraries of {@code project} ({@link #read(Path)}) with those of its Java class path {@code
+   * classpath} ({@link Libraries#jvm}), sorted; the same list instance as last time when neither
+   * changed. The disk is asked whether each jar and its sources are there. Blocks.
+   */
+  public static List<Lib> read(Path project, List<String> classpath) {
+    var own = read(project);
+    if (classpath.isEmpty()) {
+      synchronized (JOINED) {
+        JOINED.remove(project);
+      }
+      return own;
+    }
+    var jvm = Libraries.jvm(classpath, caches(), Files::isRegularFile, Ecosystems::folders);
+    synchronized (JOINED) {
+      var last = JOINED.get(project);
+      if (last != null && last.own() == own && last.jvm().equals(jvm)) {
+        return last.libs();
+      }
+    }
+    var all = new ArrayList<>(own);
+    all.addAll(jvm);
+    var libs = Libraries.sorted(all);
+    synchronized (JOINED) {
+      JOINED.put(project, new Joined(own, jvm, libs));
+    }
+    return libs;
+  }
+
+  /**
+   * Where Maven and Gradle keep jars: {@code maven.repo.local}, else the {@code localRepository} of
+   * {@code ~/.m2/settings.xml}, else {@code ~/.m2/repository}; {@code $GRADLE_USER_HOME}, else
+   * {@code ~/.gradle}, then {@code caches/modules-2/files-2.1}. Reads one small file.
+   */
+  static Libraries.Caches caches() {
+    var home = Path.of(System.getProperty("user.home", "."));
+    var gradleHome = System.getenv("GRADLE_USER_HOME");
+    return new Libraries.Caches(
+        mavenRepository(home, System.getProperty("maven.repo.local")),
+        (gradleHome == null || gradleHome.isBlank() ? home.resolve(".gradle") : Path.of(gradleHome))
+            .resolve("caches/modules-2/files-2.1")
+            .toAbsolutePath()
+            .normalize());
+  }
+
+  private static Path mavenRepository(Path home, String property) {
+    if (property != null && !property.isBlank()) {
+      return Path.of(property).toAbsolutePath().normalize();
+    }
+    var settings = head(home.resolve(".m2/settings.xml")).orElse("");
+    var named = Libraries.localRepository(settings, home);
+    return named.orElse(home.resolve(".m2/repository")).toAbsolutePath().normalize();
+  }
+
+  private static List<Path> folders(Path folder) {
+    try (var list = Files.list(folder)) {
+      return list.filter(Files::isDirectory).sorted().toList();
+    } catch (IOException | RuntimeException e) {
+      return List.of();
+    }
+  }
+
   /** {@code e}'s libraries of {@code project}; none when its manifest cannot be read. */
   private static List<Lib> attempt(Ecosystem e, Path project) {
     try {

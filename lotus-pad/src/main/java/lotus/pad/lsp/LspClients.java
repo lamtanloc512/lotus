@@ -1,5 +1,7 @@
 package lotus.pad.lsp;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.File;
@@ -15,6 +17,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -47,6 +50,7 @@ import java.util.function.UnaryOperator;
 import lotus.api.Platform;
 import lotus.api.Rope;
 import lotus.core.Report;
+import lotus.pad.files.Archives;
 import lotus.process.Programs;
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams;
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse;
@@ -904,6 +908,9 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
 
   @Override
   public Optional<String> language(Path file) {
+    if (file.getFileSystem() != FileSystems.getDefault()) {
+      return Optional.empty();
+    }
     var spec = spec(file);
     if (spec.isEmpty()) {
       return Optional.empty();
@@ -2208,6 +2215,60 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       }
     }
     return uris.isEmpty() ? Optional.empty() : Optional.of(place(server, uris.getFirst()));
+  }
+
+  @Override
+  public List<String> classpath(Path folder) throws Exception {
+    Server server = null;
+    for (var start : new ArrayList<>(servers.values())) {
+      var s = start.getNow(null);
+      if (s != null
+          && s.language().equals("java")
+          && folder.startsWith(s.root())
+          && (server == null || s.root().startsWith(server.root()))) {
+        server = s;
+      }
+    }
+    if (server == null
+        || !lists(server.capabilities(), Classpaths.ALL)
+        || !lists(server.capabilities(), Classpaths.CLASSPATHS)) {
+      return List.of();
+    }
+    var real = folder.toRealPath();
+    var projects = Classpaths.projects(command(server, Classpaths.ALL, List.of()), real);
+    var each = new ArrayList<List<String>>();
+    for (var project : projects) {
+      try {
+        each.add(
+            Classpaths.entries(
+                command(server, Classpaths.CLASSPATHS, List.of(project, Classpaths.SCOPE))));
+      } catch (ExecutionException unanswered) {
+      }
+    }
+    return Classpaths.union(each);
+  }
+
+  /** The most of an archive's entry {@link #keepEntry} copies. */
+  static final int ENTRY_LIMIT = 16 << 20;
+
+  @Override
+  public Path keepEntry(Path entry) throws IOException {
+    var live = Archives.live(entry);
+    if (Files.size(live) > ENTRY_LIMIT) {
+      throw new IOException(entry.getFileName() + " is larger than " + (ENTRY_LIMIT >> 20) + " MB");
+    }
+    return library.keep("jar", live.toUri().toString(), Files.readAllBytes(live));
+  }
+
+  /** What {@code server} answers to {@code command} with {@code args}, as JSON. */
+  private static String command(Server server, String command, List<Object> args) throws Exception {
+    var answer =
+        server
+            .remote()
+            .getWorkspaceService()
+            .executeCommand(new ExecuteCommandParams(command, args))
+            .get(TYPE_SOURCE_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+    return answer instanceof JsonElement j ? j.toString() : new Gson().toJson(answer);
   }
 
   /** Records {@code requests} as the current search and cancels those of the one before it. */

@@ -52,6 +52,7 @@ import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.commands.Keymap;
+import lotus.pad.files.Archives;
 import lotus.pad.files.Disk;
 import lotus.pad.lsp.ImportPaths;
 import lotus.pad.lsp.JdkSources;
@@ -1046,6 +1047,7 @@ final class Code {
           RevealPackage,
           PackageFound,
           OpenJdkFile,
+          EntryKept,
           JdkFileOpened {}
 
   /**
@@ -1065,6 +1067,9 @@ final class Code {
 
   /** Open the file {@code entry} of the JDK's sources: its type, as the Java server shows it. */
   record OpenJdkFile(Path entry, boolean keep) implements Msg {}
+
+  /** A read-only copy of {@code entry} of a library's archive was kept, or could not be. */
+  record EntryKept(Path entry, boolean keep, Result<Path> copy) implements Msg {}
 
   /** The source of the type of {@code entry}, as the Java server gave it. */
   record JdkFileOpened(Path entry, boolean keep, Result<Optional<Path>> source) implements Msg {}
@@ -1516,9 +1521,12 @@ final class Code {
             && Lsp.Status.stateOf(text) == Lsp.ServerState.READY
             && c.servers().jdk() instanceof JdkSources.Known.Unknown) {
           var root = m.root();
+          Cmd<Pad.Msg> cmd = Cmd.perform(() -> findJdk(port, root), JdkFound::new);
+          for (var project : PadView.folders(m)) {
+            cmd = cmd.combine(Tree.libraries(project, port));
+          }
           yield Next.of(
-              next.code(next.code().servers(c.servers().jdk(new JdkSources.Known.Asking()))),
-              Cmd.perform(() -> findJdk(port, root), JdkFound::new));
+              next.code(next.code().servers(c.servers().jdk(new JdkSources.Known.Asking()))), cmd);
         }
         if (text.startsWith("No ")) { // a server is missing: say how to get one, once
           yield Toasts.show(
@@ -1635,9 +1643,10 @@ final class Code {
                                   + ".")),
               e -> failed(m, "Could not look for " + name, e));
       case OpenJdkFile(var entry, var keep) -> {
-        var type = JdkSources.type(entry);
+        boolean jdk = jdkEntry(m, entry);
+        var type = jdk ? JdkSources.type(entry) : Archives.type(entry);
         if (type.isEmpty()) {
-          yield Next.of(m);
+          yield jdk ? Next.of(m) : readEntry(m, entry, keep, port);
         }
         var root = m.root();
         yield Next.of(
@@ -1650,12 +1659,21 @@ final class Code {
               f ->
                   f.map(file -> Pad.update(m.notice(""), new Pad.Open(file, keep), env))
                       .orElseGet(() ->
-                          Toasts.show(
-                              m.notice(""),
-                              Kit.Tone.INFO,
-                              "The Java server does not know "
-                                  + JdkSources.type(entry).orElse(entry.toString()),
-                              "Open it again once the server is ready.")),
+                          !jdkEntry(m, entry)
+                              ? readEntry(m.notice(""), entry, keep, port)
+                              : Toasts.show(
+                                  m.notice(""),
+                                  Kit.Tone.INFO,
+                                  "The Java server does not know "
+                                      + JdkSources.type(entry).orElse(entry.toString()),
+                                  "Open it again once the server is ready.")),
+              e ->
+                  !jdkEntry(m, entry)
+                      ? readEntry(m.notice(""), entry, keep, port)
+                      : failed(m.notice(""), "Could not open " + entry.getFileName(), e));
+      case EntryKept(var entry, var keep, var copy) ->
+          copy.fold(
+              file -> Pad.update(m.notice(""), new Pad.Open(file, keep), env),
               e -> failed(m.notice(""), "Could not open " + entry.getFileName(), e));
       case RestartServers() ->
           port == LanguagePort.NONE
@@ -2404,6 +2422,27 @@ final class Code {
     var shown = waiting ? (has ? Optional.of(link) : Optional.<Link>empty()) : c.links().shown();
     return Next.of(
         m.code(c.links(new Links(shown, waiting ? Optional.empty() : c.links().asking(), known))));
+  }
+
+  /** Whether {@code entry} is a file of the JDK's sources, not of a library's archive. */
+  private static boolean jdkEntry(Pad.Model m, Path entry) {
+    return m.code()
+        .servers()
+        .jdk()
+        .found()
+        .filter(j -> j.zip().getFileSystem() == entry.getFileSystem())
+        .isPresent();
+  }
+
+  /**
+   * {@code entry} of a library's archive read as it is, into a read-only tab: a file that holds no
+   * type, or one the Java server does not know.
+   */
+  private static Next<Pad.Model, Pad.Msg> readEntry(
+      Pad.Model m, Path entry, boolean keep, LanguagePort port) {
+    return Next.of(
+        m.notice("Opening " + entry.getFileName() + "…"),
+        Cmd.perform(() -> port.keepEntry(entry), r -> new EntryKept(entry, keep, r)));
   }
 
   /**

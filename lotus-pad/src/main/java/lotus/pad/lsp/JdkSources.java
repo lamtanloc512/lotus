@@ -238,7 +238,10 @@ public final class JdkSources {
         new Root(home, fs.getRootDirectories().iterator().next(), label.isBlank() ? "JDK" : label));
   }
 
-  /** Whether {@code path} is a path of a JDK's sources, not of the disk. */
+  /**
+   * Whether {@code path} is a path of an archive read as a folder (a JDK's sources, a library's
+   * jar, {@link lotus.pad.files.Archives}), not of the disk.
+   */
   public static boolean holds(Path path) {
     return path.getFileSystem() != FileSystems.getDefault();
   }
