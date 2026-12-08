@@ -1,7 +1,10 @@
 package lotus.agent.scope;
 
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,14 +15,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import lotus.agent.Sandbox;
-import lotus.agent.SandboxWrites;
+import lotus.agent.claude.ProjectSettings;
 
 /**
  * The machine's sandbox for the agent's commands in one project (ADR 0103): which one there is,
- * found once per process by running it, and the policy for the project read from the disk at each
- * command (the real paths of the project, its repository's {@code .git}, the temporary folders, the
- * caches and the user's folders that exist, and the secrets). Engine: reads the disk and runs the
- * sandbox tool once; thread-safe.
+ * found once per process by running it, and the policy for the project, read from the disk and git
+ * at the first command and kept for the agent's life (the real paths of the project, its
+ * repository's folder, the temporary folders, the caches and the user's folders, the files and git
+ * config kept read-only, and the secrets). Engine: reads the disk and runs the sandbox tool and git
+ * once; thread-safe.
  */
 final class Sandboxes {
 
@@ -41,7 +45,7 @@ final class Sandboxes {
   private final Path root;
   private final Path home;
   private final Path settings;
-  private volatile Path git;
+  private Decided decided;
 
   Sandboxes(Path root, Path home, Path settings) {
     this.root = root;
@@ -128,19 +132,30 @@ final class Sandboxes {
   }
 
   /**
-   * What a command in this project may do now under {@code options}: write in the project, its
-   * {@code .git}, the temporary folders, and the caches and the user's folders that exist and hold
-   * no secret ({@link Sandbox#allowed}); every secret hidden, on macOS also those not yet made.
+   * What a command in this project may do under {@code options}, decided at the first command and
+   * kept for this agent's life, so a command cannot move what a later one may write: write in the
+   * project, its repository's folder, the temporary folders, and the caches and the user's folders
+   * that hold no secret ({@link Sandbox#allowed}) and are not links ({@link Sandbox#settled}); not
+   * in the files Lotuspad runs commands from nor the repository's config and hooks ({@link
+   * Sandbox#guarded}); every secret hidden, on macOS also those not yet made.
    */
-  Sandbox.Policy policy(Sandbox.Kind kind, Sandbox.Options options) {
-    var writable = new LinkedHashSet<Path>();
-    real(root).ifPresent(writable::add);
-    var g = git;
-    if (g == null) {
-      g = SandboxWrites.gitDir(root);
-      git = g;
+  synchronized Sandbox.Policy policy(Sandbox.Kind kind, Sandbox.Options options) {
+    var d = decided;
+    if (d == null || d.kind() != kind || !d.options().equals(options)) {
+      d = new Decided(kind, options, decide(kind, options));
+      decided = d;
     }
-    real(g).ifPresent(writable::add);
+    return d.policy();
+  }
+
+  private record Decided(Sandbox.Kind kind, Sandbox.Options options, Sandbox.Policy policy) {}
+
+  private Sandbox.Policy decide(Sandbox.Kind kind, Sandbox.Options options) {
+    var writable = new LinkedHashSet<Path>();
+    var project = folder(root);
+    project.ifPresent(writable::add);
+    var repo = project.flatMap(Sandboxes::repo);
+    repo.flatMap(r -> folder(r.common())).ifPresent(writable::add);
     for (var t :
         List.of(
             "/tmp",
@@ -167,16 +182,74 @@ final class Sandboxes {
       }
     }
     var wanted = new ArrayList<Path>();
-    for (var c : Sandbox.caches(home, kind)) {
-      real(c).ifPresent(wanted::add);
-    }
-    for (var f : Sandbox.folders(options.folders(), home)) {
-      real(f).ifPresent(wanted::add);
+    var asked = new ArrayList<>(Sandbox.caches(home, kind));
+    asked.addAll(Sandbox.folders(options.folders(), home));
+    for (var c : asked) {
+      var r = real(c);
+      Sandbox.settled(c, r, r.isPresent() && Files.isDirectory(r.get()), kind)
+          .ifPresent(wanted::add);
     }
     var secrets = new ArrayList<>(hidden);
     secrets.addAll(Sandbox.secrets(home, settings));
     writable.addAll(Sandbox.allowed(wanted, secrets));
-    return new Sandbox.Policy(List.copyOf(writable), hidden, options.network());
+    var readOnly =
+        project
+            .map(p -> Sandbox.guarded(p, ProjectSettings.TRUSTED, repo))
+            .orElse(List.<Sandbox.ReadOnly>of())
+            .stream()
+            .filter(r -> kind == Sandbox.Kind.SEATBELT || Files.exists(r.path(), NOFOLLOW_LINKS))
+            .toList();
+    return new Sandbox.Policy(List.copyOf(writable), readOnly, hidden, options.network());
+  }
+
+  /**
+   * {@code p}'s real path when it is a folder and not itself a link; a folder above it may be one
+   * (a project opened through a link), since a command cannot move what is above the project.
+   */
+  private static Optional<Path> folder(Path p) {
+    return Files.isSymbolicLink(p) ? Optional.empty() : real(p).filter(Files::isDirectory);
+  }
+
+  /** The repository around {@code root}, as git says; empty outside one. Runs git; blocks. */
+  static Optional<Sandbox.Repo> repo(Path root) {
+    try {
+      var p =
+          new ProcessBuilder(
+                  "git",
+                  "-c",
+                  "core.fsmonitor=false",
+                  "-C",
+                  root.toString(),
+                  "rev-parse",
+                  "--path-format=absolute",
+                  "--git-common-dir",
+                  "--absolute-git-dir",
+                  "--git-path",
+                  "hooks")
+              .redirectError(ProcessBuilder.Redirect.DISCARD)
+              .start();
+      var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines();
+      var lines = out.map(String::strip).filter(l -> !l.isEmpty()).toList();
+      if (p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0 && lines.size() == 3) {
+        return Optional.of(
+            new Sandbox.Repo(
+                realOr(Path.of(lines.get(0))),
+                realOr(Path.of(lines.get(1))),
+                realOr(Path.of(lines.get(2)))));
+      }
+      p.destroy();
+    } catch (IOException | RuntimeException e) {
+      // no git
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    return Optional.empty();
+  }
+
+  private static Path realOr(Path p) {
+    var n = p.normalize();
+    return real(n)
+        .orElseGet(() -> real(n.getParent()).map(d -> d.resolve(n.getFileName())).orElse(n));
   }
 
   /**

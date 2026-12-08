@@ -404,10 +404,12 @@ public final class Agents implements AutoCloseable {
    * The {@code PreToolUse} and {@code PostToolUse} hooks around each step's tool calls, for the
    * agent and its subagents. Before: a call a hook denies gets the reason as its result and does
    * not run; one it allows runs without asking; one it asks about is asked of the user now ({@link
-   * #askUser}), in every mode; an input it gives replaces the call's. A call the user already
-   * allowed is not gated again. After: each call that ran is told to the hooks with its result.
-   * Nothing is added when no hook is set. A middleware, so hooks run where AgentScope runs tools,
-   * on virtual threads ({@link #HOOKS}).
+   * #askUser}), in every mode, with the input the hooks left it; an input it gives replaces the
+   * call's, and the session is shown the call again with it. An allow does not answer for running
+   * outside the sandbox ({@link #decision}). A call the user already allowed is not gated again.
+   * After: each call that ran is told to the hooks with its result. Nothing is added when no hook
+   * is set. A middleware, so hooks run where AgentScope runs tools, on virtual threads ({@link
+   * #HOOKS}).
    */
   private final class Gate implements MiddlewareBase {
     @Override
@@ -474,10 +476,16 @@ public final class Agents implements AutoCloseable {
       var event = Lifecycle.Event.PRE_TOOL_USE;
       var reply =
           lifecycle.run(
+              session(key),
               event,
               name,
               event.title() + ":" + name,
               Lifecycle.input(event, hookContext(key), fields));
+      if (stopping.contains(session(key))) {
+        out.addAll(calls.subList(calls.indexOf(call), calls.size()));
+        out.forEach(c -> refuse(agent, ctx, key, c, "The user stopped it."));
+        return List.of();
+      }
       tell(key, reply);
       if (reply.halt()) {
         out.addAll(calls.subList(calls.indexOf(call), calls.size()));
@@ -485,10 +493,19 @@ public final class Agents implements AutoCloseable {
         return List.of();
       }
       var changed = reply.input().isEmpty() ? call : changed(call, reply.input());
-      switch (reply.decision()) {
+      if (changed != call) {
+        listenerOf(key)
+            .accept(
+                new AgentEvent.ToolCall(
+                    changed.getId(),
+                    changed.getName(),
+                    changed.getContent(),
+                    pathOf(changed.getContent())));
+      }
+      switch (decision(changed, reply)) {
         case DENY -> refuse(agent, ctx, key, call, reply.reason("A PreToolUse hook refused it."));
         case ASK -> {
-          if (userAllows(key, call)) {
+          if (userAllows(key, changed)) {
             out.add(changed.withState(ToolCallState.ALLOWED));
           } else {
             refuse(agent, ctx, key, call, "The user said no.");
@@ -499,6 +516,18 @@ public final class Agents implements AutoCloseable {
       }
     }
     return out;
+  }
+
+  /**
+   * What the {@code PreToolUse} hooks decided for {@code call}: as they said, but an allow for
+   * running outside the sandbox counts as no answer, so the user is still asked in every mode (ADR
+   * 0103).
+   */
+  static Lifecycle.Decision decision(ToolUseBlock call, Lifecycle.Reply reply) {
+    return reply.decision() == Lifecycle.Decision.ALLOW
+            && Permissions.OUTSIDE_SANDBOX.equals(call.getName())
+        ? Lifecycle.Decision.NONE
+        : reply.decision();
   }
 
   /** The {@code PostToolUse} hooks told of each of {@code calls} that {@code ended}. Blocks. */
@@ -519,6 +548,7 @@ public final class Agents implements AutoCloseable {
       tell(
           key,
           lifecycle.run(
+              session(key),
               event,
               name,
               event.title() + ":" + name,
@@ -593,6 +623,12 @@ public final class Agents implements AutoCloseable {
   /** Where the session (or subagent) the model names {@code key} is heard. */
   private Consumer<AgentEvent> listenerOf(String key) {
     return tools.listener(key).orElse(e -> {});
+  }
+
+  /** Lotuspad's session that {@code key} is part of, or {@code key} when none is known. */
+  private String session(String key) {
+    var session = owner(key);
+    return session == null ? key : session;
   }
 
   /** Lotuspad's session that the model's session {@code key} (or a subagent's in it) is part of. */
@@ -1559,7 +1595,7 @@ public final class Agents implements AutoCloseable {
                             out),
                     () -> {
                       over(memory(sessionId));
-                      out.accept(new AgentEvent.Finished("", false));
+                      out.accept(new AgentEvent.Finished("", stopping.remove(sessionId)));
                     }),
         emit);
   }
@@ -1574,13 +1610,14 @@ public final class Agents implements AutoCloseable {
   /**
    * The {@code SessionStart} hooks, at session {@code sessionId}'s first request in this agent, and
    * the {@code UserPromptSubmit} hooks on {@code prompt}: the context they add, or nothing when one
-   * blocked the request. Blocks.
+   * blocked the request or the user stopped it while they ran. Blocks.
    */
   private Optional<List<String>> submitted(
       String sessionId, String prompt, Session.Mode mode, Consumer<AgentEvent> out) {
     var key = memory(sessionId);
     owners.put(key, sessionId);
     modes.put(key, mode);
+    stopping.remove(sessionId);
     var added = new ArrayList<String>();
     if (options.sandbox().on() && unboxed.add(sessionId)) {
       var found = Sandboxes.find();
@@ -1593,6 +1630,7 @@ public final class Agents implements AutoCloseable {
       var event = Lifecycle.Event.SESSION_START;
       var reply =
           lifecycle.run(
+              sessionId,
               event,
               source,
               event.title() + ":" + source,
@@ -1603,14 +1641,21 @@ public final class Agents implements AutoCloseable {
       reply.shown().forEach(s -> out.accept(new AgentEvent.Note(s)));
       added.addAll(reply.context());
     }
+    if (stopping.contains(sessionId)) {
+      return Optional.empty();
+    }
     if (lifecycle.any(Lifecycle.Event.USER_PROMPT_SUBMIT)) {
       var event = Lifecycle.Event.USER_PROMPT_SUBMIT;
       var reply =
           lifecycle.run(
+              sessionId,
               event,
               "",
               event.title(),
               Lifecycle.input(event, hookContext(key), Map.of("prompt", prompt)));
+      if (stopping.contains(sessionId)) {
+        return Optional.empty();
+      }
       reply.shown().forEach(s -> out.accept(new AgentEvent.Note(s)));
       if (reply.decision() == Lifecycle.Decision.DENY || reply.halt()) {
         var why = new ArrayList<String>();
@@ -1638,6 +1683,7 @@ public final class Agents implements AutoCloseable {
     var event = Lifecycle.Event.STOP;
     var reply =
         lifecycle.run(
+            session(key),
             event,
             "",
             event.title(),
@@ -1802,14 +1848,15 @@ public final class Agents implements AutoCloseable {
   }
 
   /**
-   * Stops session {@code sessionId}'s run: the agent is interrupted and its stream should end soon
-   * after. When it has not within the grace (a model call or a tool that does not give way), the
-   * stream is cut and the run ends anyway, with the model forgetting the session, whose memory a
-   * cut may leave half written. Any thread.
+   * Stops session {@code sessionId}'s run: its hooks are killed, the agent is interrupted and its
+   * stream should end soon after. When it has not within the grace (a model call or a tool that
+   * does not give way), the stream is cut and the run ends anyway, with the model forgetting the
+   * session, whose memory a cut may leave half written. Any thread.
    */
   public void stop(String sessionId) {
     stopping.add(sessionId);
     paused.remove(sessionId);
+    lifecycle.stop(sessionId);
     agent.interrupt(USER, memory(sessionId));
     var relay = relays.get(sessionId);
     if (relay != null

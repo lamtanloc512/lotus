@@ -39,14 +39,15 @@
   - Exit khác, quá thời gian, hay JSON đọc không được thì thành một dòng lỗi trong session và không quyết định gì.
 - **Nhiều hook, một câu trả lời.** `Lifecycle.Reply` là một monoid. Khi gộp, quyết định mạnh nhất thắng (`deny` hơn `ask` hơn `allow`). Lý do, ngữ cảnh và các dòng hiển thị nối theo thứ tự. Chỉ cần một hook đòi dừng là dừng. Input thay thế lấy cái đầu tiên. Mọi lệnh khớp của một event chạy cùng lúc rồi gộp câu trả lời.
 - **Timeout.** Đặt cho từng lệnh, tính bằng giây. Không đặt thì 600 giây, riêng `UserPromptSubmit` là 30 giây, như Claude Code. Lệnh quá giờ bị kill cùng những gì nó đã khởi động.
+- **Dừng.** Mỗi lần chạy hook thuộc về một session. Dừng thì kill các lệnh hook của session đó cùng những gì chúng đã khởi động (`LifecycleHooks.stop`), và bên gọi bị ngắt khi đang chờ thì tự kill các lệnh của mình. Các lệnh gọi mà hook đang quyết định bị từ chối vì đã dừng, lượt chạy kết thúc như một lần dừng trong thời gian ân hạn, và model giữ nguyên hội thoại (không có "cut off").
 
 **Nơi hook chạy.** `scope.LifecycleHooks` là engine. Mỗi lệnh chạy dưới login shell (giống `execute`), trong thư mục dự án, có biến `CLAUDE_PROJECT_DIR`. Mỗi lệnh chạy trên một virtual thread riêng, output giữ tối đa 64 KB cho mỗi luồng. Bên gọi chờ trên thread của agent, không bao giờ trên thread UI.
 
 - **`PreToolUse` và `PostToolUse`: middleware `Gate`** (`onActing`). Nó bọc các lệnh gọi công cụ của mỗi bước, trước bước kiểm tra quyền của AgentScope, cho cả agent lẫn subagent:
   - lệnh gọi bị hook từ chối nhận lý do làm kết quả và không chạy;
-  - lệnh được hook cho phép thì chạy không hỏi, ở mọi chế độ;
+  - lệnh được hook cho phép thì chạy không hỏi, ở mọi chế độ, trừ `execute_outside_sandbox`: "allow" không trả lời thay cho nó (`Agents.decision`, ADR 0103), thẻ của nó hiện ở mọi chế độ;
   - lệnh hook muốn hỏi thì hỏi người dùng ngay, theo đường duyệt của subagent (`askUser`). Kể cả ở Auto cũng hỏi, nên `ask` không bao giờ yếu hơn chế độ đang dùng;
-  - `updatedInput` thay input của lệnh gọi.
+  - `updatedInput` thay input của lệnh gọi trước khi quyết định bất cứ điều gì: session được hiện lại lệnh gọi với input mới (`AgentEvent.ToolCall` cùng id), nên thẻ mà người dùng trả lời cho thấy đúng thứ sẽ chạy.
 
   Lệnh gọi người dùng đã duyệt thì không qua cổng lần nữa. Sau mỗi bước, mỗi lệnh gọi đã chạy được báo cho `PostToolUse` kèm kết quả. Không có hook nào của hai event này thì middleware không thêm gì.
 - **Ngữ cảnh cho model** (`additionalContext`, góp ý, chữ thường) đi vào một message `<system-reminder>` trước bước kế tiếp của model, qua middleware steering vốn đã thêm các lời nhắn chen ngang của người dùng.
@@ -65,10 +66,10 @@ Chưa làm:
 - **Hook của Lotuspad** nằm trong mục `hooks` của `~/.lotuspad/hooks.json`, cạnh `afterEdit`.
 - **Nhập từ Claude Code.** `Importer` đọc `~/.claude/settings.json` và chép từng hook dạng command vào `hooks.json` (`Lifecycle.put`, giữ nguyên mọi mục và hook khác như đã viết). Sau đó sổ ghi nhập không bao giờ nhập nó lần hai.
 - **Hook nhập từ Claude Code cũng bật cho harness của Lotuspad** (`Ledger.defaults`). Các item khác khi nhập vào đều tắt cho harness này. Một hook đang canh lệnh của Claude Code thì phải canh agent của Lotuspad ngay từ hôm được nhập, không phải chờ người dùng tìm ra công tắc.
-- **Hook riêng của dự án đã tin cậy** (cùng mức tin cậy mà file dự án của Claude Code cần, `ClaudeTrust`): `.claude/settings.json`, `.claude/settings.local.json` và `.lotuspad/hooks.json`, đọc trực tiếp với `Origin.PROJECT`.
+- **Hook riêng của dự án đã tin cậy**: `.claude/settings.json`, `.claude/settings.local.json` và `.lotuspad/hooks.json`, đọc trực tiếp với `Origin.PROJECT`. Mỗi file nằm trong sổ tin cậy (`ClaudeTrust` trên `ProjectSettings.TRUSTED`, nơi cũng chứa `.lotuspad/mcp.json`): được băm, và được hỏi trước mỗi lần chạy agent của Lotuspad hay Claude Code chừng nào nó còn nêu một lệnh chưa được tin cậy đúng như hiện có. `.lotuspad/hooks.json` của dự án vừa clone không chạy gì cho tới khi người dùng tin cậy nó, và file đã đổi kể từ đó thì được hỏi lại. Sandbox không ghi được file nào trong số đó (ADR 0103).
 - **Công tắc theo từng provider.**
   - Agent của Lotuspad chạy các hook đang bật cho nó (`ScopeAgents.lifecycle`).
-  - Claude Code nhận `settings.json` của chính nó, bỏ các hook đã tắt cho nó, thêm các hook riêng của Lotuspad đang bật cho nó (`SetupStore.claudeHooks`, `Lifecycle.edit`, giữ nguyên các loại hook khác như đã viết).
+  - Claude Code nhận `settings.json` của chính nó, bỏ các hook đã tắt cho nó, thêm các hook đang bật cho nó mà không đến từ Claude Code (`SetupStore.claudeHooks`, `Lifecycle.edit`, giữ nguyên các loại hook khác như đã viết). Hook nhập từ Claude Code không bao giờ được trao ngược lại cho nó: hook người dùng xóa khỏi `~/.claude/settings.json` thì biến mất khỏi các lần chạy của Claude Code, còn bản của Lotuspad vẫn còn cho tới khi người dùng gỡ trong Settings. Việc nhập vẫn idempotent: sổ ghi nhập không chép lại hook đã xóa.
   - Codex đọc hook của chính nó; cột của nó không có công tắc.
 - **`afterEdit` vẫn giữ.** Nó là một `PostToolUse` trên các công cụ sửa file, có glob đường dẫn và tham số `{file}`. Nó chạy như trước, ngay trong lệnh sửa, nên thay đổi do formatter của nó nằm trong kết quả của lệnh sửa.
 
@@ -90,6 +91,9 @@ Chưa làm:
 - `PostToolUse` đọc được `Edit` và `file_path` tuyệt đối;
 - hook prompt chặn trước khi gọi model;
 - ngữ cảnh lúc bắt đầu tới được model, và `Stop` chặn một lần thì agent làm tiếp;
-- hook quá thời gian bị kill.
+- hook quá thời gian bị kill;
+- hook `allow` trên `Bash` vẫn để `execute_outside_sandbox` cho thẻ của người dùng, ở Ask lẫn Auto;
+- khi một hook hỏi và một hook khác đổi input, session hiện lệnh đã đổi và câu đồng ý chạy lệnh đó, không phải lệnh của model;
+- Dừng giữa lúc một hook `PreToolUse` chạy chậm thì kill nó và các tiến trình con trong thời gian ân hạn, lệnh sửa không chạy, và hội thoại được giữ.
 
-`ImportLawsTest` và `SetupStoreTest` kiểm phần nhập và công tắc.
+`ImportLawsTest` và `SetupStoreTest` kiểm phần nhập và công tắc, và rằng hook đã xóa ở Claude Code không được trao ngược lại trong khi lần nhập thứ hai không chép gì. `ClaudeTrustLawsTest` và `ProjectSettingsTest` kiểm `.lotuspad/hooks.json` và `.lotuspad/mcp.json` dưới sổ tin cậy.

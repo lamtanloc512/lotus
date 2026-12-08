@@ -2,6 +2,7 @@ package lotus.agent.scope;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
@@ -15,6 +16,7 @@ import io.agentscope.core.model.ToolSchema;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import lotus.agent.AgentEvent;
 import lotus.agent.Json;
 import lotus.agent.Lifecycle;
+import lotus.agent.Sandbox;
 import lotus.agent.Session;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -311,6 +314,119 @@ class LifecycleHooksTest {
       var input = Json.object(Files.readString(log)).orElseThrow();
       assertThat(input.text("transcript_path"))
           .contains(userFolder.resolve("s1.session").toString());
+    }
+  }
+
+  private static ToolUseBlock command(String tool, String line) {
+    return ToolUseBlock.builder()
+        .id("c1")
+        .name(tool)
+        .input(Map.of("command", line, "reason", "it must"))
+        .content(new Json.Obj(Map.of("command", new Json.Str(line))).render())
+        .build();
+  }
+
+  @Example
+  void anAllowHookDoesNotAnswerForRunningOutsideTheSandboxInAskOrAuto() throws IOException {
+    assumeTrue(Sandboxes.find().kind() != Sandbox.Kind.NONE, Sandboxes.find().why());
+    var allow =
+        script(
+            "allow.sh",
+            "cat > /dev/null; echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\","
+                + " \"permissionDecision\": \"allow\"}}'");
+    for (var mode : List.of(Session.Mode.ASK, Session.Mode.AUTO)) {
+      var out = userFolder.resolve("outside-" + mode);
+      var model =
+          SandboxTest.calling(List.of(command(ProjectTools.OUTSIDE, "touch '" + out + "'")));
+      try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+        agents.lifecycle(
+            List.of(new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Bash", allow + "", 0)));
+        var id = "s-" + mode;
+        var events = new ArrayList<AgentEvent>();
+        agents.run(id, "Try it", mode, events::add);
+        assertThat(events.getLast())
+            .as(mode.toString())
+            .isInstanceOfSatisfying(
+                AgentEvent.Approval.class, a -> assertThat(a.calls()).containsExactly("c1"));
+        assertThat(out).doesNotExist();
+        var more = new ArrayList<AgentEvent>();
+        agents.answer(id, Map.of("c1", true), mode, more::add);
+        assertThat(out).as(mode.toString()).exists();
+      }
+    }
+  }
+
+  @Example
+  void theUserIsAskedAboutTheCallAsAHookChangedIt() throws IOException {
+    var ask =
+        script(
+            "ask.sh",
+            "cat > /dev/null; echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\","
+                + " \"permissionDecision\": \"ask\"}}'");
+    var change =
+        script(
+            "change.sh",
+            "cat > /dev/null; echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\","
+                + " \"updatedInput\": {\"command\": \"touch changed.txt\"}}}'");
+    var model = SandboxTest.calling(List.of(command("execute", "touch original.txt")));
+    try (var agents = new Agents(root, model, AgentOptions.DEFAULT, userFolder)) {
+      agents.lifecycle(
+          List.of(
+              new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Bash", ask + "", 0),
+              new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Bash", change + "", 0)));
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Try it", Session.Mode.ASK, events::add);
+      assertThat(events.getLast()).isInstanceOf(AgentEvent.Approval.class);
+      var shown =
+          events.stream()
+              .filter(e -> e instanceof AgentEvent.ToolCall c && c.call().equals("c1"))
+              .map(e -> ((AgentEvent.ToolCall) e).input())
+              .toList();
+      assertThat(shown.getLast()).contains("touch changed.txt").doesNotContain("original");
+      var session = Session.start("s1", Session.Mode.ASK);
+      for (var e : events) {
+        session = Session.apply(session, e);
+      }
+      assertThat(session.toString()).contains("touch changed.txt");
+      agents.answer("s1", Map.of("c1", true), Session.Mode.ASK, e -> {});
+      assertThat(root.resolve("changed.txt")).exists();
+      assertThat(root.resolve("original.txt")).doesNotExist();
+    }
+  }
+
+  @Example
+  void stopDuringASlowHookKillsItAndKeepsTheConversation() throws Exception {
+    var pidFile = userFolder.resolve("hook.pid");
+    var slow = script("slow.sh", "echo $$ > '" + pidFile + "'; sleep 60 & wait");
+    var seen = new CopyOnWriteArrayList<List<Msg>>();
+    try (var agents = new Agents(root, editing(seen), AgentOptions.DEFAULT, userFolder)) {
+      agents.lifecycle(
+          List.of(new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Edit", slow + "", 120)));
+      var events = new CopyOnWriteArrayList<AgentEvent>();
+      var run =
+          Thread.ofVirtual()
+              .start(() ->
+                  agents.run(
+                      "s1", "k1", "Change it", Optional.empty(), Session.Mode.AUTO, events::add));
+      long until = System.nanoTime() + 20_000_000_000L;
+      while (!Files.exists(pidFile) && System.nanoTime() < until) {
+        Thread.sleep(50);
+      }
+      Thread.sleep(200);
+      var hook = ProcessHandle.of(Long.parseLong(Files.readString(pidFile).strip())).orElseThrow();
+      var children = hook.descendants().toList();
+      long t0 = System.nanoTime();
+      agents.stop("s1");
+      run.join(Duration.ofSeconds(10));
+      assertThat(run.isAlive()).isFalse();
+      assertThat((System.nanoTime() - t0) / 1_000_000L).isLessThan(Agents.STOP_GRACE.toMillis());
+      assertThat(hook.isAlive()).isFalse();
+      assertThat(children).noneMatch(ProcessHandle::isAlive);
+      assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old");
+      assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+      assertThat(events)
+          .noneMatch(e -> e instanceof AgentEvent.Note n && n.text().contains("cut it off"));
+      assertThat(agents.remembers("k1")).isTrue();
     }
   }
 }

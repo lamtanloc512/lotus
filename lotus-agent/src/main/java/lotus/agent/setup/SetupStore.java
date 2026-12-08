@@ -311,12 +311,16 @@ public final class SetupStore {
 
   /**
    * Claude Code's own {@code settings} with the hooks it gets here: its own but those switched off
-   * for it, and Lotuspad's own switched on for it. A project's hooks Claude Code reads itself.
+   * for it, and those switched on for it that came from elsewhere than Claude Code. A hook imported
+   * from Claude Code is never handed back to it, so one the user deleted there stays deleted. A
+   * project's hooks Claude Code reads itself. Idempotent: applied to what it gives, it gives that.
    */
   static Optional<String> claudeHooks(Optional<String> settings, Snapshot snapshot) {
     var on = new ArrayList<Lifecycle.Command>();
     for (var e : snapshot.effective(Target.CLAUDE_CODE)) {
-      if (e.origin() != Origin.PROJECT && e.payload() instanceof Effective.Payload.Hook(var c)) {
+      if (e.origin() != Origin.PROJECT
+          && e.origin() != Origin.CLAUDE_CODE
+          && e.payload() instanceof Effective.Payload.Hook(var c)) {
         on.add(c);
       }
     }

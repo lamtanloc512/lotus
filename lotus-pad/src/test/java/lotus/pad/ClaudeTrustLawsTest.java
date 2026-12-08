@@ -2,7 +2,10 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lotus.api.Result;
@@ -30,12 +33,16 @@ class ClaudeTrustLawsTest {
     var settings = Arbitraries.of(HOOK, QUIET, "not json", "{}");
     var local = Arbitraries.of(HOOK, QUIET, "{\"apiKeyHelper\":\"./key\"}");
     var mcp = Arbitraries.of(SERVER, "{}", "{\"mcpServers\":{}}");
-    return Combinators.combine(settings.optional(), local.optional(), mcp.optional())
-        .as((s, l, m) -> {
+    var own = Arbitraries.of(HOOK, "{}", "{\"afterEdit\":[]}");
+    return Combinators.combine(
+            settings.optional(), local.optional(), mcp.optional(), own.optional(), mcp.optional())
+        .as((s, l, m, h, lm) -> {
           var out = new LinkedHashMap<String, String>();
           s.ifPresent(t -> out.put(".claude/settings.json", t));
           l.ifPresent(t -> out.put(".claude/settings.local.json", t));
           m.ifPresent(t -> out.put(".mcp.json", t));
+          h.ifPresent(t -> out.put(".lotuspad/hooks.json", t));
+          lm.ifPresent(t -> out.put(".lotuspad/mcp.json", t));
           return Map.copyOf(out);
         });
   }
@@ -63,6 +70,36 @@ class ClaudeTrustLawsTest {
                 ROOT, Map.of(".claude/settings.json", QUIET, ".mcp.json", "{}"), Trust.NONE))
         .isTrue();
     assertThat(ClaudeTrust.trusted(ROOT, Map.of(), Trust.NONE)).isTrue();
+  }
+
+  @Example
+  void lotuspadsOwnHooksAndServersInAProjectAreAskedAbout() {
+    var asked =
+        ClaudeTrust.questions(
+            ROOT, Map.of(".lotuspad/hooks.json", HOOK, ".lotuspad/mcp.json", SERVER), Trust.NONE);
+    assertThat(asked)
+        .extracting(q -> q.source().file())
+        .containsExactly(ROOT.resolve(".lotuspad/hooks.json"), ROOT.resolve(".lotuspad/mcp.json"));
+    assertThat(asked.getFirst().programs())
+        .containsExactly(new Trust.Program("hook SessionStart", "./x"));
+    assertThat(ClaudeTrust.trusted(ROOT, Map.of(".lotuspad/hooks.json", HOOK), Trust.NONE))
+        .isFalse();
+  }
+
+  @Example
+  void aClonedProjectWithOnlyLotuspadHooksIsNotTrusted() throws IOException {
+    var dir = Files.createTempDirectory("trust-hooks");
+    try {
+      var project = Files.createDirectories(dir.resolve("app"));
+      Files.createDirectories(project.resolve(".lotuspad"));
+      Files.writeString(project.resolve(".lotuspad/hooks.json"), HOOK);
+      assertThat(ClaudeTrust.trusted(project, dir)).isFalse();
+      assertThat(ClaudeTrust.asked(project, dir)).hasSize(1);
+    } finally {
+      try (var walk = Files.walk(dir)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
   }
 
   @Example

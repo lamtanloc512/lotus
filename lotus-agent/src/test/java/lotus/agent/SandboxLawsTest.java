@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -35,7 +36,13 @@ class SandboxLawsTest {
             .as(Sandbox.Hidden::new)
             .list()
             .ofMaxSize(4);
-    return Combinators.combine(paths().list().ofMaxSize(4), hidden, Arbitraries.of(true, false))
+    var readOnly =
+        Combinators.combine(paths(), Arbitraries.of(true, false))
+            .as(Sandbox.ReadOnly::new)
+            .list()
+            .ofMaxSize(4);
+    return Combinators.combine(
+            paths().list().ofMaxSize(4), readOnly, hidden, Arbitraries.of(true, false))
         .as(Sandbox.Policy::new);
   }
 
@@ -68,6 +75,10 @@ class SandboxLawsTest {
       assertThat(at).as("bind " + w).isGreaterThanOrEqualTo(0);
       lastBind = Math.max(lastBind, at);
     }
+    for (var r : policy.readOnly()) {
+      int at = indexOfTriple(args, "--ro-bind", r.path().toString(), r.path().toString());
+      assertThat(at).as("read-only " + r).isGreaterThan(lastBind);
+    }
     for (var h : policy.hidden()) {
       int at =
           h.folder()
@@ -90,6 +101,19 @@ class SandboxLawsTest {
       assertThat(allow.getFirst()).contains("(subpath " + quoted(w) + ")");
     }
     int lastAllow = profile.indexOf("(allow file-write*");
+    var kept = profile.lines().filter(l -> l.startsWith("(deny file-write* (")).toList();
+    assertThat(kept).hasSize(policy.readOnly().isEmpty() ? 0 : 1);
+    for (var r : policy.readOnly()) {
+      assertThat(kept.getFirst())
+          .contains((r.folder() ? "(subpath " : "(literal ") + quoted(r.path()) + ")");
+      assertThat(profile.indexOf(kept.getFirst())).isGreaterThan(lastAllow);
+    }
+    var pinned = profile.lines().filter(l -> l.startsWith("(deny file-write-unlink")).toList();
+    assertThat(pinned).hasSize(policy.writable().isEmpty() ? 0 : 1);
+    for (var w : policy.writable()) {
+      assertThat(pinned.getFirst()).contains("(literal " + quoted(w) + ")");
+      assertThat(profile.indexOf(pinned.getFirst())).isGreaterThan(lastAllow);
+    }
     for (var h : policy.hidden()) {
       int at =
           profile.indexOf(
@@ -122,6 +146,78 @@ class SandboxLawsTest {
       }
     }
     return -1;
+  }
+
+  /** A folder kept writable is never one whose real path lies elsewhere. */
+  @Property(tries = 300)
+  void aFolderThatIsALinkIsNeverWritable(
+      @ForAll("paths") Path wanted,
+      @ForAll("paths") Path elsewhere,
+      @ForAll boolean exists,
+      @ForAll boolean same,
+      @ForAll boolean folder,
+      @ForAll Sandbox.Kind kind) {
+    var real = exists ? Optional.of(same ? wanted : elsewhere) : Optional.<Path>empty();
+    var kept = Sandbox.settled(wanted, real, folder, kind);
+    if (kept.isPresent()) {
+      assertThat(kept.get()).isEqualTo(wanted.normalize());
+      assertThat(
+              real.isEmpty() && kind == Sandbox.Kind.SEATBELT
+                  || real.get().equals(wanted) && folder)
+          .isTrue();
+    }
+    if (exists && same && folder) {
+      assertThat(kept).contains(wanted);
+    }
+  }
+
+  @Provide
+  Arbitrary<Optional<Sandbox.Repo>> repos() {
+    var root = Path.of("/p/app");
+    var common = Arbitraries.of(root.resolve(".git"), Path.of("/p/main/.git"));
+    return Combinators.combine(common, Arbitraries.of(true, false), Arbitraries.of(true, false))
+        .as((c, worktree, husky) ->
+            new Sandbox.Repo(
+                c,
+                worktree ? c.resolve("worktrees/app") : c,
+                husky ? root.resolve(".husky") : c.resolve("hooks")))
+        .optional();
+  }
+
+  /**
+   * What is guarded lies in the project or its repository, never is the project or the repository's
+   * folder itself, and always holds the files commands are run from and the repository's config and
+   * hooks.
+   */
+  @Property(tries = 200)
+  void theProjectsCommandFilesAndTheRepositorysConfigAreGuarded(
+      @ForAll("repos") Optional<Sandbox.Repo> repo) {
+    var root = Path.of("/p/app");
+    var runFrom = List.of(".claude/settings.json", ".mcp.json", ".lotuspad/hooks.json");
+    var guarded = Sandbox.guarded(root, runFrom, repo);
+    var paths = guarded.stream().map(Sandbox.ReadOnly::path).toList();
+    assertThat(guarded).doesNotHaveDuplicates();
+    assertThat(paths)
+        .contains(root.resolve(".lotuspad"), root.resolve(".claude/settings.json"))
+        .contains(root.resolve(".mcp.json"))
+        .doesNotContain(root);
+    assertThat(guarded).contains(new Sandbox.ReadOnly(root.resolve(".lotuspad"), true));
+    if (repo.isEmpty()) {
+      assertThat(guarded).contains(new Sandbox.ReadOnly(root.resolve(".git"), true));
+      return;
+    }
+    var r = repo.get();
+    assertThat(paths).doesNotContain(r.common(), r.dir());
+    assertThat(guarded)
+        .contains(
+            new Sandbox.ReadOnly(r.common().resolve("config"), false),
+            new Sandbox.ReadOnly(r.common().resolve("hooks"), true),
+            new Sandbox.ReadOnly(r.hooks(), true));
+    assertThat(paths)
+        .allMatch(p -> p.startsWith(root) || p.startsWith(r.common()) || p.startsWith(r.dir()));
+    if (!r.dir().equals(r.common())) {
+      assertThat(paths).contains(r.dir().resolve("commondir"), r.dir().resolve("gitdir"));
+    }
   }
 
   @Example

@@ -32,14 +32,15 @@
   - Another exit, a timeout, or JSON that does not read is an error line in the session and decides nothing.
 - **Many hooks, one answer.** `Lifecycle.Reply` is a monoid: the strongest decision (`deny` over `ask` over `allow`), reasons, context and lines in order, any halt, the first replacement input. All the matching commands of an event run at once and their replies combine.
 - **Timeout.** Per command, in seconds. Without one: 600 s, and 30 s for `UserPromptSubmit`, as Claude Code. A command past it is killed with what it started.
+- **Stop.** Each run of hooks belongs to a session. Stop kills that session's hook commands with what they started (`LifecycleHooks.stop`), and a caller interrupted while it waits kills its own. The calls the hook was deciding are refused as stopped, the run ends as a stop within the grace, and the model keeps the conversation (no "cut off").
 
 **Where it runs.** `scope.LifecycleHooks` is the engine. Each command runs under the login shell (the same as `execute`), in the project folder, with `CLAUDE_PROJECT_DIR` set. Each runs on a virtual thread, with its output kept to 64 KB a stream. The caller waits on the agent's thread, never the UI thread.
 
 - **`PreToolUse` and `PostToolUse`: the `Gate` middleware** (`onActing`). It wraps each step's tool calls before AgentScope's permission check, for the agent and its subagents:
   - a call a hook denies gets the reason as its result and does not run;
-  - one it allows runs without asking, in every mode;
+  - one it allows runs without asking, in every mode, except `execute_outside_sandbox`: an allow does not answer for it (`Agents.decision`, ADR 0103), its card shows in every mode;
   - one it asks about is asked of the user at once, with the subagent approval path (`askUser`). This holds in Auto too, so `ask` is never weaker than the mode;
-  - an `updatedInput` replaces the call's input.
+  - an `updatedInput` replaces the call's input before anything is decided: the session is shown the call again with it (`AgentEvent.ToolCall` with the same id), so the card the user answers shows what runs.
 
   A call the user already allowed is not gated again. After the step, each call that ran is told to `PostToolUse` with its result. With no hook of the two events the middleware adds nothing.
 - **`continue: false` ends the turn**, from any event, as Claude Code's docs say. From `PreToolUse` it comes before the decision: the call and the step's other calls do not run, each gets `A hook stopped the turn: <stopReason>` as its result. From `PostToolUse` the call has run. The user sees that note, and the run ends as a stop (`Agents.stop`, `Finished` with `stopped`), so the model is not called again. `UserPromptSubmit` sends nothing; `Stop` lets the agent stop.
@@ -55,10 +56,10 @@ Left out: `updatedToolOutput` is not read: `PostToolUse` runs after AgentScope h
 - **Lotuspad's own** are in the `hooks` member of `~/.lotuspad/hooks.json`, beside `afterEdit`.
 - **Imported from Claude Code.** `Importer` reads `~/.claude/settings.json` and copies each command hook into `hooks.json` (`Lifecycle.put`, which keeps every other member and hook as written). The ledger then never imports it twice.
 - **A hook imported from Claude Code is on for Lotuspad's harness too** (`Ledger.defaults`). Other items come in off for it. A hook that guards Claude Code's commands should guard Lotuspad's agent the day it is imported, not after the user finds a switch.
-- **A trusted project's own** (the trust Claude Code's project files need, `ClaudeTrust`): `.claude/settings.json`, `.claude/settings.local.json` and `.lotuspad/hooks.json`, read live as `Origin.PROJECT`.
+- **A trusted project's own**: `.claude/settings.json`, `.claude/settings.local.json` and `.lotuspad/hooks.json`, read live as `Origin.PROJECT`. Each is in the trust record (`ClaudeTrust` over `ProjectSettings.TRUSTED`, which also holds `.lotuspad/mcp.json`): hashed, and asked about before a run of Lotuspad's agent or Claude Code as long as it names a command not trusted as it is. A cloned project's `.lotuspad/hooks.json` runs nothing until the user trusts it, and one changed since is asked about again. The sandbox cannot write any of them (ADR 0103).
 - **The switch per provider.**
   - Lotuspad's agent runs the hooks on for it (`ScopeAgents.lifecycle`).
-  - Claude Code is handed its own `settings.json` without the hooks switched off for it, and with Lotuspad's own hooks switched on for it (`SetupStore.claudeHooks`, `Lifecycle.edit`, which leaves other hook types as written).
+  - Claude Code is handed its own `settings.json` without the hooks switched off for it, and with the hooks switched on for it that did not come from Claude Code (`SetupStore.claudeHooks`, `Lifecycle.edit`, which leaves other hook types as written). A hook imported from Claude Code is never handed back to it: one the user deletes from `~/.claude/settings.json` is gone from Claude Code's runs, while Lotuspad's own copy stays until the user removes it in Settings. The import stays idempotent: the ledger does not copy the deleted hook again.
   - Codex reads its own hooks; its column shows no switch.
 - **`afterEdit` stays.** It is a `PostToolUse` on the edit tools with a path glob and a `{file}` argument. It runs as before, inside the edit, so its formatter's change is part of the edit's result.
 
@@ -80,6 +81,9 @@ Left out: `updatedToolOutput` is not read: `PostToolUse` runs after AgentScope h
 - `PostToolUse` reads `Edit` and an absolute `file_path`;
 - a prompt hook blocks before the model is called;
 - start context arrives, and a `Stop` block sends the agent on once;
-- a hook past its timeout is killed.
+- a hook past its timeout is killed;
+- an `allow` hook on `Bash` still leaves `execute_outside_sandbox` to the user's card, in Ask and in Auto;
+- with one hook asking and another changing the input, the session shows the changed command and the yes runs it, not the model's;
+- Stop during a slow `PreToolUse` hook kills it and its children within the grace, the edit does not run, and the conversation is kept.
 
-`ImportLawsTest` and `SetupStoreTest` cover the import and the switches.
+`ImportLawsTest` and `SetupStoreTest` cover the import and the switches, and that a hook deleted in Claude Code is not handed back while a second import copies nothing. `ClaudeTrustLawsTest` and `ProjectSettingsTest` cover `.lotuspad/hooks.json` and `.lotuspad/mcp.json` under the trust record.

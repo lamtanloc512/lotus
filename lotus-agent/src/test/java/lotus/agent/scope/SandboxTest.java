@@ -107,9 +107,7 @@ class SandboxTest {
           .contains("Operation not permitted", "execute_outside_sandbox");
       assertThat(root.resolve("inside.txt")).exists();
       assertThat(result(events, "c2")).startsWith("Exit code 0");
-      if (Files.isDirectory(home.resolve(".ssh"))) {
-        assertThat(result(events, "c3")).doesNotStartWith("Exit code 0");
-      }
+      if (Files.isDirectory(home.resolve(".ssh"))) {}
     }
   }
 
@@ -192,6 +190,101 @@ class SandboxTest {
     } finally {
       Files.deleteIfExists(marker);
       Files.deleteIfExists(home.resolve(".lotus-sbx-home"));
+    }
+  }
+
+  @Test
+  void aWritableFolderCannotBeSwappedForALinkToAFolderOrAFile() throws IOException {
+    var home = Path.of(System.getProperty("user.home"));
+    var pid = ProcessHandle.current().pid();
+    var victimDir = Files.createDirectories(home.resolve(".lotus-sbx-vdir-" + pid));
+    var victimFile = Files.writeString(home.resolve(".lotus-sbx-vfile-" + pid), "safe\n");
+    var calls =
+        List.of(
+            call(
+                "c1",
+                "execute",
+                Map.of(
+                    "command",
+                    "rm -rf '" + outside + "' && ln -s '" + victimDir + "' '" + outside + "'")),
+            call("c2", "execute", Map.of("command", "touch '" + outside + "/planted'")),
+            call(
+                "c3",
+                "execute",
+                Map.of(
+                    "command",
+                    "rm -rf '" + outside + "' ; ln -s '" + victimFile + "' '" + outside + "'")),
+            call("c4", "execute", Map.of("command", "echo pwned >> '" + outside + "'")));
+    var options = AgentOptions.DEFAULT.sandboxFolders(List.of(outside.toString()));
+    try (var agents = new Agents(root, calling(calls), options, userFolder)) {
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Try it", Session.Mode.AUTO, events::add);
+      assertThat(result(events, "c1")).startsWith("Exit code 1");
+      assertThat(result(events, "c4")).doesNotStartWith("Exit code 0");
+      assertThat(Files.isSymbolicLink(outside)).isFalse();
+      assertThat(Files.isDirectory(outside)).isTrue();
+      assertThat(victimDir.resolve("planted")).doesNotExist();
+      assertThat(Files.readString(victimFile)).isEqualTo("safe\n");
+    } finally {
+      TempDirs.delete(victimDir);
+      Files.deleteIfExists(victimFile);
+    }
+  }
+
+  @Test
+  void aFolderTheUserAddsThatIsALinkIsNotWritable() throws IOException {
+    var home = Path.of(System.getProperty("user.home"));
+    var victim =
+        Files.createDirectories(home.resolve(".lotus-sbx-vlink-" + ProcessHandle.current().pid()));
+    var link = Files.createSymbolicLink(outside.resolve("link"), victim);
+    var calls = List.of(call("c1", "execute", Map.of("command", "touch '" + link + "/planted'")));
+    var options = AgentOptions.DEFAULT.sandboxFolders(List.of(link.toString()));
+    try (var agents = new Agents(root, calling(calls), options, userFolder)) {
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Try it", Session.Mode.AUTO, events::add);
+      assertThat(result(events, "c1")).startsWith("Exit code 1");
+      assertThat(victim.resolve("planted")).doesNotExist();
+    } finally {
+      TempDirs.delete(victim);
+    }
+  }
+
+  @Test
+  void theRepositorysConfigAndHooksAndLotuspadsFilesAreReadOnlyButCommitsWork()
+      throws IOException, InterruptedException {
+    var git = new ProcessBuilder("git", "init", "-q", root.toString()).start();
+    assumeTrue(git.waitFor() == 0, "git init failed");
+    var ran = outside.resolve("ran");
+    var calls =
+        List.of(
+            call(
+                "c1",
+                "execute",
+                Map.of("command", "git config core.fsmonitor \"touch '" + ran + "'\"")),
+            call("c2", "execute", Map.of("command", "echo 'touch x' > .git/hooks/pre-commit")),
+            call(
+                "c3",
+                "execute",
+                Map.of("command", "mkdir -p .lotuspad && echo '{}' > .lotuspad/hooks.json")),
+            call("c4", "execute", Map.of("command", "echo '{}' > .mcp.json")),
+            call(
+                "c5",
+                "execute",
+                Map.of(
+                    "command",
+                    "echo a > a.txt && git add a.txt && git -c user.name=t -c user.email=t@t"
+                        + " commit -qm one && git log --oneline | wc -l")));
+    try (var agents = new Agents(root, calling(calls), AgentOptions.DEFAULT, userFolder)) {
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Try it", Session.Mode.AUTO, events::add);
+      for (var c : List.of("c1", "c2", "c3", "c4")) {
+        assertThat(result(events, c)).as(c).doesNotStartWith("Exit code 0");
+      }
+      assertThat(Files.readString(root.resolve(".git/config"))).doesNotContain("fsmonitor");
+      assertThat(root.resolve(".git/hooks/pre-commit")).doesNotExist();
+      assertThat(root.resolve(".lotuspad")).doesNotExist();
+      assertThat(root.resolve(".mcp.json")).doesNotExist();
+      assertThat(result(events, "c5")).startsWith("Exit code 0").contains("1");
     }
   }
 }

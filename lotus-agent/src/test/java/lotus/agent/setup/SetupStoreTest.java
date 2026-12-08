@@ -163,6 +163,19 @@ class SetupStoreTest {
     assertThat(hooks(store.read(project, false).effective(Target.LOTUS))).containsExactly(GUARD);
   }
 
+  @Test
+  void aHookDeletedInClaudeCodeIsNotHandedBackAndTheImportStaysIdempotent() throws IOException {
+    new Importer(store).run();
+    var file = home.resolve(".claude/settings.json");
+    var without = Lifecycle.edit(Files.readString(file), c -> true, List.of()).orElseThrow();
+    Files.writeString(file, without);
+
+    var handed = SetupStore.claudeHooks(Optional.of(without), store.read(project, false));
+    assertThat(handed.map(t -> Lifecycle.parse(t).commands())).contains(List.of());
+    assertThat(SetupStore.claudeHooks(handed, store.read(project, false))).isEqualTo(handed);
+    assertThat(new Importer(store).run().copied()).isEmpty();
+  }
+
   private static List<Lifecycle.Command> hooks(List<Effective.Entry> entries) {
     var out = new ArrayList<Lifecycle.Command>();
     for (var e : entries) {

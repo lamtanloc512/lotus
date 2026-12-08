@@ -51,6 +51,19 @@ class ProjectSettingsTest {
   }
 
   @Example
+  void lotuspadsOwnHooksAndServersAreListed() {
+    var hooks =
+        "{\"hooks\": {\"PreToolUse\": [{\"hooks\": [{\"command\": \"./guard\"}]}]},"
+            + " \"apiKeyHelper\": \"./not-read-here\"}";
+    assertThat(ProjectSettings.runs(".lotuspad/hooks.json", hooks))
+        .containsExactly(new Run("hook PreToolUse", "./guard"));
+    assertThat(
+            ProjectSettings.runs(
+                ".lotuspad/mcp.json", "{\"mcpServers\": {\"db\": {\"command\": \"npx\"}}}"))
+        .containsExactly(new Run("MCP server db", "npx"));
+  }
+
+  @Example
   void settingsThatRunNothingListNothing() {
     assertThat(
             ProjectSettings.runs(
