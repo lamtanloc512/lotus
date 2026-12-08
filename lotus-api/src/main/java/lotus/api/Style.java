@@ -56,6 +56,7 @@ public final class Style {
   private final Boolean clip;
   private final Boolean passThrough;
   private final Boolean reveal;
+  private final String hoverGroup;
   private final Boolean noWrap;
   private final Boolean wraps;
   private final Integer giveUp;
@@ -102,6 +103,7 @@ public final class Style {
     clip = b.clip;
     passThrough = b.passThrough;
     reveal = b.reveal;
+    hoverGroup = b.hoverGroup;
     noWrap = b.noWrap;
     wraps = b.wraps;
     giveUp = b.giveUp;
@@ -165,6 +167,7 @@ public final class Style {
       if (other.clip != null) b.clip = other.clip;
       if (other.passThrough != null) b.passThrough = other.passThrough;
       if (other.reveal != null) b.reveal = other.reveal;
+      if (other.hoverGroup != null) b.hoverGroup = other.hoverGroup;
       if (other.noWrap != null) b.noWrap = other.noWrap;
       if (other.wraps != null) b.wraps = other.wraps;
       if (other.giveUp != null) b.giveUp = other.giveUp;
@@ -412,6 +415,16 @@ public final class Style {
   public Style hover(Style extra) {
     Objects.requireNonNull(extra, "extra");
     return with(b -> b.hover = b.hover == null ? extra : b.hover.combine(extra));
+  }
+
+  /**
+   * Boxes that name the same {@code group} are hovered together: while the pointer is over one of
+   * them (or over anything inside it), each shows its {@link #hover} style, as the pieces of one
+   * link that wraps across lines do. Not inherited.
+   */
+  public Style hoverGroup(String group) {
+    Objects.requireNonNull(group, "group");
+    return with(b -> b.hoverGroup = group);
   }
 
   /**
@@ -863,6 +876,11 @@ public final class Style {
     return Optional.ofNullable(hover);
   }
 
+  /** The group of boxes this box is hovered with, if set; see {@link #hoverGroup(String)}. */
+  public Optional<String> hoverGroup() {
+    return Optional.ofNullable(hoverGroup);
+  }
+
   /** How colour changes animate, if they do. */
   public Optional<Spring> transition() {
     return Optional.ofNullable(transition);
@@ -899,6 +917,7 @@ public final class Style {
         && Objects.equals(clip, s.clip)
         && Objects.equals(passThrough, s.passThrough)
         && Objects.equals(reveal, s.reveal)
+        && Objects.equals(hoverGroup, s.hoverGroup)
         && Objects.equals(noWrap, s.noWrap)
         && Objects.equals(wraps, s.wraps)
         && Objects.equals(giveUp, s.giveUp)
@@ -948,6 +967,7 @@ public final class Style {
         clip,
         passThrough,
         reveal,
+        hoverGroup,
         noWrap,
         wraps,
         giveUp,
@@ -997,6 +1017,7 @@ public final class Style {
     append(b, "clip", clip);
     append(b, "passThrough", passThrough);
     append(b, "reveal", reveal);
+    append(b, "hoverGroup", hoverGroup);
     append(b, "noWrap", noWrap);
     append(b, "wraps", wraps);
     append(b, "giveUp", giveUp);
@@ -1073,6 +1094,7 @@ public final class Style {
     Boolean clip;
     Boolean passThrough;
     Boolean reveal;
+    String hoverGroup;
     Boolean noWrap;
     Boolean wraps;
     Integer giveUp;
@@ -1121,6 +1143,7 @@ public final class Style {
       clip = s.clip;
       passThrough = s.passThrough;
       reveal = s.reveal;
+      hoverGroup = s.hoverGroup;
       noWrap = s.noWrap;
       wraps = s.wraps;
       giveUp = s.giveUp;

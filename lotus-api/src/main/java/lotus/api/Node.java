@@ -223,6 +223,11 @@ public sealed interface Node<M>
       return style(Style.empty().hover(extra));
     }
 
+    /** Hovers this box with every box of {@code group}; see {@link Style#hoverGroup}. */
+    public Box<M> hoverGroup(String group) {
+      return style(Style.empty().hoverGroup(group));
+    }
+
     /** Animates this box's colour changes on {@code spring}; see {@link Style#transition}. */
     public Box<M> transition(Spring spring) {
       return style(Style.empty().transition(spring));

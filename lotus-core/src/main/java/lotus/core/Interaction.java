@@ -5649,18 +5649,37 @@ public final class Interaction {
   /** Off in a test that checks the memo of {@link #sync} changes nothing (`MotionTest`). */
   static volatile boolean syncMemo = true;
 
-  /** The ids of the boxes under the pointer. */
+  /**
+   * The ids of the boxes under the pointer, and of every box that shares a {@link Style#hoverGroup}
+   * with one of them.
+   */
   private static <M> Set<NodeId> hovered(State<M> state, Measured<M> placed) {
     var out = new HashSet<NodeId>();
-    state
-        .hover()
-        .flatMap(p -> FocusTree.at(placed, p))
-        .ifPresent(t -> {
-          var steps = t.id().steps();
-          for (int depth = 0; depth <= steps.size(); depth++) {
-            out.add(new NodeId(steps.subList(0, depth)));
-          }
-        });
+    var at = state.hover().flatMap(p -> FocusTree.at(placed, p));
+    if (at.isEmpty()) {
+      return out;
+    }
+    var steps = at.get().id().steps();
+    for (int depth = 0; depth <= steps.size(); depth++) {
+      out.add(new NodeId(steps.subList(0, depth)));
+    }
+    Set<String> groups = null;
+    for (var box : at.get().path()) {
+      if (box.content() instanceof Node.Box<M> b && b.style().hoverGroup().isPresent()) {
+        if (groups == null) {
+          groups = new HashSet<>();
+        }
+        groups.add(b.style().hoverGroup().get());
+      }
+    }
+    if (groups != null) {
+      for (var spot : placed.index().styled()) {
+        if (spot.box().content() instanceof Node.Box<M> b
+            && b.style().hoverGroup().filter(groups::contains).isPresent()) {
+          out.add(spot.id());
+        }
+      }
+    }
     return out;
   }
 

@@ -116,6 +116,10 @@ final class Gen {
         .flatMap(
             s -> Arbitraries.of(true, false).injectNull(0.7).map(c -> c == null ? s : s.noWrap(c)))
         .flatMap(s ->
+            Arbitraries.of("link-1", "link-2")
+                .injectNull(0.7)
+                .map(g -> g == null ? s : s.hoverGroup(g)))
+        .flatMap(s ->
             Arbitraries.integers()
                 .between(0, 6)
                 .injectNull(0.7)

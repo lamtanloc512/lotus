@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.offset;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -843,6 +844,32 @@ class FilePreviewTest {
     assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
     Files.delete(bundle);
     Files.delete(outside);
+  }
+
+  /**
+   * A path too long for one piece is drawn as several, and the pointer on any of them fades them
+   * all: the whole link answers, not the piece under the pointer.
+   */
+  @Example
+  void theWholeOfALongPathLinkFadesUnderThePointer() {
+    var app = asked("See (`ModelExecutionContext.java:286`) for it.");
+    var grouped =
+        find(
+            app.measured().root(),
+            b ->
+                b.content() instanceof Node.Box<Pad.Msg> box
+                    && box.style().hoverGroup().isPresent());
+    assertThat(grouped).as("the path is drawn in several pieces").hasSizeGreaterThan(1);
+    assertThat(grouped.stream().map(b -> ((Node.Box<Pad.Msg>) b.content()).style().hoverGroup()))
+        .as("one group")
+        .containsOnly(((Node.Box<Pad.Msg>) grouped.getFirst().content()).style().hoverGroup());
+    var first = grouped.getFirst().bounds().center();
+    app.hover(first.x(), first.y());
+    var overlay = app.overlay();
+    for (var b : grouped) {
+      var own = ((Node.Box<Pad.Msg>) b.content()).style();
+      assertThat(overlay.styleOf(b, own).opacity()).hasValueCloseTo(0.7, offset(1e-6));
+    }
   }
 
   @Example

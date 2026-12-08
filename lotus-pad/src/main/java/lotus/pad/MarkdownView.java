@@ -234,7 +234,8 @@ final class MarkdownView {
 
   /**
    * A link under the pointer: faded a little, every piece of it alike, instead of a tint behind one
-   * word.
+   * word. The pieces of one link in a line (its words, and the fragments of a long one) share a
+   * {@link Style#hoverGroup}, so the whole link fades wherever the pointer is on it.
    */
   private static final Style LINK_HOVER = Style.empty().opacity(0.7f);
 
@@ -282,6 +283,7 @@ final class MarkdownView {
     }
     var words = new ArrayList<Node.Keyed<Pad.Msg>>();
     var word = new ArrayList<Piece>();
+    var scope = Integer.toHexString(System.identityHashCode(spans));
     for (var span : spans) {
       if (span instanceof Markdown.Text run && run.code() && run.text().length() <= CODE_WORD) {
         word.add(new Piece(run.text(), run)); // a short code span stays whole: `mvn -q test`
@@ -299,7 +301,7 @@ final class MarkdownView {
               var last = word.removeLast();
               word.add(last.withText(last.text() + " "));
             }
-            endWord(word, words, size, weight, look, k);
+            endWord(word, words, scope, size, weight, look, k);
           } else {
             word.add(new Piece(text.substring(i, j), run));
           }
@@ -307,7 +309,7 @@ final class MarkdownView {
         }
       }
     }
-    endWord(word, words, size, weight, look, k);
+    endWord(word, words, scope, size, weight, look, k);
     return k.ui().row(words).wraps().align(Align.CENTER);
   }
 
@@ -319,6 +321,7 @@ final class MarkdownView {
   private static void endWord(
       List<Piece> word,
       List<Node.Keyed<Pad.Msg>> words,
+      String scope,
       Type size,
       FontWeight weight,
       Look look,
@@ -327,7 +330,7 @@ final class MarkdownView {
       return;
     }
     for (var fragment : cut(word)) {
-      words.add(fragment(fragment, word, size, weight, look, k).key(words.size()));
+      words.add(fragment(fragment, word, scope, size, weight, look, k).key(words.size()));
     }
     word.clear();
   }
@@ -404,6 +407,7 @@ final class MarkdownView {
   private static Node<Pad.Msg> fragment(
       List<Piece> fragment,
       List<Piece> word,
+      String scope,
       Type size,
       FontWeight weight,
       Look look,
@@ -488,6 +492,7 @@ final class MarkdownView {
                 .onPressHeld("mod", look.held().get().apply(path, ""))
                 .cursor(Cursor.HAND)
                 .hover(LINK_HOVER)
+                .hoverGroup(scope + " " + path)
                 .tooltip(
                     "Show beside \u00b7 "
                         + (Platform.current() == Platform.MAC ? "\u2318" : "Ctrl")
@@ -500,6 +505,7 @@ final class MarkdownView {
                 .onPress(look.link().apply(address))
                 .cursor(Cursor.HAND)
                 .hover(LINK_HOVER)
+                .hoverGroup(scope + " " + address)
                 .tooltip(address);
         // the whole word pressed, as the element it names: "Pad.update" though its pieces differ in
         // style
