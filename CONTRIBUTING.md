@@ -53,7 +53,7 @@ short:
 
 1. Fork the repository and branch from the newest `main`.
 2. Keep each pull request to one subject, with tests and docs in the same change.
-3. Run `mvn -q verify` before you push.
+3. Run `mvn -q spotless:apply` (Java is formatted with google-java-format 2.0.0) and `mvn -q verify` before you push.
 4. Describe what changed and why. Include screenshots for anything you can see.
 
 By sending a contribution, you agree that it is licensed under the [Apache License 2.0](LICENSE), like the rest of

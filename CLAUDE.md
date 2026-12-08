@@ -102,6 +102,8 @@ mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 Look at the PNGs before calling a UI change done.
 
+Java is formatted with google-java-format 2.0.0 (Google style: 2-space indent, 100 columns) through Spotless, set in the root `pom.xml`: `mvn spotless:apply` formats every module's sources and tests, `mvn spotless:check` checks them, and run `spotless:apply` before committing (`verify` does not enforce it yet). The root `.editorconfig` says the same for editors. `.git-blame-ignore-revs` lists the formatting commits, which `git blame` skips (`git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
 Each Maven module is a JPMS module (`src/main/java/module-info.java`). Tests use JUnit 5, jqwik and AssertJ and run on the class path. Lotuspad's tests hold macOS's conventions on every machine (`-Dlotus.platform=mac` in `lotus-pad/pom.xml`; `Platform.current()` reads `lotus.platform` before `os.name`): they drive a headless window as a Mac, so the key map must be the Mac's too. A test about another platform's keys passes that platform explicitly.
 
 ## Working with the repo

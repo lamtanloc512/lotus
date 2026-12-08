@@ -104,6 +104,8 @@ mvn -q -pl lotus-pad dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 Xem các file PNG trước khi coi một thay đổi UI là xong.
 
+Java được định dạng bằng google-java-format 2.0.0 (kiểu Google: thụt lề 2 dấu cách, 100 cột) qua Spotless, cấu hình trong `pom.xml` gốc: `mvn spotless:apply` định dạng mã nguồn và test của mọi module, `mvn spotless:check` kiểm tra chúng, và chạy `spotless:apply` trước khi commit (`verify` chưa bắt buộc). `.editorconfig` ở gốc nói điều tương tự cho trình soạn thảo. `.git-blame-ignore-revs` liệt kê các commit định dạng, `git blame` bỏ qua chúng (`git config blame.ignoreRevsFile .git-blame-ignore-revs`).
+
 Mỗi module Maven là một module JPMS (`src/main/java/module-info.java`). Test dùng JUnit 5, jqwik và AssertJ, chạy trên class path. Test của Lotuspad giữ quy ước của macOS trên mọi máy (`-Dlotus.platform=mac` trong `lotus-pad/pom.xml`; `Platform.current()` đọc `lotus.platform` trước `os.name`): chúng điều khiển cửa sổ headless như một máy Mac, nên bảng phím cũng phải là của Mac. Test về phím của nền tảng khác thì truyền nền tảng đó một cách tường minh.
 
 ## Làm việc với repo

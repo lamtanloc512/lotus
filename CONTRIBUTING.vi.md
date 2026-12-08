@@ -54,7 +54,7 @@ Tóm tắt:
 
 1. Fork repository và tạo nhánh từ `main` mới nhất.
 2. Mỗi pull request chỉ một chủ đề, có test và tài liệu đi kèm trong cùng thay đổi.
-3. Chạy `mvn -q verify` trước khi push.
+3. Chạy `mvn -q spotless:apply` (Java được định dạng bằng google-java-format 2.0.0) và `mvn -q verify` trước khi push.
 4. Mô tả những gì đã đổi và vì sao. Kèm ảnh chụp cho mọi thứ nhìn thấy được.
 
 Khi gửi đóng góp, bạn đồng ý rằng nó được cấp phép theo [Apache License 2.0](LICENSE), như phần còn lại của dự án.
