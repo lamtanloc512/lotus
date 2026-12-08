@@ -2,6 +2,7 @@ package lotus.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -49,6 +50,31 @@ class PermissionsLawsTest {
     var rule = Permissions.ruleFor(call);
     assertThat(rule).isPresent();
     assertThat(Permissions.allowed(List.of(rule.get()), call)).isTrue();
+  }
+
+  @Property(tries = 300)
+  void noRuleRunsACommandOutsideTheSandbox(
+      @ForAll("calls") Permissions.Call other,
+      @ForAll("anyRules") List<String> rules,
+      @ForAll("commandLines") String command) {
+    var outside = new Permissions.Call(Permissions.OUTSIDE_SANDBOX, command, "", "");
+    var all = new ArrayList<>(rules);
+    Permissions.ruleFor(other).ifPresent(all::add);
+    all.addAll(List.of("*", "tool:*", command));
+    assertThat(Permissions.allowed(all, outside)).isFalse();
+    assertThat(Permissions.ruleFor(outside)).isEmpty();
+  }
+
+  @Provide
+  Arbitrary<List<String>> anyRules() {
+    return Arbitraries.of("*", "tool:*", "tool:execute_outside_sandbox", "touch *", "edit:**")
+        .list()
+        .ofMaxSize(4);
+  }
+
+  @Provide
+  Arbitrary<String> commandLines() {
+    return Arbitraries.of("touch ~/x", "mvn test", "rm -rf build", "git push");
   }
 
   @Property(tries = 500)

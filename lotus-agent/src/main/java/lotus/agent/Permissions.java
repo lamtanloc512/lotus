@@ -40,6 +40,12 @@ public final class Permissions {
       List.of("write_file", "edit_file", "multi_edit", "notebook_edit");
 
   /**
+   * The tool that runs a command outside the sandbox (ADR 0103): no rule allows it and none is
+   * offered for it, so the user is asked each time.
+   */
+  public static final String OUTSIDE_SANDBOX = "execute_outside_sandbox";
+
+  /**
    * A tool call as the rules see it.
    *
    * @param tool the tool's name
@@ -70,6 +76,9 @@ public final class Permissions {
   public static boolean allowed(List<String> rules, Call call) {
     Objects.requireNonNull(rules, "rules");
     Objects.requireNonNull(call, "call");
+    if (call.tool().equals(OUTSIDE_SANDBOX)) {
+      return false;
+    }
     if (call.tool().equals("execute") || call.tool().equals("start_background")) {
       return Commands.allowed(
           rules.stream()
@@ -107,6 +116,9 @@ public final class Permissions {
    * for a call no rule covers (or that names nothing to allow).
    */
   public static Optional<String> ruleFor(Call call) {
+    if (call.tool().equals(OUTSIDE_SANDBOX)) {
+      return Optional.empty();
+    }
     if (call.tool().equals("execute") || call.tool().equals("start_background")) {
       var c = call.command().strip().replaceAll("\\s+", " ");
       return c.isEmpty() || c.contains("`") || c.contains("$(") ? Optional.empty() : Optional.of(c);

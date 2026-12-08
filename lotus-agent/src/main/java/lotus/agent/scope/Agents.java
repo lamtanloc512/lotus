@@ -70,6 +70,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
@@ -82,6 +83,7 @@ import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.Permissions;
 import lotus.agent.PlanReview;
+import lotus.agent.Sandbox;
 import lotus.agent.Session;
 import lotus.agent.Skills;
 import lotus.agent.Todo;
@@ -190,6 +192,9 @@ public final class Agents implements AutoCloseable {
    * taken by {@link Steering}.
    */
   private final Map<String, List<String>> heard = new ConcurrentHashMap<>();
+
+  /** The sessions told whether their commands run in a sandbox, in this agent's life. */
+  private final Set<String> unboxed = ConcurrentHashMap.newKeySet();
 
   /** The sessions whose start the {@code SessionStart} hooks heard, in this agent's life. */
   private final Set<String> begun = ConcurrentHashMap.newKeySet();
@@ -688,6 +693,15 @@ public final class Agents implements AutoCloseable {
     this.background = new BackgroundTools(this.root, new PipeProcesses());
     this.tools = new ProjectTools(this.root, background);
     this.lifecycle = new LifecycleHooks(this.root);
+    var sandboxes =
+        new Sandboxes(this.root, Path.of(System.getProperty("user.home")), settingsFolder);
+    UnaryOperator<List<String>> wrap =
+        line -> {
+          var o = this.options;
+          return sandboxes.wrap(line, o.sandbox(), o.sandboxNetwork());
+        };
+    tools.sandbox(wrap);
+    background.sandbox(wrap);
     var toolkit = new Toolkit();
     this.toolkit = toolkit;
     toolkit.registerTool(tools);
@@ -722,6 +736,9 @@ public final class Agents implements AutoCloseable {
       permissions.addAllowRule(
           name, new PermissionRule(name, null, PermissionBehavior.ALLOW, "lotus"));
     }
+    permissions.addAskRule(
+        ProjectTools.OUTSIDE,
+        new PermissionRule(ProjectTools.OUTSIDE, null, PermissionBehavior.ASK, "lotus"));
     var known = skills.skills();
     var system =
         prompt(this.root, settingsFolder, options)
@@ -1541,6 +1558,12 @@ public final class Agents implements AutoCloseable {
     owners.put(key, sessionId);
     modes.put(key, mode);
     var added = new ArrayList<String>();
+    if (options.sandbox() && unboxed.add(sessionId)) {
+      var found = Sandboxes.find();
+      if (found.kind() == Sandbox.Kind.NONE) {
+        out.accept(new AgentEvent.Note("Commands run without a sandbox here: " + found.why()));
+      }
+    }
     if (begun.add(sessionId) && lifecycle.any(Lifecycle.Event.SESSION_START)) {
       var source = memories.remembers(key(sessionId)) ? "resume" : "startup";
       var event = Lifecycle.Event.SESSION_START;
@@ -1919,8 +1942,10 @@ public final class Agents implements AutoCloseable {
    * for the agent and its subagents.
    */
   private boolean unasked(Session.Mode mode, ToolUseBlock t) {
-    return (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName()))
-        || (mode != Session.Mode.PLAN && Permissions.allowed(options.allowedCommands(), call(t)));
+    return !ProjectTools.OUTSIDE.equals(t.getName())
+        && (mode == Session.Mode.ACCEPT_EDITS && EDITS.contains(t.getName())
+            || mode != Session.Mode.PLAN
+                && Permissions.allowed(options.allowedCommands(), call(t)));
   }
 
   /**
@@ -2516,7 +2541,7 @@ public final class Agents implements AutoCloseable {
     kit.registerTool(new AskParent());
     var permissions = PermissionContextState.builder().mode(permission(mode));
     for (var t : kit.getToolNames()) {
-      if (t.equals(ASK_PARENT)) {
+      if (t.equals(ASK_PARENT) || t.equals(ProjectTools.OUTSIDE)) {
         permissions.addAskRule(t, new PermissionRule(t, null, PermissionBehavior.ASK, "lotus"));
       } else if (!def.tools().isEmpty() && !def.tools().contains(t)) {
         permissions.addDenyRule(t, new PermissionRule(t, null, PermissionBehavior.DENY, "lotus"));

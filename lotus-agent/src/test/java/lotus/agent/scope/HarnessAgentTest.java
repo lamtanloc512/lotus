@@ -120,6 +120,7 @@ class HarnessAgentTest {
             "multi_edit",
             "notebook_edit",
             "execute",
+            "execute_outside_sandbox",
             "todo_write",
             "diagnostics",
             "start_background",

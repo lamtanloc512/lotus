@@ -21,13 +21,24 @@ it asks before doing so depends on the session's mode and on the backend that ru
 | Mode | The own agent (AgentScope) | Claude Code backend | Codex backend |
 |---|---|---|---|
 | Plan | read only; changes nothing | Claude Code's `plan` mode | `read-only` sandbox |
-| Ask | reads freely; asks before every edit and command | `default`: asks before edits, commands and fetches | `read-only` sandbox |
-| Edits | edits in the folder run unasked; commands ask | `acceptEdits`: edits in the folder run unasked, the rest asks | `workspace-write` sandbox |
-| Auto | runs everything **without asking and without a sandbox** | `auto`: Claude Code's classifier lets safe actions run and asks about the rest | `workspace-write` sandbox, with network access |
+| Ask | reads freely; asks before every edit and command; commands run in its sandbox | `default`: asks before edits, commands and fetches | `read-only` sandbox |
+| Edits | edits in the folder run unasked; commands ask and run in its sandbox | `acceptEdits`: edits in the folder run unasked, the rest asks | `workspace-write` sandbox |
+| Auto | runs everything without asking; commands run **in its sandbox** | `auto`: Claude Code's classifier lets safe actions run and asks about the rest | `workspace-write` sandbox, with network access |
 
-- The own agent's commands run through `/bin/bash` (`cmd` on Windows) as your user, with your environment and your
-  files. In Auto mode nothing stands between a model's mistake, or a prompt injected through a file or a web page it
-  reads, and your computer. Use Ask or Edits for projects you do not trust, and keep Auto for folders you can lose.
+- The own agent's commands run through `/bin/bash` as your user, inside an OS sandbox (ADR 0103): Seatbelt
+  (`sandbox-exec`) on macOS, bubblewrap (`bwrap`) on Linux. A command may read your files except your secrets
+  (`~/.ssh`, `~/.aws`, `~/.gnupg`, the keychains and keyrings, `~/.netrc`, `~/.git-credentials`, and Lotuspad's
+  `agent.properties` and `secrets.json`), may write only in the project folder, its repository's `.git` and the
+  temporary folders, and may use the network unless you turn that off. The sandbox is on in every mode, Auto included;
+  turn it off in Settings › Agent › Safety.
+- A command the sandbox stops may be run outside it only through `execute_outside_sandbox`, which always asks you
+  first, in Auto too. Pressing Allow runs that one command with your full rights.
+- Where there is no sandbox (Windows, or Linux without a working `bwrap`), the session says so once and commands run
+  with your full rights, as before. In Auto mode nothing then stands between a model's mistake, or a prompt injected
+  through a file or a web page it reads, and your computer. Even inside the sandbox an Auto run can change anything in
+  the project. Use Ask or Edits for projects you do not trust, and keep Auto for folders you can lose.
+- Lifecycle hooks (ADR 0102: yours in `~/.lotuspad/hooks.json`, imported from `~/.claude/settings.json`, and a trusted
+  project's `.claude` settings) run with your rights, outside the sandbox, as Claude Code runs them.
 - Rules you allow in the settings (`Permissions`) run matching commands without asking in every mode except Plan.
 - The Claude Code and Codex backends run as those programs do: their own sandbox, permission settings and hooks
   apply (`~/.claude`, `.claude`, `~/.codex`), and Lotuspad does not widen them except when you press Allow on a card

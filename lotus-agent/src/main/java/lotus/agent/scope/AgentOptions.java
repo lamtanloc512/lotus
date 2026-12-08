@@ -13,7 +13,8 @@ import lotus.agent.CompactAt;
  * CLAUDE.md} when there is none), and how full the context may get before the conversation is
  * summed up ({@link CompactAt}), and whether an answer given with steps of the plan still open has
  * the agent review them once ({@link lotus.agent.PlanReview}), and whether it is told how to write
- * generative UI ({@link lotus.agent.UiBlocks}). Value type.
+ * generative UI ({@link lotus.agent.UiBlocks}), and whether its commands run in the OS sandbox and
+ * may use the network there (ADR 0103). Value type.
  */
 public record AgentOptions(
     int maxSteps,
@@ -21,7 +22,9 @@ public record AgentOptions(
     boolean readAgentsMd,
     CompactAt compactAt,
     boolean planReminder,
-    boolean generativeUi) {
+    boolean generativeUi,
+    boolean sandbox,
+    boolean sandboxNetwork) {
 
   /**
    * 60 steps, no command allowed without asking, instructions read, summed up at the default
@@ -32,6 +35,18 @@ public record AgentOptions(
   /** These options summing the conversation up at the default shares. */
   public AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
     this(maxSteps, allowedCommands, readAgentsMd, CompactAt.DEFAULT);
+  }
+
+  /** These options with commands sandboxed, the network on. */
+  public AgentOptions(
+      int maxSteps,
+      List<String> allowedCommands,
+      boolean readAgentsMd,
+      CompactAt compactAt,
+      boolean planReminder,
+      boolean generativeUi) {
+    this(
+        maxSteps, allowedCommands, readAgentsMd, compactAt, planReminder, generativeUi, true, true);
   }
 
   /** These options telling the agent how to write generative UI. */
@@ -63,23 +78,80 @@ public record AgentOptions(
   /** These options summing the conversation up at {@code at}. */
   public AgentOptions compactAt(CompactAt at) {
     return new AgentOptions(
-        maxSteps, allowedCommands, readAgentsMd, at, planReminder, generativeUi);
+        maxSteps,
+        allowedCommands,
+        readAgentsMd,
+        at,
+        planReminder,
+        generativeUi,
+        sandbox,
+        sandboxNetwork);
   }
 
   /** These options reminding the agent of its plan's open steps, or not. */
   public AgentOptions planReminder(boolean on) {
-    return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, compactAt, on, generativeUi);
+    return new AgentOptions(
+        maxSteps,
+        allowedCommands,
+        readAgentsMd,
+        compactAt,
+        on,
+        generativeUi,
+        sandbox,
+        sandboxNetwork);
   }
 
   /** These options allowing {@code rules} too. */
   public AgentOptions allow(List<String> rules) {
     var list = new ArrayList<>(allowedCommands);
     list.addAll(rules);
-    return new AgentOptions(maxSteps, list, readAgentsMd, compactAt, planReminder, generativeUi);
+    return new AgentOptions(
+        maxSteps,
+        list,
+        readAgentsMd,
+        compactAt,
+        planReminder,
+        generativeUi,
+        sandbox,
+        sandboxNetwork);
   }
 
   /** These options telling the agent how to write generative UI, or not. */
   public AgentOptions generativeUi(boolean on) {
-    return new AgentOptions(maxSteps, allowedCommands, readAgentsMd, compactAt, planReminder, on);
+    return new AgentOptions(
+        maxSteps,
+        allowedCommands,
+        readAgentsMd,
+        compactAt,
+        planReminder,
+        on,
+        sandbox,
+        sandboxNetwork);
+  }
+
+  /** These options running commands in the OS sandbox, or not. */
+  public AgentOptions sandbox(boolean on) {
+    return new AgentOptions(
+        maxSteps,
+        allowedCommands,
+        readAgentsMd,
+        compactAt,
+        planReminder,
+        generativeUi,
+        on,
+        sandboxNetwork);
+  }
+
+  /** These options letting sandboxed commands use the network, or not. */
+  public AgentOptions sandboxNetwork(boolean on) {
+    return new AgentOptions(
+        maxSteps,
+        allowedCommands,
+        readAgentsMd,
+        compactAt,
+        planReminder,
+        generativeUi,
+        sandbox,
+        on);
   }
 }
