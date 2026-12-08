@@ -29,6 +29,7 @@ With the command key held over one, `Code.linked` underlines the whole path at o
 - gopls goes to the package, typescript-language-server to the module's file, pyright to the module, jdtls to the type.
 - A place outside the project is kept as a read-only copy (`lsp.Library`), as every definition is.
 - Only when there is no definition does it ask `textDocument/documentLink` (`LanguagePort.links`, `Lsp.DocLink`; the client now declares the capability). It opens the link that holds the place as a card's link opens: `http(s)` in the browser, `file:` at its line.
+- A `file:` link, or a definition, to a path not on the disk is read as a module path (`ImportPaths.files`): the path, then each ending a module path leaves out (`.ts`, `.tsx`, `.d.ts`, `.js`, `.jsx`, `.mjs`, `.cjs`), then the folder's `index` file with each. The first on the disk opens. When none is (built output not built yet, `../lib/…`), a notice says "Nothing at" the path, not a failure to open.
 - A click on a package of a Java `package` or `import` line still shows its folder (ADR 0084).
 
 **Library roots, one pure function per ecosystem.** `files.Libraries` turns a manifest's text, and the few disk facts passed in, into `Lib` values: a name, a version, a folder, a group, direct or indirect, installed, the command that installs it, and its picture.
@@ -59,7 +60,7 @@ A library that is not installed is dimmed, with its install command muted after 
 - Collapse All closes the shelves too.
 - Revealing a JDK package opens the External Libraries row first.
 
-Left out: Maven and Gradle jars. They need a jar's sources opened as a file system per dependency, which the JDK's sources do for one archive only.
+Left out here: Maven and Gradle jars. They need a jar's sources opened as a file system per dependency, which the JDK's sources do for one archive only. ADR 0100 adds them.
 
 Laws in `ImportPathsLawsTest`:
 
@@ -67,6 +68,7 @@ Laws in `ImportPathsLawsTest`:
 - the characters around it do not;
 - a string on a line that imports nothing is no path;
 - any text gives an answer on the index's line.
+- a module path means itself first, then only files beside it named after it or its folder's `index` files, each once.
 
 Laws in `LibrariesLawsTest`:
 
@@ -82,4 +84,4 @@ Laws in `LibrariesLawsTest`:
 - libraries that differ in name, version or folder have different row ids (`ShelfLawsTest`);
 - `sorted` is an idempotent permutation that keeps groups in order and puts direct before indirect, then names.
 
-Tests: `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files that neither a server's edit nor Save with Encoding changes, namespace packages side by side); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Tests: `ImportFilesTest` (a path without its ending, a folder's index, nothing on the disk); `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files that neither a server's edit nor Save with Encoding changes, namespace packages side by side); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.

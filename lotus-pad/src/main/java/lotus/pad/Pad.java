@@ -40,6 +40,7 @@ import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
 import lotus.pad.agent.SessionStore;
 import lotus.pad.commands.Keymap;
+import lotus.pad.files.Archives;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Disk.Entry;
 import lotus.pad.files.Disk.Eol;
@@ -1640,14 +1641,15 @@ public final class Pad {
     record Found(List<Entry> entries, Tree.Peek peek) {}
     return Cmd.perform(
         () -> {
-          if (!Files.isDirectory(folder)) {
+          var dir = Archives.listed(folder);
+          if (!Files.isDirectory(dir)) {
             return Optional.<Found>empty();
           }
-          var entries = Disk.list(folder);
+          var entries = Disk.list(dir);
           return Optional.of(
               new Found(
                   entries,
-                  JdkSources.holds(folder)
+                  dir != folder || JdkSources.holds(folder)
                       ? Tree.Peek.NONE
                       : Tree.peek(folder, entries, compacts)));
         },
@@ -2279,7 +2281,7 @@ public final class Pad {
     var out = new TreeSet<Path>();
     out.add(m.root());
     for (var f : m.expanded()) {
-      if (m.listings().containsKey(f) && !JdkSources.holds(f)) {
+      if (m.listings().containsKey(f) && !JdkSources.holds(f) && !Archives.named(f)) {
         out.add(f);
       }
     }
@@ -2495,7 +2497,7 @@ public final class Pad {
       }
       case Listed(var folder, var entries, var peek) ->
           entries.fold(
-              list -> Tree.listed(m, folder, list, peek),
+              list -> Tree.listed(m, folder, list, peek, env.languages()),
               err -> Toasts.show(m, Kit.Tone.ERROR, "Cannot list " + folder.getFileName(), err));
       case Vanished(var folder) -> {
         boolean known = m.listings().containsKey(folder);
@@ -2865,7 +2867,7 @@ public final class Pad {
    * Saves#save}, {@link Code#applyEdit}) is refused for it.
    */
   static boolean readOnly(Model m, Path file) {
-    return Library.holds(file) || Tree.shelved(m.projects().tree(), file);
+    return Library.holds(file) || JdkSources.holds(file) || Tree.shelved(m.projects().tree(), file);
   }
 
   /** Says that the shown document cannot be changed or saved, and how to get a copy that can. */

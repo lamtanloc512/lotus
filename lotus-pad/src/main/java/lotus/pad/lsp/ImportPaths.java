@@ -1,5 +1,7 @@
 package lotus.pad.lsp;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -155,6 +157,31 @@ public final class ImportPaths {
           case NONE -> Optional.<TextRange>empty();
         };
     return found.map(r -> new TextRange(from + r.start(), from + r.end()));
+  }
+
+  /** What a module path without one may end with, in the order a bundler tries them. */
+  private static final List<String> MODULE_ENDINGS =
+      List.of(".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs");
+
+  /**
+   * The files a link to {@code target} may mean, in the order they are tried: the path itself, the
+   * path with each ending a module path may leave out ({@code ./util} for {@code util.ts}), then
+   * the folder's {@code index} file with each ending.
+   */
+  public static List<Path> files(Path target) {
+    var out = new ArrayList<Path>();
+    out.add(target);
+    var name = target.getFileName();
+    if (name == null) {
+      return List.copyOf(out);
+    }
+    for (var ending : MODULE_ENDINGS) {
+      out.add(target.resolveSibling(name + ending));
+    }
+    for (var ending : MODULE_ENDINGS) {
+      out.add(target.resolve("index" + ending));
+    }
+    return List.copyOf(out);
   }
 
   /**

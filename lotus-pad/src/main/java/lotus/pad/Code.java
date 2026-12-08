@@ -52,6 +52,7 @@ import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.commands.Keymap;
+import lotus.pad.files.Archives;
 import lotus.pad.files.Disk;
 import lotus.pad.lsp.ImportPaths;
 import lotus.pad.lsp.JdkSources;
@@ -1046,6 +1047,7 @@ final class Code {
           RevealPackage,
           PackageFound,
           OpenJdkFile,
+          EntryKept,
           JdkFileOpened {}
 
   /**
@@ -1065,6 +1067,9 @@ final class Code {
 
   /** Open the file {@code entry} of the JDK's sources: its type, as the Java server shows it. */
   record OpenJdkFile(Path entry, boolean keep) implements Msg {}
+
+  /** A read-only copy of {@code entry} of a library's archive was kept, or could not be. */
+  record EntryKept(Path entry, boolean keep, Result<Path> copy) implements Msg {}
 
   /** The source of the type of {@code entry}, as the Java server gave it. */
   record JdkFileOpened(Path entry, boolean keep, Result<Optional<Path>> source) implements Msg {}
@@ -1235,10 +1240,11 @@ final class Code {
    * Where a command-clicked import path at {@code at} leads: its definitions, else the address the
    * server links the path to.
    */
-  record Followed(List<Placed> places, Optional<String> link) {
+  record Followed(List<Placed> places, Optional<String> link, Optional<Path> missing) {
     Followed {
       places = List.copyOf(places);
       Objects.requireNonNull(link, "link");
+      Objects.requireNonNull(missing, "missing");
     }
   }
 
@@ -1516,9 +1522,12 @@ final class Code {
             && Lsp.Status.stateOf(text) == Lsp.ServerState.READY
             && c.servers().jdk() instanceof JdkSources.Known.Unknown) {
           var root = m.root();
+          Cmd<Pad.Msg> cmd = Cmd.perform(() -> findJdk(port, root), JdkFound::new);
+          for (var project : PadView.folders(m)) {
+            cmd = cmd.combine(Tree.libraries(project, port));
+          }
           yield Next.of(
-              next.code(next.code().servers(c.servers().jdk(new JdkSources.Known.Asking()))),
-              Cmd.perform(() -> findJdk(port, root), JdkFound::new));
+              next.code(next.code().servers(c.servers().jdk(new JdkSources.Known.Asking()))), cmd);
         }
         if (text.startsWith("No ")) { // a server is missing: say how to get one, once
           yield Toasts.show(
@@ -1635,9 +1644,10 @@ final class Code {
                                   + ".")),
               e -> failed(m, "Could not look for " + name, e));
       case OpenJdkFile(var entry, var keep) -> {
-        var type = JdkSources.type(entry);
+        boolean jdk = jdkEntry(m, entry);
+        var type = jdk ? JdkSources.type(entry) : Archives.type(entry);
         if (type.isEmpty()) {
-          yield Next.of(m);
+          yield jdk ? Next.of(m) : readEntry(m, entry, keep, port);
         }
         var root = m.root();
         yield Next.of(
@@ -1650,12 +1660,21 @@ final class Code {
               f ->
                   f.map(file -> Pad.update(m.notice(""), new Pad.Open(file, keep), env))
                       .orElseGet(() ->
-                          Toasts.show(
-                              m.notice(""),
-                              Kit.Tone.INFO,
-                              "The Java server does not know "
-                                  + JdkSources.type(entry).orElse(entry.toString()),
-                              "Open it again once the server is ready.")),
+                          !jdkEntry(m, entry)
+                              ? readEntry(m.notice(""), entry, keep, port)
+                              : Toasts.show(
+                                  m.notice(""),
+                                  Kit.Tone.INFO,
+                                  "The Java server does not know "
+                                      + JdkSources.type(entry).orElse(entry.toString()),
+                                  "Open it again once the server is ready.")),
+              e ->
+                  !jdkEntry(m, entry)
+                      ? readEntry(m.notice(""), entry, keep, port)
+                      : failed(m.notice(""), "Could not open " + entry.getFileName(), e));
+      case EntryKept(var entry, var keep, var copy) ->
+          copy.fold(
+              file -> Pad.update(m.notice(""), new Pad.Open(file, keep), env),
               e -> failed(m.notice(""), "Could not open " + entry.getFileName(), e));
       case RestartServers() ->
           port == LanguagePort.NONE
@@ -1827,9 +1846,16 @@ final class Code {
       case ImportFollowed(var at, var symbol, var found) ->
           found.fold(
               f ->
-                  !f.places().isEmpty() || f.link().isEmpty()
-                      ? clicked(m, at, symbol, f.places(), env)
-                      : openLink(m.notice(""), f.link().get(), env),
+                  f.missing().isPresent()
+                      ? Toasts.show(
+                          m.notice(""),
+                          Kit.Tone.INFO,
+                          "Nothing at " + shown(m, f.missing().get()),
+                          "The import names a file that is not on the disk, such as built output"
+                              + " not built yet.")
+                      : !f.places().isEmpty() || f.link().isEmpty()
+                          ? clicked(m, at, symbol, f.places(), env)
+                          : openLink(m.notice(""), f.link().get(), env),
               e -> failed(m, "Go to definition failed", e));
       case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
       case Defined(var places) -> jumpTo(m, "definition", places, env);
@@ -2406,6 +2432,28 @@ final class Code {
         m.code(c.links(new Links(shown, waiting ? Optional.empty() : c.links().asking(), known))));
   }
 
+  /** Whether {@code entry} is a file of the JDK's sources, not of a library's archive. */
+  private static boolean jdkEntry(Pad.Model m, Path entry) {
+    return m.code()
+        .servers()
+        .jdk()
+        .found()
+        .filter(j -> j.zip().getFileSystem() == entry.getFileSystem())
+        .isPresent();
+  }
+
+  /**
+   * {@code entry} of a library's archive read as it is, into a read-only tab: a file that holds no
+   * type, or one the Java server does not know.
+   */
+  private static Next<Pad.Model, Pad.Msg> readEntry(
+      Pad.Model m, Path entry, boolean keep, LanguagePort port) {
+    return Next.of(
+        m.notice("Opening " + entry.getFileName() + "…"),
+        Cmd.perform(
+            () -> port.keepEntry(Archives.live(entry)), r -> new EntryKept(entry, keep, r)));
+  }
+
   /**
    * The JDK the Java server of {@code root} compiles against: where the source of {@code
    * java.lang.Object} it gives came from, and that JDK's sources.
@@ -2506,17 +2554,62 @@ final class Code {
                 var all = new ArrayList<Lsp.Location>();
                 places.forEach(x -> all.add(x.place()));
                 var one = ImportPaths.entry(all, symbol).orElseThrow();
+                if (!Library.holds(one.file()) && !Files.exists(one.file())) {
+                  return onDisk(one.file().toUri().toString());
+                }
                 return new Followed(
-                    List.of(new Placed(one, same(one.file(), file))), Optional.empty());
+                    List.of(new Placed(one, same(one.file(), file))),
+                    Optional.empty(),
+                    Optional.empty());
               }
               for (var link : port.links(file)) {
                 if (link.holds(pos)) {
-                  return new Followed(List.of(), Optional.of(link.target()));
+                  return onDisk(link.target());
                 }
               }
-              return new Followed(List.of(), Optional.empty());
+              return new Followed(List.of(), Optional.empty(), Optional.empty());
             },
             r -> new ImportFollowed(pos, symbol, r)));
+  }
+
+  /** {@code file} as the project names it: from its root when it is inside, else whole. */
+  private static String shown(Pad.Model m, Path file) {
+    return file.startsWith(m.root()) ? m.root().relativize(file).toString() : file.toString();
+  }
+
+  /**
+   * Where a document link to {@code target} leads: a {@code file:} address to the first of the
+   * files it may mean that is on the disk ({@link ImportPaths#files}), or nothing when none is
+   * (built output not built yet); any other address as it is.
+   */
+  private static Followed onDisk(String target) {
+    Path path;
+    try {
+      var uri = new URI(target.strip());
+      if (!"file".equalsIgnoreCase(uri.getScheme())) {
+        return new Followed(List.of(), Optional.of(target), Optional.empty());
+      }
+      path = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
+    } catch (URISyntaxException | RuntimeException e) {
+      return new Followed(List.of(), Optional.of(target), Optional.empty());
+    }
+    if (Files.isDirectory(path)) {
+      for (var f : ImportPaths.files(path)) {
+        if (Files.isRegularFile(f)) {
+          return new Followed(List.of(), Optional.of(f.toUri().toString()), Optional.empty());
+        }
+      }
+      return new Followed(List.of(), Optional.of(target), Optional.empty());
+    }
+    for (var f : ImportPaths.files(path)) {
+      if (Files.isRegularFile(f)) {
+        return new Followed(
+            List.of(),
+            Optional.of(f.equals(path) ? target : f.toUri().toString()),
+            Optional.empty());
+      }
+    }
+    return new Followed(List.of(), Optional.empty(), Optional.of(path));
   }
 
   /**

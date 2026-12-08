@@ -34,8 +34,12 @@ public final class LibraryStore {
    * @throws IOException when the copy cannot be written
    */
   public Path keep(String server, String uri, String text) throws IOException {
+    return keep(server, uri, text.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** {@link #keep(String, String, String)} for a place whose bytes are kept as they are. */
+  public Path keep(String server, String uri, byte[] bytes) throws IOException {
     var file = Library.pathOf(sources, server, uri);
-    var bytes = text.getBytes(StandardCharsets.UTF_8);
     if (Files.isRegularFile(file) && sameBytes(file, bytes)) {
       origins.put(file, uri);
       return file;
