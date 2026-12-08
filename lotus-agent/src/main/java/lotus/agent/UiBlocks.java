@@ -27,7 +27,9 @@ public final class UiBlocks {
       Chart(kind bar|line|pie, title, labels, series [{name, values}]), Stat(label, value, delta). \
       Any prop may be {"path":"/x"} into data, and inputs write there; children may be \
       {"path":"/items","componentId":"row"}, whose paths without a leading slash read each item. A pressed \
-      button sends you its action and context as the next message. Use real numbers and say where they come \
+      button sends you its action and context as the next message. For an answer the options may not cover \
+      ("Other"), put a TextField bound to its own path beside the ChoicePicker and both paths in the Button's \
+      context. Use real numbers and say where they come \
       from; no HTML or scripts. Answer in plain text when a UI adds nothing.\
       """;
 
