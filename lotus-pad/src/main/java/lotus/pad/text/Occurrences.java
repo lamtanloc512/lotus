@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,7 +10,7 @@ import lotus.api.TextRange;
  * characters that is not all blank; case counts, and a selection that is a whole word finds whole
  * words only. Pure.
  */
-final class Occurrences {
+public final class Occurrences {
 
   private Occurrences() {}
 
@@ -39,7 +39,7 @@ final class Occurrences {
    * {@link #of}, kept for the text's identity and the selection, so a view drawn every frame scans
    * once.
    */
-  static List<TextRange> cached(CharSequence text, int start, int end) {
+  public static List<TextRange> cached(CharSequence text, int start, int end) {
     return MEMO.get(new Key(text, start, end), k -> of(k.text(), k.start(), k.end()));
   }
 

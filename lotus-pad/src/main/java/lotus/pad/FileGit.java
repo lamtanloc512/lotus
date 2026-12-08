@@ -19,6 +19,7 @@ import lotus.git.GitPort;
 import lotus.git.Permalink;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.text.SelectedLines;
 
 /**
  * What git says about the file in the editor, asked for from its right-click menu: a link to its

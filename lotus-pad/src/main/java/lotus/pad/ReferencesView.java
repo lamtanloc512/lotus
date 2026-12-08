@@ -27,6 +27,7 @@ import lotus.kit.Type;
 import lotus.pad.lsp.Library;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.syntax.Languages;
+import lotus.pad.text.Memo;
 
 /**
  * How {@link References} is drawn: a header with the count and the tools, then the files, each a

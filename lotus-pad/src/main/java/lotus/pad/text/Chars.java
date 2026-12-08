@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import lotus.api.Rope;
 
@@ -10,12 +10,12 @@ import lotus.api.Rope;
  * <p>Pure. Law ({@code CharsLawsTest}): each function gives what {@link String}'s gives for the
  * same text.
  */
-final class Chars {
+public final class Chars {
 
   private Chars() {}
 
   /** {@link String#indexOf(int, int)}. */
-  static int indexOf(CharSequence s, char c, int from) {
+  public static int indexOf(CharSequence s, char c, int from) {
     if (s instanceof String x) {
       return x.indexOf(c, from);
     }
@@ -37,12 +37,12 @@ final class Chars {
   }
 
   /** {@link String#indexOf(int)}. */
-  static int indexOf(CharSequence s, char c) {
+  public static int indexOf(CharSequence s, char c) {
     return indexOf(s, c, 0);
   }
 
   /** {@link String#lastIndexOf(int, int)}. */
-  static int lastIndexOf(CharSequence s, char c, int from) {
+  public static int lastIndexOf(CharSequence s, char c, int from) {
     if (s instanceof String x) {
       return x.lastIndexOf(c, from);
     }
@@ -65,17 +65,17 @@ final class Chars {
   }
 
   /** {@link String#lastIndexOf(int)}. */
-  static int lastIndexOf(CharSequence s, char c) {
+  public static int lastIndexOf(CharSequence s, char c) {
     return lastIndexOf(s, c, s.length() - 1);
   }
 
   /** {@code s} as a rope: itself if it is one. */
-  static Rope rope(CharSequence s) {
+  public static Rope rope(CharSequence s) {
     return s instanceof Rope r ? r : Rope.of(s);
   }
 
   /** {@link String#substring(int, int)}. */
-  static String substring(CharSequence s, int from, int to) {
+  public static String substring(CharSequence s, int from, int to) {
     return s.subSequence(from, to).toString();
   }
 }

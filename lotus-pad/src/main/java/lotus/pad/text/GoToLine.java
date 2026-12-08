@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.math.BigInteger;
 import java.util.Optional;
@@ -13,7 +13,7 @@ import lotus.api.Position;
  * goes to that tab. A number past the end goes to the end, and 0 or a negative number to 1. Text
  * that is not a place gives nothing.
  */
-final class GoToLine {
+public final class GoToLine {
 
   private static final Pattern PLACE = Pattern.compile("(-?\\d+)(?::(-?\\d+))?");
 
@@ -27,7 +27,7 @@ final class GoToLine {
    * @param text the document
    * @return the place, or empty when {@code input} is not a number or number:number
    */
-  static Optional<Position> target(String input, CharSequence text) {
+  public static Optional<Position> target(String input, CharSequence text) {
     var m = PLACE.matcher(input.strip());
     if (!m.matches()) {
       return Optional.empty();

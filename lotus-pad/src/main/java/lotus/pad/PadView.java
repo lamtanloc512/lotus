@@ -39,6 +39,10 @@ import lotus.pad.Pad.Msg;
 import lotus.pad.Pad.Panel;
 import lotus.pad.lsp.JdkSources;
 import lotus.pad.syntax.Languages;
+import lotus.pad.text.GoToLine;
+import lotus.pad.text.Memo;
+import lotus.pad.text.Occurrences;
+import lotus.pad.text.Search;
 
 /** Lotuspad's view: only kit components and theme tokens. Pure. */
 final class PadView {

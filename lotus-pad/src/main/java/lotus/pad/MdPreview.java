@@ -10,6 +10,7 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.pad.syntax.Languages;
+import lotus.pad.text.Memo;
 
 /**
  * A Markdown file drawn as a page in a tab of its own ({@link Pad.Preview}), as Zed's and VS Code's

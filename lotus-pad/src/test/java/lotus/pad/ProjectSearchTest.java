@@ -16,6 +16,7 @@ import lotus.core.TextMeasurer;
 import lotus.git.Git;
 import lotus.kit.Theme;
 import lotus.pad.lsp.Lsp;
+import lotus.pad.text.Search;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

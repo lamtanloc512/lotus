@@ -7,6 +7,7 @@ import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Json;
 import lotus.git.Patch;
+import lotus.pad.text.Memo;
 
 /**
  * Line diffs and tool inputs as the views draw them, worked out once while they keep being drawn:

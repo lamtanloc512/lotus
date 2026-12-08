@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.io.Serial;
 import java.nio.file.Path;
@@ -18,11 +18,11 @@ import lotus.pad.lsp.Lsp;
 
 /**
  * Find and replace over a text, quick open's file matching and the symbol pickers'. Pure: a text, a
- * {@link Find} (what to look for and the {@link Options}) and nothing else go in; matches or an
+ * {@link Find} (what to look for and the {@code Options}) and nothing else go in; matches or an
  * error message come out. A pattern that is not valid, or that would take too long, is an {@link
  * Result.Err}, never an exception.
  */
-final class Search {
+public final class Search {
 
   private Search() {}
 
@@ -34,26 +34,27 @@ final class Search {
    * @param wholeWord a match has no letter, digit or underscore next to it
    * @param within only matches inside this span of the text (clamped to the text), or anywhere
    */
-  record Options(boolean regex, boolean matchCase, boolean wholeWord, Optional<TextRange> within) {
-    Options {
+  public record Options(
+      boolean regex, boolean matchCase, boolean wholeWord, Optional<TextRange> within) {
+    public Options {
       Objects.requireNonNull(within, "within");
     }
 
-    static final Options DEFAULT = new Options(false, false, false, Optional.empty());
+    public static final Options DEFAULT = new Options(false, false, false, Optional.empty());
 
-    Options regex(boolean on) {
+    public Options regex(boolean on) {
       return new Options(on, matchCase, wholeWord, within);
     }
 
-    Options matchCase(boolean on) {
+    public Options matchCase(boolean on) {
       return new Options(regex, on, wholeWord, within);
     }
 
-    Options wholeWord(boolean on) {
+    public Options wholeWord(boolean on) {
       return new Options(regex, matchCase, on, within);
     }
 
-    Options within(Optional<TextRange> span) {
+    public Options within(Optional<TextRange> span) {
       return new Options(regex, matchCase, wholeWord, span);
     }
   }
@@ -64,30 +65,30 @@ final class Search {
    * @param text the find text
    * @param options how to read it
    */
-  record Find(String text, Options options) {
-    Find {
+  public record Find(String text, Options options) {
+    public Find {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(options, "options");
     }
 
-    static final Find EMPTY = new Find("", Options.DEFAULT);
+    public static final Find EMPTY = new Find("", Options.DEFAULT);
 
-    Find text(String t) {
+    public Find text(String t) {
       return new Find(t, options);
     }
 
-    Find options(Options o) {
+    public Find options(Options o) {
       return new Find(text, o);
     }
 
     /** There is nothing to look for. */
-    boolean isEmpty() {
+    public boolean isEmpty() {
       return text.isEmpty();
     }
   }
 
   /** The text after replacing, and how many matches were replaced. */
-  record Replaced(String text, int count) {}
+  public record Replaced(String text, int count) {}
 
   /** Reading steps one search may spend: a pattern that backtracks without end stops at this. */
   private static final int BASE_BUDGET = 5_000_000;
@@ -98,7 +99,7 @@ final class Search {
    * The matches of {@code find} in {@code text}, left to right, not overlapping, at most {@code
    * limit}.
    */
-  static Result<List<TextRange>> all(CharSequence text, Find find, int limit) {
+  public static Result<List<TextRange>> all(CharSequence text, Find find, int limit) {
     return run(
         text,
         find,
@@ -114,7 +115,7 @@ final class Search {
   }
 
   /** The first match starting at or after {@code from}, else the first from the top. */
-  static Result<Optional<TextRange>> next(CharSequence text, Find find, int from) {
+  public static Result<Optional<TextRange>> next(CharSequence text, Find find, int from) {
     return run(
         text,
         find,
@@ -135,7 +136,7 @@ final class Search {
   }
 
   /** The last match starting at or before {@code from}, else the last from the bottom. */
-  static Result<Optional<TextRange>> previous(CharSequence text, Find find, int from) {
+  public static Result<Optional<TextRange>> previous(CharSequence text, Find find, int from) {
     return run(
         text,
         find,
@@ -160,7 +161,7 @@ final class Search {
    * use groups ({@code $1}, {@code ${name}}, {@code $0}) and {@code \} escapes; off, it is taken as
    * it is.
    */
-  static Result<Replaced> replaceAll(String text, Find find, String with) {
+  public static Result<Replaced> replaceAll(String text, Find find, String with) {
     if (find.isEmpty()) {
       return Result.ok(new Replaced(text, 0));
     }
@@ -185,7 +186,8 @@ final class Search {
    * {@code text} with the match at {@code at} replaced by {@code with}, or empty if no match is
    * there now (the text changed since it was found).
    */
-  static Result<Optional<String>> replaceOne(String text, Find find, TextRange at, String with) {
+  public static Result<Optional<String>> replaceOne(
+      String text, Find find, TextRange at, String with) {
     return run(
         text,
         find,
@@ -203,13 +205,13 @@ final class Search {
   }
 
   /** One match and what it becomes. */
-  record Replacement(TextRange range, String text) {}
+  public record Replacement(TextRange range, String text) {}
 
   /**
    * Each match in {@code text} with what {@link #replaceAll} puts in its place, in order (law:
    * putting each in gives {@link #replaceAll}'s text).
    */
-  static Result<List<Replacement>> replacements(String text, Find find, String with) {
+  public static Result<List<Replacement>> replacements(String text, Find find, String with) {
     if (find.isEmpty()) {
       return Result.ok(List.of());
     }
@@ -237,7 +239,7 @@ final class Search {
   }
 
   /** The pattern {@code find} stands for, or why it is not one. */
-  static Result<Pattern> pattern(Find find) {
+  public static Result<Pattern> pattern(Find find) {
     var o = find.options();
     var core = o.regex() ? find.text() : Pattern.quote(find.text());
     var source = o.wholeWord() ? "(?<!" + WORD + ")(?:" + core + ")(?!" + WORD + ")" : core;
@@ -327,7 +329,7 @@ final class Search {
    * The files whose path (under {@code root}) contains {@code query}'s characters in order, best
    * first: matches in the file name before matches in folders, then shorter paths.
    */
-  static List<Path> files(Path root, List<Path> index, String query, int limit) {
+  public static List<Path> files(Path root, List<Path> index, String query, int limit) {
     var q = query.strip().toLowerCase(Locale.ROOT);
     record Hit(Path path, int rank) {}
     var hits = new ArrayList<Hit>();
@@ -348,7 +350,7 @@ final class Search {
    * How well {@code name} matches {@code q}, both lower case: 0 when it starts with it, 1 when it
    * contains it, 2 when it has its characters in order, -1 when it does not match.
    */
-  static int tier(String name, String q) {
+  public static int tier(String name, String q) {
     return name.startsWith(q) ? 0 : name.contains(q) ? 1 : subsequence(name, q) ? 2 : -1;
   }
 
@@ -357,7 +359,7 @@ final class Search {
    * (starts with it, contains it, has its characters in order), shorter names before longer, then
    * in the order given. A blank {@code query} keeps every symbol in the order given.
    */
-  static List<Lsp.Symbol> symbols(List<Lsp.Symbol> all, String query, int limit) {
+  public static List<Lsp.Symbol> symbols(List<Lsp.Symbol> all, String query, int limit) {
     var q = query.strip().toLowerCase(Locale.ROOT);
     if (q.isEmpty()) {
       return all.stream().limit(limit).toList();
@@ -375,7 +377,7 @@ final class Search {
   }
 
   /** Whether {@code in} holds the characters of {@code q} in order. */
-  static boolean subsequence(String in, String q) {
+  public static boolean subsequence(String in, String q) {
     int j = 0;
     for (int i = 0; i < in.length() && j < q.length(); i++) {
       if (in.charAt(i) == q.charAt(j)) {

@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.util.ArrayList;
 
@@ -17,7 +17,7 @@ import java.util.ArrayList;
  *   <li>it is idempotent: trimming a trimmed text changes nothing.
  * </ul>
  */
-final class CopyTrim {
+public final class CopyTrim {
 
   private CopyTrim() {}
 
@@ -27,7 +27,7 @@ final class CopyTrim {
    * non-blank line as the least indented one has of white space. Blank lines become empty. Line
    * breaks stay as they are.
    */
-  static String of(String text) {
+  public static String of(String text) {
     var lines = text.split("\n", -1);
     var bodies = new ArrayList<String>(lines.length);
     var ends = new ArrayList<String>(lines.length);

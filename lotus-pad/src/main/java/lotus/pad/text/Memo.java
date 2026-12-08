@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.util.LinkedHashMap;
 import java.util.Objects;
@@ -15,7 +15,7 @@ import java.util.function.ToIntFunction;
  * @param <K> the input, compared by {@code equals}
  * @param <V> the answer
  */
-final class Memo<K, V> {
+public final class Memo<K, V> {
 
   private final int entries;
   private final long weight;
@@ -23,14 +23,14 @@ final class Memo<K, V> {
   private final LinkedHashMap<K, V> kept = new LinkedHashMap<>(64, 0.75f, true);
   private long held;
 
-  Memo(int entries, long weight, ToIntFunction<K> weigh) {
+  public Memo(int entries, long weight, ToIntFunction<K> weigh) {
     this.entries = entries;
     this.weight = weight;
     this.weigh = Objects.requireNonNull(weigh, "weigh");
   }
 
   /** {@code f(key)}, worked out once while {@code key} stays among the lately asked. */
-  V get(K key, Function<? super K, ? extends V> f) {
+  public V get(K key, Function<? super K, ? extends V> f) {
     synchronized (kept) {
       var known = kept.get(key);
       if (known != null) {

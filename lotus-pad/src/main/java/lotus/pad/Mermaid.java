@@ -27,6 +27,7 @@ import lotus.kit.Kit;
 import lotus.kit.TermColors;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.text.Memo;
 
 /**
  * Mermaid diagrams in a Markdown preview, drawn by Lotuspad itself as a {@link Drawing}: flowcharts

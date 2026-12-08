@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lotus.pad.text.Memo;
 
 /**
  * Reads the Markdown language servers send in hover cards and signature help into blocks of styled

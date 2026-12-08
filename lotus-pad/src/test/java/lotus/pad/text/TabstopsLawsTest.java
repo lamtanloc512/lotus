@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

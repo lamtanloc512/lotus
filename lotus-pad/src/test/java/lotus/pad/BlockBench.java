@@ -24,6 +24,7 @@ import lotus.kit.Theme;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.LspClients;
 import lotus.pad.lsp.SearchPath;
+import lotus.pad.text.Search;
 import lotus.process.Processes;
 import lotus.render.SkiaText;
 

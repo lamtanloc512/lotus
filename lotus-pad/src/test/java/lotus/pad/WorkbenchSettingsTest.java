@@ -25,6 +25,7 @@ import lotus.git.Git;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.pad.lsp.LanguagePort;
+import lotus.pad.text.Search;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;

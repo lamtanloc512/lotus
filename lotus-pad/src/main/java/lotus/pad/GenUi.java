@@ -26,6 +26,7 @@ import lotus.api.Node;
 import lotus.api.Result;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.text.Memo;
 
 /**
  * Generative UI in the conversation (ADR 0075): a reply's {@code ```a2ui} block is an A2UI surface

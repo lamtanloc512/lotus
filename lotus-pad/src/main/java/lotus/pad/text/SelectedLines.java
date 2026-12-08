@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import lotus.pad.lsp.Lsp;
 
@@ -14,13 +14,13 @@ import lotus.pad.lsp.Lsp;
  * @param from the index where {@code first} starts
  * @param to the index where {@code last} ends, before its line break
  */
-record SelectedLines(int first, int last, int from, int to) {
+public record SelectedLines(int first, int last, int from, int to) {
 
   /**
    * The lines the selection from {@code start} to {@code end} (any order, clamped to the text)
    * touches in {@code text}.
    */
-  static SelectedLines of(CharSequence text, int start, int end) {
+  public static SelectedLines of(CharSequence text, int start, int end) {
     int a = Math.clamp(Math.min(start, end), 0, text.length());
     int b = Math.clamp(Math.max(start, end), 0, text.length());
     if (b > a && text.charAt(b - 1) == '\n') {
@@ -32,14 +32,14 @@ record SelectedLines(int first, int last, int from, int to) {
   }
 
   /** The text of the lines, without the line break after the last. */
-  String in(CharSequence text) {
+  public String in(CharSequence text) {
     return Chars.substring(text, from, to);
   }
 
   /**
    * The lines as a span in the servers' terms: from the start of the first to the end of the last.
    */
-  Lsp.Span span(CharSequence text) {
+  public Lsp.Span span(CharSequence text) {
     return new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, to));
   }
 

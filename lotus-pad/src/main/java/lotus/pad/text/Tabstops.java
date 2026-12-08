@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.text;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,9 +22,9 @@ import lotus.pad.lsp.Snippet;
  * @param places where each stop is (the first range of each), in the order Tab visits them
  * @param at the index in {@code places} the user is at
  */
-record Tabstops(int doc, List<TextRange> places, int at) {
+public record Tabstops(int doc, List<TextRange> places, int at) {
 
-  Tabstops {
+  public Tabstops {
     places = List.copyOf(places);
     if (places.isEmpty() || at < 0 || at >= places.size()) {
       throw new IllegalArgumentException("no place " + at + " among " + places.size());
@@ -35,7 +35,7 @@ record Tabstops(int doc, List<TextRange> places, int at) {
    * The stops of a snippet typed at text index {@code start} of document {@code doc}, the user at
    * the first; none when the snippet has no stop but its end.
    */
-  static Optional<Tabstops> of(int doc, int start, List<Snippet.Stop> stops) {
+  public static Optional<Tabstops> of(int doc, int start, List<Snippet.Stop> stops) {
     if (stops.size() < 2) {
       return Optional.empty();
     }
@@ -48,7 +48,7 @@ record Tabstops(int doc, List<TextRange> places, int at) {
   }
 
   /** Where the user is. */
-  TextRange current() {
+  public TextRange current() {
     return places.get(at);
   }
 
@@ -58,17 +58,17 @@ record Tabstops(int doc, List<TextRange> places, int at) {
   }
 
   /** One place on; none past the final one. */
-  Optional<Tabstops> next() {
+  public Optional<Tabstops> next() {
     return atEnd() ? Optional.empty() : Optional.of(new Tabstops(doc, places, at + 1));
   }
 
   /** One place back, staying at the first. */
-  Tabstops previous() {
+  public Tabstops previous() {
     return new Tabstops(doc, places, Math.max(0, at - 1));
   }
 
   /** Whether text index {@code index} is within the snippet, from its first place to its last. */
-  boolean holds(int index) {
+  public boolean holds(int index) {
     int from = Integer.MAX_VALUE;
     int to = 0;
     for (var p : places) {
@@ -82,7 +82,7 @@ record Tabstops(int doc, List<TextRange> places, int at) {
    * These places in the text after {@code delta}. The place the user is at takes in text typed at
    * either of its ends; the others do not, so a place right after it stays after what was typed.
    */
-  Tabstops through(Delta delta) {
+  public Tabstops through(Delta delta) {
     Objects.requireNonNull(delta, "delta");
     var moved = new ArrayList<TextRange>(places.size());
     for (int i = 0; i < places.size(); i++) {
@@ -96,7 +96,7 @@ record Tabstops(int doc, List<TextRange> places, int at) {
   }
 
   /** These places moved by {@code by} characters: text was added or removed before all of them. */
-  Tabstops shifted(int by) {
+  public Tabstops shifted(int by) {
     var moved = new ArrayList<TextRange>(places.size());
     for (var p : places) {
       moved.add(new TextRange(Math.max(0, p.start() + by), Math.max(0, p.end() + by)));

@@ -15,6 +15,8 @@ import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.pad.Pad.Model;
 import lotus.pad.lsp.Lsp;
+import lotus.pad.text.Chars;
+import lotus.pad.text.Search;
 
 /**
  * What the settings of the General, Search \& Files, Window \& Layout and Panels pages ({@link

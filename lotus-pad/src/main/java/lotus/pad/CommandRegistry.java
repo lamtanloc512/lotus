@@ -10,6 +10,7 @@ import java.util.Optional;
 import lotus.api.Keystroke;
 import lotus.api.Menu;
 import lotus.api.Platform;
+import lotus.pad.text.Search;
 
 /**
  * Every command of a program, in order, and the pure functions that turn them, a {@link Keymap} and

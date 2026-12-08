@@ -43,6 +43,8 @@ import lotus.pad.lsp.JdkSources;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Library;
 import lotus.pad.syntax.Languages;
+import lotus.pad.text.GoToLine;
+import lotus.pad.text.Search;
 import lotus.process.ProcessPort;
 
 /**
