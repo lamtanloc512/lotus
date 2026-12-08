@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -26,10 +27,11 @@ import lotus.pad.markdown.Markdown;
  * nodes out.
  *
  * <p>A paragraph of plain text is one text that wraps by itself. One with styled runs is a wrapping
- * row of words, each word a row of its pieces (so a link or a code span stays whole and joined to
- * the punctuation beside it), each word's text carrying the space after it, so a selection over
- * them copies the words with their spaces. Blocks are keyed by their place: a reply that grows
- * keeps the nodes it had.
+ * row of words, each word a row of its pieces (so a link or a code span stays joined to the
+ * punctuation beside it), each word's text carrying the space after it, so a selection over them
+ * copies the words with their spaces. A word longer than {@link #LONG_WORD} is cut into fragments
+ * ({@link #cut}), so one longer than its column breaks where the line ends instead of drawing past
+ * it. Blocks are keyed by their place: a reply that grows keeps the nodes it had.
  */
 final class MarkdownView {
 
@@ -239,8 +241,28 @@ final class MarkdownView {
   /** A code span up to this long is never broken at its spaces. */
   private static final int CODE_WORD = 40;
 
-  /** A piece of a word: its text and how it is drawn. */
-  private record Piece(String text, Markdown.Text style) {}
+  /** A word longer than this many characters may break between its fragments; see {@link #cut}. */
+  private static final int LONG_WORD = 10;
+
+  /** Characters a long word breaks after, before breaking anywhere. */
+  private static final String AFTER = "/\\.-_}),:;=&?#|@+~>]";
+
+  /** Characters a long word breaks before: openers, which go with what they open. */
+  private static final String BEFORE = "{(<[";
+
+  /**
+   * A piece of a word: its text, how it is drawn, the whole text of the span it was cut from, and
+   * whether it starts and ends that span (its tint's rounded ends).
+   */
+  private record Piece(String text, Markdown.Text style, String span, boolean head, boolean tail) {
+    Piece(String text, Markdown.Text style) {
+      this(text, style, text, true, true);
+    }
+
+    Piece withText(String text) {
+      return new Piece(text, style, span, head, tail);
+    }
+  }
 
   /** One line: unstyled text is one text that wraps by itself, anything else flows word by word. */
   private static Node<Pad.Msg> line(
@@ -275,7 +297,7 @@ final class MarkdownView {
           if (space) {
             if (!word.isEmpty()) {
               var last = word.removeLast();
-              word.add(new Piece(last.text() + " ", last.style()));
+              word.add(last.withText(last.text() + " "));
             }
             endWord(word, words, size, weight, look, k);
           } else {
@@ -289,6 +311,11 @@ final class MarkdownView {
     return k.ui().row(words).wraps().align(Align.CENTER);
   }
 
+  /**
+   * Ends {@code word}: adds it to {@code words} as one child of the wrapping row, or, when it is
+   * longer than {@link #LONG_WORD}, as the fragments {@link #cut} gives, so a line too narrow for
+   * it breaks between them.
+   */
   private static void endWord(
       List<Piece> word,
       List<Node.Keyed<Pad.Msg>> words,
@@ -299,16 +326,98 @@ final class MarkdownView {
     if (word.isEmpty()) {
       return;
     }
+    for (var fragment : cut(word)) {
+      words.add(fragment(fragment, word, size, weight, look, k).key(words.size()));
+    }
+    word.clear();
+  }
+
+  /**
+   * {@code word} in fragments a line may break between, in order, their texts joined giving the
+   * word's: after a run of {@link #AFTER} characters, before a run of {@link #BEFORE} ones, and in
+   * a run of other characters longer than {@link #LONG_WORD} every {@code LONG_WORD} characters,
+   * never inside a grapheme. A word up to {@code LONG_WORD} long is one fragment; a piece's
+   * trailing space stays on its last fragment.
+   */
+  private static List<List<Piece>> cut(List<Piece> word) {
+    int length = 0;
+    for (var piece : word) {
+      length += piece.text().strip().length();
+    }
+    if (length <= LONG_WORD) {
+      return List.of(List.copyOf(word));
+    }
+    var fragments = new ArrayList<List<Piece>>();
+    var fragment = new ArrayList<Piece>();
+    for (var piece : word) {
+      var body = piece.text().stripTrailing();
+      var ends = ends(body);
+      int from = 0;
+      for (int i = 0; i < ends.size(); i++) {
+        int to = ends.get(i);
+        boolean last = i == ends.size() - 1;
+        if (i > 0) {
+          fragments.add(List.copyOf(fragment));
+          fragment.clear();
+        }
+        fragment.add(
+            new Piece(
+                last ? piece.text().substring(from) : body.substring(from, to),
+                piece.style(),
+                piece.span(),
+                piece.head() && i == 0,
+                piece.tail() && last));
+        from = to;
+      }
+    }
+    fragments.add(List.copyOf(fragment));
+    return List.copyOf(fragments);
+  }
+
+  /** Where {@code text}'s fragments end, the last at its length; see {@link #cut}. */
+  private static List<Integer> ends(String text) {
+    var ends = new ArrayList<Integer>();
+    var graphemes = BreakIterator.getCharacterInstance();
+    graphemes.setText(text);
+    int run = 0;
+    int at = 0;
+    for (int next = graphemes.next(); next != BreakIterator.DONE; next = graphemes.next()) {
+      char here = text.charAt(at);
+      char then = next < text.length() ? text.charAt(next) : ' ';
+      boolean after = AFTER.indexOf(here) >= 0 && AFTER.indexOf(then) < 0;
+      boolean before = BEFORE.indexOf(then) >= 0 && BEFORE.indexOf(here) < 0;
+      run = AFTER.indexOf(here) >= 0 || BEFORE.indexOf(here) >= 0 ? 0 : run + 1;
+      if (next < text.length() && (after || before || run == LONG_WORD)) {
+        ends.add(next);
+        run = 0;
+      }
+      at = next;
+    }
+    ends.add(text.length());
+    return ends;
+  }
+
+  /**
+   * One fragment of {@code word} as a node: a row of its pieces, each in its style, a code piece on
+   * its tint and a link underlined and pressable.
+   */
+  private static Node<Pad.Msg> fragment(
+      List<Piece> fragment,
+      List<Piece> word,
+      Type size,
+      FontWeight weight,
+      Look look,
+      Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
-    for (var piece : word) {
+    for (var piece : fragment) {
       var style = piece.style();
       boolean pathLink =
           style.code()
               && style.link().isEmpty()
               && look.held().isPresent()
-              && Harness.pathLike(piece.text().strip());
+              && Harness.pathLike(piece.span().strip());
       boolean linked = style.link().isPresent() || pathLink;
       var text =
           text(piece.text(), size, look, k).noWrap().color(linked ? t.info() : t.foreground());
@@ -338,13 +447,14 @@ final class MarkdownView {
                             .style(look.font())
                             .color(text.style().color().orElse(t.foreground())))
                 .background(t.muted())
-                .radius(t.radiusSm())
-                .padding(Insets.symmetric(0, 3));
+                .radius(piece.head() && piece.tail() ? t.radiusSm() : 0)
+                .padding(Insets.of(0, piece.tail() ? 3 : 0, 0, piece.head() ? 3 : 0));
         node =
             body.length() == piece.text().length()
                 ? tinted
                 : ui.row(
-                    tinted, text(piece.text().substring(body.length()), size, look, k).noWrap());
+                        tinted, text(piece.text().substring(body.length()), size, look, k).noWrap())
+                    .align(Align.CENTER);
       }
       if (pathLink
           && !piece
@@ -359,14 +469,19 @@ final class MarkdownView {
                 .style(look.font());
         node =
             ui.row(
-                underlined(body, t.info(), k),
-                text(piece.text().substring(piece.text().stripTrailing().length()), size, look, k)
-                    .noWrap());
+                    underlined(body, t.info(), k),
+                    text(
+                            piece.text().substring(piece.text().stripTrailing().length()),
+                            size,
+                            look,
+                            k)
+                        .noWrap())
+                .align(Align.CENTER);
       } else if (linked) {
         node = underlined(node, t.info(), k);
       }
       if (pathLink) { // a path in a code span opens as a link to it does
-        var path = piece.text().strip();
+        var path = piece.span().strip();
         node =
             ui.row(node)
                 .onPress(look.link().apply(path))
@@ -398,8 +513,7 @@ final class MarkdownView {
       }
       parts.add(node.key(parts.size()));
     }
-    words.add((parts.size() == 1 ? parts.getFirst().node() : ui.row(parts)).key(words.size()));
-    word.clear();
+    return parts.size() == 1 ? parts.getFirst().node() : ui.row(parts);
   }
 
   /**

@@ -183,7 +183,7 @@ class FilePreviewTest {
   @Example
   void aCommandClickOnALinkOpensTheEditorWithTheElementSelected() {
     var app = asked("The field is [Greeting.text](Greeting.java:2).");
-    app.holdCommand().press("Greeting.text").release().settle();
+    app.holdCommand().press("Greeting.").release().settle(); // a fragment of the link
     assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
     var d = app.state().doc().orElseThrow();
     assertThat(d.name()).isEqualTo("Greeting.java");
@@ -192,7 +192,7 @@ class FilePreviewTest {
     assertThat(Lsp.pos(d.text(), found.start()).line()).isEqualTo(1);
     // a plain click still shows it beside the conversation
     app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
-    app.press("Greeting.text").settle();
+    app.press("Greeting.").settle();
     assertThat(app.state().harness().view()).isEqualTo(Harness.View.AGENT);
     assertThat(preview(app).tabs()).extracting(FilePreview.Tab::path).contains("Greeting.java");
   }
@@ -740,12 +740,12 @@ class FilePreviewTest {
     Files.createDirectories(root.resolve("src/deep"));
     Files.writeString(root.resolve("src/deep/Deep.java"), "class Deep {\n}\n");
     var app = asked("See `Greeting.java:2`, then `Deep.java`; run `mvn -q test`.");
-    app.click(at(app, "Greeting.java:2").x(), at(app, "Greeting.java:2").y()).settle();
+    app.click(at(app, "Greeting.").x(), at(app, "Greeting.").y()).settle();
     assertThat(app.state().harness().view())
         .as("a plain press shows it beside")
         .isEqualTo(Harness.View.AGENT);
     assertThat(preview(app).tabs()).extracting(FilePreview.Tab::path).contains("Greeting.java");
-    var greeting = at(app, "Greeting.java:2");
+    var greeting = at(app, "Greeting.");
     app.holdCommand().click(greeting.x(), greeting.y()).release().settle();
     assertThat(app.state().harness().view()).isEqualTo(Harness.View.EDITOR);
     assertThat(app.state().doc().orElseThrow().name()).isEqualTo("Greeting.java");

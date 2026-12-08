@@ -194,7 +194,7 @@ class LspLibraryTest {
     app.send(new Code.Hovered(14, new Anchor(400, 100, 1200, 800))).settle();
     assertThat(shown).as("just showing the hover does not load a class").isEmpty();
 
-    app.holdCommand().press("java.lang.String").release().settle();
+    app.holdCommand().press("java.").release().settle(); // a fragment of the link
     var doc = app.state().doc().orElseThrow();
     assertThat(doc.name()).isEqualTo("String.java");
     assertThat(doc.readOnly()).isTrue();
