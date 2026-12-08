@@ -238,7 +238,7 @@ class DecorTest {
             new Lsp.Hint(new Lsp.Pos(2, 7), ": List< String>", Lsp.HintKind.TYPE, true, false));
     var text = LspClients.capabilities().getTextDocument();
     assertThat(text.getInlayHint()).isNotNull();
-    assertThat(text.getSemanticTokens().getTokenTypes()).isEqualTo(Decor.TYPES);
+    assertThat(text.getSemanticTokens().getTokenTypes()).isEqualTo(Lsp.TOKEN_TYPES);
     assertThat(text.getSemanticTokens().getRequests().getFull().getLeft()).isTrue();
   }
 

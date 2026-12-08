@@ -51,8 +51,7 @@ record Trust(Map<Path, String> grants) {
    * The project settings ({@code .lotuspad/settings.json}) that start a program or run a script in
    * the terminal.
    */
-  static final Set<String> RUNS =
-      Set.of(TerminalSettings.SHELL, TerminalSettings.ENV, TerminalSettings.DETECT_VENV);
+  static final Set<String> RUNS = Set.of(TermPrefs.SHELL, TermPrefs.ENV, TermPrefs.DETECT_VENV);
 
   Trust {
     var copy = new TreeMap<Path, String>();
@@ -161,16 +160,16 @@ record Trust(Map<Path, String> grants) {
    */
   static List<Program> programs(Map<String, String> values) {
     var out = new ArrayList<Program>();
-    for (var key : List.of(TerminalSettings.SHELL, TerminalSettings.ENV)) {
+    for (var key : List.of(TermPrefs.SHELL, TermPrefs.ENV)) {
       var v = values.getOrDefault(key, "");
       if (!v.isBlank()) {
         out.add(new Program(key, v.strip()));
       }
     }
-    if (values.getOrDefault(TerminalSettings.DETECT_VENV, "off").equals("on")) {
+    if (values.getOrDefault(TermPrefs.DETECT_VENV, "off").equals("on")) {
       out.add(
           new Program(
-              TerminalSettings.DETECT_VENV, "on: new terminals run the project's activate script"));
+              TermPrefs.DETECT_VENV, "on: new terminals run the project's activate script"));
     }
     return out;
   }

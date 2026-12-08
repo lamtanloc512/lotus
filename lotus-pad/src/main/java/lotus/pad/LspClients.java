@@ -3155,7 +3155,7 @@ final class LspClients implements LanguagePort, ServerManager, AutoCloseable {
     requests.setRange(false);
     var tokens =
         new SemanticTokensCapabilities(
-            false, requests, Decor.TYPES, Decor.MODIFIERS, List.of("relative"));
+            false, requests, Lsp.TOKEN_TYPES, Lsp.TOKEN_MODIFIERS, List.of("relative"));
     tokens.setOverlappingTokenSupport(false);
     tokens.setMultilineTokenSupport(false);
     text.setSemanticTokens(tokens);

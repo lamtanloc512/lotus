@@ -2340,7 +2340,7 @@ final class HarnessView {
                                   k,
                                   () -> codeBlock(f, d.syntax(), k))
                               : f.language().equalsIgnoreCase("mermaid") && i != writing
-                                  ? Mermaid.view(f.text(), k)
+                                  ? mermaid(f.text(), k)
                                   : codeBlock(f, d.syntax(), k),
                       Harness.OpenChatLink::new)
                   .held((address, word) -> new Harness.OpenChatLink(address, word, true));
@@ -2401,6 +2401,14 @@ final class HarnessView {
 
   /** The code font's size in the conversation, and its line height. */
   private static final float CODE = 13, CODE_LINE = 1.5f;
+
+  /**
+   * A fenced {@code mermaid} block: its drawing, or its text as a {@link #codeBlock} in the theme's
+   * own syntax colours when it cannot be drawn.
+   */
+  static Node<Pad.Msg> mermaid(String source, Kit<Pad.Msg> k) {
+    return Mermaid.view(source, k, f -> codeBlock(f, SyntaxTheme.of(k.theme()), k));
+  }
 
   /**
    * A fenced code block: its language and a copy button over the code, which is a read-only editor

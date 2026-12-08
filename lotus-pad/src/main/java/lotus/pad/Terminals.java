@@ -631,8 +631,7 @@ final class Terminals {
 
   /** The shell {@code m}'s settings name for new terminals. */
   static List<String> shell(Pad.Model m) {
-    return shell(
-        m.prefs().options().text(TerminalSettings.SHELL), System.getenv(), Platform.current());
+    return shell(m.prefs().options().text(TermPrefs.SHELL), System.getenv(), Platform.current());
   }
 
   /**
@@ -1227,8 +1226,7 @@ final class Terminals {
     var options = m.prefs().options();
     var launch =
         Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
-            .withEnvironment(
-                environment(System.getenv(), variables(options.text(TerminalSettings.ENV))));
+            .withEnvironment(environment(System.getenv(), variables(options.text(TermPrefs.ENV))));
     int scrollback = m.prefs().terminal().scrollback();
     var header = shell ? "" : header(folder, command);
     Cmd<Pad.Msg> run =
@@ -1243,7 +1241,7 @@ final class Terminals {
                     f -> emit.accept(new Shown(id, f))),
             r -> new Gone(id, r));
     if (shell
-        && options.text(TerminalSettings.DETECT_VENV).equals("on")
+        && options.text(TermPrefs.DETECT_VENV).equals("on")
         && Platform.current() != Platform.WINDOWS) {
       run =
           run.combine(

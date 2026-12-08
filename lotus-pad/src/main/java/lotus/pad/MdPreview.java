@@ -160,7 +160,7 @@ final class MdPreview {
             Type.BASE,
             (f, i) ->
                 f.language().equalsIgnoreCase("mermaid")
-                    ? Mermaid.view(f.text(), k)
+                    ? HarnessView.mermaid(f.text(), k)
                     : HarnessView.codeBlock(f, syntax, k),
             target -> new Code.OpenLink(Harness.chatLink(folder, target)));
     var blocks = blocks(d.text());

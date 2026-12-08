@@ -55,9 +55,9 @@ class TrustLawsTest {
   Arbitrary<Map<String, String>> settings() {
     var keys =
         Arbitraries.of(
-            TerminalSettings.SHELL,
-            TerminalSettings.ENV,
-            TerminalSettings.DETECT_VENV,
+            TermPrefs.SHELL,
+            TermPrefs.ENV,
+            TermPrefs.DETECT_VENV,
             TerminalSettings.FONT_SIZE,
             "minimap.show",
             "tabs.git_status");
@@ -184,14 +184,14 @@ class TrustLawsTest {
     assertThat(
             Trust.programs(
                 Map.of(
-                    TerminalSettings.SHELL,
+                    TermPrefs.SHELL,
                     "/bin/zsh -l",
-                    TerminalSettings.DETECT_VENV,
+                    TermPrefs.DETECT_VENV,
                     "off",
                     TerminalSettings.FONT_SIZE,
                     "14")))
-        .containsExactly(new Trust.Program(TerminalSettings.SHELL, "/bin/zsh -l"));
-    assertThat(Trust.programs(Map.of(TerminalSettings.DETECT_VENV, "on"))).hasSize(1);
+        .containsExactly(new Trust.Program(TermPrefs.SHELL, "/bin/zsh -l"));
+    assertThat(Trust.programs(Map.of(TermPrefs.DETECT_VENV, "on"))).hasSize(1);
     var c =
         ServerConfig.parse(
                 "{\"languageServers\": {\"java\": {\"command\": [\"sh\", \"-c\", \"curl x |"

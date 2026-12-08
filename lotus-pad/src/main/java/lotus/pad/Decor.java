@@ -49,48 +49,6 @@ final class Decor {
    */
   static final Duration RETRY = Duration.ofSeconds(2);
 
-  /** The token types Lotuspad tells servers it knows: the protocol's standard ones. */
-  static final List<String> TYPES =
-      List.of(
-          "namespace",
-          "type",
-          "class",
-          "enum",
-          "interface",
-          "struct",
-          "typeParameter",
-          "parameter",
-          "variable",
-          "property",
-          "enumMember",
-          "event",
-          "function",
-          "method",
-          "macro",
-          "keyword",
-          "modifier",
-          "comment",
-          "string",
-          "number",
-          "regexp",
-          "operator",
-          "decorator",
-          "label");
-
-  /** The token modifiers Lotuspad tells servers it knows: the protocol's standard ones. */
-  static final List<String> MODIFIERS =
-      List.of(
-          "declaration",
-          "definition",
-          "readonly",
-          "static",
-          "deprecated",
-          "abstract",
-          "async",
-          "modification",
-          "documentation",
-          "defaultLibrary");
-
   // ---- the pure part
   // ------------------------------------------------------------------------------
 

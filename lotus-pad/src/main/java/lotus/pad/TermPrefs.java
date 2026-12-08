@@ -16,6 +16,15 @@ import lotus.core.vt.Screen;
  */
 record TermPrefs(int scrollback, boolean optionAsMeta, boolean clipboard) {
 
+  /** The setting that names the shell a new terminal runs. */
+  static final String SHELL = "terminal.shell";
+
+  /** The setting that adds variables to a new terminal's environment. */
+  static final String ENV = "terminal.env";
+
+  /** The setting that runs a project's activate script in a new terminal. */
+  static final String DETECT_VENV = "terminal.detect_venv";
+
   /** The scrollback sizes Settings offers. */
   static final List<Integer> SCROLLBACKS = List.of(1_000, 10_000, 100_000);
 

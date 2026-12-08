@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lotus.api.Align;
@@ -23,7 +24,6 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.kit.Kit;
-import lotus.kit.SyntaxTheme;
 import lotus.kit.TermColors;
 import lotus.kit.Theme;
 import lotus.kit.Type;
@@ -2496,10 +2496,10 @@ final class Mermaid {
       new Memo<>(32, 400_000, k -> k.source().length() + 1);
 
   /**
-   * A fenced {@code mermaid} block in a preview: its drawing on a card, or its text with a line
-   * saying why not.
+   * A fenced {@code mermaid} block in a preview: its drawing on a card, or its text, as {@code
+   * asCode} shows a fence, with a line saying why not.
    */
-  static Node<Pad.Msg> view(String source, Kit<Pad.Msg> k) {
+  static <M> Node<M> view(String source, Kit<M> k, Function<Markdown.Fence, Node<M>> asCode) {
     var ui = k.ui();
     var t = k.theme();
     var palette = Palette.of(t);
@@ -2515,8 +2515,7 @@ final class Mermaid {
       case Failed(var why) ->
           ui.column(
                   k.text(why, Type.XS).color(t.mutedForeground()).key("why"),
-                  HarnessView.codeBlock(new Markdown.Fence("mermaid", source), SyntaxTheme.of(t), k)
-                      .key("source"))
+                  asCode.apply(new Markdown.Fence("mermaid", source)).key("source"))
               .gap(t.space(1.5f));
     };
   }

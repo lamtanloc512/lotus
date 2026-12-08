@@ -20,8 +20,8 @@ import net.jqwik.api.Provide;
  */
 class LspTokensLawsTest {
 
-  private static final List<String> TYPES = Decor.TYPES;
-  private static final List<String> MODIFIERS = Decor.MODIFIERS;
+  private static final List<String> TYPES = Lsp.TOKEN_TYPES;
+  private static final List<String> MODIFIERS = Lsp.TOKEN_MODIFIERS;
 
   @Property(tries = 500)
   void encodingThenDecodingGivesTheTokensBack(@ForAll("tokens") List<Lsp.Token> tokens) {
