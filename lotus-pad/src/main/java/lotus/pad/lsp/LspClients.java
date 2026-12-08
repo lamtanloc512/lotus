@@ -50,7 +50,6 @@ import java.util.function.UnaryOperator;
 import lotus.api.Platform;
 import lotus.api.Rope;
 import lotus.core.Report;
-import lotus.pad.files.Archives;
 import lotus.process.Programs;
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams;
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse;
@@ -2253,11 +2252,10 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
 
   @Override
   public Path keepEntry(Path entry) throws IOException {
-    var live = Archives.live(entry);
-    if (Files.size(live) > ENTRY_LIMIT) {
+    if (Files.size(entry) > ENTRY_LIMIT) {
       throw new IOException(entry.getFileName() + " is larger than " + (ENTRY_LIMIT >> 20) + " MB");
     }
-    return library.keep("jar", live.toUri().toString(), Files.readAllBytes(live));
+    return library.keep("jar", entry.toUri().toString(), Files.readAllBytes(entry));
   }
 
   /** What {@code server} answers to {@code command} with {@code args}, as JSON. */

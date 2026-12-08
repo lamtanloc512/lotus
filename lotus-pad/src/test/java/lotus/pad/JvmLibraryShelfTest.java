@@ -24,7 +24,6 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
-import lotus.pad.files.Archives;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Libraries;
 import lotus.pad.lsp.LanguagePort;
@@ -180,8 +179,7 @@ class JvmLibraryShelfTest {
     @Override
     public Path keepEntry(Path entry) throws IOException {
       log.add("keep " + entry);
-      var live = Archives.live(entry);
-      return store.keep("jar", live.toUri().toString(), Files.readAllBytes(live));
+      return store.keep("jar", entry.toUri().toString(), Files.readAllBytes(entry));
     }
 
     @Override

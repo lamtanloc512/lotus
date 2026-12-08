@@ -2450,7 +2450,8 @@ final class Code {
       Pad.Model m, Path entry, boolean keep, LanguagePort port) {
     return Next.of(
         m.notice("Opening " + entry.getFileName() + "…"),
-        Cmd.perform(() -> port.keepEntry(entry), r -> new EntryKept(entry, keep, r)));
+        Cmd.perform(
+            () -> port.keepEntry(Archives.live(entry)), r -> new EntryKept(entry, keep, r)));
   }
 
   /**

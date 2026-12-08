@@ -185,9 +185,9 @@ public interface LanguagePort {
   }
 
   /**
-   * A read-only copy of {@code entry}, a file of a library's archive ({@link
-   * lotus.pad.files.Archives}), kept with the servers' copies of library sources ({@link Library}),
-   * so its tab is on the disk like any other.
+   * A read-only copy of {@code entry}, a file of a library's archive read as a folder (its file
+   * system open), kept with the servers' copies of library sources ({@link Library}), so its tab is
+   * on the disk like any other.
    */
   default Path keepEntry(Path entry) throws Exception {
     throw new IOException("No copy of " + entry.getFileName() + " can be kept");

@@ -240,7 +240,7 @@ public final class JdkSources {
 
   /**
    * Whether {@code path} is a path of an archive read as a folder (a JDK's sources, a library's
-   * jar, {@link lotus.pad.files.Archives}), not of the disk.
+   * jar, {@code files.Archives}), not of the disk.
    */
   public static boolean holds(Path path) {
     return path.getFileSystem() != FileSystems.getDefault();
