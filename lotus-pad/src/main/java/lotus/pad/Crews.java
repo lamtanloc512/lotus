@@ -557,10 +557,9 @@ final class Crews {
     var shown = h.session().id();
     var right = h.layout().right();
     var chat = h.layout().chat();
-    var made = h.fresh(bot.get().mode());
-    var child = made.session().id();
     var title = r.title().isBlank() ? bot.get().name() : r.title().strip().replace('\n', ' ');
-    made = made.put(made.session().titled(title));
+    var made = h.fresh(bot.get().mode(), title);
+    var child = made.session().id();
     for (int i = 0; i < made.sessions().size(); i++) {
       if (made.sessions().get(i).id().equals(shown)) {
         made = made.current(i).suggest(h.suggest()); // the agent's own session stays shown

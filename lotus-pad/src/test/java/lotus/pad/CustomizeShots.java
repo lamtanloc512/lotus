@@ -153,6 +153,12 @@ final class CustomizeShots {
             .send(new Customize.Whose(true))
             .settle();
         write(out, "customize-skill" + suffix, app, text, theme);
+        app.send(
+                new Customize.Wish(
+                    "Build the app, run the smoke tests, and deploy it to staging.\nStop and say"
+                        + " why when a test fails."))
+            .settle();
+        write(out, "customize-skill-draft" + suffix, app, text, theme);
         app.send(new Harness.CloseDialog()).send(new Customize.Browse("acme-tools")).settle();
         write(out, "customize-plugins" + suffix, app, text, theme);
         app.send(new Harness.CloseDialog())

@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.McpServers;
@@ -20,7 +21,8 @@ import lotus.api.Result;
  * its program, arguments and leading {@code NAME=value} variables; an {@code http(s)} address reads
  * as an HTTP server, or SSE when its path ends in {@code /sse}; the text of a new part reads back,
  * by the agent's own reader, with its name and description; a part's file stays in the folder it is
- * made in.
+ * made in; the prompt that has the agent draft a part names the part's file, holds what the user
+ * wrote verbatim, and gives the format rules of the part's kind.
  */
 final class NewParts {
 
@@ -145,6 +147,62 @@ final class NewParts {
               + "\n---\n\nYou are "
               + name
               + ". Say what you do, how, and what you report back.\n";
+    };
+  }
+
+  /**
+   * The first request of a session that drafts part {@code name} of {@code kind} in {@code file},
+   * made already with its first text, from what the user says it should do in {@code wish}: the one
+   * file to write, the format of its kind, and nothing else to touch.
+   */
+  static String prompt(Kind kind, String name, Path file, String wish) {
+    return "Write the "
+        + kind.label.toLowerCase(Locale.ROOT)
+        + " \""
+        + name
+        + "\" for a coding agent, in the file "
+        + file
+        + ". The file is there with a placeholder; replace all of its text. Change that one file"
+        + " only: create, edit or delete no other file, and run no command that changes"
+        + " anything. Ask no questions; where the request leaves something open, choose what"
+        + " serves it best.\n\nWhat it should do, in the user's words:\n\n"
+        + wish
+        + "\n\nThe format:\n"
+        + rules(kind, name)
+        + "\n\nWrite it in plain, direct sentences, and keep to what the request needs. When the"
+        + " file is written, say in one or two sentences what it does.";
+  }
+
+  private static String rules(Kind kind, String name) {
+    return switch (kind) {
+      case SKILL ->
+          "- The file is a SKILL.md. It starts with YAML frontmatter between two --- lines,"
+              + " holding exactly two keys: name: "
+              + name
+              + " (keep it as it is), and description: one line that says what the skill does"
+              + " and when to use it. The agent reads only the description to decide whether to"
+              + " load the skill, so name the tasks, situations and words that should bring it"
+              + " in.\n- After the frontmatter, a Markdown body: the steps to follow, with the"
+              + " rules, checks and short examples the work needs.";
+      case COMMAND ->
+          "- The file is a custom command the user runs by typing /"
+              + name
+              + " in the composer, followed by what they want.\n- It may start with YAML"
+              + " frontmatter between two --- lines: description: one line shown in the list of"
+              + " commands, and argument-hint: what the user types after the command.\n- The"
+              + " body is Markdown: the prompt the agent receives when the user runs the command."
+              + " Write $ARGUMENTS where what the user types after /"
+              + name
+              + " belongs.";
+      case AGENT ->
+          "- The file defines a subagent the main agent hands focused work to. It starts with"
+              + " YAML frontmatter between two --- lines, holding: name: "
+              + name
+              + " (keep it as it is); description: one line that says when the main agent should"
+              + " hand work to it; tools: a comma-separated list of the tools it needs and no"
+              + " more, such as Read, Grep, Glob, Edit, Write, Bash, WebFetch; model: sonnet,"
+              + " opus, haiku, or inherit for the main agent's.\n- After the frontmatter, its"
+              + " system prompt in Markdown: who it is, how it works, and what it reports back.";
     };
   }
 }
