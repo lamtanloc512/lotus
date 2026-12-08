@@ -799,12 +799,11 @@ final class PadView {
   }
 
   /**
-   * The picture of tab {@code d}'s file: the kind of type it declares, as its row in the folder
-   * panel shows it ({@link Tree#tab}), else its file's.
+   * The picture of tab {@code d}'s file: its file's, whatever type it declares, so every tab of a
+   * language shows the same picture.
    */
-  static Node<Msg> tabGlyph(Model m, Kit<Msg> k, Pad.Tab d) {
-    var shape = d.path().map(p -> Tree.tab(m.projects().tree(), p)).orElse(Tree.Shape.PLAIN);
-    return shape.type() ? typeGlyph(k, shape, GLYPH) : fileGlyph(k, d.name(), GLYPH);
+  static Node<Msg> tabGlyph(Kit<Msg> k, Pad.Tab d) {
+    return fileGlyph(k, d.name(), GLYPH);
   }
 
   /** The picture of the folder {@code name}, {@code side} wide, or the line icon of a folder. */
@@ -1341,11 +1340,11 @@ final class PadView {
                                       ? k.tabIcon(Icons.TERMINAL, shown)
                                       : Pad.readOnly(m, d)
                                           ? ui.row(
-                                                  icons ? tabGlyph(m, k, d) : ui.row(),
+                                                  icons ? tabGlyph(k, d) : ui.row(),
                                                   k.icon(Icons.LOCK, 11).color(t.mutedForeground()))
                                               .gap(t.space(0.5f))
                                               .align(Align.CENTER)
-                                          : icons ? tabGlyph(m, k, d) : ui.row();
+                                          : icons ? tabGlyph(k, d) : ui.row();
                   var title = problems ? ReferencesView.problemsTitle(m) : d.title();
                   var pill =
                       closeLeft
@@ -1446,7 +1445,7 @@ final class PadView {
     Node<Msg> lead =
         d instanceof Pad.Results
             ? k.tabIcon(Icons.SEARCH, true)
-            : d instanceof Pad.Term ? k.tabIcon(Icons.TERMINAL, true) : tabGlyph(m, k, d);
+            : d instanceof Pad.Term ? k.tabIcon(Icons.TERMINAL, true) : tabGlyph(k, d);
     var pill =
         k.tab(lead, d.title(), true, d.preview(), ui.row().width(0), new Pad.Remembered())
             .border(1, t.primary().withAlpha(0.7))

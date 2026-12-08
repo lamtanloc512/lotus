@@ -876,11 +876,19 @@ final class References {
 
   /** How a place is followed. */
   enum How {
-    /** One click: shown beside the results in the preview tab, the keyboard stays on the list. */
+    /**
+     * The arrows on the list: shown beside the results in the preview tab, the keyboard stays on
+     * the list.
+     */
     PEEK,
-    /** A double click or Enter: opened in the results' own pane, the editor takes the keyboard. */
+    /**
+     * A click or Enter: opened in a tab of the results' own pane, the editor takes the keyboard.
+     */
     OPEN,
-    /** ⌘Enter or the menu: opened in the pane beside, the editor takes the keyboard. */
+    /**
+     * A click with the command key, ⌘Enter or the menu: opened in the pane beside, the editor takes
+     * the keyboard.
+     */
     SIDE
   }
 

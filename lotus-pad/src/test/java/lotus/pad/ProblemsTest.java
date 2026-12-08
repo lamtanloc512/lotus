@@ -116,23 +116,25 @@ class ProblemsTest {
   }
 
   @Example
-  void aClickOnAMessageShowsItsPlaceBesideAndADoubleClickOpensIt() {
+  void aClickOnAMessageOpensItsPlaceAndACommandClickOpensItBeside() {
     var app = withProblems();
     app.send(new Code.ShowProblems()).settle();
     var at = ReferencesFixture.spot(app, "incompatible types");
     app.click(at[0], at[1]).settle();
-    var chosen = tab(app).view().selected().orElseThrow();
-    assertThat(chosen.problem().orElseThrow().message()).isEqualTo("incompatible types");
-    assertThat(app.state().tab()).as("the list keeps the keyboard").contains(tab(app));
-    assertThat(app.state().panes().split()).isTrue();
-    at =
-        ReferencesFixture.spot(
-            app, "incompatible types"); // the results moved to a pane of their own
-    app.doubleClick(at[0], at[1]).settle();
     var d = app.state().doc().orElseThrow();
     assertThat(d.path()).contains(core("EzyAbstractResponseApi2.java"));
     assertThat(Lsp.pos(d.text(), app.state().found().orElseThrow().start()))
         .isEqualTo(new Lsp.Pos(7, 4));
+    assertThat(app.state().panes().split()).as("a click splits nothing").isFalse();
+
+    var other = withProblems();
+    other.send(new Code.ShowProblems()).settle();
+    var spot = ReferencesFixture.spot(other, "incompatible types");
+    other.holdCommand().click(spot[0], spot[1]).settle();
+    other.release();
+    assertThat(other.state().panes().split()).as("a command-click opens beside").isTrue();
+    assertThat(other.state().doc().orElseThrow().path())
+        .contains(core("EzyAbstractResponseApi2.java"));
   }
 
   @Example

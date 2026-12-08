@@ -2036,9 +2036,8 @@ class CodeTest {
     assertThat(results.name()).isEqualTo("References: value");
     assertThat(References.navigable(results.view())).hasSize(2);
     app.release();
-    ReferencesFixture.clickRow(
-        app, "def greet():"); // a row is a click from its place, shown beside the results
-    assertThat(app.state().panes().split()).isTrue();
+    ReferencesFixture.clickRow(app, "def greet():"); // a click on a row opens its place
+    assertThat(app.state().doc().orElseThrow().name()).isEqualTo("lib.py");
   }
 
   /**

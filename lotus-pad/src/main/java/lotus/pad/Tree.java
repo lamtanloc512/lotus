@@ -399,11 +399,6 @@ final class Tree {
     };
   }
 
-  /** The shape of the file of a tab: as in the panel, its root found from its path. */
-  static Shape tab(Facts f, Path file) {
-    return file(f, file, Optional.ofNullable(file.getParent()).flatMap(p -> within(f, p)));
-  }
-
   /**
    * The folders a package row shows, {@code folder} first: while the last holds, as the panel shows
    * it, exactly one entry and that a folder that is no root, that folder follows. One folder when
@@ -759,10 +754,5 @@ final class Tree {
       }
     }
     return Next.of(then.state(), cmd);
-  }
-
-  /** The kind of a file just opened in a tab, asked for when it is not known. */
-  static Cmd<Pad.Msg> tabOpened(Pad.Model m, Path file) {
-    return m.projects().tree().kinds().containsKey(file) ? Cmd.none() : kinds(List.of(file));
   }
 }

@@ -826,7 +826,9 @@ final class ReferencesView {
                           new References.Select(
                               id,
                               hitAt(c, p.row(), gap),
-                              p.clicks() >= 2 ? References.How.OPEN : References.How.PEEK))
+                              p.modifiers().contains(Terminals.COMMAND)
+                                  ? References.How.SIDE
+                                  : References.How.OPEN))
                       : Optional.empty())
               .onKey(stroke -> keyed(id, stroke));
       var card =

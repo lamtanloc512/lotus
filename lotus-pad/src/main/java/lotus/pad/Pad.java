@@ -2324,9 +2324,7 @@ public final class Pad {
                         env)),
                 env));
     next = Connect.carried(before, next, env);
-    if (msg instanceof Opened o) {
-      next = Next.of(next.state(), next.cmd().combine(Tree.tabOpened(next.state(), o.file())));
-    } else if (msg instanceof Saved s) {
+    if (msg instanceof Saved s) {
       next = Next.of(next.state(), next.cmd().combine(Tree.kinds(List.of(s.file()))));
     }
     var folders = watched(next.state());

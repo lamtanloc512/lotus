@@ -140,12 +140,12 @@ class ReferencesTest {
   }
 
   @Example
-  void aClickSplitsTheResultsOffToTheRightAndShowsThePlaceWhereTheyWere() {
+  void aPeekSplitsTheResultsOffToTheRightAndShowsThePlaceWhereTheyWere() {
     var app = searched();
     var tab = results(app);
     int first = app.state().panes().focusedLeaf().id();
     var before = tabs(app);
-    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+    ReferencesFixture.peekRow(app, "handle1(EzyPacket");
     assertThat(app.state().panes().split()).as("a pane for the results").isTrue();
     assertThat(app.state().tab()).as("the results stay the shown tab").contains(results(app));
     assertThat(tabs(app)).hasSize(before.size() + 1).contains("EzyAbstractResponseApi1.java*");
@@ -166,25 +166,25 @@ class ReferencesTest {
   }
 
   @Example
-  void anotherClickReplacesThePreviewTabInPlaceAndStaysBeside() {
+  void anotherPeekReplacesThePreviewTabInPlaceAndStaysBeside() {
     var app = searched();
-    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+    ReferencesFixture.peekRow(app, "handle1(EzyPacket");
     int n = app.state().docs().size();
-    ReferencesFixture.clickRow(app, "handle2(EzyPacket");
+    ReferencesFixture.peekRow(app, "handle2(EzyPacket");
     assertThat(app.state().docs()).hasSize(n);
     assertThat(app.state().panes().leaves()).hasSize(2);
     assertThat(results(app).view().selected().get().line()).isEqualTo(25);
   }
 
   @Example
-  void aClickOnAPlaceInAFileOpenBesideTheResultsShowsThatTabNotASecondOne() {
+  void aPeekAtAPlaceInAFileOpenBesideTheResultsShowsThatTabNotASecondOne() {
     var app = searched(); // EzyPacket.java and the results share the one pane
     var file =
         app.state().docs().stream()
             .filter(d -> d.name().equals("EzyPacket.java"))
             .findFirst()
             .orElseThrow();
-    ReferencesFixture.clickRow(app, "public interface EzyPacket");
+    ReferencesFixture.peekRow(app, "public interface EzyPacket");
     assertThat(app.state().panes().split()).isTrue();
     assertThat(app.state().panes().holding(file.id())).as("the file in one pane only").hasSize(1);
     assertThat(shownIn(app, codePane(app)).id()).isEqualTo(file.id());
@@ -195,7 +195,7 @@ class ReferencesTest {
     assertThat(covered(app, file.id(), peek.range())).isEqualTo(ReferencesFixture.SYMBOL);
     // the next place in another file opens beside the results too, and the results' pane stays
     // theirs
-    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+    ReferencesFixture.peekRow(app, "handle1(EzyPacket");
     assertThat(app.state().panes().leaves()).hasSize(2);
     assertThat(shownIn(app, codePane(app)).name()).isEqualTo("EzyAbstractResponseApi1.java");
     assertThat(resultsPane(app).tabs()).containsExactly(results(app).id());
@@ -204,7 +204,7 @@ class ReferencesTest {
   @Example
   void theNextSearchGoesToTheResultsOwnPane() {
     var app = searched();
-    ReferencesFixture.clickRow(app, "public interface EzyPacket");
+    ReferencesFixture.peekRow(app, "public interface EzyPacket");
     int own = resultsPane(app).id();
     var code = codePane(app);
     app.send(new Panes.Focus(code.id())).settle();
@@ -217,12 +217,12 @@ class ReferencesTest {
   }
 
   @Example
-  void aDoubleClickFromTheResultsOwnPaneOpensThePlaceInThePaneBeside() {
+  void aClickFromTheResultsOwnPaneOpensThePlaceInThePaneBeside() {
     var app = searched();
-    ReferencesFixture.clickRow(app, "public interface EzyPacket");
+    ReferencesFixture.peekRow(app, "public interface EzyPacket");
     int own = resultsPane(app).id();
     var at = ReferencesFixture.spot(app, "handle2(EzyPacket");
-    app.doubleClick(at[0], at[1]).settle();
+    app.click(at[0], at[1]).settle();
     var d = app.state().doc().orElseThrow();
     assertThat(d.name()).isEqualTo("EzyAbstractResponseApi1.java");
     assertThat(app.state().panes().focusedLeaf().id()).isNotEqualTo(own);
@@ -345,18 +345,30 @@ class ReferencesTest {
   }
 
   @Example
-  void aDoubleClickOpensThePlaceInThePaneOfTheResultsAndKeepsTheTab() {
+  void aClickOpensThePlaceInATabOfTheResultsPaneAndKeepsIt() {
     var app = searched();
-    var at = ReferencesFixture.spot(app, "handle1(EzyPacket");
-    app.doubleClick(at[0], at[1]).settle();
+    int panes = app.state().panes().leaves().size();
+    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
     var d = app.state().doc().orElseThrow();
     assertThat(d.name()).isEqualTo("EzyAbstractResponseApi1.java");
     assertThat(d.preview()).as("kept").isFalse();
+    assertThat(app.state().panes().leaves()).as("no pane split off").hasSize(panes);
     assertThat(app.state().found()).isPresent();
     assertThat(results(app).preview()).as("following a place keeps the results").isFalse();
     assertThat(app.state().code().back())
         .as("Go Back returns to where the search began")
         .isNotEmpty();
+  }
+
+  @Example
+  void aClickOpensATabAndACommandClickOpensBeside() {
+    var app = searched();
+    app.holdCommand();
+    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+    app.release();
+    assertThat(app.state().panes().split()).as("a pane beside the results").isTrue();
+    assertThat(app.state().doc().orElseThrow().name()).isEqualTo("EzyAbstractResponseApi1.java");
+    assertThat(app.state().panes().focusedLeaf()).isNotEqualTo(resultsPane(app));
   }
 
   @Example
@@ -459,13 +471,13 @@ class ReferencesTest {
   }
 
   @Example
-  void theKeyboardIsStillOnTheListAfterAClickOnAnExcerptAndCommandFFocusesTheFilter() {
+  void theKeyboardIsStillOnTheListAfterAPeekAndCommandFFocusesTheFilter() {
     var app = searched();
-    ReferencesFixture.clickRow(app, "handle1(EzyPacket");
+    ReferencesFixture.peekRow(app, "handle1(EzyPacket");
     var at = results(app).view().selected().get();
     app.key("down").settle();
     assertThat(results(app).view().selected().get())
-        .as("the arrows still walk the list after a click")
+        .as("the arrows still walk the list after a peek")
         .isNotEqualTo(at);
     app.key("mod-f").settle();
     assertThat(app.dump()).contains("references-filter-2-1");

@@ -306,6 +306,22 @@ final class ReferencesFixture {
     throw new AssertionError("no row with " + text + " in\n" + app.dump());
   }
 
+  /**
+   * A peek at the first place whose line holds {@code text}, as the arrows peek: shown beside the
+   * results, the keyboard left on the list.
+   */
+  static Headless<Pad.Model, Pad.Msg> peekRow(Headless<Pad.Model, Pad.Msg> app, String text) {
+    var results = References.newest(app.state()).orElseThrow();
+    var view = results.view();
+    var hit =
+        view.groups().stream()
+            .flatMap(g -> g.hits().stream())
+            .filter(h -> References.lineOf(view.texts(), h).contains(text))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("no place with " + text));
+    return app.send(new References.Select(results.id(), hit, References.How.PEEK)).settle();
+  }
+
   /** A click on the first row that holds {@code text}. */
   static Headless<Pad.Model, Pad.Msg> clickRow(Headless<Pad.Model, Pad.Msg> app, String text) {
     var at = spot(app, text);

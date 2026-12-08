@@ -133,9 +133,11 @@ class TreeLawsTest {
   void aClassUnderATestRootIsATest(@ForAll("folders") Path module) {
     var file = module.resolve("src/test/java/a/Thing.java");
     var facts = Tree.Facts.EMPTY.kinds(Map.of(file, Optional.of(Kind.CLASS)));
-    assertThat(Tree.tab(facts, file)).isEqualTo(Tree.Shape.TEST);
+    assertThat(Tree.file(facts, file, Tree.within(facts, file.getParent())))
+        .isEqualTo(Tree.Shape.TEST);
     var main = module.resolve("src/main/java/a/Thing.java");
     var plain = Tree.Facts.EMPTY.kinds(Map.of(main, Optional.of(Kind.CLASS)));
-    assertThat(Tree.tab(plain, main)).isEqualTo(Tree.Shape.CLASS);
+    assertThat(Tree.file(plain, main, Tree.within(plain, main.getParent())))
+        .isEqualTo(Tree.Shape.CLASS);
   }
 }

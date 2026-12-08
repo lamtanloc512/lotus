@@ -116,10 +116,11 @@ class ProjectTreeTest {
   }
 
   @Example
-  void tabsShowTheKindOfTheirFile() {
+  void tabsShowTheirFilesPictureNotTheKind() {
     var dump = app().dump();
     int tabs = dump.indexOf("text \"Row.java\"");
-    assertThat(dump.substring(0, tabs)).contains("icon type-class").contains("icon type-record");
+    assertThat(dump.substring(0, tabs)).doesNotContain("icon type-");
+    assertThat(dump).as("the folder panel keeps the kinds").contains("icon type-class");
   }
 
   @Example
