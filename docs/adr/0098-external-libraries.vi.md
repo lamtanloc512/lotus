@@ -52,6 +52,7 @@ Giữ phím command trên một đường dẫn, `Code.linked` gạch chân cả
 Thư viện chưa cài thì mờ đi, lệnh cài hiện màu nhạt phía sau và trong tooltip (`go mod download`, `npm install`, `cargo fetch`).
 
 - `PadView.Row` mang một `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` và `Held`. Thư mục của một thư viện được đặt khoá theo dòng mà nó treo dưới, nên một thư mục hiện ở hai nơi là hai dòng. Id của một thư viện gồm tên, phiên bản và thư mục của nó, nên các gói Python dùng chung một thư mục namespace (`google-auth` và `google-api-core` đều cài vào `google`) là hai dòng riêng.
+- Một nhóm hiện tối đa `PadView.FOLDER_ROWS` (1.000) thư viện, như một thư mục hiện tối đa ngần ấy mục, rồi một dòng cho biết còn bao nhiêu, nên một `Cargo.lock` hàng nghìn crate không làm khung hình tốn hơn một nghìn dòng.
 - Thư mục của thư viện chỉ được liệt kê khi mở ra (`Pad.Toggle`, `Pad.list`), như thư mục của dự án.
 - Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện. Việc kiểm tra nằm ở chỗ ghi văn bản, không ở từng lệnh: `Pad.readOnly(m, path)` từ chối `Saves.save` (Save, Save As đè lên tệp, Save with Encoding) và mọi `Code.applyEdit` chạm tới một tệp như vậy (đổi tên, edit do server tự gửi, Replace All), và thanh trạng thái hiện Read-only cho nó.
 - `node_modules` bị ẩn khỏi các dòng của chính dự án, trừ khi bật `project_panel.show_node_modules` (Show node_modules trong menu ⋯).

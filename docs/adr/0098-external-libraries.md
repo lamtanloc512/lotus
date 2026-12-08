@@ -52,6 +52,7 @@ With the command key held over one, `Code.linked` underlines the whole path at o
 A library that is not installed is dimmed, with its install command muted after it and in its tooltip (`go mod download`, `npm install`, `cargo fetch`).
 
 - `PadView.Row` carries a `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` and `Held`. A library's folders are keyed under the row they hang from, so a folder shown twice is two rows. A library's id names it, its version and its folder, so Python packages that share a namespace folder (`google-auth` and `google-api-core` both install `google`) are rows apart.
+- A group shows at most `PadView.FOLDER_ROWS` (1,000) libraries, as a folder shows at most that many entries, then a row that says how many more, so a `Cargo.lock` of thousands of crates costs a frame no more than a thousand rows.
 - A library's folders list only when opened (`Pad.Toggle`, `Pad.list`), as the project's do.
 - A file under a library opens read-only: `Pad.readOnly(m, tab)` asks `Tree.shelved`, a walk up the file's folders against the libraries' roots, kept per libraries' map by identity. The check is made where text is written, not at each command: `Pad.readOnly(m, path)` refuses `Saves.save` (Save, Save As onto the file, Save with Encoding) and any `Code.applyEdit` that touches such a file (a rename, a server's own edit, Replace All), and the status bar shows Read-only for it.
 - `node_modules` is left out of the project's own rows unless `project_panel.show_node_modules` is on (Show node_modules in the ⋯ menu).

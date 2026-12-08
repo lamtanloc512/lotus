@@ -641,7 +641,7 @@ final class Menus {
         }
         var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
         var projects = files.projects();
-        if (jdk.isPresent()) { // the JDK is under the working project's External Libraries
+        if (jdk.isPresent()) {
           expanded.add(m.root());
           var heading = new Tree.Heading(m.root()).id();
           if (!projects.tree().shelves().contains(heading)) {

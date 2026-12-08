@@ -495,17 +495,15 @@ final class PadView {
     var t = k.theme();
     var r = key.row();
     var look = key.look();
-    // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code
-    // draws
     var indent = guides(k, r.depth(), look.indent(), look.guides(), look.tall());
-    if (r.shelfOnly() || r.shelf() instanceof Tree.Held h && h.top()) {
-      return shelfRow(key, k, indent);
-    }
     if (r.hidden() > 0) {
       return ui.row(
               indent,
               k.text(
-                      String.format(Locale.ROOT, "%,d more, find them with quick open", r.hidden()),
+                      String.format(
+                          Locale.ROOT,
+                          r.shelfOnly() ? "%,d more" : "%,d more, find them with quick open",
+                          r.hidden()),
                       Type.XS)
                   .color(t.mutedForeground())
                   .maxLines(1))
@@ -513,7 +511,10 @@ final class PadView {
           .align(Align.CENTER)
           .height(look.tall())
           .padding(Insets.symmetric(0, t.space(2)))
-          .key(heldKey(r) + r.path() + "\u2026");
+          .key((r.shelfOnly() ? "shelf:" + r.shelf().id() : heldKey(r) + r.path()) + "\u2026");
+    }
+    if (r.shelfOnly() || r.shelf() instanceof Tree.Held h && h.top()) {
+      return shelfRow(key, k, indent);
     }
     boolean open = key.open();
     Node<Msg> mark =
@@ -938,12 +939,17 @@ final class PadView {
     boolean groupOpen = true;
     String scope = null;
     boolean scopeOpen = true;
+    int shown = 0;
+    int hidden = 0;
     for (var lib : libs) {
       int depth = 2;
       String under = heading.id();
       if (!lib.group().equals(group == null ? "" : group)) {
+        more(project, group, hidden, out);
         group = lib.group().isEmpty() ? null : lib.group();
         scope = null;
+        shown = 0;
+        hidden = 0;
         if (group != null) {
           var g = new Tree.Group(project, group);
           out.add(new Row(project, true, 2, 0, false, List.of(), Tree.Shape.PLAIN, g));
@@ -957,6 +963,11 @@ final class PadView {
         depth = 3;
         under = new Tree.Group(project, group).id();
       }
+      if (shown == FOLDER_ROWS) {
+        hidden++;
+        continue;
+      }
+      shown++;
       var sc = lib.scope();
       if (sc.isPresent()) {
         var sh = new Tree.Scope(under, sc.get());
@@ -980,6 +991,29 @@ final class PadView {
         walk(m, lib.path(), depth + 1, out, Optional.empty(), new Tree.Held(held.id(), lib, false));
       }
     }
+    more(project, group, hidden, out);
+  }
+
+  /**
+   * The note that {@code hidden} libraries of {@code project}'s {@code group} (none: at the top)
+   * are not shown, when there are any: a group shows at most {@link #FOLDER_ROWS}, as a folder
+   * does.
+   */
+  private static void more(Path project, String group, int hidden, List<Row> out) {
+    if (hidden == 0) {
+      return;
+    }
+    Tree.Shelf shelf = group == null ? new Tree.Heading(project) : new Tree.Group(project, group);
+    out.add(
+        new Row(
+            project,
+            false,
+            group == null ? 2 : 3,
+            hidden,
+            false,
+            List.of(),
+            Tree.Shape.PLAIN,
+            shelf));
   }
 
   /**
