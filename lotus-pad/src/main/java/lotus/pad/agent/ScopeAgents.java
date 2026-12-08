@@ -32,6 +32,7 @@ import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
 import lotus.agent.PluginStore;
 import lotus.agent.RateLimits;
+import lotus.agent.References;
 import lotus.agent.SandboxWrites;
 import lotus.agent.Session;
 import lotus.agent.UiBlocks;
@@ -264,7 +265,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
           c.crew(this::crewAt);
           c.trustProjects(
               dir -> ClaudeTrust.trusted(dir, Path.of(System.getProperty("user.home"))));
-          c.setup(setup::claude);
+          c.setup(setup.claudeSetup());
           c.answerQuestions(true);
         });
       }
@@ -303,7 +304,12 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     }
     var home =
         setup.codexHome(root, CodexTrust.trusted(root, Path.of(System.getProperty("user.home"))));
-    return Optional.of(Map.entry(home, homes.computeIfAbsent(home, h -> base.get().at(h))));
+    boolean trusted = CodexTrust.trusted(root, Path.of(System.getProperty("user.home")));
+    return Optional.of(
+        Map.entry(
+            home,
+            homes.computeIfAbsent(
+                home, h -> base.get().at(h, () -> setup.codexEnvironment(root, trusted)))));
   }
 
   /** The app server of Codex with {@code CODEX_HOME} at {@code home}. */
@@ -406,6 +412,38 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     }
   }
 
+  /** The servers Lotuspad's own agent leaves out in {@code root}, for want of a secret. */
+  private List<References.Outcome.Missing> missingSecrets(Path root) {
+    var snapshot =
+        setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
+    return References.resolve(Projection.servers(snapshot.effective(Target.LOTUS)), setup.lookup())
+        .missing();
+  }
+
+  /** The lines of servers left out that a run was told of already. */
+  private final Set<String> toldMissing = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Tells a run, once per server and what it lacks, of the MCP servers {@code target} is not given
+   * in {@code root} because a secret or a variable they refer to is missing.
+   */
+  private void tellMissing(Path root, Target target, boolean trusted, Consumer<AgentEvent> emit) {
+    var fresh =
+        setup.missing(root, trusted, target).stream()
+            .filter(line -> toldMissing.add(target + ":" + line))
+            .toList();
+    if (!fresh.isEmpty()) {
+      emit.accept(new AgentEvent.Note(notStarted(fresh)));
+    }
+  }
+
+  /** What a run says of the servers it does not start. */
+  static String notStarted(List<String> lines) {
+    return "Some MCP servers were not started: "
+        + String.join("; ", lines)
+        + ". Add the secret in Customize › MCP servers.";
+  }
+
   /**
    * The MCP servers Lotuspad's own agent may use in {@code root} (ADR 0082): the user's, the
    * project's while it is trusted, and those of the plugins, as the switches leave them on for it;
@@ -414,8 +452,14 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   McpServers.Read mcpServers(Path root) {
     var snapshot =
         setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
-    return new McpServers.Read(
-        Projection.servers(snapshot.effective(Target.LOTUS)), snapshot.problems());
+    var plan =
+        References.resolve(Projection.servers(snapshot.effective(Target.LOTUS)), setup.lookup());
+    var problems = new ArrayList<>(snapshot.problems());
+    if (!plan.missing().isEmpty()) {
+      problems.add(
+          notStarted(plan.missing().stream().map(References.Outcome.Missing::line).toList()));
+    }
+    return new McpServers.Read(plan.ready(), problems);
   }
 
   /** The language servers whose problems the agent is told of after its edits. */
@@ -555,6 +599,8 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
         var failed = made.connect(mcp.servers(), mcpEnv); // slow: no lock but this folder's
         problems.addAll(failed);
         var why = new HashMap<String, String>();
+        missingSecrets(dir)
+            .forEach(m -> why.put(m.server().name(), "missing " + String.join(", ", m.names())));
         var tools = made.mcpTools();
         for (var s : mcp.servers()) {
           if (!tools.containsKey(s.name())) {
@@ -804,6 +850,11 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
             new AgentEvent.Finished("Install Claude Code first: " + ClaudeCode.INSTALL, false));
         return;
       }
+      tellMissing(
+          root,
+          Target.CLAUDE_CODE,
+          ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))),
+          emit);
       c.get().run(root, session, out, mode, now.model(), now.effort().claude, this::allowed, emit);
       return;
     }
@@ -826,6 +877,11 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
                 "Could not set Codex up with what it may use: " + e.getMessage(), false));
         return;
       }
+      tellMissing(
+          root,
+          Target.CODEX,
+          CodexTrust.trusted(root, Path.of(System.getProperty("user.home"))),
+          emit);
       if (found.isEmpty()) {
         emit.accept(new AgentEvent.Finished("Install Codex first: " + Codex.INSTALL, false));
         return;

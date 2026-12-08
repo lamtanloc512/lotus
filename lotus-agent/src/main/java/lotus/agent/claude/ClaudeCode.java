@@ -624,6 +624,40 @@ public final class ClaudeCode implements AutoCloseable {
      * @throws IOException when the run folder cannot be written
      */
     List<String> flags(Path dir, boolean project) throws IOException;
+
+    /**
+     * What one process is started with, from the {@code flags} this gave: by default the flags
+     * themselves. A setup whose files refer to secrets writes them resolved to files of the
+     * process's own, which are deleted when it ends.
+     *
+     * @throws IOException when such a file cannot be written
+     */
+    default Launch launch(List<String> flags) throws IOException {
+      return new Launch(flags, List.of());
+    }
+  }
+
+  /**
+   * The flags one process is started with, and the files made for it alone, deleted when it ends.
+   *
+   * @param flags the flags
+   * @param files files to delete when the process ends
+   */
+  public record Launch(List<String> flags, List<Path> files) {
+    public Launch {
+      flags = List.copyOf(flags);
+      files = List.copyOf(files);
+    }
+  }
+
+  private static void forget(List<Path> files) {
+    for (var f : files) {
+      try {
+        Files.deleteIfExists(f);
+      } catch (IOException e) {
+        Report.line("could not delete " + f + ": " + e.getMessage());
+      }
+    }
   }
 
   /** What each process is handed; {@code null}: Claude Code's own settings. */
@@ -700,9 +734,17 @@ public final class ClaudeCode implements AutoCloseable {
     }
     if (p == null) {
       var resume = Optional.ofNullable(ids.get(session));
-      var line = new ArrayList<>(command(mode, model, effort, resume, project, flags));
+      var launch = given == null ? new Launch(flags, List.of()) : given.launch(flags);
+      var line = new ArrayList<>(command(mode, model, effort, resume, project, launch.flags()));
       crewAt.apply(session).ifPresent(url -> line.addAll(crewFlags(url)));
-      var process = process(line).directory(dir.toFile()).start();
+      Process process;
+      try {
+        process = process(line).directory(dir.toFile()).start();
+      } catch (IOException | RuntimeException e) {
+        forget(launch.files());
+        throw e;
+      }
+      process.onExit().thenRun(() -> forget(launch.files()));
       var started = new Proc(process, dir, model, effort, mode, resume.orElse(""), project, flags);
       Thread.ofPlatform()
           .daemon()

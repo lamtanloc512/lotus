@@ -8,12 +8,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import lotus.agent.McpServers;
+import lotus.agent.References;
 import lotus.agent.Skills;
 
 /**
@@ -224,9 +227,10 @@ public final class Projection {
     for (var s : servers(c.effective())) {
       var name = CodexToml.name(s.name());
       if (s.kind() != McpServers.Kind.SSE && named.add(name)) {
+        var f = forwarded(s);
         servers.add(
             new McpServers.Server(
-                name, s.kind(), s.command(), s.args(), s.env(), s.url(), s.headers()));
+                name, f.kind(), f.command(), f.args(), f.env(), f.url(), f.headers()));
       }
     }
     var base = CodexToml.base(c.config());
@@ -260,6 +264,73 @@ public final class Projection {
     }
     c.keep().forEach((name, target) -> files.put(name, new File.Link(target)));
     return new Files(files);
+  }
+
+  /**
+   * {@code s} as Codex is handed it: each environment or header value that refers to a secret or a
+   * variable ({@link References}) replaced by a variable of Codex's own environment, {@code
+   * ${NAME}} ({@link #forwardedName}), which {@link CodexToml} writes as {@code env_vars} or {@code
+   * env_http_headers}; so the file holds names, never values.
+   */
+  static McpServers.Server forwarded(McpServers.Server s) {
+    if (!References.has(s)) {
+      return s;
+    }
+    var env = new LinkedHashMap<String, String>();
+    s.env()
+        .forEach((k, v) ->
+            env.put(k, References.has(v) ? "${" + forwardedName(s.name(), "ENV", k) + "}" : v));
+    var headers = new LinkedHashMap<String, String>();
+    s.headers()
+        .forEach((k, v) ->
+            headers.put(
+                k, References.has(v) ? "${" + forwardedName(s.name(), "HEADER", k) + "}" : v));
+    return new McpServers.Server(s.name(), s.kind(), s.command(), s.args(), env, s.url(), headers);
+  }
+
+  /**
+   * The variable Codex is handed a server's value in: {@code LOTUS_MCP_<server>_<part>_<key>},
+   * upper case, what a variable cannot hold made {@code _}; for a server's environment variable
+   * whose name is already one, that name, as {@code env_vars} forwards a variable under its own
+   * name.
+   */
+  static String forwardedName(String server, String part, String key) {
+    if (part.equals("ENV")) {
+      return key.matches("[A-Za-z_][A-Za-z0-9_]*")
+          ? key
+          : "LOTUS_MCP_" + up(server) + "_" + up(key);
+    }
+    return "LOTUS_MCP_" + up(server) + "_" + part + "_" + up(key);
+  }
+
+  private static String up(String s) {
+    return s.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
+  }
+
+  /**
+   * The variables Codex must be given for {@code servers} ({@link #forwarded}): each name to the
+   * value as written, references and all, for the shell to resolve when Codex starts.
+   */
+  public static Map<String, String> codexEnvironment(List<McpServers.Server> servers) {
+    var out = new TreeMap<String, String>();
+    for (var s : servers) {
+      if (s.kind() == McpServers.Kind.SSE) {
+        continue;
+      }
+      s.env()
+          .forEach((k, v) -> {
+            if (References.has(v)) {
+              out.put(forwardedName(s.name(), "ENV", k), v);
+            }
+          });
+      s.headers()
+          .forEach((k, v) -> {
+            if (References.has(v)) {
+              out.put(forwardedName(s.name(), "HEADER", k), v);
+            }
+          });
+    }
+    return out;
   }
 
   /** The MCP servers of {@code entries}, once per name, in order. */

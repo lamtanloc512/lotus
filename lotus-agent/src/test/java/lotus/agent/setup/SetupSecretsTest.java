@@ -1,0 +1,113 @@
+package lotus.agent.setup;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Optional;
+import lotus.agent.McpServers;
+import lotus.agent.References;
+import lotus.agent.secrets.Secrets;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A server's secrets reach a run only when it starts: the run folder keeps references, Claude
+ * Code's process gets a copy of its own, owner-only, and a server whose secret is missing is not
+ * started.
+ */
+class SetupSecretsTest {
+
+  private Path home;
+  private Path settings;
+  private Path project;
+  private Secrets secrets;
+  private SetupStore store;
+
+  @BeforeEach
+  void lay() throws IOException {
+    home = Files.createTempDirectory("setup-secrets");
+    settings = Files.createDirectories(home.resolve(".lotuspad"));
+    project = Files.createDirectories(home.resolve("work"));
+    secrets = Secrets.memory();
+    store = new SetupStore(settings, home, home.resolve(".codex"), secrets);
+    Files.writeString(
+        settings.resolve("mcp.json"),
+        "{\"mcpServers\": {\"gh\": {\"command\": \"npx\", \"args\": [\"-y\", \"gh\"], \"env\":"
+            + " {\"GITHUB_TOKEN\": \"${secret:gh/GITHUB_TOKEN}\"}}, \"plain\": {\"command\":"
+            + " \"plain\"}}}");
+  }
+
+  @Test
+  void aServerWhoseSecretIsMissingIsNotStartedAndSaysWhy() throws IOException {
+    assertThat(store.missing(project, false, Target.CLAUDE_CODE))
+        .containsExactly("gh: missing secret:gh/GITHUB_TOKEN");
+    var flags = store.claude(project, false);
+    var config = Path.of(flags.get(flags.indexOf("--mcp-config") + 1));
+    assertThat(McpServers.parse(Files.readString(config)).servers())
+        .extracting(McpServers.Server::name)
+        .containsExactly("plain");
+  }
+
+  @Test
+  void claudeCodeGetsItsOwnResolvedCopyAndTheRunFolderOnlyReferences() throws IOException {
+    secrets.put(References.SERVICE, "gh/GITHUB_TOKEN", "ghp_secret123");
+    assertThat(store.missing(project, false, Target.CLAUDE_CODE)).isEmpty();
+    var flags = store.claude(project, false);
+    var shared = Path.of(flags.get(flags.indexOf("--mcp-config") + 1));
+    assertThat(Files.readString(shared))
+        .contains("${secret:gh/GITHUB_TOKEN}")
+        .doesNotContain("ghp_secret123");
+    var launch = store.claudeLaunch(flags);
+    assertThat(launch.files()).hasSize(1);
+    var own = launch.files().getFirst();
+    assertThat(launch.flags()).contains(own.toString()).doesNotContain(shared.toString());
+    assertThat(own.getParent()).isEqualTo(shared.getParent());
+    assertThat(Files.readString(own)).contains("ghp_secret123");
+    assumeTrue(own.getFileSystem().supportedFileAttributeViews().contains("posix"));
+    assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(own)))
+        .isEqualTo("rw-------");
+  }
+
+  @Test
+  void flagsWithoutReferencesNeedNoFile() throws IOException {
+    Files.writeString(
+        settings.resolve("mcp.json"), "{\"mcpServers\": {\"plain\": {\"command\": \"plain\"}}}");
+    var flags = store.claude(project, false);
+    var launch = store.claudeLaunch(flags);
+    assertThat(launch.files()).isEmpty();
+    assertThat(launch.flags()).isEqualTo(flags);
+  }
+
+  @Test
+  void codexGetsTheValueInItsEnvironmentAndANameInItsFile() throws IOException {
+    secrets.put(References.SERVICE, "gh/GITHUB_TOKEN", "ghp_secret123");
+    var codexHome = store.codexHome(project, false);
+    var toml = Files.readString(codexHome.resolve("config.toml"));
+    assertThat(toml).contains("env_vars = [\"GITHUB_TOKEN\"]").doesNotContain("ghp_secret123");
+    assertThat(store.codexEnvironment(project, false))
+        .containsEntry("GITHUB_TOKEN", "ghp_secret123");
+  }
+
+  @Test
+  void aLocalServerIsReadForItsProjectOnly() throws IOException {
+    var local = McpScope.LOCAL.file(settings, project);
+    Files.createDirectories(local.getParent());
+    Files.writeString(
+        local, "{\"mcpServers\": {\"mine\": {\"type\": \"http\", \"url\": \"https://m/mcp\"}}}");
+    assertThat(local.startsWith(project)).isFalse();
+    assertThat(store.read(project, false).inventory())
+        .anySatisfy(e -> {
+          assertThat(e.item()).isEqualTo(Item.mcp("mine"));
+          assertThat(e.origin()).isEqualTo(Origin.LOCAL);
+        });
+    var other = Files.createDirectories(home.resolve("other"));
+    assertThat(store.read(other, false).inventory())
+        .noneSatisfy(e -> assertThat(e.item()).isEqualTo(Item.mcp("mine")));
+    assertThat(Optional.of(McpScope.folder(settings, project)))
+        .isNotEqualTo(Optional.of(McpScope.folder(settings, other)));
+  }
+}

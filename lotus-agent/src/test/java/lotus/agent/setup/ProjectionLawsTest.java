@@ -45,12 +45,13 @@ class ProjectionLawsTest {
   }
 
   @Property(tries = 300)
-  void codexsServersReadBack(@ForAll("servers") List<McpServers.Server> servers) {
+  void codexsServersReadBackForwarded(@ForAll("servers") List<McpServers.Server> servers) {
     var files =
         Projection.codex(
             new Projection.Codex(entries(servers), "model = \"m\"\n", Map.of(), Map.of()));
     var text = ((Projection.File.Text) files.files().get("config.toml")).text();
-    assertThat(CodexToml.servers(text).servers()).isEqualTo(servers);
+    assertThat(CodexToml.servers(text).servers())
+        .isEqualTo(servers.stream().map(Projection::forwarded).toList());
     assertThat(text).startsWith("model = \"m\"\n");
   }
 

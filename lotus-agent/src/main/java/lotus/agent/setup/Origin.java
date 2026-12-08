@@ -10,6 +10,10 @@ public enum Origin {
   CODEX("codex", "From Codex"),
   /** The project's own, in its {@code .lotuspad}, {@code .claude} or {@code .mcp.json}. */
   PROJECT("project", "Project"),
+  /**
+   * This project's for this user alone, in {@code ~/.lotuspad/projects} ({@link McpScope#LOCAL}).
+   */
+  LOCAL("local", "Local"),
   /** Part of a plugin. */
   PLUGIN("plugin", "Plugin");
 

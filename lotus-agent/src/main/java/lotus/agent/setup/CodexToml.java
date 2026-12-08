@@ -16,8 +16,10 @@ import lotus.agent.McpServers;
  * http_headers}, {@code bearer_token_env_var} and {@code enabled}), its plugins' switches ({@code
  * [plugins."name@market"] enabled}), and the rest of the file, kept as written. A bearer token
  * variable reads as the header {@code Authorization: Bearer ${VAR}} and is written back as the
- * variable. Codex speaks to a server over standard input and output or streamable HTTP only, so an
- * SSE server is not written. Pure.
+ * variable; likewise {@code env_vars = ["VAR"]} reads as {@code VAR = "${VAR}"} in the environment,
+ * and {@code env_http_headers = {H = "VAR"}} as the header {@code H: ${VAR}}: Codex hands such a
+ * server the variable of its own environment, so no value is written. Codex speaks to a server over
+ * standard input and output or streamable HTTP only, so an SSE server is not written. Pure.
  *
  * <p>Laws ({@code CodexTomlLawsTest}): {@code servers(render(s))} is {@code s} for servers with
  * names Codex accepts ({@link #name}) and no SSE; {@link #base} has no {@code mcp_servers} or
@@ -65,17 +67,14 @@ public final class CodexToml {
         off.add(name);
       }
       if (!command.isBlank()) {
+        var env = new LinkedHashMap<>(table(f, "env"));
+        strings(f.get("env_vars")).forEach(v -> env.put(v, "${" + v + "}"));
         out.add(
             new McpServers.Server(
-                name,
-                McpServers.Kind.STDIO,
-                command,
-                strings(f.get("args")),
-                table(f, "env"),
-                "",
-                Map.of()));
+                name, McpServers.Kind.STDIO, command, strings(f.get("args")), env, "", Map.of()));
       } else if (!url.isBlank()) {
         var headers = new LinkedHashMap<>(table(f, "http_headers"));
+        table(f, "env_http_headers").forEach((h, v) -> headers.put(h, "${" + v + "}"));
         var bearer = string(f.get("bearer_token_env_var"));
         if (!bearer.isBlank()) {
           headers.put("Authorization", "Bearer ${" + bearer + "}");
@@ -186,7 +185,23 @@ public final class CodexToml {
           out.append(i == 0 ? "" : ", ").append(Toml.quote(s.args().get(i)));
         }
         out.append("]\n");
-        inline(out, "env", s.env());
+        var env = new LinkedHashMap<>(s.env());
+        var forwarded = new ArrayList<String>();
+        for (var e : new TreeMap<>(s.env()).entrySet()) {
+          if (e.getValue().equals("${" + e.getKey() + "}")
+              && e.getKey().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            forwarded.add(e.getKey());
+            env.remove(e.getKey());
+          }
+        }
+        inline(out, "env", env);
+        if (!forwarded.isEmpty()) {
+          out.append("env_vars = [");
+          for (int i = 0; i < forwarded.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(Toml.quote(forwarded.get(i)));
+          }
+          out.append("]\n");
+        }
       } else {
         out.append("url = ").append(Toml.quote(s.url())).append('\n');
         var headers = new LinkedHashMap<>(s.headers());
@@ -197,7 +212,16 @@ public final class CodexToml {
               .append('\n');
           headers.remove("Authorization");
         }
+        var fromEnv = new LinkedHashMap<String, String>();
+        for (var e : new TreeMap<>(headers).entrySet()) {
+          var v = e.getValue();
+          if (v.matches("\\$\\{[A-Za-z_][A-Za-z0-9_]*}")) {
+            fromEnv.put(e.getKey(), v.substring(2, v.length() - 1));
+            headers.remove(e.getKey());
+          }
+        }
         inline(out, "http_headers", headers);
+        inline(out, "env_http_headers", fromEnv);
       }
     }
     return out.toString();
