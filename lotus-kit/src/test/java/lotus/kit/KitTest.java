@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.within;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.Handler;
 import lotus.api.Node;
+import lotus.api.Role;
 import lotus.api.Style;
 import net.jqwik.api.Example;
 
@@ -44,7 +46,34 @@ class KitTest {
             k.cardFooter(k.button("Invite", "invite"))),
         k.heading("Hello", Type.XXL),
         k.code("var x = 1;"),
-        k.muted("quiet"));
+        k.muted("quiet"),
+        k.radio("Small", true, "s"),
+        k.radio("Large", false, "l"),
+        k.checkbox("Terrace", true, "t"),
+        k.checkbox("Quiet corner", false, "q"));
+  }
+
+  /**
+   * A radio and a check box are one pressed row each, with the quiet hover, heard as their role,
+   * named by their label and checked as they are drawn.
+   */
+  @Example
+  void radiosAndCheckBoxesAreWholeRowsHeardAsTheirRole() {
+    for (var k : List.of(light, dark)) {
+      for (var on : new boolean[] {true, false}) {
+        for (var row : List.of(k.radio("Pick", on, "p"), k.checkbox("Pick", on, "p"))) {
+          var access = row.style().access().orElseThrow();
+          assertThat(access.label()).contains("Pick");
+          assertThat(access.checked()).contains(on ? Access.Checked.ON : Access.Checked.OFF);
+          assertThat(row.handlers()).contains(new Handler.OnPress<>("p"));
+          assertThat(row.style().hover()).isPresent();
+        }
+      }
+      assertThat(k.radio("a", true, "p").style().access().flatMap(Access::role))
+          .contains(Role.RADIO);
+      assertThat(k.checkbox("a", true, "p").style().access().flatMap(Access::role))
+          .contains(Role.CHECKBOX);
+    }
   }
 
   /**

@@ -581,6 +581,60 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
     return toggle(on, onPress).label(label);
   }
 
+  /**
+   * One choice among several, as a row: a circle, filled with the primary colour around a dot when
+   * {@code chosen}, then {@code label} in body text, wrapping when long. The whole row is pressed,
+   * with the quiet hover; a reader hears a {@link Role#RADIO} named {@code label}.
+   */
+  public Node.Box<M> radio(String label, boolean chosen, M onPress) {
+    float d = markSide();
+    var dot = ui.row().width(d * 3 / 8).height(d * 3 / 8).radius(d);
+    var mark =
+        chosen
+            ? ui.row(ui.spacer(), dot.background(theme.primaryForeground()), ui.spacer())
+                .background(theme.primary())
+            : ui.row().background(theme.fieldBackground()).border(1, theme.mutedForeground());
+    mark = mark.align(Align.CENTER).width(d).height(d).radius(d);
+    return option(mark.transition(COLORS), label, onPress, Access.of(Role.RADIO).checked(chosen));
+  }
+
+  /**
+   * An option that is on or off by itself, as a row: a rounded square, primary with a check when
+   * {@code checked}, then {@code label} in body text, wrapping when long. The whole row is pressed,
+   * with the quiet hover; a reader hears a {@link Role#CHECKBOX} named {@code label}.
+   */
+  public Node.Box<M> checkbox(String label, boolean checked, M onPress) {
+    float d = markSide();
+    var check = ui.icon(Icons.CHECK).size(d * 3 / 4).color(theme.primaryForeground());
+    var mark =
+        checked
+            ? ui.row(ui.spacer(), check, ui.spacer()).background(theme.primary())
+            : ui.row().background(theme.fieldBackground()).border(1, theme.mutedForeground());
+    mark = mark.align(Align.CENTER).width(d).height(d).radius(theme.radiusSm());
+    return option(
+        mark.transition(COLORS), label, onPress, Access.of(Role.CHECKBOX).checked(checked));
+  }
+
+  private float markSide() {
+    return Size.DEFAULT.icon * theme.textScale();
+  }
+
+  private Node.Box<M> option(Node.Box<M> mark, String label, M onPress, Access access) {
+    var m = metrics(Size.DEFAULT);
+    var line = theme.size(Type.SM) * Type.SM.leading();
+    return quiet(
+            ui.row(
+                    ui.row(mark).height(line).align(Align.CENTER),
+                    body(label).color(theme.foreground()).grow(1))
+                .gap(m.gap())
+                .align(Align.START)
+                .padding(Insets.symmetric(theme.space(1.5), theme.space(2)))
+                .radius(m.radius()))
+        .onPress(onPress)
+        .access(access)
+        .label(label);
+  }
+
   /** A control's label: the text of {@code m}, in the foreground colour. */
   private Node.Text<M> label(String content, Metrics m) {
     return ui.text(content)
