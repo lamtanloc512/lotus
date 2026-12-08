@@ -20,6 +20,7 @@ import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.core.Interaction;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -32,15 +33,24 @@ import lotus.kit.Type;
  * again without starting over. When Claude Code cannot do it that way, {@code claude mcp login}
  * runs in a terminal tab. Value; {@link #update} and the views are pure.
  *
- * @param known how the servers stood in each folder, as Claude Code last said
- * @param busy the servers a sign-in runs for, by Claude Code's name
+ * @param known how the servers stood in each folder, as Claude Code last said; a folder it said
+ *     nothing about yet is absent
+ * @param busy the sign-ins that run, each by its folder and Claude Code's name for the server
+ * @param cancelled the sign-ins among {@code busy} the user cancelled, until they end
  * @param checking the folders a check runs in
  * @param dismissed the folders whose card the user closed, until the servers that wait change
  */
 record McpSignIns(
-    Map<Path, List<McpStatus>> known, Set<String> busy, Set<Path> checking, Set<Path> dismissed) {
+    Map<Path, List<McpStatus>> known,
+    Set<At> busy,
+    Set<At> cancelled,
+    Set<Path> checking,
+    Set<Path> dismissed) {
 
-  static final McpSignIns EMPTY = new McpSignIns(Map.of(), Set.of(), Set.of(), Set.of());
+  static final McpSignIns EMPTY = new McpSignIns(Map.of(), Set.of(), Set.of(), Set.of(), Set.of());
+
+  /** Claude Code's server {@code server}, as {@code root} configures it. */
+  record At(Path root, String server) {}
 
   /** The most servers the session's card offers a button for. */
   static final int OFFERED = 3;
@@ -48,6 +58,7 @@ record McpSignIns(
   McpSignIns {
     known = Map.copyOf(known);
     busy = Set.copyOf(busy);
+    cancelled = Set.copyOf(cancelled);
     checking = Set.copyOf(checking);
     dismissed = Set.copyOf(dismissed);
   }
@@ -62,39 +73,55 @@ record McpSignIns(
     return known.containsKey(root);
   }
 
+  /** Whether a sign-in to {@code server} runs in {@code root}. */
+  boolean busy(Path root, String server) {
+    return busy.contains(new At(root, server));
+  }
+
+  /** This with {@code servers} as how the servers in {@code root} stand; a check still runs. */
   McpSignIns seen(Path root, List<McpStatus> servers) {
     var map = new HashMap<>(known);
     var before = waiting(root);
     map.put(root, servers);
-    var after = new McpSignIns(map, busy, checking, dismissed).waiting(root);
+    var after = new McpSignIns(map, busy, cancelled, checking, dismissed).waiting(root);
     var shut = new HashSet<>(dismissed);
     if (!before.equals(after)) {
       shut.remove(root);
     }
-    var asking = new HashSet<>(checking);
-    asking.remove(root);
-    return new McpSignIns(map, busy, asking, shut);
+    return new McpSignIns(map, busy, cancelled, checking, shut);
   }
 
-  /** This with {@code now} as how its server stands in every folder that lists it. */
-  McpSignIns stands(McpStatus now) {
-    var map = new HashMap<Path, List<McpStatus>>();
-    known.forEach((root, servers) ->
-        map.put(
-            root, servers.stream().map(s -> s.server().equals(now.server()) ? now : s).toList()));
-    var running = new HashSet<>(busy);
-    running.remove(now.server());
-    return new McpSignIns(map, running, checking, dismissed);
+  /**
+   * This with {@code now} as how its server stands in {@code root}, if Claude Code said anything
+   * about that folder; other folders as they were.
+   */
+  McpSignIns stands(Path root, McpStatus now) {
+    var map = new HashMap<>(known);
+    map.computeIfPresent(root, (r, servers) -> McpStatus.stands(servers, now));
+    return new McpSignIns(map, busy, cancelled, checking, dismissed);
   }
 
-  McpSignIns busy(String server, boolean on) {
+  /** This with the sign-in {@code at} running, or ended (and no longer cancelled). */
+  McpSignIns busy(At at, boolean on) {
     var set = new HashSet<>(busy);
+    var off = new HashSet<>(cancelled);
     if (on) {
-      set.add(server);
+      set.add(at);
     } else {
-      set.remove(server);
+      set.remove(at);
     }
-    return new McpSignIns(known, set, checking, dismissed);
+    off.remove(at);
+    return new McpSignIns(known, set, off, checking, dismissed);
+  }
+
+  /** This with the running sign-in {@code at} cancelled; nothing when none runs. */
+  McpSignIns cancel(At at) {
+    if (!busy.contains(at)) {
+      return this;
+    }
+    var off = new HashSet<>(cancelled);
+    off.add(at);
+    return new McpSignIns(known, busy, off, checking, dismissed);
   }
 
   McpSignIns checking(Path root, boolean on) {
@@ -104,13 +131,13 @@ record McpSignIns(
     } else {
       set.remove(root);
     }
-    return new McpSignIns(known, busy, set, dismissed);
+    return new McpSignIns(known, busy, cancelled, set, dismissed);
   }
 
   McpSignIns dismiss(Path root) {
     var set = new HashSet<>(dismissed);
     set.add(root);
-    return new McpSignIns(known, busy, checking, set);
+    return new McpSignIns(known, busy, cancelled, checking, set);
   }
 
   /**
@@ -138,9 +165,25 @@ record McpSignIns(
     return servers.stream().filter(s -> s.server().equals(claude)).findFirst();
   }
 
-  /** The line that runs Claude Code's own sign-in to {@code server} in a shell. */
-  static String loginLine(String server) {
-    return "claude mcp login '" + server.replace("'", "'\\''") + "'";
+  /**
+   * What runs Claude Code's own sign-in to {@code server} in a terminal on {@code platform}: {@code
+   * program} ({@code claude} from the search path when Lotuspad found none) with {@code mcp login}
+   * and the server's name, each a word of the platform's shell. On Windows the line goes to {@code
+   * cmd.exe /s /c} in one more pair of quotes, which cmd takes off whole, so a quoted program path
+   * stays quoted.
+   *
+   * <p>Law ({@code McpSignInsLawsTest}): the words read back by the platform's rules are the
+   * program, {@code mcp}, {@code login} and the server.
+   */
+  static List<String> loginCommand(
+      Optional<Path> program, String server, Map<String, String> env, Platform platform) {
+    var line =
+        Interaction.shellWords(
+            List.of(program.map(Path::toString).orElse("claude"), "mcp", "login", server),
+            platform);
+    return platform == Platform.WINDOWS
+        ? List.of("cmd.exe", "/d", "/s", "/c", "\"" + line + "\"")
+        : Tasks.command(line, env, platform);
   }
 
   /** What the sign-ins are told. */
@@ -152,8 +195,11 @@ record McpSignIns(
   /** Ask a Claude Code of its own how the servers in {@code root} stand. */
   record Check(Path root) implements Msg {}
 
-  /** How the servers in {@code root} stand, or why Claude Code could not say. */
-  record Seen(Path root, Result<List<McpStatus>> servers, boolean asked) implements Msg {}
+  /**
+   * How the servers in {@code root} stand, or why Claude Code could not say; empty when it said
+   * nothing yet. {@code asked}: the answer to a {@link Check}, which ends it.
+   */
+  record Seen(Path root, Result<Optional<List<McpStatus>>> servers, boolean asked) implements Msg {}
 
   /** Sign in to Claude Code's server {@code server}, as {@code root} configures it. */
   record SignIn(Path root, String server) implements Msg {}
@@ -164,11 +210,17 @@ record McpSignIns(
   /** The sign-in to {@code server} ended: how it stands, or why it failed. */
   record SignedIn(Path root, String server, Result<McpStatus> now) implements Msg {}
 
+  /** Cancel the sign-in to {@code server} in {@code root}: Claude Code stops waiting for it. */
+  record Cancel(Path root, String server) implements Msg {}
+
   /** Close the session's card for {@code root} until the servers that wait change. */
   record Dismiss(Path root) implements Msg {}
 
   /** Sign in to {@code server} with Claude Code's own {@code claude mcp login}, in a terminal. */
   record InTerminal(Path root, String server) implements Msg {}
+
+  /** {@link InTerminal}, once the {@code claude} program Lotuspad runs is known. */
+  record Login(Path root, String server, Optional<Path> program) implements Msg {}
 
   /** The command that reads what Claude Code last said about the servers in {@code root}. */
   static Cmd<Pad.Msg> look(Path root, Pad.Env env) {
@@ -186,24 +238,30 @@ record McpSignIns(
               : Next.of(
                   with(m, s.checking(root, true)),
                   Cmd.perform(
-                      () -> env.agent().checkClaudeMcp(root), r -> new Seen(root, r, true)));
-      case Seen(var root, var servers, var asked) ->
-          servers.fold(
-              list -> Next.<Pad.Model, Pad.Msg>of(with(m, s.seen(root, list))),
-              e -> {
-                var kept = with(m, s.checking(root, false));
-                return asked
+                      () -> env.agent().checkClaudeMcp(root),
+                      r -> new Seen(root, r.map(Optional::of), true)));
+      case Seen(var root, var servers, var asked) -> {
+        var after = asked ? s.checking(root, false) : s;
+        yield servers.fold(
+            said ->
+                Next.<Pad.Model, Pad.Msg>of(
+                    with(m, said.map(list -> after.seen(root, list)).orElse(after))),
+            e ->
+                asked
                     ? Toasts.show(
-                        kept, Kit.Tone.ERROR, "Could not ask Claude Code about its MCP servers", e)
-                    : Next.of(kept);
-              });
+                        with(m, after),
+                        Kit.Tone.ERROR,
+                        "Could not ask Claude Code about its MCP servers",
+                        e)
+                    : Next.of(m));
+      }
       case SignIn(var root, var server) -> {
-        if (s.busy().contains(server)) {
+        if (s.busy(root, server)) {
           yield Next.of(m);
         }
         var now = new AtomicReference<McpStatus>();
         yield Next.of(
-            with(m, s.busy(server, true)),
+            with(m, s.busy(new At(root, server), true)),
             Cmd.stream(
                 emit ->
                     now.set(
@@ -223,56 +281,80 @@ record McpSignIns(
         var opened = Code.update(told.state(), new Code.OpenLink(url), env);
         yield Next.of(opened.state(), told.cmd().combine(opened.cmd()));
       }
-      case SignedIn(var root, var server, var now) ->
-          now.fold(
-              status -> {
-                var kept = with(m, s.stands(status));
-                var name = shown(server);
-                return switch (status.state()) {
-                  case CONNECTED ->
-                      Toasts.show(
-                          kept,
-                          Kit.Tone.SUCCESS,
-                          "Signed in to " + name,
-                          "Claude Code's sessions use it from their next step, without starting"
-                              + " again.");
-                  case NEEDS_AUTH, PENDING ->
-                      Toasts.show(
-                          kept,
-                          Kit.Tone.WARNING,
-                          name + " still waits for a sign-in",
-                          "The browser did not come back to Claude Code. Try again, or sign in"
-                              + " with claude mcp login in a terminal.",
-                          Optional.of(
-                              new Toasts.Action(
-                                  "Sign in in a terminal", new InTerminal(root, server))));
-                  case FAILED, DISABLED, OTHER ->
-                      Toasts.show(
-                          kept,
-                          Kit.Tone.WARNING,
-                          name + " did not connect",
-                          status.error().isBlank()
-                              ? "Claude Code says it is " + status.state().wire() + "."
-                              : status.error());
-                };
-              },
-              e ->
-                  Toasts.show(
-                      with(m, s.busy(server, false)),
-                      Kit.Tone.ERROR,
-                      "Could not sign in to " + shown(server),
-                      e,
-                      Optional.of(
-                          new Toasts.Action(
-                              "Sign in in a terminal", new InTerminal(root, server)))));
+      case SignedIn(var root, var server, var now) -> {
+        var at = new At(root, server);
+        var ended = s.busy(at, false);
+        if (s.cancelled().contains(at)) {
+          yield Next.of(with(m, now.fold(status -> ended.stands(root, status), e -> ended)));
+        }
+        yield now.fold(
+            status -> {
+              var kept = with(m, ended.stands(root, status));
+              var name = shown(server);
+              return switch (status.state()) {
+                case CONNECTED ->
+                    Toasts.show(
+                        kept,
+                        Kit.Tone.SUCCESS,
+                        "Signed in to " + name,
+                        "Claude Code's sessions use it from their next step, without starting"
+                            + " again.");
+                case NEEDS_AUTH, PENDING ->
+                    Toasts.show(
+                        kept,
+                        Kit.Tone.WARNING,
+                        name + " still waits for a sign-in",
+                        "The browser did not come back to Claude Code. Try again, or sign in"
+                            + " with claude mcp login in a terminal.",
+                        Optional.of(
+                            new Toasts.Action(
+                                "Sign in in a terminal", new InTerminal(root, server))));
+                case FAILED, DISABLED, OTHER ->
+                    Toasts.show(
+                        kept,
+                        Kit.Tone.WARNING,
+                        name + " did not connect",
+                        status.error().isBlank()
+                            ? "Claude Code says it is " + status.state().wire() + "."
+                            : status.error());
+              };
+            },
+            e ->
+                Toasts.show(
+                    with(m, ended),
+                    Kit.Tone.ERROR,
+                    "Could not sign in to " + shown(server),
+                    e,
+                    Optional.of(
+                        new Toasts.Action("Sign in in a terminal", new InTerminal(root, server)))));
+      }
+      case Cancel(var root, var server) -> {
+        var at = new At(root, server);
+        yield s.busy().contains(at) && !s.cancelled().contains(at)
+            ? Next.of(
+                with(m, s.cancel(at)),
+                Cmd.perform(
+                    () -> {
+                      env.agent().cancelClaudeSignIn(root, server);
+                      return true;
+                    },
+                    r -> new Harness.Done()))
+            : Next.of(m);
+      }
       case Dismiss(var root) -> Next.of(with(m, s.dismiss(root)));
       case InTerminal(var root, var server) ->
+          Next.of(
+              m,
+              Cmd.perform(
+                  () -> env.agent().claudeProgram(),
+                  r -> new Login(root, server, r.fold(p -> p, e -> Optional.empty()))));
+      case Login(var root, var server, var program) ->
           Terminals.update(
               m,
               new Terminals.Run(
                   "Sign in to " + shown(server),
                   root,
-                  Tasks.command(loginLine(server), System.getenv(), Platform.current())),
+                  loginCommand(program, server, System.getenv(), Platform.current())),
               env);
     };
   }
@@ -280,6 +362,35 @@ record McpSignIns(
   private static Pad.Model with(Pad.Model m, McpSignIns s) {
     var h = m.harness();
     return m.harness(h.layout(h.layout().chat(h.layout().chat().signIns(s))));
+  }
+
+  /**
+   * A sign-in to {@code server} in {@code root} under way: a spinner, what it waits for, and
+   * Cancel; once cancelled, only that it is being cancelled.
+   */
+  static Node.Box<Pad.Msg> signingIn(
+      Kit<Pad.Msg> k, Path root, String server, McpSignIns signIns, Type size) {
+    var ui = k.ui();
+    var t = k.theme();
+    boolean stopping = signIns.cancelled().contains(new At(root, server));
+    var said =
+        k.text(
+                stopping
+                    ? "Cancelling the sign-in to " + shown(server) + "…"
+                    : "Signing in to " + shown(server) + " in your browser…",
+                size)
+            .color(t.mutedForeground())
+            .key("said");
+    var spin = k.spinner(size == Type.XS ? 11 : 12, t.mutedForeground()).key("spin");
+    return (stopping
+            ? ui.row(spin, said)
+            : ui.row(
+                spin,
+                said,
+                k.button("Cancel", new Cancel(root, server), Kit.Variant.GHOST, Kit.Size.XS)
+                    .key("cancel")))
+        .gap(t.space(1.5f))
+        .align(Align.CENTER);
   }
 
   /**
@@ -301,13 +412,8 @@ record McpSignIns(
             waiting.subList(0, Math.min(OFFERED, waiting.size())),
             McpStatus::server,
             w ->
-                signIns.busy().contains(w.server())
-                    ? ui.row(
-                            k.spinner(12, t.mutedForeground()),
-                            k.text("Signing in to " + shown(w.server()) + "…", Type.SM)
-                                .color(t.mutedForeground()))
-                        .gap(t.space(1.5f))
-                        .align(Align.CENTER)
+                signIns.busy(root, w.server())
+                    ? signingIn(k, root, w.server(), signIns, Type.SM)
                     : k.button(
                         "Sign in to " + shown(w.server()),
                         new SignIn(root, w.server()),

@@ -142,6 +142,17 @@ public sealed interface AgentEvent {
   }
 
   /**
+   * The model the backend runs, when it is not the one asked for: it refused a switch and goes on
+   * with {@code model} ({@code ""}: its default). The host shows that model as chosen again; the
+   * session keeps none of it.
+   */
+  record Model(String model) implements AgentEvent {
+    public Model {
+      Objects.requireNonNull(model, "model");
+    }
+  }
+
+  /**
    * What the backend is doing that the transcript does not show, for the status line while it
    * lasts: a silent backend ("Waiting for Codex, 45 s"), a request being tried again ("Rate
    * limited, retrying in 8 s"). {@code ""} says it is working as usual again. The session keeps

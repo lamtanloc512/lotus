@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lotus.agent.AgentEvent;
 import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
@@ -742,28 +743,41 @@ class ClaudeCodeTest {
     assertThat(effort).isGreaterThanOrEqualTo(0).isLessThan(second);
   }
 
-  /** A model Claude Code refuses is said, and asked for again with the next request. */
+  /**
+   * A model Claude Code refuses is said, and the session is put back to the model it runs: the next
+   * request with that model sends no switch, and a process started again would start with it.
+   */
   @Example
-  void aModelClaudeCodeRefusesIsSaidAndTriedAgain() throws IOException {
+  void aModelClaudeCodeRefusesIsSaidAndPutBack() throws IOException {
     run("hello", Session.Mode.ASK, c -> false);
-    for (int i = 0; i < 2; i++) {
-      var events = new ArrayList<AgentEvent>();
-      claude.run(
-          root,
-          "s1",
-          Outgoing.of("hello"),
-          Session.Mode.ASK,
-          "no-such",
-          "low",
-          c -> false,
-          events::add);
-      assertThat(events)
-          .contains(
-              new AgentEvent.Note(
-                  "Claude Code could not switch to no-such: Model 'no-such' not found. It goes on"
-                      + " as it was."));
-    }
+    var events = new ArrayList<AgentEvent>();
+    claude.run(
+        root,
+        "s1",
+        Outgoing.of("hello"),
+        Session.Mode.ASK,
+        "no-such",
+        "low",
+        c -> false,
+        events::add);
+    assertThat(events)
+        .containsSubsequence(
+            new AgentEvent.Note(
+                "Claude Code could not switch to no-such: Model 'no-such' not found. It goes on"
+                    + " with sonnet."),
+            new AgentEvent.Model("sonnet"));
+    int asked = switches().size();
+    run("hello", Session.Mode.ASK, c -> false);
+    assertThat(switches()).hasSize(asked).containsExactly("no-such");
     assertThat(commandLines()).hasSize(1);
+  }
+
+  /** The models the session's process was asked to switch to, in order. */
+  private List<String> switches() throws IOException {
+    return input().stream()
+        .flatMap(l -> Control.readRequest(l).stream())
+        .flatMap(r -> r instanceof Control.Model(var _, var m) ? Stream.of(m) : Stream.empty())
+        .toList();
   }
 
   /**
@@ -773,7 +787,7 @@ class ClaudeCodeTest {
   @Example
   void anMcpSignInConnectsTheServerAndTellsTheSessions() throws Exception {
     run("hello", Session.Mode.ASK, c -> false);
-    assertThat(claude.mcpServers(root))
+    assertThat(claude.mcpServers(root).orElseThrow())
         .contains(new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""));
     var opened = new ArrayList<String>();
     var now =
@@ -791,7 +805,7 @@ class ClaudeCodeTest {
             Duration.ofSeconds(20));
     assertThat(opened).containsExactly("https://linear.example/authorize?state=s1");
     assertThat(now).isEqualTo(new McpStatus("linear", McpStatus.State.CONNECTED, ""));
-    assertThat(claude.mcpServers(root)).contains(now);
+    assertThat(claude.mcpServers(root).orElseThrow()).contains(now);
     long deadline = System.nanoTime() + 5_000_000_000L;
     while (input().stream()
             .noneMatch(l ->
@@ -826,7 +840,94 @@ class ClaudeCodeTest {
         .containsExactly(
             new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""),
             new McpStatus("local", McpStatus.State.CONNECTED, ""));
-    assertThat(claude.mcpServers(root)).isEqualTo(servers);
+    assertThat(claude.mcpServers(root)).contains(servers);
+  }
+
+  /** A helper runs none of the user's hooks: it serves no session (ADR 0104). */
+  @Example
+  void aHelperRunsWithHooksOff() throws IOException {
+    claude.checkMcp(root);
+    assertThat(commandLines().getFirst())
+        .containsSubsequence("--settings", "{\"disableAllHooks\":true}");
+  }
+
+  /**
+   * A sign-in the user cancels fails at once with that reason, and a sign-in under way when Claude
+   * Code is closed fails too: its helper ends with it.
+   */
+  @Example
+  void aSignInEndsWhenCancelledOrClosed() throws Exception {
+    for (var how : List.of("cancel", "close")) {
+      var opened = new CopyOnWriteArrayList<String>();
+      var failed = new AtomicReference<Throwable>();
+      var t =
+          Thread.ofVirtual()
+              .start(() -> {
+                try {
+                  claude.signIn(root, "linear", opened::add, Duration.ofSeconds(60));
+                } catch (IOException e) {
+                  failed.set(e);
+                }
+              });
+      long deadline = System.nanoTime() + 10_000_000_000L;
+      while (opened.isEmpty() && System.nanoTime() < deadline) {
+        Thread.sleep(20);
+      }
+      assertThat(opened).hasSize(1);
+      long asked = System.nanoTime();
+      if (how.equals("cancel")) {
+        claude.cancelSignIn(root, "linear");
+      } else {
+        claude.close();
+      }
+      assertThat(t.join(Duration.ofSeconds(10))).as(how).isTrue();
+      assertThat(System.nanoTime() - asked).as(how).isLessThan(8_000_000_000L);
+      assertThat(failed.get()).as(how).isInstanceOf(IOException.class);
+      if (how.equals("cancel")) {
+        assertThat(failed.get()).hasMessage("The sign-in to linear was cancelled");
+      }
+    }
+  }
+
+  /**
+   * A sign-in in one folder changes how its server stands there alone, and tells only the sessions
+   * in that folder to connect again.
+   */
+  @Example
+  void aSignInStaysInItsFolder() throws Exception {
+    var other = Files.createDirectory(dir.resolve("other")).toRealPath();
+    run("hello", Session.Mode.ASK, c -> false);
+    claude.run(
+        other, "s2", Outgoing.of("hello"), Session.Mode.ASK, "sonnet", "low", c -> false, e -> {});
+    var now =
+        claude.signIn(
+            root,
+            "linear",
+            url -> {
+              try {
+                Files.writeString(Path.of(log + ".signed"), "");
+              } catch (IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            },
+            Duration.ofSeconds(20));
+    assertThat(now.state()).isEqualTo(McpStatus.State.CONNECTED);
+    assertThat(claude.mcpServers(other).orElseThrow())
+        .contains(new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""));
+    long deadline = System.nanoTime() + 5_000_000_000L;
+    while (reconnects() == 0 && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    Thread.sleep(300);
+    assertThat(reconnects()).isEqualTo(1);
+  }
+
+  /** The reconnects written to sessions' processes, not to a helper. */
+  private long reconnects() throws IOException {
+    return input().stream()
+        .flatMap(l -> Control.readRequest(l).stream())
+        .filter(r -> r instanceof Control.Reconnect && r.id().startsWith("reconnect-"))
+        .count();
   }
 
   @Example

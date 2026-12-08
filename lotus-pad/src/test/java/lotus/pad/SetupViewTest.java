@@ -15,10 +15,15 @@ import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
+import lotus.api.Cmd;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.core.Headless;
+import lotus.core.Layout;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.core.TreeDump;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentSetup;
 import lotus.render.RenderOptions;
@@ -99,9 +104,14 @@ class SetupViewTest {
 
   private final class Port extends AgentPanelTest.Quiet {
     private volatile McpStatus.State context7 = McpStatus.State.NEEDS_AUTH;
+    volatile boolean said = true;
 
     @Override
-    public List<McpStatus> claudeMcp(Path folder) {
+    public Optional<List<McpStatus>> claudeMcp(Path folder) {
+      return said ? Optional.of(servers()) : Optional.empty();
+    }
+
+    List<McpStatus> servers() {
       return List.of(
           new McpStatus("context7", context7, ""),
           new McpStatus("icm", McpStatus.State.CONNECTED, ""),
@@ -147,13 +157,16 @@ class SetupViewTest {
     }
   }
 
+  private final Port port = new Port();
+  private Pad.Env env;
+
   private Headless<Pad.Model, Pad.Msg> start(Theme theme, Size size, TextMeasurer text) {
     return start(theme, size, text, false);
   }
 
   private Headless<Pad.Model, Pad.Msg> start(
       Theme theme, Size size, TextMeasurer text, boolean drawn) {
-    var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Port());
+    env = new Pad.Env(() -> {}, Optional::empty, p -> {}, port);
     var program = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
     var app =
         drawn
@@ -250,6 +263,99 @@ class SetupViewTest {
         .contains("Signed in to context7")
         .contains("One of Claude Code's MCP servers waits")
         .doesNotContain("text \"Sign in to context7\"");
+  }
+
+  /**
+   * Before Claude Code said anything about the folder (it never ran there, or is not installed),
+   * the page says so and offers a check; it does not say that nothing needs a sign-in.
+   */
+  @Test
+  void aFolderClaudeCodeSaidNothingAboutIsNotCalledSignedIn() {
+    port.said = false;
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    assertThat(app.state().harness().layout().chat().signIns().knows(root)).isFalse();
+    assertThat(app.dump())
+        .contains("has not said yet")
+        .contains("text \"Check sign-ins\"")
+        .doesNotContain("needs no sign-in");
+  }
+
+  /**
+   * What Claude Code last said, read while a check runs, leaves the check running; only the check's
+   * own answer ends it.
+   */
+  @Test
+  void onlyACheckEndsTheCheck() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var checking = McpSignIns.update(app.state(), new McpSignIns.Check(root), env).state();
+    var read =
+        McpSignIns.update(
+                checking,
+                new McpSignIns.Seen(root, Result.ok(Optional.of(port.servers())), false),
+                env)
+            .state();
+    assertThat(read.harness().layout().chat().signIns().checking()).contains(root);
+    var nothing =
+        McpSignIns.update(
+                checking, new McpSignIns.Seen(root, Result.ok(Optional.empty()), false), env)
+            .state();
+    assertThat(nothing).isEqualTo(checking);
+    var answered =
+        McpSignIns.update(
+                read, new McpSignIns.Seen(root, Result.ok(Optional.of(List.of())), true), env)
+            .state();
+    assertThat(answered.harness().layout().chat().signIns().checking()).isEmpty();
+    assertThat(answered.harness().layout().chat().signIns().waiting(root)).isEmpty();
+  }
+
+  /**
+   * A sign-in under way shows Cancel; Cancel asks Claude Code to stop, and the sign-in's failure
+   * that follows ends it without a notice.
+   */
+  @Test
+  void aSignInCanBeCancelled() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var at = new McpSignIns.At(root, "context7");
+    var running =
+        McpSignIns.update(app.state(), new McpSignIns.SignIn(root, "context7"), env).state();
+    assertThat(running.harness().layout().chat().signIns().busy()).containsExactly(at);
+    var cancel = McpSignIns.update(running, new McpSignIns.Cancel(root, "context7"), env);
+    assertThat(cancel.state().harness().layout().chat().signIns().cancelled()).containsExactly(at);
+    var ended =
+        McpSignIns.update(
+                cancel.state(),
+                new McpSignIns.SignedIn(
+                    root, "context7", Result.err("The sign-in to context7 was cancelled")),
+                env)
+            .state();
+    assertThat(ended.harness().layout().chat().signIns().busy()).isEmpty();
+    assertThat(ended.harness().layout().chat().signIns().cancelled()).isEmpty();
+    assertThat(ended.toasts()).isEqualTo(cancel.state().toasts());
+  }
+
+  /** The sign-in row shows Cancel while it runs, and Cancel reaches Claude Code. */
+  @Test
+  void theSignInRowHasCancel() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    var running =
+        McpSignIns.update(app.state(), new McpSignIns.SignIn(root, "context7"), env).state();
+    var signIns = running.harness().layout().chat().signIns();
+    Kit<Pad.Msg> k = Kit.of(Theme.light());
+    var view = k.ui().column(SetupView.claude(k, root, signIns)).width(900);
+    var dump = TreeDump.of(Layout.measure(view, Size.of(900, 400), TextMeasurer.monospace()));
+    assertThat(dump).contains("Signing in to context7").contains("text \"Cancel\"");
+    var cancel = McpSignIns.update(running, new McpSignIns.Cancel(root, "context7"), env);
+    assertThat(cancel.cmd()).isNotEqualTo(Cmd.none());
+    var cancelled = cancel.state().harness().layout().chat().signIns();
+    var after =
+        TreeDump.of(
+            Layout.measure(
+                k.ui().column(SetupView.claude(k, root, cancelled)).width(900),
+                Size.of(900, 400),
+                TextMeasurer.monospace()));
+    assertThat(after)
+        .contains("Cancelling the sign-in to context7")
+        .doesNotContain("text \"Cancel\"");
   }
 
   @Test

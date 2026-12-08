@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.McpStatus;
 import lotus.agent.Session;
@@ -14,6 +17,7 @@ import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.Origin;
 import lotus.api.Insets;
+import lotus.api.Platform;
 import lotus.core.Layout;
 import lotus.core.Size;
 import lotus.kit.Kit;
@@ -66,15 +70,46 @@ class McpSignInsTest {
     assertThat(s.knows(ROOT)).isTrue();
   }
 
-  /** Law: a sign-in's outcome laid on twice is laid on once, and its server is no longer busy. */
+  static final Path OTHER = Path.of("/elsewhere");
+
+  /**
+   * Law: a sign-in's outcome laid on twice is laid on once; it changes how its server stands in its
+   * own folder, and no other folder.
+   */
   @Property
-  void anOutcomeIsIdempotent(
-      @ForAll("servers") List<McpStatus> servers, @ForAll("status") McpStatus now) {
-    var s = McpSignIns.EMPTY.seen(ROOT, servers).busy(now.server(), true);
-    assertThat(s.stands(now).stands(now)).isEqualTo(s.stands(now));
-    assertThat(s.stands(now).busy()).doesNotContain(now.server());
-    assertThat(s.stands(now).known().get(ROOT))
+  void anOutcomeIsIdempotentAndStaysInItsFolder(
+      @ForAll("servers") List<McpStatus> servers,
+      @ForAll("servers") List<McpStatus> elsewhere,
+      @ForAll("status") McpStatus now) {
+    var s = McpSignIns.EMPTY.seen(ROOT, servers).seen(OTHER, elsewhere);
+    assertThat(s.stands(ROOT, now).stands(ROOT, now)).isEqualTo(s.stands(ROOT, now));
+    assertThat(s.stands(ROOT, now).known().get(ROOT))
         .allMatch(x -> !x.server().equals(now.server()) || x.equals(now));
+    assertThat(s.stands(ROOT, now).known().get(OTHER)).isEqualTo(elsewhere);
+    assertThat(McpSignIns.EMPTY.stands(ROOT, now).knows(ROOT)).isFalse();
+  }
+
+  /**
+   * Law: a sign-in that ends is neither busy nor cancelled, in its folder alone; cancelling one
+   * that does not run changes nothing.
+   */
+  @Property
+  void aSignInThatEndsIsNoLongerBusy(@ForAll("status") McpStatus now) {
+    var here = new McpSignIns.At(ROOT, now.server());
+    var there = new McpSignIns.At(OTHER, now.server());
+    var s = McpSignIns.EMPTY.busy(here, true).busy(there, true).cancel(here);
+    assertThat(s.cancelled()).containsExactly(here);
+    var ended = s.busy(here, false);
+    assertThat(ended.busy()).containsExactly(there);
+    assertThat(ended.cancelled()).isEmpty();
+    assertThat(ended.cancel(here)).isEqualTo(ended);
+  }
+
+  /** Law: what Claude Code says leaves a check that runs running. */
+  @Property
+  void aSightingLeavesTheCheck(@ForAll("servers") List<McpStatus> servers) {
+    assertThat(McpSignIns.EMPTY.checking(ROOT, true).seen(ROOT, servers).checking())
+        .containsExactly(ROOT);
   }
 
   /**
@@ -107,11 +142,128 @@ class McpSignInsTest {
     assertThat(McpSignIns.shown("claude.ai Gmail")).isEqualTo("claude.ai Gmail");
   }
 
+  @Provide
+  Arbitrary<String> names() {
+    return Arbitraries.oneOf(
+        Arbitraries.of(
+            "linear", "claude.ai Gmail", "plugin:figma:figma", "it's", "a \"b\" c", "x&y", "a\\"),
+        Arbitraries.strings()
+            .withChars("ab .:-_'\"&()^;!$`*?<>|\\")
+            .ofMinLength(1)
+            .ofMaxLength(12));
+  }
+
+  @Provide
+  Arbitrary<Optional<Path>> programs() {
+    return Arbitraries.of(
+        Optional.empty(),
+        Optional.of(Path.of("/opt/homebrew/bin/claude")),
+        Optional.of(Path.of("/Users/a b/.local/bin/claude")));
+  }
+
+  /**
+   * Law: the login line, read back by the shell's rules, is the program Lotuspad runs, {@code mcp
+   * login} and the server's name, whatever the name holds.
+   */
+  @Property
+  void theLoginLineReadsBackAsItsWords(
+      @ForAll("programs") Optional<Path> program, @ForAll("names") String server) {
+    var words = List.of(program.map(Path::toString).orElse("claude"), "mcp", "login", server);
+    for (var platform : List.of(Platform.MAC, Platform.LINUX)) {
+      var c = McpSignIns.loginCommand(program, server, Map.of("SHELL", "/bin/zsh"), platform);
+      assertThat(c.subList(0, 2)).containsExactly("/bin/zsh", "-lc");
+      assertThat(posixArgs(c.get(2))).isEqualTo(words);
+    }
+    var c = McpSignIns.loginCommand(program, server, Map.of(), Platform.WINDOWS);
+    assertThat(c.subList(0, 4)).containsExactly("cmd.exe", "/d", "/s", "/c");
+    var line = c.get(4);
+    assertThat(line).startsWith("\"").endsWith("\"");
+    assertThat(windowsArgs(line.substring(1, line.length() - 1))).isEqualTo(words);
+  }
+
   @Example
-  void theTerminalsLineQuotesTheName() {
-    assertThat(McpSignIns.loginLine("claude.ai Gmail"))
-        .isEqualTo("claude mcp login 'claude.ai Gmail'");
-    assertThat(McpSignIns.loginLine("it's")).isEqualTo("claude mcp login 'it'\\''s'");
+  void onWindowsTheLineQuotesAPathAndANameWithSpaces() {
+    var c =
+        McpSignIns.loginCommand(
+            Optional.of(Path.of("C:/Program Files/claude/claude.exe")),
+            "claude.ai Gmail",
+            Map.of(),
+            Platform.WINDOWS);
+    assertThat(c.getLast())
+        .isEqualTo("\"\"C:/Program Files/claude/claude.exe\" mcp login \"claude.ai Gmail\"\"");
+    assertThat(
+            McpSignIns.loginCommand(Optional.empty(), "linear", Map.of(), Platform.WINDOWS)
+                .getLast())
+        .isEqualTo("\"claude mcp login linear\"");
+  }
+
+  /** {@code line} split as a POSIX shell reads words escaped with backslashes. */
+  static List<String> posixArgs(String line) {
+    var out = new ArrayList<String>();
+    var arg = new StringBuilder();
+    boolean any = false;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      if (c == '\\' && i + 1 < line.length()) {
+        arg.append(line.charAt(++i));
+        any = true;
+      } else if (c == ' ') {
+        if (any) {
+          out.add(arg.toString());
+          arg.setLength(0);
+          any = false;
+        }
+      } else {
+        assertThat("'\"\\$`!&*()[]{}<>|;?~#").doesNotContain(String.valueOf(c));
+        arg.append(c);
+        any = true;
+      }
+    }
+    if (any) {
+      out.add(arg.toString());
+    }
+    return out;
+  }
+
+  /** {@code line} split as the C runtime on Windows reads a command line. */
+  static List<String> windowsArgs(String line) {
+    var out = new ArrayList<String>();
+    int i = 0;
+    int n = line.length();
+    while (i < n) {
+      while (i < n && line.charAt(i) == ' ') {
+        i++;
+      }
+      if (i >= n) {
+        break;
+      }
+      var arg = new StringBuilder();
+      boolean quoted = false;
+      while (i < n && (quoted || line.charAt(i) != ' ')) {
+        int slashes = 0;
+        while (i < n && line.charAt(i) == '\\') {
+          slashes++;
+          i++;
+        }
+        if (i < n && line.charAt(i) == '"') {
+          arg.append("\\".repeat(slashes / 2));
+          if (slashes % 2 == 1) {
+            arg.append('"');
+          } else {
+            quoted = !quoted;
+          }
+          i++;
+        } else {
+          arg.append("\\".repeat(slashes));
+          if (i < n && (quoted || line.charAt(i) != ' ')) {
+            arg.append(line.charAt(i));
+            i++;
+          }
+        }
+      }
+      out.add(arg.toString());
+    }
+    return out;
   }
 
   static Session claude(String id) {
@@ -146,7 +298,10 @@ class McpSignInsTest {
     var out = Files.createDirectories(Path.of(dir));
     for (var theme : List.of(Theme.light(), Theme.dark())) {
       Kit<Pad.Msg> k = Kit.of(theme);
-      var s = McpSignIns.EMPTY.seen(ROOT, WAITING).busy("plugin:figma:figma", true);
+      var s =
+          McpSignIns.EMPTY
+              .seen(ROOT, WAITING)
+              .busy(new McpSignIns.At(ROOT, "plugin:figma:figma"), true);
       var card = McpSignIns.card(claude("a"), ROOT, s, k).orElseThrow();
       try (var text = SkiaText.of(theme.fonts().sans())) {
         var view =
@@ -156,6 +311,21 @@ class McpSignInsTest {
         Files.write(
             out.resolve("mcp-sign-in" + (theme.darkMode() ? "-dark" : "") + ".png"),
             Snapshot.png(measured, text, options));
+        var figma = new McpSignIns.At(ROOT, "plugin:figma:figma");
+        var rows =
+            k.ui()
+                .column(
+                    SetupView.claude(k, ROOT, McpSignIns.EMPTY).key("unsaid"),
+                    SetupView.claude(k, ROOT, McpSignIns.EMPTY.checking(ROOT, true)).key("check"),
+                    SetupView.claude(k, ROOT, s).key("busy"),
+                    SetupView.claude(k, ROOT, s.cancel(figma)).key("cancelling"))
+                .gap(24)
+                .padding(Insets.all(16))
+                .background(theme.background())
+                .width(760);
+        Files.write(
+            out.resolve("mcp-sign-in-settings" + (theme.darkMode() ? "-dark" : "") + ".png"),
+            Snapshot.png(Layout.measure(rows, new Size(792, 420), text), text, options));
       }
     }
   }

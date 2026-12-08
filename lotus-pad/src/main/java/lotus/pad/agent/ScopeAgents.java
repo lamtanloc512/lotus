@@ -1011,9 +1011,18 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   private static final Duration SIGN_IN = Duration.ofMinutes(5);
 
   @Override
-  public List<McpStatus> claudeMcp(Path root) {
-    var c = claude;
-    return c.map(x -> x.mcpServers(root)).orElse(List.of());
+  public Optional<List<McpStatus>> claudeMcp(Path root) {
+    return claude.flatMap(x -> x.mcpServers(root));
+  }
+
+  @Override
+  public Optional<Path> claudeProgram() {
+    return claude().map(ClaudeCode::program);
+  }
+
+  @Override
+  public void cancelClaudeSignIn(Path root, String server) {
+    claude.ifPresent(x -> x.cancelSignIn(root, server));
   }
 
   @Override

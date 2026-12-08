@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import lotus.agent.McpStatus;
 import lotus.agent.Session;
 
@@ -457,6 +458,31 @@ public final class Control {
     } catch (JsonProcessingException e) {
       return JSON.createObjectNode();
     }
+  }
+
+  /**
+   * {@code flags} with Claude Code's hooks off, for a process that serves no session: the settings
+   * the last {@code --settings} names ({@code read} gives its JSON from the flag's value) with
+   * {@code disableAllHooks} set, as one JSON {@code --settings}, or one added. Claude Code reads
+   * only the last {@code --settings}, so the others are dropped.
+   *
+   * <p>Laws ({@code ControlLawsTest}): the result has one {@code --settings}, last of all; its JSON
+   * is the settings read with {@code disableAllHooks} true; the other flags are kept in order.
+   */
+  static List<String> hooksOff(List<String> flags, UnaryOperator<String> read) {
+    var out = new ArrayList<String>();
+    var settings = JSON.createObjectNode();
+    for (int i = 0; i < flags.size(); i++) {
+      if (flags.get(i).equals("--settings") && i + 1 < flags.size()) {
+        settings = object(read.apply(flags.get(++i)));
+      } else {
+        out.add(flags.get(i));
+      }
+    }
+    settings.put("disableAllHooks", true);
+    out.add("--settings");
+    out.add(settings.toString());
+    return List.copyOf(out);
   }
 
   /** {@code line} as a JSON object, if it is one. */

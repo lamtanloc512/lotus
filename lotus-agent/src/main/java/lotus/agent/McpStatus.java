@@ -1,5 +1,6 @@
 package lotus.agent;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -54,6 +55,14 @@ public record McpStatus(String server, State state, String error) {
       }
       return OTHER;
     }
+  }
+
+  /**
+   * {@code servers} with {@code now} in place of the entry for its server, the rest and the order
+   * kept; {@code servers} as it is when none names it.
+   */
+  public static List<McpStatus> stands(List<McpStatus> servers, McpStatus now) {
+    return servers.stream().map(s -> s.server().equals(now.server()) ? now : s).toList();
   }
 
   /** Whether the server waits for the user to sign in. */

@@ -2861,6 +2861,10 @@ final class Harness {
                   next, id,
                   env); // the backend forgot the conversation: tell it the whole one next time
         }
+        if (event instanceof AgentEvent.Model(var model)) {
+          var back = kept(next.state(), id, model, env);
+          next = Next.of(back.state(), next.cmd().combine(back.cmd()));
+        }
         if (event instanceof AgentEvent.Finished) {
           next = pictures(next, id);
         }
@@ -5013,6 +5017,29 @@ final class Harness {
               return next;
             },
             Configured::new));
+  }
+
+  /**
+   * Session {@code id} set to run {@code model} again, the model its backend kept after it refused
+   * another ({@link AgentEvent.Model}): the shown session as if it were picked, another in its own
+   * pick.
+   */
+  static Next<Pad.Model, Pad.Msg> kept(Pad.Model m, String id, String model, Pad.Env env) {
+    var h = m.harness();
+    var port = env.agent();
+    if (h.session().id().equals(id)) {
+      return update(m, new PickModel(model), env);
+    }
+    var now = port.settings();
+    var pick = h.layout().pick(id).map(now::sendingAs).orElse(now).withModel(model);
+    return Next.of(
+        m.harness(h.layout(h.layout().pick(id, pick))),
+        Cmd.perform(
+            () -> {
+              port.use(id, pick);
+              return pick;
+            },
+            r -> new Done()));
   }
 
   /** The model settings the shown session runs on: its own, or the port's when it has none yet. */

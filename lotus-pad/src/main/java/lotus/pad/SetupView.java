@@ -316,15 +316,8 @@ final class SetupView {
   /** The button that signs in to Claude Code's {@code server}, or a line while it does. */
   private static Node<Pad.Msg> signInButton(
       Kit<Pad.Msg> k, Path root, String server, McpSignIns signIns) {
-    var ui = k.ui();
-    var t = k.theme();
-    if (signIns.busy().contains(server)) {
-      return ui.row(
-              k.spinner(11, t.mutedForeground()),
-              k.text("Signing in to " + McpSignIns.shown(server) + "…", Type.XS)
-                  .color(t.mutedForeground()))
-          .gap(t.space(1))
-          .align(Align.CENTER);
+    if (signIns.busy(root, server)) {
+      return McpSignIns.signingIn(k, root, server, signIns, Type.XS);
     }
     return k.button(
         "Sign in to " + McpSignIns.shown(server),

@@ -170,11 +170,22 @@ public interface AgentPort {
 
   /**
    * How Claude Code's MCP servers stood in {@code root}, as its last process there said (ADR 0104);
-   * none when it never ran there or is not installed. Reads what was kept; call it in a command.
+   * empty when it said nothing yet: it never ran there, or it is not installed. Reads what was
+   * kept; call it in a command.
    */
-  default List<McpStatus> claudeMcp(Path root) {
-    return List.of();
+  default Optional<List<McpStatus>> claudeMcp(Path root) {
+    return Optional.empty();
   }
+
+  /** The {@code claude} program Lotuspad runs, if it found one. Call it in a command. */
+  default Optional<Path> claudeProgram() {
+    return Optional.empty();
+  }
+
+  /**
+   * Cancels the sign-in to Claude Code's MCP server {@code server} in {@code root}, if one runs.
+   */
+  default void cancelClaudeSignIn(Path root, String server) {}
 
   /**
    * Asks a short-lived Claude Code in {@code root} how its MCP servers stand. Blocks; call it in a

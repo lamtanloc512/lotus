@@ -2865,7 +2865,7 @@ public final class Interaction {
    * <p>Law ({@code ShellWordsLawsTest}): the words, read back by the platform's rules, are the
    * paths.
    */
-  static String shellWords(List<String> files, Platform platform) {
+  public static String shellWords(List<String> files, Platform platform) {
     var out = new StringBuilder();
     for (int f = 0; f < files.size(); f++) {
       var file = files.get(f);

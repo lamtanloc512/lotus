@@ -1703,6 +1703,40 @@ class HarnessTest {
         .doesNotContain(first + " model-b");
   }
 
+  /**
+   * A model the backend refused is put back to the one it runs ({@link AgentEvent.Model}): in the
+   * shown session's menu, and in another session's own pick, leaving the shown one as it was.
+   */
+  @Example
+  void aRefusedModelIsPutBackInItsSession() {
+    var used = new ArrayList<String>();
+    var app =
+        harness(
+            new Scripted() {
+              @Override
+              public void use(String session, AgentSettings settings) {
+                used.add(session + " " + settings.model());
+              }
+            });
+    app.send(new Harness.PickModel("model-a")).settle();
+    app.type("Say one").key("enter").settle();
+    var first = app.state().harness().session().id();
+    app.send(new Harness.PickModel("no-such")).settle();
+    app.send(new Harness.Event(first, new AgentEvent.Model("model-a"))).settle();
+    assertThat(app.state().harness().model()).isEqualTo("model-a");
+    assertThat(app.state().harness().layout().pick(first).orElseThrow().model())
+        .isEqualTo("model-a");
+
+    app.key("mod-n").settle();
+    app.send(new Harness.PickModel("model-b")).settle();
+    app.type("Say two").key("enter").settle();
+    app.send(new Harness.Event(first, new AgentEvent.Model("model-c"))).settle();
+    assertThat(app.state().harness().model()).as("the shown session's own").isEqualTo("model-b");
+    assertThat(app.state().harness().layout().pick(first).orElseThrow().model())
+        .isEqualTo("model-c");
+    assertThat(used).contains(first + " model-c");
+  }
+
   @Example
   void historyReopensAClosedSession() {
     var app = harness(new Scripted());

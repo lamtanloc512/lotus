@@ -151,13 +151,19 @@ public final class ClaudeCode implements AutoCloseable {
 
     /**
      * The model and effort it was last set to: at its start, or by {@link Control.Model} and {@link
-     * Control.Effort} since; {@link #UNSURE} after Claude Code refused a switch.
+     * Control.Effort} since.
      */
     volatile String model;
 
     volatile String effort;
 
-    /** The switches sent and not answered yet: request id → what was asked, for a notice. */
+    /**
+     * The model Claude Code last said it runs: the one it started with, or the last switch it took;
+     * a refused switch puts {@link #model} back to it.
+     */
+    volatile String confirmed;
+
+    /** The model switches sent and not answered yet: request id → the model asked for. */
     final Map<String, String> switching = new ConcurrentHashMap<>();
 
     /** Whether the folder's own Claude Code files were loaded. */
@@ -225,6 +231,7 @@ public final class ClaudeCode implements AutoCloseable {
       this.out = process.getOutputStream();
       this.root = root;
       this.model = model;
+      this.confirmed = model;
       this.effort = effort;
       this.mode = mode;
       this.resumed = resumed;
@@ -580,12 +587,18 @@ public final class ClaudeCode implements AutoCloseable {
     }
   }
 
+  /** The {@code claude} program this runs. */
+  public Path program() {
+    return claude;
+  }
+
   /**
    * How Claude Code's MCP servers stood in {@code root}, as the last process there said (its {@code
-   * system/init} line, a {@link #checkMcp} or a {@link #signIn}); none before any said.
+   * system/init} line, a {@link #checkMcp} or a {@link #signIn}); empty before any said, which is
+   * not the same as a present list with no servers.
    */
-  public List<McpStatus> mcpServers(Path root) {
-    return mcp.getOrDefault(real(root), List.of());
+  public Optional<List<McpStatus>> mcpServers(Path root) {
+    return Optional.ofNullable(mcp.get(real(root)));
   }
 
   /**
@@ -627,36 +640,78 @@ public final class ClaudeCode implements AutoCloseable {
   public McpStatus signIn(Path root, String server, Consumer<String> open, Duration patience)
       throws IOException {
     var dir = real(root);
+    var key = new SigningIn(dir, server);
     try (var h = new Helper(dir)) {
-      var in =
-          Control.signIn(
-                  h.ask(
-                      new Control.Authenticate("auth-" + requests.incrementAndGet(), server),
-                      Duration.ofSeconds(60)))
-              .orElseThrow(() -> new IOException("Claude Code gave no sign-in for " + server));
-      if (!in.url().isEmpty()) {
-        open.accept(in.url());
+      if (signingIn.putIfAbsent(key, h) != null) {
+        throw new IOException("A sign-in to " + server + " already runs");
       }
-      long deadline = System.nanoTime() + patience.toNanos();
-      var now = find(status(h), server);
-      while (!in.url().isEmpty()
-          && (now.state() == McpStatus.State.NEEDS_AUTH || now.state() == McpStatus.State.PENDING)
-          && System.nanoTime() - deadline < 0) {
-        pause(Duration.ofSeconds(2));
-        if (!in.callback()) { // the sign-in ends on the page: look again
-          try {
-            h.ask(new Control.Reconnect("again-" + requests.incrementAndGet(), server), WAIT);
-          } catch (IOException e) {
-            Report.line("Claude Code could not reconnect " + server + ": " + e.getMessage());
-          }
+      try {
+        return signIn(h, dir, server, open, patience);
+      } catch (IOException e) {
+        throw cancelled.contains(h)
+            ? new IOException("The sign-in to " + server + " was cancelled", e)
+            : e;
+      } finally {
+        signingIn.remove(key, h);
+        cancelled.remove(h);
+      }
+    }
+  }
+
+  private McpStatus signIn(
+      Helper h, Path dir, String server, Consumer<String> open, Duration patience)
+      throws IOException {
+    var in =
+        Control.signIn(
+                h.ask(
+                    new Control.Authenticate("auth-" + requests.incrementAndGet(), server),
+                    Duration.ofSeconds(60)))
+            .orElseThrow(() -> new IOException("Claude Code gave no sign-in for " + server));
+    if (!in.url().isEmpty()) {
+      open.accept(in.url());
+    }
+    long deadline = System.nanoTime() + patience.toNanos();
+    var now = find(status(h), server);
+    while (!in.url().isEmpty()
+        && (now.state() == McpStatus.State.NEEDS_AUTH || now.state() == McpStatus.State.PENDING)
+        && System.nanoTime() - deadline < 0) {
+      pause(Duration.ofSeconds(2));
+      if (!in.callback()) { // the sign-in ends on the page: look again
+        try {
+          h.ask(new Control.Reconnect("again-" + requests.incrementAndGet(), server), WAIT);
+        } catch (IOException e) {
+          Report.line("Claude Code could not reconnect " + server + ": " + e.getMessage());
         }
-        now = find(status(h), server);
       }
-      remember(now);
-      if (now.state() == McpStatus.State.CONNECTED) {
-        reconnect(server);
-      }
-      return now;
+      now = find(status(h), server);
+    }
+    remember(dir, now);
+    if (now.state() == McpStatus.State.CONNECTED) {
+      reconnect(dir, server);
+    }
+    return now;
+  }
+
+  private record SigningIn(Path root, String server) {}
+
+  /** The sign-ins that run, each in its helper, so that one can be cancelled. */
+  private final Map<SigningIn, Helper> signingIn = new ConcurrentHashMap<>();
+
+  /** The helpers of the sign-ins the user cancelled, while they end. */
+  private final Set<Helper> cancelled = ConcurrentHashMap.newKeySet();
+
+  /** The helpers that run, so that {@link #close} ends them. */
+  private final Set<Helper> helpers = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Cancels the sign-in to {@code server} in {@code root}, if one runs: its helper ends, so Claude
+   * Code stops waiting for the browser and frees its port, and {@link #signIn} fails at once.
+   */
+  public void cancelSignIn(Path root, String server) {
+    var h = signingIn.get(new SigningIn(real(root), server));
+    if (h != null) {
+      cancelled.add(h);
+      h.close();
     }
   }
 
@@ -683,16 +738,18 @@ public final class ClaudeCode implements AutoCloseable {
     }
   }
 
-  /** {@code now} as how its server stands in every folder that lists it. */
-  private void remember(McpStatus now) {
-    mcp.replaceAll((dir, servers) ->
-        servers.stream().map(s -> s.server().equals(now.server()) ? now : s).toList());
+  /** {@code now} as how its server stands in {@code dir}. */
+  private void remember(Path dir, McpStatus now) {
+    mcp.computeIfPresent(dir, (d, servers) -> McpStatus.stands(servers, now));
   }
 
-  /** Tells every session's process to connect to {@code server} again, with its new sign-in. */
-  private void reconnect(String server) {
+  /**
+   * Tells the process of every session in {@code dir} to connect to {@code server} again, with its
+   * new sign-in.
+   */
+  private void reconnect(Path dir, String server) {
     for (var p : procs.values()) {
-      if (p.process.isAlive() && !p.stopped) {
+      if (p.process.isAlive() && !p.stopped && p.root.equals(dir)) {
         try {
           p.send(
               Control.render(
@@ -723,7 +780,14 @@ public final class ClaudeCode implements AutoCloseable {
       own = launch.files();
       try {
         process =
-            process(command(Session.Mode.ASK, "", "", Optional.empty(), project, launch.flags()))
+            process(
+                    command(
+                        Session.Mode.ASK,
+                        "",
+                        "",
+                        Optional.empty(),
+                        project,
+                        Control.hooksOff(launch.flags(), ClaudeCode::settingsText)))
                 .directory(dir.toFile())
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start();
@@ -731,6 +795,7 @@ public final class ClaudeCode implements AutoCloseable {
         forget(own);
         throw e;
       }
+      helpers.add(this);
       Thread.ofPlatform()
           .daemon()
           .name("claude-code-helper")
@@ -791,6 +856,9 @@ public final class ClaudeCode implements AutoCloseable {
 
     @Override
     public void close() {
+      if (!helpers.remove(this)) {
+        return;
+      }
       try {
         process.getOutputStream().close();
         if (!process.waitFor(3, TimeUnit.SECONDS)) {
@@ -812,6 +880,21 @@ public final class ClaudeCode implements AutoCloseable {
    */
   static boolean stale(String message) {
     return message.contains("No conversation found");
+  }
+
+  /**
+   * The settings {@code value} of a {@code --settings} flag names: its JSON, or the file's text;
+   * {@code "{}"} for a file it cannot read.
+   */
+  private static String settingsText(String value) {
+    if (value.stripLeading().startsWith("{")) {
+      return value;
+    }
+    try {
+      return Files.readString(Path.of(value));
+    } catch (IOException | RuntimeException e) {
+      return "{}";
+    }
   }
 
   /** {@code root} as Claude Code sees it, links resolved, so the paths it names are inside it. */
@@ -1009,25 +1092,15 @@ public final class ClaudeCode implements AutoCloseable {
     }
     if (!p.model.equals(model)) {
       var id = "model-" + requests.incrementAndGet();
-      p.switching.put(id, model.isBlank() ? "its default model" : model);
+      p.switching.put(id, model);
       p.send(Control.render(new Control.Model(id, model)));
       p.model = model;
     }
     if (!p.effort.equals(effort)) {
-      var id = "effort-" + requests.incrementAndGet();
-      p.switching.put(id, effort.isBlank() ? "the model's own effort" : effort + " effort");
-      p.send(Control.render(new Control.Effort(id, effort)));
+      p.send(Control.render(new Control.Effort("effort-" + requests.incrementAndGet(), effort)));
       p.effort = effort;
     }
     return p;
-  }
-
-  /** A model or effort no name equals: the process is set again at its next request. */
-  private static final String UNSURE = "\u0000";
-
-  /** {@code value}, or Claude Code's own for {@link #UNSURE}. */
-  private static String known(String value) {
-    return value.equals(UNSURE) ? "" : value;
   }
 
   private static void read(Proc p) {
@@ -1786,18 +1859,21 @@ public final class ClaudeCode implements AutoCloseable {
             p.send(Control.refuse(request, "Lotuspad does not serve " + subtype));
         case ClaudeEvents.Answered(var request, var ok, var body) -> {
           var asked = p.switching.remove(request);
-          if (asked != null && !ok) {
-            if (request.startsWith("model-")) {
-              p.model = UNSURE;
-            } else {
-              p.effort = UNSURE;
+          if (asked != null && ok) {
+            p.confirmed = asked;
+          } else if (asked != null) {
+            if (p.model.equals(asked)) {
+              p.model = p.confirmed;
             }
             emit.accept(
                 new AgentEvent.Note(
                     "Claude Code could not switch to "
-                        + asked
+                        + (asked.isBlank() ? "its default model" : asked)
                         + (body.isBlank() ? "" : ": " + body)
-                        + ". It goes on as it was."));
+                        + ". It goes on with "
+                        + (p.confirmed.isBlank() ? "its default model" : p.confirmed)
+                        + "."));
+            emit.accept(new AgentEvent.Model(p.confirmed));
           }
           var reply =
               p.replies.remove(
@@ -1888,7 +1964,7 @@ public final class ClaudeCode implements AutoCloseable {
                 + " said so far."));
     Proc q;
     try {
-      q = proc(p.root, session, p.mode, known(p.model), known(p.effort));
+      q = proc(p.root, session, p.mode, p.model, p.effort);
       q.allowed = p.allowed;
       synchronized (q) {
         begin(q, q.root);
@@ -1997,12 +2073,13 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
-   * Ends every session's process and waits for them to be gone, 4 s at most; the files made for
-   * each ({@link Launch#files}) are deleted before it returns, so a shutdown hook that calls it
-   * leaves none.
+   * Ends every helper (a sign-in or a check under way fails) and every session's process, and waits
+   * for them to be gone, 4 s at most; the files made for each ({@link Launch#files}) are deleted
+   * before it returns, so a shutdown hook that calls it leaves none.
    */
   @Override
   public void close() {
+    List.copyOf(helpers).forEach(Helper::close);
     var running = List.copyOf(procs.values());
     for (var session : List.copyOf(procs.keySet())) {
       stop(session);

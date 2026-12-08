@@ -3,7 +3,9 @@ package lotus.agent.claude;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -267,5 +269,60 @@ class ControlLawsTest {
     assertThat(model.path("request").path("model").asText()).isEqualTo("default");
     var effort = JSON.readTree(Control.render(new Control.Effort("e", "")));
     assertThat(effort.path("request").path("settings").path("effortLevel").isNull()).isTrue();
+  }
+
+  @Provide
+  Arbitrary<List<String>> flagLists() {
+    var flag =
+        Arbitraries.of(
+            "--setting-sources", "--strict-mcp-config", "--mcp-config", "/tmp/m.json", "--add-dir");
+    var settings =
+        Arbitraries.maps(
+                Arbitraries.strings().alpha().ofMinLength(1).ofMaxLength(8),
+                Arbitraries.strings().ofMaxLength(10))
+            .ofMaxSize(3)
+            .map(m -> {
+              var o = JSON.createObjectNode();
+              m.forEach(o::put);
+              return List.of("--settings", o.toString());
+            });
+    return Arbitraries.oneOf(flag.map(List::of), settings)
+        .list()
+        .ofMaxSize(6)
+        .map(parts -> parts.stream().flatMap(List::stream).toList());
+  }
+
+  /**
+   * Hooks off: one {@code --settings}, last; its JSON is the last settings given with {@code
+   * disableAllHooks} true; every other flag kept in order.
+   */
+  @Property
+  void hooksOffKeepsTheSettingsAndTheOtherFlags(@ForAll("flagLists") List<String> flags)
+      throws Exception {
+    var out = Control.hooksOff(flags, v -> v);
+    assertThat(out.stream().filter("--settings"::equals).count()).isEqualTo(1);
+    assertThat(out.get(out.size() - 2)).isEqualTo("--settings");
+    var expected = JSON.createObjectNode();
+    var others = new ArrayList<String>();
+    for (int i = 0; i < flags.size(); i++) {
+      if (flags.get(i).equals("--settings")) {
+        expected = (ObjectNode) JSON.readTree(flags.get(++i));
+      } else {
+        others.add(flags.get(i));
+      }
+    }
+    expected.put("disableAllHooks", true);
+    assertThat(JSON.readTree(out.getLast())).isEqualTo(expected);
+    assertThat(out.subList(0, out.size() - 2)).isEqualTo(others);
+  }
+
+  /** A settings file it is pointed at is read, and what is not JSON counts as no settings. */
+  @Example
+  void hooksOffReadsTheSettingsFile() {
+    var read = Map.of("/a.json", "{\"model\":\"opus\"}", "/b.json", "not json");
+    assertThat(Control.hooksOff(List.of("--settings", "/a.json"), read::get))
+        .containsExactly("--settings", "{\"model\":\"opus\",\"disableAllHooks\":true}");
+    assertThat(Control.hooksOff(List.of("--settings", "/b.json"), read::get))
+        .containsExactly("--settings", "{\"disableAllHooks\":true}");
   }
 }
