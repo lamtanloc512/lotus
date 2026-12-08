@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
@@ -289,9 +290,22 @@ final class PadView {
       int hidden,
       boolean project,
       List<Path> chain,
-      Tree.Shape shape) {
+      Tree.Shape shape,
+      Tree.Shelf shelf) {
     Row {
       chain = List.copyOf(chain);
+      Objects.requireNonNull(shelf, "shelf");
+    }
+
+    Row(
+        Path path,
+        boolean folder,
+        int depth,
+        int hidden,
+        boolean project,
+        List<Path> chain,
+        Tree.Shape shape) {
+      this(path, folder, depth, hidden, project, chain, shape, Tree.PLAIN);
     }
 
     Row(Path path, boolean folder, int depth, int hidden, boolean project) {
@@ -305,6 +319,21 @@ final class PadView {
 
     Row(Path path, boolean folder, int depth, int hidden) {
       this(path, folder, depth, hidden, false);
+    }
+
+    /**
+     * Whether it is a row of External Libraries that stands for no folder: the heading, a group or
+     * a scope.
+     */
+    boolean shelfOnly() {
+      return shelf instanceof Tree.Heading
+          || shelf instanceof Tree.Group
+          || shelf instanceof Tree.Scope;
+    }
+
+    /** Whether it shows a library or a folder or file of one. */
+    boolean held() {
+      return shelf instanceof Tree.Held;
     }
   }
 
@@ -373,18 +402,18 @@ final class PadView {
       if (r.project() && projectRows++ < 2) {
         keyed.add(section(k, projectRows == 1 ? "Working Project" : "Other Projects", tall));
       }
-      if (jdk.isPresent() && r.path().equals(jdk.get().zip())) {
-        keyed.add(section(k, "External Libraries", tall));
-      }
-      boolean revealed = reveal != null && r.path().equals(reveal.path());
+      boolean revealed = reveal != null && !r.shelfOnly() && r.path().equals(reveal.path());
       var key =
           new RowKey(
               r,
               look,
-              m.expanded().contains(r.path()),
-              picked.several() ? picked.holds(r.path()) : r.path().equals(selected),
+              r.shelfOnly()
+                  ? m.projects().tree().shelves().contains(r.shelf().id())
+                  : m.expanded().contains(r.path()),
+              !r.shelfOnly()
+                  && (picked.several() ? picked.holds(r.path()) : r.path().equals(selected)),
               revealed ? Optional.of(reveal) : Optional.empty(),
-              look.tints() && !JdkSources.holds(r.path())
+              look.tints() && !JdkSources.holds(r.path()) && !r.shelfOnly() && !r.held()
                   ? Changes.tint(m, r.path(), r.folder())
                   : Optional.empty(),
               jdk.filter(j -> r.path().equals(j.zip())).map(JdkSources.Root::label),
@@ -469,6 +498,9 @@ final class PadView {
     // one guide per level: a hairline under the chevron of each folder this row is in, as VS Code
     // draws
     var indent = guides(k, r.depth(), look.indent(), look.guides(), look.tall());
+    if (r.shelfOnly() || r.shelf() instanceof Tree.Held h && h.top()) {
+      return shelfRow(key, k, indent);
+    }
     if (r.hidden() > 0) {
       return ui.row(
               indent,
@@ -481,7 +513,7 @@ final class PadView {
           .align(Align.CENTER)
           .height(look.tall())
           .padding(Insets.symmetric(0, t.space(2)))
-          .key(r.path() + "\u2026");
+          .key(heldKey(r) + r.path() + "\u2026");
     }
     boolean open = key.open();
     Node<Msg> mark =
@@ -515,7 +547,7 @@ final class PadView {
         !r.folder()
             ? opens
             : r.chain().isEmpty() ? new Pad.Toggle(r.path()) : new Tree.ToggleChain(r.chain());
-    Msg press = library ? then : new Menus.PickOne(r.path(), then);
+    Msg press = library || r.held() ? then : new Menus.PickOne(r.path(), then);
     Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
     var row =
         k.sidebarItem(
@@ -539,7 +571,7 @@ final class PadView {
     var item =
         (r.project() ? row : tinted(row, key.tint(), t))
             .access(r.folder() ? said.expanded(open) : said);
-    if (!library) { // the JDK's sources are read: nothing to pick several of, rename or delete
+    if (!library && !r.held()) { // a library is read: nothing to pick several of, rename or delete
       item =
           item.onPressHeld("mod", new Menus.PickMore(r.path()))
               .onPressHeld("shift", new Menus.PickRange(r.path()))
@@ -557,7 +589,97 @@ final class PadView {
                     library ? new Code.OpenJdkFile(r.path(), true) : new Pad.Open(r.path(), true));
     return key.reveal().isPresent()
         ? shown.key(key.reveal().get())
-        : shown.key(library ? "jdk:" + r.path() : r.path().toString());
+        : shown.key(library ? "jdk:" + r.path() : heldKey(r) + r.path());
+  }
+
+  /** What a row of a library's folders is keyed under, so one folder shown twice is two rows. */
+  private static String heldKey(Row r) {
+    return r.held() ? "lib:" + r.shelf().id() + ":" : "";
+  }
+
+  /**
+   * A row of External Libraries that is no folder of a library: the heading, a group, a scope, or a
+   * library's own row with its version muted after its name, dimmed with what installs it when it
+   * is not installed.
+   */
+  private static Node.Keyed<Msg> shelfRow(RowKey key, Kit<Msg> k, Node.Box<Msg> indent) {
+    var ui = k.ui();
+    var t = k.theme();
+    var r = key.row();
+    var look = key.look();
+    boolean open = key.open();
+    var shelf = r.shelf();
+    boolean installed = !(shelf instanceof Tree.Held h) || h.lib().installed();
+    Node<Msg> mark =
+        installed
+            ? k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
+            : ui.row().width(14);
+    String label;
+    String version = "";
+    String hint = "";
+    Node<Msg> glyph;
+    Msg press;
+    switch (shelf) {
+      case Tree.Heading _ -> {
+        label = "External Libraries";
+        glyph = k.icon(Icons.PACKAGE, GLYPH);
+        press = new Tree.ToggleShelf(shelf.id());
+      }
+      case Tree.Group g -> {
+        label = g.name();
+        glyph = folderGlyph(k, "lib", open, GLYPH);
+        press = new Tree.ToggleShelf(shelf.id());
+      }
+      case Tree.Scope sc -> {
+        label = sc.name();
+        glyph = folderGlyph(k, "lib", open, GLYPH);
+        press = new Tree.ToggleShelf(shelf.id());
+      }
+      case Tree.Held h -> {
+        var lib = h.lib();
+        label =
+            lib.scope().isPresent() && h.under().endsWith("\u0000" + lib.scope().get())
+                ? lib.name().substring(lib.scope().get().length() + 1)
+                : lib.name();
+        version = lib.direct() ? lib.version() : (lib.version() + " indirect").strip();
+        hint = lib.installed() ? "" : lib.hint();
+        glyph = symbol(k, lib.icon(), GLYPH).orElseGet(() -> k.icon(Icons.PACKAGE, GLYPH));
+        press = lib.installed() ? new Pad.Toggle(r.path()) : new Tree.ToggleShelf(shelf.id());
+      }
+      case Tree.Plain _ -> throw new IllegalArgumentException("not a shelf row");
+    }
+    var children = new ArrayList<Node<Msg>>();
+    children.add(ui.row(indent, mark, glyph).gap(t.space(1.5f)).align(Align.CENTER));
+    var name =
+        k.text(label, Type.SM)
+            .fontSize(look.textSize())
+            .color(installed ? t.foreground() : t.mutedForeground())
+            .maxLines(1)
+            .noWrap();
+    children.add(name);
+    if (!version.isEmpty()) {
+      children.add(k.text(version, Type.XS).color(t.mutedForeground()).maxLines(1).noWrap());
+    }
+    if (!hint.isEmpty()) {
+      children.add(
+          k.text(hint, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd().width(0).grow(1));
+    }
+    var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1).label(label);
+    var row =
+        new Node.Box<Msg>(Axis.ROW, children, Style.empty(), List.of())
+            .gap(t.space(1.5f))
+            .align(Align.CENTER)
+            .height(look.tall())
+            .padding(Insets.symmetric(0, t.space(2)))
+            .radius(k.metrics(Kit.Size.DEFAULT).radius())
+            .background(key.lit() ? t.selected() : Color.TRANSPARENT)
+            .hover(Style.empty().background(k.hover()))
+            .onPress(press)
+            .access(installed ? said.expanded(open) : said);
+    if (!hint.isEmpty()) {
+      row = row.tooltip("Not installed: run " + hint + " in the project's folder");
+    }
+    return row.key("shelf:" + shelf.id());
   }
 
   /**
@@ -778,20 +900,86 @@ final class PadView {
               List.of(),
               facts.modules().contains(f) ? Tree.Shape.MODULE : Tree.Shape.PLAIN));
       if (m.expanded().contains(f)) {
-        walk(m, f, 1, out, Tree.within(facts, f));
+        walk(m, f, 1, out, Tree.within(facts, f), Tree.PLAIN);
+        shelf(m, f, out);
       }
     }
-    m.code()
-        .servers()
-        .jdk()
-        .found()
-        .ifPresent(jdk -> {
-          out.add(new Row(jdk.zip(), true, 0, 0));
-          if (m.expanded().contains(jdk.zip())) {
-            walk(m, jdk.zip(), 1, out, Optional.empty());
-          }
-        });
     return out;
+  }
+
+  /**
+   * The External Libraries rows of {@code project}, at the bottom of its entries: the heading, then
+   * while it is open the JDK of the working project, each library at the top or in its group (and a
+   * package in its scope), and the folders of each open library, listed as they are opened.
+   */
+  private static void shelf(Model m, Path project, List<Row> out) {
+    var facts = m.projects().tree();
+    var libs = facts.libraries().getOrDefault(project, List.of());
+    var jdk =
+        project.equals(m.root())
+            ? m.code().servers().jdk().found()
+            : Optional.<JdkSources.Root>empty();
+    if (libs.isEmpty() && jdk.isEmpty()) {
+      return;
+    }
+    var heading = new Tree.Heading(project);
+    out.add(new Row(project, true, 1, 0, false, List.of(), Tree.Shape.PLAIN, heading));
+    var open = facts.shelves();
+    if (!open.contains(heading.id())) {
+      return;
+    }
+    jdk.ifPresent(j -> {
+      out.add(new Row(j.zip(), true, 2, 0));
+      if (m.expanded().contains(j.zip())) {
+        walk(m, j.zip(), 3, out, Optional.empty(), Tree.PLAIN);
+      }
+    });
+    String group = null;
+    boolean groupOpen = true;
+    String scope = null;
+    boolean scopeOpen = true;
+    for (var lib : libs) {
+      int depth = 2;
+      String under = heading.id();
+      if (!lib.group().equals(group == null ? "" : group)) {
+        group = lib.group().isEmpty() ? null : lib.group();
+        scope = null;
+        if (group != null) {
+          var g = new Tree.Group(project, group);
+          out.add(new Row(project, true, 2, 0, false, List.of(), Tree.Shape.PLAIN, g));
+          groupOpen = open.contains(g.id());
+        }
+      }
+      if (group != null) {
+        if (!groupOpen) {
+          continue;
+        }
+        depth = 3;
+        under = new Tree.Group(project, group).id();
+      }
+      var sc = lib.scope();
+      if (sc.isPresent()) {
+        var sh = new Tree.Scope(under, sc.get());
+        if (!sc.get().equals(scope)) {
+          scope = sc.get();
+          out.add(new Row(project, true, depth, 0, false, List.of(), Tree.Shape.PLAIN, sh));
+          scopeOpen = open.contains(sh.id());
+        }
+        if (!scopeOpen) {
+          continue;
+        }
+        depth++;
+        under = sh.id();
+      } else {
+        scope = null;
+      }
+      var held = new Tree.Held(under, lib, true);
+      out.add(
+          new Row(lib.path(), lib.installed(), depth, 0, false, List.of(), Tree.Shape.PLAIN, held));
+      if (lib.installed() && m.expanded().contains(lib.path())) {
+        walk(m, lib.path(), depth + 1, out, Optional.empty(), new Tree.Held(held.id(), lib, false));
+      }
+    }
   }
 
   /**
@@ -817,14 +1005,32 @@ final class PadView {
    * folder is in: a folder as its {@link Tree.Shape}, a package that holds one folder as the chain
    * of them when packages are compacted, a file as the kind it declares.
    */
-  private static void walk(Model m, Path folder, int depth, List<Row> out, Optional<Root> in) {
+  private static void walk(
+      Model m, Path folder, int depth, List<Row> out, Optional<Root> in, Tree.Shelf shelf) {
     var entries = Workbench.shown(m, m.listings().getOrDefault(folder, List.of()));
     var facts = m.projects().tree();
     boolean compact = Workbench.on(m, "project_panel.compact_packages");
-    for (var e : entries.subList(0, Math.min(entries.size(), FOLDER_ROWS))) {
+    boolean modules = shelf.id().isEmpty() && !Workbench.on(m, "project_panel.show_node_modules");
+    int shown = 0;
+    for (var e : entries) {
+      if (shown == FOLDER_ROWS) {
+        break;
+      }
+      if (modules && e.folder() && e.name().equals("node_modules")) {
+        continue;
+      }
+      shown++;
       if (!e.folder()) {
         out.add(
-            new Row(e.path(), false, depth, 0, false, List.of(), Tree.file(facts, e.path(), in)));
+            new Row(
+                e.path(),
+                false,
+                depth,
+                0,
+                false,
+                List.of(),
+                Tree.file(facts, e.path(), in),
+                shelf));
         continue;
       }
       var shape = Tree.folder(facts, e.path(), in);
@@ -834,13 +1040,23 @@ final class PadView {
         chain = Tree.chain(m, path);
         path = chain.getLast();
       }
-      out.add(new Row(path, true, depth, 0, false, chain.size() > 1 ? chain : List.of(), shape));
+      out.add(
+          new Row(path, true, depth, 0, false, chain.size() > 1 ? chain : List.of(), shape, shelf));
       if (m.expanded().contains(path)) {
-        walk(m, path, depth + 1, out, Tree.root(facts, e.path()).or(() -> in));
+        walk(m, path, depth + 1, out, Tree.root(facts, e.path()).or(() -> in), shelf);
       }
     }
     if (entries.size() > FOLDER_ROWS) {
-      out.add(new Row(folder, false, depth, entries.size() - FOLDER_ROWS));
+      out.add(
+          new Row(
+              folder,
+              false,
+              depth,
+              entries.size() - FOLDER_ROWS,
+              false,
+              List.of(),
+              Tree.Shape.PLAIN,
+              shelf));
     }
   }
 
@@ -1054,7 +1270,7 @@ final class PadView {
                                   ? k.tabIcon(Icons.EYE, shown)
                                   : d instanceof Pad.Term
                                       ? k.tabIcon(Icons.TERMINAL, shown)
-                                      : d.readOnly()
+                                      : Pad.readOnly(m, d)
                                           ? ui.row(
                                                   icons ? tabGlyph(m, k, d) : ui.row(),
                                                   k.icon(Icons.LOCK, 11).color(t.mutedForeground()))
@@ -1859,7 +2075,7 @@ final class PadView {
                         syntax.background().isPresent()
                             ? ink.withAlpha(0.22)
                             : t.primary().withAlpha(0.28)))
-            .readOnly(d.readOnly());
+            .readOnly(Pad.readOnly(m, d));
     if (m.panel() == Panel.FIND) { // Find's marks win while its panel is open: no other uses then
       if (!m.find().isEmpty()) {
         editor =
@@ -1976,7 +2192,7 @@ final class PadView {
             .minimap(m.prefs().minimap())
             .wrap(m.prefs().wrap())
             .folding(true)
-            .readOnly(d.readOnly())
+            .readOnly(Pad.readOnly(m, d))
             .gutterMarks(Changes.bars(m, d, t))
             .onView(v -> new Workspace.Viewed(d.id(), v));
     editor = EditorLook.apply(Hunks.decorate(editor, m, d, t), m.prefs(), t, syntax, ink);

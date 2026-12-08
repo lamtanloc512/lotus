@@ -323,6 +323,14 @@ final class WorkbenchSettings {
                 + " one row, a package such as lotus.pad.",
             true),
         toggle(
+            "project_panel.show_node_modules",
+            p,
+            "Project panel",
+            "Show node_modules",
+            "Show a project's node_modules folder among its files; its packages are always under"
+                + " External Libraries.",
+            false),
+        toggle(
             "project_panel.folder_icons",
             p,
             "Project panel",
