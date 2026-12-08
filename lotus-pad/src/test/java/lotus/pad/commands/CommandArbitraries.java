@@ -1,10 +1,10 @@
-package lotus.pad;
+package lotus.pad.commands;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
-import lotus.pad.Keymap.Context;
+import lotus.pad.commands.Keymap.Context;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -15,7 +15,7 @@ import net.jqwik.api.Tuple;
  * unless they are spelled the same, so a property that needs a conflict-free key map can test on
  * {@code MAC}.
  */
-final class CommandArbitraries {
+public final class CommandArbitraries {
 
   static final List<String> STROKES =
       List.of("a", "b", "mod-a", "shift-b", "ctrl-a", "alt-shift-b", "f2");
@@ -50,7 +50,7 @@ final class CommandArbitraries {
     return Arbitraries.of(CONTEXTS);
   }
 
-  static Arbitrary<Command.Id> ids() {
+  public static Arbitrary<Command.Id> ids() {
     return Arbitraries.of(IDS).map(Command.Id::of);
   }
 
@@ -69,7 +69,7 @@ final class CommandArbitraries {
     return Arbitraries.frequencyOf(Tuple.of(3, bind), Tuple.of(1, unbind));
   }
 
-  static Arbitrary<Keymap> keymaps() {
+  public static Arbitrary<Keymap> keymaps() {
     return rules().list().ofMaxSize(8).map(CommandArbitraries::firstPerKeys);
   }
 
@@ -88,7 +88,7 @@ final class CommandArbitraries {
    * Registries over {@code S = Integer}, {@code M = String}: always-enabled {@code send} commands,
    * {@code when} commands enabled only for states divisible by 2 or 3, and {@code press} commands.
    */
-  static Arbitrary<CommandRegistry<Integer, String>> registries() {
+  public static Arbitrary<CommandRegistry<Integer, String>> registries() {
     var spec =
         Combinators.combine(
                 Arbitraries.integers().between(0, 2),

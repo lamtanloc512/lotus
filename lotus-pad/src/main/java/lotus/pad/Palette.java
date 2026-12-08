@@ -15,6 +15,9 @@ import lotus.api.Role;
 import lotus.kit.Kit;
 import lotus.kit.Motion;
 import lotus.kit.Type;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.CommandRegistry;
+import lotus.pad.commands.Keymap;
 
 /**
  * The command palette (⇧⌘P, Ctrl+Shift+P): a layer over either view with a text field and, under

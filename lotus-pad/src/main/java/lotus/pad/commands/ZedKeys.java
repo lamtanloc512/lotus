@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.commands;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -7,19 +7,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.api.Platform;
-import lotus.pad.Keymap.Context;
+import lotus.pad.commands.Keymap.Context;
 
 /**
  * Lotuspad's default keys, command by command and platform by platform: the shortcuts of the Zed
  * editor, written in our own key notation ({@code mod} is Command on macOS and Ctrl elsewhere,
  * {@code ctrl} is always the Control key). One table is the source of the key map ({@link
- * PadCommands#keys}), of the keys the editor's own commands press ({@link PadCommands}) and of
+ * PadCommands#keys}), of the keys the editor's own commands press ({@code PadCommands}) and of
  * {@code docs/research/keymap-zed.md}; {@code KeymapDocTest} keeps the two in step. Keys are
  * strokes separated by spaces for a sequence ({@code mod-k mod-s}), alternatives by {@code |}: the
  * first is the one menus and the palette show. Where Zed has no key, or Lotuspad has a command Zed
  * lacks, the {@code action} column says so.
  */
-final class ZedKeys {
+public final class ZedKeys {
 
   private ZedKeys() {}
 
@@ -31,28 +31,28 @@ final class ZedKeys {
    * @param context where the keys apply
    * @param keys the keys on each platform, a platform with none absent
    */
-  record Row(
+  public record Row(
       Command.Id command, String action, Context context, Map<Platform, List<Keymap.Keys>> keys) {
 
-    Row {
+    public Row {
       keys = Map.copyOf(keys);
     }
 
     /** The alternatives on {@code platform}, first the one to show. */
-    List<Keymap.Keys> on(Platform platform) {
+    public List<Keymap.Keys> on(Platform platform) {
       return keys.getOrDefault(platform, List.of());
     }
   }
 
-  static final Context AGENT = new Context("agent");
-  static final Context TERMINAL = new Context("terminal");
-  static final Context GIT = new Context("git");
+  public static final Context AGENT = new Context("agent");
+  public static final Context TERMINAL = new Context("terminal");
+  public static final Context GIT = new Context("git");
 
   /** Every row, in the order the key map lists them. */
-  static final List<Row> ROWS = rows();
+  public static final List<Row> ROWS = rows();
 
   /** The row of {@code id}, if it has one. */
-  static Optional<Row> find(String id) {
+  public static Optional<Row> find(String id) {
     var command = Command.Id.of(id);
     return ROWS.stream().filter(r -> r.command().equals(command)).findFirst();
   }

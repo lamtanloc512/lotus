@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.commands;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,12 +41,12 @@ import lotus.api.Platform;
  *
  * @param rules the rules, in order; earlier bindings win a lookup within one context
  */
-record Keymap(List<Keymap.Rule> rules) {
+public record Keymap(List<Keymap.Rule> rules) {
 
   /**
    * @throws IllegalArgumentException if two rules share a context and keys
    */
-  Keymap {
+  public Keymap {
     rules = List.copyOf(rules);
     var seen = new HashSet<Slot>();
     for (var rule : rules) {
@@ -63,18 +63,18 @@ record Keymap(List<Keymap.Rule> rules) {
    *
    * @param name lower-case words, digits, dots and dashes, starting with a letter
    */
-  record Context(String name) {
+  public record Context(String name) {
 
     private static final Pattern FORM = Pattern.compile("[a-z][a-z0-9.-]*");
 
     /** The whole window. */
-    static final Context APP = new Context("app");
+    public static final Context APP = new Context("app");
 
     /**
      * @throws IllegalArgumentException if {@code name} is not lower-case letters, digits, dots and
      *     dashes
      */
-    Context {
+    public Context {
       if (!FORM.matcher(Objects.requireNonNull(name, "name")).matches()) {
         throw new IllegalArgumentException(
             "context \"" + name + "\" is not lower-case, like app or vim.normal");
@@ -92,14 +92,14 @@ record Keymap(List<Keymap.Rule> rules) {
    *
    * @param strokes one or more strokes, each in normal form
    */
-  record Keys(List<String> strokes) {
+  public record Keys(List<String> strokes) {
 
     private static final List<String> MODIFIERS = List.of("mod", "ctrl", "alt", "shift", "cmd");
 
     /**
      * @throws IllegalArgumentException if there are no strokes or one cannot be read
      */
-    Keys {
+    public Keys {
       var normal = new ArrayList<String>();
       for (var stroke : List.copyOf(strokes)) {
         normal.add(normal(stroke));
@@ -115,7 +115,7 @@ record Keymap(List<Keymap.Rule> rules) {
      *
      * @throws IllegalArgumentException if {@code text} is blank or a stroke cannot be read
      */
-    static Keys parse(String text) {
+    public static Keys parse(String text) {
       var stripped = Objects.requireNonNull(text, "text").strip();
       if (stripped.isEmpty()) {
         throw new IllegalArgumentException("keys need at least one stroke");
@@ -124,7 +124,7 @@ record Keymap(List<Keymap.Rule> rules) {
     }
 
     /** The keystrokes these keys are on {@code platform}, where {@code mod} is its command key. */
-    List<Keystroke> resolve(Platform platform) {
+    public List<Keystroke> resolve(Platform platform) {
       return strokes.stream().map(s -> Keystroke.parse(s, platform)).toList();
     }
 
@@ -133,7 +133,7 @@ record Keymap(List<Keymap.Rule> rules) {
      * ⇧⌘P}, {@code Ctrl+Shift+P}), several strokes joined by a space as Zed shows them ({@code ⌘K
      * ⌘F}).
      */
-    String label(Platform platform) {
+    public String label(Platform platform) {
       return resolve(platform).stream()
           .map(k -> k.label(platform))
           .collect(Collectors.joining(" "));
@@ -174,7 +174,7 @@ record Keymap(List<Keymap.Rule> rules) {
   }
 
   /** A line of a key map: bind keys in a context to a command, or unbind them. A closed set. */
-  sealed interface Rule permits Bind, Unbind {
+  public sealed interface Rule permits Bind, Unbind {
     /** Where the rule applies. */
     Context context();
 
@@ -189,8 +189,8 @@ record Keymap(List<Keymap.Rule> rules) {
    * @param keys the keys
    * @param command the command they run
    */
-  record Bind(Context context, Keys keys, Command.Id command) implements Rule {
-    Bind {
+  public record Bind(Context context, Keys keys, Command.Id command) implements Rule {
+    public Bind {
       Objects.requireNonNull(context, "context");
       Objects.requireNonNull(keys, "keys");
       Objects.requireNonNull(command, "command");
@@ -204,32 +204,32 @@ record Keymap(List<Keymap.Rule> rules) {
    * @param context where the rule applies
    * @param keys the keys
    */
-  record Unbind(Context context, Keys keys) implements Rule {
-    Unbind {
+  public record Unbind(Context context, Keys keys) implements Rule {
+    public Unbind {
       Objects.requireNonNull(context, "context");
       Objects.requireNonNull(keys, "keys");
     }
   }
 
   /** What typed keys do: run a command, wait for more keys, or nothing. A closed set. */
-  sealed interface Match permits Run, Pending, None {}
+  public sealed interface Match permits Run, Pending, None {}
 
   /**
    * The keys typed run {@code command}. Value type.
    *
    * @param command the command they run
    */
-  record Run(Command.Id command) implements Match {
-    Run {
+  public record Run(Command.Id command) implements Match {
+    public Run {
       Objects.requireNonNull(command, "command");
     }
   }
 
   /** The keys typed start a longer binding. Value type. */
-  record Pending() implements Match {}
+  public record Pending() implements Match {}
 
   /** The keys typed are bound to nothing. Value type. */
-  record None() implements Match {}
+  public record None() implements Match {}
 
   private record Slot(Context context, Keys keys) {
     static Slot of(Rule rule) {
@@ -238,7 +238,7 @@ record Keymap(List<Keymap.Rule> rules) {
   }
 
   /** No rules: the identity of {@link #then}. */
-  static Keymap empty() {
+  public static Keymap empty() {
     return new Keymap(List.of());
   }
 
@@ -247,7 +247,7 @@ record Keymap(List<Keymap.Rule> rules) {
    *
    * @throws IllegalArgumentException naming the keys, if two rules share a context and keys
    */
-  static Keymap of(List<Rule> rules) {
+  public static Keymap of(List<Rule> rules) {
     return new Keymap(rules);
   }
 
@@ -257,7 +257,7 @@ record Keymap(List<Keymap.Rule> rules) {
    *
    * @throws IllegalArgumentException if the keys or the id cannot be read
    */
-  static Bind bind(Context context, String keys, String command) {
+  public static Bind bind(Context context, String keys, String command) {
     return new Bind(context, Keys.parse(keys), Command.Id.of(command));
   }
 
@@ -266,7 +266,7 @@ record Keymap(List<Keymap.Rule> rules) {
    *
    * @throws IllegalArgumentException if the keys cannot be read
    */
-  static Unbind unbind(Context context, String keys) {
+  public static Unbind unbind(Context context, String keys) {
     return new Unbind(context, Keys.parse(keys));
   }
 
@@ -276,7 +276,7 @@ record Keymap(List<Keymap.Rule> rules) {
    * follow in order. An {@link Unbind} stays even when it removed nothing, which keeps {@code then}
    * associative.
    */
-  Keymap then(Keymap over) {
+  public Keymap then(Keymap over) {
     var out = new ArrayList<>(rules);
     var at = new HashMap<Slot, Integer>();
     for (int i = 0; i < rules.size(); i++) {
@@ -294,7 +294,7 @@ record Keymap(List<Keymap.Rule> rules) {
   }
 
   /** The {@link Bind} rules, in order. */
-  List<Bind> bindings() {
+  public List<Bind> bindings() {
     var out = new ArrayList<Bind>();
     for (var rule : rules) {
       switch (rule) {
@@ -306,7 +306,7 @@ record Keymap(List<Keymap.Rule> rules) {
   }
 
   /** The keys of the first one-stroke binding of {@code command} in {@code context}, if any. */
-  Optional<Keys> first(Context context, Command.Id command) {
+  public Optional<Keys> first(Context context, Command.Id command) {
     return bindings().stream()
         .filter(b -> b.context().equals(context) && b.command().equals(command))
         .filter(b -> b.keys().strokes().size() == 1)
@@ -318,7 +318,7 @@ record Keymap(List<Keymap.Rule> rules) {
    * The keys to show for {@code command} in {@code context}: the first one-stroke binding, else the
    * first binding of several strokes.
    */
-  Optional<Keys> shown(Context context, Command.Id command) {
+  public Optional<Keys> shown(Context context, Command.Id command) {
     return first(context, command)
         .or(() ->
             bindings().stream()
@@ -331,7 +331,7 @@ record Keymap(List<Keymap.Rule> rules) {
    * The keys to show for {@code command}: {@link #shown} in {@code app}, else its first binding in
    * any context.
    */
-  Optional<Keys> shownAnywhere(Command.Id command) {
+  public Optional<Keys> shownAnywhere(Command.Id command) {
     return shown(Context.APP, command)
         .or(() ->
             bindings().stream()
@@ -346,7 +346,7 @@ record Keymap(List<Keymap.Rule> rules) {
    * rule order), a binding that {@code typed} starts gives {@link Pending}, and otherwise the next
    * context is asked. No answer from any gives {@link None}.
    */
-  Match match(Platform platform, List<Context> active, List<Keystroke> typed) {
+  public Match match(Platform platform, List<Context> active, List<Keystroke> typed) {
     var keys = List.copyOf(typed);
     for (var context : List.copyOf(active)) {
       var here = bindings().stream().filter(b -> b.context().equals(context)).toList();
@@ -369,7 +369,7 @@ record Keymap(List<Keymap.Rule> rules) {
    * both run the same command), or one a proper prefix of the other, naming the context, both keys,
    * both commands and the platform.
    */
-  List<String> conflicts(Platform platform) {
+  public List<String> conflicts(Platform platform) {
     var binds = bindings();
     var out = new ArrayList<String>();
     for (int i = 0; i < binds.size(); i++) {

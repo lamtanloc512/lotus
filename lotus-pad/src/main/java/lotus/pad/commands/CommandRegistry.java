@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.commands;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -39,12 +39,12 @@ import lotus.pad.text.Search;
  * @param <S> the program's state
  * @param <M> the program's message
  */
-record CommandRegistry<S, M>(List<Command<S, M>> commands) {
+public record CommandRegistry<S, M>(List<Command<S, M>> commands) {
 
   /**
    * @throws IllegalArgumentException naming the id, if two commands share one
    */
-  CommandRegistry {
+  public CommandRegistry {
     commands = List.copyOf(commands);
     var seen = new HashSet<Command.Id>();
     for (var command : commands) {
@@ -62,8 +62,8 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * @param message what it sends
    * @param <M> the program's message
    */
-  record Key<M>(String keystroke, M message) {
-    Key {
+  public record Key<M>(String keystroke, M message) {
+    public Key {
       Objects.requireNonNull(keystroke, "keystroke");
       Objects.requireNonNull(message, "message");
     }
@@ -74,7 +74,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    *
    * @throws IllegalArgumentException naming the id, if two commands share one
    */
-  static <S, M> CommandRegistry<S, M> of(List<Command<S, M>> commands) {
+  public static <S, M> CommandRegistry<S, M> of(List<Command<S, M>> commands) {
     return new CommandRegistry<>(commands);
   }
 
@@ -84,7 +84,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * @throws IllegalArgumentException naming the id, if two commands share one
    */
   @SafeVarargs
-  static <S, M> CommandRegistry<S, M> of(Command<S, M>... commands) {
+  public static <S, M> CommandRegistry<S, M> of(Command<S, M>... commands) {
     var list = new ArrayList<Command<S, M>>(commands.length);
     for (var command : commands) { // element by element: the varargs array never escapes (Item 32)
       list.add(command);
@@ -93,7 +93,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
   }
 
   /** The command named {@code id}, if registered. */
-  Optional<Command<S, M>> find(Command.Id id) {
+  public Optional<Command<S, M>> find(Command.Id id) {
     return commands.stream().filter(c -> c.id().equals(id)).findFirst();
   }
 
@@ -102,7 +102,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * stroke or of a sequence, of a registered {@code Send} command enabled in {@code state}, in key
    * map order, with its message.
    */
-  List<Key<M>> keys(Keymap keymap, Keymap.Context context, S state) {
+  public List<Key<M>> keys(Keymap keymap, Keymap.Context context, S state) {
     var out = new ArrayList<Key<M>>();
     for (var b : keymap.bindings()) {
       if (b.context().equals(context)) {
@@ -120,7 +120,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * resolve to no keystroke (an unknown id, a {@code Send} command with no such binding) are left
    * out; {@link #problems} names them.
    */
-  List<Menu> menus(MenuBar bar, Keymap keymap) {
+  public List<Menu> menus(MenuBar bar, Keymap keymap) {
     var out = new ArrayList<Menu>();
     for (var menu : bar.menus()) {
       var items = new ArrayList<Menu.Item>();
@@ -148,7 +148,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * whose category and title together contain it ({@code find reg} for Find: Regular Expression),
    * then the rest, each in registry order. A blank query gives every command in registry order.
    */
-  List<Command<S, M>> palette(String query) {
+  public List<Command<S, M>> palette(String query) {
     var q = query.strip().toLowerCase(Locale.ROOT);
     if (q.isEmpty()) {
       return commands;
@@ -166,7 +166,7 @@ record CommandRegistry<S, M>(List<Command<S, M>> commands) {
    * unregistered command, and (on macOS, the one platform with a menu bar) a menu item naming a
    * {@code Send} command with no one-stroke binding in {@code app}.
    */
-  List<String> problems(Keymap keymap, MenuBar bar, Platform platform) {
+  public List<String> problems(Keymap keymap, MenuBar bar, Platform platform) {
     var out = new ArrayList<String>();
     for (var b : keymap.bindings()) {
       var where = b.context().name() + ": " + b.keys() + " binds " + b.command().value();

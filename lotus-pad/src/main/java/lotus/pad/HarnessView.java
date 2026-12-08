@@ -55,6 +55,7 @@ import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.commands.Keymap;
 import lotus.pad.diff.Diffs;
 import lotus.pad.files.Disk;
 import lotus.pad.markdown.Markdown;

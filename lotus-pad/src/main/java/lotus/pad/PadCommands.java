@@ -1,8 +1,8 @@
 package lotus.pad;
 
-import static lotus.pad.MenuBar.item;
-import static lotus.pad.MenuBar.menu;
-import static lotus.pad.MenuBar.separator;
+import static lotus.pad.commands.MenuBar.item;
+import static lotus.pad.commands.MenuBar.menu;
+import static lotus.pad.commands.MenuBar.separator;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -13,6 +13,11 @@ import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.CommandRegistry;
+import lotus.pad.commands.Keymap;
+import lotus.pad.commands.MenuBar;
+import lotus.pad.commands.ZedKeys;
 
 /** Lotuspad's commands, its default key map and its menu bar, as data. */
 final class PadCommands {

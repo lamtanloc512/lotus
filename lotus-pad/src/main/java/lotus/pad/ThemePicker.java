@@ -20,6 +20,7 @@ import lotus.kit.Look;
 import lotus.kit.Motion;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.commands.Command;
 import lotus.pad.look.ThemeChoice;
 
 /**

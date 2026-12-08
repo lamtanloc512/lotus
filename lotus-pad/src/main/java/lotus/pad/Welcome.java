@@ -20,6 +20,7 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.commands.Keymap;
 
 /**
  * The window with no folder open ({@link Model#welcome}): the app's name and icon, Open Folder, the

@@ -28,6 +28,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.commands.Command;
 import lotus.pad.look.ThemeChoice;
 import lotus.pad.terminal.TermPrefs;
 import lotus.render.RenderOptions;

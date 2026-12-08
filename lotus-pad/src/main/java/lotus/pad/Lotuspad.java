@@ -34,6 +34,7 @@ import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.commands.Keymap;
 import lotus.pad.look.Appearance;
 import lotus.pad.look.ThemeChoice;
 import lotus.pad.lsp.LanguagePort;

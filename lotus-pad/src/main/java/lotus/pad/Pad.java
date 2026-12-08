@@ -37,6 +37,7 @@ import lotus.kit.Kit;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.commands.Keymap;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Disk.Entry;
 import lotus.pad.files.Disk.Eol;

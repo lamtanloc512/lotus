@@ -49,6 +49,7 @@ import lotus.kit.Motion;
 import lotus.kit.SymbolIcons;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.commands.Keymap;
 import lotus.pad.files.Disk;
 import lotus.pad.lsp.JdkSources;
 import lotus.pad.lsp.LanguagePort;

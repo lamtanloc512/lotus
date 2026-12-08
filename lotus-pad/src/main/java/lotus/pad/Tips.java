@@ -3,6 +3,7 @@ package lotus.pad;
 import java.util.Map;
 import java.util.Optional;
 import lotus.api.Platform;
+import lotus.pad.commands.Command;
 
 /**
  * What a control's tooltip says, from the message it sends: the title of the command that sends the

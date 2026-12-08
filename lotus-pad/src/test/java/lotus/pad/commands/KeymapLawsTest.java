@@ -1,7 +1,7 @@
-package lotus.pad;
+package lotus.pad.commands;
 
-import static lotus.pad.Keymap.bind;
-import static lotus.pad.Keymap.unbind;
+import static lotus.pad.commands.Keymap.bind;
+import static lotus.pad.commands.Keymap.unbind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,8 +14,8 @@ import java.util.Random;
 import java.util.Set;
 import java.util.StringJoiner;
 import lotus.api.Platform;
-import lotus.pad.Keymap.Context;
-import lotus.pad.Keymap.Keys;
+import lotus.pad.commands.Keymap.Context;
+import lotus.pad.commands.Keymap.Keys;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

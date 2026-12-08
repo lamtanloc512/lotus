@@ -18,6 +18,7 @@ import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.commands.Command;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;

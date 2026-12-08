@@ -37,6 +37,8 @@ import lotus.kit.Type;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
 import lotus.pad.Pad.Panel;
+import lotus.pad.commands.Keymap;
+import lotus.pad.commands.ZedKeys;
 import lotus.pad.files.FileSymbols;
 import lotus.pad.files.Picked;
 import lotus.pad.lsp.JdkSources;

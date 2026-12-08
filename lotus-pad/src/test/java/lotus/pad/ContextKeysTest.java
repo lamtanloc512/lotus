@@ -15,6 +15,8 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.commands.Command;
+import lotus.pad.commands.ZedKeys;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessEvent;
 import net.jqwik.api.Example;

@@ -1,9 +1,9 @@
-package lotus.pad;
+package lotus.pad.commands;
 
-import static lotus.pad.Keymap.bind;
-import static lotus.pad.Keymap.unbind;
-import static lotus.pad.MenuBar.item;
-import static lotus.pad.MenuBar.menu;
+import static lotus.pad.commands.Keymap.bind;
+import static lotus.pad.commands.Keymap.unbind;
+import static lotus.pad.commands.MenuBar.item;
+import static lotus.pad.commands.MenuBar.menu;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import lotus.api.Menu;
 import lotus.api.Platform;
-import lotus.pad.Keymap.Context;
+import lotus.pad.commands.Keymap.Context;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

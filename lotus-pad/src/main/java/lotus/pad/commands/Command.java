@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.commands;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -23,9 +23,10 @@ import lotus.api.Platform;
  * @param <S> the program's state
  * @param <M> the program's message
  */
-record Command<S, M>(Command.Id id, String title, String category, Command.Action<S, M> action) {
+public record Command<S, M>(
+    Command.Id id, String title, String category, Command.Action<S, M> action) {
 
-  Command {
+  public Command {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(action, "action");
     if (Objects.requireNonNull(title, "title").isBlank()) {
@@ -42,14 +43,14 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    *
    * @param value the name
    */
-  record Id(String value) {
+  public record Id(String value) {
 
     private static final Pattern FORM = Pattern.compile("[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+");
 
     /**
      * @throws IllegalArgumentException if {@code value} is not lower-case words joined by dots
      */
-    Id {
+    public Id {
       if (!FORM.matcher(Objects.requireNonNull(value, "value")).matches()) {
         throw new IllegalArgumentException(
             "command id \"" + value + "\" is not lower-case words joined by dots, like file.save");
@@ -57,7 +58,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
     }
 
     /** The id written {@code value}. */
-    static Id of(String value) {
+    public static Id of(String value) {
       return new Id(value);
     }
   }
@@ -66,7 +67,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    * What a command does: send a message, or press a key the focused text field handles. A closed
    * set.
    */
-  sealed interface Action<S, M> permits Send, Press {}
+  public sealed interface Action<S, M> permits Send, Press {}
 
   /**
    * Sends the message {@code message} gives for the state; an empty one means the command is
@@ -74,8 +75,8 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    *
    * @param message the message for a state, empty when disabled
    */
-  record Send<S, M>(Function<? super S, Optional<M>> message) implements Action<S, M> {
-    Send {
+  public record Send<S, M>(Function<? super S, Optional<M>> message) implements Action<S, M> {
+    public Send {
       Objects.requireNonNull(message, "message");
     }
   }
@@ -89,12 +90,12 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    *     says nothing
    * @param elsewhere the stroke on a platform that differs from {@code keystroke}, or none
    */
-  record Press<S, M>(String keystroke, Map<Platform, Optional<String>> elsewhere)
+  public record Press<S, M>(String keystroke, Map<Platform, Optional<String>> elsewhere)
       implements Action<S, M> {
     /**
      * @throws IllegalArgumentException if a keystroke cannot be read or is more than one stroke
      */
-    Press {
+    public Press {
       keystroke = one(keystroke);
       var others = new EnumMap<Platform, Optional<String>>(Platform.class);
       elsewhere.forEach((p, k) -> others.put(p, k.map(Press::one)));
@@ -102,12 +103,12 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
     }
 
     /** The same stroke everywhere. */
-    Press(String keystroke) {
+    public Press(String keystroke) {
       this(keystroke, Map.of());
     }
 
     /** The stroke on {@code platform}, if the editor has one there. */
-    Optional<String> on(Platform platform) {
+    public Optional<String> on(Platform platform) {
       return elsewhere.getOrDefault(platform, Optional.of(keystroke));
     }
 
@@ -122,7 +123,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
   }
 
   /** A command that always sends {@code message}. */
-  static <S, M> Command<S, M> send(String id, String title, String category, M message) {
+  public static <S, M> Command<S, M> send(String id, String title, String category, M message) {
     Objects.requireNonNull(message, "message");
     return new Command<>(Id.of(id), title, category, new Send<>(s -> Optional.of(message)));
   }
@@ -131,13 +132,14 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    * A command that sends what {@code message} gives for the state, and is disabled when it gives
    * nothing.
    */
-  static <S, M> Command<S, M> when(
+  public static <S, M> Command<S, M> when(
       String id, String title, String category, Function<? super S, Optional<M>> message) {
     return new Command<>(Id.of(id), title, category, new Send<>(message));
   }
 
   /** A command that presses {@code keystroke} for the focused text field. */
-  static <S, M> Command<S, M> press(String id, String title, String category, String keystroke) {
+  public static <S, M> Command<S, M> press(
+      String id, String title, String category, String keystroke) {
     return new Command<>(Id.of(id), title, category, new Press<>(keystroke));
   }
 
@@ -145,7 +147,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    * A command that presses {@code keystroke} for the focused text field, with another stroke on the
    * platforms {@code elsewhere} names ({@code Optional.empty()}: none there).
    */
-  static <S, M> Command<S, M> press(
+  public static <S, M> Command<S, M> press(
       String id,
       String title,
       String category,
@@ -158,7 +160,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
    * The message running this command sends in {@code state}: empty for a disabled or {@link Press}
    * command.
    */
-  Optional<M> message(S state) {
+  public Optional<M> message(S state) {
     return switch (action) {
       case Send<S, M> send ->
           Objects.requireNonNull(
@@ -169,7 +171,7 @@ record Command<S, M>(Command.Id id, String title, String category, Command.Actio
   }
 
   /** {@code true} if the command can run in {@code state}: a {@link Press} command always can. */
-  boolean enabled(S state) {
+  public boolean enabled(S state) {
     return switch (action) {
       case Send<S, M> _ -> message(state).isPresent();
       case Press<S, M> _ -> true;

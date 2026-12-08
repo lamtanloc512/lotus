@@ -31,6 +31,7 @@ import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.commands.Command;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Picked;
 import lotus.pad.lsp.JdkSources;
