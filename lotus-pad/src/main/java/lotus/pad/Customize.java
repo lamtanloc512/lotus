@@ -831,6 +831,9 @@ final class Customize {
         if (drafted && f.wish().isBlank()) {
           return Next.of(dialog(m, f.failed("Say what it should do, for the agent to draft it")));
         }
+        if (drafted && !m.harness().ready()) {
+          return Harness.unready(m);
+        }
         boolean project = f.project();
         var description = f.detail();
         var wish = f.wish();

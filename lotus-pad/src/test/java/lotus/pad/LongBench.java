@@ -3,6 +3,8 @@ package lotus.pad;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.util.*;
+import lotus.a2ui.Json;
+import lotus.a2ui.Signal;
 import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
@@ -94,6 +96,7 @@ final class LongBench {
       }
     }
     if (which.contains("apply")) apply();
+    if (which.contains("answers")) answers();
     if (which.contains("codec")) codec();
     if (which.contains("grow")) {
       try (var skia = SkiaText.of(theme.fonts().sans())) {
@@ -328,6 +331,96 @@ final class LongBench {
           (System.nanoTime() - t0) / 1e3 / 2000,
           (alloc() - b0) / 2000);
     }
+  }
+
+  /**
+   * What {@code Answers.of} costs a frame in a session of 1,000 to 100,000 items, one in ten
+   * replies holding a UI block and one in ten requests an action: while the last reply streams,
+   * while an item before the last changes (a sub-agent's words), and while a reply streams before a
+   * steer.
+   */
+  static void answers() {
+    for (int n : new int[] {1_000, 10_000, 100_000}) {
+      var items = new ArrayList<Session.Item>();
+      for (int i = 0; items.size() < n - 3; i++) {
+        var surface = "s" + (i % 7);
+        items.add(
+            i % 10 == 5
+                ? new Session.User(
+                    GenUi.request(
+                        new Signal.Acted(surface, "go", "ok", new Json.Obj(Map.of())),
+                        "2026-12-08T10:00:00Z"))
+                : new Session.User("Go on " + i));
+        items.add(new Session.Thought("t", "Hmm " + i));
+        items.add(
+            new Session.Reply(
+                "b",
+                i % 10 == 0
+                    ? "Here:\n\n```a2ui\n{\"surfaceId\":\""
+                        + surface
+                        + "\",\"components\":[{\"id\":\"root\",\"component\":\"Text\",\"text\":\"hi\"}]}\n```\n"
+                    : "Plain words " + i));
+      }
+      answers(n, "stream", items, List.of(new Session.Reply("b", "")), 1);
+      answers(
+          n,
+          "before last",
+          items,
+          List.of(new Session.Thought("agent", ""), new Session.Thought("t", "last")),
+          2);
+      answers(
+          n,
+          "steer waits",
+          items,
+          List.of(new Session.Reply("b", ""), new Session.Steer("s", "Also", false)),
+          2);
+    }
+  }
+
+  private static void answers(
+      int n, String name, List<Session.Item> head, List<Session.Item> tail, int grown) {
+    var start = Session.start("answers-" + name + n, Session.Mode.ASK);
+    var items = new ArrayList<>(head);
+    items.addAll(tail);
+    int at = items.size() - grown;
+    var acc = new Acc("answers " + name + " at " + n);
+    for (int round = 0; round < 2; round++) {
+      for (int i = 0; i < 400; i++) {
+        var was = items.get(at);
+        items.set(
+            at,
+            switch (was) {
+              case Session.Reply r -> new Session.Reply(r.block(), r.text() + "word ");
+              case Session.Thought t -> new Session.Thought(t.block(), t.text() + "word ");
+              default -> was;
+            });
+        var s =
+            new Session(
+                start.id(),
+                start.title(),
+                List.copyOf(items),
+                start.phase(),
+                start.reply(),
+                start.changes(),
+                start.mode(),
+                start.usage(),
+                start.backend());
+        if (round == 0) {
+          Answers.of(s);
+        } else {
+          time(acc, () -> Answers.of(s));
+        }
+      }
+    }
+    var ns = new ArrayList<>(acc.ns);
+    Collections.sort(ns);
+    System.out.printf(
+        Locale.ROOT,
+        "%s: %.1f/%.1f us, %,d bytes per call%n",
+        acc.name,
+        ns.get(ns.size() / 2) / 1e3,
+        ns.get((int) (ns.size() * 0.95)) / 1e3,
+        acc.bytes / acc.n);
   }
 
   /** What one save writes: the whole session, at each turn end and each approval. */

@@ -425,6 +425,19 @@ class LspClientsTest {
     assertThat(LspClients.symbolKind(null)).isEqualTo(Lsp.SymbolKind.OTHER);
   }
 
+  @Example
+  void aHoverIsMendedFromTheTextTheServerHasNotTheDisk() throws IOException {
+    var file = Files.createTempFile("Open", ".java");
+    try {
+      Files.writeString(file, "class Open {}\n");
+      assertThat(LspClients.sourceOf(file, Optional.of("class Open { int unsaved; }\n")))
+          .isEqualTo("class Open { int unsaved; }\n");
+      assertThat(LspClients.sourceOf(file, Optional.empty())).isEqualTo("class Open {}\n");
+    } finally {
+      Files.delete(file);
+    }
+  }
+
   // ---- running() never waits for the lock that guards the documents ----------------------------
 
   @Example

@@ -86,7 +86,9 @@ public final class Javadocs {
 
   /**
    * The text of the doc comment that ends just above line {@code line} (from 1) of {@code source},
-   * past blank lines and annotations: its lines without the leading {@code *}.
+   * past blank lines and annotations: its lines without the leading {@code *}. Empty when the
+   * comment that ends there is not a doc comment ({@code /*}, or one after code on its line), so no
+   * earlier member's doc is taken.
    */
   public static Optional<String> comment(String source, int line) {
     var lines = source.lines().toList();
@@ -98,10 +100,12 @@ public final class Javadocs {
       return Optional.empty();
     }
     int j = i;
-    while (j >= 0 && !lines.get(j).contains("/**")) {
+    while (j >= 0 && !opens(lines.get(j), j == i)) {
       j--;
     }
-    if (j < 0) {
+    if (j < 0
+        || !lines.get(j).strip().startsWith("/**")
+        || lines.get(j).strip().startsWith("/**/")) {
       return Optional.empty();
     }
     var out = new ArrayList<String>();
@@ -123,6 +127,11 @@ public final class Javadocs {
       out.add(s);
     }
     return Optional.of(String.join("\n", out).strip());
+  }
+
+  private static boolean opens(String line, boolean last) {
+    var scan = last ? line.substring(0, line.lastIndexOf("*/")) : line;
+    return scan.contains("/*");
   }
 
   /**
@@ -219,6 +228,18 @@ public final class Javadocs {
     }
   }
 
+  /**
+   * Whether the {@code <} at {@code i} of {@code s} opens an HTML tag: a letter, {@code /} or
+   * {@code !} follows.
+   */
+  private static boolean opensTag(String s, int i) {
+    if (i + 1 >= s.length()) {
+      return false;
+    }
+    char next = s.charAt(i + 1);
+    return Character.isLetter(next) || next == '/' || next == '!';
+  }
+
   private static void convert(String s, Out out) {
     int i = 0;
     while (i < s.length()) {
@@ -231,6 +252,9 @@ public final class Javadocs {
         }
         tag(s.substring(i + 2, end), out);
         i = end + 1;
+      } else if (c == '<' && !opensTag(s, i)) {
+        out.text("<");
+        i++;
       } else if (c == '<') {
         int end = s.indexOf('>', i);
         if (end < 0) {

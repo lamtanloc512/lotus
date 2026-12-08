@@ -150,6 +150,20 @@ public final class Diffs {
         : Optional.of(new PatchCount(added, removed));
   }
 
+  /**
+   * The {old_string, new_string} pairs of a multi_edit call's {@code edits} array, in order; empty
+   * when the input is not JSON.
+   */
+  public static List<String[]> editPairs(String json) {
+    var pairs = new ArrayList<String[]>();
+    for (var edit : input(json).map(o -> o.array("edits")).orElse(List.of())) {
+      if (edit instanceof Json.Obj e) {
+        pairs.add(new String[] {e.text("old_string").orElse(""), e.text("new_string").orElse("")});
+      }
+    }
+    return pairs;
+  }
+
   /** {@link Json#object}{@code (input)}. */
   public static Optional<Json.Obj> input(String input) {
     return INPUTS.get(

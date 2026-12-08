@@ -97,7 +97,14 @@ class CustomizeTest {
     Files.writeString(file, text);
   }
 
+  private boolean ready = true;
+
   private final class Port extends AgentPanelTest.Quiet {
+    @Override
+    public boolean ready() {
+      return ready;
+    }
+
     @Override
     public AgentSetup setup(Path folder) {
       return AgentSetup.read(settings, folder, store, connections);
@@ -519,6 +526,23 @@ class CustomizeTest {
           assertThat(r.request())
               .isEqualTo(NewParts.prompt(NewParts.Kind.COMMAND, "pr-summary", file, wish));
         });
+  }
+
+  @Test
+  void draftingWithNoModelSetUpWritesNothingAndSaysSo() {
+    ready = false;
+    var app = start();
+    var before = app.state().harness().sessions().size();
+    app.send(new Customize.Add(Customize.Adding.COMMAND))
+        .send(new Customize.Name("pr-summary"))
+        .send(new Customize.Wish("Summarise the pull request"))
+        .send(new Customize.Whose(true))
+        .send(new Customize.Draft())
+        .settle();
+    assertThat(root.resolve(".claude/commands/pr-summary.md")).doesNotExist();
+    assertThat(app.state().harness().sessions()).hasSize(before);
+    assertThat(runs).isEmpty();
+    assertThat(app.dump()).contains("Set up a model first");
   }
 
   @Test

@@ -122,6 +122,40 @@ class JavadocsLawsTest {
     assertThat(Javadocs.comment("class A {\n  void hi() {}\n}\n", 2)).isEmpty();
   }
 
+  @Test
+  void onlyADocCommentRightAboveTheDeclarationIsItsDoc() {
+    var source =
+        """
+        class A {
+          /** The first one. */
+          void first() {}
+
+          /* not a doc comment */
+          @Override
+          public String toString() { return ""; }
+
+          int x; /* trailing */
+          void second() {}
+
+          /*
+           * A block comment.
+           */
+          void third() {}
+        }
+        """;
+    assertThat(Javadocs.comment(source, 3))
+        .hasValueSatisfying(c -> assertThat(c).contains("The first one."));
+    assertThat(Javadocs.comment(source, 7)).isEmpty();
+    assertThat(Javadocs.comment(source, 10)).isEmpty();
+    assertThat(Javadocs.comment(source, 15)).isEmpty();
+  }
+
+  @Property
+  void aLessThanSignInProseIsNoTag(@ForAll("plain") String a, @ForAll("plain") String b) {
+    var text = a + " a < b and b > c, 1<2 " + b;
+    assertThat(Javadocs.markdown(text)).isEqualTo(text.strip().replaceAll("\\s+", " "));
+  }
+
   @Property
   void plainTextComesBackWithItsSpacesCollapsed(@ForAll("plain") String text) {
     assertThat(Javadocs.markdown(text)).isEqualTo(text.strip().replaceAll("\\s+", " "));
