@@ -307,6 +307,14 @@ class LibrariesLawsTest {
   }
 
   private static String cargoToml(List<Crate> crates, boolean tables) {
+    return cargoToml(crates, tables, false);
+  }
+
+  /**
+   * A {@code Cargo.toml} asking for {@code crates}: as tables, inline, or ({@code inherited}) as
+   * dotted keys, {@code serde.workspace = true} or {@code serde.version = "1"}.
+   */
+  private static String cargoToml(List<Crate> crates, boolean tables, boolean inherited) {
     var out = new StringBuilder("[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
     for (var g : Libraries.CARGO_GROUPS) {
       if (!tables) {
@@ -324,6 +332,10 @@ class LibrariesLawsTest {
               .append("]\nversion = \"")
               .append(c.version())
               .append("\"\n");
+        } else if (inherited) {
+          out.append(c.name())
+              .append(c.version().startsWith("1") ? ".workspace = true\n" : ".version = \"")
+              .append(c.version().startsWith("1") ? "" : c.version() + "\"\n");
         } else {
           out.append(c.name())
               .append(" = { version = \"")
@@ -350,9 +362,13 @@ class LibrariesLawsTest {
 
   @Property(tries = 300)
   void everyCrateIsOneRootInTheRegistryAtItsLockedVersion(
-      @ForAll("crates") List<Crate> crates, @ForAll boolean tables) {
+      @ForAll("crates") List<Crate> crates, @ForAll boolean tables, @ForAll boolean inherited) {
     var libs =
-        Libraries.cargo(cargoToml(crates, tables), cargoLock(crates), List.of(REGISTRY), p -> true);
+        Libraries.cargo(
+            cargoToml(crates, tables && !inherited, inherited),
+            cargoLock(crates),
+            List.of(REGISTRY),
+            p -> true);
     assertThat(libs)
         .extracting(Lib::name)
         .containsExactlyInAnyOrderElementsOf(crates.stream().map(Crate::name).toList());

@@ -258,7 +258,8 @@ public final class Libraries {
 
   /**
    * The crates {@code cargoToml} asks for, in their groups, at the versions {@code cargoLock} pins,
-   * then every other crate of a registry the lockfile pins, indirect. A crate's root is {@code
+   * then every other crate of a registry the lockfile pins, indirect. A dotted key names its crate
+   * ({@code serde.workspace = true}, {@code serde.version = "1"}). A crate's root is {@code
    * <name>-<version>} in the first of {@code registries} (the folders under {@code
    * ~/.cargo/registry/src}) that {@code exists} says holds it; a crate in none is not installed.
    */
@@ -323,6 +324,15 @@ public final class Libraries {
       }
       var crate = line.substring(0, eq).strip().replace("\"", "");
       var rest = line.substring(eq + 1).strip();
+      int dot = crate.indexOf('.');
+      if (dot > 0) {
+        var field = crate.substring(dot + 1).strip();
+        crate = crate.substring(0, dot).strip();
+        if (field.equals("path")) {
+          continue;
+        }
+        rest = field.equals("version") ? rest : "";
+      }
       if (CARGO_PATH.matcher(rest).find()) {
         continue;
       }
