@@ -554,7 +554,8 @@ class HarnessAgentTest {
         root.resolve("Big.txt"), "a line of the big file\n".repeat(1_100)); // about 6,000 tokens
     var calls = new CopyOnWriteArrayList<Call>();
     var events = new ArrayList<AgentEvent>();
-    try (var agents = new Agents(root, filling(calls, 4), AgentOptions.DEFAULT, userFolder)) {
+    try (var agents =
+        new Agents(root, filling(calls, 4), AgentOptions.DEFAULT.sandbox(false), userFolder)) {
       agents.run("s1", "Read it all", Session.Mode.AUTO, events::add);
     }
     assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", false));
@@ -584,7 +585,8 @@ class HarnessAgentTest {
     Files.writeString(root.resolve("Big.txt"), "a line of the big file\n".repeat(1_800));
     var calls = new CopyOnWriteArrayList<Call>();
     var events = new ArrayList<AgentEvent>();
-    try (var agents = new Agents(root, filling(calls, 1), AgentOptions.DEFAULT, userFolder)) {
+    try (var agents =
+        new Agents(root, filling(calls, 1), AgentOptions.DEFAULT.sandbox(false), userFolder)) {
       agents.run("s1", "Read it once", Session.Mode.AUTO, events::add);
     }
     assertThat(calls).noneMatch(c -> c.tools().isEmpty());

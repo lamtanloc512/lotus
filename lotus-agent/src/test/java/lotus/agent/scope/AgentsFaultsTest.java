@@ -151,7 +151,7 @@ class AgentsFaultsTest {
         new Agents(
             root,
             m,
-            AgentOptions.DEFAULT,
+            AgentOptions.DEFAULT.sandbox(false),
             userFolder,
             new Resilient.Backoff(6, Duration.ofSeconds(5), Duration.ofSeconds(30)),
             Duration.ofSeconds(30),
