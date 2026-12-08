@@ -67,33 +67,45 @@ final class Palette {
    * @param bar the layer, while it is open
    * @param recent the commands run, most recent first
    * @param themes the colour theme picker, while it is open ({@link ThemePicker})
+   * @param title the title bar's project or branch picker, while it is open ({@link TitlePickers})
    */
-  record State(Optional<Bar> bar, List<Command.Id> recent, Optional<ThemePicker.Open> themes) {
+  record State(
+      Optional<Bar> bar,
+      List<Command.Id> recent,
+      Optional<ThemePicker.Open> themes,
+      Optional<TitlePickers.Open> title) {
     State {
       Objects.requireNonNull(bar, "bar");
       recent = List.copyOf(recent);
       Objects.requireNonNull(themes, "themes");
+      Objects.requireNonNull(title, "title");
     }
 
     /** Closed, nothing run yet. */
-    static final State CLOSED = new State(Optional.empty(), List.of(), Optional.empty());
+    static final State CLOSED =
+        new State(Optional.empty(), List.of(), Optional.empty(), Optional.empty());
 
     /** Open on an empty field, the first row chosen. */
     State open() {
-      return new State(Optional.of(new Bar("", 0)), recent, themes);
+      return new State(Optional.of(new Bar("", 0)), recent, themes, title);
     }
 
     State closed() {
-      return new State(Optional.empty(), recent, themes);
+      return new State(Optional.empty(), recent, themes, title);
     }
 
     State with(Bar b) {
-      return new State(Optional.of(b), recent, themes);
+      return new State(Optional.of(b), recent, themes, title);
     }
 
     /** With the theme picker {@code t} open, or closed. */
     State themes(Optional<ThemePicker.Open> t) {
-      return new State(bar, recent, t);
+      return new State(bar, recent, t, title);
+    }
+
+    /** With the title bar's picker {@code t} open, or closed. */
+    State title(Optional<TitlePickers.Open> t) {
+      return new State(bar, recent, themes, t);
     }
 
     /** Closed, with {@code id} the most recent command run: at most {@link #RECENT} are kept. */
@@ -101,7 +113,7 @@ final class Palette {
       var list = new ArrayList<Command.Id>();
       list.add(id);
       recent.stream().filter(r -> !r.equals(id)).limit(RECENT - 1).forEach(list::add);
-      return new State(Optional.empty(), list, themes);
+      return new State(Optional.empty(), list, themes, title);
     }
   }
 

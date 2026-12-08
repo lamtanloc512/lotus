@@ -44,6 +44,11 @@ final class ScriptedGit implements GitPort {
    */
   final Map<String, String> versions = new HashMap<>();
 
+  /** What {@code branches} and {@code worktrees} list, or nothing to refuse them. */
+  List<Git.Branch> branchList;
+
+  List<Git.Worktree> worktreeList;
+
   /** The commit {@code blame} gives every line, or nothing to refuse it. */
   Git.Commit blamedBy;
 
@@ -189,12 +194,18 @@ final class ScriptedGit implements GitPort {
 
   @Override
   public List<Git.Branch> branches(Path r) {
-    throw nope();
+    if (branchList == null) {
+      throw nope();
+    }
+    return branchList;
   }
 
   @Override
   public List<Git.Worktree> worktrees(Path r) {
-    throw nope();
+    if (worktreeList == null) {
+      throw nope();
+    }
+    return worktreeList;
   }
 
   @Override
@@ -250,8 +261,11 @@ final class ScriptedGit implements GitPort {
   }
 
   @Override
-  public void switchTo(Path r, String branch, boolean create) {
-    throw nope();
+  public synchronized void switchTo(Path r, String branch, boolean create) {
+    if (branchList == null) {
+      throw nope();
+    }
+    asked.add((create ? "create " : "switch ") + branch);
   }
 
   @Override

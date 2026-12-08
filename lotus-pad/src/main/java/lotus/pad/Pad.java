@@ -1306,6 +1306,7 @@ public final class Pad {
           Symbols.Msg,
           Palette.Msg,
           ThemePicker.Msg,
+          TitlePickers.Msg,
           Customize.Msg,
           SetupView.Msg,
           ModelMenu.Msg,
@@ -2402,6 +2403,7 @@ public final class Pad {
       case Symbols.Msg x -> Symbols.update(m, x, env);
       case Palette.Msg x -> Palette.update(m, x, env);
       case ThemePicker.Msg x -> ThemePicker.update(m, x, env);
+      case TitlePickers.Msg x -> TitlePickers.update(m, x, env);
       case Customize.Msg x -> Customize.update(m, x, env);
       case SetupView.Msg x -> SetupView.update(m, x, env);
       case ModelMenu.Msg x -> ModelMenu.update(m, x, env);

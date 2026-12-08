@@ -182,6 +182,7 @@ final class PadView {
     Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
     Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
     ThemePicker.layer(m, k, system).ifPresent(l -> layers.add(l.key("themes")));
+    TitlePickers.layer(m, k).ifPresent(l -> layers.add(l.key("title-picker")));
     captionLayer(k, chrome).ifPresent(l -> layers.add(l.key("caption")));
     // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup
     // opens
@@ -755,7 +756,8 @@ final class PadView {
                 left.gap(t.space(0.5f)).align(Align.CENTER),
                 ui.row().width(t.space(2)),
                 views,
-                ui.row().width(t.space(2)),
+                TitlePickers.buttons(m, k),
+                ui.row().width(t.space(1)),
                 middle,
                 k.iconButton(
                     Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
