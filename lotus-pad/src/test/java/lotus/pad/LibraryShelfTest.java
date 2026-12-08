@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -14,7 +15,9 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -146,6 +149,31 @@ class LibraryShelfTest {
     assertThat(labels(app)).contains("google_auth@2.30.0", "google_api_core@2.19.0");
     app.press("google_auth").settle();
     assertThat(labels(app)).contains("auth");
+  }
+
+  @Test
+  void aLibrarysFilesChangeNeitherByAServersEditNorBySavingInAnotherEncoding() throws IOException {
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    var open = root.resolve("node_modules/react/index.js");
+    var closed = root.resolve("node_modules/@types/node/index.js");
+    var before = Files.readAllBytes(open);
+    app.send(new Pad.Open(open, true)).settle();
+    var at = new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0));
+    var edit =
+        new Lsp.WorkspaceEdit(
+            Map.of(open, List.of(new Lsp.Edit(at, "x")), closed, List.of(new Lsp.Edit(at, "y"))),
+            List.of());
+    app.send(new Code.Event(new Lsp.ApplyEdit("Rename", edit, Map.of()))).settle();
+    assertThat(app.state().doc().orElseThrow().text().toString())
+        .isEqualTo("module.exports = {};\n");
+    assertThat(Files.readString(closed)).isEqualTo("module.exports = {};\n");
+    var utf16 = Disk.ENCODINGS.stream().filter(e -> e.charset().startsWith("UTF-16")).findFirst();
+    app.send(new Encodings.Show(Pad.Panel.SAVE_ENCODING))
+        .send(new Encodings.Pick(utf16.orElseThrow()))
+        .settle();
+    assertThat(Files.readAllBytes(open)).isEqualTo(before);
+    assertThat(app.state().doc().orElseThrow().encoding()).isEqualTo("UTF-8");
+    assertThat(app.dump()).contains("Read-only");
   }
 
   @Test

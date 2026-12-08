@@ -53,7 +53,7 @@ A library that is not installed is dimmed, with its install command muted after 
 
 - `PadView.Row` carries a `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` and `Held`. A library's folders are keyed under the row they hang from, so a folder shown twice is two rows. A library's id names it, its version and its folder, so Python packages that share a namespace folder (`google-auth` and `google-api-core` both install `google`) are rows apart.
 - A library's folders list only when opened (`Pad.Toggle`, `Pad.list`), as the project's do.
-- A file under a library opens read-only: `Pad.readOnly(m, tab)` asks `Tree.shelved`, a walk up the file's folders against the libraries' roots, kept per libraries' map by identity.
+- A file under a library opens read-only: `Pad.readOnly(m, tab)` asks `Tree.shelved`, a walk up the file's folders against the libraries' roots, kept per libraries' map by identity. The check is made where text is written, not at each command: `Pad.readOnly(m, path)` refuses `Saves.save` (Save, Save As onto the file, Save with Encoding) and any `Code.applyEdit` that touches such a file (a rename, a server's own edit, Replace All), and the status bar shows Read-only for it.
 - `node_modules` is left out of the project's own rows unless `project_panel.show_node_modules` is on (Show node_modules in the ⋯ menu).
 - Collapse All closes the shelves too.
 - Revealing a JDK package opens the External Libraries row first.
@@ -81,4 +81,4 @@ Laws in `LibrariesLawsTest`:
 - libraries that differ in name, version or folder have different row ids (`ShelfLawsTest`);
 - `sorted` is an idempotent permutation that keeps groups in order and puts direct before indirect, then names.
 
-Tests: `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Tests: `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files that neither a server's edit nor Save with Encoding changes, namespace packages side by side); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.

@@ -53,7 +53,7 @@ Thư viện chưa cài thì mờ đi, lệnh cài hiện màu nhạt phía sau v
 
 - `PadView.Row` mang một `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` và `Held`. Thư mục của một thư viện được đặt khoá theo dòng mà nó treo dưới, nên một thư mục hiện ở hai nơi là hai dòng. Id của một thư viện gồm tên, phiên bản và thư mục của nó, nên các gói Python dùng chung một thư mục namespace (`google-auth` và `google-api-core` đều cài vào `google`) là hai dòng riêng.
 - Thư mục của thư viện chỉ được liệt kê khi mở ra (`Pad.Toggle`, `Pad.list`), như thư mục của dự án.
-- Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện.
+- Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện. Việc kiểm tra nằm ở chỗ ghi văn bản, không ở từng lệnh: `Pad.readOnly(m, path)` từ chối `Saves.save` (Save, Save As đè lên tệp, Save with Encoding) và mọi `Code.applyEdit` chạm tới một tệp như vậy (đổi tên, edit do server tự gửi, Replace All), và thanh trạng thái hiện Read-only cho nó.
 - `node_modules` bị ẩn khỏi các dòng của chính dự án, trừ khi bật `project_panel.show_node_modules` (Show node_modules trong menu ⋯).
 - Collapse All cũng gập luôn các dòng thư viện.
 - Reveal một package của JDK sẽ mở dòng External Libraries trước.
@@ -81,4 +81,4 @@ Luật trong `LibrariesLawsTest`:
 - các thư viện khác nhau về tên, phiên bản hay thư mục có id dòng khác nhau (`ShelfLawsTest`);
 - `sorted` là hoán vị idempotent, giữ thứ tự nhóm, đặt trực tiếp trước gián tiếp, rồi theo tên.
 
-Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc mà cả edit của server lẫn Save with Encoding đều không đổi được, các gói chung namespace nằm cạnh nhau); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.

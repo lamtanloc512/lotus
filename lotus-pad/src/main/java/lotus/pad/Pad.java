@@ -563,8 +563,7 @@ public final class Pad {
 
     Doc text(Rope t) {
       if (readOnly()) {
-        return this; // whatever asked for the change (a replace, a quick fix), a library's text
-        // stays
+        return this;
       }
       return new Doc(
           id,
@@ -2857,7 +2856,16 @@ public final class Pad {
    * library shown under External Libraries ({@link Tree#shelved}).
    */
   static boolean readOnly(Model m, Tab t) {
-    return t.readOnly() || t.path().filter(p -> Tree.shelved(m.projects().tree(), p)).isPresent();
+    return t.readOnly() || t.path().filter(p -> readOnly(m, p)).isPresent();
+  }
+
+  /**
+   * Whether {@code file} may not be changed: a library's copy ({@link Library}) or a file under
+   * External Libraries ({@link Tree#shelved}). Every write a document or a server asks for ({@link
+   * Saves#save}, {@link Code#applyEdit}) is refused for it.
+   */
+  static boolean readOnly(Model m, Path file) {
+    return Library.holds(file) || Tree.shelved(m.projects().tree(), file);
   }
 
   /** Says that the shown document cannot be changed or saved, and how to get a copy that can. */

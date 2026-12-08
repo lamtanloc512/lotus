@@ -106,6 +106,9 @@ final class Encodings {
 
   private static Next<Pad.Model, Pad.Msg> pick(
       Pad.Model m, Pad.Doc d, Disk.Encoding encoding, Pad.Panel mode, Pad.Env env) {
+    if (mode == Pad.Panel.SAVE_ENCODING && Pad.readOnly(m, d)) {
+      return Pad.refuse(m);
+    }
     if (mode == Pad.Panel.SAVE_ENCODING) {
       var chosen = d.encoding(encoding.charset());
       var next = m.doc(chosen);
