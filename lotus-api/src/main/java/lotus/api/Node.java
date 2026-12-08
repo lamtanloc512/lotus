@@ -343,6 +343,14 @@ public sealed interface Node<M>
     }
 
     /**
+     * Sends {@code toMessage} of this box's place when the user asks for a menu on it; see {@link
+     * Handler.OnContextMenu}.
+     */
+    public Box<M> onContextMenuAt(Function<Anchor, ? extends M> toMessage) {
+      return handler(new Handler.OnContextMenu<>(toMessage, true));
+    }
+
+    /**
      * This box, sending {@code toMessage} of its place when pressed; see {@link Handler.OnPressAt}.
      */
     public Box<M> onPressAt(Function<Anchor, ? extends M> toMessage) {

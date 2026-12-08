@@ -206,12 +206,23 @@ public sealed interface Handler<M> {
    * handler under the pointer gets it. Text inputs under the pointer take focus first, so a menu's
    * Cut, Copy and Paste ({@link PressKeys}) act on them.
    *
-   * @param toMessage the message for the point the menu opens at
+   * <p>With {@code whole}, the anchor is the node's place instead of the pointer's, as {@link
+   * OnPressAt} gives it, so what opens hangs below the node (a chip whose menu and editor belong
+   * under it).
+   *
+   * @param toMessage the message for the place the menu opens at
+   * @param whole whether that place is the node's ({@code true}) or the pointer's
    * @param <M> the message type
    */
-  record OnContextMenu<M>(Function<Anchor, ? extends M> toMessage) implements Handler<M> {
+  record OnContextMenu<M>(Function<Anchor, ? extends M> toMessage, boolean whole)
+      implements Handler<M> {
     public OnContextMenu {
       Objects.requireNonNull(toMessage, "toMessage");
+    }
+
+    /** At the pointer. */
+    public OnContextMenu(Function<Anchor, ? extends M> toMessage) {
+      this(toMessage, false);
     }
 
     /** The message for {@code at}. */

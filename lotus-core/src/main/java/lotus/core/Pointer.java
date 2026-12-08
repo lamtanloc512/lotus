@@ -241,7 +241,10 @@ public final class Pointer {
    */
   public record PressKeys<M>(String keystroke) implements Effect<M> {}
 
-  /** The message of the deepest node under {@code at} with a menu, for that point. */
+  /**
+   * The message of the deepest node under {@code at} with a menu, for that point or, when it asks
+   * for it, for the node's place.
+   */
   static <M> Optional<M> contextMenuAt(Measured<M> measured, Point at) {
     var path = HitTest.path(measured, at);
     var window = measured.root().bounds();
@@ -249,8 +252,15 @@ public final class Pointer {
       if (path.get(i).content() instanceof Node.Box<M> b) {
         for (var h : b.handlers()) {
           if (h instanceof Handler.OnContextMenu<M> menu) {
+            if (!menu.whole()) {
+              return Optional.of(
+                  menu.message(new Anchor(at.x(), at.y(), window.width(), window.height())));
+            }
+            var r = measured.screen(path, i);
             return Optional.of(
-                menu.message(new Anchor(at.x(), at.y(), window.width(), window.height())));
+                menu.message(
+                    new Anchor(
+                        r.x(), r.y(), window.width(), window.height(), r.width(), r.height())));
           }
         }
       }

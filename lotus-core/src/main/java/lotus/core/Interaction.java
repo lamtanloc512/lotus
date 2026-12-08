@@ -2675,11 +2675,19 @@ public final class Interaction {
               out.add(
                   new Send<>(
                       menu.message(
-                          new Anchor(
-                              at.x() + at.width() / 2,
-                              at.y() + at.height() / 2,
-                              window.width(),
-                              window.height()))));
+                          menu.whole()
+                              ? new Anchor(
+                                  at.x(),
+                                  at.y(),
+                                  window.width(),
+                                  window.height(),
+                                  at.width(),
+                                  at.height())
+                              : new Anchor(
+                                  at.x() + at.width() / 2,
+                                  at.y() + at.height() / 2,
+                                  window.width(),
+                                  window.height()))));
               break;
             }
           }

@@ -63,6 +63,20 @@ class MenuHandlersTest {
   }
 
   /**
+   * A node that asks for its place gets it wherever in it the secondary click lands: its corner and
+   * its size, as a press would give it.
+   */
+  @Property(tries = 100)
+  void aMenuAtTheNodeGetsTheNodesPlace(
+      @ForAll @IntRange(min = 41, max = 119) int x, @ForAll @IntRange(min = 21, max = 49) int y) {
+    Node<Object> chip = UI.row().width(80).height(30).onContextMenuAt(a -> a);
+    var tree = UI.column(UI.row().height(20), UI.row(UI.row().width(40), chip)).grow(1);
+    var m = Layout.measure(tree, Size.of(200, 100), Trees.TEXT);
+    var step = feed(Interaction.initial(), new Pointer.SecondaryDown(Point.of(x, y)), m);
+    assertThat(sent(step)).containsExactly(new Anchor(40, 20, 200, 100, 80, 30));
+  }
+
+  /**
    * The deepest node with a menu gets the secondary click, with the point and the window's size.
    */
   @Property(tries = 100)

@@ -684,6 +684,61 @@ public record Kit<M>(Ui<M> ui, Theme theme, Function<? super M, Optional<String>
   }
 
   /**
+   * A colour the user may give a group of tabs, by name. Each has a shade for light looks and one
+   * for dark looks ({@link #hue(Hue)}), so a chip filled with it keeps its ink ({@link #groupInk})
+   * readable in either.
+   */
+  public enum Hue {
+    GREY("Grey", 0x5F6368, 0xDADCE0),
+    BLUE("Blue", 0x1A73E8, 0x8AB4F8),
+    PURPLE("Purple", 0xA142F4, 0xD7AEFB),
+    PINK("Pink", 0xD01884, 0xFF8BCB),
+    RED("Red", 0xD93025, 0xF28B82),
+    ORANGE("Orange", 0xFA903E, 0xFCAD70),
+    YELLOW("Yellow", 0xF9AB00, 0xFDD663),
+    GREEN("Green", 0x188038, 0x81C995),
+    CYAN("Cyan", 0x007B83, 0x78D9EC);
+
+    private final String label;
+    private final int light;
+    private final int dark;
+
+    Hue(String label, int light, int dark) {
+      this.label = label;
+      this.light = light;
+      this.dark = dark;
+    }
+
+    /** Its name as a reader says it: "Blue". */
+    public String label() {
+      return label;
+    }
+  }
+
+  /** {@code hue} in the shade for this theme's mode. */
+  public Color hue(Hue hue) {
+    return Color.hex(theme.darkMode() ? hue.dark : hue.light);
+  }
+
+  /**
+   * A round swatch of {@code color} to choose it by: ringed in it when {@code chosen}, the quiet
+   * hover, a reader hears a {@link Role#RADIO} named {@code name}.
+   */
+  public Node.Box<M> swatch(Color color, String name, boolean chosen, M onPress) {
+    float d = markSide() * 1.25f;
+    float ring = GROUP_STROKE;
+    var dot = ui.row().width(d).height(d).radius(d).background(color);
+    return quiet(
+            ui.row(dot)
+                .padding(Insets.all(ring + 1))
+                .radius(d + 2 * ring + 2)
+                .border(ring, chosen ? color : Color.TRANSPARENT))
+        .onPress(onPress)
+        .access(Access.of(Role.RADIO).checked(chosen))
+        .label(name);
+  }
+
+  /**
    * The chip that heads a group of tabs: a pill standing where a {@link #tab} stands, centred on it
    * and {@link #GROUP_CHIP_INSET} short of it above and below, since a filled pill reads larger
    * than an unfilled tab of its size; as round as a {@link #segmented} control, filled with {@code
