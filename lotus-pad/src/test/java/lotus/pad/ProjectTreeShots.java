@@ -21,7 +21,7 @@ import net.jqwik.api.Example;
 /**
  * Pictures of the folder panel read as a project (ADR 0091), written only when {@code
  * -Dlotus.shots=<dir>} is given: a Maven project with a module, its roots, a compact package, the
- * kinds of its types in the tree and the tabs, in the light and dark looks.
+ * kinds of its types in the tree and the tabs, in the light and dark looks, and the panel's ⋯ menu.
  */
 class ProjectTreeShots {
 
@@ -122,6 +122,21 @@ class ProjectTreeShots {
     return app;
   }
 
+  /** Click the panel's ⋯ button, the one after Collapse All, as a user would. */
+  static void options(Headless<Pad.Model, Pad.Msg> app) {
+    var lines = app.dump().lines().toList();
+    int at = 0;
+    while (!lines.get(at).contains("onPress=CollapseAll[]")) {
+      at++;
+    }
+    while (!lines.get(at).contains("onPressAt")) {
+      at++;
+    }
+    var line = lines.get(at);
+    var nums = line.substring(line.indexOf('[') + 1, line.indexOf(']')).split("[ ,x]+");
+    app.click(Float.parseFloat(nums[0]) + 4, Float.parseFloat(nums[1]) + 4).settle();
+  }
+
   @Example
   void pictures() throws IOException {
     var dir = System.getProperty("lotus.shots");
@@ -136,6 +151,10 @@ class ProjectTreeShots {
         var app = opened(root, theme, text, env());
         Files.write(
             out.resolve("project-tree-" + name + ".png"),
+            Snapshot.png(app.overlay(), text, options));
+        options(app);
+        Files.write(
+            out.resolve("project-tree-menu-" + name + ".png"),
             Snapshot.png(app.overlay(), text, options));
       }
     }

@@ -554,13 +554,15 @@ class WorkbenchSettingsTest {
 
   /** The panel's eye button shows the hidden files, and hides them again. */
   @Example
-  void theEyeButtonShowsHiddenFiles() {
+  void theOptionsMenuShowsHiddenFiles() {
     var app = pad();
     assertThat(app.dump()).doesNotContain("text \".env\"");
     assertThat(PadView.rows(app.state())).filteredOn(PadView.Row::project).hasSize(1);
-    click(app, "Set[key=project_panel.hide_hidden, value=false]");
+    ProjectTreeShots.options(app);
+    app.press("Show Hidden Files").settle();
     assertThat(app.dump()).contains("text \".env\"");
-    click(app, "Set[key=project_panel.hide_hidden, value=true]");
+    ProjectTreeShots.options(app);
+    app.press("Show Hidden Files").settle();
     assertThat(app.dump()).doesNotContain("text \".env\"");
   }
 

@@ -81,6 +81,7 @@ final class Menus {
           GitFolder,
           GitBulk,
           GitOptions,
+          PanelOptions,
           Choose,
           Reference,
           ServerStatus,
@@ -209,6 +210,9 @@ final class Menus {
    * The git panel's options: list or tree, how the changes are grouped, and talking to the remote.
    */
   record GitOptions() implements Target {}
+
+  /** The folder panel's ⋯ menu: which files it shows and how. */
+  record PanelOptions() implements Target {}
 
   /** The git panel's branch menu: the branches to switch to, read when it opened. */
   record Branches(List<Git.Branch> branches) implements Target {
@@ -610,7 +614,7 @@ final class Menus {
             p = p.getParent()) {
           expanded.add(p);
           if (!m.listings().containsKey(p)) {
-            lists = lists.combine(Pad.list(p));
+            lists = lists.combine(Pad.list(m, p));
           }
         }
         var files = GitPanel.update(m, new GitPanel.Show(false), env).state();
@@ -1191,6 +1195,20 @@ final class Menus {
                 .icon(Icons.UNDO)
                 .destructive()
                 .enabled(!unstaged.isEmpty()));
+      }
+      case PanelOptions() -> {
+        boolean hiding = Workbench.on(m, "project_panel.hide_hidden");
+        boolean compact = Workbench.on(m, "project_panel.compact_packages");
+        out.add(
+            item(
+                    "Show Hidden Files",
+                    new Settings.Set("project_panel.hide_hidden", hiding ? "false" : "true"))
+                .checked(!hiding));
+        out.add(
+            item(
+                    "Compact Packages",
+                    new Settings.Set("project_panel.compact_packages", compact ? "false" : "true"))
+                .checked(compact));
       }
       case GitOptions() -> {
         var panel = m.projects().panel();

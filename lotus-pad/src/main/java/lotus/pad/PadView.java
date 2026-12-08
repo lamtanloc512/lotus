@@ -329,19 +329,23 @@ final class PadView {
     if (m.projects().outline().shown()) {
       return ui.column(Outline.view(m, k)).width(m.prefs().sidebar());
     }
-    boolean hiding = Workbench.on(m, "project_panel.hide_hidden");
-    var hidden =
-        k.iconButton(
-            hiding ? Icons.EYE_OFF : Icons.EYE,
-            new Settings.Set("project_panel.hide_hidden", hiding ? "false" : "true"),
-            Kit.Size.XS,
-            hiding ? "Show hidden files" : "Hide hidden files");
     var actions =
         ui.row(
                 Menus.revealActive(m)
                     .map(msg -> k.iconButton(Icons.CROSSHAIR, msg, Kit.Size.XS))
                     .orElseGet(() -> ui.row()),
-                hidden)
+                k.iconButton(
+                    Icons.CHEVRONS_UP_DOWN,
+                    new Tree.ExpandSelected(),
+                    Kit.Size.XS,
+                    "Expand Selected"),
+                k.iconButton(
+                    Icons.CHEVRONS_DOWN_UP, new Tree.CollapseAll(), Kit.Size.XS, "Collapse All"),
+                k.iconMenuButton(
+                    Icons.ELLIPSIS,
+                    at -> new Menus.ShowMenu(new Menus.PanelOptions(), at),
+                    Kit.Size.XS,
+                    "Options"))
             .align(Align.CENTER);
     var header = header(k, folders(m).size() > 1 ? "Projects" : "Project", Optional.of(actions));
     var reveal = picked.reveal().orElse(null);

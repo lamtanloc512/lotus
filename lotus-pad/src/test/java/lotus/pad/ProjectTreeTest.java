@@ -125,4 +125,14 @@ class ProjectTreeTest {
         .contains(module, module.resolve("src/main/java"), pkg, module.resolve("src/test/java"));
     assertThat(row(app, pkg.resolve("Pad.java"))).isPresent();
   }
+
+  @Example
+  void theOptionsMenuTogglesHiddenFilesAndCompactPackages() throws IOException {
+    Files.writeString(root.resolve(".env"), "A=1\n");
+    var app = app();
+    ProjectTreeShots.options(app);
+    assertThat(app.dump()).contains("Show Hidden Files").contains("Compact Packages");
+    app.press("Show Hidden Files").settle();
+    assertThat(app.dump()).contains("text \".env\"");
+  }
 }
