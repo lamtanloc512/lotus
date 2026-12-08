@@ -24,7 +24,8 @@ import lotus.agent.scope.AgentSettings.Search;
  *
  * <p>Laws ({@code SearchesLawsTest}): a DuckDuckGo results page, a Brave answer and a Tavily answer
  * made from a list of hits each read back as that list; the text {@link #render} gives is never
- * longer than {@link #bound} of its count, and lists at most that many hits.
+ * longer than {@link #bound} of its count, and lists at most that many hits; reading a DuckDuckGo
+ * page takes time in proportion to its length, whatever it holds.
  */
 final class Searches {
 
@@ -142,38 +143,84 @@ final class Searches {
    */
   static List<Hit> duckDuckGo(String html) {
     var out = new ArrayList<Hit>();
+    var gts = new Ahead(html, ">");
+    var closeA = new Ahead(html, "</a>");
+    var closeDiv = new Ahead(html, "</div>");
+    String title = null;
+    String url = null;
+    String snippet = "";
     int at = 0;
     while (true) {
-      int mark = html.indexOf("result__a", at);
-      if (mark < 0) {
+      int lt = html.indexOf('<', at);
+      int gt = lt < 0 ? -1 : gts.from(lt);
+      if (gt < 0) {
         break;
       }
-      at = mark + 1;
-      int open = html.lastIndexOf("<a", mark);
-      int close = html.indexOf('>', mark);
-      int end = close < 0 ? -1 : html.indexOf("</a>", close);
-      if (open < 0 || end < 0 || !isClass(html.substring(open, close), "result__a")) {
+      at = gt + 1;
+      var tag = html.substring(lt, gt);
+      if (!tag.contains("result__")) {
         continue;
       }
-      var href = attribute(html.substring(open, close), "href");
-      var title = text(html.substring(close + 1, end));
-      int next = html.indexOf("result__a", end);
-      int snip = html.indexOf("result__snippet", end);
-      var snippet = "";
-      if (snip >= 0 && (next < 0 || snip < next)) {
-        int s = html.indexOf('>', snip);
-        int e = s < 0 ? -1 : closing(html, s);
-        if (e > s) {
-          snippet = text(html.substring(s + 1, e));
+      if (isLink(tag) && isClass(tag, "result__a")) {
+        int end = closeA.from(gt);
+        if (end < 0) {
+          break;
         }
+        add(out, title, url, snippet);
+        title = text(html.substring(gt + 1, end));
+        url = target(attribute(tag, "href")).orElse(null);
+        snippet = "";
+        at = end + 4;
+      } else if (isClass(tag, "result__snippet")) {
+        int a = closeA.from(gt);
+        int div = closeDiv.from(gt);
+        int end = a < 0 ? div : div < 0 ? a : Math.min(a, div);
+        if (end < 0) {
+          break;
+        }
+        if (title != null && snippet.isEmpty()) {
+          snippet = text(html.substring(gt + 1, end));
+        }
+        at = end;
       }
-      var url = target(href);
-      if (url.isPresent() && !title.isEmpty()) {
-        out.add(new Hit(title, url.get(), snippet));
-      }
-      at = end;
     }
+    add(out, title, url, snippet);
     return List.copyOf(out);
+  }
+
+  private static boolean isLink(String tag) {
+    return tag.length() > 2
+        && tag.regionMatches(true, 0, "<a", 0, 2)
+        && Character.isWhitespace(tag.charAt(2));
+  }
+
+  private static void add(List<Hit> out, String title, String url, String snippet) {
+    if (title != null && url != null && !title.isEmpty()) {
+      out.add(new Hit(title, url, snippet));
+    }
+  }
+
+  /**
+   * The next place of one needle at or after a position, for positions that never go back: a search
+   * runs again only when the position passes the last place found, so a whole page costs one pass
+   * per needle.
+   */
+  private static final class Ahead {
+    private final String text;
+    private final String needle;
+    private int found = -2;
+
+    Ahead(String text, String needle) {
+      this.text = text;
+      this.needle = needle;
+    }
+
+    int from(int at) {
+      if (found == -2 || found >= 0 && found < at) {
+        found = text.indexOf(needle, at);
+      }
+      return found;
+    }
   }
 
   private static boolean isClass(String tag, String name) {
@@ -184,18 +231,6 @@ final class Searches {
       }
     }
     return false;
-  }
-
-  /**
-   * Where the element whose start tag ends at {@code gt} ends: its {@code </a>} or {@code </div>}.
-   */
-  private static int closing(String html, int gt) {
-    int a = html.indexOf("</a>", gt);
-    int div = html.indexOf("</div>", gt);
-    if (a < 0) {
-      return div;
-    }
-    return div < 0 ? a : Math.min(a, div);
   }
 
   /** An attribute's value in a start tag, its entities decoded; {@code ""} when it is not there. */
@@ -265,9 +300,24 @@ final class Searches {
     }
   }
 
-  /** Markup as one line of text: tags dropped, entities decoded, white space collapsed. */
+  /**
+   * Markup as one line of text: tags dropped, entities decoded, white space collapsed. A {@code <}
+   * with no {@code >} after it is kept as text. Linear in the markup's length.
+   */
   private static String text(String markup) {
-    return HtmlText.decode(markup.replaceAll("<[^>]*>", "")).strip().replaceAll("\\s+", " ");
+    var out = new StringBuilder(markup.length());
+    int at = 0;
+    while (at < markup.length()) {
+      int lt = markup.indexOf('<', at);
+      int gt = lt < 0 ? -1 : markup.indexOf('>', lt);
+      if (gt < 0) {
+        out.append(markup, at, markup.length());
+        break;
+      }
+      out.append(markup, at, lt);
+      at = gt + 1;
+    }
+    return HtmlText.decode(out.toString()).strip().replaceAll("\\s+", " ");
   }
 
   private static String line(String text) {

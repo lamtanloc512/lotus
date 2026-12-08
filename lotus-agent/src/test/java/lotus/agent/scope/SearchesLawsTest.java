@@ -237,4 +237,33 @@ class SearchesLawsTest {
     assertThat(JSON.readTree(tavily.body()).path("max_results").asInt()).isEqualTo(3);
     assertThat(tavily.body()).doesNotContain("k2");
   }
+
+  /** Pages of about a megabyte built to make a parser that looks back or ahead per mark slow. */
+  private static List<String> hostilePages() {
+    int n = 1 << 20;
+    var link = "<a class=\"result__a\" href=\"https://a.example/\">";
+    return List.of(
+        "result__a ".repeat(n / 10),
+        link.repeat(n / link.length()),
+        link + "t</a>" + "<a class=\"result__snippet\">".repeat(n / 30),
+        link + "<".repeat(n) + "</a>",
+        link + "t</a><a class=\"result__snippet\">" + "<b".repeat(n / 2) + "</a>",
+        "<".repeat(n),
+        "<a class=result__a ".repeat(n / 19));
+  }
+
+  /** Reading DuckDuckGo's page costs time in proportion to its length, whatever it holds. */
+  @Example
+  void aMegabytePageParsesWellUnderATenthOfASecond() {
+    for (var page : hostilePages()) {
+      Searches.duckDuckGo(page);
+      long best = Long.MAX_VALUE;
+      for (int i = 0; i < 3; i++) {
+        long t = System.nanoTime();
+        Searches.duckDuckGo(page);
+        best = Math.min(best, System.nanoTime() - t);
+      }
+      assertThat(best / 1_000_000).as("ms for a page of %d chars", page.length()).isLessThan(50);
+    }
+  }
 }

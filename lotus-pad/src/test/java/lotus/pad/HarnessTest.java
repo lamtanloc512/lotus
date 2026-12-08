@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import lotus.agent.AgentEvent;
+import lotus.agent.CellEdit;
 import lotus.agent.Context;
 import lotus.agent.Session;
 import lotus.agent.Todo;
@@ -384,6 +385,78 @@ class HarnessTest {
     assertThat(open.shown()).contains("Greeting.java");
     assertThat(open.current().orElseThrow().mode()).isEqualTo(FilePreview.Mode.DIFF);
     assertThat(app.dump()).contains("text \"Open in Editor\"").contains("text \"\\\"new\\\"\"");
+  }
+
+  /** A notebook_edit as Lotuspad's own agent shows it: the cell named, its source before. */
+  private Scripted notebookEdit(String input) {
+    return new Scripted() {
+      @Override
+      public void run(
+          Path folder,
+          String session,
+          String request,
+          Session.Mode mode,
+          Consumer<AgentEvent> emit) {
+        requests.add(request);
+        emit.accept(new AgentEvent.ToolCall("c1", "notebook_edit", input, "a.ipynb"));
+        emit.accept(new AgentEvent.Approval("r1", List.of("c1")));
+      }
+    };
+  }
+
+  @Example
+  void aNotebookDeleteAsksWithTheCellAndAllItsSource() {
+    var app =
+        harness(
+            notebookEdit(
+                "{\"path\":\"a.ipynb\",\"edit_mode\":\" Delete \",\"index\":2,"
+                    + "\"cell\":\"Delete cell 2 · id c9d0 · code\","
+                    + "\"old_source\":\"first_gone()\\nsecond_gone()\"}"));
+    app.type("Drop it").key("enter").settle();
+    assertThat(app.dump())
+        .contains("text \"Delete cell 2 · id c9d0 · code\"")
+        .contains("first_gone()")
+        .contains("second_gone()")
+        .contains("text \"Allow\"");
+  }
+
+  @Example
+  void aNotebookReplaceAsksWithADiffOfTheCell() {
+    var app =
+        harness(
+            notebookEdit(
+                "{\"path\":\"a.ipynb\",\"cell_id\":\"c9d0\",\"new_source\":\"kept()\\nadded()\","
+                    + "\"cell\":\"Replace cell 2 · id c9d0 · code\","
+                    + "\"old_source\":\"kept()\\nremoved()\"}"));
+    app.type("Change it").key("enter").settle();
+    assertThat(app.dump())
+        .contains("text \"Replace cell 2 · id c9d0 · code\"")
+        .contains("removed()")
+        .contains("added()");
+  }
+
+  @Example
+  void aNotebookEditReadsAsADiffOfTheCell() {
+    var replace = "{\"edit_mode\":\"replace\",\"new_source\":\"a\\nc\",\"old_source\":\"a\\nb\"}";
+    assertThat(HarnessView.notebookLines(replace))
+        .extracting(l -> l.kind() + " " + l.text())
+        .containsExactly("SAME a", "REMOVED b", "ADDED c");
+    var delete = "{\"edit_mode\":\"DELETE \",\"old_source\":\"x\\ny\"}";
+    assertThat(HarnessView.notebookLines(delete))
+        .extracting(l -> l.kind() + " " + l.text())
+        .containsExactly("REMOVED x", "REMOVED y");
+    assertThat(HarnessView.notebookLines("{\"edit_mode\":\"insert\",\"new_source\":\"z\"}"))
+        .extracting(l -> l.kind() + " " + l.text())
+        .containsExactly("ADDED z");
+    assertThat(HarnessView.notebookCell("{\"edit_mode\":\"insert\",\"index\":1}"))
+        .isEqualTo("Insert a cell after 1");
+    assertThat(HarnessView.notebookCell("{\"edit_mode\":\" delete\",\"cell_id\":\"q\"}"))
+        .isEqualTo("Delete cell q");
+  }
+
+  @Example
+  void aNotebookEditKeepsAsMuchOfTheOldSourceAsACardShows() {
+    assertThat(CellEdit.SHOWN_LINES).isEqualTo(HarnessView.MOST);
   }
 
   /**

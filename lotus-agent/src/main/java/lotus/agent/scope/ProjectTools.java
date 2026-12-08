@@ -1,5 +1,8 @@
 package lotus.agent.scope;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
@@ -14,6 +17,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +32,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.AtomicFile;
+import lotus.agent.CellEdit;
 import lotus.agent.Hooks;
 import lotus.agent.Todo;
 
@@ -66,6 +71,11 @@ public final class ProjectTools {
 
   static final int MAX_MATCH_CHARS = 20_000;
   private static final int MAX_OUTPUT = 30_000;
+
+  private static final ObjectMapper SHOWN = new ObjectMapper();
+
+  /** The most cells whose preview waits for its call to run. */
+  private static final int MAX_PREVIEWED = 256;
 
   /**
    * The bytes of a command's output kept from its end, the end of a background command's included.
@@ -721,45 +731,47 @@ public final class ProjectTools {
     if (!Files.isRegularFile(file)) {
       return "Error: no file " + path;
     }
-    var mode = editMode == null || editMode.isBlank() ? "replace" : editMode.strip();
-    Optional<Notebook.Ref> ref =
-        cellId != null && !cellId.isBlank()
-            ? Optional.of(new Notebook.Ref.Id(cellId.strip()))
-            : Optional.ofNullable(index).map(Notebook.Ref.At::new);
+    var mode = CellEdit.named(editMode);
+    var ref = cellRef(cellId, index);
     var type = Notebook.Kind.named(cellType);
     if (cellType != null && !cellType.isBlank() && type.isEmpty()) {
       return "Error: cell_type must be code, markdown or raw, not " + cellType;
     }
     var before = Files.readString(file, StandardCharsets.UTF_8);
+    var stale =
+        mode.isEmpty() ? Optional.<String>empty() : ref.flatMap(r -> changed(file, r, before));
+    if (stale.isPresent()) {
+      return "Error: " + stale.get() + " in " + path;
+    }
     var source = newSource == null ? "" : newSource;
     var edited =
-        switch (mode) {
-          case "replace" ->
-              ref.isEmpty()
-                  ? new Notebook.Edited.Failed("name the cell to replace by cell_id or index")
-                  : Notebook.replace(before, ref.get(), type, source);
-          case "insert" ->
-              type.isEmpty()
-                  ? new Notebook.Edited.Failed("cell_type is needed to insert a cell")
-                  : Notebook.insert(before, ref, type.get(), source, newId(before));
-          case "delete" ->
-              ref.isEmpty()
-                  ? new Notebook.Edited.Failed("name the cell to delete by cell_id or index")
-                  : Notebook.delete(before, ref.get());
-          default ->
-              new Notebook.Edited.Failed(
-                  "edit_mode must be replace, insert or delete, not " + editMode);
-        };
+        mode.isEmpty()
+            ? new Notebook.Edited.Failed(
+                "edit_mode must be replace, insert or delete, not " + editMode)
+            : switch (mode.get()) {
+              case REPLACE ->
+                  ref.isEmpty()
+                      ? new Notebook.Edited.Failed("name the cell to replace by cell_id or index")
+                      : Notebook.replace(before, ref.get(), type, source, newId(before));
+              case INSERT ->
+                  type.isEmpty()
+                      ? new Notebook.Edited.Failed("cell_type is needed to insert a cell")
+                      : Notebook.insert(before, ref, type.get(), source, newId(before));
+              case DELETE ->
+                  ref.isEmpty()
+                      ? new Notebook.Edited.Failed("name the cell to delete by cell_id or index")
+                      : Notebook.delete(before, ref.get());
+            };
     return switch (edited) {
       case Notebook.Edited.Failed(var reason) -> "Error: " + reason + " in " + path;
       case Notebook.Edited.Done(var after, var at, var id) -> {
         AtomicFile.writeString(file, after);
         report(ctx, file, before, after);
         var verb =
-            switch (mode) {
-              case "insert" -> "Inserted";
-              case "delete" -> "Deleted";
-              default -> "Replaced";
+            switch (mode.get()) {
+              case INSERT -> "Inserted";
+              case DELETE -> "Deleted";
+              case REPLACE -> "Replaced";
             };
         yield verb
             + " cell "
@@ -771,6 +783,117 @@ public final class ProjectTools {
             + rules(ctx, file);
       }
     };
+  }
+
+  private static Optional<Notebook.Ref> cellRef(String cellId, Integer index) {
+    return cellId != null && !cellId.isBlank()
+        ? Optional.of(new Notebook.Ref.Id(cellId.strip()))
+        : Optional.ofNullable(index).map(Notebook.Ref.At::new);
+  }
+
+  /**
+   * {@code call} as the chat shows it: a {@code notebook_edit} call loses any {@link CellEdit#CELL}
+   * and {@link CellEdit#OLD_SOURCE} the model sent and gets them from the notebook as it is now;
+   * any other call, or one whose input is not a JSON object, is returned as it is. The cell it
+   * names is remembered, and the call is refused when it runs if that cell is no longer the same
+   * ({@link #changed}).
+   */
+  AgentEvent.ToolCall shown(AgentEvent.ToolCall call) {
+    if (!"notebook_edit".equals(call.name())) {
+      return call;
+    }
+    try {
+      if (!(SHOWN.readTree(call.input()) instanceof ObjectNode in)) {
+        return call;
+      }
+      var path = in.path("path").asText("");
+      var file = resolve(path);
+      var mode = CellEdit.named(in.path("edit_mode").asText(null));
+      var ref = cellRef(in.path("cell_id").asText(null), number(in.path("index")));
+      in.remove(List.of(CellEdit.CELL, CellEdit.OLD_SOURCE));
+      var stripped = new AgentEvent.ToolCall(call.call(), call.name(), in.toString(), call.path());
+      if (!Notebook.is(path) || mode.isEmpty() || !Files.isRegularFile(file)) {
+        return stripped;
+      }
+      var text = Files.readString(file, StandardCharsets.UTF_8);
+      var preview =
+          Notebook.preview(
+              text, mode.get(), ref, Notebook.Kind.named(in.path("cell_type").asText(null)));
+      if (preview.isEmpty()) {
+        return stripped;
+      }
+      ref.flatMap(r -> Notebook.seen(text, r)).ifPresent(seen -> previewed(file, ref.get(), seen));
+      return new AgentEvent.ToolCall(
+          call.call(),
+          call.name(),
+          CellEdit.shown(in.toString(), preview.get().cell(), preview.get().before()),
+          call.path());
+    } catch (IOException | RuntimeException e) {
+      return call;
+    }
+  }
+
+  private record Target(Path file, Notebook.Ref ref) {}
+
+  private final Map<Target, List<Notebook.Seen>> previewed =
+      new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Target, List<Notebook.Seen>> eldest) {
+          return size() > MAX_PREVIEWED;
+        }
+      };
+
+  private void previewed(Path file, Notebook.Ref ref, Notebook.Seen seen) {
+    synchronized (previewed) {
+      previewed.computeIfAbsent(new Target(file, ref), t -> new ArrayList<>()).add(seen);
+    }
+  }
+
+  /**
+   * Why the cell {@code ref} names in {@code text} is not the one a card showed: empty when no card
+   * showed it or one showed it as it is now (that card's preview is then spent); else the oldest
+   * card's preview is spent and the reason given. Calls of one step all end before the first runs,
+   * so an earlier call can move or rewrite the cell a later card named.
+   */
+  private Optional<String> changed(Path file, Notebook.Ref ref, String text) {
+    var now = Notebook.seen(text, ref);
+    synchronized (previewed) {
+      var target = new Target(file, ref);
+      var seen = previewed.get(target);
+      if (seen == null || seen.isEmpty()) {
+        return Optional.empty();
+      }
+      boolean same = now.isPresent() && seen.remove(now.get());
+      var shown = same ? null : seen.removeFirst();
+      if (seen.isEmpty()) {
+        previewed.remove(target);
+      }
+      if (same) {
+        return Optional.empty();
+      }
+      var named =
+          switch (ref) {
+            case Notebook.Ref.At(int index) -> "the cell at index " + index;
+            case Notebook.Ref.Id(String id) -> "cell " + id;
+          };
+      return Optional.of(
+          named
+              + " is not the cell this call was shown with"
+              + (shown.id().isEmpty() ? "" : " (id " + shown.id() + ")")
+              + ": an earlier edit moved or changed it, so nothing was written. Read the notebook"
+              + " again and name the cell anew");
+    }
+  }
+
+  private static Integer number(JsonNode n) {
+    if (n.isIntegralNumber() && n.canConvertToInt()) {
+      return n.intValue();
+    }
+    try {
+      return n.isTextual() ? Integer.valueOf(n.asText().strip()) : null;
+    } catch (NumberFormatException e) {
+      return null;
+    }
   }
 
   /** A cell id of eight hex digits no cell of {@code text} has. */

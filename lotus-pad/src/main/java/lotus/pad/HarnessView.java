@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import lotus.a2ui.Json;
 import lotus.a2ui.Surface;
 import lotus.agent.Attachments;
+import lotus.agent.CellEdit;
 import lotus.agent.Diff;
 import lotus.agent.FileChange;
 import lotus.agent.Permissions;
@@ -3226,20 +3227,41 @@ final class HarnessView {
         .background(t.muted().withAlpha(0.6));
   }
 
-  /** A {@code notebook_edit} call's new source as added lines; none for a delete. */
+  /**
+   * A {@code notebook_edit} call's change as diff lines: the cell's source before against the new
+   * one, all of it removed for a delete and added for an insert. The source before is what the
+   * agent read from the notebook when the call came ({@link CellEdit#OLD_SOURCE}); without it a
+   * replace shows only the new source.
+   */
   static List<Diff.Line> notebookLines(String input) {
-    return "delete".equals(arg(input, "edit_mode"))
-        ? List.of()
-        : Diffs.lines("", arg(input, "new_source"));
+    var before = arg(input, CellEdit.OLD_SOURCE);
+    var after = arg(input, "new_source");
+    return CellEdit.named(arg(input, "edit_mode"))
+        .map(mode ->
+            switch (mode) {
+              case REPLACE -> Diffs.lines(before, after);
+              case INSERT -> Diffs.lines("", after);
+              case DELETE -> Diffs.lines(before, "");
+            })
+        .orElse(List.of());
   }
 
-  /** The cell a {@code notebook_edit} call names: its id, else its index. */
+  /**
+   * The edit a {@code notebook_edit} call makes and its cell, as the agent named it from the
+   * notebook ({@link CellEdit#CELL}); else the mode with the cell's id or index.
+   */
   static String notebookCell(String input) {
-    var id = arg(input, "cell_id");
-    if (!id.isBlank()) {
-      return id;
+    var shown = arg(input, CellEdit.CELL);
+    if (!shown.isBlank()) {
+      return shown;
     }
-    return Diffs.number(input, "index");
+    var id = arg(input, "cell_id");
+    var cell = id.isBlank() ? Diffs.number(input, "index") : id;
+    return switch (CellEdit.named(arg(input, "edit_mode")).orElse(CellEdit.REPLACE)) {
+      case REPLACE -> "Replace cell " + cell;
+      case INSERT -> cell.isBlank() ? "Insert a cell first" : "Insert a cell after " + cell;
+      case DELETE -> "Delete cell " + cell;
+    };
   }
 
   /**
@@ -3294,10 +3316,13 @@ final class HarnessView {
                 case "execute" -> mono("$ " + arg(tool.input(), "command"), k);
                 case "web_fetch" -> mono(arg(tool.input(), "url"), k);
                 case "web_search" -> mono(arg(tool.input(), "query"), k);
-                case "notebook_edit" ->
-                    "delete".equals(arg(tool.input(), "edit_mode"))
-                        ? mono("Delete cell " + notebookCell(tool.input()), k)
-                        : diffRows(notebookLines(tool.input()), k, 14);
+                case "notebook_edit" -> {
+                  var lines = notebookLines(tool.input());
+                  var cell = mono(notebookCell(tool.input()), k).key("cell");
+                  yield lines.isEmpty()
+                      ? cell
+                      : ui.column(cell, diffRows(lines, k, 14).key("diff")).gap(t.space(1));
+                }
                 default -> ui.row();
               };
       previews.add(
