@@ -92,6 +92,8 @@ import org.eclipse.lsp4j.DidSaveTextDocumentParams;
 import org.eclipse.lsp4j.DocumentFormattingParams;
 import org.eclipse.lsp4j.DocumentHighlightCapabilities;
 import org.eclipse.lsp4j.DocumentHighlightParams;
+import org.eclipse.lsp4j.DocumentLinkCapabilities;
+import org.eclipse.lsp4j.DocumentLinkParams;
 import org.eclipse.lsp4j.DocumentRangeFormattingParams;
 import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.DocumentSymbolCapabilities;
@@ -1602,6 +1604,33 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
                         new DefinitionParams(new TextDocumentIdentifier(uri(file)), position(at))));
     return found != null
         && (found.isLeft() ? !found.getLeft().isEmpty() : !found.getRight().isEmpty());
+  }
+
+  @Override
+  public List<Lsp.DocLink> links(Path file) throws Exception {
+    var server = existing(file, LspPolicy.Kind.LINK);
+    if (server.isEmpty() || server.get().capabilities().getDocumentLinkProvider() == null) {
+      return List.of();
+    }
+    var found =
+        ask(
+            server.get(),
+            LspPolicy.Kind.LINK,
+            () ->
+                server
+                    .get()
+                    .remote()
+                    .getTextDocumentService()
+                    .documentLink(new DocumentLinkParams(new TextDocumentIdentifier(uri(file)))));
+    var out = new ArrayList<Lsp.DocLink>();
+    if (found != null) {
+      for (var l : found) {
+        if (l.getTarget() != null && l.getRange() != null) {
+          out.add(new Lsp.DocLink(span(l.getRange()), l.getTarget()));
+        }
+      }
+    }
+    return out;
   }
 
   @Override
@@ -3125,6 +3154,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     text.setDeclaration(new DeclarationCapabilities(false));
     text.setCallHierarchy(new CallHierarchyCapabilities(false));
     text.setDocumentHighlight(new DocumentHighlightCapabilities(false));
+    text.setDocumentLink(new DocumentLinkCapabilities(false, false));
     text.setSignatureHelp(
         new SignatureHelpCapabilities(
             new SignatureInformationCapabilities(

@@ -270,7 +270,7 @@ class ExternalLibrariesTest {
   }
 
   @Example
-  void holdingTheCommandKeyOverAPackageUnderlinesItAtOnce() {
+  void holdingTheCommandKeyOverAnImportUnderlinesTheWholePathAtOnce() {
     var port = new Port();
     var app = pad(port);
     app.send(new Pad.Open(root.resolve("src/main/java/app/Main.java"), true)).settle();
@@ -279,7 +279,7 @@ class ExternalLibrariesTest {
     var shown = app.state().code().links().shown();
     assertThat(shown).isPresent();
     assertThat(MAIN.substring(shown.get().range().start(), shown.get().range().end()))
-        .isEqualTo("util");
+        .isEqualTo("java.util.List");
     assertThat(app.state().code().links().asking()).isEmpty();
   }
 

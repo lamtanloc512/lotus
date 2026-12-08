@@ -51,6 +51,7 @@ import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.pad.commands.Keymap;
 import lotus.pad.files.Disk;
+import lotus.pad.lsp.ImportPaths;
 import lotus.pad.lsp.JdkSources;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Library;
@@ -1030,6 +1031,7 @@ final class Code {
           LinkOver,
           CommandClicked,
           ClickDefined,
+          ImportFollowed,
           LinkDue,
           LinkProbed,
           InstallServer,
@@ -1226,6 +1228,20 @@ final class Code {
 
   /** The definition of what was command-clicked at {@code at} came back: see {@link #click}. */
   record ClickDefined(Lsp.Pos at, String symbol, Result<List<Placed>> places) implements Msg {}
+
+  /**
+   * Where a command-clicked import path at {@code at} leads: its definitions, else the address the
+   * server links the path to.
+   */
+  record Followed(List<Placed> places, Optional<String> link) {
+    Followed {
+      places = List.copyOf(places);
+      Objects.requireNonNull(link, "link");
+    }
+  }
+
+  /** A command-clicked import path's {@link Followed} came back. */
+  record ImportFollowed(Lsp.Pos at, String symbol, Result<Followed> found) implements Msg {}
 
   /** What a command-click does, once the server said where the name is defined. */
   sealed interface Click permits Jump, Choose, Uses {}
@@ -1804,14 +1820,14 @@ final class Code {
       case CommandClicked(var index, var _) -> commandClicked(m, index, env);
       case ClickDefined(var at, var symbol, var places) ->
           places.fold(
-              list ->
-                  switch (click(at, list).orElse(null)) {
-                    case null ->
-                        Toasts.show(m.notice(""), Kit.Tone.INFO, "No definition found", "");
-                    case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
-                    case Choose(var all) -> list(m.notice(""), "definition", symbol, all);
-                    case Uses() -> update(m.notice(""), new FindReferences(), env);
-                  },
+              list -> clicked(m, at, symbol, list, env),
+              e -> failed(m, "Go to definition failed", e));
+      case ImportFollowed(var at, var symbol, var found) ->
+          found.fold(
+              f ->
+                  !f.places().isEmpty() || f.link().isEmpty()
+                      ? clicked(m, at, symbol, f.places(), env)
+                      : openLink(m.notice(""), f.link().get(), env),
               e -> failed(m, "Go to definition failed", e));
       case Define() -> lookFor(m, "definition", port::definition, Defined::new, env);
       case Defined(var places) -> jumpTo(m, "definition", places, env);
@@ -2277,16 +2293,46 @@ final class Code {
         .map(w -> new Link(d.id(), w));
   }
 
+  /** What a command-click's {@code places} lead to: a jump, a list, or the references. */
+  private static Next<Pad.Model, Pad.Msg> clicked(
+      Pad.Model m, Lsp.Pos at, String symbol, List<Placed> places, Pad.Env env) {
+    return switch (click(at, places).orElse(null)) {
+      case null -> Toasts.show(m.notice(""), Kit.Tone.INFO, "No definition found", "");
+      case Jump(var to) -> update(m.notice(""), new GoTo(to.file(), to.span()), env);
+      case Choose(var all) -> list(m.notice(""), "definition", symbol, all);
+      case Uses() -> update(m.notice(""), new FindReferences(), env);
+    };
+  }
+
   /**
-   * The pointer, with the command key held, is over character {@code index}, or off the text. A
-   * package's name on a Java {@code package} or {@code import} line is a link at once (a click
-   * reveals its folder); another name becomes a link only when a server has said it has a
-   * definition: a name not asked about yet is asked about after {@link #LINK_REST} (the answer is
-   * kept for the text it was about), and nothing is shown meanwhile.
+   * The whole import path at character {@code index} of the shown document ({@link ImportPaths}),
+   * in a file a server serves.
+   */
+  private static Optional<Link> importAt(Pad.Doc d, int index, Pad.Env env) {
+    if (!served(d, env)) {
+      return Optional.empty();
+    }
+    var name = d.path().map(p -> p.getFileName().toString()).orElse(d.name());
+    return ImportPaths.at(name, d.text(), index).map(r -> new Link(d.id(), r));
+  }
+
+  /**
+   * The pointer, with the command key held, is over character {@code index}, or off the text. An
+   * import path is a link at once, the whole path underlined (a click follows it). A package's name
+   * on a Java {@code package} or {@code import} line is a link at once (a click reveals its
+   * folder); another name becomes a link only when a server has said it has a definition: a name
+   * not asked about yet is asked about after {@link #LINK_REST} (the answer is kept for the text it
+   * was about), and nothing is shown meanwhile.
    */
   private static Next<Pad.Model, Pad.Msg> linked(Pad.Model m, int index, Pad.Env env) {
     var c = m.code();
     var doc = m.doc();
+    var path = doc.flatMap(d -> importAt(d, index, env));
+    if (path.isPresent()) {
+      return path.equals(c.links().shown()) && c.links().asking().isEmpty()
+          ? Next.of(m)
+          : Next.of(m.code(c.links(new Links(path, Optional.empty(), c.links().known()))));
+    }
     var name = doc.flatMap(d -> nameAt(d, index, env));
     if (name.isEmpty()) {
       return Next.of(
@@ -2410,6 +2456,10 @@ final class Code {
     if (named.isPresent()) {
       return update(m, new RevealPackage(named.get()), env);
     }
+    var path = d.flatMap(x -> importAt(x, index, env));
+    if (path.isPresent()) {
+      return followImport(m, d.get(), index, path.get(), env);
+    }
     if (d.isEmpty() || nameAt(d.get(), index, env).isEmpty() || !served(d.get(), env)) {
       return Next.of(m);
     }
@@ -2428,6 +2478,43 @@ final class Code {
               return out;
             },
             r -> new ClickDefined(pos, symbol, r)));
+  }
+
+  /**
+   * A command-click on the import path {@code path}: the definition at the place clicked, a
+   * library's kept as a read-only copy; when the server gives none, the address its document links
+   * give the path, opened as a card's link is ({@link #openLink}).
+   */
+  private static Next<Pad.Model, Pad.Msg> followImport(
+      Pad.Model m, Pad.Doc d, int index, Link path, Pad.Env env) {
+    var file = d.path().get();
+    var text = d.text();
+    var pos = Lsp.pos(text, index);
+    var symbol = text.subSequence(path.range().start(), path.range().end()).toString();
+    var port = env.languages();
+    return Next.of(
+        m.notice("Looking for the definition…"),
+        Cmd.perform(
+            () -> {
+              var places = new ArrayList<Placed>();
+              for (var place : port.definition(file, pos)) {
+                places.add(new Placed(place, same(place.file(), file)));
+              }
+              if (!places.isEmpty()) {
+                var all = new ArrayList<Lsp.Location>();
+                places.forEach(x -> all.add(x.place()));
+                var one = ImportPaths.entry(all, symbol).orElseThrow();
+                return new Followed(
+                    List.of(new Placed(one, same(one.file(), file))), Optional.empty());
+              }
+              for (var link : port.links(file)) {
+                if (link.holds(pos)) {
+                  return new Followed(List.of(), Optional.of(link.target()));
+                }
+              }
+              return new Followed(List.of(), Optional.empty());
+            },
+            r -> new ImportFollowed(pos, symbol, r)));
   }
 
   /**
