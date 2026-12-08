@@ -17,6 +17,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.files.Disk;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;

@@ -20,6 +20,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;

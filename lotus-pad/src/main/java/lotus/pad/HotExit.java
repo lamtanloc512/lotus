@@ -19,6 +19,7 @@ import lotus.api.Position;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.kit.Kit;
+import lotus.pad.files.Disk;
 
 /**
  * Autosave and hot exit (task 2.9). With Settings' "Save as you type" a file is written as it is a

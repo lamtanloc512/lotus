@@ -14,6 +14,8 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.pad.Pad.Model;
+import lotus.pad.files.Disk;
+import lotus.pad.files.Globs;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.Chars;
 import lotus.pad.text.Search;

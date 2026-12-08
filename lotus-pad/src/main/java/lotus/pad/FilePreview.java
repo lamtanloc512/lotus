@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import lotus.api.Viewport;
 import lotus.git.Gutter;
+import lotus.pad.files.Disk;
 
 /**
  * The files one session has open in the Agent view's right-hand panel, as small tabs beside the

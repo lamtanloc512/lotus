@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.Lsp;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;

@@ -23,6 +23,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.files.Picked;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Library;
 import lotus.pad.lsp.LibraryStore;

@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.files;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -20,7 +20,7 @@ import lotus.api.Image;
  * class path once each and kept ({@link #picture}); a missing one gives nothing and the caller
  * falls back to a line icon.
  */
-final class FileSymbols {
+public final class FileSymbols {
 
   private FileSymbols() {}
 
@@ -54,7 +54,7 @@ final class FileSymbols {
    * longest first ({@code a.test.ts} is {@code test.ts} before {@code ts}), else the theme's plain
    * file.
    */
-  static String fileIcon(String name) {
+  public static String fileIcon(String name) {
     var lower = name.toLowerCase(Locale.ROOT);
     var whole = RULES.get("name:" + lower);
     if (whole != null) {
@@ -70,7 +70,7 @@ final class FileSymbols {
   }
 
   /** The icon's name for the folder {@code name}, else the theme's plain folder. */
-  static String folderIcon(String name) {
+  public static String folderIcon(String name) {
     return RULES.getOrDefault(
         "folder:" + name.toLowerCase(Locale.ROOT), RULES.getOrDefault("default:folder", "folder"));
   }
@@ -79,7 +79,7 @@ final class FileSymbols {
    * The picture of the icon {@code icon}, the same instance every time, or nothing when it is not
    * bundled.
    */
-  static Optional<Image> picture(String icon) {
+  public static Optional<Image> picture(String icon) {
     return PICTURES.computeIfAbsent(
         icon,
         k -> {

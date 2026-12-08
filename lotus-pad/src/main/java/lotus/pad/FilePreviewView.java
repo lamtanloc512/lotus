@@ -20,6 +20,7 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.pad.diff.Diffs;
+import lotus.pad.files.Disk;
 import lotus.pad.syntax.Languages;
 
 /**

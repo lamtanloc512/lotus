@@ -14,6 +14,7 @@ import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.pad.files.Picked;
 import lotus.pad.lsp.Trust;
 
 /**

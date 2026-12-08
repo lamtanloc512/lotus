@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.files;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -22,9 +22,9 @@ import lotus.api.Indent;
  *
  * <p>Value: a parsed file is its sections in order, each a glob and its properties.
  */
-record EditorConfig(boolean root, List<Section> sections) {
+public record EditorConfig(boolean root, List<Section> sections) {
 
-  EditorConfig {
+  public EditorConfig {
     sections = List.copyOf(sections);
   }
 
@@ -41,7 +41,7 @@ record EditorConfig(boolean root, List<Section> sections) {
    * line) and lines it cannot read are skipped; keys are lower case, and so are the values of the
    * properties the specification names. Pure; never throws.
    */
-  static EditorConfig parse(String text) {
+  public static EditorConfig parse(String text) {
     boolean root = false;
     var sections = new ArrayList<Section>();
     String glob = null;
@@ -97,7 +97,7 @@ record EditorConfig(boolean root, List<Section> sections) {
    * The properties for {@code relative}, the file's path from this file's folder with {@code /}:
    * every section that matches, later ones over earlier ones. Pure.
    */
-  Map<String, String> properties(String relative) {
+  public Map<String, String> properties(String relative) {
     var out = new LinkedHashMap<String, String>();
     for (var s : sections) {
       if (matches(s.glob(), relative)) {
@@ -114,7 +114,7 @@ record EditorConfig(boolean root, List<Section> sections) {
    * {a,b}} choices and {@code {1..9}} a range of whole numbers. A glob it cannot read matches
    * nothing.
    */
-  static boolean matches(String glob, String path) {
+  public static boolean matches(String glob, String path) {
     var g = glob;
     if (g.startsWith("/")) {
       g = g.substring(1);
@@ -213,7 +213,8 @@ record EditorConfig(boolean root, List<Section> sections) {
    * nearest first: nearer files over farther ones, none past the first that is a root. {@code
    * unset} takes a property away.
    */
-  static Map<String, String> resolve(Path file, List<Map.Entry<Path, EditorConfig>> configs) {
+  public static Map<String, String> resolve(
+      Path file, List<Map.Entry<Path, EditorConfig>> configs) {
     var chain = new ArrayList<Map.Entry<Path, EditorConfig>>();
     for (var c : configs) {
       chain.add(c);
@@ -235,7 +236,7 @@ record EditorConfig(boolean root, List<Section> sections) {
   }
 
   /** The indent the properties ask for, when they say how to indent. */
-  static Optional<Indent> indent(Map<String, String> p, Indent like) {
+  public static Optional<Indent> indent(Map<String, String> p, Indent like) {
     var style = p.get("indent_style");
     var size = p.get("indent_size");
     if ("tab".equals(style)) {
@@ -258,7 +259,7 @@ record EditorConfig(boolean root, List<Section> sections) {
   }
 
   /** The line end the properties ask for. */
-  static Optional<Disk.Eol> eol(Map<String, String> p) {
+  public static Optional<Disk.Eol> eol(Map<String, String> p) {
     return switch (p.getOrDefault("end_of_line", "")) {
       case "lf" -> Optional.of(Disk.Eol.LF);
       case "crlf" -> Optional.of(Disk.Eol.CRLF);
@@ -271,7 +272,7 @@ record EditorConfig(boolean root, List<Section> sections) {
    * utf-8}, {@code utf-8-bom} (UTF-8; a mark the text holds is kept), {@code utf-16be} or {@code
    * utf-16le}.
    */
-  static Optional<String> charset(Map<String, String> p) {
+  public static Optional<String> charset(Map<String, String> p) {
     return switch (p.getOrDefault("charset", "")) {
       case "latin1" -> Optional.of("ISO-8859-1");
       case "utf-8", "utf-8-bom" -> Optional.of(Disk.UTF_8);
@@ -282,7 +283,7 @@ record EditorConfig(boolean root, List<Section> sections) {
   }
 
   /** A yes or no property: present only when it says {@code true} or {@code false}. */
-  static Optional<Boolean> flag(Map<String, String> p, String key) {
+  public static Optional<Boolean> flag(Map<String, String> p, String key) {
     return switch (p.getOrDefault(key, "")) {
       case "true" -> Optional.of(true);
       case "false" -> Optional.of(false);
@@ -295,7 +296,7 @@ record EditorConfig(boolean root, List<Section> sections) {
    * above, nearest first, until one is a root or the file system ends. A file it cannot read is
    * left out.
    */
-  static Map<String, String> lookup(Path file) {
+  public static Map<String, String> lookup(Path file) {
     var configs = new ArrayList<Map.Entry<Path, EditorConfig>>();
     var abs = file.toAbsolutePath().normalize();
     for (var dir = abs.getParent(); dir != null; dir = dir.getParent()) {

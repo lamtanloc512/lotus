@@ -29,6 +29,7 @@ import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.api.Viewport;
 import lotus.kit.Kit;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.Library;
 import lotus.process.ProcessPort;
 

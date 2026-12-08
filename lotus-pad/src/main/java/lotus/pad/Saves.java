@@ -8,6 +8,8 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
 import lotus.api.Rope;
+import lotus.pad.files.Disk;
+import lotus.pad.files.EditorConfig;
 import lotus.pad.lsp.Lsp;
 
 /**

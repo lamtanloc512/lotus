@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.files;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,18 +17,18 @@ import java.util.regex.Pattern;
  *
  * @param patterns each glob as a regular expression over a whole relative path
  */
-record Globs(List<Pattern> patterns) {
+public record Globs(List<Pattern> patterns) {
 
-  static final Globs NONE = new Globs(List.of());
+  public static final Globs NONE = new Globs(List.of());
 
-  Globs {
+  public Globs {
     patterns = List.copyOf(patterns);
   }
 
   /**
    * The globs of {@code list}, items split by the commas outside braces; blank items are dropped.
    */
-  static Globs of(String list) {
+  public static Globs of(String list) {
     var out = new ArrayList<Pattern>();
     for (var item : items(list)) {
       out.add(Pattern.compile(regex(item)));
@@ -62,7 +62,7 @@ record Globs(List<Pattern> patterns) {
    * Whether {@code relative} ({@code src/a/B.java}), or a folder it is in, matches one of the
    * globs.
    */
-  boolean excludes(String relative) {
+  public boolean excludes(String relative) {
     if (patterns.isEmpty()) {
       return false;
     }

@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.files;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -60,7 +60,7 @@ public final class Disk {
    * Pictures larger than this on disk are not shown: their bytes stay in memory while the tab is
    * open. A larger file opens as {@link Other}, saying so.
    */
-  static final long MAX_PICTURE_BYTES = 64L << 20;
+  public static final long MAX_PICTURE_BYTES = 64L << 20;
 
   /**
    * Pictures with more pixels than this are not shown: decoded, each pixel takes four bytes (200 MB
@@ -72,7 +72,7 @@ public final class Disk {
   private static final int HEAD = 64 << 10;
 
   /** What an {@link Other} says of a file that is neither text nor a picture. */
-  static final String CANNOT_SHOW = "Lotuspad cannot show this kind of file.";
+  public static final String CANNOT_SHOW = "Lotuspad cannot show this kind of file.";
 
   /** Folders that are never listed for quick open: build output and version control. */
   static final Set<String> SKIPPED =
@@ -125,7 +125,7 @@ public final class Disk {
   }
 
   /** The charset name of UTF-8, which Lotuspad reads first and writes new files in. */
-  static final String UTF_8 = "UTF-8";
+  public static final String UTF_8 = "UTF-8";
 
   /**
    * What a text that is not UTF-8 and has no byte order mark is read as: Windows' Western code
@@ -139,10 +139,10 @@ public final class Disk {
    * @param charset the Java charset name
    * @param label the name shown: the region, then the charset ({@code Western (Windows 1252)})
    */
-  record Encoding(String charset, String label) {}
+  public record Encoding(String charset, String label) {}
 
   /** The character sets offered, Unicode first, those this Java lacks left out. */
-  static final List<Encoding> ENCODINGS =
+  public static final List<Encoding> ENCODINGS =
       Stream.of(
               new Encoding(UTF_8, "Unicode (UTF-8)"),
               new Encoding("UTF-16LE", "Unicode (UTF-16 LE)"),
@@ -175,7 +175,7 @@ public final class Disk {
    * How the status bar names {@code charset}: {@code UTF-8}, {@code UTF-16 LE}, {@code Windows
    * 1252}.
    */
-  static String shortLabel(String charset) {
+  public static String shortLabel(String charset) {
     return ENCODINGS.stream()
         .filter(e -> e.charset().equalsIgnoreCase(charset))
         .findFirst()
@@ -221,9 +221,9 @@ public final class Disk {
 
   /**
    * The folder's entries, hidden ones too: folders first, then files, each by name. The folder
-   * panel leaves out and orders what its settings say ({@link Workbench#shown}).
+   * panel leaves out and orders what its settings say ({@code Workbench.shown}).
    */
-  static List<Entry> list(Path folder) throws IOException {
+  public static List<Entry> list(Path folder) throws IOException {
     try (var stream = Files.list(folder)) {
       return stream
           .map(p -> new Entry(p, Files.isDirectory(p)))
@@ -243,7 +243,7 @@ public final class Disk {
    *
    * @throws IOException if it cannot be read: gone, a folder, no permission
    */
-  static Contents read(Path file) throws IOException {
+  public static Contents read(Path file) throws IOException {
     long size = Files.size(file);
     if (size > MAX_PICTURE_BYTES) {
       byte[] head;
@@ -288,7 +288,7 @@ public final class Disk {
    * first character, as UTF-8's is), else UTF-8 when it reads as UTF-8, else {@link #FALLBACK};
    * {@link Other} when a text in a one-byte charset holds a NUL, which is binary. Pure.
    */
-  static Contents decode(byte[] bytes, long size) {
+  public static Contents decode(byte[] bytes, long size) {
     try {
       return decode(() -> new ByteArrayInputStream(bytes), bytes, size);
     } catch (IOException e) {
@@ -329,7 +329,7 @@ public final class Disk {
    * The text of {@code bytes} read in {@code charset}, or {@link Other} when they are not text in
    * it. Pure.
    */
-  static Contents decoded(byte[] bytes, String charset, long size) {
+  public static Contents decoded(byte[] bytes, String charset, long size) {
     try {
       return decoded(() -> new ByteArrayInputStream(bytes), charset, size);
     } catch (IOException e) {
@@ -426,7 +426,7 @@ public final class Disk {
    * What a file holds read in {@code charset}, for Reopen with Encoding: its text, or {@link Other}
    * when it is not text in that charset or is too large.
    */
-  static Contents read(Path file, String charset) throws IOException {
+  public static Contents read(Path file, String charset) throws IOException {
     long size = Files.size(file);
     return fits(size) ? decoded(() -> Files.newInputStream(file), charset, size) : tooLarge(size);
   }
@@ -440,7 +440,7 @@ public final class Disk {
   }
 
   /** Writes {@code text} as UTF-8 with {@code eol} line ends, creating folders as needed. */
-  static Path write(Path file, CharSequence text, Eol eol) throws IOException {
+  public static Path write(Path file, CharSequence text, Eol eol) throws IOException {
     return write(file, text, eol, UTF_8);
   }
 
@@ -452,7 +452,8 @@ public final class Disk {
    * @throws IOException naming the first character the charset cannot hold and its line, or what
    *     the disk said
    */
-  static Path write(Path file, CharSequence text, Eol eol, String charset) throws IOException {
+  public static Path write(Path file, CharSequence text, Eol eol, String charset)
+      throws IOException {
     var cs = charset(charset);
     check(text, cs);
     if (file.getParent() != null) {
@@ -478,7 +479,7 @@ public final class Disk {
    *
    * @throws IOException naming the first character it cannot hold, and the line it is on
    */
-  static byte[] encode(CharSequence text, String charset) throws IOException {
+  public static byte[] encode(CharSequence text, String charset) throws IOException {
     var cs = charset(charset);
     check(text, cs);
     var bytes = new ByteArrayOutputStream();
@@ -558,7 +559,7 @@ public final class Disk {
    * @throws IOException if it is not valid UTF-8 (it is left untouched) or cannot be read or
    *     written
    */
-  static void edit(Path file, List<Lsp.Edit> edits) throws IOException {
+  public static void edit(Path file, List<Lsp.Edit> edits) throws IOException {
     String raw;
     try {
       raw =
@@ -576,7 +577,7 @@ public final class Disk {
    * Every file under {@code root} (up to {@code limit}), skipping {@link #SKIPPED} and hidden
    * folders.
    */
-  static List<Path> index(Path root, int limit) throws IOException {
+  public static List<Path> index(Path root, int limit) throws IOException {
     var out = new ArrayList<Path>();
     Files.walkFileTree(
         root,
@@ -608,7 +609,7 @@ public final class Disk {
   // ---- what the folder panel's menus do --------------------------------------------------------
 
   /** Makes an empty file {@code file}, and its folders; fails if it exists. */
-  static Path create(Path file) throws IOException {
+  public static Path create(Path file) throws IOException {
     if (file.getParent() != null) {
       Files.createDirectories(file.getParent());
     }
@@ -616,12 +617,12 @@ public final class Disk {
   }
 
   /** Makes folder {@code folder} and those above it; fails if a file is in the way. */
-  static Path folder(Path folder) throws IOException {
+  public static Path folder(Path folder) throws IOException {
     return Files.createDirectories(folder);
   }
 
   /** Renames {@code from} to {@code to} (a file or a whole folder); fails if {@code to} exists. */
-  static Path rename(Path from, Path to) throws IOException {
+  public static Path rename(Path from, Path to) throws IOException {
     if (to.getParent() != null) {
       Files.createDirectories(to.getParent());
     }
@@ -632,7 +633,7 @@ public final class Disk {
    * A copy of {@code path} beside it, named {@code name copy.ext} (then {@code name copy 2.ext},
    * ...).
    */
-  static Path duplicate(Path path) throws IOException {
+  public static Path duplicate(Path path) throws IOException {
     var name = path.getFileName().toString();
     int dot = Files.isDirectory(path) ? -1 : name.lastIndexOf('.');
     var base = dot > 0 ? name.substring(0, dot) : name;
@@ -655,7 +656,7 @@ public final class Disk {
   }
 
   /** Deletes {@code path}, and everything in it if it is a folder. Not to the Trash: gone. */
-  static Path delete(Path path) throws IOException {
+  public static Path delete(Path path) throws IOException {
     try (var walk = Files.walk(path)) {
       for (var p : walk.sorted(Comparator.reverseOrder()).toList()) {
         Files.delete(p);
@@ -668,7 +669,7 @@ public final class Disk {
    * Adds {@code path} (relative to {@code root}) to {@code root/.gitignore}, unless a line already
    * names it.
    */
-  static Path ignore(Path root, Path path) throws IOException {
+  public static Path ignore(Path root, Path path) throws IOException {
     var file = root.resolve(".gitignore");
     var line =
         "/"
@@ -689,7 +690,7 @@ public final class Disk {
    * tree's top folder: ignored in this clone only, never committed. In a linked worktree it is the
    * main repository's, as git reads it.
    */
-  static Path exclude(Path top, Path path) throws IOException {
+  public static Path exclude(Path top, Path path) throws IOException {
     var dotGit = top.resolve(".git");
     Path git = dotGit;
     if (Files.isRegularFile(dotGit)) { // a linked worktree: "gitdir: <main>/.git/worktrees/<name>"

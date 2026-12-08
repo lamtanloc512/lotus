@@ -41,6 +41,7 @@ import lotus.core.TextMeasurer;
 import lotus.core.TextSpec;
 import lotus.core.Windows;
 import lotus.kit.Theme;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.Lsp;
 import lotus.render.Painter;
 import lotus.render.RenderOptions;

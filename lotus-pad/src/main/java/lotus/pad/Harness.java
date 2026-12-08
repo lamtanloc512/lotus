@@ -63,6 +63,7 @@ import lotus.api.Rope;
 import lotus.api.Viewport;
 import lotus.git.Git;
 import lotus.kit.Kit;
+import lotus.pad.files.Disk;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.SelectedLines;
 

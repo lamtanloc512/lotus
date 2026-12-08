@@ -15,6 +15,8 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.files.Disk;
+import lotus.pad.files.EditorConfig;
 import lotus.pad.lsp.LanguagePort;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
