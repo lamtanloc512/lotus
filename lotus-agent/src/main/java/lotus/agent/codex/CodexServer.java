@@ -801,9 +801,7 @@ public final class CodexServer implements AutoCloseable {
                   case PLAN, ASK -> "read-only";
                   case ACCEPT_EDITS, AUTO -> "workspace-write";
                 });
-    if (UiBlocks.on()) {
-      params.put("developerInstructions", UiBlocks.INSTRUCTIONS);
-    }
+    params.put("developerInstructions", UiBlocks.instructions());
     if (!model.isBlank() && !model.equals(Codex.DEFAULT)) {
       params.put("model", model);
     }

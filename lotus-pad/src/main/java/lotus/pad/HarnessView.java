@@ -968,6 +968,7 @@ final class HarnessView {
                           Answers.of(s).locks(s.id(), at, at))
                       : GenUi.Shows.NONE,
                   syntax,
+                  root,
                   k);
           case Session.Thought(var _, var text) ->
               thought(
@@ -2333,9 +2334,10 @@ final class HarnessView {
 
   /**
    * The agent's answer, its Markdown drawn ({@link MarkdownView}); links open in the browser or the
-   * editor, code blocks are coloured as the editor colours their language, and a {@code mermaid}
-   * block is drawn as its diagram ({@link Mermaid}) once its fence is closed, as code while it is
-   * still being written.
+   * editor, the paths it names in {@code root} or the home folder short and linked ({@link
+   * PathLinks}), code blocks are coloured as the editor colours their language, and a {@code
+   * mermaid} block is drawn as its diagram ({@link Mermaid}) once its fence is closed, as code
+   * while it is still being written.
    */
   private static Node<Pad.Msg> reply(
       String text,
@@ -2343,11 +2345,12 @@ final class HarnessView {
       Chat chat,
       GenUi.Shows shows,
       SyntaxTheme syntax,
+      Path root,
       Kit<Pad.Msg> k) {
     var forms =
         GenUi.mayHold(text) ? GenUi.of(chat.forms(), prefix) : Map.<String, lotus.a2ui.Json>of();
     return REPLIES.get(
-        new Drawn(text, k.theme(), syntax, prefix, forms, shows),
+        new Drawn(text, k.theme(), syntax, prefix, forms, shows, root),
         d -> {
           var blocks = Markdown.cached(d.text());
           int writing = Markdown.endsInFence(d.text()) ? blocks.size() - 1 : -1;
@@ -2382,8 +2385,10 @@ final class HarnessView {
                           d.syntax(),
                           d.prefix(),
                           d.forms(),
-                          d.shows()),
-                      x -> MarkdownView.block(block, i, look, k)));
+                          d.shows(),
+                          d.root()),
+                      x ->
+                          MarkdownView.block(PathLinks.linked(block, d.root(), HOME), i, look, k)));
         });
   }
 
@@ -2399,7 +2404,8 @@ final class HarnessView {
       SyntaxTheme syntax,
       String prefix,
       Map<String, lotus.a2ui.Json> forms,
-      GenUi.Shows shows) {}
+      GenUi.Shows shows,
+      Path root) {}
 
   /**
    * Blocks drawn lately: a reply being written draws again only the block that grows, not the ones
@@ -2417,7 +2423,11 @@ final class HarnessView {
       SyntaxTheme syntax,
       String prefix,
       Map<String, lotus.a2ui.Json> forms,
-      GenUi.Shows shows) {}
+      GenUi.Shows shows,
+      Path root) {}
+
+  /** The home folder, which a path in a reply is shown short under ({@link PathLinks}). */
+  private static final Path HOME = Path.of(System.getProperty("user.home"));
 
   /** Replies drawn lately: a long conversation builds only the reply that changes each frame. */
   private static final Memo<Drawn, Node<Pad.Msg>> REPLIES =

@@ -343,9 +343,7 @@ public final class ClaudeCode implements AutoCloseable {
     } else if (!project) {
       c.addAll(List.of("--setting-sources", "user"));
     }
-    if (UiBlocks.on()) {
-      c.addAll(List.of("--append-system-prompt", UiBlocks.INSTRUCTIONS));
-    }
+    c.addAll(List.of("--append-system-prompt", UiBlocks.instructions()));
     if (!model.isBlank()) {
       c.addAll(List.of("--model", model.strip()));
     }
@@ -1279,6 +1277,7 @@ public final class ClaudeCode implements AutoCloseable {
             unmeasured,
             every,
             "Claude Code writes it and does not show it"));
+    parts.add(UiBlocks.references());
     parts.add(UiBlocks.part(UiBlocks.on()));
     var home = Path.of(System.getProperty("user.home"), ".claude", "CLAUDE.md");
     var dir = root.toAbsolutePath().normalize();

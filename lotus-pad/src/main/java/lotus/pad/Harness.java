@@ -2170,10 +2170,14 @@ final class Harness {
   }
 
   /**
-   * What a link's path is was asked of the disk: a {@code folder} shows in the folder panel,
-   * opened; anything else is read for {@code line} and {@code label} ({@link ChatPlaceRead}).
+   * What a link's path is was asked of the disk: a {@code folder} in the project shows in the
+   * folder panel, opened, one outside it in the system's file manager; anything else is read for
+   * {@code line} and {@code label} ({@link ChatPlaceRead}).
    */
   record ChatPlaceKind(Path file, int line, String label, boolean folder) implements Msg {}
+
+  /** Nothing is at {@code file}, where a link leads, nor at the project's copy of it. */
+  record ChatPlaceMissing(Path file) implements Msg {}
 
   /**
    * The text of {@code file} was read for a link that leads to {@code line} (from 0; -1 for none)
@@ -3628,19 +3632,20 @@ final class Harness {
         if (open.isPresent()) {
           yield goToElement(shown, file, line, label, open.get().text(), env);
         }
+        var places = places(file, h.layout().root(h.session().id(), m.root()), m.root());
         yield Next.of(
             shown,
             Cmd.perform(
-                () -> Files.isDirectory(file),
-                d -> new ChatPlaceKind(file, line, label, d.fold(x -> x, e -> false))));
+                () -> chatPlace(places, line, label),
+                r -> r.fold(x -> x, e -> new ChatPlaceKind(file, line, label, false))));
       }
+      case ChatPlaceMissing(var file) ->
+          Toasts.show(m, Kit.Tone.ERROR, "Nothing at " + file.getFileName(), file.toString());
       case ChatPlaceKind(var file, var line, var label, var folder) when folder ->
-          Menus.update(
-              m.harness(h.view(View.EDITOR)),
-              Menus.inProject(m, file)
-                  ? new Menus.RevealInPanel(file, true)
-                  : new Menus.Reveal(file),
-              env);
+          Menus.inProject(m, file)
+              ? Menus.update(
+                  m.harness(h.view(View.EDITOR)), new Menus.RevealInPanel(file, true), env)
+              : Menus.update(m, new Menus.OpenDefault(file), env);
       case ChatPlaceKind(var file, var line, var label, var folder) ->
           Next.of(
               m, Cmd.perform(() -> Disk.read(file), c -> new ChatPlaceRead(file, line, label, c)));
@@ -5121,11 +5126,43 @@ final class Harness {
     return Services.of(s).map(Services.Service::name).orElse(s.host());
   }
 
-  private static final Pattern LINE_END = Pattern.compile("(?::(\\d+)(?::\\d+)?|#L(\\d+))$");
+  private static final Pattern LINE_END =
+      Pattern.compile("(?::(\\d+)(?::\\d+)?(?:-\\d+)?|#L(\\d+)(?:-L?\\d+)?)$");
+
+  /**
+   * Where a link to {@code file} may be on disk, in order: the file, then, when the session works
+   * in a folder of its own ({@code sessionRoot}, a worktree), the same path in the project ({@code
+   * projectRoot}). Pure.
+   */
+  static List<Path> places(Path file, Path sessionRoot, Path projectRoot) {
+    var session = sessionRoot.toAbsolutePath().normalize();
+    var project = projectRoot.toAbsolutePath().normalize();
+    if (session.equals(project) || !file.startsWith(session)) {
+      return List.of(file);
+    }
+    return List.of(file, project.resolve(session.relativize(file)));
+  }
+
+  /**
+   * The first of {@code places} that is on disk, as what it is ({@link ChatPlaceKind}); {@link
+   * ChatPlaceMissing} for the first when none is. Reads the disk.
+   */
+  private static Msg chatPlace(List<Path> places, int line, String label) {
+    for (var place : places) {
+      if (Files.isDirectory(place)) {
+        return new ChatPlaceKind(place, line, label, true);
+      }
+      if (Files.isRegularFile(place)) {
+        return new ChatPlaceKind(place, line, label, false);
+      }
+    }
+    return new ChatPlaceMissing(places.getFirst());
+  }
 
   /**
    * Where a link the agent wrote leads: an address with a scheme as it is, a path (absolute, or in
-   * {@code root}) as a {@code file:} address, its {@code :12} or {@code #L12} as the line. Pure.
+   * {@code root}) as a {@code file:} address, its {@code :12} or {@code #L12} as the line (the
+   * first of a range, {@code :12-20} or {@code #L12-L20}). Pure.
    */
   static String chatLink(Path root, String target) {
     return chatLink(root, Path.of(System.getProperty("user.home")), target);
