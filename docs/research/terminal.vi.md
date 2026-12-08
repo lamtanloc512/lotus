@@ -44,6 +44,8 @@ M-series, 14 nhân, macOS, Java 25.0.5.1). Các bench nằm trong mã test và c
   hình lấp đầy ô, không hở giữa các hàng dù cao bao nhiêu.
 - Reflow: đổi kích thước thì gói lại màn hình chính và scrollback của nó; con trỏ giữ ký tự của nó và dấu
   nhắc ở lại đáy. Nó chạy trong feed, ngoài luồng UI (10.000 hàng mất 3 đến 6 ms).
+  Ở dấu nhắc của shell (OSC 133 A, đến khi có C) thì các hàng của dấu nhắc được xoá trắng và giữ nguyên số
+  hàng: shell vẽ lại bằng cách lùi lên đúng số hàng nó đã vẽ, và một dấu nhắc bị gói lại sẽ để lại bản sao.
 
 ## Số đo
 
