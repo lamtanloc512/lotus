@@ -2,8 +2,11 @@ package lotus.pad;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lotus.api.Align;
+import lotus.api.Anchor;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Platform;
@@ -20,7 +23,8 @@ import lotus.pad.lsp.Lsp;
  * The bar above each editor: its breadcrumbs (the file's path, then the symbols the caret is in,
  * outermost first, as {@link Outline#path} reads them) and its quick actions (the preview of a
  * Markdown file, Find, Inline Assist, the {@link Menus.Selection} menu and the {@link
- * Menus.Controls} menu). A press on the breadcrumbs opens Go to Symbol in File; a right-click
+ * Menus.Controls} menu). Each breadcrumb is pressed on its own: a folder lists its entries, the
+ * file's name and the caret's symbols list the file's symbols ({@link Crumbs}); a right-click
  * copies the path. The settings {@link #BREADCRUMBS}, {@link #QUICK_ACTIONS} and {@link
  * #SELECTIONS_MENU} hide its parts; with nothing to show it is an empty row, so the editor under it
  * keeps its place in the tree. Pure.
@@ -124,45 +128,75 @@ final class Toolbar {
     var ui = k.ui();
     var t = k.theme();
     var parts = new ArrayList<Node.Keyed<Msg>>();
-    parts.add(
-        k.text(place(m, d), Type.SM)
-            .color(t.foreground())
-            .maxLines(1)
-            .keepEnd()
-            .giveUp(1)
-            .key("path"));
-    var symbols = Outline.state(m).symbols(d.id());
-    if (!symbols.isEmpty()) {
-      var path = Outline.path(symbols, Lsp.pos(d.text(), d.caret().index()));
-      for (int i = 0; i < path.size(); i++) {
-        var s = path.get(i);
-        parts.add(k.text("›", Type.SM).color(t.mutedForeground()).key("after-" + i));
+    var file = d.path();
+    if (file.isPresent()) {
+      var segments = Crumbs.segments(m.root(), file.get());
+      int n = segments.size();
+      for (int i = 0; i < n; i++) {
+        var s = segments.get(i);
+        var chosen = i + 1 < n ? segments.get(i + 1).folder() : file.get();
+        var label = k.text(s.label(), Type.SM).color(t.mutedForeground()).maxLines(1).noWrap();
         parts.add(
-            k.text(s.name(), Type.SM)
-                .color(Symbols.color(s.kind(), t))
-                .maxLines(1)
-                .giveUp(2)
-                .key("symbol-" + i));
+            ui.row(
+                    crumb(k, label, at -> via.apply(new Crumbs.ShowFolder(s.folder(), chosen, at)))
+                        .tooltip(s.folder().toString()),
+                    after(k))
+                .gap(t.space(0.5f))
+                .align(Align.CENTER)
+                .giveUp(3 + n - i)
+                .clip()
+                .key("folder-" + i));
       }
     }
-    var copy = d.path().map(p -> (Msg) new Menus.Copy(m.root().relativize(p).toString()));
+    var symbols = Outline.state(m).symbols(d.id());
+    var path =
+        symbols.isEmpty()
+            ? List.<Lsp.Symbol>of()
+            : Outline.path(symbols, Lsp.pos(d.text(), d.caret().index()));
+    var copy = file.map(p -> (Msg) new Menus.Copy(m.root().relativize(p).toString()));
     var outline =
         PadCommands.keyLabel("go.symbol-in-file", m.keymap(), Platform.current())
             .map(keys -> "Show Symbol Outline  " + keys)
             .orElse("Show Symbol Outline");
-    var row =
-        ui.row(parts)
-            .gap(t.space(1.5f))
-            .align(Align.CENTER)
-            .padding(Insets.symmetric(t.space(0.5f), t.space(1)))
-            .radius(t.radius())
-            .hover(Style.empty().background(k.hover()))
-            .onPress(via.apply(new Symbols.ShowInFile()))
-            .tooltip(copy.isPresent() ? outline + " · Right-Click to Copy Path" : outline);
+    var name = k.text(d.name(), Type.SM).color(t.foreground()).maxLines(1).noWrap();
+    Function<Optional<Lsp.Symbol>, Function<Anchor, Msg>> list =
+        chosen ->
+            at ->
+                via.apply(
+                    symbols.isEmpty()
+                        ? new Symbols.ShowInFile()
+                        : new Menus.ShowMenu(new Menus.CrumbSymbols(d.id(), chosen), at));
+    parts.add(
+        crumb(k, name, list.apply(path.isEmpty() ? Optional.empty() : Optional.of(path.getLast())))
+            .tooltip(copy.isPresent() ? outline + " · Right-Click to Copy Path" : outline)
+            .key("path"));
+    for (int i = 0; i < path.size(); i++) {
+      var s = path.get(i);
+      parts.add(after(k).key("after-" + i));
+      var label = k.text(s.name(), Type.SM).color(Symbols.color(s.kind(), t)).maxLines(1).noWrap();
+      parts.add(crumb(k, label, list.apply(Optional.of(s))).giveUp(2).clip().key("symbol-" + i));
+    }
+    var row = ui.row(parts).gap(t.space(0.5f)).align(Align.CENTER);
     if (copy.isPresent()) {
       row = row.onContextMenu(_ -> via.apply(copy.get()));
     }
     return ui.row(row, ui.spacer()).grow(1).width(0);
+  }
+
+  /** One segment of the breadcrumbs: {@code label}, which a press opens a list beside. */
+  private static Node.Box<Msg> crumb(Kit<Msg> k, Node<Msg> label, Function<Anchor, Msg> press) {
+    var t = k.theme();
+    return k.ui()
+        .row(label)
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(0.5f), t.space(1)))
+        .radius(t.radius())
+        .hover(Style.empty().background(k.hover()))
+        .onPressAt(press);
+  }
+
+  private static Node.Text<Msg> after(Kit<Msg> k) {
+    return k.text("\u203a", Type.SM).color(k.theme().mutedForeground()).noWrap();
   }
 
   /**

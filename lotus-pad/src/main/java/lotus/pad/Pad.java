@@ -1343,6 +1343,7 @@ public final class Pad {
           Trusting.Msg,
           MdPreview.Msg,
           Outline.Msg,
+          Crumbs.Msg,
           Problems.Msg,
           Workbench.Msg,
           Decor.Msg,
@@ -2229,6 +2230,7 @@ public final class Pad {
       case Servers.Msg s -> Servers.background(s);
       case ProjectSearch.Msg s -> ProjectSearch.background(s);
       case Outline.Msg o -> Outline.background(o);
+      case Crumbs.Msg c -> Crumbs.background(c);
       case Decor.Msg d -> Decor.background(d);
       case Problems.Msg o -> Problems.background(o);
       case Saves.Msg s -> Saves.background(s);
@@ -2630,6 +2632,7 @@ public final class Pad {
       case Tasks.Msg x -> Tasks.update(m, x, env);
       case ProjectSearch.Msg x -> ProjectSearch.update(m, x, env);
       case Outline.Msg x -> Outline.update(m, x, env);
+      case Crumbs.Msg x -> Crumbs.update(m, x);
       case Pictures.Msg x -> Pictures.update(m, x);
       case Runnables.Msg x -> Runnables.update(m, x, env);
       case Decor.Msg x -> Decor.update(m, x, env);

@@ -37,6 +37,7 @@ import lotus.pad.commands.Command;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Picked;
 import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.Lsp;
 import lotus.pad.text.CopyTrim;
 import lotus.pad.text.SelectedLines;
 
@@ -89,6 +90,8 @@ final class Menus {
           TerminalTab,
           Selection,
           Controls,
+          CrumbFolder,
+          CrumbSymbols,
           AddToAgent,
           AgentRow,
           Pick {}
@@ -133,6 +136,25 @@ final class Menus {
    * ({@link Toolbar}).
    */
   record Controls() implements Target {}
+
+  /**
+   * A breadcrumb's folder: its {@code entries} as the folder panel shows them, {@code chosen} (the
+   * next folder on the way, or the file) checked.
+   */
+  record CrumbFolder(Path folder, Path chosen, List<Disk.Entry> entries) implements Target {
+    public CrumbFolder {
+      Objects.requireNonNull(folder, "folder");
+      Objects.requireNonNull(chosen, "chosen");
+      entries = List.copyOf(entries);
+    }
+  }
+
+  /** The symbols of document {@code doc} from a breadcrumb, {@code chosen} checked. */
+  record CrumbSymbols(int doc, Optional<Lsp.Symbol> chosen) implements Target {
+    public CrumbSymbols {
+      Objects.requireNonNull(chosen, "chosen");
+    }
+  }
 
   /**
    * A terminal's tab in the panel under the editor: move it to the editor area, clear it, close it.
@@ -915,6 +937,8 @@ final class Menus {
       case Text(var served) -> out.addAll(text(m, served));
       case Selection() -> out.addAll(Toolbar.selection(m));
       case Controls() -> out.addAll(Toolbar.controls(m));
+      case CrumbFolder c -> out.addAll(Crumbs.folderEntries(c));
+      case CrumbSymbols c -> out.addAll(Crumbs.symbolEntries(m, c));
       case Plus() -> {
         out.add(item("Add files…", new Harness.Attach(false)).icon(Icons.PAPERCLIP));
         out.add(item("Add a folder…", new Harness.Attach(true)).icon(Icons.FOLDER));

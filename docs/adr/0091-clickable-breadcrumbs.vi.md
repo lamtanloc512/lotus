@@ -1,0 +1,17 @@
+# 91. Breadcrumbs bấm được
+
+> Bản đọc tiếng Việt của [0091-clickable-breadcrumbs.md](0091-clickable-breadcrumbs.md). Sửa bản này thì sửa bản kia trong cùng commit.
+
+- **Ngày:** 2026-12-08
+- **Trạng thái:** Đã chấp nhận
+- **Bối cảnh:** Breadcrumbs phía trên mỗi editor ([0063](0063-editor-toolbar.vi.md)) là một chuỗi cho đường dẫn và một cú bấm cho cả thanh (Go to Symbol in File). Chủ dự án muốn từng đoạn bấm được và mở đúng thứ nó gọi tên, như breadcrumbs của JetBrains và VS Code.
+
+## Quyết định
+
+Thanh là một hàng các đoạn, mỗi đoạn bấm riêng; `Crumbs` giữ những gì chúng mở, thuần trừ một command.
+
+- **Thư mục.** Thư mục dự án theo tên, rồi từng thư mục xuống tới thư mục chứa file (`Crumbs.segments`; file ngoài dự án thì có mọi thư mục của đường dẫn từ gốc), mỗi đoạn theo sau là `›`. Bấm vào thì thư mục đó được liệt kê thành menu cạnh đoạn (`Crumbs.ShowFolder` → một command chạy `Disk.list` → `Crumbs.Listed` → `Menus.CrumbFolder`): tên thư mục làm tiêu đề, các mục như panel thư mục hiện (`Workbench.shown`: file ẩn và loại trừ theo cài đặt của panel, cách sắp xếp của nó), thư mục có icon thư mục, file có icon file, thư mục kế tiếp trên đường (hoặc chính file) được đánh dấu, tối đa `Crumbs.MAX_ENTRIES` (200) và một dòng `N more` bị tắt. Chọn file thì mở thành tab xem trước (`Pad.Open(file, false)`); chọn thư mục thì nó tự liệt kê tại chỗ (`Crumbs.Into`, giữ nguyên chỗ neo của menu). Liệt kê lỗi thì hiện thông báo. Mỗi đoạn thư mục là một box riêng kèm `›` của nó, bị cắt cả khối khi thanh hẹp, thư mục ngoài cùng trước (`giveUp`), để tên file và các symbol ở lại lâu nhất.
+- **File và các symbol.** Tên file, rồi các symbol chứa con trỏ (`Outline.path`, không đổi), theo màu của loại. Bấm tên file thì liệt kê các symbol của file, symbol của con trỏ được đánh dấu; bấm một symbol thì liệt kê với symbol đó được đánh dấu (`Menus.CrumbSymbols`, các dòng từ `Crumbs.symbolRows`: outline theo thứ tự, thụt theo độ sâu, icon của loại, tối đa `Crumbs.MAX_SYMBOLS` (200)); chọn một cái thì đi tới đó qua `Outline.Go` (nên Go Back quay lại được). Khi chưa có outline (không có server, hoặc chưa trả lời) thì tên file mở Go to Symbol in File như trước. Chuột phải bất cứ đâu trên thanh vẫn chép đường dẫn tương đối.
+- **Chi phí.** Các symbol là outline mà `Outline.follow` vốn đã giữ cho nội dung của tài liệu đang hiện ([0053](0053-outline.vi.md)); di chuyển con trỏ chỉ tính lại `Outline.path` trên đó và không hỏi server, còn sửa chữ thì hỏi một lần khi chữ đứng yên 400 ms. Thư mục chỉ được đọc khi đoạn của nó được bấm, trong một command. Thanh có thêm vài box (mỗi thư mục một box) so với một dòng chữ trước đây; số đo `LongBench frames` ở `docs/research/stability.vi.md`.
+
+Luật trong `CrumbsLawsTest`: các đoạn đi xuống từng thư mục một tới thư mục chứa file và mỗi đoạn chứa file; trong dự án, nhãn của chúng ghép với tên file là `Toolbar.place`; ngoài dự án thì bắt đầu từ gốc đường dẫn; giới hạn giữ phần đầu và đếm phần còn lại; các dòng symbol là phần đầu của outline theo thứ tự, nhiều nhất một dòng được đánh dấu, và đúng là symbol được bấm khi nó được hiện. Headless trong `ToolbarTest` (danh sách một thư mục với đường đi được đánh dấu, chọn file thì mở; chọn thư mục thì tự liệt kê tại chỗ; bấm symbol liệt kê các symbol của file với nó được đánh dấu, chọn thì đi tới; tên file đánh dấu symbol của con trỏ; con trỏ di chuyển làm đổi symbol mà không hỏi lại server). Ảnh từ `NavigationShots`.

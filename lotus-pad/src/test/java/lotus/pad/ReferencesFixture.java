@@ -147,6 +147,46 @@ final class ReferencesFixture {
       return definitions;
     }
 
+    /** The type of a file and its {@code handle} methods, read from the file as it is on disk. */
+    @Override
+    public List<Lsp.Symbol> documentSymbols(Path file) throws IOException {
+      var lines = Files.readAllLines(file);
+      var out = new ArrayList<Lsp.Symbol>();
+      int last = Math.max(0, lines.size() - 1);
+      for (int n = 0; n < lines.size(); n++) {
+        var line = lines.get(n);
+        int type = Math.max(line.indexOf("class "), line.indexOf("interface "));
+        if (type >= 0 && line.startsWith("public")) {
+          int from = line.indexOf(' ', type) + 1;
+          var name = line.substring(from, line.indexOf(' ', from));
+          out.add(symbol(file, name, Lsp.SymbolKind.CLASS, n, from, 0, last));
+        }
+        int method = line.indexOf("void handle");
+        if (method >= 0) {
+          int from = method + 5;
+          var name = line.substring(from, line.indexOf('(', from));
+          int end = n;
+          while (end < last && !lines.get(end).equals("    }")) {
+            end++;
+          }
+          out.add(symbol(file, name + "(EzyPacket)", Lsp.SymbolKind.FUNCTION, n, from, 1, end));
+        }
+      }
+      return out;
+    }
+
+    private static Lsp.Symbol symbol(
+        Path file, String name, Lsp.SymbolKind kind, int line, int from, int depth, int last) {
+      var at = new Lsp.Span(new Lsp.Pos(line, from), new Lsp.Pos(line, from + name.length()));
+      return new Lsp.Symbol(
+          name,
+          kind,
+          "",
+          new Lsp.Location(file, at),
+          depth,
+          new Lsp.Span(new Lsp.Pos(line, 0), new Lsp.Pos(last, 5)));
+    }
+
     @Override
     public List<Lsp.Location> references(Path file, Lsp.Pos at) throws IOException {
       references++;
