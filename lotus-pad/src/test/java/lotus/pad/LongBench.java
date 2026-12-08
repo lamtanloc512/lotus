@@ -2,6 +2,7 @@ package lotus.pad;
 
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import lotus.a2ui.Json;
 import lotus.a2ui.Signal;
@@ -26,8 +27,11 @@ import lotus.render.SkiaText;
  * encodes. Not a test: {@code mvn verify} never runs it. Modes {@code frames} ({@code
  * -Dbench.items=100,500,2000}), {@code apply}, {@code codec}, {@code grow} ({@code
  * -Dbench.grow=3000}), {@code clicks} (the press of a double and of a triple click that selects
- * rendered text) and {@code review} (a session's review of {@code -Dbench.files=127} changed files
- * of 40 lines: opening it, a frame after a message, the wheel through it).
+ * rendered text), {@code review} (a session's review of {@code -Dbench.files=127} changed files of
+ * 40 lines: opening it, a frame after a message, the wheel through it) and {@code panels} (the
+ * wheel over the folder panel with {@code -Dbench.rows=2000} files, over the editor and over the
+ * conversation beside it: a trackpad's exact amounts and a mouse wheel's notches, the cost of each
+ * step and how far the content jumps between two frames).
  *
  * <pre>
  * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.LongBench frames apply codec
@@ -104,6 +108,11 @@ final class LongBench {
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         for (var n : System.getProperty("bench.files", "127").split(","))
           review(theme, skia, Integer.parseInt(n));
+      }
+    }
+    if (which.contains("panels")) {
+      try (var skia = SkiaText.of(theme.fonts().sans())) {
+        panels(theme, skia, Integer.getInteger("bench.rows", 2000));
       }
     }
     if (which.contains("apply")) apply();
@@ -213,6 +222,104 @@ final class LongBench {
         windowed,
         240,
         through.max());
+  }
+
+  /**
+   * The wheel where the pointer rests: over the folder panel ({@code rows} files open in it), the
+   * editor and the conversation beside it. A trackpad turns 6 px an event, a frame each; a mouse
+   * wheel turns a 40 px notch every sixth frame. Per spot: what an event costs (Tick and Wheel),
+   * what a frame costs (painted as macOS paints with {@code -Dbench.record=true}), and the largest
+   * distance the content moves between two frames: a notch that jumps moves 40 px in one frame, one
+   * that glides less.
+   */
+  static void panels(Theme theme, SkiaText skia, int rows) throws Exception {
+    var root = Files.createTempDirectory("lb-panels");
+    var dirs = new ArrayList<Path>();
+    for (int d = 0; d < 10; d++) {
+      var dir = Files.createDirectory(root.resolve("pkg" + d));
+      dirs.add(dir);
+      for (int f = 0; f < rows / 10; f++) {
+        Files.writeString(dir.resolve("File" + f + ".java"), "");
+      }
+    }
+    var file = Files.writeString(root.resolve("Step.java"), FrameBench.java(3_000));
+    var rig =
+        FrameBench.Rig.start(
+            root,
+            theme,
+            skia,
+            h -> {
+              h.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file, true));
+              h.settle();
+              for (var dir : dirs) {
+                h.send(new Pad.Toggle(dir)).settle();
+              }
+            });
+    rig.state =
+        rig.state.harness(rig.state.harness().put(FrameBench.transcript(500, Session.Phase.IDLE)));
+    if (!rig.state.harness().layout().right()) {
+      rig.queue.add(new Harness.ToggleRight());
+    }
+    rig.warm(40);
+    System.out.printf(
+        Locale.ROOT,
+        "panels: %d files in the folder panel, %,d layout boxes (median/p95, alloc per call)%n",
+        rows,
+        count(rig.measured.root()));
+    var spots = new LinkedHashMap<String, Point>();
+    spots.put("folder", Point.of(120, 400));
+    spots.put("editor", Point.of(600, 400));
+    spots.put("beside", Point.of(1050, 400));
+    for (var spot : spots.entrySet()) {
+      var at = spot.getValue();
+      rig.feed(new Interaction.PointerInput(new Pointer.Move(at)));
+      rig.now += 1;
+      rig.frame();
+      for (boolean notches : List.of(false, true)) {
+        String kind = notches ? "notch" : "trackpad";
+        var event = new Acc(spot.getKey() + " " + kind + " event (tick+wheel)");
+        var frame = new Acc(spot.getKey() + " " + kind + " frame");
+        float jump = 0;
+        int moved = 0;
+        float last = position(rig);
+        for (int i = 0; i < 240; i++) {
+          rig.now += 1.0 / 60;
+          float sign = i < 120 ? 1 : -1;
+          if (!notches || i % 6 == 0) {
+            var wheel = new Interaction.Wheel(at, 0, sign * (notches ? 40 : 6), notches);
+            time(event, () -> rig.feed(wheel));
+          }
+          time(frame, rig::frame);
+          float now = position(rig);
+          jump = Math.max(jump, Math.abs(now - last));
+          moved += now != last ? 1 : 0;
+          last = now;
+        }
+        System.out.printf(
+            Locale.ROOT,
+            "  %s | %s | largest move in a frame %.1f px, %d of 240 frames moved%n",
+            event.toString2(),
+            frame.toString2(),
+            jump,
+            moved);
+      }
+    }
+  }
+
+  /** How far everything that scrolls has scrolled: every scrolling box's offset, every editor's. */
+  private static float position(FrameBench.Rig rig) {
+    float sum = 0;
+    double now = rig.input.now();
+    for (var id : Scrolling.boxes(rig.measured).keySet()) {
+      var at = rig.input.scroll().get(id);
+      if (at != null) {
+        sum += (float) at.track().value(now);
+      }
+    }
+    for (var area : rig.input.areas().values()) {
+      sum += area.scrollY();
+    }
+    return sum;
   }
 
   static void review(Theme theme, SkiaText skia, int files) throws Exception {

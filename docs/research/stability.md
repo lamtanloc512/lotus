@@ -290,6 +290,23 @@ A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its l
 
 - **Still per piece:** the streaming reply's text is joined anew (`r.text() + delta`), so a piece grows with that one reply's length (about one byte a character: 25 KB at 20,000 characters), never with the session's.
 
+### The wheel over a panel (new)
+
+[ADR 0016](../adr/0016-scrolling.md). The report: the editor scrolls smoothly, the folder panel and the right panel do not. `LongBench panels` (new: 2,000 files open in the folder panel, a 3,000-line file in the editor, 500 items in the conversation beside it, the pointer resting on each in turn; a trackpad turns 6 px a frame, a mouse wheel a 40 px notch every sixth frame; `-Dbench.record=true`), Apple M3 Pro, two runs each on `dev` (2c735607) and on the change:
+
+| Case | Before | After |
+|---|---|---|
+| Folder panel, trackpad: event / frame | 0.13, 0.08 / 0.62, 0.52 ms | 0.09, 0.09 / 0.54, 0.57 ms |
+| Folder panel, notch: largest move in a frame | 40 px, 40 of 240 frames moved | 10.9 px, 239 of 240 |
+| Folder panel, notch: frame | 0.41, 0.42 ms, 311, 283 KB | 0.40, 0.40 ms, 293, 297 KB |
+| Conversation beside, notch: largest move in a frame | 40 px, 38 of 240 frames moved | 10.9 px, 238 of 240 |
+| Editor, trackpad: frame | 6.57, 6.82 ms, 3.8 MB | 6.18, 6.60 ms, 3.8 MB |
+| Editor, notch: largest move in a frame | 10.9 px, 239 of 240 | the same |
+
+- **Cost was not the cause.** A trackpad moved every place 6 px a frame, 1:1, at once; a panel's frame cost a tenth of the editor's (no message, no view, no layout; the editor's wheel sends `CaretAt` and builds the view each frame).
+- **Notches were.** Only the editor's branch of `Interaction.wheel` read `Wheel.stepped` and glided; a scrolling box jumped a whole notch in one frame. It now glides on the same spring.
+- `LongBench frames` at 500 and 2,000 items is unchanged: wheel 0.10, 0.10 → 0.11, 0.11 ms and 0.04, 0.05 → 0.05, 0.05 ms, 35 to 42 KB.
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

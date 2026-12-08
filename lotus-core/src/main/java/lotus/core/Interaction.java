@@ -723,8 +723,9 @@ public final class Interaction {
   /**
    * The wheel or trackpad scrolled by ({@code dx}, {@code dy}) logical pixels over {@code at};
    * positive {@code dy} moves toward the end (content goes up), as dragging a scrollbar down does.
-   * {@code stepped} when it turned by notches (a mouse wheel, not a trackpad): an editor then
-   * glides to where the notch takes it ({@link #GLIDE}) instead of jumping there.
+   * {@code stepped} when it turned by notches (a mouse wheel, not a trackpad): an editor or a
+   * scrolling box then glides to where the notch takes it ({@link #GLIDE}) instead of jumping
+   * there.
    */
   public record Wheel(Point at, float dx, float dy, boolean stepped) implements Event {
     /** A wheel that scrolls by exact amounts, as a trackpad does. */
@@ -3806,7 +3807,7 @@ public final class Interaction {
   /** How smooth scrolling moves: quick, no bounce. */
   public static final Spring SCROLL = new Spring(0.35, 0);
 
-  /** How an editor glides to where a mouse wheel's notches take it. */
+  /** How an editor or a scrolling box glides to where a mouse wheel's notches take it. */
   public static final Spring GLIDE = new Spring(0.15, 0);
 
   /**
@@ -3883,21 +3884,21 @@ public final class Interaction {
   }
 
   /**
-   * Scrolls {@code box} to {@code to}: smoothly, or at once (the wheel and trackpad move it
-   * directly).
+   * Scrolls {@code box} to {@code to}: along {@code motion}'s spring, or at once when it is empty
+   * (a trackpad, a pan, a scrollbar drag).
    */
   private static <M> State<M> scrollTo(
-      State<M> s, NodeId id, LayoutBox<M> box, float to, boolean smooth) {
+      State<M> s, NodeId id, LayoutBox<M> box, float to, Optional<Spring> motion) {
     float max = Scrolling.maxOffset(box);
     float clamped = Math.clamp(to, 0, max);
     double now = s.now();
     var old = s.scroll().get(id);
     Track track;
-    if (!smooth || s.motion().reduce()) {
+    if (motion.isEmpty() || s.motion().reduce()) {
       track = Track.at(clamped);
     } else {
       var from = old != null ? old.track() : Track.at(offset(s, id, box));
-      track = from.with(now, SCROLL).retarget(now, clamped);
+      track = from.with(now, motion.get()).retarget(now, clamped);
     }
     var scroll = new HashMap<>(s.scroll());
     // at the end within half a pixel, or within half the range when it is that small (so the start
@@ -3984,6 +3985,7 @@ public final class Interaction {
     if (dy == 0 && dx == 0) {
       return s;
     }
+    boolean glides = stepped && dy != 0 && !s.motion().reduce();
     var over = FocusTree.at(measured, at);
     if (over.isPresent() && over.get().editor().isPresent()) {
       var id = over.get().id();
@@ -3993,7 +3995,6 @@ public final class Interaction {
       var o = ed.assist().options();
       float speed = s.reach().held().contains(Modifier.ALT) ? o.fastScrollSpeed() : o.scrollSpeed();
       var glide = s.scroll().get(Scrolling.glide(id));
-      boolean glides = stepped && dy != 0 && !s.motion().reduce();
       float fromY = glides && glide != null ? (float) glide.track().to() : area.scrollY();
       var moved =
           Editors.clamp(
@@ -4038,10 +4039,10 @@ public final class Interaction {
       if (box == null) {
         continue;
       }
-      float from = offset(state, id, box);
+      float from = glides ? target(state, id, box) : offset(state, id, box);
       float to = Math.clamp(from + dy, 0, Scrolling.maxOffset(box));
       if (to != from) {
-        return scrollTo(state, id, box, to, false);
+        return scrollTo(state, id, box, to, glides ? Optional.of(GLIDE) : Optional.empty());
       }
     }
     return state;
@@ -4063,7 +4064,7 @@ public final class Interaction {
       float from = offset(state, id, box);
       float to = Math.clamp(from - dy, 0, Scrolling.maxOffset(box));
       if (to != from) {
-        state = scrollTo(state, id, box, to, false);
+        state = scrollTo(state, id, box, to, Optional.empty());
       }
     }
     if (dx != 0 && Scrolling.sideways(box)) {
@@ -4137,7 +4138,7 @@ public final class Interaction {
           case END -> Float.POSITIVE_INFINITY;
           default -> from;
         };
-    return to == from ? s : scrollTo(s, id.get(), box, to, true);
+    return to == from ? s : scrollTo(s, id.get(), box, to, Optional.of(SCROLL));
   }
 
   /** The innermost scrolling box at or above {@code id}. */
@@ -4181,7 +4182,7 @@ public final class Interaction {
         to = from + Math.min(bottom - view.bottom(), top - view.y());
       }
       if (to != from) {
-        state = scrollTo(state, id, box, to, true);
+        state = scrollTo(state, id, box, to, Optional.of(SCROLL));
       }
     }
     return state;
@@ -5062,7 +5063,7 @@ public final class Interaction {
       scroll.put(Scrolling.across(thumb.id()), new Scroll(Track.at(to), false, s.now()));
       return s.withScroll(scroll);
     }
-    return scrollTo(s, thumb.id(), box, to, false);
+    return scrollTo(s, thumb.id(), box, to, Optional.empty());
   }
 
   /**

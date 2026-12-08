@@ -290,6 +290,23 @@ Danh sách item của session là một `Seq` (lotus-agent: một trie bất bi�
 
 - **Vẫn tốn theo mỗi mẩu:** chữ của reply đang stream được nối lại (`r.text() + delta`), nên một mẩu lớn dần theo độ dài của chính reply đó (khoảng một byte mỗi ký tự: 25 KB ở 20.000 ký tự), không bao giờ theo độ dài session.
 
+### Cuộn chuột trên một panel (mới)
+
+[ADR 0016](../adr/0016-scrolling.vi.md). Báo cáo: editor cuộn mượt, bảng thư mục và panel bên phải thì không. `LongBench panels` (mới: 2.000 file mở trong bảng thư mục, một file 3.000 dòng trong editor, 500 mục trong cuộc trò chuyện bên cạnh, con trỏ lần lượt đặt trên từng chỗ; trackpad cuộn 6 px mỗi frame, chuột cuộn một nấc 40 px mỗi sáu frame; `-Dbench.record=true`), Apple M3 Pro, mỗi bên chạy hai lần trên `dev` (2c735607) và trên thay đổi:
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| Bảng thư mục, trackpad: event / frame | 0,13, 0,08 / 0,62, 0,52 ms | 0,09, 0,09 / 0,54, 0,57 ms |
+| Bảng thư mục, nấc chuột: bước dời lớn nhất trong một frame | 40 px, 40 trên 240 frame có dời | 10,9 px, 239 trên 240 |
+| Bảng thư mục, nấc chuột: frame | 0,41, 0,42 ms, 311, 283 KB | 0,40, 0,40 ms, 293, 297 KB |
+| Cuộc trò chuyện bên cạnh, nấc chuột: bước dời lớn nhất trong một frame | 40 px, 38 trên 240 frame có dời | 10,9 px, 238 trên 240 |
+| Editor, trackpad: frame | 6,57, 6,82 ms, 3,8 MB | 6,18, 6,60 ms, 3,8 MB |
+| Editor, nấc chuột: bước dời lớn nhất trong một frame | 10,9 px, 239 trên 240 | như cũ |
+
+- **Không phải do giá.** Trackpad dời mọi chỗ 6 px mỗi frame, đúng 1:1, ngay lập tức; một frame của panel tốn một phần mười frame của editor (không message, không view, không layout; cuộn trong editor gửi `CaretAt` và dựng lại view mỗi frame).
+- **Mà do nấc chuột.** Chỉ nhánh editor của `Interaction.wheel` đọc `Wheel.stepped` và trượt; box cuộn thì nhảy trọn một nấc trong một frame. Giờ nó trượt theo cùng spring.
+- `LongBench frames` ở 500 và 2.000 mục không đổi: wheel 0,10, 0,10 → 0,11, 0,11 ms và 0,04, 0,05 → 0,05, 0,05 ms, 35 đến 42 KB.
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:
