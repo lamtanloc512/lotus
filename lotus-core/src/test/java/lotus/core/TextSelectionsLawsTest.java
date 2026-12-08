@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.api.Ui;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -130,6 +131,43 @@ class TextSelectionsLawsTest {
     parts.forEach(p -> bare.append(p.piece().content(), p.from(), p.to()));
     assertThat(TextSelections.copied(parts).replace("\n", ""))
         .isEqualTo(bare.toString().replace("\n", ""));
+  }
+
+  /**
+   * Law: texts that flow in one wrapping row copy joined, whatever lines it breaks them onto: a
+   * word broken into fragments copies whole.
+   */
+  @Property
+  void textsOfOneFlowCopyJoined(@ForAll("words") List<Word> words) {
+    var flow = NodeId.ROOT.child(99);
+    var pieces =
+        pieces(words).stream()
+            .map(p -> new TextSelections.Piece(p.id(), p.box(), p.dx(), p.dy(), flow))
+            .toList();
+    var all =
+        copied(
+            pieces,
+            new TextSelection.Mark(pieces.getFirst().id(), 0),
+            new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length()));
+    assertThat(all).isEqualTo(String.join("", words.stream().map(Word::content).toList()));
+  }
+
+  @Example
+  void aWrappingRowOfFragmentsCopiesWithoutLineBreaks() {
+    var ui = Ui.<Object>of();
+    var row =
+        ui.row(ui.text("~/.claude/"), ui.text("teams/"), ui.text("{team}.json"))
+            .wraps()
+            .selectable();
+    var placed = Layout.measure(row, Size.of(80, 200), TextMeasurer.monospace());
+    var pieces = TextSelections.pieces(placed);
+    assertThat(pieces.get(0).box().bounds().y()).isLessThan(pieces.get(2).box().bounds().y());
+    assertThat(
+            copied(
+                pieces,
+                new TextSelection.Mark(pieces.getFirst().id(), 0),
+                new TextSelection.Mark(pieces.getLast().id(), pieces.getLast().content().length())))
+        .isEqualTo("~/.claude/teams/{team}.json");
   }
 
   @Example
