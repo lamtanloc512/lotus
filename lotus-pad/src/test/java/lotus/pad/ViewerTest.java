@@ -23,6 +23,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
 import lotus.pad.files.Disk;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;

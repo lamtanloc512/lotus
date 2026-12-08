@@ -30,6 +30,8 @@ import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.lsp.LanguagePort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;

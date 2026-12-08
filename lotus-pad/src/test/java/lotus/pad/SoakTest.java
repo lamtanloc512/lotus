@@ -20,6 +20,8 @@ import lotus.core.TextMeasurer;
 import lotus.core.vt.Screen;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.files.Disk;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessEvent;

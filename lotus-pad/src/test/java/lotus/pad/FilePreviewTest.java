@@ -25,6 +25,7 @@ import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.FilePreview;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.syntax.Languages;
 import net.jqwik.api.Example;

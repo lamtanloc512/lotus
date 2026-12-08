@@ -18,6 +18,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Fonts;
 import lotus.kit.Look;
+import lotus.pad.agent.AgentPort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;

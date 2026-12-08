@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import lotus.pad.agent.Mentions;
 import lotus.pad.text.Search;
 
 /**

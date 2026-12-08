@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lotus.api.Result;
+import lotus.pad.agent.ClaudeTrust;
 import lotus.pad.lsp.Trust;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;

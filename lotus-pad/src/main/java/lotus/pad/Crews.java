@@ -27,6 +27,8 @@ import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.agent.Bots;
+import lotus.pad.agent.CrewDesk;
 
 /**
  * Sessions an agent starts with the user's bots ({@link Bots}): the window's side of {@link

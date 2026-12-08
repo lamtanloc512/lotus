@@ -15,6 +15,7 @@ import lotus.core.LayoutBox;
 import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.Lsp;
 import lotus.render.RenderOptions;

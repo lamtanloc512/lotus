@@ -22,6 +22,8 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentSetup;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.lsp.LanguagePort;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterEach;

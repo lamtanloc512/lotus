@@ -33,6 +33,8 @@ import lotus.git.GitPort;
 import lotus.kit.Icons;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.lsp.LanguagePort;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;

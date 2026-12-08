@@ -20,6 +20,7 @@ import lotus.api.Rope;
 import lotus.api.Syntax;
 import lotus.api.TextRange;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
 import lotus.pad.syntax.Languages;
 import lotus.pad.text.Chars;
 

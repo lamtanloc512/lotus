@@ -28,6 +28,8 @@ import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.commands.Command;
 import lotus.pad.commands.Keymap;
 import lotus.pad.lsp.LanguagePort;

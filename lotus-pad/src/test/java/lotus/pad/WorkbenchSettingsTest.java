@@ -24,6 +24,8 @@ import lotus.core.TextMeasurer;
 import lotus.git.Git;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.commands.Command;
 import lotus.pad.files.Disk;
 import lotus.pad.lsp.LanguagePort;

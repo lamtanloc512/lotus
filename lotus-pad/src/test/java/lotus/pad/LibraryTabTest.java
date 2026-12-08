@@ -18,6 +18,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.agent.AgentPort;
 import lotus.pad.lsp.LanguagePort;
 import lotus.pad.lsp.LibraryStore;
 import lotus.pad.lsp.Lsp;

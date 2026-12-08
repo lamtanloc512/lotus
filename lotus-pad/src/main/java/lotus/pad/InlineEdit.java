@@ -14,6 +14,7 @@ import lotus.api.Node;
 import lotus.api.Result;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.agent.AgentPort;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.Chars;
 

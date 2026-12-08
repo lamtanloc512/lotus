@@ -12,6 +12,7 @@ import lotus.api.Style;
 import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Type;
+import lotus.pad.agent.Excerpt;
 import lotus.pad.syntax.Languages;
 
 /**

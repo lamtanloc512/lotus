@@ -19,6 +19,7 @@ import lotus.git.GitPort;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.look.ExtensionIndex;
 import lotus.pad.look.ThemeChoice;
 import lotus.pad.lsp.LanguagePort;

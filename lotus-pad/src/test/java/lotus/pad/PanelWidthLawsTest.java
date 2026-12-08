@@ -24,6 +24,8 @@ import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.SessionStore;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;
