@@ -37,7 +37,14 @@ class RunnablesLawsTest {
   @Provide
   Arbitrary<Clazz> classes() {
     var names = Arbitraries.strings().withCharRange('a', 'z').ofMinLength(2).ofMaxLength(8);
-    var methods = names.map(n -> "m" + n).list().ofMinSize(1).ofMaxSize(8).uniqueElements();
+    var methods =
+        names
+            .map(n -> "m" + n)
+            .filter(m -> !m.equals("main"))
+            .list()
+            .ofMinSize(1)
+            .ofMaxSize(8)
+            .uniqueElements();
     return methods.flatMap(ms ->
         Combinators.combine(
                 names.map(n -> Character.toUpperCase(n.charAt(0)) + n.substring(1) + "Test"),
@@ -93,6 +100,24 @@ class RunnablesLawsTest {
           .contains(
               "-Dtest=" + c.name() + (r.kind() == Runnables.Kind.TEST ? "#" + r.name() : " "));
     }
+  }
+
+  @Example
+  void aVoidMainInATestClassIsAMainNotATest() {
+    var text =
+        """
+        package app.core;
+
+        class AaTest {
+            @Test
+            void mab() {}
+
+            void main() {}
+        }
+        """;
+    assertThat(Runnables.find("Java", text))
+        .extracting(Runnables.Runnable::kind)
+        .containsExactly(Runnables.Kind.SUITE, Runnables.Kind.TEST, Runnables.Kind.MAIN);
   }
 
   @Example
