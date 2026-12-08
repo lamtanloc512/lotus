@@ -50,6 +50,8 @@ import lotus.pad.agent.FilePreview;
  * @param asks what the user picked so far on each card of an agent's questions ({@link
  *     QuestionCard}), by {@link #card} of the session and the call that asks; kept only while the
  *     call asks
+ * @param signIns how Claude Code's MCP servers stand in each folder, and the sign-ins under way
+ *     ({@link McpSignIns}, ADR 0104)
  */
 record Chat(
     Set<String> flipped,
@@ -66,7 +68,8 @@ record Chat(
     Map<Path, AgentSetup> setups,
     Map<String, Json> forms,
     Map<String, Image> pictures,
-    Map<String, QuestionCard> asks) {
+    Map<String, QuestionCard> asks,
+    McpSignIns signIns) {
 
   /** The least and most of the panel's height the sections above Changes take. */
   static final float SPLIT_MIN = 0.15f, SPLIT_MAX = 0.85f;
@@ -86,6 +89,7 @@ record Chat(
     forms = Map.copyOf(forms);
     pictures = Map.copyOf(pictures);
     asks = Map.copyOf(asks);
+    Objects.requireNonNull(signIns, "signIns");
   }
 
   static final Chat EMPTY =
@@ -104,7 +108,8 @@ record Chat(
           Map.of(),
           Map.of(),
           Map.of(),
-          Map.of());
+          Map.of(),
+          McpSignIns.EMPTY);
 
   /** The right-hand panel's sections, top to bottom. */
   enum Section {
@@ -250,7 +255,7 @@ record Chat(
     }
     return new Chat(
         set, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** Part {@code key}'s long text shown whole, or clipped again. */
@@ -261,7 +266,7 @@ record Chat(
     }
     return new Chat(
         flipped, set, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** Section {@code s} folded to its header, or opened again. */
@@ -272,14 +277,14 @@ record Chat(
     }
     return new Chat(
         flipped, unclipped, set, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** This with {@code shown} as how the Customize section shows. */
   Chat customize(Customize.Shown shown) {
     return new Chat(
         flipped, unclipped, folded, shown, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /**
@@ -299,7 +304,7 @@ record Chat(
   Chat split(float at) {
     return new Chat(
         flipped, unclipped, folded, customize, at, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** The models {@code host} lists, as far as they were asked for: none for a host nobody asked. */
@@ -318,7 +323,7 @@ record Chat(
     map.put(m.host(), m);
     return new Chat(
         flipped, unclipped, folded, customize, split, map, running, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /**
@@ -339,7 +344,7 @@ record Chat(
   Chat running(ModelMenu.Backend b) {
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, b, took, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** What runs the model, as the panel names it. */
@@ -362,7 +367,7 @@ record Chat(
     }
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, map, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** Comments queued for {@code id}. */
@@ -383,7 +388,7 @@ record Chat(
     }
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, map,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
   }
 
   /** Without what session {@code id} had open or picked: the session is gone. */
@@ -392,7 +397,7 @@ record Chat(
     map.remove(id);
     return new Chat(
             flipped, unclipped, folded, customize, split, catalogs, running, took, map, reviews,
-            overview, setups, forms, pictures, asks)
+            overview, setups, forms, pictures, asks, signIns)
         .review(id, List.of())
         .settled(id, Set.of());
   }
@@ -401,7 +406,7 @@ record Chat(
   Chat overview(boolean shown) {
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        shown, setups, forms, pictures, asks);
+        shown, setups, forms, pictures, asks, signIns);
   }
 
   /** Session {@code id}'s last turn took {@code seconds}. */
@@ -410,7 +415,14 @@ record Chat(
     map.put(id, seconds);
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, map, previews, reviews,
-        overview, setups, forms, pictures, asks);
+        overview, setups, forms, pictures, asks, signIns);
+  }
+
+  /** This with {@code s} as how Claude Code's MCP servers stand and the sign-ins under way. */
+  Chat signIns(McpSignIns s) {
+    return new Chat(
+        flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
+        overview, setups, forms, pictures, asks, s);
   }
 
   /** What the agent may use in {@code root}, as last read; empty until read. */
@@ -424,7 +436,7 @@ record Chat(
     map.put(root, setup);
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, map, forms, pictures, asks);
+        overview, map, forms, pictures, asks, signIns);
   }
 
   /** What the user entered on the generated surface {@code key}: its model, if they changed it. */
@@ -438,7 +450,7 @@ record Chat(
     map.put(key, model);
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, map, pictures, asks);
+        overview, setups, map, pictures, asks, signIns);
   }
 
   /**
@@ -450,7 +462,7 @@ record Chat(
     map.put(address, picture);
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, map, asks);
+        overview, setups, forms, map, asks, signIns);
   }
 
   /** What the user picked so far on the card of session {@code session}'s call {@code call}. */
@@ -478,7 +490,7 @@ record Chat(
   private Chat withAsks(Map<String, QuestionCard> map) {
     return new Chat(
         flipped, unclipped, folded, customize, split, catalogs, running, took, previews, reviews,
-        overview, setups, forms, pictures, map);
+        overview, setups, forms, pictures, map, signIns);
   }
 
   /**

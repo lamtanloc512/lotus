@@ -28,6 +28,7 @@ import lotus.agent.Context;
 import lotus.agent.CrewServer;
 import lotus.agent.Hooks;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
 import lotus.agent.PluginStore;
@@ -1004,6 +1005,34 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
       return agent != null && agent.background(session);
     }
     return false; // Codex runs its commands itself and cannot move one
+  }
+
+  /** How long a sign-in to an MCP server waits for the user in the browser. */
+  private static final Duration SIGN_IN = Duration.ofMinutes(5);
+
+  @Override
+  public List<McpStatus> claudeMcp(Path root) {
+    var c = claude;
+    return c.map(x -> x.mcpServers(root)).orElse(List.of());
+  }
+
+  @Override
+  public List<McpStatus> checkClaudeMcp(Path root) throws IOException {
+    var c = claude();
+    if (c.isEmpty()) {
+      throw new IOException("Claude Code is not installed");
+    }
+    return c.get().checkMcp(root);
+  }
+
+  @Override
+  public McpStatus signInClaudeMcp(Path root, String server, Consumer<String> open)
+      throws IOException {
+    var c = claude();
+    if (c.isEmpty()) {
+      throw new IOException("Claude Code is not installed");
+    }
+    return c.get().signIn(root, server, open, SIGN_IN);
   }
 
   @Override

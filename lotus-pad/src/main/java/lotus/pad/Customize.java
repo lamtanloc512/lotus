@@ -410,16 +410,21 @@ final class Customize {
     return h.layout().root(h.session().id(), m.root());
   }
 
-  /** Reads what the agent may use in the shown session's folder. */
+  /**
+   * Reads what the agent may use in the shown session's folder, and how Claude Code last said its
+   * MCP servers stand there ({@link McpSignIns}).
+   */
   static Cmd<Pad.Msg> read(Pad.Model m, Pad.Env env) {
     var root = root(m);
     var agent = env.agent();
-    return Cmd.perform(
-        () -> agent.setup(root),
-        r ->
-            r.fold(
-                s -> new Was(root, s),
-                e -> new Failed("Could not read the agent's skills and plugins", e)));
+    return Cmd.batch(
+        Cmd.perform(
+            () -> agent.setup(root),
+            r ->
+                r.fold(
+                    s -> new Was(root, s),
+                    e -> new Failed("Could not read the agent's skills and plugins", e))),
+        McpSignIns.look(root, env));
   }
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {

@@ -2950,7 +2950,12 @@ final class Harness {
                 .orElse(Next.of(m));
         yield h.byId(id).isEmpty()
             ? next
-            : Next.of(next.state(), Cmd.batch(next.cmd(), follow(id, env)));
+            : Next.of(
+                next.state(),
+                Cmd.batch(
+                    next.cmd(),
+                    follow(id, env),
+                    McpSignIns.look(h.layout().root(id, m.root()), env)));
       }
       case Woke(var id) -> {
         var s = h.byId(id).filter(x -> !x.busy());

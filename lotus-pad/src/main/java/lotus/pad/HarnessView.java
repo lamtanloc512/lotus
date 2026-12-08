@@ -271,6 +271,8 @@ final class HarnessView {
     if (h.layout().asksGit(s.id())) {
       keyed.add(entering(gitAsk(m, s, k), k).key("git-ask"));
     }
+    McpSignIns.card(s, h.layout().root(s.id(), m.root()), h.layout().chat().signIns(), k)
+        .ifPresent(card -> keyed.add(entering(card, k).key("mcp-sign-in")));
     if (s.phase() == Session.Phase.ASKING) {
       var asked = QuestionCard.asked(s);
       if (!asked.isEmpty()) {

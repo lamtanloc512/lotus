@@ -1,10 +1,12 @@
 package lotus.pad;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import lotus.agent.McpStatus;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.Origin;
@@ -130,6 +132,8 @@ final class SetupView {
                     + " Claude Code does not load them here.",
                 Type.XS)
             .color(t.mutedForeground()));
+    var signIns = m.harness().layout().chat().signIns();
+    out.add(claude(k, root, signIns));
     var scope =
         k.segmented(
             k.segment("Global", !project, new Scope(false), Kit.Size.XS),
@@ -190,7 +194,7 @@ final class SetupView {
           continue;
         }
         if (found++ < SHOWN) {
-          rows.add(row(k, setup, e, project).key(e.item().key()));
+          rows.add(row(k, setup, e, project, root, signIns).key(e.item().key()));
         }
       }
       if (found == 0) {
@@ -243,8 +247,99 @@ final class SetupView {
     return e.inPlugin() ? "In " + e.plugin() : e.origin().title();
   }
 
+  /**
+   * Where Claude Code's MCP sign-ins stand in {@code root} (ADR 0104): a Sign in button for each
+   * server that waits for one, a line when none waits, and a check, which asks a Claude Code of its
+   * own, before it has run there.
+   */
+  static Node.Box<Pad.Msg> claude(Kit<Pad.Msg> k, Path root, McpSignIns signIns) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (signIns.checking().contains(root)) {
+      return ui.row(
+              k.spinner(12, t.mutedForeground()).key("spin"),
+              k.text("Asking Claude Code how its MCP servers stand…", Type.XS)
+                  .color(t.mutedForeground())
+                  .key("said"))
+          .gap(t.space(2))
+          .align(Align.CENTER);
+    }
+    var check =
+        k.button(
+                signIns.knows(root) ? "Check again" : "Check sign-ins",
+                new McpSignIns.Check(root),
+                Kit.Variant.GHOST,
+                Kit.Size.XS)
+            .key("check");
+    var waiting = signIns.waiting(root);
+    if (waiting.isEmpty()) {
+      return ui.row(
+              k.text(
+                      signIns.knows(root)
+                          ? "Claude Code needs no sign-in for its MCP servers here."
+                          : "Claude Code has not said yet which of its MCP servers want a sign-in"
+                              + " here.",
+                      Type.XS)
+                  .color(t.mutedForeground())
+                  .grow(1)
+                  .key("said"),
+              check)
+          .gap(t.space(2))
+          .align(Align.CENTER);
+    }
+    var buttons =
+        ui.each(
+            waiting.subList(0, Math.min(SHOWN, waiting.size())),
+            McpStatus::server,
+            w -> signInButton(k, root, w.server(), signIns));
+    return ui.column(
+            ui.row(
+                    k.icon(Icons.LOCK, 13).color(t.warning()).key("icon"),
+                    k.text(
+                            (waiting.size() == 1
+                                    ? "One of Claude Code's MCP servers waits"
+                                    : waiting.size() + " of Claude Code's MCP servers wait")
+                                + " for you to sign in. Sign in opens the page in your browser;"
+                                + " Claude Code keeps the sign-in.",
+                            Type.XS)
+                        .color(t.mutedForeground())
+                        .grow(1)
+                        .key("said"),
+                    check)
+                .gap(t.space(2))
+                .align(Align.CENTER)
+                .key("head"),
+            ui.row(buttons).gap(t.space(1)).wraps().key("servers"))
+        .gap(t.space(1.5f));
+  }
+
+  /** The button that signs in to Claude Code's {@code server}, or a line while it does. */
+  private static Node<Pad.Msg> signInButton(
+      Kit<Pad.Msg> k, Path root, String server, McpSignIns signIns) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (signIns.busy().contains(server)) {
+      return ui.row(
+              k.spinner(11, t.mutedForeground()),
+              k.text("Signing in to " + McpSignIns.shown(server) + "…", Type.XS)
+                  .color(t.mutedForeground()))
+          .gap(t.space(1))
+          .align(Align.CENTER);
+    }
+    return k.button(
+        "Sign in to " + McpSignIns.shown(server),
+        new McpSignIns.SignIn(root, server),
+        Kit.Variant.SECONDARY,
+        Kit.Size.XS);
+  }
+
   private static Node.Box<Pad.Msg> row(
-      Kit<Pad.Msg> k, AgentSetup setup, Effective.Entry e, boolean project) {
+      Kit<Pad.Msg> k,
+      AgentSetup setup,
+      Effective.Entry e,
+      boolean project,
+      Path root,
+      McpSignIns signIns) {
     var ui = k.ui();
     var t = k.theme();
     var snapshot = setup.snapshot();
@@ -280,6 +375,12 @@ final class SetupView {
                         Kit.Size.XS,
                         "Remove " + e.item().name()))
                 .orElseGet(() -> ui.row());
+    var waiting =
+        e.item().kind() == Item.Kind.MCP
+            ? McpSignIns.of(signIns.known().getOrDefault(root, List.of()), e)
+                .filter(McpStatus::needsSignIn)
+            : Optional.<McpStatus>empty();
+    boolean waits = waiting.isPresent();
     var name =
         ui.row(
                 k.text(e.item().name(), Type.SM)
@@ -290,7 +391,10 @@ final class SetupView {
                 k.badge(
                         from(e),
                         e.origin() == Origin.LOTUS ? Kit.Variant.SECONDARY : Kit.Variant.OUTLINE)
-                    .key("from"))
+                    .key("from"),
+                waits
+                    ? signInButton(k, root, waiting.get().server(), signIns).key("sign-in")
+                    : ui.row().key("sign-in"))
             .gap(t.space(2))
             .align(Align.CENTER)
             .grow(1)

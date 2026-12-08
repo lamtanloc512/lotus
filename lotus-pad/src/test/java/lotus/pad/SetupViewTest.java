@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import lotus.agent.McpStatus;
 import lotus.agent.PluginStore;
 import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
@@ -96,6 +98,23 @@ class SetupViewTest {
   }
 
   private final class Port extends AgentPanelTest.Quiet {
+    private volatile McpStatus.State context7 = McpStatus.State.NEEDS_AUTH;
+
+    @Override
+    public List<McpStatus> claudeMcp(Path folder) {
+      return List.of(
+          new McpStatus("context7", context7, ""),
+          new McpStatus("icm", McpStatus.State.CONNECTED, ""),
+          new McpStatus("claude.ai Gmail", McpStatus.State.NEEDS_AUTH, ""));
+    }
+
+    @Override
+    public McpStatus signInClaudeMcp(Path folder, String server, Consumer<String> open) {
+      open.accept("https://c.example/authorize");
+      context7 = McpStatus.State.CONNECTED;
+      return new McpStatus(server, context7, "");
+    }
+
     @Override
     public AgentSetup setup(Path folder) {
       return AgentSetup.read(
@@ -209,6 +228,28 @@ class SetupViewTest {
     assertThat(app.state().harness().layout().chat().setup(root).gets(Target.LOTUS).servers())
         .extracting(AgentSetup.Server::name)
         .contains("icm");
+  }
+
+  /**
+   * Claude Code's servers that wait for a sign-in show with a button; signing in opens the page and
+   * the server stands connected afterwards (ADR 0104).
+   */
+  @Test
+  void claudeCodesServersThatWaitForASignInHaveAButton() {
+    var app = start(Theme.light(), Size.of(1300, 900), TextMeasurer.monospace());
+    assertThat(app.dump())
+        .contains("2 of Claude Code's MCP servers wait")
+        .contains("text \"Sign in to context7\"")
+        .contains("text \"Sign in to claude.ai Gmail\"");
+    app.send(new McpSignIns.SignIn(root, "context7")).settle();
+    var signIns = app.state().harness().layout().chat().signIns();
+    assertThat(signIns.waiting(root))
+        .containsExactly(new McpStatus("claude.ai Gmail", McpStatus.State.NEEDS_AUTH, ""));
+    assertThat(signIns.busy()).isEmpty();
+    assertThat(app.dump())
+        .contains("Signed in to context7")
+        .contains("One of Claude Code's MCP servers waits")
+        .doesNotContain("text \"Sign in to context7\"");
   }
 
   @Test

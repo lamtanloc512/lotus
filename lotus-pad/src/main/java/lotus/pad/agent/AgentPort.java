@@ -10,6 +10,7 @@ import lotus.a2ui.Json;
 import lotus.agent.AgentEvent;
 import lotus.agent.Context;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
 import lotus.agent.Outgoing;
 import lotus.agent.PluginStore;
 import lotus.agent.RateLimits;
@@ -165,6 +166,38 @@ public interface AgentPort {
    */
   default Optional<String> stopBackground(Path root, String session, String name) {
     return Optional.empty();
+  }
+
+  /**
+   * How Claude Code's MCP servers stood in {@code root}, as its last process there said (ADR 0104);
+   * none when it never ran there or is not installed. Reads what was kept; call it in a command.
+   */
+  default List<McpStatus> claudeMcp(Path root) {
+    return List.of();
+  }
+
+  /**
+   * Asks a short-lived Claude Code in {@code root} how its MCP servers stand. Blocks; call it in a
+   * command.
+   *
+   * @throws IOException if Claude Code is not installed, cannot start or does not answer
+   */
+  default List<McpStatus> checkClaudeMcp(Path root) throws IOException {
+    throw new IOException("Claude Code is not installed");
+  }
+
+  /**
+   * Signs in to Claude Code's MCP server {@code server} in {@code root}: the page to sign in on is
+   * handed to {@code open}, and Claude Code keeps what the sign-in gives, which Lotuspad never
+   * reads; sessions' processes connect to the server again once it is signed in. Blocks until the
+   * server connects or a few minutes pass; call it in a command.
+   *
+   * @return how the server stands at the end
+   * @throws IOException if Claude Code is not installed, refuses the sign-in or does not answer
+   */
+  default McpStatus signInClaudeMcp(Path root, String server, Consumer<String> open)
+      throws IOException {
+    throw new IOException("Claude Code is not installed");
   }
 
   /** Whether a model is set up (a key, or a local address). */
