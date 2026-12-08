@@ -17,8 +17,9 @@ import lotus.agent.SandboxWrites;
 /**
  * The machine's sandbox for the agent's commands in one project (ADR 0103): which one there is,
  * found once per process by running it, and the policy for the project read from the disk at each
- * command (the real paths of the project, its repository's {@code .git}, the temporary folders, and
- * the secrets that exist). Engine: reads the disk and runs the sandbox tool once; thread-safe.
+ * command (the real paths of the project, its repository's {@code .git}, the temporary folders, the
+ * caches and the user's folders that exist, and the secrets). Engine: reads the disk and runs the
+ * sandbox tool once; thread-safe.
  */
 final class Sandboxes {
 
@@ -126,8 +127,12 @@ final class Sandboxes {
     }
   }
 
-  /** What a command in this project may do now, the network as {@code network} says. */
-  Sandbox.Policy policy(boolean network) {
+  /**
+   * What a command in this project may do now under {@code options}: write in the project, its
+   * {@code .git}, the temporary folders, and the caches and the user's folders that exist and hold
+   * no secret ({@link Sandbox#allowed}); every secret hidden, on macOS also those not yet made.
+   */
+  Sandbox.Policy policy(Sandbox.Kind kind, Sandbox.Options options) {
     var writable = new LinkedHashSet<Path>();
     real(root).ifPresent(writable::add);
     var g = git;
@@ -151,23 +156,39 @@ final class Sandboxes {
             writable.add(name.equals("T") && p.getParent() != null ? p.getParent() : p);
           });
     }
+    var home = real(this.home).orElse(this.home);
     var hidden = new ArrayList<Sandbox.Hidden>();
-    for (var h : Sandbox.secrets(home, settings)) {
-      real(h.path()).ifPresent(p -> hidden.add(new Sandbox.Hidden(p, Files.isDirectory(p))));
+    for (var h : Sandbox.secrets(home, real(settings).orElse(settings))) {
+      var p = real(h.path());
+      if (p.isPresent()) {
+        hidden.add(new Sandbox.Hidden(p.get(), Files.isDirectory(p.get())));
+      } else if (kind == Sandbox.Kind.SEATBELT) {
+        hidden.add(h);
+      }
     }
-    return new Sandbox.Policy(List.copyOf(writable), hidden, network);
+    var wanted = new ArrayList<Path>();
+    for (var c : Sandbox.caches(home, kind)) {
+      real(c).ifPresent(wanted::add);
+    }
+    for (var f : Sandbox.folders(options.folders(), home)) {
+      real(f).ifPresent(wanted::add);
+    }
+    var secrets = new ArrayList<>(hidden);
+    secrets.addAll(Sandbox.secrets(home, settings));
+    writable.addAll(Sandbox.allowed(wanted, secrets));
+    return new Sandbox.Policy(List.copyOf(writable), hidden, options.network());
   }
 
   /**
-   * {@code command} as it runs: in the sandbox when {@code on} and the machine has one, else as it
-   * is.
+   * {@code command} as it runs: in the sandbox when {@code options} turn it on and the machine has
+   * one, else as it is.
    */
-  List<String> wrap(List<String> command, boolean on, boolean network) {
-    if (!on) {
+  List<String> wrap(List<String> command, Sandbox.Options options) {
+    if (!options.on()) {
       return command;
     }
     var kind = find().kind();
-    return kind == Sandbox.Kind.NONE ? command : Sandbox.wrap(kind, policy(network), command);
+    return kind == Sandbox.Kind.NONE ? command : Sandbox.wrap(kind, policy(kind, options), command);
   }
 
   private static Optional<Path> real(Path p) {

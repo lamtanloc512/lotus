@@ -3,6 +3,7 @@ package lotus.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -144,5 +145,95 @@ class SandboxLawsTest {
     assertThat(Sandbox.refused("cp: cannot create '/etc/x': Read-only file system")).isTrue();
     assertThat(Sandbox.refused("curl: (6) Could not resolve host: example.com")).isTrue();
     assertThat(Sandbox.refused("BUILD SUCCESS")).isFalse();
+  }
+
+  private static final Path HOME = Path.of("/home/u");
+
+  private static final List<Sandbox.Hidden> SECRETS =
+      Sandbox.secrets(HOME, HOME.resolve(".lotuspad"));
+
+  /** Folders near the secrets: each secret, its parents up to the root, and what lies inside it. */
+  @Provide
+  Arbitrary<List<String>> written() {
+    var near = new ArrayList<String>(List.of("~", "~/", "/", "/home", "~/work", "rel/x"));
+    for (var h : SECRETS) {
+      var rel = HOME.relativize(h.path()).toString();
+      near.add("~/" + rel);
+      near.add(h.path().toString());
+      near.add(h.path().resolve("inner").toString());
+      near.add(h.path() + "/../" + h.path().getFileName());
+      if (h.path().getParent() != null) {
+        near.add(h.path().getParent().toString());
+      }
+    }
+    near.addAll(List.of("~/.m2", "~/.cache/x", "/opt/work", "~/Library", "~/.local"));
+    return Arbitraries.of(near).list().ofMaxSize(8);
+  }
+
+  @Property(tries = 500)
+  void noFolderTheUserAddsOpensASecret(@ForAll("written") List<String> written) {
+    var wanted = Sandbox.folders(written, HOME);
+    wanted.addAll(Sandbox.caches(HOME, Sandbox.Kind.SEATBELT));
+    var allowed = Sandbox.allowed(wanted, SECRETS);
+    for (var w : allowed) {
+      for (var h : SECRETS) {
+        assertThat(w.startsWith(h.path()) || h.path().startsWith(w))
+            .as(w + " and " + h.path())
+            .isFalse();
+      }
+    }
+    var profile = Sandbox.seatbelt(new Sandbox.Policy(allowed, SECRETS, true));
+    int allow = profile.indexOf("(allow file-write*");
+    for (var h : SECRETS) {
+      assertThat(profile.indexOf(quoted(h.path()))).isGreaterThan(allow);
+    }
+    for (var w : wanted) {
+      var clear =
+          SECRETS.stream()
+              .noneMatch(h -> w.startsWith(h.path()) || h.path().startsWith(w.normalize()));
+      assertThat(allowed.contains(w.normalize())).as(w.toString()).isEqualTo(clear);
+    }
+  }
+
+  @Property
+  void theCachesHoldNoSecretAndAreAllowed(@ForAll Sandbox.Kind kind) {
+    var caches = Sandbox.caches(HOME, kind);
+    assertThat(Sandbox.allowed(caches, SECRETS)).isEqualTo(caches);
+    assertThat(caches).allMatch(c -> c.startsWith(HOME));
+  }
+
+  @Example
+  void theCachesAreTheBuildToolsOnes() {
+    assertThat(Sandbox.caches(HOME, Sandbox.Kind.SEATBELT))
+        .contains(
+            HOME.resolve(".m2"),
+            HOME.resolve(".gradle"),
+            HOME.resolve(".npm"),
+            HOME.resolve(".pnpm-store"),
+            HOME.resolve(".local/share/pnpm"),
+            HOME.resolve(".yarn"),
+            HOME.resolve(".cache"),
+            HOME.resolve(".cargo/registry"),
+            HOME.resolve(".cargo/git"),
+            HOME.resolve("go/pkg"),
+            HOME.resolve("Library/Caches"))
+        .doesNotContain(HOME.resolve(".rustup"), HOME.resolve(".cargo"));
+    assertThat(Sandbox.caches(HOME, Sandbox.Kind.BUBBLEWRAP))
+        .doesNotContain(HOME.resolve("Library/Caches"));
+    assertThat(Sandbox.caches(HOME, Sandbox.Kind.NONE)).isEmpty();
+  }
+
+  @Example
+  void theUsersFoldersReadHomeAndDropRelativeOnes() {
+    assertThat(Sandbox.folders(List.of("~", "~/a/../b", "/opt/x", "rel", ""), HOME))
+        .containsExactly(HOME, HOME.resolve("b"), Path.of("/opt/x"));
+  }
+
+  @Property
+  void optionsKeepEachFolderOnceWithoutBlanks(
+      @ForAll("written") List<String> written, @ForAll boolean on, @ForAll boolean network) {
+    var o = new Sandbox.Options(on, network, written);
+    assertThat(o.folders()).doesNotHaveDuplicates().noneMatch(String::isBlank);
+    assertThat(o.folders(o.folders())).isEqualTo(o);
   }
 }

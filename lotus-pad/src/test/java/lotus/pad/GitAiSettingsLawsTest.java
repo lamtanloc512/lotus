@@ -358,4 +358,20 @@ class GitAiSettingsLawsTest {
     assertThat(seen).hasSizeGreaterThan(4);
     assertThat(Options.NONE.text(GitAiSettings.SPINNER)).isEqualTo(GitAiSettings.SPINNER_DEFAULT);
   }
+
+  @Example
+  void theSandboxSettingsReachTheAgent() {
+    var fresh = GitAiSettings.agent(Prefs.DEFAULT).sandbox();
+    assertThat(fresh.on()).isTrue();
+    assertThat(fresh.network()).isTrue();
+    assertThat(fresh.folders()).isEmpty();
+    var o =
+        Prefs.DEFAULT
+            .options()
+            .with(GitAiSettings.SANDBOX_NETWORK, "false")
+            .with(GitAiSettings.SANDBOX_FOLDERS, " ~/.local/bin, /opt/work ,, ");
+    var set = GitAiSettings.agent(Prefs.DEFAULT.options(o)).sandbox();
+    assertThat(set.network()).isFalse();
+    assertThat(set.folders()).containsExactly("~/.local/bin", "/opt/work");
+  }
 }

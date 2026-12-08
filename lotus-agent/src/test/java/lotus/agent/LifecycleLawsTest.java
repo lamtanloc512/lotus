@@ -165,9 +165,11 @@ class LifecycleLawsTest {
         "write_file",
         "edit_file",
         "multi_edit",
+        "notebook_edit",
         "list_files",
         "grep_files",
         "web_fetch",
+        "web_search",
         "mcp_tool");
   }
 
@@ -201,6 +203,38 @@ class LifecycleLawsTest {
         .containsEntry("timeout", 5000L);
     assertThat(Lifecycle.toolInput("execute_outside_sandbox", Map.of("command", "ls"), root))
         .containsEntry("dangerouslyDisableSandbox", true);
+    assertThat(Lifecycle.toolName("web_search", n -> Optional.empty())).isEqualTo("WebSearch");
+    assertThat(Lifecycle.toolInput("web_search", Map.of("query", "jqwik"), root))
+        .isEqualTo(Map.of("query", "jqwik"));
+    assertThat(Lifecycle.toolName("notebook_edit", n -> Optional.empty()))
+        .isEqualTo("NotebookEdit");
+    assertThat(
+            Lifecycle.toolInput(
+                "notebook_edit",
+                Map.of(
+                    "path",
+                    "nb/a.ipynb",
+                    "cell_id",
+                    "c1",
+                    "new_source",
+                    "x = 1",
+                    "cell_type",
+                    "code",
+                    "edit_mode",
+                    "replace"),
+                root))
+        .isEqualTo(
+            Map.of(
+                "notebook_path",
+                "/work/p/nb/a.ipynb",
+                "cell_id",
+                "c1",
+                "new_source",
+                "x = 1",
+                "cell_type",
+                "code",
+                "edit_mode",
+                "replace"));
     assertThat(Lifecycle.matches("mcp__db__.*", "mcp__db__query")).isTrue();
     assertThat(Lifecycle.matches("mcp__db", "mcp__db__query")).isFalse();
     assertThat(Lifecycle.matches("^Notebook", "NotebookEdit")).isTrue();

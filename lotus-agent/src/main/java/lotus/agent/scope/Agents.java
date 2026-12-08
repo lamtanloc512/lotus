@@ -479,6 +479,11 @@ public final class Agents implements AutoCloseable {
               event.title() + ":" + name,
               Lifecycle.input(event, hookContext(key), fields));
       tell(key, reply);
+      if (reply.halt()) {
+        out.addAll(calls.subList(calls.indexOf(call), calls.size()));
+        out.forEach(c -> refuse(agent, ctx, key, c, halted(reply)));
+        return List.of();
+      }
       var changed = reply.input().isEmpty() ? call : changed(call, reply.input());
       switch (reply.decision()) {
         case DENY -> refuse(agent, ctx, key, call, reply.reason("A PreToolUse hook refused it."));
@@ -572,6 +577,17 @@ public final class Agents implements AutoCloseable {
     if (!reply.context().isEmpty()) {
       heard.merge(key, reply.context(), (a, b) -> Stream.concat(a.stream(), b.stream()).toList());
     }
+    if (reply.halt()) {
+      var session = owner(key);
+      emit.accept(new AgentEvent.Note(halted(reply)));
+      stop(session == null ? key : session);
+    }
+  }
+
+  /** What the user is told when a hook ends the turn with {@code "continue": false}. */
+  static String halted(Lifecycle.Reply reply) {
+    return "A hook stopped the turn"
+        + (reply.haltReason().isEmpty() ? "." : ": " + reply.haltReason());
   }
 
   /** Where the session (or subagent) the model names {@code key} is heard. */
@@ -591,9 +607,10 @@ public final class Agents implements AutoCloseable {
     var session = owner(key);
     int slash = key.lastIndexOf('/');
     var main = owners.containsKey(key) || slash < 0 ? key : key.substring(0, slash);
+    var id = session == null ? key : session;
     return new Lifecycle.Context(
-        session == null ? key : session,
-        "",
+        id,
+        transcripts.apply(key(id)).map(Path::toString).orElse(""),
         root,
         Lifecycle.mode(modes.getOrDefault(main, Session.Mode.ASK)));
   }
@@ -695,11 +712,7 @@ public final class Agents implements AutoCloseable {
     this.lifecycle = new LifecycleHooks(this.root);
     var sandboxes =
         new Sandboxes(this.root, Path.of(System.getProperty("user.home")), settingsFolder);
-    UnaryOperator<List<String>> wrap =
-        line -> {
-          var o = this.options;
-          return sandboxes.wrap(line, o.sandbox(), o.sandboxNetwork());
-        };
+    UnaryOperator<List<String>> wrap = line -> sandboxes.wrap(line, this.options.sandbox());
     tools.sandbox(wrap);
     background.sandbox(wrap);
     var toolkit = new Toolkit();
@@ -951,6 +964,17 @@ public final class Agents implements AutoCloseable {
   public void lifecycle(List<Lifecycle.Command> commands) {
     lifecycle.set(commands);
   }
+
+  /**
+   * Tells the hooks where each session is kept, their {@code transcript_path}: {@code where} maps
+   * the name a session is kept under, the {@code memory} it runs with, to its file.
+   */
+  public void transcripts(Function<String, Optional<Path>> where) {
+    transcripts = Objects.requireNonNull(where, "where");
+  }
+
+  /** Where each session is kept, by the name it runs with; nowhere until {@link #transcripts}. */
+  private volatile Function<String, Optional<Path>> transcripts = name -> Optional.empty();
 
   /** Asks {@code checks} what the language servers say of the files the agent edits. */
   public void checks(Checks checks) {
@@ -1558,7 +1582,7 @@ public final class Agents implements AutoCloseable {
     owners.put(key, sessionId);
     modes.put(key, mode);
     var added = new ArrayList<String>();
-    if (options.sandbox() && unboxed.add(sessionId)) {
+    if (options.sandbox().on() && unboxed.add(sessionId)) {
       var found = Sandboxes.find();
       if (found.kind() == Sandbox.Kind.NONE) {
         out.accept(new AgentEvent.Note("Commands run without a sandbox here: " + found.why()));

@@ -165,4 +165,33 @@ class SandboxTest {
       assertThat(outside.resolve("w")).exists();
     }
   }
+
+  @Test
+  void theCachesAndTheUsersFoldersAreWritableButNotAFolderThatHoldsKeys() throws IOException {
+    var home = Path.of(System.getProperty("user.home"));
+    var cache =
+        Sandbox.caches(home, Sandboxes.find().kind()).stream()
+            .filter(Files::isDirectory)
+            .findFirst()
+            .orElseThrow();
+    var marker = cache.resolve(".lotus-sbx-" + ProcessHandle.current().pid());
+    var calls =
+        List.of(
+            call("c1", "execute", Map.of("command", "touch '" + marker + "'")),
+            call("c2", "execute", Map.of("command", "touch '" + outside.resolve("a") + "'")),
+            call("c3", "execute", Map.of("command", "touch ~/.lotus-sbx-home")));
+    var options = AgentOptions.DEFAULT.sandboxFolders(List.of(outside.toString(), "~"));
+    try (var agents = new Agents(root, calling(calls), options, userFolder)) {
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Try it", Session.Mode.AUTO, events::add);
+      assertThat(result(events, "c1")).startsWith("Exit code 0");
+      assertThat(marker).exists();
+      assertThat(outside.resolve("a")).exists();
+      assertThat(result(events, "c3")).startsWith("Exit code 1");
+      assertThat(home.resolve(".lotus-sbx-home")).doesNotExist();
+    } finally {
+      Files.deleteIfExists(marker);
+      Files.deleteIfExists(home.resolve(".lotus-sbx-home"));
+    }
+  }
 }

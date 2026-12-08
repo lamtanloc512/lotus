@@ -809,8 +809,9 @@ public final class ProjectTools {
       description =
           "Run a shell command in the project folder (bash on macOS and Linux, cmd on Windows) and"
               + " return its output and exit code. For builds, tests, git and the like. It may run"
-              + " in a sandbox that lets it write only in the project and the temporary folders,"
-              + " hides the user's keys, and may cut the network.")
+              + " in a sandbox that lets it write only in the project, the temporary folders and the"
+              + " build caches (~/.m2, ~/.gradle, ~/.npm, ~/.cache and the like), hides the user's"
+              + " keys, and may cut the network.")
   public String execute(
       RuntimeContext ctx,
       @ToolParam(name = "command", description = "The command line") String command,
@@ -847,8 +848,9 @@ public final class ProjectTools {
 
   /** What a sandboxed command's result says when the sandbox may have refused it. */
   static final String REFUSED =
-      "\nThe sandbox may have refused this: commands may write only in the project and the"
-          + " temporary folders, cannot read the user's keys, and may have no network. If it must"
+      "\nThe sandbox may have refused this: commands may write only in the project, the"
+          + " temporary folders and the build caches, cannot read the user's keys, and may have no"
+          + " network. If it must"
           + " run outside, call "
           + OUTSIDE
           + " with the same command and the reason; the user is asked first.";

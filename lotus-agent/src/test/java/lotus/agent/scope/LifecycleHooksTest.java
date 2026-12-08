@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lotus.agent.AgentEvent;
 import lotus.agent.Json;
@@ -258,6 +259,58 @@ class LifecycleHooksTest {
           .contains(
               new AgentEvent.Note(
                   "PreToolUse:Edit hook error: [" + slow + "]: did not end within 1 s"));
+    }
+  }
+
+  @Example
+  void continueFalseStopsTheTurnBeforeTheCallRuns() throws IOException {
+    var halt =
+        script(
+            "halt.sh",
+            "cat > /dev/null; echo '{\"continue\": false, \"stopReason\": \"Frozen for review\"}'");
+    var seen = new CopyOnWriteArrayList<List<Msg>>();
+    try (var agents = new Agents(root, editing(seen), AgentOptions.DEFAULT, userFolder)) {
+      agents.lifecycle(
+          List.of(new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Edit", halt + "", 0)));
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Change it", Session.Mode.AUTO, events::add);
+      assertThat(Files.readString(root.resolve("Greeting.java"))).contains("old");
+      assertThat(events)
+          .contains(new AgentEvent.Note("A hook stopped the turn: Frozen for review"));
+      assertThat(seen).hasSize(1);
+      assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+    }
+  }
+
+  @Example
+  void continueFalseAfterACallStopsTheTurnThere() throws IOException {
+    var halt = script("halt.sh", "cat > /dev/null; echo '{\"continue\": false}'");
+    var seen = new CopyOnWriteArrayList<List<Msg>>();
+    try (var agents = new Agents(root, editing(seen), AgentOptions.DEFAULT, userFolder)) {
+      agents.lifecycle(
+          List.of(new Lifecycle.Command(Lifecycle.Event.POST_TOOL_USE, "Edit", halt + "", 0)));
+      var events = new ArrayList<AgentEvent>();
+      agents.run("s1", "Change it", Session.Mode.AUTO, events::add);
+      assertThat(Files.readString(root.resolve("Greeting.java"))).contains("new");
+      assertThat(events).contains(new AgentEvent.Note("A hook stopped the turn."));
+      assertThat(seen).hasSize(1);
+      assertThat(events.getLast()).isEqualTo(new AgentEvent.Finished("", true));
+    }
+  }
+
+  @Example
+  void theTranscriptPathIsTheFileTheSessionIsKeptIn() throws IOException {
+    var log = userFolder.resolve("pre.json");
+    var pre = script("pre.sh", "cat > '" + log + "'");
+    var seen = new CopyOnWriteArrayList<List<Msg>>();
+    try (var agents = new Agents(root, editing(seen), AgentOptions.DEFAULT, userFolder)) {
+      agents.transcripts(name -> Optional.of(userFolder.resolve(name + ".session")));
+      agents.lifecycle(
+          List.of(new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "Edit", pre + "", 0)));
+      agents.run("s1", "Change it", Session.Mode.AUTO, e -> {});
+      var input = Json.object(Files.readString(log)).orElseThrow();
+      assertThat(input.text("transcript_path"))
+          .contains(userFolder.resolve("s1.session").toString());
     }
   }
 }

@@ -24,7 +24,7 @@
 | a tool of MCP server `s` | `mcp__s__tool` | as is |
 
   `lotusInput` undoes `toolInput`, for an `updatedInput` a hook gives.
-- **Input.** Each command reads JSON on standard input: `session_id`, `transcript_path` (`""`: Lotuspad keeps no transcript file of that form), `cwd`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`), `hook_event_name`, and the event's own fields: `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (the result's text); `prompt`; `source` and `model`; `stop_hook_active` and `last_assistant_message`.
+- **Input.** Each command reads JSON on standard input: `session_id`, `transcript_path` (the file Lotuspad keeps the session in, `~/.lotuspad/sessions/<launch>-<id>.session`, through `Agents.transcripts` and `SessionStore.where`; Lotuspad's own format, not Claude Code's JSONL; `""` where sessions are not kept), `cwd`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`), `hook_event_name`, and the event's own fields: `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (the result's text); `prompt`; `source` and `model`; `stop_hook_active` and `last_assistant_message`.
 - **Output, as Claude Code reads it** (`Lifecycle.reply`):
   - Exit 2 blocks. `PreToolUse`: the call is refused and the standard error goes to the model as its result. `UserPromptSubmit`: the request is not sent. `Stop`: the agent goes on. `PostToolUse`: the standard error goes to the model as feedback (the tool already ran). `SessionStart`: shown to the user only.
   - A JSON object on standard output decides with any other exit: `continue`, `stopReason`, `systemMessage`, `decision: "block"` with `reason`, and `hookSpecificOutput` with `permissionDecision` (`allow`, `deny`, `ask`; `defer` is no decision), `permissionDecisionReason`, `updatedInput` and `additionalContext`.
@@ -42,12 +42,13 @@
   - an `updatedInput` replaces the call's input.
 
   A call the user already allowed is not gated again. After the step, each call that ran is told to `PostToolUse` with its result. With no hook of the two events the middleware adds nothing.
+- **`continue: false` ends the turn**, from any event, as Claude Code's docs say. From `PreToolUse` it comes before the decision: the call and the step's other calls do not run, each gets `A hook stopped the turn: <stopReason>` as its result. From `PostToolUse` the call has run. The user sees that note, and the run ends as a stop (`Agents.stop`, `Finished` with `stopped`), so the model is not called again. `UserPromptSubmit` sends nothing; `Stop` lets the agent stop.
 - **Context for the model** (`additionalContext`, feedback, plain text) goes into a `<system-reminder>` message before the model's next step, through the steering middleware that already adds the user's steers.
 - **`UserPromptSubmit` and `SessionStart`** run before a request is sent; what they add goes with it. `SessionStart` runs at a session's first request in an agent, with `startup`, or `resume` when the model remembers the session. A blocked request is a note and the run ends with nothing sent.
 - **`Stop`** runs when the agent would end its turn (after the plan reminder). A block sends `Stop hook feedback:` and the reason as the next message, at most 10 times a request. `stop_hook_active` is true after the first.
 - **In the session** hook output is a note, as Claude Code words it: `PreToolUse:Bash hook error: [command]: reason`, `PostToolUse:Edit hook feedback: …`, `Stop hook feedback: …`, `UserPromptSubmit operation blocked by hook`, a `systemMessage` as it is.
 
-Left out: `continue: false` stops a request (`UserPromptSubmit`) and a stop (`Stop`), not a tool call. `updatedToolOutput` is not read. `tool_response` is text, not Claude Code's object per tool.
+Left out: `updatedToolOutput` is not read: `PostToolUse` runs after AgentScope has put the result in the model's memory, and replacing it there is a change of its own. `tool_response` is the result's text, not Claude Code's object per tool (`stdout`, `stderr`, `filePath`…), which would need each tool's result typed.
 
 **Where hooks come from: the shared setup (ADR 0082).** A hook is an item, `Item.Kind.HOOK`, named `Event(matcher) command`, with `Effective.Payload.Hook`.
 

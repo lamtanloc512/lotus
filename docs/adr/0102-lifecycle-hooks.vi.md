@@ -25,7 +25,7 @@
 
   `lotusInput` đảo ngược `toolInput`, dùng cho `updatedInput` mà hook trả về.
 - **Input.** Mỗi lệnh đọc JSON trên standard input gồm:
-  - các trường chung: `session_id`, `transcript_path` (`""`, vì Lotuspad không giữ file transcript dạng đó), `cwd`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`), `hook_event_name`;
+  - các trường chung: `session_id`, `transcript_path` (file Lotuspad giữ session, `~/.lotuspad/sessions/<launch>-<id>.session`, qua `Agents.transcripts` và `SessionStore.where`; theo định dạng riêng của Lotuspad, không phải JSONL của Claude Code; `""` khi session không được lưu), `cwd`, `permission_mode` (`default`, `acceptEdits`, `plan`, `bypassPermissions`), `hook_event_name`;
   - các trường riêng của event: `tool_name`, `tool_input`, `tool_use_id`, `tool_response` (chữ của kết quả); `prompt`; `source` và `model`; `stop_hook_active` và `last_assistant_message`.
 - **Output, đọc như Claude Code** (`Lifecycle.reply`):
   - Exit 2 là chặn.
@@ -54,10 +54,11 @@
 - **`Stop`** chạy khi agent sắp kết thúc lượt (sau lời nhắc kế hoạch). Nếu bị chặn, `Stop hook feedback:` kèm lý do thành message kế tiếp, tối đa 10 lần mỗi yêu cầu. Từ lần thứ hai, `stop_hook_active` là true.
 - **Trong session**, output của hook là ghi chú, dùng đúng câu chữ của Claude Code: `PreToolUse:Bash hook error: [lệnh]: lý do`, `PostToolUse:Edit hook feedback: …`, `Stop hook feedback: …`, `UserPromptSubmit operation blocked by hook`; `systemMessage` giữ nguyên.
 
+- **`continue: false` kết thúc lượt**, từ bất kỳ event nào, như tài liệu của Claude Code. Ở `PreToolUse` nó đứng trước quyết định: lệnh gọi đó và các lệnh gọi khác của bước không chạy, mỗi cái nhận kết quả `A hook stopped the turn: <stopReason>`. Ở `PostToolUse` lệnh gọi đã chạy rồi. Người dùng thấy ghi chú đó, và lượt kết thúc như khi bấm dừng (`Agents.stop`, `Finished` với `stopped`), nên model không được gọi thêm. `UserPromptSubmit` không gửi gì; `Stop` để agent dừng.
+
 Chưa làm:
-- `continue: false` chỉ dừng yêu cầu (`UserPromptSubmit`) và dừng lượt (`Stop`), không dừng lệnh gọi công cụ.
-- `updatedToolOutput` không được đọc.
-- `tool_response` là chữ, không phải object riêng cho từng công cụ như ở Claude Code.
+- `updatedToolOutput` không được đọc: `PostToolUse` chạy sau khi AgentScope đã đưa kết quả vào bộ nhớ của model, và thay nó ở đó là một thay đổi riêng.
+- `tool_response` là chữ của kết quả, không phải object riêng cho từng công cụ như ở Claude Code (`stdout`, `stderr`, `filePath`…), vì cần gõ kiểu kết quả của từng công cụ.
 
 **Hook đến từ đâu: thiết lập dùng chung (ADR 0082).** Hook là một item, `Item.Kind.HOOK`, tên dạng `Event(matcher) lệnh`, payload là `Effective.Payload.Hook`.
 

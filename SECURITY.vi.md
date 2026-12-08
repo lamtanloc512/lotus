@@ -27,8 +27,13 @@ hay không tùy chế độ của phiên và backend chạy agent.
 - Lệnh của agent riêng chạy qua `/bin/bash` dưới tên bạn, bên trong sandbox của hệ điều hành (ADR 0103): Seatbelt
   (`sandbox-exec`) trên macOS, bubblewrap (`bwrap`) trên Linux. Lệnh được đọc file của bạn, trừ bí mật (`~/.ssh`,
   `~/.aws`, `~/.gnupg`, keychain và keyring, `~/.netrc`, `~/.git-credentials`, và `agent.properties`, `secrets.json`
-  của Lotuspad); chỉ được ghi trong thư mục dự án, `.git` của repository và các thư mục tạm; được dùng mạng trừ khi bạn
-  tắt. Sandbox bật ở mọi chế độ, kể cả Auto; tắt nó trong Settings › Agent › Safety.
+  của Lotuspad); chỉ được ghi trong thư mục dự án, `.git` của repository, các thư mục tạm và các cache của công cụ build
+  và quản lý gói đang có (`~/.m2`, `~/.gradle`, `~/.npm`, `~/.pnpm-store`, `~/.yarn`, `~/.cargo/registry` và
+  `~/.cargo/git`, `~/go/pkg`, `~/.cache`, và `~/Library/Caches` trên macOS); được dùng mạng trừ khi bạn tắt. Vì vậy một
+  lệnh độc hại có thể đổi những gì các cache đó chứa (một gói đã tải) cho những lần build sau ở ngoài sandbox. Bạn có
+  thể thêm thư mục ở Settings › Agent › Safety › Writable folders; thư mục nào chính là, nằm trong hoặc chứa một bí mật
+  (`~`, `~/.ssh`) sẽ bị bỏ ra, nên không thiết lập nào mở được khóa của bạn. Sandbox bật ở mọi chế độ, kể cả Auto; tắt
+  nó trong Settings › Agent › Safety.
 - Lệnh bị sandbox chặn chỉ được chạy ngoài sandbox qua `execute_outside_sandbox`, công cụ này luôn hỏi bạn trước, kể cả
   ở Auto. Nhấn Allow là cho đúng một lệnh đó chạy với toàn quyền của bạn.
 - Nơi không có sandbox (Windows, hoặc Linux không có `bwrap` chạy được), session báo một lần và lệnh chạy với toàn

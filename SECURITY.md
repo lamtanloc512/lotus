@@ -28,9 +28,13 @@ it asks before doing so depends on the session's mode and on the backend that ru
 - The own agent's commands run through `/bin/bash` as your user, inside an OS sandbox (ADR 0103): Seatbelt
   (`sandbox-exec`) on macOS, bubblewrap (`bwrap`) on Linux. A command may read your files except your secrets
   (`~/.ssh`, `~/.aws`, `~/.gnupg`, the keychains and keyrings, `~/.netrc`, `~/.git-credentials`, and Lotuspad's
-  `agent.properties` and `secrets.json`), may write only in the project folder, its repository's `.git` and the
-  temporary folders, and may use the network unless you turn that off. The sandbox is on in every mode, Auto included;
-  turn it off in Settings › Agent › Safety.
+  `agent.properties` and `secrets.json`), may write only in the project folder, its repository's `.git`, the
+  temporary folders and the build and package caches that exist (`~/.m2`, `~/.gradle`, `~/.npm`, `~/.pnpm-store`,
+  `~/.yarn`, `~/.cargo/registry` and `~/.cargo/git`, `~/go/pkg`, `~/.cache`, and `~/Library/Caches` on macOS), and may
+  use the network unless you turn that off. A malicious command can therefore change what those caches hold (a
+  downloaded package) for later builds outside the sandbox. You may add folders under Settings › Agent › Safety ›
+  Writable folders; one that is, lies inside or holds a secret (`~`, `~/.ssh`) is left out, so no setting opens your
+  keys. The sandbox is on in every mode, Auto included; turn it off in Settings › Agent › Safety.
 - A command the sandbox stops may be run outside it only through `execute_outside_sandbox`, which always asks you
   first, in Auto too. Pressing Allow runs that one command with your full rights.
 - Where there is no sandbox (Windows, or Linux without a working `bwrap`), the session says so once and commands run
