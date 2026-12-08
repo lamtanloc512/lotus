@@ -25,6 +25,10 @@ import java.util.function.Function;
  * @param update computes the next state and work for a message
  * @param faults the message, if any, that tells the program of a {@link Fault} the runtime survived
  *     (an error toast); never called for a fault in handling its own message
+ * @param joins the one message that does what two messages in a row do, if there is one; the
+ *     runtime applies it in their place, so a frame's run of streamed pieces is one step. Law:
+ *     {@code update(update(s, a).state(), b)} has the state of {@code update(s, join(a, b))}, and
+ *     the commands of both together
  * @param <S> the state type
  * @param <M> the message type
  */
@@ -33,7 +37,8 @@ public record Program<S, M>(
     Cmd<M> initCmd,
     View<S, M> view,
     BiFunction<S, M, Next<S, M>> update,
-    Function<Fault, Optional<M>> faults) {
+    Function<Fault, Optional<M>> faults,
+    BiFunction<M, M, Optional<M>> joins) {
 
   public Program {
     Objects.requireNonNull(init, "init");
@@ -41,9 +46,20 @@ public record Program<S, M>(
     Objects.requireNonNull(view, "view");
     Objects.requireNonNull(update, "update");
     Objects.requireNonNull(faults, "faults");
+    Objects.requireNonNull(joins, "joins");
   }
 
-  /** A program that is not told of faults (the host still logs them). */
+  /** A program that joins no messages. */
+  public Program(
+      S init,
+      Cmd<M> initCmd,
+      View<S, M> view,
+      BiFunction<S, M, Next<S, M>> update,
+      Function<Fault, Optional<M>> faults) {
+    this(init, initCmd, view, update, faults, (a, b) -> Optional.empty());
+  }
+
+  /** A program that is not told of faults (the host still logs them) and joins no messages. */
   public Program(S init, Cmd<M> initCmd, View<S, M> view, BiFunction<S, M, Next<S, M>> update) {
     this(init, initCmd, view, update, fault -> Optional.empty());
   }
@@ -53,12 +69,26 @@ public record Program<S, M>(
    */
   public Program<S, M> withFaults(Function<Fault, M> told) {
     Objects.requireNonNull(told, "told");
-    return new Program<>(init, initCmd, view, update, fault -> Optional.of(told.apply(fault)));
+    return new Program<>(
+        init, initCmd, view, update, fault -> Optional.of(told.apply(fault)), joins);
+  }
+
+  /**
+   * This program, two messages in a row joined into one where {@code joins} gives one; see the law
+   * on {@link #joins}.
+   */
+  public Program<S, M> withJoins(BiFunction<M, M, Optional<M>> joins) {
+    return new Program<>(init, initCmd, view, update, faults, joins);
   }
 
   /** The message that tells this program of {@code fault}, if it wants one. */
   public Optional<M> told(Fault fault) {
     return Objects.requireNonNull(faults.apply(fault), "faults returned null");
+  }
+
+  /** The one message that does what {@code first} then {@code second} do, if there is one. */
+  public Optional<M> joined(M first, M second) {
+    return Objects.requireNonNull(joins.apply(first, second), "joins returned null");
   }
 
   /** A program whose messages are handled by {@code update}. */

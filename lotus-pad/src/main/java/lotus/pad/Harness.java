@@ -1912,6 +1912,31 @@ final class Harness {
   record Event(String session, AgentEvent event) implements Msg {}
 
   /**
+   * The one message that does what {@code first} then {@code second} do, when both are pieces of
+   * the same reply or thought of one session: the pieces, one after the other. A reply that streams
+   * many pieces within one frame is then one step of {@code update} ({@code Program.joins}). Law:
+   * applying the joined message gives the state applying the two gives.
+   */
+  static Optional<Pad.Msg> join(Pad.Msg first, Pad.Msg second) {
+    if (!(first instanceof Event(var session, var a))
+        || !(second instanceof Event(var other, var b))
+        || !session.equals(other)) {
+      return Optional.empty();
+    }
+    if (a instanceof AgentEvent.Text(var block, var head)
+        && b instanceof AgentEvent.Text(var next, var tail)
+        && block.equals(next)) {
+      return Optional.of(new Event(session, new AgentEvent.Text(block, head + tail)));
+    }
+    if (a instanceof AgentEvent.Thinking(var block, var head)
+        && b instanceof AgentEvent.Thinking(var next, var tail)
+        && block.equals(next)) {
+      return Optional.of(new Event(session, new AgentEvent.Thinking(block, head + tail)));
+    }
+    return Optional.empty();
+  }
+
+  /**
    * The limits each backend reported in the last run, as kept on disk ({@link
    * AgentPort#savedLimits}).
    */

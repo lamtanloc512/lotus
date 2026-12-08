@@ -254,6 +254,30 @@ The first cut cost twice as much (`PadView.rows` 6.9 ms): every package row aske
 
 - **Still per frame:** `PadView.rows` asks `Workbench.shown` for every open folder's listing on every frame (3.3 ms at 368 rows, before this change too).
 
+### A reply streaming beside the editor (new)
+
+[ADR 0092](../adr/0092-streaming-beside-the-editor.md). `FrameBench beside` (new: the Editor view with a 3,000-line Java file open and the conversation in the right panel, 80 pieces a second, 240 frames) and `FrameBench agent` (the conversation alone), `-Dbench.record=true`, 2,000 items, on an Apple M3 Pro. Two runs each on `dev` (b8b6ab53) and on the change; medians per streamed frame, and the bytes a frame allocates (new in `FrameBench`):
+
+| Case | Before | After |
+|---|---|---|
+| Beside the editor: frame | 3.49, 3.64 ms | 2.03, 1.39 ms |
+| Beside the editor: view | 1.28, 1.34 ms | 0.92, 0.64 ms |
+| Beside the editor: layout | 0.51, 0.53 ms | 0.47, 0.38 ms |
+| Beside the editor: interaction and overlay | 1.26, 1.25 ms | 0.22, 0.13 ms |
+| Beside the editor: allocated a frame | 3.42, 3.41 MB | 1.62, 1.63 MB |
+| Beside the editor: text measures a layout | 73 | 63 |
+| The conversation alone: frame | 1.78, 2.70 ms | 2.19, 1.47 ms |
+| The conversation alone: allocated a frame | 1.48, 1.45 MB | 1.45, 1.47 MB |
+
+At 100 items beside the editor: 3.65, 3.96 ms and 3.2 MB before, 1.69, 1.33 ms and 1.4 MB after. `LongBench frames` at 2,000 items: view 1.31, 1.32 → 0.83, 0.93 ms, layout 0.57, 0.56 → 0.40, 0.41 ms, refresh 0.21 → 0.10 ms, overlay 0.04 → 0.03 ms and 34 → 27 KB; tick, pointer move and wheel unchanged. `LongBench apply` is unchanged: a piece costs 2.8 µs at 1,000 items and 8.8 µs at 5,000.
+
+A JFR profile of `FrameBench beside` before the change, by first `lotus.` frame: the largest allocations were `Editors.minimap` (about 230 MB over the run), `Keystroke.<init>` (the key bindings resolved every frame) and `Style.with`; the hottest CPU leaf was `RopeTree.lineStart` (a tenth of the samples). None of it was about the transcript.
+
+- **The editor's pane was built again every frame.** A streamed piece changes only the harness, yet the view built the editor and its bars anew, so layout measured them again. `PadView.text` now draws them from the model with a fixed harness and keeps the last one (laws in `TextAreaMemoLawsTest`).
+- **The editor's lines were worked out again every frame.** `Interaction.overlay` asked `Editors.view` for the editor's rows, highlights and minimap on every frame. Its `Area` was a new instance each frame only because `usedAt` moved. The view is now kept per editor while its inputs draw the same (law in `EditorViewMemoLawsTest`).
+- **Every piece was a step.** Pieces of one reply that come within one frame are now one step (`Program.joins`, `Harness.join`; laws in `JoinLawsTest` and `StreamJoinLawsTest`). At the bench's 80 pieces a second this saves little, since a frame holds one or two. It bounds the work of a faster stream to one step a frame.
+- **Still per step:** `Session.apply` copies the session's items, so a step grows with the transcript (2.8 µs at 1,000 items, 8.8 µs at 5,000), now once a frame rather than once a piece. The title bar, the sidebar, the activity bar and the status bar are still built every frame, and the painter still records the whole window.
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

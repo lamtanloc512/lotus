@@ -1,11 +1,13 @@
 package lotus.pad;
 
+import com.sun.management.ThreadMXBean;
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.ImageInfo;
 import io.github.humbleui.skija.PictureRecorder;
 import io.github.humbleui.skija.Surface;
 import io.github.humbleui.types.Rect;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -55,10 +57,10 @@ import lotus.render.SkiaText;
  * runs it.
  *
  * <p>{@link Rig} draws frames as {@code lotus.desktop.Host} does (a Tick before every event, {@code
- * update} for every queued message, one {@code view} and one layout, the Refresh and Tick steps,
- * the overlay, the painter, then {@code nextFrameAt}), but times each stage, measures text with
- * {@link SkiaText} and paints on a raster surface at scale 2. Commands the updates return are
- * counted, not run.
+ * update} for every queued message (two in a row the program joins as one), one {@code view} and
+ * one layout, the Refresh and Tick steps, the overlay, the painter, then {@code nextFrameAt}), but
+ * times each stage, measures text with {@link SkiaText} and paints on a raster surface at scale 2.
+ * Commands the updates return are counted, not run.
  *
  * <p>Run from the repository's root:
  *
@@ -72,6 +74,8 @@ final class FrameBench {
   private static final Size VIEWPORT = Size.of(1200, 800);
   private static final float SCALE = 2;
   private static final double VSYNC = 1.0 / 60;
+
+  private static final ThreadMXBean THREADS = (ThreadMXBean) ManagementFactory.getThreadMXBean();
 
   /** Paints by recording a picture, as the macOS host does, instead of on a raster surface. */
   private static final boolean RECORD = Boolean.getBoolean("bench.record");
@@ -113,6 +117,14 @@ final class FrameBench {
                 .mapToInt(Integer::parseInt)
                 .toArray()) {
           agent(theme, skia, n);
+        }
+      }
+      if (which.contains("beside")) {
+        for (int n :
+            Arrays.stream(System.getProperty("bench.items", "10,100,500").split(","))
+                .mapToInt(Integer::parseInt)
+                .toArray()) {
+          beside(theme, skia, n);
         }
       }
       if (which.contains("editor")) {
@@ -278,6 +290,50 @@ final class FrameBench {
         deltas,
         stream.frames(),
         stream.measuresPerLayout());
+  }
+
+  /**
+   * The Editor view with a file open and the conversation beside it, a reply streaming in: what the
+   * editor costs while only the transcript changes.
+   */
+  private static void beside(Theme theme, SkiaText skia, int items) throws IOException {
+    var root = Files.createTempDirectory("bench-beside");
+    var file = root.resolve("Step.java");
+    Files.writeString(file, java(Integer.getInteger("bench.lines", 3_000)));
+    var rig =
+        Rig.start(
+            root,
+            theme,
+            skia,
+            h -> h.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file, true)));
+    rig.state =
+        rig.state.harness(rig.state.harness().put(transcript(items, Session.Phase.RUNNING)));
+    if (!rig.state.harness().layout().right()) {
+      rig.queue.add(new Harness.ToggleRight());
+    }
+    rig.queue.add(new Harness.Event("s1", new AgentEvent.Text("stream", "")));
+    rig.warm(40);
+    var stream = new Stats("beside " + items + " stream");
+    double due = rig.now;
+    int deltas = 0;
+    for (int i = 0; i < 240; i++) {
+      rig.now += VSYNC;
+      while (due <= rig.now) {
+        rig.queue.add(
+            new Harness.Event("s1", new AgentEvent.Text("stream", DELTAS[deltas % DELTAS.length])));
+        deltas++;
+        due += 1.0 / 80;
+      }
+      stream.add(rig.frame());
+    }
+    stream.print();
+    System.out.printf(
+        Locale.ROOT,
+        "  %d deltas: %d frames, %.0f text measures a layout, %d nodes in the tree%n",
+        deltas,
+        stream.frames(),
+        stream.measuresPerLayout(),
+        countNodes(rig.measured.root()));
   }
 
   private static void editor(Theme theme, SkiaText skia) throws IOException {
@@ -954,7 +1010,8 @@ final class FrameBench {
       long paint,
       int messages,
       int measures,
-      SkiaText.Work work) {
+      SkiaText.Work work,
+      long allocated) {
     long total() {
       return input + update + view + layout + interaction + paint;
     }
@@ -1075,10 +1132,21 @@ final class FrameBench {
 
     /** As {@code Host.paint}. */
     Sample frame() {
+      long a0 = THREADS.getCurrentThreadAllocatedBytes();
       long t0 = System.nanoTime();
       int messages = queue.size();
       for (int i = 0; i < messages; i++) {
-        var next = program.step(state, queue.poll());
+        var message = queue.poll();
+        while (i + 1 < messages) {
+          var joined = program.joined(message, queue.peek());
+          if (joined.isEmpty()) {
+            break;
+          }
+          queue.poll();
+          i++;
+          message = joined.get();
+        }
+        var next = program.step(state, message);
         state = next.state();
         commands += next.cmd().leaves().size();
       }
@@ -1136,7 +1204,8 @@ final class FrameBench {
           t5 - t4,
           messages,
           measures,
-          skia.work().since(work));
+          skia.work().since(work),
+          THREADS.getCurrentThreadAllocatedBytes() - a0);
     }
 
     /**
@@ -1218,7 +1287,7 @@ final class FrameBench {
       System.out.printf(
           Locale.ROOT,
           "%-34s total %s max %.2f | input %s update %s view %s layout %s"
-              + " interaction %s paint %s | shaped per frame: paragraphs %s inks %s shapes %s%n",
+              + " interaction %s paint %s | alloc %.2f MB | shaped per frame: paragraphs %s inks %s shapes %s%n",
           name,
           q(Sample::total),
           samples.stream().mapToLong(Sample::total).max().orElse(0) / 1e6,
@@ -1228,6 +1297,7 @@ final class FrameBench {
           q(Sample::layout),
           q(Sample::interaction),
           q(Sample::paint),
+          median(Sample::allocated) / 1e6,
           n(s -> s.work().paragraphs()),
           n(s -> s.work().inks()),
           n(s -> s.work().shapes()));
@@ -1240,6 +1310,11 @@ final class FrameBench {
           "%.2f/%.2f",
           v[v.length / 2] / 1e6,
           v[Math.min(v.length - 1, (int) Math.ceil(v.length * 0.95) - 1)] / 1e6);
+    }
+
+    private long median(ToLongFunction<Sample> f) {
+      long[] v = samples.stream().mapToLong(f).sorted().toArray();
+      return v[v.length / 2];
     }
 
     /** Median and largest of a count. */
