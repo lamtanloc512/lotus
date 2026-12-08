@@ -46,6 +46,7 @@ import lotus.kit.Kit;
 import lotus.kit.TermColors;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.SearchPath;
 import lotus.pad.terminal.TermLog;
 import lotus.pad.terminal.TermPrefs;
 import lotus.process.Exit;
@@ -771,7 +772,22 @@ final class Terminals {
    * {@link #environment(Map)} with {@code extra} over it: the variables the user adds win. Pure.
    */
   static Map<String, String> environment(Map<String, String> inherited, Map<String, String> extra) {
-    var out = new HashMap<>(environment(inherited));
+    return environment(inherited, Map.of(), extra);
+  }
+
+  /**
+   * What a program finds in its environment over {@code inherited}: {@code login}, the variables
+   * the user's interactive login shell set ({@link SearchPath#loginEnvironment}), under {@link
+   * #environment(Map)}, under {@code extra}, the variables the user adds. A task runs in a shell
+   * that is not interactive ({@code zsh -lc}), which does not read {@code ~/.zshrc}; {@code login}
+   * gives it the {@code JAVA_HOME} and {@code PATH} set there. Pure.
+   */
+  static Map<String, String> environment(
+      Map<String, String> inherited, Map<String, String> login, Map<String, String> extra) {
+    var out = new HashMap<>(login);
+    var merged = new HashMap<>(inherited);
+    merged.putAll(login);
+    out.putAll(environment(merged));
     out.putAll(extra);
     return Map.copyOf(out);
   }
@@ -1228,7 +1244,11 @@ final class Terminals {
     var options = m.prefs().options();
     var launch =
         Launch.terminal(command, folder, new WindowSize(COLUMNS, ROWS))
-            .withEnvironment(environment(System.getenv(), variables(options.text(TermPrefs.ENV))));
+            .withEnvironment(
+                environment(
+                    System.getenv(),
+                    shell ? Map.of() : SearchPath.loginEnvironment(),
+                    variables(options.text(TermPrefs.ENV))));
     int scrollback = m.prefs().terminal().scrollback();
     var header = shell ? "" : header(folder, command);
     Cmd<Pad.Msg> run =

@@ -10,10 +10,12 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -35,10 +37,10 @@ public final class SearchPath {
   private SearchPath() {}
 
   /**
-   * What the shell prints around its {@code PATH}, so the noise an interactive shell prints is
+   * What the shell prints around its environment, so the noise an interactive shell prints is
    * ignored.
    */
-  static final String MARK = "__LOTUSPAD_PATH__";
+  static final String MARK = "__LOTUSPAD_ENV__";
 
   /** The text between the first two {@link #MARK}s of {@code output}, if there are two. */
   static Optional<String> between(String output) {
@@ -150,7 +152,64 @@ public final class SearchPath {
    */
   public static Optional<String> printedByLoginShell() {
     var shell = Optional.ofNullable(System.getenv("SHELL")).orElse("/bin/zsh");
-    return shell(shell, "-i", "-l").or(() -> shell(shell, "-l"));
+    var env = shell(shell, "-i", "-l").or(() -> shell(shell, "-l")).map(SearchPath::variables);
+    env.map(SearchPath::kept).ifPresent(e -> login = e);
+    return env.map(e -> e.get("PATH")).filter(p -> !p.isBlank());
+  }
+
+  /**
+   * The variables the interactive login shell set, as {@link #printedByLoginShell} last read them,
+   * without those that belong to that one shell ({@link #kept}); none until it has answered. A
+   * command run by a shell that is not interactive ({@code zsh -lc}) needs them: such a shell does
+   * not read {@code ~/.zshrc}, where SDKMAN, nvm or pyenv set {@code JAVA_HOME} and {@code PATH}.
+   * Kept in memory only, never on disk: a shell's setup often exports tokens.
+   */
+  public static Map<String, String> loginEnvironment() {
+    return login;
+  }
+
+  private static volatile Map<String, String> login = Map.of();
+
+  /** The variables of one shell process, which another process must not take from it. */
+  static final Set<String> OWN =
+      Set.of(
+          "_",
+          "PWD",
+          "OLDPWD",
+          "SHLVL",
+          "TERM",
+          "COLORTERM",
+          "TERM_PROGRAM",
+          "TERM_PROGRAM_VERSION",
+          "TERM_SESSION_ID",
+          "ITERM_SESSION_ID",
+          "LC_TERMINAL",
+          "LC_TERMINAL_VERSION",
+          "ZDOTDIR",
+          "PS1",
+          "PS2");
+
+  /** {@code env} without the variables {@link #OWN} names. Pure. */
+  static Map<String, String> kept(Map<String, String> env) {
+    var out = new HashMap<>(env);
+    out.keySet().removeAll(OWN);
+    return Map.copyOf(out);
+  }
+
+  /**
+   * The variables {@code env -0} printed: {@code NAME=value} entries ended by NUL, a value holding
+   * any character but NUL; an entry with no {@code =} or an empty name is left out, and a name
+   * given twice keeps its last value. Pure.
+   */
+  static Map<String, String> variables(String printed) {
+    var out = new HashMap<String, String>();
+    for (var entry : printed.split("\0")) {
+      int eq = entry.indexOf('=');
+      if (eq > 0) {
+        out.put(entry.substring(0, eq), entry.substring(eq + 1));
+      }
+    }
+    return Map.copyOf(out);
   }
 
   /**
@@ -280,12 +339,15 @@ public final class SearchPath {
     }
   }
 
-  /** The {@code PATH} that {@code shell flags -c} prints, if it prints it within ten seconds. */
+  /**
+   * The environment that {@code shell flags -c} prints with {@code env -0}, if it prints it within
+   * ten seconds.
+   */
   private static Optional<String> shell(String shell, String... flags) {
     var command = new ArrayList<String>();
     command.add(shell);
     command.addAll(List.of(flags));
-    command.addAll(List.of("-c", "printf '%s%s%s' " + MARK + " \"$PATH\" " + MARK));
+    command.addAll(List.of("-c", "printf '%s' " + MARK + "; command env -0; printf '%s' " + MARK));
     try {
       var p = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
       p.getOutputStream().close(); // an interactive shell that asks something gets nothing

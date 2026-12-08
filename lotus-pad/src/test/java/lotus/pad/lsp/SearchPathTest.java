@@ -2,13 +2,17 @@ package lotus.pad.lsp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lotus.api.Platform;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 
 /**
@@ -37,6 +41,49 @@ class SearchPathTest {
   void noMarksMeanNoPath() {
     assertThat(SearchPath.between("Welcome to zsh\n")).isEmpty();
     assertThat(SearchPath.between(SearchPath.MARK + "/usr/bin")).isEmpty();
+  }
+
+  /**
+   * Law: what {@code env -0} prints for a set of variables reads back as those variables, whatever
+   * their values hold short of NUL (line breaks, {@code =}).
+   */
+  @Property
+  void whatEnvPrintsReadsBackAsTheVariables(
+      @ForAll("names") List<String> names, @ForAll("values") List<String> values) {
+    var env = new LinkedHashMap<String, String>();
+    for (int i = 0; i < Math.min(names.size(), values.size()); i++) {
+      env.put(names.get(i), values.get(i));
+    }
+    var printed = new StringBuilder();
+    env.forEach((k, v) -> printed.append(k).append('=').append(v).append('\0'));
+    assertThat(SearchPath.variables(printed.toString())).isEqualTo(env);
+  }
+
+  @Provide
+  Arbitrary<List<String>> names() {
+    return Arbitraries.strings()
+        .withCharRange('A', 'Z')
+        .withChars('_')
+        .ofMinLength(1)
+        .ofMaxLength(12)
+        .list()
+        .uniqueElements()
+        .ofMaxSize(8);
+  }
+
+  @Provide
+  Arbitrary<List<String>> values() {
+    return Arbitraries.strings().all().excludeChars('\0').ofMaxLength(20).list().ofMaxSize(8);
+  }
+
+  @Example
+  void aShellsOwnVariablesAreNotPassedOn() {
+    var env =
+        SearchPath.kept(
+            SearchPath.variables(
+                "JAVA_HOME=/sdk/java\0PWD=/tmp\0SHLVL=2\0_=/usr/bin/env\0TERM=dumb\0"
+                    + "X=a=b\nc\0junk\0=empty\0"));
+    assertThat(env).isEqualTo(Map.of("JAVA_HOME", "/sdk/java", "X", "a=b\nc"));
   }
 
   /** nvm's node versions come newest first, by number, not by name. */
