@@ -262,6 +262,10 @@ class NotebookLawsTest {
     out.append('"');
   }
 
+  private static Edited replace(String text, Ref ref, Optional<Kind> type, String source) {
+    return Notebook.replace(text, ref, type, source, "0a1b2c3d");
+  }
+
   private static String done(Edited e) {
     assertThat(e).isInstanceOf(Edited.Done.class);
     return ((Edited.Done) e).text();
@@ -327,7 +331,7 @@ class NotebookLawsTest {
     }
     int i = Math.floorMod(pick, nb.size());
     var span = Notebook.layout(nb.text()).orElseThrow().cells().get(i);
-    var after = done(Notebook.replace(nb.text(), new Ref.At(i), type, source));
+    var after = done(replace(nb.text(), new Ref.At(i), type, source));
     var cell = Notebook.cells(after).orElseThrow().get(i);
     assertThat(cell.source()).isEqualTo(source);
     type.ifPresent(k -> assertThat(cell.type()).isEqualTo(k.json()));
@@ -355,8 +359,7 @@ class NotebookLawsTest {
     }
     int i = Math.floorMod(pick, nb.size());
     var cell = Notebook.cells(nb.text()).orElseThrow().get(i);
-    var after =
-        done(Notebook.replace(nb.text(), new Ref.At(i), Kind.named(cell.type()), cell.source()));
+    var after = done(replace(nb.text(), new Ref.At(i), Kind.named(cell.type()), cell.source()));
     assertThat(after).isEqualTo(nb.text());
   }
 
@@ -418,8 +421,8 @@ class NotebookLawsTest {
     }
     int i = Math.floorMod(pick, nb.size());
     var id = Notebook.cells(nb.text()).orElseThrow().get(i).id();
-    var byId = Notebook.replace(nb.text(), new Ref.Id(id), Optional.empty(), s);
-    var byIndex = Notebook.replace(nb.text(), new Ref.At(i), Optional.empty(), s);
+    var byId = replace(nb.text(), new Ref.Id(id), Optional.empty(), s);
+    var byIndex = replace(nb.text(), new Ref.At(i), Optional.empty(), s);
     if (Notebook.cells(nb.text()).orElseThrow().stream().filter(c -> c.id().equals(id)).count()
         == 1) {
       assertThat(byId).isEqualTo(byIndex);
@@ -471,7 +474,7 @@ class NotebookLawsTest {
   @Example
   void anEditOfASavedNotebookChangesOnlyThatCell() throws IOException {
     var text = fixture();
-    var after = done(Notebook.replace(text, new Ref.Id("c9d0e1f2"), Optional.empty(), "df\n"));
+    var after = done(replace(text, new Ref.Id("c9d0e1f2"), Optional.empty(), "df\n"));
     var old = "    \"df.plot()\\n\",\n    \"df[\\\"price\\\"]\"";
     assertThat(text).containsOnlyOnce(old);
     assertThat(after).isEqualTo(text.replace(old, "    \"df\\n\""));
@@ -494,7 +497,7 @@ class NotebookLawsTest {
   void whatIsNotThereIsNamed() throws IOException {
     assertThat(Notebook.delete(fixture(), new Ref.At(3)))
         .isEqualTo(new Edited.Failed("no cell at index 3; the notebook has 3 (from 0)"));
-    assertThat(Notebook.replace(fixture(), new Ref.Id("nope"), Optional.empty(), ""))
+    assertThat(replace(fixture(), new Ref.Id("nope"), Optional.empty(), ""))
         .isEqualTo(new Edited.Failed("no cell has id nope"));
     assertThat(Notebook.cells("not json")).isEmpty();
   }
@@ -574,9 +577,9 @@ class NotebookLawsTest {
   @Example
   void aCrlfNotebookKeepsItsLineEndings() throws IOException {
     var text = fixture().replace("\n", "\r\n");
-    var replaced = done(Notebook.replace(text, new Ref.At(1), Optional.empty(), "a\nb\nc"));
+    var replaced = done(replace(text, new Ref.At(1), Optional.empty(), "a\nb\nc"));
     var inserted = done(Notebook.insert(text, Optional.of(new Ref.At(0)), Kind.CODE, "x\ny", "ab"));
-    var retyped = done(Notebook.replace(text, new Ref.At(0), Optional.of(Kind.CODE), "y = 2\n"));
+    var retyped = done(replace(text, new Ref.At(0), Optional.of(Kind.CODE), "y = 2\n"));
     for (var t : List.of(replaced, inserted, retyped)) {
       assertThat(t.replace("\r\n", "")).doesNotContain("\n");
     }
@@ -601,7 +604,7 @@ class NotebookLawsTest {
     var text = fixture().replaceFirst("\"nbformat\": 4", "\"nbformat\": 4,,");
     assertThat(Notebook.insert(text, Optional.empty(), Kind.CODE, "x", "f00dcafe"))
         .isInstanceOf(Edited.Failed.class);
-    assertThat(Notebook.replace(text, new Ref.At(0), Optional.empty(), "x"))
+    assertThat(replace(text, new Ref.At(0), Optional.empty(), "x"))
         .isEqualTo(
             new Edited.Failed(
                 "the notebook is not valid JSON, so it was left as it is; fix it with edit_file"));
@@ -614,14 +617,14 @@ class NotebookLawsTest {
             + "   },\n   \"cell_type\": \"markdown\",\n   \"id\": \"m1\",\n   \"metadata\": {},\n"
             + "   \"source\": [\n    \"![a](attachment:a.png)\"\n   ]\n  }\n ],\n"
             + " \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n";
-    var code = done(Notebook.replace(md, new Ref.At(0), Optional.of(Kind.CODE), "print(1)\n"));
+    var code = done(replace(md, new Ref.At(0), Optional.of(Kind.CODE), "print(1)\n"));
     assertThat(code)
         .isEqualTo(
             "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n"
                 + "   \"id\": \"m1\",\n   \"metadata\": {},\n   \"outputs\": [],\n"
                 + "   \"source\": [\n    \"print(1)\\n\"\n   ]\n  }\n ],\n"
                 + " \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n");
-    var back = done(Notebook.replace(code, new Ref.At(0), Optional.of(Kind.MARKDOWN), "# hi"));
+    var back = done(replace(code, new Ref.At(0), Optional.of(Kind.MARKDOWN), "# hi"));
     assertThat(back)
         .contains(
             "   \"cell_type\": \"markdown\",\n   \"id\": \"m1\",\n   \"metadata\": {},\n"
@@ -637,7 +640,7 @@ class NotebookLawsTest {
             .replace(
                 "    \"tags\": [", "    \"lr\": 1e-05,\n    \"big\": 1E+300,\n    \"tags\": [");
     assertThat(text).contains("1e-05");
-    var after = done(Notebook.replace(text, new Ref.At(1), Optional.of(Kind.MARKDOWN), "x = 1\n"));
+    var after = done(replace(text, new Ref.At(1), Optional.of(Kind.MARKDOWN), "x = 1\n"));
     assertThat(after).contains("\"lr\": 1e-05,\n    \"big\": 1E+300,").doesNotContain("1.0E");
   }
 }

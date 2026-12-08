@@ -191,7 +191,7 @@ public record Context(List<Part> parts, String caching) {
         }
         case Session.Reply r -> chars += r.text().length();
         case Session.Steer st -> chars += st.text().length();
-        case Session.Tool t -> chars += t.input().length() + t.output().length();
+        case Session.Tool t -> chars += CellEdit.sent(t.name(), t.input()) + t.output().length();
         default -> {}
       }
     }

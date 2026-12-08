@@ -7,7 +7,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -366,24 +370,27 @@ final class Notebook {
   /**
    * {@code text} with the cell {@code ref} names given {@code source}, and {@code type} if set. A
    * cell that becomes code loses {@code attachments} and gets {@code outputs} and {@code
-   * execution_count} if it has none; one that stops being code loses those two. Refused when the
-   * cell would not be valid.
+   * execution_count} if it has none; one that stops being code loses those two. A cell with no id
+   * in a format that has ids (4.5 or later) gets {@code newId}. Refused when the cell would not be
+   * valid.
    */
-  static Edited replace(String text, Ref ref, Optional<Kind> type, String source) {
+  static Edited replace(String text, Ref ref, Optional<Kind> type, String source, String newId) {
     Objects.requireNonNull(source, "source");
+    Objects.requireNonNull(newId, "newId");
     var found = find(text, ref);
     if (found instanceof Found.Missing(var reason)) {
       return new Edited.Failed(reason);
     }
     var at = (Found.At) found;
     var old = at.cell();
-    var id = old.path("id").asText("");
+    boolean named = !old.path("id").asText("").isEmpty();
+    var id = named || !at.ids() ? old.path("id").asText("") : newId;
     var oldSource = old.path("source");
     boolean retype = type.isPresent() && !type.get().json().equals(old.path("cell_type").asText());
     boolean resource =
         !(oldSource.isTextual() || oldSource.isArray()) || !joined(oldSource).equals(source);
     if (!retype && !resource) {
-      return new Edited.Done(text, at.index(), id);
+      return new Edited.Done(text, at.index(), old.path("id").asText(""));
     }
     var span = at.layout().cells().get(at.index());
     var members = members(text, span);
@@ -393,6 +400,9 @@ final class Notebook {
     var cell = new Members(text, span, members.get(), style(text, at.layout()).unit());
     if (resource) {
       cell.set("source", sourceNode(source, oldSource.isTextual()));
+    }
+    if (!named && at.ids()) {
+      cell.set("id", JsonNodeFactory.instance.textNode(id));
     }
     if (retype) {
       cell.set("cell_type", JsonNodeFactory.instance.textNode(type.get().json()));
@@ -496,7 +506,8 @@ final class Notebook {
    * What an edit would do, as the user approving it reads it.
    *
    * @param cell the edit and its cell: its place, id and type, or where a new cell goes
-   * @param before the source the edit replaces or deletes; {@code ""} for an insert
+   * @param before the source the edit replaces or deletes, cut to {@link CellEdit#SHOWN_LINES}
+   *     lines and {@link CellEdit#SHOWN_CHARS} characters; {@code ""} for an insert
    */
   record Preview(String cell, String before) {
     Preview {
@@ -507,7 +518,7 @@ final class Notebook {
 
   /**
    * What {@code mode} on the cell {@code ref} names, with {@code type} if set, would do to {@code
-   * text}; empty when it names no cell of a notebook.
+   * text}; empty when it names no cell of a notebook, and then the edit is refused too.
    */
   static Optional<Preview> preview(
       String text, CellEdit mode, Optional<Ref> ref, Optional<Kind> type) {
@@ -519,11 +530,7 @@ final class Notebook {
     if (ref.isEmpty() || !(find(text, ref.get()) instanceof Found.At at)) {
       return Optional.empty();
     }
-    var cell = cells(text).map(cs -> cs.get(at.index()));
-    if (cell.isEmpty()) {
-      return Optional.empty();
-    }
-    var c = cell.get();
+    var c = cell(at.index(), at.cell());
     var name = "cell " + c.index() + (c.id().isEmpty() ? "" : " · id " + cut(c.id(), MAX_NAME));
     var named = name + " · " + cut(c.type(), MAX_NAME);
     return Optional.of(
@@ -535,12 +542,48 @@ final class Notebook {
                       + type.filter(k -> !k.json().equals(c.type()))
                           .map(k -> ", as " + k.json())
                           .orElse(""),
-                  c.source());
+                  shown(c.source()));
           case INSERT ->
               new Preview(
                   "Insert a " + type.map(Kind::json).orElse("new") + " cell after " + named, "");
-          case DELETE -> new Preview("Delete " + named, c.source());
+          case DELETE -> new Preview("Delete " + named, shown(c.source()));
         });
+  }
+
+  private static String shown(String source) {
+    int end = -1;
+    for (int i = 0; i < CellEdit.SHOWN_LINES && end < source.length(); i++) {
+      int nl = source.indexOf('\n', end + 1);
+      end = nl < 0 ? source.length() : nl;
+    }
+    return cut(
+        end >= source.length() - 1 ? source : source.substring(0, end), CellEdit.SHOWN_CHARS);
+  }
+
+  /**
+   * What an edit's card showed of its cell: its id ({@code ""} when it has none) and a digest of
+   * its source. The tool compares it with the cell it is about to touch.
+   */
+  record Seen(String id, String digest) {
+    Seen {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(digest, "digest");
+    }
+  }
+
+  /** What the cell {@code ref} names in {@code text} is now; empty when it names none. */
+  static Optional<Seen> seen(String text, Ref ref) {
+    if (!(find(text, ref) instanceof Found.At at)) {
+      return Optional.empty();
+    }
+    var c = cell(at.index(), at.cell());
+    try {
+      var digest =
+          MessageDigest.getInstance("SHA-256").digest(c.source().getBytes(StandardCharsets.UTF_8));
+      return Optional.of(new Seen(c.id(), HexFormat.of().formatHex(digest)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   /** What {@link #find} found. */

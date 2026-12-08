@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import lotus.agent.AgentEvent;
+import lotus.agent.CellEdit;
 import lotus.agent.Context;
 import lotus.agent.Session;
 import lotus.agent.Todo;
@@ -451,6 +452,11 @@ class HarnessTest {
         .isEqualTo("Insert a cell after 1");
     assertThat(HarnessView.notebookCell("{\"edit_mode\":\" delete\",\"cell_id\":\"q\"}"))
         .isEqualTo("Delete cell q");
+  }
+
+  @Example
+  void aNotebookEditKeepsAsMuchOfTheOldSourceAsACardShows() {
+    assertThat(CellEdit.SHOWN_LINES).isEqualTo(HarnessView.MOST);
   }
 
   /**
