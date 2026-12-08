@@ -21,7 +21,8 @@ import net.jqwik.api.Example;
 /**
  * Pictures of the folder panel read as a project (ADR 0091), written only when {@code
  * -Dlotus.shots=<dir>} is given: a Maven project with a module, its roots, a compact package, the
- * kinds of its types in the tree and the tabs, in the light and dark looks, and the panel's ⋯ menu.
+ * pictures of its Java and Kotlin files in the tree and the tabs, in the light and dark looks, and
+ * the panel's ⋯ menu.
  */
 class ProjectTreeShots {
 

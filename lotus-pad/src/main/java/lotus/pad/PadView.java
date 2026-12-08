@@ -541,11 +541,7 @@ final class PadView {
             ? k.icon(Icons.PACKAGE, GLYPH)
             : !pictured
                 ? ui.row().width(0)
-                : r.folder()
-                    ? shapedFolder(k, r.shape(), label, open)
-                    : r.shape().type()
-                        ? typeGlyph(k, r.shape(), GLYPH)
-                        : fileGlyph(k, label, GLYPH);
+                : r.folder() ? shapedFolder(k, r.shape(), label, open) : fileGlyph(k, label, GLYPH);
     // one click shows a file in the preview tab; a double click keeps it open
     // a plain click picks the row alone; the command key adds or takes it away, Shift picks a
     // range, as Zed
@@ -862,23 +858,6 @@ final class PadView {
         .orElseGet(() -> folderGlyph(k, name, open, GLYPH));
   }
 
-  /**
-   * The picture of a Java or Kotlin type of {@code shape}, {@code side} wide: a disc in the kind's
-   * hue with its letter cut out, as IDEs draw them; an abstract class is a ring round its letter.
-   */
-  static Node<Msg> typeGlyph(Kit<Msg> k, Tree.Shape shape, float side) {
-    var hues = k.hues();
-    var hue =
-        switch (shape) {
-          case INTERFACE, ANNOTATION -> hues.get(3);
-          case RECORD -> hues.get(1);
-          case ENUM -> hues.get(4);
-          case TEST -> hues.get(2);
-          default -> hues.get(0);
-        };
-    return k.ui().icon(TypeIcons.of(shape)).size(side).color(hue);
-  }
-
   private static Optional<Node<Msg>> symbol(Kit<Msg> k, String icon, float side) {
     return FileSymbols.picture(icon).map(image -> k.ui().picture(image).width(side).height(side));
   }
@@ -1089,16 +1068,7 @@ final class PadView {
       }
       shown++;
       if (!e.folder()) {
-        out.add(
-            new Row(
-                e.path(),
-                false,
-                depth,
-                0,
-                false,
-                List.of(),
-                Tree.file(facts, e.path(), in),
-                shelf));
+        out.add(new Row(e.path(), false, depth, 0, false, List.of(), Tree.Shape.PLAIN, shelf));
         continue;
       }
       var shape = Tree.folder(facts, e.path(), in);

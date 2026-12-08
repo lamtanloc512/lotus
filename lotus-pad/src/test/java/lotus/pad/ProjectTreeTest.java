@@ -5,10 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.Optional;
-import lotus.api.Result;
-import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.kit.Theme;
 import lotus.render.SkiaText;
@@ -90,37 +87,11 @@ class ProjectTreeTest {
   }
 
   @Example
-  void filesShowTheKindTheyDeclare() {
+  void javaAndKotlinFilesShowTheirLanguagesPictureNotTheirKind() {
     var app = app();
-    assertThat(shape(app, pkg.resolve("Pad.java"))).isEqualTo(Tree.Shape.CLASS);
-    assertThat(shape(app, pkg.resolve("Msg.java"))).isEqualTo(Tree.Shape.INTERFACE);
-    assertThat(shape(app, pkg.resolve("Row.java"))).isEqualTo(Tree.Shape.RECORD);
-    assertThat(shape(app, pkg.resolve("Shape.java"))).isEqualTo(Tree.Shape.ENUM);
-    assertThat(shape(app, pkg.resolve("Shown.java"))).isEqualTo(Tree.Shape.ANNOTATION);
-    assertThat(shape(app, pkg.resolve("Base.java"))).isEqualTo(Tree.Shape.ABSTRACT_CLASS);
-    assertThat(shape(app, pkg.resolve("Main.kt"))).isEqualTo(Tree.Shape.OBJECT);
-    assertThat(shape(app, module.resolve("src/test/java/lotus/pad/PadTest.java")))
-        .isEqualTo(Tree.Shape.TEST);
-    assertThat(shape(app, root.resolve("README.md"))).isEqualTo(Tree.Shape.PLAIN);
-  }
-
-  @Example
-  void aFileThatChangesItsKindIsReadAgainWhenSaved() throws IOException {
-    var app = app();
-    var file = pkg.resolve("Pad.java");
-    Files.writeString(file, "package lotus.pad;\n\ninterface Pad {}\n");
-    Files.setLastModifiedTime(
-        file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 5_000));
-    app.send(new Pad.Saved(0, file, Rope.of(""), Result.ok(file))).settle();
-    assertThat(shape(app, file)).isEqualTo(Tree.Shape.INTERFACE);
-  }
-
-  @Example
-  void tabsShowTheirFilesPictureNotTheKind() {
-    var dump = app().dump();
-    int tabs = dump.indexOf("text \"Row.java\"");
-    assertThat(dump.substring(0, tabs)).doesNotContain("icon type-");
-    assertThat(dump).as("the folder panel keeps the kinds").contains("icon type-class");
+    assertThat(shape(app, pkg.resolve("Pad.java"))).isEqualTo(Tree.Shape.PLAIN);
+    assertThat(shape(app, pkg.resolve("Main.kt"))).isEqualTo(Tree.Shape.PLAIN);
+    assertThat(app.dump()).doesNotContain("icon type-");
   }
 
   @Example

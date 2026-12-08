@@ -10,8 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.pad.files.Builds;
 import lotus.pad.files.Builds.Root;
-import lotus.pad.files.Disk.Entry;
-import lotus.pad.files.JavaKinds.Kind;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -44,12 +42,6 @@ class TreeLawsTest {
             new Tree.Peek(build, name, declared, modules, Map.of()));
   }
 
-  @Provide
-  Arbitrary<Map<Path, Optional<Kind>>> kinds() {
-    var file = Arbitraries.of("A.java", "B.java", "C.kt").map(n -> ROOT.resolve(n));
-    return Arbitraries.maps(file, Arbitraries.of(Kind.class).optional()).ofMaxSize(3);
-  }
-
   @Property
   void peekingAFolderTwiceIsPeekingItOnce(@ForAll("peeks") Tree.Peek p) {
     var once = Tree.Facts.EMPTY.peeked(ROOT, p);
@@ -61,23 +53,6 @@ class TreeLawsTest {
       @ForAll("peeks") Tree.Peek first, @ForAll("peeks") Tree.Peek last) {
     assertThat(Tree.Facts.EMPTY.peeked(ROOT, first).peeked(ROOT, last))
         .isEqualTo(Tree.Facts.EMPTY.peeked(ROOT, last));
-  }
-
-  @Property
-  void kindsReadAgainChangeNothing(@ForAll("kinds") Map<Path, Optional<Kind>> read) {
-    var once = Tree.Facts.EMPTY.kinds(read);
-    assertThat(once.kinds(read)).isSameAs(once);
-    assertThat(once.kinds()).containsAllEntriesOf(read);
-  }
-
-  @Property
-  void aListingForgetsTheKindsOfFilesItNoLongerHas(
-      @ForAll("kinds") Map<Path, Optional<Kind>> read) {
-    var facts = Tree.Facts.EMPTY.kinds(read);
-    var kept = ROOT.resolve("A.java");
-    var listed = facts.listed(ROOT, List.of(new Entry(kept, false)));
-    assertThat(listed.kinds().keySet()).isSubsetOf(Set.of(kept));
-    assertThat(listed.kinds().get(kept)).isEqualTo(read.get(kept));
   }
 
   @Property
@@ -127,17 +102,5 @@ class TreeLawsTest {
         .list()
         .ofMinSize(1)
         .ofMaxSize(5);
-  }
-
-  @Property
-  void aClassUnderATestRootIsATest(@ForAll("folders") Path module) {
-    var file = module.resolve("src/test/java/a/Thing.java");
-    var facts = Tree.Facts.EMPTY.kinds(Map.of(file, Optional.of(Kind.CLASS)));
-    assertThat(Tree.file(facts, file, Tree.within(facts, file.getParent())))
-        .isEqualTo(Tree.Shape.TEST);
-    var main = module.resolve("src/main/java/a/Thing.java");
-    var plain = Tree.Facts.EMPTY.kinds(Map.of(main, Optional.of(Kind.CLASS)));
-    assertThat(Tree.file(plain, main, Tree.within(plain, main.getParent())))
-        .isEqualTo(Tree.Shape.CLASS);
   }
 }

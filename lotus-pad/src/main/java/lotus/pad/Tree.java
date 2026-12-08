@@ -14,7 +14,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Pattern;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.pad.files.Builds;
@@ -22,8 +21,6 @@ import lotus.pad.files.Builds.Root;
 import lotus.pad.files.Disk;
 import lotus.pad.files.Disk.Entry;
 import lotus.pad.files.Ecosystems;
-import lotus.pad.files.JavaKinds;
-import lotus.pad.files.JavaKinds.Kind;
 import lotus.pad.files.Libraries.Lib;
 import lotus.pad.lsp.JdkSources;
 import lotus.pad.lsp.LanguagePort;
@@ -31,12 +28,12 @@ import lotus.pad.lsp.LanguagePort;
 /**
  * The folder panel read as a project (ADR 0091): which folders are Maven or Gradle modules, which
  * hold sources, tests and resources, the build's name, chains of single folders under a source root
- * shown as one package row, and the kind of each Java and Kotlin file.
+ * shown as one package row.
  *
  * <p>What it knows ({@link Facts}) is a value in {@link Projects.State}. It is learnt while folders
  * are listed: {@link #peek} looks one level below a listed folder (a build file in each subfolder,
- * and under a source root the chain of single folders below each), and the files' kinds are read by
- * {@link JavaKinds#read} in a command. The view's part ({@link #shape}, {@link #chain}) is pure.
+ * and under a source root the chain of single folders below each). The view's part ({@link #shape},
+ * {@link #chain}) is pure.
  */
 final class Tree {
 
@@ -57,7 +54,6 @@ final class Tree {
    * @param modules the folders that hold a build file
    * @param names each module's name in its build, where it gives one
    * @param declared each module's folders its build declares as roots, by the module
-   * @param kinds each Java or Kotlin file read so far, with the kind it declares, if any
    * @param expanding the folder Expand Selected is opening and how many folders it may still open
    * @param libraries each project's libraries ({@link Ecosystems#read}), sorted
    * @param shelves the {@link Shelf#id ids} of the External Libraries rows that are open
@@ -66,19 +62,17 @@ final class Tree {
       Set<Path> modules,
       Map<Path, String> names,
       Map<Path, Map<Path, Root>> declared,
-      Map<Path, Optional<Kind>> kinds,
       Optional<Expanding> expanding,
       Map<Path, List<Lib>> libraries,
       Set<String> shelves) {
 
     static final Facts EMPTY =
-        new Facts(Set.of(), Map.of(), Map.of(), Map.of(), Optional.empty(), Map.of(), Set.of());
+        new Facts(Set.of(), Map.of(), Map.of(), Optional.empty(), Map.of(), Set.of());
 
     Facts {
       modules = Set.copyOf(modules);
       names = Map.copyOf(names);
       declared = Map.copyOf(declared);
-      kinds = Map.copyOf(kinds);
       Objects.requireNonNull(expanding, "expanding");
       libraries = Map.copyOf(libraries);
       shelves = Set.copyOf(shelves);
@@ -88,18 +82,16 @@ final class Tree {
         Set<Path> modules,
         Map<Path, String> names,
         Map<Path, Map<Path, Root>> declared,
-        Map<Path, Optional<Kind>> kinds,
         Optional<Expanding> expanding) {
-      this(modules, names, declared, kinds, expanding, Map.of(), Set.of());
+      this(modules, names, declared, expanding, Map.of(), Set.of());
     }
 
     private Facts with(
         Set<Path> modules,
         Map<Path, String> names,
         Map<Path, Map<Path, Root>> declared,
-        Map<Path, Optional<Kind>> kinds,
         Optional<Expanding> expanding) {
-      return new Facts(modules, names, declared, kinds, expanding, libraries, shelves);
+      return new Facts(modules, names, declared, expanding, libraries, shelves);
     }
 
     /** These facts with {@code libs} as {@code project}'s; the same instance when they are. */
@@ -114,7 +106,7 @@ final class Tree {
       } else {
         out.put(project, libs);
       }
-      return new Facts(modules, names, declared, kinds, expanding, out, shelves);
+      return new Facts(modules, names, declared, expanding, out, shelves);
     }
 
     /** These facts with the External Libraries row {@code id} opened or closed. */
@@ -123,14 +115,14 @@ final class Tree {
       if (!out.remove(id)) {
         out.add(id);
       }
-      return new Facts(modules, names, declared, kinds, expanding, libraries, out);
+      return new Facts(modules, names, declared, expanding, libraries, out);
     }
 
     /** These facts with every External Libraries row closed. */
     Facts shut() {
       return shelves.isEmpty()
           ? this
-          : new Facts(modules, names, declared, kinds, expanding, libraries, Set.of());
+          : new Facts(modules, names, declared, expanding, libraries, Set.of());
     }
 
     /** These facts with what {@link #peek} found of {@code folder}. */
@@ -149,43 +141,11 @@ final class Tree {
       if (!p.declared().isEmpty()) {
         roots.put(folder, p.declared());
       }
-      return with(mods, named, roots, kinds, expanding);
-    }
-
-    /** These facts with the kinds {@code read}; the same instance when they add nothing. */
-    Facts kinds(Map<Path, Optional<Kind>> read) {
-      boolean differs = false;
-      for (var e : read.entrySet()) {
-        differs |= !e.getValue().equals(kinds.get(e.getKey()));
-      }
-      if (!differs) {
-        return this;
-      }
-      var out = new HashMap<>(kinds);
-      out.putAll(read);
-      return with(modules, names, declared, out, expanding);
-    }
-
-    /** These facts without the kinds of files in {@code folder} that its listing no longer has. */
-    Facts listed(Path folder, List<Entry> entries) {
-      var there = new HashSet<Path>();
-      for (var e : entries) {
-        there.add(e.path());
-      }
-      boolean gone = false;
-      for (var p : kinds.keySet()) {
-        gone |= folder.equals(p.getParent()) && !there.contains(p);
-      }
-      if (!gone) {
-        return this;
-      }
-      var out = new HashMap<>(kinds);
-      out.keySet().removeIf(p -> folder.equals(p.getParent()) && !there.contains(p));
-      return with(modules, names, declared, out, expanding);
+      return with(mods, named, roots, expanding);
     }
 
     Facts expanding(Optional<Expanding> e) {
-      return with(modules, names, declared, kinds, e);
+      return with(modules, names, declared, e);
     }
   }
 
@@ -338,20 +298,7 @@ final class Tree {
     SOURCE_ROOT,
     TEST_ROOT,
     RESOURCES_ROOT,
-    TEST_RESOURCES_ROOT,
-    CLASS,
-    ABSTRACT_CLASS,
-    INTERFACE,
-    RECORD,
-    ENUM,
-    ANNOTATION,
-    OBJECT,
-    TEST;
-
-    /** Whether it is a Java or Kotlin type's. */
-    boolean type() {
-      return ordinal() >= CLASS.ordinal();
-    }
+    TEST_RESOURCES_ROOT
   }
 
   /** The shape of a folder's row, {@code in} the root its parent is in. */
@@ -369,34 +316,6 @@ final class Tree {
       return Shape.MODULE;
     }
     return in.filter(r -> !r.resources()).isPresent() ? Shape.PACKAGE : Shape.PLAIN;
-  }
-
-  private static final Pattern TEST_NAME = Pattern.compile(".*(Test|Tests|IT|Spec)\\.(java|kt)");
-
-  /**
-   * The shape of a file's row, {@code in} the root its folder is in: the kind it declares, a test
-   * when it is a class under a test root or named as one, plain when it is not a Java or Kotlin
-   * file or its kind is not known yet.
-   */
-  static Shape file(Facts f, Path file, Optional<Root> in) {
-    var kind = f.kinds().get(file);
-    if (kind == null || kind.isEmpty()) {
-      return Shape.PLAIN;
-    }
-    var name = file.getFileName().toString();
-    if ((kind.get() == Kind.CLASS || kind.get() == Kind.OBJECT)
-        && (in.filter(Root::test).isPresent() || TEST_NAME.matcher(name).matches())) {
-      return Shape.TEST;
-    }
-    return switch (kind.get()) {
-      case CLASS -> Shape.CLASS;
-      case ABSTRACT_CLASS -> Shape.ABSTRACT_CLASS;
-      case INTERFACE -> Shape.INTERFACE;
-      case RECORD -> Shape.RECORD;
-      case ENUM -> Shape.ENUM;
-      case ANNOTATION -> Shape.ANNOTATION;
-      case OBJECT -> Shape.OBJECT;
-    };
   }
 
   /**
@@ -573,7 +492,7 @@ final class Tree {
   // ---- messages -------------------------------------------------------------------------------
 
   sealed interface Msg extends Pad.Msg
-      permits KindsRead, CollapseAll, ExpandSelected, ToggleChain, ToggleShelf, LibrariesRead {}
+      permits CollapseAll, ExpandSelected, ToggleChain, ToggleShelf, LibrariesRead {}
 
   /**
    * Open or close a package row that stands for {@code chain}: every folder of it, so the folders
@@ -585,9 +504,6 @@ final class Tree {
     }
   }
 
-  /** The kinds {@link JavaKinds#read} found. */
-  record KindsRead(Map<Path, Optional<Kind>> kinds) implements Msg {}
-
   /** Collapse every folder of the panel; the projects' own rows stay open. */
   record CollapseAll() implements Msg {}
 
@@ -595,41 +511,12 @@ final class Tree {
   record ExpandSelected() implements Msg {}
 
   static boolean background(Msg msg) {
-    return msg instanceof KindsRead || msg instanceof LibrariesRead;
-  }
-
-  /** A command that reads the kinds of the Java and Kotlin files among {@code entries}. */
-  static Cmd<Pad.Msg> kinds(List<Path> files) {
-    var wanted = new ArrayList<Path>();
-    for (var f : files) {
-      if (f.getFileName() != null && JavaKinds.reads(f.getFileName().toString())) {
-        wanted.add(f);
-      }
-    }
-    return wanted.isEmpty()
-        ? Cmd.none()
-        : Cmd.perform(
-            () -> JavaKinds.read(wanted),
-            r -> new KindsRead(r.fold(found -> found, e -> Map.of())));
-  }
-
-  /** The files among {@code listings}' entries. */
-  static List<Path> files(Iterable<List<Entry>> listings) {
-    var out = new ArrayList<Path>();
-    for (var l : listings) {
-      for (var e : l) {
-        if (!e.folder()) {
-          out.add(e.path());
-        }
-      }
-    }
-    return out;
+    return msg instanceof LibrariesRead;
   }
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg) {
     var facts = m.projects().tree();
     return switch (msg) {
-      case KindsRead(var kinds) -> Next.of(m.projects(m.projects().tree(facts.kinds(kinds))));
       case ToggleShelf(var id) -> Next.of(m.projects(m.projects().tree(facts.toggled(id))));
       case LibrariesRead(var project, var libs) -> {
         var next = facts.libraries(project, libs);
@@ -719,18 +606,14 @@ final class Tree {
 
   /**
    * The model after {@code folder} was listed as {@code entries} and peeked into as {@code p}:
-   * chains' listings kept, facts learnt, the files' kinds asked for, and Expand Selected carried
-   * on.
+   * chains' listings kept, facts learnt, and Expand Selected carried on.
    */
   static Next<Pad.Model, Pad.Msg> listed(
       Pad.Model m, Path folder, List<Entry> entries, Peek p, LanguagePort port) {
     var listings = new HashMap<>(m.listings());
     listings.put(folder, entries);
     listings.putAll(p.chains());
-    var facts = m.projects().tree().peeked(folder, p).listed(folder, entries);
-    var all = new ArrayList<List<Entry>>();
-    all.add(entries);
-    all.addAll(p.chains().values());
+    var facts = m.projects().tree().peeked(folder, p);
     var next = m.tree(listings, m.expanded()).projects(m.projects().tree(facts));
     var expanding = facts.expanding();
     Next<Pad.Model, Pad.Msg> then =
@@ -739,7 +622,7 @@ final class Tree {
                 && folder.startsWith(expanding.get().root())
             ? opened(next, folder)
             : Next.of(next);
-    var cmd = then.cmd().combine(kinds(files(all)));
+    var cmd = then.cmd();
     var projects = PadView.folders(m);
     if (projects.contains(folder)) {
       cmd = cmd.combine(libraries(folder, port));

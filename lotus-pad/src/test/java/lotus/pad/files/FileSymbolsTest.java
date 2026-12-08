@@ -11,6 +11,7 @@ class FileSymbolsTest {
   @Example
   void aFileGetsItsIconByNameThenByItsLongestExtension() {
     assertThat(FileSymbols.fileIcon("Main.java")).isEqualTo("java");
+    assertThat(FileSymbols.fileIcon("Main.kt")).isEqualTo("kotlin");
     assertThat(FileSymbols.fileIcon("pom.xml")).isEqualTo("maven");
     assertThat(FileSymbols.fileIcon("a.test.ts")).isEqualTo("ts-test");
     assertThat(FileSymbols.fileIcon("index.ts")).isEqualTo("ts");
