@@ -1,6 +1,7 @@
 package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,18 +11,25 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import lotus.api.Access;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.api.Role;
 import lotus.api.Rope;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Icons;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
 import lotus.pad.files.Disk;
@@ -299,6 +307,91 @@ class JvmLibraryShelfTest {
     assertThat(port.log).contains("classpath " + root.getFileName());
   }
 
+  /** A row of the folder panel as laid out: its level, its chevron's middle, its hairlines'. */
+  private record Drawn(String label, int level, OptionalDouble chevron, List<Float> lines) {}
+
+  private static List<Drawn> drawn(LayoutBox<Pad.Msg> b, List<Drawn> out) {
+    if (b.content() instanceof Node.Box<Pad.Msg> box
+        && box.style().access().flatMap(Access::role).orElse(null) == Role.TREE_ITEM
+        && box.style().access().get().level().isPresent()) {
+      var lead = b.children().getFirst();
+      var lines = new ArrayList<Float>();
+      for (var level : lead.children().getFirst().children()) {
+        var line = level.children().getFirst().bounds();
+        lines.add(line.x() + line.width() / 2);
+      }
+      var chevron = chevron(lead);
+      out.add(new Drawn(label(b), box.style().access().get().level().getAsInt(), chevron, lines));
+      return out;
+    }
+    b.children().forEach(c -> drawn(c, out));
+    return out;
+  }
+
+  private static OptionalDouble chevron(LayoutBox<Pad.Msg> b) {
+    if (b.content() instanceof Node.Graphic<Pad.Msg> g
+        && (g.icon() == Icons.CHEVRON_DOWN || g.icon() == Icons.CHEVRON_RIGHT)) {
+      return OptionalDouble.of(b.bounds().x() + b.bounds().width() / 2);
+    }
+    return b.children().stream()
+        .map(JvmLibraryShelfTest::chevron)
+        .filter(OptionalDouble::isPresent)
+        .findFirst()
+        .orElse(OptionalDouble.empty());
+  }
+
+  private static String label(LayoutBox<Pad.Msg> b) {
+    if (b.content() instanceof Node.Text<Pad.Msg> t) {
+      return t.content();
+    }
+    return b.children().stream()
+        .map(c -> label(c))
+        .filter(l -> !l.isEmpty())
+        .findFirst()
+        .orElse("");
+  }
+
+  @Example
+  void theGuidesUnderAJarsFoldersRunFromTheirParentsChevronAsUnderAnyFolder() {
+    var app = pad(new Port());
+    app.press("src").settle().press("main").settle().press("java").settle();
+    app.press("External Libraries").settle().press("Maven").settle();
+    app.press("com.google.code.gson:gson")
+        .settle()
+        .press("com")
+        .settle()
+        .press("META-INF")
+        .settle();
+    app.press("org.slf4j:slf4j-api").settle().press("org").settle();
+    var rows = drawn(app.measured().root(), new ArrayList<>());
+    assertThat(rows)
+        .extracting(Drawn::label)
+        .contains("src", "java", "Maven", "META-INF", "google", "org", "slf4j");
+    var levels = new HashMap<Integer, Float>();
+    for (var r : rows) {
+      for (int level = 0; level < r.lines().size(); level++) {
+        var x = levels.putIfAbsent(level, r.lines().get(level));
+        assertThat(r.lines().get(level))
+            .as("%s, level %d", r.label(), level)
+            .isEqualTo(x == null ? r.lines().get(level) : x);
+      }
+    }
+    int pairs = 0;
+    for (int i = 0; i + 1 < rows.size(); i++) {
+      var parent = rows.get(i);
+      var child = rows.get(i + 1);
+      if (child.level() == parent.level() + 1 && parent.chevron().isPresent()) {
+        assertThat((double) child.lines().getLast())
+            .as(
+                "the hairline of %s covers the middle of %s's chevron",
+                child.label(), parent.label())
+            .isCloseTo(parent.chevron().getAsDouble(), within(0.5));
+        pairs++;
+      }
+    }
+    assertThat(pairs).isGreaterThanOrEqualTo(10);
+  }
+
   @Example
   void drawsThePanelWhenAskedTo() throws IOException {
     var dir = System.getenv("LOTUS_SHOTS");
@@ -316,6 +409,12 @@ class JvmLibraryShelfTest {
             .press("com.google.code.gson:gson")
             .settle()
             .press("com")
+            .settle()
+            .press("META-INF")
+            .settle()
+            .press("org.slf4j:slf4j-api")
+            .settle()
+            .press("org")
             .settle();
         var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
         Files.write(

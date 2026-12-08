@@ -512,7 +512,7 @@ final class PadView {
           .gap(t.space(1.5f))
           .align(Align.CENTER)
           .height(look.tall())
-          .padding(Insets.symmetric(0, t.space(2)))
+          .padding(Insets.symmetric(0, k.metrics(Kit.Size.DEFAULT).padding()))
           .key((r.shelfOnly() ? "shelf:" + r.shelf().id() : heldKey(r) + r.path()) + "\u2026");
     }
     if (r.shelfOnly() || r.shelf() instanceof Tree.Held h && h.top()) {
@@ -554,7 +554,10 @@ final class PadView {
     Menus.Target target = r.folder() ? new Menus.Folder(r.path()) : new Menus.File(r.path());
     var row =
         k.sidebarItem(
-                ui.row(indent, mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER),
+                ui.row(
+                        indent,
+                        ui.row(mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER))
+                    .align(Align.CENTER),
                 label,
                 "",
                 key.lit(),
@@ -654,7 +657,9 @@ final class PadView {
       case Tree.Plain _ -> throw new IllegalArgumentException("not a shelf row");
     }
     var children = new ArrayList<Node<Msg>>();
-    children.add(ui.row(indent, mark, glyph).gap(t.space(1.5f)).align(Align.CENTER));
+    children.add(
+        ui.row(indent, ui.row(mark, glyph).gap(t.space(1.5f)).align(Align.CENTER))
+            .align(Align.CENTER));
     var name =
         k.text(label, Type.SM)
             .fontSize(look.textSize())
@@ -675,7 +680,7 @@ final class PadView {
             .gap(t.space(1.5f))
             .align(Align.CENTER)
             .height(look.tall())
-            .padding(Insets.symmetric(0, t.space(2)))
+            .padding(Insets.symmetric(0, k.metrics(Kit.Size.DEFAULT).padding()))
             .radius(k.metrics(Kit.Size.DEFAULT).radius())
             .background(key.lit() ? t.selected() : Color.TRANSPARENT)
             .hover(Style.empty().background(k.hover()))
@@ -728,7 +733,10 @@ final class PadView {
 
   /**
    * The indent of a row {@code depth} levels in, {@code step} pixels a level, with a hairline under
-   * each level's chevron when {@code lines}: the folder panel's and the outline's.
+   * each level's chevron when {@code lines}: the folder panel's and the outline's. Law: a hairline
+   * starts 7 pixels into its level, so it covers the middle of a 14-pixel chevron put right after
+   * the indent; the lines under a row run down from its chevron when every row of the panel starts
+   * its indent at one x and puts nothing between the indent and the chevron.
    */
   static Node.Box<Msg> guides(Kit<Msg> k, int depth, float step, boolean lines) {
     return guides(k, depth, step, lines, k.metrics(Kit.Size.DEFAULT).height());
