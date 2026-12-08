@@ -16,4 +16,4 @@ While only the agent changes, nothing else is done again.
 
 `FrameBench beside` at 2,000 items, recorded paint as the macOS host does, medians of two runs: a streamed frame 3.49 and 3.64 ms before, 2.03 and 1.39 ms after; 3.4 MB allocated a frame before, 1.6 MB after. The conversation alone is unchanged. The full table is in `stability.md`.
 
-Not done here: `Session.apply` still copies the session's items for each step, now once a frame instead of once a piece. The painter still records the editor's drawing every frame; the render thread replays it on the GPU.
+A step copies nothing of the transcript (2026-12-08): a session's items are a `Seq`, an immutable list that shares its structure (a 32-wide trie with its last node apart), so a step puts one item back or adds one in O(log n); a text or thought piece looks only at the last item; the changed files are copied only by a step that changes a file. Laws: `SeqLawsTest` (every operation gives what an `ArrayList` gives and leaves its input as is). Numbers in `docs/research/stability.md`. The painter still records the editor's drawing every frame; the render thread replays it on the GPU.

@@ -16,4 +16,4 @@ Khi chỉ agent thay đổi, không có gì khác bị làm lại.
 
 `FrameBench beside` ở 2.000 item, vẽ bằng cách ghi picture như host macOS, trung vị của hai lần chạy: một frame stream trước là 3,49 và 3,64 ms, sau là 2,03 và 1,39 ms; mỗi frame cấp phát 3,4 MB trước, 1,6 MB sau. Cuộc trò chuyện một mình không đổi. Bảng đầy đủ ở `stability.vi.md`.
 
-Chưa làm ở đây: `Session.apply` vẫn sao chép danh sách item của session mỗi bước, giờ là mỗi frame một lần thay vì mỗi mẩu một lần. Painter vẫn ghi lại hình vẽ của editor mỗi frame; luồng render phát lại nó trên GPU.
+Một bước không sao chép gì của transcript (2026-12-08): danh sách item của session là một `Seq`, một list bất biến chia sẻ cấu trúc (trie rộng 32 với node cuối để riêng), nên một bước thay hoặc thêm một item với chi phí O(log n); một mẩu chữ hay suy nghĩ chỉ nhìn item cuối; danh sách file đã đổi chỉ bị sao chép ở bước có đổi file. Luật: `SeqLawsTest` (mọi thao tác cho kết quả như `ArrayList` và giữ nguyên list đầu vào). Số đo ở `docs/research/stability.vi.md`. Painter vẫn ghi lại hình vẽ của editor mỗi frame; luồng render phát lại nó trên GPU.

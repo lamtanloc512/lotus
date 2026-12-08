@@ -277,7 +277,13 @@ A JFR profile of `FrameBench beside` before the change, by first `lotus.` frame:
 - **The editor's pane was built again every frame.** A streamed piece changes only the harness, yet the view built the editor and its bars anew, so layout measured them again. `PadView.text` now draws them from the model with a fixed harness and keeps the last one (laws in `TextAreaMemoLawsTest`).
 - **The editor's lines were worked out again every frame.** `Interaction.overlay` asked `Editors.view` for the editor's rows, highlights and minimap on every frame. Its `Area` was a new instance each frame only because `usedAt` moved. The view is now kept per editor while its inputs draw the same (law in `EditorViewMemoLawsTest`).
 - **Every piece was a step.** Pieces of one reply that come within one frame are now one step (`Program.joins`, `Harness.join`; laws in `JoinLawsTest` and `StreamJoinLawsTest`). At the bench's 80 pieces a second this saves little, since a frame holds one or two. It bounds the work of a faster stream to one step a frame.
-- **Still per step:** `Session.apply` copies the session's items, so a step grows with the transcript (2.8 µs at 1,000 items, 8.8 µs at 5,000), now once a frame rather than once a piece. The title bar, the sidebar, the activity bar and the status bar are still built every frame, and the painter still records the whole window.
+- **Still per frame:** the title bar, the sidebar, the activity bar and the status bar are still built every frame, and the painter still records the whole window.
+
+### A step that copies nothing of the transcript (new)
+
+A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its last node apart, `SeqLawsTest`), so a streamed piece puts one item back in O(log n) instead of copying the list; a text or thought piece looks only at the last item; and the changed files are copied only by a step that changes one (`Session.Frozen`). `LongBench apply`, two runs each, a reply of 1,000 characters: before 2.3 and 2.3 µs and 8,293 bytes a piece at 100 items, 2.8 and 2.6 µs and 22,677 bytes at 1,000, 6.4 and 6.4 µs and 86,677 bytes at 5,000; after 1.0 and 4.6 µs (warm-up) and 6,453 bytes at 100, 0.4 and 0.4 µs and 6,469 bytes at 1,000, 0.2 and 0.2 µs and 6,469 bytes at 5,000. With files changed at 1,000 items: 50 files 9.5 and 8.3 µs and 29,712 bytes before, 0.7 and 2.0 µs and 472 bytes after; 300 files 9.1 and 8.9 µs and 62,288 bytes before, 0.4 and 0.4 µs and 448 bytes after. `LongBench frames` at 2,000 items after: view 1.07 and 0.90 ms, layout 0.40 and 0.41 ms, refresh 0.14 and 0.10 ms, the same as before within noise.
+
+- **Still per piece:** the streaming reply's text is joined anew (`r.text() + delta`), so a piece grows with that one reply's length (about one byte a character: 25 KB at 20,000 characters), never with the session's.
 
 ## Still unknown
 
