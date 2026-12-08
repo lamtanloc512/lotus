@@ -40,14 +40,25 @@ public final class References {
   /**
    * Where references are looked up.
    *
-   * @param secret a secret's value by its name, empty when there is none
+   * @param secret a secret's value by its name, empty when there is none or it cannot be read
    * @param env a variable's value by its name, empty when it is unset
+   * @param unreadable why a secret {@code secret} found empty could not be read (a locked keychain,
+   *     access denied), or empty when it is simply not there; asked after {@code secret}
    */
   public record Lookup(
-      Function<String, Optional<String>> secret, Function<String, Optional<String>> env) {
+      Function<String, Optional<String>> secret,
+      Function<String, Optional<String>> env,
+      Function<String, Optional<String>> unreadable) {
     public Lookup {
       Objects.requireNonNull(secret, "secret");
       Objects.requireNonNull(env, "env");
+      Objects.requireNonNull(unreadable, "unreadable");
+    }
+
+    /** Secrets that are found or not there, and never fail to be read. */
+    public Lookup(
+        Function<String, Optional<String>> secret, Function<String, Optional<String>> env) {
+      this(secret, env, name -> Optional.empty());
     }
   }
 
@@ -243,7 +254,14 @@ public final class References {
     if (m.group(1) != null) {
       var v = lookup.secret().apply(m.group(1));
       if (v.isEmpty()) {
-        missing.add("secret:" + m.group(1));
+        missing.add(
+            "secret:"
+                + m.group(1)
+                + lookup
+                    .unreadable()
+                    .apply(m.group(1))
+                    .map(w -> " (unreadable: " + w + ")")
+                    .orElse(""));
       }
       return v.orElse(m.group());
     }
@@ -330,5 +348,17 @@ public final class References {
   public static Lookup lookup(Function<String, Optional<String>> secret, Map<String, String> env) {
     var copy = Map.copyOf(env);
     return new Lookup(secret, name -> Optional.ofNullable(copy.get(name)));
+  }
+
+  /**
+   * As {@link #lookup(Function, Map)}, with {@code unreadable} saying why a secret could not be
+   * read.
+   */
+  public static Lookup lookup(
+      Function<String, Optional<String>> secret,
+      Map<String, String> env,
+      Function<String, Optional<String>> unreadable) {
+    var copy = Map.copyOf(env);
+    return new Lookup(secret, name -> Optional.ofNullable(copy.get(name)), unreadable);
   }
 }

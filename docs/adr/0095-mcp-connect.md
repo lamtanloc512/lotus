@@ -12,7 +12,7 @@
 
 - **macOS:** the login keychain, as generic passwords whose service is `lotuspad:<service>` (`Keychain`). It calls Security.framework in process through FFM (`SecKeychainAddGenericPassword`, `…FindGenericPassword`, `…ItemModifyAttributesAndData`, `…ItemDelete`). The legacy calls take C strings with lengths; `SecItem*` would need CFDictionaries for the same effect.
 - **Windows:** the Credential Manager (`CredentialManager`) through advapi32 (`CredWriteW`, `CredReadW`, `CredDeleteW`, `CredFree`). Credentials are `CRED_TYPE_GENERIC`, target `lotuspad:<service>/<account>`, persisted for the user on this machine. A value over 2560 bytes is refused, with a message that says so and suggests keeping it in the file.
-- **Linux:** the Secret Service, through libsecret in process when `libsecret-1.so.0` loads (`LibSecret`, schema `org.lotuspad.Secret`), else `secret-tool` on `PATH`, with the value on its stdin (`SecretTool`). Either is used only if a first lookup answers, so a machine without a session bus falls through to the fallback.
+- **Linux:** the Secret Service, through libsecret in process when `libsecret-1.so.0` loads (`LibSecret`, schema `org.lotuspad.Secret`), else `secret-tool` on `PATH`, with the value on its stdin (`SecretTool`). Both keep an item under the attributes `service = lotuspad:<service>` and `account`, and libsecret finds items by their attributes alone (`SECRET_SCHEMA_DONT_MATCH_NAME`), so either reads what the other kept; an item libsecret kept under the plain `service` before is still read and deleted. `secret-tool`'s output is read on its own threads while the call waits at most 30 s, so a hung `secret-tool` fails the call instead of blocking it. Either is used only if a first lookup answers, so a machine without a session bus falls through to the fallback.
 - **Fallback:** `~/.lotuspad/secrets.json` with mode 600 (`FileSecrets`). It is made owner-only again if its mode was widened. It is not encrypted, and it says so: `where()` is "a file only you can read".
 
 A value never goes into a process's arguments, where `ps` would show it. The package is `lotus.agent.secrets`, beside `setup`, because both the run-time resolution (`setup`) and the dialog (`lotus.pad`) use it, and it is an OOP shell around native resources. `setup` stays pure but for `SetupStore`, and `scope` is AgentScope's alone. Tests use `Secrets.memory()`. The system's store is checked only with `-Dlotus.secrets.real=true`, so CI never pops up a keychain prompt.
@@ -29,7 +29,7 @@ Each target receives the resolved values differently:
 - A server with a secret in its arguments or address is resolved for Lotuspad's agent and Claude Code like the rest; Codex reads arguments and addresses as written, so it is left out of Codex's file with a note.
 - **OpenCode** reads its own MCP servers and gets none from Lotuspad, as before.
 
-A server whose reference does not resolve is not started. The run is told once, with its name and what it lacks (`SetupStore.missing`, `AgentEvent.Note`), and Lotuspad's own agent shows it as failed with that reason.
+A server whose reference does not resolve is not started. The run is told once, with its name and what it lacks (`SetupStore.missing`, `AgentEvent.Note`), and Lotuspad's own agent shows it as failed with that reason. A secret the store could not read (a locked keychain, access denied) says so with the store's words, `secret:<name> (unreadable: …)` (`References.Lookup.unreadable`), rather than asking for a secret that is there.
 
 **Scopes (`lotus.agent.setup.McpScope`).**
 
@@ -89,5 +89,7 @@ Local servers count whether or not the project is trusted, since they are the us
   - a secret in the arguments or the address reaches neither the file nor Will run, saving then resolving gives the server tested, and kept in the file it is refused by a project.
 - `McpFormLawsTest`: an answer for another attempt changes nothing; an edit while testing drops the answer; a pasted secret never stays in the Paste field, also when pasted over a selection as long or longer; one character typed or deleted is a keystroke and nothing else is.
 - `ReferencesLawsTest`: a secret in the arguments or address resolves, and other references there stay.
+- `SecretToolTest`: a `secret-tool` that hangs is given up on in its time; what it says is read; it finds items by the attributes `LibSecret` keeps them under.
+- `SetupSecretsTest`: a secret the store cannot read names the store's reason.
 - `ForwardedSecretsLawsTest`, `SetupSecretsTest`: a secret in the arguments or address keeps the server from Codex, and Claude Code's copy has it resolved.
 - `CustomizeTest` (headless): try, save, then remove with the secret deleted; a failure, then Save anyway; a project refusing a literal value; a local server named as the user's keeps its own secret; a save whose file cannot be written gives a secret back its value; removing a server keeps a secret another project's local server uses, and never deletes another server's; a project server in `.lotuspad/mcp.json` is removed. The pictures come from `McpFormShots`.

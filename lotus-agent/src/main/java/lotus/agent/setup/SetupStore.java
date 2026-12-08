@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import lotus.agent.AtomicFile;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
@@ -77,21 +78,23 @@ public final class SetupStore {
   }
 
   /**
-   * How references resolve now: the secrets of {@link #secrets} (one that cannot be read counts as
-   * missing, and says why on the error stream) and this process's environment.
+   * How references resolve now: the secrets of {@link #secrets} and this process's environment. A
+   * secret the store cannot read (a locked keychain, access denied) is left out with the store's
+   * reason, not as missing.
    */
   public References.Lookup lookup() {
+    var failed = new ConcurrentHashMap<String, String>();
     return References.lookup(
         name -> {
           try {
             return secrets.get(References.SERVICE, name);
           } catch (IOException e) {
-            System.err.println(
-                "lotuspad: could not read the secret " + name + ": " + e.getMessage());
+            failed.put(name, String.valueOf(e.getMessage()));
             return Optional.empty();
           }
         },
-        System.getenv());
+        System.getenv(),
+        name -> Optional.ofNullable(failed.get(name)));
   }
 
   /** The settings folder. */

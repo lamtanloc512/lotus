@@ -12,7 +12,7 @@
 
 - **macOS:** login keychain, dạng generic password với service là `lotuspad:<service>` (`Keychain`). Nó gọi Security.framework ngay trong tiến trình qua FFM (`SecKeychainAddGenericPassword`, `…FindGenericPassword`, `…ItemModifyAttributesAndData`, `…ItemDelete`). Các hàm cũ này nhận chuỗi C kèm độ dài; dùng `SecItem*` thì phải dựng CFDictionary cho cùng việc.
 - **Windows:** Credential Manager (`CredentialManager`) qua advapi32 (`CredWriteW`, `CredReadW`, `CredDeleteW`, `CredFree`). Credential loại `CRED_TYPE_GENERIC`, target `lotuspad:<service>/<account>`, lưu cho người dùng trên máy này. Giá trị dài quá 2560 byte bị từ chối, kèm thông báo nói rõ và gợi ý để giá trị trong file.
-- **Linux:** Secret Service, qua libsecret ngay trong tiến trình khi nạp được `libsecret-1.so.0` (`LibSecret`, schema `org.lotuspad.Secret`), nếu không thì qua `secret-tool` trên `PATH`, giá trị đưa vào stdin của nó (`SecretTool`). Mỗi cách chỉ được dùng khi lần tra đầu có trả lời, nên máy không có session bus rơi xuống phương án dự phòng.
+- **Linux:** Secret Service, qua libsecret ngay trong tiến trình khi nạp được `libsecret-1.so.0` (`LibSecret`, schema `org.lotuspad.Secret`), nếu không thì qua `secret-tool` trên `PATH`, giá trị đưa vào stdin của nó (`SecretTool`). Cả hai cất một mục dưới các thuộc tính `service = lotuspad:<service>` và `account`, và libsecret tìm mục chỉ theo thuộc tính (`SECRET_SCHEMA_DONT_MATCH_NAME`), nên cách này đọc được những gì cách kia đã cất; mục mà libsecret cất trước đây dưới `service` không có tiền tố vẫn được đọc và xoá. Đầu ra của `secret-tool` được đọc trên luồng riêng trong khi lời gọi chờ tối đa 30 giây, nên `secret-tool` bị treo làm lời gọi thất bại thay vì chặn mãi. Mỗi cách chỉ được dùng khi lần tra đầu có trả lời, nên máy không có session bus rơi xuống phương án dự phòng.
 - **Dự phòng:** `~/.lotuspad/secrets.json` với mode 600 (`FileSecrets`). File được đặt lại về chỉ chủ sở hữu nếu mode của nó bị nới. Nó không mã hoá, và nói thẳng điều đó: `where()` là "a file only you can read".
 
 Giá trị không bao giờ nằm trong tham số của một tiến trình, nơi `ps` nhìn thấy. Gói là `lotus.agent.secrets`, cạnh `setup`, vì cả phần giải tham chiếu lúc chạy (`setup`) lẫn hộp thoại (`lotus.pad`) đều dùng nó, và nó là lớp vỏ OOP bọc tài nguyên native. `setup` vẫn thuần trừ `SetupStore`, còn `scope` chỉ dành cho AgentScope. Test dùng `Secrets.memory()`. Kho của hệ thống chỉ được kiểm tra khi có `-Dlotus.secrets.real=true`, nên CI không bao giờ bật hộp hỏi keychain.
@@ -29,7 +29,7 @@ Mỗi nơi nhận giá trị đã giải theo một cách:
 - Server có bí mật trong tham số hay địa chỉ được giải cho agent của Lotuspad và Claude Code như mọi server khác; Codex đọc tham số và địa chỉ đúng như đã viết, nên server đó bị bỏ khỏi file của Codex kèm ghi chú.
 - **OpenCode** đọc MCP server của riêng nó và không nhận gì từ Lotuspad, như trước.
 
-Server có tham chiếu không giải được thì không được khởi động. Lần chạy được báo một lần, kèm tên server và thứ nó thiếu (`SetupStore.missing`, `AgentEvent.Note`), và agent của Lotuspad hiện server đó là lỗi với lý do này.
+Server có tham chiếu không giải được thì không được khởi động. Lần chạy được báo một lần, kèm tên server và thứ nó thiếu (`SetupStore.missing`, `AgentEvent.Note`), và agent của Lotuspad hiện server đó là lỗi với lý do này. Bí mật mà kho không đọc được (keychain đang khoá, bị từ chối quyền) được báo đúng như vậy bằng lời của kho, `secret:<name> (unreadable: …)` (`References.Lookup.unreadable`), thay vì đòi thêm một bí mật vẫn đang có.
 
 **Phạm vi (`lotus.agent.setup.McpScope`).**
 
@@ -89,5 +89,7 @@ Server Local được tính dù dự án có được tin hay không, vì đó l
   - bí mật trong tham số hay địa chỉ không vào file cũng không vào Will run, lưu rồi giải ra đúng server đã thử, và nếu giữ trong file thì Project từ chối.
 - `McpFormLawsTest`: câu trả lời cho attempt khác không thay đổi gì; sửa trong lúc đang thử thì bỏ câu trả lời; bí mật đã dán không bao giờ ở lại trong ô Paste, kể cả khi dán đè lên vùng chọn dài bằng hay dài hơn; thêm hay xoá một ký tự là gõ phím, ngoài ra thì không.
 - `ReferencesLawsTest`: bí mật trong tham số hay địa chỉ được giải, còn tham chiếu khác ở đó giữ nguyên.
+- `SecretToolTest`: `secret-tool` bị treo thì bị bỏ khi hết thời gian; những gì nó in ra được đọc; nó tìm mục theo đúng các thuộc tính mà `LibSecret` dùng để cất.
+- `SetupSecretsTest`: bí mật mà kho không đọc được thì nêu lý do của kho.
 - `ForwardedSecretsLawsTest`, `SetupSecretsTest`: bí mật trong tham số hay địa chỉ khiến server không được giao cho Codex, còn bản của Claude Code có nó đã giải.
 - `CustomizeTest` (headless): thử, lưu, rồi gỡ và bí mật bị xoá; thất bại rồi Save anyway; Project từ chối giá trị chữ thường; server Local trùng tên với server của người dùng giữ bí mật riêng; lần lưu không ghi được file thì trả bí mật về giá trị cũ; gỡ server vẫn giữ bí mật mà server Local của dự án khác đang dùng, và không bao giờ xoá bí mật của server khác; server dự án nằm trong `.lotuspad/mcp.json` gỡ được. Ảnh từ `McpFormShots`.

@@ -202,6 +202,31 @@ class SetupSecretsTest {
   }
 
   @Test
+  void aSecretTheStoreCannotReadSaysWhyAndNotThatItIsMissing() {
+    var locked =
+        new Secrets() {
+          @Override
+          public void put(String service, String account, String value) {}
+
+          @Override
+          public Optional<String> get(String service, String account) throws IOException {
+            throw new IOException("The keychain is locked");
+          }
+
+          @Override
+          public void delete(String service, String account) {}
+
+          @Override
+          public String where() {
+            return "a locked keychain";
+          }
+        };
+    var lockedStore = new SetupStore(settings, home, home.resolve(".codex"), locked);
+    assertThat(lockedStore.missing(project, false, Target.CLAUDE_CODE))
+        .containsExactly("gh: missing secret:gh/GITHUB_TOKEN (unreadable: The keychain is locked)");
+  }
+
+  @Test
   void flagsWithoutReferencesNeedNoFile() throws IOException {
     Files.writeString(
         settings.resolve("mcp.json"), "{\"mcpServers\": {\"plain\": {\"command\": \"plain\"}}}");

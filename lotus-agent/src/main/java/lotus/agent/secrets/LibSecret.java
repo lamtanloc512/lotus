@@ -15,14 +15,28 @@ import java.util.Optional;
 /**
  * Secrets in the Secret Service (GNOME Keyring, KWallet) on Linux, through libsecret called in
  * process (FFM), under the schema {@code org.lotuspad.Secret} with the attributes {@code service}
- * and {@code account}. Used only when the service answers a first lookup, so a machine without a
- * session bus falls through to the next store. Thread-safe: libsecret's sync calls are.
+ * ({@link #attribute}) and {@code account}, found by the attributes alone so the items {@code
+ * secret-tool} keeps ({@link SecretTool}) read here and the other way round; an item kept before
+ * the service had its {@code lotuspad:} prefix is still read and deleted. Used only when the
+ * service answers a first lookup, so a machine without a session bus falls through to the next
+ * store. Thread-safe: libsecret's sync calls are.
  */
 @SuppressWarnings("restricted") // native access is the point; Lotuspad runs with it enabled
 final class LibSecret implements Secrets {
 
   private static final AddressLayout PTR = ValueLayout.ADDRESS;
   private static final ValueLayout.OfInt INT = ValueLayout.JAVA_INT;
+
+  /** {@code SECRET_SCHEMA_DONT_MATCH_NAME}: items are found by their attributes alone. */
+  private static final int DONT_MATCH_NAME = 1 << 1;
+
+  /**
+   * The {@code service} attribute an item of {@code service} is kept under, {@code
+   * lotuspad:<service>}, as {@link SecretTool} keeps it.
+   */
+  static String attribute(String service) {
+    return "lotuspad:" + service;
+  }
 
   /** {@code sizeof(SecretSchema)} on 64-bit Linux. */
   private static final long SCHEMA_SIZE = 592;
@@ -63,6 +77,7 @@ final class LibSecret implements Secrets {
     var global = Arena.global();
     schema = global.allocate(SCHEMA_SIZE, 8);
     schema.set(PTR, 0, global.allocateFrom("org.lotuspad.Secret"));
+    schema.set(INT, 8, DONT_MATCH_NAME);
     schema.set(PTR, ATTRIBUTES, global.allocateFrom("service"));
     schema.set(INT, ATTRIBUTES + 8, 0);
     schema.set(PTR, ATTRIBUTES + ATTRIBUTE_SIZE, global.allocateFrom("account"));
@@ -116,7 +131,7 @@ final class LibSecret implements Secrets {
                     MemorySegment.NULL,
                     error,
                     arena.allocateFrom("service"),
-                    arena.allocateFrom(service),
+                    arena.allocateFrom(attribute(service)),
                     arena.allocateFrom("account"),
                     arena.allocateFrom(account),
                     MemorySegment.NULL);
@@ -136,6 +151,11 @@ final class LibSecret implements Secrets {
 
   @Override
   public Optional<String> get(String service, String account) throws IOException {
+    var found = find(attribute(service), account);
+    return found.isPresent() ? found : find(service, account);
+  }
+
+  private Optional<String> find(String service, String account) throws IOException {
     try (var arena = Arena.ofConfined()) {
       var error = arena.allocate(PTR);
       var found =
@@ -170,6 +190,11 @@ final class LibSecret implements Secrets {
 
   @Override
   public void delete(String service, String account) throws IOException {
+    clear(attribute(service), account);
+    clear(service, account);
+  }
+
+  private void clear(String service, String account) throws IOException {
     try (var arena = Arena.ofConfined()) {
       var error = arena.allocate(PTR);
       int ignored =
