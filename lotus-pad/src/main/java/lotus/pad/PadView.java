@@ -87,9 +87,6 @@ final class PadView {
       return welcome(m, k, system, chrome, look);
     }
     boolean agent = m.harness().view() == Harness.View.AGENT;
-    // the inline assist's bar is always there, empty when unused, so the editor below keeps its
-    // place
-    var assist = InlineEdit.view(m, k).orElse(ui.row());
     var terminal =
         Terminals.view(m, k, look.terminal())
             .map(n ->
@@ -104,8 +101,14 @@ final class PadView {
                   ZedKeys.AGENT)
               .grow(1);
     } else { // the terminal panel sits between the text and the status bar, as in VS Code
+      var text = text(m, ui, system);
       main =
-          ui.column(panel(m, k), assist, body(m, k), terminal.orElse(ui.column()), status(m, k))
+          ui.column(
+                  text.panel(),
+                  text.assist(),
+                  text.body(),
+                  terminal.orElse(ui.column()),
+                  status(m, k))
               .grow(1);
     }
     // the shell: the grey window holds the title bar and the sidebar; the content is a rounded
@@ -1265,6 +1268,44 @@ final class PadView {
   }
 
   // ---- the bar above the editor ----------------------------------------------------------------
+
+  /**
+   * The Editor view's text area and the bars over it, drawn from {@code still}: the model with
+   * {@link #STILL} in place of its harness.
+   */
+  record TextArea(Model still, Theme system, Node<Msg> panel, Node<Msg> assist, Node<Msg> body) {}
+
+  /**
+   * The harness the text area is drawn with. It reads nothing of the agent, so a streamed reply,
+   * which changes only the harness, gives back the same nodes and the editor is neither built nor
+   * laid out again.
+   */
+  static final Harness.State STILL = Harness.State.initial(false, "");
+
+  private static volatile TextArea textDrawn;
+
+  /**
+   * The text area of {@code m}: the last one drawn when {@code m} differs from its model only in
+   * the harness. Law: the result is a function of {@code m.harness(STILL)} and {@code system}.
+   */
+  static TextArea text(Model m, Ui<Msg> ui, Theme system) {
+    var still = m.harness(STILL);
+    var last = textDrawn;
+    if (last != null && last.system() == system && last.still().equals(still)) {
+      return last;
+    }
+    var drawn = drawText(still, ui, system);
+    textDrawn = drawn;
+    return drawn;
+  }
+
+  /** The text area drawn from {@code m} as it is. */
+  static TextArea drawText(Model m, Ui<Msg> ui, Theme system) {
+    var k = new Kit<>(ui, m.look(system).theme()).tips(msg -> Tips.of(m, msg));
+    // the inline assist's bar is always there, empty when unused, so the editor below keeps its
+    // place
+    return new TextArea(m, system, panel(m, k), InlineEdit.view(m, k).orElse(ui.row()), body(m, k));
+  }
 
   private static Node<Msg> panel(Model m, Kit<Msg> k) {
     var ui = k.ui();

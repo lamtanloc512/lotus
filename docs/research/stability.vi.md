@@ -240,6 +240,30 @@ Các lần resize bằng script bị System Events điều nhịp (khoảng 30 m
 - **Mỗi phím gõ wrap lại mọi dòng.** Display map của file có wrap được dựng lại sau mỗi lần sửa, đọc mọi dòng qua rope. Giờ nó được dựng từ map của văn bản trước lần sửa: các dòng không bị đụng giữ nguyên hàng, các dòng phía sau dời đi đúng độ dài lần sửa (`DisplayMap.of(old, …)`, law trong `DisplayMapLawsTest`).
 - **Vẫn tốn theo mỗi phím:** `Runnables` đọc cả file để tìm nút chạy sau mỗi lần sửa.
 
+### Câu trả lời đang stream bên cạnh editor (mới)
+
+[ADR 0090](../adr/0090-streaming-beside-the-editor.vi.md). `FrameBench beside` (mới: view Editor mở một file Java 3.000 dòng, cuộc trò chuyện ở panel bên phải, 80 mẩu mỗi giây, 240 frame) và `FrameBench agent` (cuộc trò chuyện một mình), `-Dbench.record=true`, 2.000 item, trên Apple M3 Pro. Mỗi bên chạy hai lần, trên `dev` (b8b6ab53) và trên thay đổi này; trung vị mỗi frame stream, và số byte một frame cấp phát (mới có trong `FrameBench`):
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| Cạnh editor: frame | 3,49, 3,64 ms | 2,03, 1,39 ms |
+| Cạnh editor: view | 1,28, 1,34 ms | 0,92, 0,64 ms |
+| Cạnh editor: layout | 0,51, 0,53 ms | 0,47, 0,38 ms |
+| Cạnh editor: interaction và overlay | 1,26, 1,25 ms | 0,22, 0,13 ms |
+| Cạnh editor: cấp phát mỗi frame | 3,42, 3,41 MB | 1,62, 1,63 MB |
+| Cạnh editor: số lần đo chữ mỗi layout | 73 | 63 |
+| Cuộc trò chuyện một mình: frame | 1,78, 2,70 ms | 2,19, 1,47 ms |
+| Cuộc trò chuyện một mình: cấp phát mỗi frame | 1,48, 1,45 MB | 1,45, 1,47 MB |
+
+Ở 100 item cạnh editor: trước là 3,65, 3,96 ms và 3,2 MB, sau là 1,69, 1,33 ms và 1,4 MB. `LongBench frames` ở 2.000 item: view 1,31, 1,32 → 0,83, 0,93 ms, layout 0,57, 0,56 → 0,40, 0,41 ms, refresh 0,21 → 0,10 ms, overlay 0,04 → 0,03 ms và 34 → 27 KB; tick, di chuột và cuộn không đổi. `LongBench apply` không đổi: một mẩu tốn 2,8 µs ở 1.000 item và 8,8 µs ở 5.000.
+
+Profile JFR của `FrameBench beside` trước thay đổi, gom theo frame `lotus.` đầu tiên: cấp phát lớn nhất là `Editors.minimap` (khoảng 230 MB cả lượt chạy), `Keystroke.<init>` (phím tắt được tính lại mỗi frame) và `Style.with`; lá CPU nóng nhất là `RopeTree.lineStart` (một phần mười số mẫu). Không cái nào liên quan tới transcript.
+
+- **Pane của editor được dựng lại mỗi frame.** Một mẩu stream chỉ đổi harness, vậy mà view vẫn dựng lại editor và các thanh của nó, nên layout đo lại chúng. Giờ `PadView.text` vẽ chúng từ model có harness cố định và giữ lại lần vẽ cuối (luật trong `TextAreaMemoLawsTest`).
+- **Các dòng của editor được tính lại mỗi frame.** `Interaction.overlay` hỏi `Editors.view` hàng, màu cú pháp và minimap của editor ở mọi frame. `Area` của nó là instance mới mỗi frame chỉ vì `usedAt` thay đổi. Giờ view được giữ theo từng editor khi đầu vào của nó vẽ ra như nhau (luật trong `EditorViewMemoLawsTest`).
+- **Mỗi mẩu là một bước.** Các mẩu của một câu trả lời đến trong cùng một frame giờ là một bước (`Program.joins`, `Harness.join`; luật trong `JoinLawsTest` và `StreamJoinLawsTest`). Với 80 mẩu mỗi giây của bench thì tiết kiệm không nhiều, vì mỗi frame chỉ có một hai mẩu. Nó giới hạn việc của một stream nhanh hơn ở mức một bước mỗi frame.
+- **Vẫn tốn theo mỗi bước:** `Session.apply` sao chép danh sách item của session, nên một bước lớn dần theo transcript (2,8 µs ở 1.000 item, 8,8 µs ở 5.000), giờ là mỗi frame một lần thay vì mỗi mẩu một lần. Thanh tiêu đề, sidebar, activity bar và thanh trạng thái vẫn được dựng lại mỗi frame, và painter vẫn ghi lại cả cửa sổ.
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:
