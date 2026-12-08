@@ -240,6 +240,30 @@ class ReferencesLawsTest {
         .isInstanceOf(References.Outcome.Ready.class);
   }
 
+  @Property
+  void aSecretInTheArgumentsOrAddressResolvesAndOtherReferencesThereStay(
+      @ForAll("name") String secret, @ForAll("plain") String value) {
+    var s =
+        new McpServers.Server(
+            "srv",
+            McpServers.Kind.STDIO,
+            "${HOME}/bin/x",
+            List.of("--api-key", References.secret(secret), "--home=${HOME}"),
+            Map.of(),
+            "https://x/mcp?key=" + References.secret(secret) + "&h=${HOME}",
+            Map.of());
+    assertThat(References.has(s)).isTrue();
+    assertThat(References.secrets(s)).containsExactly(secret);
+    var lookup =
+        new References.Lookup(
+            n -> n.equals(secret) ? Optional.of(value) : Optional.empty(), n -> Optional.of("h"));
+    var ready = ((References.Outcome.Ready) References.resolve(s, lookup)).server();
+    assertThat(ready.args()).containsExactly("--api-key", value, "--home=${HOME}");
+    assertThat(ready.url()).isEqualTo("https://x/mcp?key=" + value + "&h=${HOME}");
+    assertThat(ready.command()).isEqualTo("${HOME}/bin/x");
+    assertThat(References.resolve(s, NOTHING)).isInstanceOf(References.Outcome.Missing.class);
+  }
+
   @Test
   void defaultsApplyWhenUnsetOrEmpty() {
     var missing = new HashSet<String>();

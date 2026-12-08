@@ -34,8 +34,10 @@ import lotus.pad.agent.AgentSetup;
  * would ({@link AgentPort#probeMcp}, off the UI thread); a server that answers is saved, and one
  * that does not keeps the dialog open with what it said and Save anyway.
  *
- * <p>A paste that reads into the fields and holds a secret empties the Paste field, so the secret
- * shows only masked.
+ * <p>A paste ({@link #keystroke} says which change is not one) that reads into the fields and holds
+ * a secret, in a row, the arguments or the address, empties the Paste field, so the secret shows
+ * only masked. Arguments or an address that hold a secret ({@link McpDraft#inline}) show masked
+ * until the eye is pressed, and the secret goes to the store unless the user keeps it in the file.
  *
  * <p>The phases are a machine ({@link Phase}): Editing, Testing (with its attempt), Connected (then
  * saved), Failed. An edit goes back to Editing and starts a new attempt, so an answer to an older
@@ -161,6 +163,12 @@ final class McpForm {
   /** Show row {@code row}'s value in clear, or masked. */
   record Show(int row, boolean shown) implements Msg {}
 
+  /** Keep the secrets in the arguments or the address in the secret store, or in the file. */
+  record KeepInline(boolean store) implements Msg {}
+
+  /** Show the arguments or the address in clear, or masked, while they hold a secret. */
+  record ShowInline(boolean shown) implements Msg {}
+
   /** Add a row. */
   record AddRow() implements Msg {}
 
@@ -210,10 +218,7 @@ final class McpForm {
     return switch (msg) {
       case Paste(var text) -> {
         var read = d.paste(text);
-        boolean pasted = text.length() - o.paste().length() > 1;
-        yield read.isPresent()
-                && pasted
-                && read.get().rows().stream().anyMatch(McpDraft.Row::secret)
+        yield read.isPresent() && !keystroke(o.paste(), text) && holdsSecret(read.get())
             ? o.edited(read.get(), "")
             : o.edited(read.orElse(d), text);
       }
@@ -228,6 +233,16 @@ final class McpForm {
       case Show(var row, var shown) ->
           new Open(
               d.row(row, r -> r.shown(shown)),
+              o.paste(),
+              o.phase(),
+              o.attempt(),
+              o.where(),
+              o.error(),
+              o.saving());
+      case KeepInline(var store) -> o.edited(d.inlineInFile(!store), o.paste());
+      case ShowInline(var shown) ->
+          new Open(
+              d.inlineShown(shown),
               o.paste(),
               o.phase(),
               o.attempt(),
@@ -250,6 +265,30 @@ final class McpForm {
       }
       case Add _, SaveAnyway _, Saved _, NotSaved _ -> o;
     };
+  }
+
+  /**
+   * Whether {@code after} is {@code before} with one character typed or deleted, so the change was
+   * a keystroke; any other change (several characters at once, or a selection replaced, whatever
+   * its length) is a paste.
+   */
+  static boolean keystroke(String before, String after) {
+    int d = after.length() - before.length();
+    if (Math.abs(d) != 1) {
+      return false;
+    }
+    var longer = d > 0 ? after : before;
+    var shorter = d > 0 ? before : after;
+    int i = 0;
+    while (i < shorter.length() && shorter.charAt(i) == longer.charAt(i)) {
+      i++;
+    }
+    return shorter.regionMatches(i, longer, i + 1, shorter.length() - i);
+  }
+
+  /** Whether {@code d} holds a secret the dialog masks: in a row, the arguments or the address. */
+  static boolean holdsSecret(McpDraft d) {
+    return d.rows().stream().anyMatch(McpDraft.Row::secret) || !d.inline().isEmpty();
   }
 
   static Next<Pad.Model, Pad.Msg> update(Pad.Model m, Msg msg, Pad.Env env) {
@@ -452,12 +491,16 @@ final class McpForm {
                   field(
                           k,
                           "Arguments",
-                          k.input(
-                              d.args(),
-                              "-y @modelcontextprotocol/server-github",
-                              Args::new,
-                              false,
-                              Kit.Size.SM))
+                          inlineField(
+                              o,
+                              k,
+                              k.input(
+                                  d.args(),
+                                  "-y @modelcontextprotocol/server-github",
+                                  Args::new,
+                                  false,
+                                  Kit.Size.SM),
+                              McpDraft.quote(d.maskedArgs())))
                       .grow(1)
                       .key("args"))
               .gap(t.space(4))
@@ -467,9 +510,15 @@ final class McpForm {
           field(
                   k,
                   "Address",
-                  k.input(d.url(), "https://…/mcp  (…/sse for SSE)", Url::new, false, Kit.Size.SM))
+                  inlineField(
+                      o,
+                      k,
+                      k.input(
+                          d.url(), "https://…/mcp  (…/sse for SSE)", Url::new, false, Kit.Size.SM),
+                      d.maskedAddress()))
               .key("url"));
     }
+    inlineNote(o, k).ifPresent(n -> parts.add(n.key("inline")));
     parts.add(variables(o, k).key("vars"));
     parts.add(scope(o, k).key("scope"));
     boolean ready =
@@ -514,6 +563,71 @@ final class McpForm {
             .onKey("escape", cancel);
     var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
     return k.modal(scrim, panel);
+  }
+
+  /**
+   * The arguments' or the address's {@code input}; while they hold a secret, {@code masked} with an
+   * eye to show them, and once shown an eye to hide them again.
+   */
+  private static Node<Pad.Msg> inlineField(
+      Open o, Kit<Pad.Msg> k, Node.Box<Pad.Msg> input, String masked) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (o.draft().inline().isEmpty()) {
+      return input;
+    }
+    if (!o.draft().inlineShown()) {
+      return k.framed(
+          ui.row(
+                  k.text(masked, Type.SM)
+                      .fontFamily(t.fonts().mono())
+                      .color(t.foreground())
+                      .maxLines(1)
+                      .grow(1),
+                  k.iconButton(Icons.EYE, new ShowInline(true), Kit.Size.XS, "Show the value"))
+              .align(Align.CENTER),
+          Kit.Size.SM);
+    }
+    return ui.row(
+            input.grow(1),
+            k.iconButton(Icons.EYE_OFF, new ShowInline(false), Kit.Size.XS, "Hide the value"))
+        .gap(t.space(1))
+        .align(Align.CENTER);
+  }
+
+  /**
+   * What the dialog says of the secrets in the arguments or the address, with the switch that keeps
+   * them in the store or in the file; none when there are none.
+   */
+  private static Optional<Node.Box<Pad.Msg>> inlineNote(Open o, Kit<Pad.Msg> k) {
+    var d = o.draft();
+    var found = d.inline();
+    if (found.isEmpty()) {
+      return Optional.empty();
+    }
+    var ui = k.ui();
+    var t = k.theme();
+    var names = found.stream().map(McpDraft.Inline::label).distinct().toList();
+    var where = d.transport() == McpDraft.Transport.LOCAL ? "the arguments" : "the address";
+    var text =
+        String.join(", ", names)
+            + (names.size() == 1 ? " holds a secret" : " hold secrets")
+            + " in "
+            + where
+            + (d.inlineInFile()
+                ? ": it stays in the file as typed."
+                : ": it goes to " + o.where() + " and the file gets ${secret:…}.");
+    var keep =
+        k.segmented(
+            k.segment(shortWhere(o.where()), !d.inlineInFile(), new KeepInline(true), Kit.Size.XS),
+            k.segment("File", d.inlineInFile(), new KeepInline(false), Kit.Size.XS));
+    return Optional.of(
+        ui.row(
+                k.icon(Icons.LOCK, 14).color(t.mutedForeground()),
+                k.text(text, Type.XS).color(t.foreground()).grow(1),
+                keep)
+            .gap(t.space(2))
+            .align(Align.CENTER));
   }
 
   private static Node.Box<Pad.Msg> field(Kit<Pad.Msg> k, String label, Node<Pad.Msg> control) {

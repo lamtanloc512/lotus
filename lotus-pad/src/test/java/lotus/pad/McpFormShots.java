@@ -27,7 +27,8 @@ import lotus.render.Snapshot;
 /**
  * Pictures of the add-MCP-server dialog to look at, light and dark: empty, a command with its
  * secret masked, an address, a project refusing a secret's value, testing, connected with the
- * tools, and failed with the server's last lines. {@code main(dir)} writes them as PNG.
+ * tools, failed with the server's last lines, and a secret in the arguments or in the address.
+ * {@code main(dir)} writes them as PNG.
  */
 final class McpFormShots {
 
@@ -172,6 +173,16 @@ final class McpFormShots {
                     "    at main (/Users/me/.npm/_npx/4f2a/node_modules/pg-mcp/dist/index.js:12:11)")));
         app.send(new McpForm.Paste("npx -y pg-mcp")).send(new McpForm.Add()).settle();
         write(out, "mcp-failed" + suffix, app, text, theme);
+        app.send(new Harness.CloseDialog()).send(new Customize.Add(Customize.Adding.MCP)).settle();
+        app.send(
+                new McpForm.Paste(
+                    "npx -y @brave/brave-search-mcp-server --api-key BSAk2Lr9Xq7Pz4Wm1Vn8Tc3"))
+            .settle();
+        write(out, "mcp-args-secret" + suffix, app, text, theme);
+        app.send(new Harness.CloseDialog()).send(new Customize.Add(Customize.Adding.MCP)).settle();
+        app.send(new McpForm.Paste("https://mcp.example.dev/mcp?apiKey=sk-live-9Fq2Lm7Xz4Rp1Wb8"))
+            .settle();
+        write(out, "mcp-url-secret" + suffix, app, text, theme);
       }
     }
   }

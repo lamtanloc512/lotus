@@ -371,9 +371,10 @@ public final class Projection {
    * {@code servers} as Codex can be handed them: each value that refers to a secret or a variable
    * goes by a variable of Codex's process ({@link #forwardedName}). A server is left out, with a
    * line saying why, when one of its variables is one Codex or the system reads ({@link
-   * #codexOwn}), when an environment variable's name cannot be one, or when an earlier server
-   * already forwards a variable of that name with another value; {@code env_vars} forwards a
-   * variable under its own name, so two servers cannot each have their own {@code GITHUB_TOKEN}.
+   * #codexOwn}), when an environment variable's name cannot be one, when its arguments or its
+   * address hold a secret (Codex reads them as written), or when an earlier server already forwards
+   * a variable of that name with another value; {@code env_vars} forwards a variable under its own
+   * name, so two servers cannot each have their own {@code GITHUB_TOKEN}.
    *
    * <p>Laws ({@code ForwardedSecretsLawsTest}): every server is kept or left out, once; a kept
    * server's variables resolve to its own values; no variable is one of Codex's own.
@@ -385,8 +386,11 @@ public final class Projection {
     var left = new LinkedHashMap<String, String>();
     for (var s : servers) {
       var claims = new LinkedHashMap<String, String>();
-      Optional<String> why = Optional.empty();
-      if (s.kind() != McpServers.Kind.SSE) {
+      Optional<String> why =
+          References.hasInline(s)
+              ? Optional.of("Codex cannot take a secret in a server's arguments or address")
+              : Optional.empty();
+      if (s.kind() != McpServers.Kind.SSE && why.isEmpty()) {
         for (var e : s.env().entrySet()) {
           if (References.has(e.getValue())) {
             if (!e.getKey().matches("[A-Za-z_][A-Za-z0-9_]*")) {

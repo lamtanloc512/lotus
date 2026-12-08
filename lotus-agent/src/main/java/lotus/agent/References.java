@@ -13,16 +13,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * References in an MCP server's environment and header values, resolved when a run starts so a
- * settings file never holds a secret: {@code ${secret:<name>}} (a value in Lotuspad's secret store,
- * service {@link #SERVICE}), {@code ${env:VAR}} and {@code ${VAR}} (a variable of Lotuspad's
- * environment), and {@code ${VAR:-default}} (the variable, or {@code default} when it is unset or
- * empty). Text that is not one of these stays as it is. Pure: the lookups are handed in.
+ * References in an MCP server's environment and header values (and secrets in its arguments and
+ * address), resolved when a run starts so a settings file never holds a secret: {@code
+ * ${secret:<name>}} (a value in Lotuspad's secret store, service {@link #SERVICE}), {@code
+ * ${env:VAR}} and {@code ${VAR}} (a variable of Lotuspad's environment), and {@code
+ * ${VAR:-default}} (the variable, or {@code default} when it is unset or empty). Text that is not
+ * one of these stays as it is. Pure: the lookups are handed in.
  *
  * <p>Laws ({@code ReferencesLawsTest}): a server without references resolves to itself; resolving
  * is idempotent once nothing is left to resolve; a missing secret names itself ({@code
- * secret:<name>}) and its server is not ready; resolving touches no field but the environment and
- * the headers.
+ * secret:<name>}) and its server is not ready; resolving touches no field but the environment, the
+ * headers and the secrets in the arguments and address, where other references stay as written.
  */
 public final class References {
 
@@ -176,10 +177,30 @@ public final class References {
     return REF.matcher(value).find();
   }
 
-  /** Whether any of {@code s}'s environment or header values holds a reference. */
+  /** Whether {@code value} holds a {@code ${secret:…}}. */
+  public static boolean hasSecret(String value) {
+    var m = REF.matcher(value);
+    while (m.find()) {
+      if (m.group(1) != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code s}'s arguments or address hold a {@code ${secret:…}}. */
+  public static boolean hasInline(McpServers.Server s) {
+    return hasSecret(s.url()) || s.args().stream().anyMatch(References::hasSecret);
+  }
+
+  /**
+   * Whether any of {@code s}'s environment or header values holds a reference, or its arguments or
+   * address a secret.
+   */
   public static boolean has(McpServers.Server s) {
     return s.env().values().stream().anyMatch(References::has)
-        || s.headers().values().stream().anyMatch(References::has);
+        || s.headers().values().stream().anyMatch(References::has)
+        || hasInline(s);
   }
 
   /** The names of the secrets {@code s} refers to, in order, once each. */
@@ -199,6 +220,8 @@ public final class References {
   private static List<String> values(McpServers.Server s) {
     var out = new ArrayList<>(s.env().values());
     out.addAll(s.headers().values());
+    out.addAll(s.args());
+    out.add(s.url());
     return out;
   }
 
@@ -236,7 +259,25 @@ public final class References {
     return v.orElse(m.group());
   }
 
-  /** {@code s} resolved by {@code lookup}. */
+  /**
+   * {@code value} with its {@code ${secret:…}} replaced, other references left as written for the
+   * program that reads them.
+   */
+  static String resolveSecrets(String value, Lookup lookup, Set<String> missing) {
+    var m = REF.matcher(value);
+    var out = new StringBuilder();
+    while (m.find()) {
+      m.appendReplacement(
+          out, Matcher.quoteReplacement(m.group(1) != null ? one(m, lookup, missing) : m.group()));
+    }
+    m.appendTail(out);
+    return out.toString();
+  }
+
+  /**
+   * {@code s} resolved by {@code lookup}: every reference in its environment and headers, and the
+   * secrets in its arguments and address.
+   */
   public static Outcome resolve(McpServers.Server s, Lookup lookup) {
     if (!has(s)) {
       return new Outcome.Ready(s);
@@ -246,11 +287,13 @@ public final class References {
     s.env().forEach((k, v) -> env.put(k, resolve(v, lookup, missing)));
     var headers = new LinkedHashMap<String, String>();
     s.headers().forEach((k, v) -> headers.put(k, resolve(v, lookup, missing)));
+    var args = s.args().stream().map(a -> resolveSecrets(a, lookup, missing)).toList();
+    var url = resolveSecrets(s.url(), lookup, missing);
     if (!missing.isEmpty()) {
       return new Outcome.Missing(s, List.copyOf(missing));
     }
     return new Outcome.Ready(
-        new McpServers.Server(s.name(), s.kind(), s.command(), s.args(), env, s.url(), headers));
+        new McpServers.Server(s.name(), s.kind(), s.command(), args, env, url, headers));
   }
 
   /**

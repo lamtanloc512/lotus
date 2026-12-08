@@ -7,6 +7,7 @@ import lotus.agent.scope.McpProbe;
 import lotus.agent.setup.McpScope;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -70,6 +71,55 @@ class McpFormLawsTest {
     var o = McpForm.step(McpForm.Open.EMPTY, new McpForm.Paste(line));
     assertThat(o.paste()).doesNotContain(secret);
     assertThat(o.draft().rows()).anySatisfy(r -> assertThat(r.secret()).isTrue());
+  }
+
+  @Provide
+  Arbitrary<String> pastedLine() {
+    return Combinators.combine(key(), secret(), Arbitraries.integers().between(0, 3))
+        .as((k, x, shape) ->
+            switch (shape) {
+              case 0 -> k + "_TOKEN=" + x + " npx -y some-mcp";
+              case 1 -> "npx -y some-mcp --api-key " + x;
+              case 2 -> "https://mcp.example/mcp?token=" + x;
+              default -> "claude mcp add gh -e " + k + "_KEY=" + x + " -- npx gh-mcp";
+            });
+  }
+
+  @Property
+  void aSecretPastedOverASelectionIsNeverLeftInThePasteField(@ForAll("pastedLine") String line) {
+    var before = McpForm.step(McpForm.Open.EMPTY, new McpForm.Paste("x".repeat(line.length() + 5)));
+    var o = McpForm.step(before, new McpForm.Paste(line));
+    assertThat(McpForm.holdsSecret(o.draft())).isTrue();
+    assertThat(o.paste()).isEmpty();
+    var same =
+        McpForm.step(
+            McpForm.step(McpForm.Open.EMPTY, new McpForm.Paste("y".repeat(line.length()))),
+            new McpForm.Paste(line));
+    assertThat(same.paste()).isEmpty();
+  }
+
+  @Property
+  void oneCharacterTypedOrDeletedIsAKeystrokeAndNothingElseIs(
+      @ForAll("typed") String before,
+      @ForAll int at,
+      @ForAll char c,
+      @ForAll("typed") String other) {
+    int i = Math.floorMod(at, before.length() + 1);
+    var typed = before.substring(0, i) + c + before.substring(i);
+    assertThat(McpForm.keystroke(before, typed)).isTrue();
+    assertThat(McpForm.keystroke(typed, before)).isTrue();
+    if (Math.abs(other.length() - before.length()) != 1) {
+      assertThat(McpForm.keystroke(before, other)).isFalse();
+    }
+    if (!before.isEmpty()) {
+      var replaced = before.substring(0, before.length() - 1) + "\u0000\u0001";
+      assertThat(McpForm.keystroke(before, replaced)).isEqualTo(false);
+    }
+  }
+
+  @Provide
+  Arbitrary<String> typed() {
+    return Arbitraries.strings().alpha().numeric().withChars(" =-").ofMaxLength(12);
   }
 
   @Provide

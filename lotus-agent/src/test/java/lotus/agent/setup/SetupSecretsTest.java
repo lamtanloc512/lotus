@@ -185,6 +185,23 @@ class SetupSecretsTest {
   }
 
   @Test
+  void claudeCodesCopyResolvesASecretInTheArguments() throws IOException {
+    Files.writeString(
+        settings.resolve("mcp.json"),
+        "{\"mcpServers\": {\"k\": {\"command\": \"k\", \"args\": [\"--api-key\","
+            + " \"${secret:user/k/ARG_API_KEY}\"]}}}");
+    secrets.put(References.SERVICE, "user/k/ARG_API_KEY", "sk-argvalue");
+    var flags = store.claude(project, false);
+    var shared = Path.of(flags.get(flags.indexOf("--mcp-config") + 1));
+    assertThat(Files.readString(shared)).doesNotContain("sk-argvalue");
+    var own = store.claudeLaunch(flags).files().getFirst();
+    assertThat(McpServers.parse(Files.readString(own)).servers().getFirst().args())
+        .containsExactly("--api-key", "sk-argvalue");
+    assertThat(store.missing(project, false, Target.CODEX))
+        .containsExactly("k: Codex cannot take a secret in a server's arguments or address");
+  }
+
+  @Test
   void flagsWithoutReferencesNeedNoFile() throws IOException {
     Files.writeString(
         settings.resolve("mcp.json"), "{\"mcpServers\": {\"plain\": {\"command\": \"plain\"}}}");

@@ -200,6 +200,31 @@ class ForwardedSecretsLawsTest {
         .containsExactly("b: Codex gives one value of GITHUB_TOKEN to every server, and a has it");
   }
 
+  @Example
+  void aSecretInTheArgumentsOrAddressKeepsTheServerFromCodex() {
+    var args =
+        new McpServers.Server(
+            "a",
+            McpServers.Kind.STDIO,
+            "a",
+            List.of("--api-key", References.secret("user/a/ARG_API_KEY")),
+            Map.of(),
+            "",
+            Map.of());
+    var url =
+        new McpServers.Server(
+            "u",
+            McpServers.Kind.HTTP,
+            "",
+            List.of(),
+            Map.of(),
+            "https://x/mcp?token=" + References.secret("user/u/QUERY_TOKEN"),
+            Map.of());
+    var f = Projection.forwarding(List.of(args, url));
+    assertThat(f.kept()).isEmpty();
+    assertThat(f.left().keySet()).containsExactly("a", "u");
+  }
+
   private static String resolveForwarded(
       String v, Map<String, String> env, References.Lookup lookup) {
     if (v.startsWith("${") && v.endsWith("}") && env.containsKey(v.substring(2, v.length() - 1))) {
