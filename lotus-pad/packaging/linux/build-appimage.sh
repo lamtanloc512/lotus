@@ -7,7 +7,7 @@
 set -euo pipefail
 OUT=${1:-target/dist}
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=0.1.6.1
+VERSION=0.1.6.2
 ARCH=$(uname -m)
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"

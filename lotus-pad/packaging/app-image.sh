@@ -10,7 +10,7 @@ set -euo pipefail
 DEST=${1:?the folder to make the app image in}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-VERSION=0.1.6.1
+VERSION=0.1.6.2
 JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) OS=windows; native() { cygpath -m "$1"; } ;;
