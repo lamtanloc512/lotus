@@ -3,26 +3,15 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import lotus.agent.McpServers;
 import lotus.agent.Skills;
-import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
-import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Assume;
-import net.jqwik.api.Example;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
-import net.jqwik.api.constraints.AlphaChars;
-import net.jqwik.api.constraints.StringLength;
 
-/**
- * {@link NewParts}: command lines and addresses read as the server they say; a new part reads back
- * as made.
- */
+/** {@link NewParts}: a new part reads back as made, in its folder. */
 class NewPartsLawsTest {
 
   @Provide
@@ -33,73 +22,6 @@ class NewPartsLawsTest {
         .ofMaxLength(12)
         .map(s -> "a" + s)
         .filter(s -> !s.contains(".."));
-  }
-
-  /** Words with blanks, quotes of one kind, and characters a shell would care about. */
-  @Provide
-  Arbitrary<String> words() {
-    return Arbitraries.oneOf(
-        Arbitraries.strings().alpha().numeric().withChars("-./@:").ofMinLength(1).ofMaxLength(10),
-        Arbitraries.strings().alpha().withChars(" '").ofMinLength(1).ofMaxLength(10),
-        Arbitraries.strings().alpha().withChars(" \"").ofMinLength(1).ofMaxLength(10));
-  }
-
-  private static String quoted(String word) {
-    if (word.contains("\"")) {
-      return "'" + word + "'";
-    }
-    return word.isEmpty() || word.contains(" ") || word.contains("'") ? "\"" + word + "\"" : word;
-  }
-
-  @Property
-  void aCommandLineReadsBackAsItsProgramArgumentsAndVariables(
-      @ForAll("names") String name,
-      @ForAll("words") String program,
-      @ForAll List<@AlphaChars String> vars,
-      @ForAll("wordList") List<String> args) {
-    Assume.that(!program.matches("[A-Za-z_][A-Za-z0-9_]*=.*") && !program.startsWith("http"));
-    var env = new LinkedHashMap<String, String>();
-    for (var v : vars) {
-      if (!v.isEmpty()) {
-        env.put("V" + v, v.toLowerCase());
-      }
-    }
-    var line = new StringBuilder();
-    env.forEach((k, v) -> line.append(k).append('=').append(v).append(' '));
-    line.append(quoted(program));
-    args.forEach(a -> line.append("  ").append(quoted(a)));
-    var read = NewParts.server(name, line.toString());
-    assertThat(read)
-        .isEqualTo(
-            Result.ok(
-                new McpServers.Server(
-                    name, McpServers.Kind.STDIO, program, args, env, "", Map.of())));
-  }
-
-  @Provide
-  Arbitrary<List<String>> wordList() {
-    return words().list().ofMaxSize(4);
-  }
-
-  @Property
-  void anAddressReadsAsHttpOrSse(
-      @ForAll("names") String name,
-      @ForAll @AlphaChars @StringLength(min = 1, max = 12) String host,
-      @ForAll boolean sse,
-      @ForAll boolean secure) {
-    var url = (secure ? "https://" : "http://") + host + ".dev/mcp" + (sse ? "/sse" : "");
-    var read = NewParts.server(name, "  " + url + " ");
-    assertThat(read)
-        .isEqualTo(
-            Result.ok(
-                new McpServers.Server(
-                    name,
-                    sse ? McpServers.Kind.SSE : McpServers.Kind.HTTP,
-                    "",
-                    List.of(),
-                    Map.of(),
-                    url,
-                    Map.of())));
   }
 
   @Property
@@ -156,25 +78,5 @@ class NewPartsLawsTest {
               .contains("name: " + name, "description:", "tools:", "model:")
               .doesNotContain("$ARGUMENTS");
     }
-  }
-
-  @Example
-  void whatCannotBeAServerSaysWhy() {
-    assertThat(NewParts.server("", "npx x")).isInstanceOf(Result.Err.class);
-    assertThat(NewParts.server("a b", "npx x")).isInstanceOf(Result.Err.class);
-    assertThat(NewParts.server("db", "  ")).isInstanceOf(Result.Err.class);
-    assertThat(NewParts.server("db", "TOKEN=1")).isInstanceOf(Result.Err.class);
-    assertThat(NewParts.server("db", "https://")).isInstanceOf(Result.Err.class);
-    assertThat(NewParts.server("db", "npx -y @modelcontextprotocol/server-github"))
-        .isEqualTo(
-            Result.ok(
-                new McpServers.Server(
-                    "db",
-                    McpServers.Kind.STDIO,
-                    "npx",
-                    List.of("-y", "@modelcontextprotocol/server-github"),
-                    Map.of(),
-                    "",
-                    Map.of())));
   }
 }

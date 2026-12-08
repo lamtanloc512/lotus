@@ -801,4 +801,40 @@ class ClaudeCodeTest {
         .doesNotContain("user");
     assertThat(commandLines().getLast()).contains("/run/b/mcp.json");
   }
+
+  /**
+   * A process is started with the flags its launch gives (its own resolved copy of the servers),
+   * the same process kept while the setup's flags stay the same, and that copy deleted when it
+   * ends.
+   */
+  @Example
+  void aProcessGetsItsOwnCopyDeletedWhenItEnds() throws Exception {
+    var shared = List.of("--strict-mcp-config", "--mcp-config", "/run/a/mcp.json");
+    var made = new ArrayList<Path>();
+    claude.setup(
+        new ClaudeCode.Setup() {
+          @Override
+          public List<String> flags(Path dir, boolean project) {
+            return shared;
+          }
+
+          @Override
+          public ClaudeCode.Launch launch(List<String> flags) throws IOException {
+            var own = Files.writeString(dir.resolve("mcp-" + made.size() + ".json"), "{}");
+            made.add(own);
+            return new ClaudeCode.Launch(
+                List.of("--strict-mcp-config", "--mcp-config", own.toString()), List.of(own));
+          }
+        });
+    run("hello", Session.Mode.AUTO, c -> true);
+    run("hello", Session.Mode.AUTO, c -> true);
+    assertThat(made).hasSize(1);
+    assertThat(commandLines().getFirst()).contains(made.getFirst().toString());
+    claude.close();
+    var deadline = System.nanoTime() + 10_000_000_000L;
+    while (Files.exists(made.getFirst()) && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertThat(made.getFirst()).doesNotExist();
+  }
 }

@@ -13,6 +13,7 @@ import lotus.agent.PluginStore;
 import lotus.agent.scope.SkillFiles;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
+import lotus.agent.setup.McpScope;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Snapshot;
 import lotus.agent.setup.Target;
@@ -118,6 +119,8 @@ public record AgentSetup(
     USER,
     /** The project's, in its {@code .lotuspad} or {@code .claude} folder. */
     PROJECT,
+    /** This project's for this user alone ({@link McpScope#LOCAL}). */
+    LOCAL,
     /** A plugin's. */
     PLUGIN
   }
@@ -143,6 +146,7 @@ public record AgentSetup(
       return switch (whose) {
         case USER -> "You";
         case PROJECT -> "Project";
+        case LOCAL -> "Local";
         case PLUGIN -> plugin;
       };
     }
@@ -401,6 +405,21 @@ public record AgentSetup(
         } catch (IOException e) {
           problems.add(f.getFileName() + ": " + e.getMessage());
         }
+      }
+    }
+    if (setup.isPresent()) {
+      var local = McpScope.LOCAL.file(settings, root);
+      try {
+        if (Files.isRegularFile(local)) {
+          McpServers.parseEither(Files.readString(local))
+              .servers()
+              .forEach(s -> {
+                servers.removeIf(x -> x.name().equals(s.name()));
+                servers.add(server(s, new Origin(Whose.LOCAL, ""), connections));
+              });
+        }
+      } catch (IOException e) {
+        problems.add("local mcp.json: " + e.getMessage());
       }
     }
     var theirs = PluginStore.servers(setup.isPresent() ? listed.plugins() : listed.enabled());

@@ -5,14 +5,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import lotus.agent.AtomicFile;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
+import lotus.agent.References;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.SkillFiles;
+import lotus.agent.secrets.Secrets;
 
 /**
  * Lotuspad's agent setup on disk: what it has for a project ({@link #read}), the switches ({@code
@@ -29,15 +35,23 @@ public final class SetupStore {
   private final Path settings;
   private final Path home;
   private final Path codexDir;
+  private final Secrets secrets;
 
   /**
    * The setup in {@code settings} ({@code ~/.lotuspad}), with Claude Code's files under {@code
-   * home} and Codex's in {@code codexDir}.
+   * home} and Codex's in {@code codexDir}, and no secrets: a server that refers to one is not
+   * started.
    */
   public SetupStore(Path settings, Path home, Path codexDir) {
+    this(settings, home, codexDir, Secrets.none());
+  }
+
+  /** As above, with the servers' secrets in {@code secrets}. */
+  public SetupStore(Path settings, Path home, Path codexDir, Secrets secrets) {
     this.settings = settings.toAbsolutePath().normalize();
     this.home = home.toAbsolutePath().normalize();
     this.codexDir = codexDir.toAbsolutePath().normalize();
+    this.secrets = Objects.requireNonNull(secrets, "secrets");
   }
 
   /**
@@ -48,7 +62,33 @@ public final class SetupStore {
     var home = Path.of(System.getProperty("user.home"));
     var env = System.getenv("CODEX_HOME");
     return new SetupStore(
-        settings, home, env == null || env.isBlank() ? home.resolve(".codex") : Path.of(env));
+        settings,
+        home,
+        env == null || env.isBlank() ? home.resolve(".codex") : Path.of(env),
+        Secrets.platform(settings));
+  }
+
+  /** Where the servers' secrets are kept. */
+  public Secrets secrets() {
+    return secrets;
+  }
+
+  /**
+   * How references resolve now: the secrets of {@link #secrets} (one that cannot be read counts as
+   * missing, and says why on the error stream) and this process's environment.
+   */
+  public References.Lookup lookup() {
+    return References.lookup(
+        name -> {
+          try {
+            return secrets.get(References.SERVICE, name);
+          } catch (IOException e) {
+            System.err.println(
+                "lotuspad: could not read the secret " + name + ": " + e.getMessage());
+            return Optional.empty();
+          }
+        },
+        System.getenv());
   }
 
   /** The settings folder. */
@@ -148,6 +188,14 @@ public final class SetupStore {
             });
       }
     }
+    servers(McpScope.LOCAL.file(settings, dir), problems)
+        .forEach(s -> {
+          servers.remove(s.name());
+          servers.put(
+              s.name(),
+              new Effective.Entry(
+                  Item.mcp(s.name()), Origin.LOCAL, "", new Effective.Payload.Server(s)));
+        });
     var out = new ArrayList<>(servers.values());
     for (var p : listed.plugins()) {
       var id = p.entry().id();
@@ -249,7 +297,7 @@ public final class SetupStore {
     var files =
         Projection.claude(
             new Projection.Claude(
-                snapshot.effective(Target.CLAUDE_CODE),
+                startable(snapshot.effective(Target.CLAUDE_CODE)).effective(),
                 root,
                 trusted,
                 settingsText,
@@ -259,12 +307,30 @@ public final class SetupStore {
   }
 
   /**
+   * What Claude Code is handed ({@link ClaudeCode#setup}): the flags of {@link #claude}, and for
+   * each process its own copy of the servers resolved ({@link #claudeLaunch}).
+   */
+  public ClaudeCode.Setup claudeSetup() {
+    return new ClaudeCode.Setup() {
+      @Override
+      public List<String> flags(Path dir, boolean project) throws IOException {
+        return claude(dir, project);
+      }
+
+      @Override
+      public ClaudeCode.Launch launch(List<String> flags) throws IOException {
+        return claudeLaunch(flags);
+      }
+    };
+  }
+
+  /**
    * Codex's {@code CODEX_HOME} for a run in {@code root}, written if it was not, its sign-in linked
    * again.
    */
   public Path codexHome(Path root, boolean trusted) throws IOException {
     var snapshot = read(root, trusted);
-    var effective = snapshot.effective(Target.CODEX);
+    var effective = startable(snapshot.effective(Target.CODEX)).effective();
     var agents = new HashMap<Path, String>();
     for (var e : effective) {
       if (e.item().kind() == Item.Kind.AGENT
@@ -285,6 +351,94 @@ public final class SetupStore {
     var folder = RunFolder.write(settings.resolve("run").resolve("codex"), files);
     heal(folder);
     return folder;
+  }
+
+  /**
+   * What {@code entries} keep once the servers whose references do not resolve now are left out,
+   * and a line for each of those.
+   *
+   * @param effective the entries to hand over
+   * @param missing one line per server left out: {@code name: missing secret:name/KEY}
+   */
+  public record Startable(List<Effective.Entry> effective, List<String> missing) {
+    public Startable {
+      effective = List.copyOf(effective);
+      missing = List.copyOf(missing);
+    }
+  }
+
+  /** {@code entries} without the servers whose references do not resolve now. */
+  public Startable startable(List<Effective.Entry> entries) {
+    var plan = References.resolve(Projection.servers(entries), lookup());
+    if (plan.missing().isEmpty()) {
+      return new Startable(entries, List.of());
+    }
+    var gone = new HashSet<String>();
+    plan.missing().forEach(m -> gone.add(m.server().name()));
+    var kept =
+        entries.stream()
+            .filter(e ->
+                !(e.payload() instanceof Effective.Payload.Server(var s)
+                    && gone.contains(s.name())))
+            .toList();
+    return new Startable(
+        kept, plan.missing().stream().map(References.Outcome.Missing::line).toList());
+  }
+
+  /**
+   * The servers {@code target} would be handed in {@code root} that are not started, because a
+   * secret or a variable they refer to is missing: a line each.
+   */
+  public List<String> missing(Path root, boolean trusted, Target target) {
+    return startable(read(root, trusted).effective(target)).missing();
+  }
+
+  /**
+   * Claude Code's flags for one process, from {@code flags} ({@link #claude}): when the {@code
+   * --mcp-config} they name refers to secrets or variables, a copy with them resolved, written
+   * owner-only (mode 600) beside it under a name of its own, which the caller deletes when the
+   * process ends. Flags without references come back as they are, with no file.
+   */
+  public ClaudeCode.Launch claudeLaunch(List<String> flags) throws IOException {
+    int at = flags.indexOf("--mcp-config");
+    if (at < 0 || at + 1 >= flags.size()) {
+      return new ClaudeCode.Launch(flags, List.of());
+    }
+    var config = Path.of(flags.get(at + 1));
+    var text = read(config);
+    if (text.isEmpty()) {
+      return new ClaudeCode.Launch(flags, List.of());
+    }
+    var servers = McpServers.parse(text.get()).servers();
+    if (servers.stream().noneMatch(References::has)) {
+      return new ClaudeCode.Launch(flags, List.of());
+    }
+    var plan = References.resolve(servers, lookup());
+    var resolved = config.resolveSibling("mcp-" + UUID.randomUUID() + ".json");
+    AtomicFile.writePrivateString(resolved, McpServers.render(plan.ready()));
+    var out = new ArrayList<>(flags);
+    out.set(at + 1, resolved.toString());
+    return new ClaudeCode.Launch(out, List.of(resolved));
+  }
+
+  /**
+   * The variables Codex's process gets for a run in {@code root}: the values its {@code
+   * config.toml} forwards by name ({@link Projection#codexEnvironment}), resolved now; a server
+   * whose values do not resolve was left out of the file, and its names are left out here.
+   */
+  public Map<String, String> codexEnvironment(Path root, boolean trusted) {
+    var effective = startable(read(root, trusted).effective(Target.CODEX)).effective();
+    var lookup = lookup();
+    var out = new HashMap<String, String>();
+    Projection.codexEnvironment(Projection.servers(effective))
+        .forEach((name, template) -> {
+          var missing = new HashSet<String>();
+          var value = References.resolve(template, lookup, missing);
+          if (missing.isEmpty()) {
+            out.put(name, value);
+          }
+        });
+    return out;
   }
 
   /**

@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import lotus.a2ui.Json;
 import lotus.agent.AgentEvent;
 import lotus.agent.Context;
+import lotus.agent.McpServers;
 import lotus.agent.Outgoing;
 import lotus.agent.PluginStore;
 import lotus.agent.RateLimits;
@@ -21,6 +22,8 @@ import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
 import lotus.agent.scope.ConsoleLogin;
+import lotus.agent.scope.McpProbe;
+import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.Importer;
 import lotus.agent.setup.SetupStore;
 
@@ -322,6 +325,23 @@ public interface AgentPort {
    */
   default Optional<SetupStore> setupStore() {
     return Optional.empty();
+  }
+
+  /**
+   * Where the MCP servers' secrets are kept ({@link SetupStore#secrets}); a store that keeps
+   * nothing when there is no setup.
+   */
+  default Secrets secrets() {
+    return setupStore().map(SetupStore::secrets).orElse(Secrets.none());
+  }
+
+  /**
+   * Connects to {@code server} once as the agent would, lists its tools and closes ({@link
+   * McpProbe}); its references are resolved first, a missing one failing it. Blocks up to {@link
+   * McpProbe#TIMEOUT}; call it in a command. Fails here by default.
+   */
+  default McpProbe.Outcome probeMcp(McpServers.Server server) {
+    return new McpProbe.Outcome.Failed("Servers cannot be tried here", List.of());
   }
 
   /**

@@ -116,6 +116,7 @@ final class Harness {
           Unsaved.Ask,
           Customize.Form,
           Customize.Removing,
+          McpForm.Open,
           Crews.Editing,
           Trusting.Ask {}
 

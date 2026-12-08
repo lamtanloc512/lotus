@@ -142,8 +142,7 @@ final class CustomizeShots {
         }
         write(out, "customize" + suffix, app, text, theme);
         app.send(new Customize.Add(Customize.Adding.MCP))
-            .send(new Customize.Name("github"))
-            .send(new Customize.Detail("npx -y @modelcontextprotocol/server-github"))
+            .send(new McpForm.Paste("npx -y @modelcontextprotocol/server-github"))
             .settle();
         write(out, "customize-mcp" + suffix, app, text, theme);
         app.send(new Harness.CloseDialog())

@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import lotus.agent.AgentEvent;
 import lotus.agent.Attachments;
@@ -98,11 +99,20 @@ public final class Codex {
     this(codex, path, Optional.empty());
   }
 
-  private Codex(Path codex, List<Path> path, Optional<Path> home) {
+  private Codex(
+      Path codex, List<Path> path, Optional<Path> home, Supplier<Map<String, String>> env) {
     this.codex = Objects.requireNonNull(codex, "codex");
     this.path = List.copyOf(path);
     this.ownHome = Objects.requireNonNull(home, "home");
+    this.env = Objects.requireNonNull(env, "env");
   }
+
+  private Codex(Path codex, List<Path> path, Optional<Path> home) {
+    this(codex, path, home, Map::of);
+  }
+
+  /** Variables each process gets besides this one's, asked as it starts. */
+  private final Supplier<Map<String, String>> env;
 
   /** The {@code CODEX_HOME} this runner gives Codex, if not Codex's own folder. */
   private final Optional<Path> ownHome;
@@ -112,7 +122,16 @@ public final class Codex {
    * runner of its own, with this one's crew and trust, so its threads and processes are its own.
    */
   public Codex at(Path home) {
-    var c = new Codex(codex, path, Optional.of(home));
+    return at(home, Map::of);
+  }
+
+  /**
+   * As {@link #at(Path)}, each process also given the variables {@code env} names as it starts: the
+   * secrets the folder's {@code config.toml} forwards to MCP servers by name, so none is written in
+   * it.
+   */
+  public Codex at(Path home, Supplier<Map<String, String>> env) {
+    var c = new Codex(codex, path, Optional.of(home), env);
     c.crewAt = crewAt;
     c.trusted = trusted;
     return c;
@@ -146,6 +165,7 @@ public final class Codex {
     var pb = new ProcessBuilder(command);
     pb.environment().put("PATH", searchPath());
     ownHome.ifPresent(h -> pb.environment().put("CODEX_HOME", h.toString()));
+    pb.environment().putAll(env.get());
     return pb;
   }
 

@@ -17,8 +17,11 @@ import java.util.function.Supplier;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
 import lotus.agent.Plugins;
+import lotus.agent.References;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.Importer;
+import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Target;
 import lotus.api.Align;
 import lotus.api.Cmd;
@@ -28,7 +31,6 @@ import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Next;
 import lotus.api.Node;
-import lotus.api.Result;
 import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
@@ -380,7 +382,7 @@ final class Customize {
     return switch (row) {
       case Row.PluginRow p -> true;
       case Row.MarketRow mk -> true;
-      case Row.ServerRow s -> s.whose() == AgentSetup.Whose.USER;
+      case Row.ServerRow s -> s.whose() != AgentSetup.Whose.PLUGIN;
       case Row.PartRow p -> p.whose() != AgentSetup.Whose.PLUGIN;
     };
   }
@@ -467,7 +469,10 @@ final class Customize {
         yield Next.of(stored); // nothing new: a launch says nothing
       }
       case OpenPart(var file) -> Harness.update(m, new Harness.OpenInEditor(file.toString()), env);
-      case Add(var adding) -> Next.of(m.harness(h.dialog(Optional.of(Form.of(adding)))));
+      case Add(var adding) ->
+          adding == Adding.MCP
+              ? McpForm.open(m, env)
+              : Next.of(m.harness(h.dialog(Optional.of(Form.of(adding)))));
       case Name(var text) ->
           form(m)
               .map(f ->
@@ -668,7 +673,9 @@ final class Customize {
               switch (row) {
                 case Row.PluginRow p -> store(agent).uninstall(p.id());
                 case Row.MarketRow mk -> store(agent).removeMarket(mk.name());
-                case Row.ServerRow s -> removeServer(settings(agent).resolve("mcp.json"), s.name());
+                case Row.ServerRow s ->
+                    forgetServer(
+                        settings(agent), root, scope(s.whose()), s.name(), agent.secrets());
                 case Row.PartRow p -> shell.trash(trashed(p));
               }
               agent.reload();
@@ -698,6 +705,42 @@ final class Customize {
                     file.getFileName()
                         + " is not a JSON object with an mcpServers object; fix it first"));
     write(file, changed);
+  }
+
+  /** Where a server of {@code whose} is written. */
+  static McpScope scope(AgentSetup.Whose whose) {
+    return switch (whose) {
+      case USER, PLUGIN -> McpScope.USER;
+      case PROJECT -> McpScope.PROJECT;
+      case LOCAL -> McpScope.LOCAL;
+    };
+  }
+
+  /**
+   * Takes the server {@code name} out of {@code scope}'s file ({@link #removeServer}), then deletes
+   * from {@code secrets} the secrets it referred to that no server left in the user's, the
+   * project's or the local file refers to.
+   */
+  static void forgetServer(Path settings, Path root, McpScope scope, String name, Secrets secrets)
+      throws IOException {
+    var file = scope.file(settings, root);
+    var text = Files.isRegularFile(file) ? Files.readString(file) : "";
+    var refs = new HashSet<String>();
+    McpServers.parseEither(text).servers().stream()
+        .filter(s -> s.name().equals(name))
+        .forEach(s -> refs.addAll(References.secrets(s)));
+    removeServer(file, name);
+    for (var other : McpScope.values()) {
+      var f = other.file(settings, root);
+      if (Files.isRegularFile(f)) {
+        McpServers.parseEither(Files.readString(f))
+            .servers()
+            .forEach(s -> refs.removeAll(References.secrets(s)));
+      }
+    }
+    for (var secret : refs) {
+      secrets.delete(References.SERVICE, secret);
+    }
   }
 
   private static void write(Path file, String text) throws IOException {
@@ -734,21 +777,7 @@ final class Customize {
     Cmd<Pad.Msg> work;
     switch (f.adding()) {
       case MCP -> {
-        var server = NewParts.server(f.name().strip(), f.detail());
-        if (server instanceof Result.Err<?> e) {
-          return Next.of(dialog(m, f.failed(e.message())));
-        }
-        var made = ((Result.Ok<McpServers.Server>) server).value();
-        work =
-            Cmd.perform(
-                () -> {
-                  addServer(settings(agent).resolve("mcp.json"), made);
-                  agent.reload();
-                  return agent.setup(root);
-                },
-                r ->
-                    r.fold(
-                        s -> new Made(root, s, Optional.empty(), Optional.empty()), Refused::new));
+        return McpForm.open(m, env);
       }
       case SKILL, COMMAND, AGENT -> {
         var kind = f.adding().part().orElseThrow();
@@ -1246,8 +1275,14 @@ final class Customize {
       case Row.ServerRow s ->
           new Asked(
               "Remove the MCP server " + s.name() + "?",
-              "It is taken out of ~/.lotuspad/mcp.json; everything else in the file stays. The"
-                  + " agent stops using it with its next request.",
+              "It is taken out of "
+                  + switch (scope(s.whose())) {
+                    case USER -> "~/.lotuspad/mcp.json";
+                    case PROJECT -> "the project's .mcp.json";
+                    case LOCAL -> "this project's local mcp.json";
+                  }
+                  + ", and the secrets it kept in the secret store are deleted; everything else in"
+                  + " the file stays. The agent stops using it with its next request.",
               "Remove");
       case Row.PartRow p -> {
         var what =

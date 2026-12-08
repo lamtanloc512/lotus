@@ -75,7 +75,7 @@ public interface Engine extends AutoCloseable {
       // load them
       Codex codex;
       try {
-        codex = found.at(setup.codexHome(dir, true));
+        codex = found.at(setup.codexHome(dir, true), () -> setup.codexEnvironment(dir, true));
       } catch (IOException e) {
         throw new IllegalStateException(
             "Could not set Codex up with what it may use: " + e.getMessage(), e);
@@ -156,7 +156,7 @@ public interface Engine extends AutoCloseable {
               .orElseThrow(() ->
                   new IllegalStateException("Install Claude Code first: " + ClaudeCode.INSTALL));
       claude.trustProjects(d -> true);
-      claude.setup(setup::claude);
+      claude.setup(setup.claudeSetup());
       return new Engine() {
         @Override
         public void run(

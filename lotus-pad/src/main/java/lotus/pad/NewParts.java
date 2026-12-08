@@ -1,28 +1,19 @@
 package lotus.pad;
 
-import java.net.URI;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
-import lotus.agent.McpServers;
 import lotus.agent.Plugins;
-import lotus.api.Result;
 
 /**
- * What the Customize section's add forms make, worked out purely: an MCP server from the line the
- * user typed (a command, or an address), and the file of a new skill, command or subagent with its
- * first text.
+ * What the Customize section's add forms make, worked out purely: the file of a new skill, command
+ * or subagent with its first text, and whether a name will do (an MCP server is {@link
+ * McpDraft}'s).
  *
- * <p>Laws ({@code NewPartsLawsTest}): a command line written with its words quoted reads back as
- * its program, arguments and leading {@code NAME=value} variables; an {@code http(s)} address reads
- * as an HTTP server, or SSE when its path ends in {@code /sse}; the text of a new part reads back,
- * by the agent's own reader, with its name and description; a part's file stays in the folder it is
- * made in; the prompt that has the agent draft a part names the part's file, holds what the user
- * wrote verbatim, and gives the format rules of the part's kind.
+ * <p>Laws ({@code NewPartsLawsTest}): the text of a new part reads back, by the agent's own reader,
+ * with its name and description; a part's file stays in the folder it is made in; the prompt that
+ * has the agent draft a part names the part's file, holds what the user wrote verbatim, and gives
+ * the format rules of the part's kind.
  */
 final class NewParts {
 
@@ -56,51 +47,6 @@ final class NewParts {
         : Optional.of(
             "A name is letters, digits, dots, dashes and underscores, starting with a letter or"
                 + " digit");
-  }
-
-  /**
-   * The server {@code name} that {@code line} describes: an {@code http://} or {@code https://}
-   * address, or a command line (words split at blanks, quotes keep a word whole) whose leading
-   * {@code NAME=value} words are variables for its environment.
-   */
-  static Result<McpServers.Server> server(String name, String line) {
-    var problem = nameProblem(name);
-    if (problem.isPresent()) {
-      return Result.err(problem.get());
-    }
-    var target = line.strip();
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-      try {
-        var uri = URI.create(target);
-        if (uri.getHost() == null || target.chars().anyMatch(Character::isWhitespace)) {
-          return Result.err("That address has no host");
-        }
-        var path = Optional.ofNullable(uri.getPath()).orElse("");
-        var kind = path.endsWith("/sse") ? McpServers.Kind.SSE : McpServers.Kind.HTTP;
-        return Result.ok(
-            new McpServers.Server(name, kind, "", List.of(), Map.of(), target, Map.of()));
-      } catch (IllegalArgumentException e) {
-        return Result.err("That is not an address: " + e.getMessage());
-      }
-    }
-    var words = new ArrayList<>(Terminals.words(target));
-    var env = new LinkedHashMap<String, String>();
-    while (!words.isEmpty() && words.getFirst().matches("[A-Za-z_][A-Za-z0-9_]*=.*")) {
-      var w = words.removeFirst();
-      env.put(w.substring(0, w.indexOf('=')), w.substring(w.indexOf('=') + 1));
-    }
-    if (words.isEmpty()) {
-      return Result.err("Give the command that starts it, or its address");
-    }
-    return Result.ok(
-        new McpServers.Server(
-            name,
-            McpServers.Kind.STDIO,
-            words.getFirst(),
-            words.subList(1, words.size()),
-            env,
-            "",
-            Map.of()));
   }
 
   /**

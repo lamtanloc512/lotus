@@ -15,10 +15,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Json;
+import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
 import lotus.agent.Plugins;
+import lotus.agent.References;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.McpProbe;
+import lotus.agent.secrets.Secrets;
+import lotus.agent.setup.McpScope;
 import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -117,6 +122,17 @@ class CustomizeTest {
         Path folder, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
       runs.add(new Run(folder, session, request, mode));
       super.run(folder, session, request, mode, emit);
+    }
+
+    @Override
+    public Secrets secrets() {
+      return secrets;
+    }
+
+    @Override
+    public McpProbe.Outcome probeMcp(McpServers.Server server) {
+      probed.add(server);
+      return probe;
     }
   }
 
@@ -270,33 +286,89 @@ class CustomizeTest {
   }
 
   @Test
-  void anMcpServerGoesIntoMcpJsonBesideWhatIsThere() throws IOException {
+  void anMcpServerIsTriedThenWrittenBesideWhatIsThereItsSecretInTheStore() throws IOException {
     Files.writeString(
         settings.resolve("mcp.json"),
         """
         {"theme": "x", "mcpServers": {"docs": {"type": "http", "url": "https://x.dev/mcp", "disabled": false}}}\
         """);
+    probe = new McpProbe.Outcome.Connected(List.of("create_issue", "search_code"));
     var app = start();
-    app.send(new Customize.Add(Customize.Adding.MCP))
-        .send(new Customize.Name("docs"))
-        .send(new Customize.Detail("npx -y server"))
-        .send(new Customize.Submit())
+    app.send(new Customize.Add(Customize.Adding.MCP)).settle();
+    assertThat(mcp(app).where()).isEqualTo("memory");
+    app.send(new McpForm.Paste("GITHUB_TOKEN=ghp_abcdefghijklmnop1234 npx -y @mcp/server-github"))
         .settle();
-    assertThat(form(app).error()).contains("already");
-    app.send(new Customize.Name("bad name")).send(new Customize.Submit()).settle();
-    assertThat(app.dump()).contains("A name is letters");
-    app.send(new Customize.Name("github"))
-        .send(new Customize.Detail("TOKEN=abc npx -y @mcp/github"))
-        .settle();
-    app.send(new Customize.Submit()).settle();
-    assertThat(app.state().harness().dialog()).isEmpty();
+    assertThat(mcp(app).draft().name()).isEqualTo("github");
+    assertThat(app.dump()).doesNotContain("ghp_abcdefghijklmnop1234").contains("downloads code");
+    app.send(new McpForm.Name("docs")).send(new McpForm.Add()).settle();
+    assertThat(mcp(app).error()).contains("already");
+    assertThat(probed).hasSize(1);
+    app.send(new McpForm.Name("github")).send(new McpForm.Add()).settle();
+    assertThat(probed.getLast().env()).containsEntry("GITHUB_TOKEN", "ghp_abcdefghijklmnop1234");
+    assertThat(mcp(app).phase()).isEqualTo(new McpForm.Phase.Connected(probe(), true));
+    assertThat(app.dump()).contains("Connected · 2 tools · saved").contains("create_issue");
     assertThat(reloads.get()).isEqualTo(1);
-    var file = Json.object(Files.readString(settings.resolve("mcp.json"))).orElseThrow();
+    var text = Files.readString(settings.resolve("mcp.json"));
+    assertThat(text).doesNotContain("ghp_").contains("${secret:github/GITHUB_TOKEN}");
+    var file = Json.object(text).orElseThrow();
     assertThat(file.text("theme")).contains("x");
     var servers = (Json.Obj) file.get("mcpServers").orElseThrow();
     assertThat(servers.fields().keySet()).containsExactly("docs", "github");
-    assertThat(((Json.Obj) servers.fields().get("docs")).text("disabled")).contains("false");
+    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN"))
+        .contains("ghp_abcdefghijklmnop1234");
+    app.send(new McpForm.Add()).settle();
+    assertThat(app.state().harness().dialog()).isEmpty();
     assertThat(app.dump()).contains("text \"github\"");
+
+    app.send(new Customize.Ask(new Customize.Row.ServerRow("github", AgentSetup.Whose.USER)))
+        .send(new Customize.Remove())
+        .settle();
+    assertThat(secrets.get(References.SERVICE, "github/GITHUB_TOKEN")).isEmpty();
+    assertThat(Files.readString(settings.resolve("mcp.json"))).doesNotContain("github");
+  }
+
+  @Test
+  void aServerThatDoesNotAnswerKeepsTheDialogAndCanBeSavedAnyway() throws IOException {
+    probe = new McpProbe.Outcome.Failed("It did not answer in 20 s", List.of("Error: no token"));
+    var app = start();
+    app.send(new Customize.Add(Customize.Adding.MCP))
+        .send(new McpForm.Paste("https://mcp.linear.app/mcp"))
+        .send(new McpForm.Add())
+        .settle();
+    assertThat(mcp(app).phase()).isInstanceOf(McpForm.Phase.Failed.class);
+    assertThat(app.dump()).contains("Could not connect").contains("Error: no token");
+    assertThat(Files.readString(settings.resolve("mcp.json"))).doesNotContain("linear");
+    app.press("Save anyway").settle();
+    assertThat(app.state().harness().dialog()).isEmpty();
+    assertThat(Files.readString(settings.resolve("mcp.json"))).contains("linear");
+  }
+
+  @Test
+  void aProjectsFileRefusesASecretKeptInIt() throws IOException {
+    var app = start();
+    app.send(new Customize.Add(Customize.Adding.MCP))
+        .send(new McpForm.Paste("API_TOKEN=abc npx some-mcp"))
+        .send(new McpForm.Scope(McpScope.PROJECT))
+        .send(new McpForm.Keep(0, false))
+        .send(new McpForm.Add())
+        .settle();
+    assertThat(mcp(app).error()).contains("shared through git");
+    assertThat(probed).isEmpty();
+    app.send(new McpForm.Keep(0, true)).send(new McpForm.Add()).settle();
+    var text = Files.readString(root.resolve(".mcp.json"));
+    assertThat(text).contains("${secret:some/API_TOKEN}").doesNotContain("\"abc\"");
+  }
+
+  private McpProbe.Outcome probe = new McpProbe.Outcome.Connected(List.of());
+  private final List<McpServers.Server> probed = new ArrayList<>();
+  private final Secrets secrets = Secrets.memory();
+
+  private List<String> probe() {
+    return ((McpProbe.Outcome.Connected) probe).tools();
+  }
+
+  private static McpForm.Open mcp(Headless<Pad.Model, Pad.Msg> app) {
+    return (McpForm.Open) app.state().harness().dialog().orElseThrow();
   }
 
   @Test
