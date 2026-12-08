@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -358,6 +359,12 @@ public final class Lotuspad {
             .serveCrew();
     agents.languages(languages); // the agent hears the servers' problems after its edits
     agents.mcpEnvironment(Map.of("PATH", SearchPath.join(path))); // MCP servers find npx and uvx
+    agents
+        .setupStore()
+        .ifPresent(store ->
+            Thread.ofVirtual()
+                .name("lotuspad-sweep")
+                .start(() -> store.sweep(Duration.ofMinutes(1), Instant.now())));
     var processes = Processes.local();
     Runtime.getRuntime()
         .addShutdownHook(

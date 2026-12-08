@@ -29,7 +29,108 @@ class McpDraftLawsTest {
 
   @Provide
   Arbitrary<String> key() {
-    return Arbitraries.strings().withChars("ABCZ_").ofMaxLength(6).map(s -> "V" + s);
+    return Combinators.combine(
+            Arbitraries.strings().withChars("ABCZabcz_").ofLength(1),
+            Arbitraries.strings().withChars("ABCZabcz_019").ofMaxLength(8))
+        .as((a, b) -> a + b);
+  }
+
+  @Provide
+  Arbitrary<String> anyKey() {
+    return Arbitraries.oneOf(
+        key(), Arbitraries.strings().withChars("AZaz09_ -./@:${}é").ofMinLength(1).ofMaxLength(10));
+  }
+
+  @Provide
+  Arbitrary<References.Namespace> anyNamespace() {
+    return namespace();
+  }
+
+  @Property(tries = 300)
+  void aVariableIsAcceptedExactlyWhenItsNameCanNameASecret(
+      @ForAll("anyKey") String key,
+      @ForAll McpDraft.Transport transport,
+      @ForAll("anyNamespace") References.Namespace ns) {
+    var draft =
+        McpDraft.EMPTY
+            .name("srv")
+            .transport(transport)
+            .command("npx")
+            .url("https://x.example/mcp")
+            .rows(List.of(new McpDraft.Row(key, "value1", true, true, false)));
+    boolean valid =
+        !key.isBlank()
+            && (transport == McpDraft.Transport.LOCAL
+                ? key.strip().matches("[A-Za-z_][A-Za-z0-9_]*")
+                : References.validKey(key.strip()));
+    assertThat(draft.server() instanceof Result.Ok).isEqualTo(valid);
+    if (valid) {
+      var saving = draft.saving(ns);
+      assertThat(References.secrets(saving.file()))
+          .containsExactlyInAnyOrderElementsOf(saving.secrets().keySet());
+    }
+  }
+
+  @Provide
+  Arbitrary<String> token() {
+    return Arbitraries.strings().withChars("abcdefXYZ0123456789").ofMinLength(20).ofMaxLength(32);
+  }
+
+  @Provide
+  Arbitrary<Integer> where() {
+    return Arbitraries.integers().between(0, 5);
+  }
+
+  private static McpDraft withInline(int where, String token) {
+    var local = McpDraft.EMPTY.name("srv").command("npx");
+    var remote = McpDraft.EMPTY.name("srv").transport(McpDraft.Transport.REMOTE);
+    return switch (where) {
+      case 0 -> local.args("-y some-mcp --api-key " + token);
+      case 1 -> local.args("-y some-mcp --token=" + token);
+      case 2 -> local.args("some-mcp ghp_" + token);
+      case 3 -> remote.url("https://x.example/mcp?apiKey=" + token);
+      case 4 -> remote.url("https://x.example/mcp?team=a&token=" + token + "&b=c");
+      default -> remote.url("https://x.example/mcp?x=sk-" + token);
+    };
+  }
+
+  @Property(tries = 300)
+  void aSecretInTheArgumentsOrTheAddressReachesNeitherTheFileNorWillRun(
+      @ForAll("where") int where,
+      @ForAll("token") String token,
+      @ForAll("anyNamespace") References.Namespace ns,
+      @ForAll McpScope scope) {
+    var draft = withInline(where, token).scope(scope);
+    assertThat(draft.inline()).hasSize(1);
+    assertThat(draft.commandLine()).doesNotContain(token);
+    var saving = draft.saving(ns);
+    assertThat(McpServers.render(List.of(saving.file()))).doesNotContain(token);
+    assertThat(saving.secrets()).hasSize(1).allSatisfy((k, v) -> assertThat(v).contains(token));
+    var lookup =
+        new References.Lookup(
+            n -> Optional.ofNullable(saving.secrets().get(n)), n -> Optional.empty());
+    assertThat(References.resolve(saving.file(), ns, lookup))
+        .isEqualTo(new References.Outcome.Ready(ok(draft.server())));
+    assertThat(draft.refused("the keychain")).isEmpty();
+    var kept = draft.inlineInFile(true);
+    assertThat(McpServers.render(List.of(kept.saving(ns).file()))).contains(token);
+    assertThat(kept.refused("the keychain").isPresent()).isEqualTo(scope == McpScope.PROJECT);
+  }
+
+  @Example
+  void plainArgumentsAndAddressesHoldNoSecret() {
+    assertThat(
+            McpDraft.EMPTY.command("npx").args("-y @modelcontextprotocol/server-github").inline())
+        .isEmpty();
+    assertThat(McpDraft.EMPTY.command("uvx").args("mcp-server-git --repository /tmp/x").inline())
+        .isEmpty();
+    assertThat(
+            McpDraft.EMPTY
+                .transport(McpDraft.Transport.REMOTE)
+                .url("https://mcp.example/mcp?team=lotus&region=eu")
+                .inline())
+        .isEmpty();
+    assertThat(McpDraft.EMPTY.command("npx").args("--api-key ${env:KEY}").inline()).isEmpty();
   }
 
   @Provide
@@ -125,29 +226,43 @@ class McpDraftLawsTest {
     assertThat(draft.server()).isEqualTo(Result.ok(s));
   }
 
+  @Provide
+  Arbitrary<References.Namespace> namespace() {
+    var key = Arbitraries.strings().withChars("0123456789abcdef").ofLength(6);
+    return Arbitraries.oneOf(
+        Arbitraries.just(References.Namespace.USER),
+        key.map(References.Namespace::project),
+        key.map(References.Namespace::local));
+  }
+
   @Property(tries = 300)
   void savingThenResolvingGivesTheServerTested(
-      @ForAll("server") McpServers.Server s, @ForAll List<Boolean> stores) {
+      @ForAll("server") McpServers.Server s,
+      @ForAll List<Boolean> stores,
+      @ForAll("namespace") References.Namespace ns) {
     var draft = withStores(McpDraft.of(s, McpScope.USER), stores);
-    var saving = draft.saving();
+    var saving = draft.saving(ns);
     var lookup =
         new References.Lookup(
             n -> Optional.ofNullable(saving.secrets().get(n)), n -> Optional.empty());
-    assertThat(References.resolve(saving.file(), lookup))
+    assertThat(References.resolve(saving.file(), ns, lookup))
         .isEqualTo(new References.Outcome.Ready(ok(draft.server())));
+    assertThat(saving.secrets().keySet()).allMatch(name -> ns.owns(s.name(), name));
   }
 
   @Property(tries = 300)
   void theFileHoldsNoValueKeptInTheStore(
-      @ForAll("server") McpServers.Server s, @ForAll List<Boolean> stores) {
+      @ForAll("server") McpServers.Server s,
+      @ForAll List<Boolean> stores,
+      @ForAll("namespace") References.Namespace ns) {
     var draft = withStores(McpDraft.of(s, McpScope.USER), stores);
-    var file = draft.saving().file();
+    var file = draft.saving(ns).file();
     var written = new HashMap<String, String>(file.env());
     written.putAll(file.headers());
     for (var r : draft.rows()) {
       if (r.secret()) {
         assertThat(written.get(r.key()))
-            .isEqualTo(References.secret(References.secretName(s.name(), r.key())));
+            .isEqualTo(References.secret(ns.secretName(s.name(), r.key())));
       }
     }
   }

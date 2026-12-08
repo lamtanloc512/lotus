@@ -51,7 +51,6 @@ import lotus.agent.scope.ConsoleLogin;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.scope.Memories;
 import lotus.agent.setup.Importer;
-import lotus.agent.setup.Projection;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
 import lotus.api.Result;
@@ -417,8 +416,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   private List<References.Outcome.Missing> missingSecrets(Path root) {
     var snapshot =
         setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
-    return References.resolve(Projection.servers(snapshot.effective(Target.LOTUS)), setup.lookup())
-        .missing();
+    return setup.resolved(snapshot.effective(Target.LOTUS), root).missing();
   }
 
   /** The lines of servers left out that a run was told of already. */
@@ -442,7 +440,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   static String notStarted(List<String> lines) {
     return "Some MCP servers were not started: "
         + String.join("; ", lines)
-        + ". Add the secret in Customize › MCP servers.";
+        + ". Add a missing secret, or rename a clashing variable, in Customize › MCP servers.";
   }
 
   /**
@@ -453,8 +451,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   McpServers.Read mcpServers(Path root) {
     var snapshot =
         setup.read(root, ClaudeTrust.trusted(root, Path.of(System.getProperty("user.home"))));
-    var plan =
-        References.resolve(Projection.servers(snapshot.effective(Target.LOTUS)), setup.lookup());
+    var plan = setup.resolved(snapshot.effective(Target.LOTUS), root);
     var problems = new ArrayList<>(snapshot.problems());
     if (!plan.missing().isEmpty()) {
       problems.add(
@@ -546,8 +543,8 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   }
 
   @Override
-  public McpProbe.Outcome probeMcp(McpServers.Server server) {
-    return switch (References.resolve(server, setup.lookup())) {
+  public McpProbe.Outcome probeMcp(McpServers.Server server, References.Namespace namespace) {
+    return switch (References.resolve(server, namespace, setup.lookup())) {
       case References.Outcome.Ready(var ready) -> McpProbe.probe(ready, mcpEnv, McpProbe.TIMEOUT);
       case References.Outcome.Missing m ->
           new McpProbe.Outcome.Failed("Missing " + String.join(", ", m.names()), List.of());

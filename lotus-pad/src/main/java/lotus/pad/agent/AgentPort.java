@@ -13,6 +13,7 @@ import lotus.agent.McpServers;
 import lotus.agent.Outgoing;
 import lotus.agent.PluginStore;
 import lotus.agent.RateLimits;
+import lotus.agent.References;
 import lotus.agent.Session;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.codex.Codex;
@@ -337,10 +338,11 @@ public interface AgentPort {
 
   /**
    * Connects to {@code server} once as the agent would, lists its tools and closes ({@link
-   * McpProbe}); its references are resolved first, a missing one failing it. Blocks up to {@link
-   * McpProbe#TIMEOUT}; call it in a command. Fails here by default.
+   * McpProbe}); its references are resolved first, as a server of {@code namespace}, a missing one
+   * or another server's secret failing it. Blocks up to {@link McpProbe#TIMEOUT}; call it in a
+   * command. Fails here by default.
    */
-  default McpProbe.Outcome probeMcp(McpServers.Server server) {
+  default McpProbe.Outcome probeMcp(McpServers.Server server, References.Namespace namespace) {
     return new McpProbe.Outcome.Failed("Servers cannot be tried here", List.of());
   }
 

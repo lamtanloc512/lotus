@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -42,6 +43,9 @@ import lotus.api.Result;
  * @param url the address
  * @param rows the variables, in order
  * @param scope where it is written
+ * @param inlineInFile whether the secrets found in the arguments or the address ({@link #inline})
+ *     stay in the file, rather than going to the secret store
+ * @param inlineShown whether the arguments or the address show in clear while they hold one
  */
 record McpDraft(
     String name,
@@ -50,7 +54,9 @@ record McpDraft(
     String args,
     String url,
     List<McpDraft.Row> rows,
-    McpScope scope) {
+    McpScope scope,
+    boolean inlineInFile,
+    boolean inlineShown) {
 
   McpDraft {
     Objects.requireNonNull(name, "name");
@@ -114,34 +120,42 @@ record McpDraft(
 
   /** Nothing typed yet, for the user. */
   static final McpDraft EMPTY =
-      new McpDraft("", Transport.LOCAL, "", "", "", List.of(), McpScope.USER);
+      new McpDraft("", Transport.LOCAL, "", "", "", List.of(), McpScope.USER, false, false);
 
   McpDraft name(String n) {
-    return new McpDraft(n, transport, command, args, url, rows, scope);
+    return new McpDraft(n, transport, command, args, url, rows, scope, inlineInFile, inlineShown);
   }
 
   McpDraft transport(Transport t) {
-    return new McpDraft(name, t, command, args, url, rows, scope);
+    return new McpDraft(name, t, command, args, url, rows, scope, inlineInFile, inlineShown);
   }
 
   McpDraft command(String c) {
-    return new McpDraft(name, transport, c, args, url, rows, scope);
+    return new McpDraft(name, transport, c, args, url, rows, scope, inlineInFile, inlineShown);
   }
 
   McpDraft args(String a) {
-    return new McpDraft(name, transport, command, a, url, rows, scope);
+    return new McpDraft(name, transport, command, a, url, rows, scope, inlineInFile, inlineShown);
   }
 
   McpDraft url(String u) {
-    return new McpDraft(name, transport, command, args, u, rows, scope);
+    return new McpDraft(name, transport, command, args, u, rows, scope, inlineInFile, inlineShown);
   }
 
   McpDraft scope(McpScope s) {
-    return new McpDraft(name, transport, command, args, url, rows, s);
+    return new McpDraft(name, transport, command, args, url, rows, s, inlineInFile, inlineShown);
+  }
+
+  McpDraft inlineInFile(boolean f) {
+    return new McpDraft(name, transport, command, args, url, rows, scope, f, inlineShown);
+  }
+
+  McpDraft inlineShown(boolean shown) {
+    return new McpDraft(name, transport, command, args, url, rows, scope, inlineInFile, shown);
   }
 
   McpDraft rows(List<Row> r) {
-    return new McpDraft(name, transport, command, args, url, r, scope);
+    return new McpDraft(name, transport, command, args, url, r, scope, inlineInFile, inlineShown);
   }
 
   /** This with row {@code i} changed by {@code change}; a row it does not have, unchanged. */
@@ -204,7 +218,9 @@ record McpDraft(
           quote(p.args()),
           p.url(),
           vars,
-          p.scope().orElse(scope));
+          p.scope().orElse(scope),
+          false,
+          false);
     });
   }
 
@@ -495,6 +511,104 @@ record McpDraft(
         || v.equals("...");
   }
 
+  /**
+   * A secret found in the arguments or in the address's query, which saving keeps in the store
+   * unless {@link #inlineInFile}.
+   *
+   * @param word the argument it is in (its index in {@code Terminals.words(args)}), or {@code -1}
+   *     for the address
+   * @param key the name it is kept under: {@code ARG_<FLAG>}, {@code ARG_<index>} or {@code
+   *     QUERY_<PARAM>}, upper case
+   * @param label what the dialog calls it: the flag or the query parameter
+   * @param value the secret
+   */
+  record Inline(int word, String key, String label, String value) {
+    Inline {
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(label, "label");
+      Objects.requireNonNull(value, "value");
+    }
+  }
+
+  private static final Pattern FLAG = Pattern.compile("-{1,2}([A-Za-z][A-Za-z0-9_.-]*)");
+
+  private static boolean secretName(String name) {
+    return SECRET_KEY.matcher(name).matches();
+  }
+
+  private static boolean secretValue(String value) {
+    return !value.isBlank() && !References.has(value) && !placeholder(value);
+  }
+
+  /**
+   * The secrets in the arguments (a flag named like one, {@code --api-key sk-…} or {@code
+   * --token=…}, or a word that starts as a token does) or in the address's query ({@code
+   * ?apiKey=…}, or a value that starts as a token does), in order, each under its own key.
+   */
+  List<Inline> inline() {
+    var out = new ArrayList<Inline>();
+    var keys = new HashSet<String>();
+    for (var r : rows) {
+      keys.add(r.key().strip());
+    }
+    if (transport == Transport.LOCAL) {
+      var words = Terminals.words(args);
+      for (int i = 0; i < words.size(); i++) {
+        var w = words.get(i);
+        var flag = FLAG.matcher(w.contains("=") ? w.substring(0, w.indexOf('=')) : w);
+        if (flag.matches() && secretName(flag.group(1))) {
+          if (w.contains("=")) {
+            var v = w.substring(w.indexOf('=') + 1);
+            if (secretValue(v)) {
+              out.add(inline(i, "ARG_" + up(flag.group(1)), flag.group(), v, keys));
+            }
+          } else if (i + 1 < words.size()
+              && !words.get(i + 1).startsWith("-")
+              && secretValue(words.get(i + 1))) {
+            out.add(inline(i + 1, "ARG_" + up(flag.group(1)), w, words.get(i + 1), keys));
+            i++;
+          }
+        } else if (!w.startsWith("-")
+            && w.length() >= 16
+            && TOKEN_PREFIX.matcher(w).matches()
+            && secretValue(w)) {
+          out.add(inline(i, "ARG_" + i, "argument " + (i + 1), w, keys));
+        }
+      }
+      return out;
+    }
+    var at = url.indexOf('?');
+    if (at < 0) {
+      return out;
+    }
+    var end = url.indexOf('#', at);
+    for (var pair : url.substring(at + 1, end < 0 ? url.length() : end).split("&")) {
+      var eq = pair.indexOf('=');
+      if (eq <= 0) {
+        continue;
+      }
+      var k = pair.substring(0, eq);
+      var v = pair.substring(eq + 1);
+      if (secretValue(v) && (secretName(k) || TOKEN_PREFIX.matcher(v).matches())) {
+        out.add(inline(-1, "QUERY_" + up(k), k, v, keys));
+      }
+    }
+    return out;
+  }
+
+  private static Inline inline(int word, String key, String label, String value, Set<String> keys) {
+    var k = key;
+    for (int n = 2; !keys.add(k); n++) {
+      k = key + "_" + n;
+    }
+    return new Inline(word, k, label, value);
+  }
+
+  private static String up(String s) {
+    var out = s.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
+    return out.isEmpty() ? "_" : out;
+  }
+
   private McpServers.Kind kind() {
     if (transport == Transport.LOCAL) {
       return McpServers.Kind.STDIO;
@@ -509,7 +623,7 @@ record McpDraft(
     }
   }
 
-  private Map<String, String> values(boolean references) {
+  private Map<String, String> values(Optional<References.Namespace> references) {
     var out = new LinkedHashMap<String, String>();
     for (var r : rows) {
       var k = r.key().strip();
@@ -518,20 +632,37 @@ record McpDraft(
       }
       out.put(
           k,
-          references && r.secret()
-              ? References.secret(References.secretName(name.strip(), k))
+          references.isPresent() && r.secret()
+              ? References.secret(references.get().secretName(name.strip(), k))
               : r.value());
     }
     return out;
   }
 
-  private McpServers.Server build(boolean references) {
+  private McpServers.Server build(Optional<References.Namespace> references) {
     var n = name.strip();
     var kind = kind();
     var vars = values(references);
+    var words = new ArrayList<>(Terminals.words(args));
+    var address = url.strip();
+    if (references.isPresent() && !inlineInFile) {
+      for (var x : inline()) {
+        var ref = References.secret(references.get().secretName(n, x.key()));
+        if (x.word() >= 0) {
+          var w = words.get(x.word());
+          words.set(
+              x.word(),
+              w.endsWith("=" + x.value())
+                  ? w.substring(0, w.length() - x.value().length()) + ref
+                  : ref);
+        } else {
+          address = address.replace(x.label() + "=" + x.value(), x.label() + "=" + ref);
+        }
+      }
+    }
     return kind == McpServers.Kind.STDIO
-        ? new McpServers.Server(n, kind, command.strip(), Terminals.words(args), vars, "", Map.of())
-        : new McpServers.Server(n, kind, "", List.of(), Map.of(), url.strip(), vars);
+        ? new McpServers.Server(n, kind, command.strip(), words, vars, "", Map.of())
+        : new McpServers.Server(n, kind, "", List.of(), Map.of(), address, vars);
   }
 
   /**
@@ -569,6 +700,15 @@ record McpDraft(
         }
         continue;
       }
+      if (transport == Transport.LOCAL && !k.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+        return Result.err(
+            "\""
+                + k
+                + "\" is not a variable's name: letters, digits and _, not starting with a digit");
+      }
+      if (transport == Transport.REMOTE && !References.validKey(k)) {
+        return Result.err("\"" + k + "\" is not a header's name: letters, digits, -, _, . and @");
+      }
       if (!seen.add(k)) {
         return Result.err(k + " is there twice");
       }
@@ -577,7 +717,7 @@ record McpDraft(
             "Put the real value in " + k + " (it still says " + r.value().strip() + ")");
       }
     }
-    return Result.ok(build(false));
+    return Result.ok(build(Optional.empty()));
   }
 
   /**
@@ -587,6 +727,14 @@ record McpDraft(
   Optional<String> refused(String where) {
     if (scope.holdsValues()) {
       return Optional.empty();
+    }
+    if (inlineInFile && !inline().isEmpty()) {
+      return Optional.of(
+          ".mcp.json is shared through git, so it never holds a secret: keep "
+              + inline().getFirst().label()
+              + " in "
+              + where
+              + ".");
     }
     for (var r : rows) {
       if (!r.store()
@@ -606,7 +754,7 @@ record McpDraft(
 
   /**
    * What saving writes: the server for the file, a secret's value replaced by its reference, and
-   * the values for the secret store by name ({@link References#secretName}).
+   * the values for the secret store by name ({@link References.Namespace#secretName}).
    */
   record Saving(McpServers.Server file, Map<String, String> secrets) {
     Saving {
@@ -615,16 +763,25 @@ record McpDraft(
     }
   }
 
-  /** What saving writes; see {@link Saving}. */
-  Saving saving() {
+  /**
+   * What saving writes, its secrets named in {@code namespace}, the namespace of {@link #scope} for
+   * the project ({@link McpScope#namespace}); see {@link Saving}. Call it once {@link #server} is
+   * ok, whose checks make every name one a secret can have.
+   */
+  Saving saving(References.Namespace namespace) {
     var secrets = new LinkedHashMap<String, String>();
     for (var r : rows) {
       var k = r.key().strip();
       if (!k.isEmpty() && r.secret()) {
-        secrets.put(References.secretName(name.strip(), k), r.value());
+        secrets.put(namespace.secretName(name.strip(), k), r.value());
       }
     }
-    return new Saving(build(true), secrets);
+    if (!inlineInFile) {
+      for (var x : inline()) {
+        secrets.put(namespace.secretName(name.strip(), x.key()), x.value());
+      }
+    }
+    return new Saving(build(Optional.of(namespace)), secrets);
   }
 
   private static final Pattern PIPED_TO_SHELL =
@@ -671,7 +828,7 @@ record McpDraft(
   String commandLine() {
     var out = new StringBuilder();
     if (transport == Transport.REMOTE) {
-      out.append(kind() == McpServers.Kind.SSE ? "SSE " : "HTTP ").append(url.strip());
+      out.append(kind() == McpServers.Kind.SSE ? "SSE " : "HTTP ").append(maskedAddress());
       for (var r : rows) {
         if (!r.key().isBlank()) {
           out.append("\n")
@@ -691,11 +848,40 @@ record McpDraft(
       }
     }
     out.append(quote(List.of(command.strip())));
-    var a = Terminals.words(args);
+    var a = maskedArgs();
     if (!a.isEmpty()) {
       out.append(' ').append(quote(a));
     }
     return out.toString();
+  }
+
+  /** The arguments as words, each secret found in them ({@link #inline}) as {@code ••••}. */
+  List<String> maskedArgs() {
+    var words = new ArrayList<>(Terminals.words(args));
+    if (transport != Transport.LOCAL) {
+      return words;
+    }
+    for (var x : inline()) {
+      var w = words.get(x.word());
+      words.set(
+          x.word(),
+          w.endsWith("=" + x.value())
+              ? w.substring(0, w.length() - x.value().length()) + "••••"
+              : "••••");
+    }
+    return words;
+  }
+
+  /** The address, each secret found in its query ({@link #inline}) as {@code ••••}. */
+  String maskedAddress() {
+    var out = url.strip();
+    if (transport != Transport.REMOTE) {
+      return out;
+    }
+    for (var x : inline()) {
+      out = out.replace(x.label() + "=" + x.value(), x.label() + "=••••");
+    }
+    return out;
   }
 
   private static boolean hidden(Row r) {
@@ -714,7 +900,9 @@ record McpDraft(
         quote(s.args()),
         s.url(),
         rows,
-        scope);
+        scope,
+        false,
+        false);
   }
 
   /** {@code value} masked for a row that hides it: its first characters and dots. */

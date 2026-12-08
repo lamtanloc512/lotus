@@ -717,21 +717,44 @@ final class Customize {
   }
 
   /**
-   * Takes the server {@code name} out of {@code scope}'s file ({@link #removeServer}), then deletes
-   * from {@code secrets} the secrets it referred to that no server left in the user's, the
-   * project's or the local file refers to.
+   * The file the server {@code name} of {@code scope} is in for the project {@code root}: for a
+   * project, its {@code .mcp.json}, or its {@code .lotuspad/mcp.json} when only that one has it.
+   */
+  static Path serverFile(Path settings, Path root, McpScope scope, String name) throws IOException {
+    var file = scope.file(settings, root);
+    if (scope != McpScope.PROJECT || has(file, name)) {
+      return file;
+    }
+    var own = root.toAbsolutePath().normalize().resolve(".lotuspad").resolve("mcp.json");
+    return has(own, name) ? own : file;
+  }
+
+  private static boolean has(Path file, String name) throws IOException {
+    return Files.isRegularFile(file)
+        && McpServers.parseEither(Files.readString(file)).servers().stream()
+            .anyMatch(s -> s.name().equals(name));
+  }
+
+  /**
+   * Takes the server {@code name} out of {@code scope}'s file ({@link #serverFile}, {@link
+   * #removeServer}), then deletes from {@code secrets} the secrets that were its own ({@link
+   * McpScope#namespace}) and that no server left refers to, in the user's file, any project's local
+   * file, or this project's files. A secret of another server it referred to is never deleted.
    */
   static void forgetServer(Path settings, Path root, McpScope scope, String name, Secrets secrets)
       throws IOException {
-    var file = scope.file(settings, root);
+    var file = serverFile(settings, root, scope, name);
+    var namespace = scope.namespace(root);
     var text = Files.isRegularFile(file) ? Files.readString(file) : "";
     var refs = new HashSet<String>();
     McpServers.parseEither(text).servers().stream()
         .filter(s -> s.name().equals(name))
-        .forEach(s -> refs.addAll(References.secrets(s)));
+        .forEach(s ->
+            References.secrets(s).stream()
+                .filter(secret -> namespace.owns(name, secret))
+                .forEach(refs::add));
     removeServer(file, name);
-    for (var other : McpScope.values()) {
-      var f = other.file(settings, root);
+    for (var f : serverFiles(settings, root)) {
       if (Files.isRegularFile(f)) {
         McpServers.parseEither(Files.readString(f))
             .servers()
@@ -741,6 +764,25 @@ final class Customize {
     for (var secret : refs) {
       secrets.delete(References.SERVICE, secret);
     }
+  }
+
+  /**
+   * Every file of servers whose secrets Lotuspad keeps that it can see from {@code root}: the
+   * user's, each project's local file, and this project's {@code .mcp.json} and {@code
+   * .lotuspad/mcp.json}.
+   */
+  static List<Path> serverFiles(Path settings, Path root) throws IOException {
+    var out = new ArrayList<Path>();
+    out.add(McpScope.USER.file(settings, root));
+    var projects = settings.resolve("projects");
+    if (Files.isDirectory(projects)) {
+      try (var each = Files.list(projects)) {
+        each.map(d -> d.resolve("mcp.json")).sorted().forEach(out::add);
+      }
+    }
+    out.add(McpScope.PROJECT.file(settings, root));
+    out.add(root.toAbsolutePath().normalize().resolve(".lotuspad").resolve("mcp.json"));
+    return out;
   }
 
   private static void write(Path file, String text) throws IOException {

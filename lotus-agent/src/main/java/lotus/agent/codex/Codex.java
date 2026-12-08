@@ -161,11 +161,15 @@ public final class Codex {
     return String.join(File.pathSeparator, dirs);
   }
 
+  /**
+   * The process for {@code command}: the variables handed in ({@link #at}) first, then Codex's own
+   * {@code PATH} and {@code CODEX_HOME}, so a server's variable never replaces them.
+   */
   ProcessBuilder process(List<String> command) {
     var pb = new ProcessBuilder(command);
+    pb.environment().putAll(env.get());
     pb.environment().put("PATH", searchPath());
     ownHome.ifPresent(h -> pb.environment().put("CODEX_HOME", h.toString()));
-    pb.environment().putAll(env.get());
     return pb;
   }
 

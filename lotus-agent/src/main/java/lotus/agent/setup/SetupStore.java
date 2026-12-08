@@ -3,6 +3,9 @@ package lotus.agent.setup;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import lotus.agent.AtomicFile;
 import lotus.agent.McpServers;
 import lotus.agent.PluginStore;
@@ -74,21 +78,23 @@ public final class SetupStore {
   }
 
   /**
-   * How references resolve now: the secrets of {@link #secrets} (one that cannot be read counts as
-   * missing, and says why on the error stream) and this process's environment.
+   * How references resolve now: the secrets of {@link #secrets} and this process's environment. A
+   * secret the store cannot read (a locked keychain, access denied) is left out with the store's
+   * reason, not as missing.
    */
   public References.Lookup lookup() {
+    var failed = new ConcurrentHashMap<String, String>();
     return References.lookup(
         name -> {
           try {
             return secrets.get(References.SERVICE, name);
           } catch (IOException e) {
-            System.err.println(
-                "lotuspad: could not read the secret " + name + ": " + e.getMessage());
+            failed.put(name, String.valueOf(e.getMessage()));
             return Optional.empty();
           }
         },
-        System.getenv());
+        System.getenv(),
+        name -> Optional.ofNullable(failed.get(name)));
   }
 
   /** The settings folder. */
@@ -297,7 +303,8 @@ public final class SetupStore {
     var files =
         Projection.claude(
             new Projection.Claude(
-                startable(snapshot.effective(Target.CLAUDE_CODE)).effective(),
+                startable(snapshot.effective(Target.CLAUDE_CODE), root, Target.CLAUDE_CODE)
+                    .effective(),
                 root,
                 trusted,
                 settingsText,
@@ -330,7 +337,7 @@ public final class SetupStore {
    */
   public Path codexHome(Path root, boolean trusted) throws IOException {
     var snapshot = read(root, trusted);
-    var effective = startable(snapshot.effective(Target.CODEX)).effective();
+    var effective = startable(snapshot.effective(Target.CODEX), root, Target.CODEX).effective();
     var agents = new HashMap<Path, String>();
     for (var e : effective) {
       if (e.item().kind() == Item.Kind.AGENT
@@ -367,22 +374,70 @@ public final class SetupStore {
     }
   }
 
-  /** {@code entries} without the servers whose references do not resolve now. */
-  public Startable startable(List<Effective.Entry> entries) {
-    var plan = References.resolve(Projection.servers(entries), lookup());
-    if (plan.missing().isEmpty()) {
+  /**
+   * Where the secrets of {@code e}'s server are named in the project {@code root}: the user's file
+   * (made in Lotuspad or imported), the project's, the local one, or a plugin's.
+   */
+  public static References.Namespace namespace(Effective.Entry e, Path root) {
+    return switch (e.origin()) {
+      case LOTUS, CLAUDE_CODE, CODEX -> McpScope.USER.namespace(root);
+      case PROJECT -> McpScope.PROJECT.namespace(root);
+      case LOCAL -> McpScope.LOCAL.namespace(root);
+      case PLUGIN -> References.Namespace.plugin(e.plugin());
+    };
+  }
+
+  /**
+   * The servers of {@code entries} in {@code root}, once per name, each resolved in its own
+   * namespace ({@link #namespace}, {@link References#resolve(McpServers.Server,
+   * References.Namespace, References.Lookup)}): those ready, and those left out with what they lack
+   * or refer to and may not.
+   */
+  public References.Plan resolved(List<Effective.Entry> entries, Path root) {
+    var lookup = lookup();
+    var ready = new ArrayList<McpServers.Server>();
+    var missing = new ArrayList<References.Outcome.Missing>();
+    var names = new HashSet<String>();
+    for (var e : entries) {
+      if (e.payload() instanceof Effective.Payload.Server(var s) && names.add(s.name())) {
+        switch (References.resolve(s, namespace(e, root), lookup)) {
+          case References.Outcome.Ready(var r) -> ready.add(r);
+          case References.Outcome.Missing m -> missing.add(m);
+        }
+      }
+    }
+    return new References.Plan(ready, missing);
+  }
+
+  /**
+   * {@code entries} in {@code root} without the servers whose references do not resolve now ({@link
+   * #resolved}), and for Codex without those it cannot be handed ({@link Projection#forwarding}).
+   */
+  public Startable startable(List<Effective.Entry> entries, Path root, Target target) {
+    var plan = resolved(entries, root);
+    var gone = new HashSet<String>();
+    var lines = new ArrayList<String>();
+    for (var m : plan.missing()) {
+      gone.add(m.server().name());
+      lines.add(m.line());
+    }
+    if (target == Target.CODEX) {
+      var forwarding =
+          Projection.forwarding(
+              Projection.servers(entries).stream().filter(s -> !gone.contains(s.name())).toList());
+      lines.addAll(forwarding.lines());
+      gone.addAll(forwarding.left().keySet());
+    }
+    if (gone.isEmpty()) {
       return new Startable(entries, List.of());
     }
-    var gone = new HashSet<String>();
-    plan.missing().forEach(m -> gone.add(m.server().name()));
     var kept =
         entries.stream()
             .filter(e ->
                 !(e.payload() instanceof Effective.Payload.Server(var s)
                     && gone.contains(s.name())))
             .toList();
-    return new Startable(
-        kept, plan.missing().stream().map(References.Outcome.Missing::line).toList());
+    return new Startable(kept, lines);
   }
 
   /**
@@ -390,7 +445,7 @@ public final class SetupStore {
    * secret or a variable they refer to is missing: a line each.
    */
   public List<String> missing(Path root, boolean trusted, Target target) {
-    return startable(read(root, trusted).effective(target)).missing();
+    return startable(read(root, trusted).effective(target), root, target).missing();
   }
 
   /**
@@ -422,12 +477,42 @@ public final class SetupStore {
   }
 
   /**
+   * Deletes the resolved copies of Claude Code's servers ({@link #claudeLaunch}) that a process
+   * left in the run folders when it ended without Lotuspad deleting them (a crash, a kill), those
+   * last written more than {@code age} before {@code now}, so a copy a process is starting with
+   * stays. Never throws: a file it cannot delete is named on the error stream.
+   *
+   * @return the files deleted
+   */
+  public List<Path> sweep(Duration age, Instant now) {
+    var out = new ArrayList<Path>();
+    var before = FileTime.from(now.minus(age));
+    for (var folder : list(settings.resolve("run").resolve("claude"))) {
+      for (var file : list(folder)) {
+        var name = file.getFileName().toString();
+        if (!(name.startsWith("mcp-") && name.endsWith(".json"))) {
+          continue;
+        }
+        try {
+          if (Files.getLastModifiedTime(file).compareTo(before) < 0 && Files.deleteIfExists(file)) {
+            out.add(file);
+          }
+        } catch (IOException e) {
+          System.err.println("lotuspad: could not delete " + file + ": " + e.getMessage());
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
    * The variables Codex's process gets for a run in {@code root}: the values its {@code
    * config.toml} forwards by name ({@link Projection#codexEnvironment}), resolved now; a server
    * whose values do not resolve was left out of the file, and its names are left out here.
    */
   public Map<String, String> codexEnvironment(Path root, boolean trusted) {
-    var effective = startable(read(root, trusted).effective(Target.CODEX)).effective();
+    var effective =
+        startable(read(root, trusted).effective(Target.CODEX), root, Target.CODEX).effective();
     var lookup = lookup();
     var out = new HashMap<String, String>();
     Projection.codexEnvironment(Projection.servers(effective))

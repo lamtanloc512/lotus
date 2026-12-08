@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -177,6 +178,10 @@ public final class ClaudeCode implements AutoCloseable {
     final Map<String, String> steers =
         new LinkedHashMap<>(); // uuid → steer id, written and not taken in yet
     volatile Thread errors = Thread.ofVirtual().unstarted(() -> {});
+
+    /** The files made for this process alone ({@link Launch#files}), deleted once it has ended. */
+    volatile List<Path> own = List.of();
+
     // the turn
     volatile Predicate<Permissions.Call> allowed = c -> false;
     FolderSnapshot before;
@@ -636,7 +641,8 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
-   * The flags one process is started with, and the files made for it alone, deleted when it ends.
+   * The flags one process is started with, and the files made for it alone, deleted when it ends:
+   * at once when Lotuspad ends it ({@link #stop}, {@link #close}), else when it exits.
    *
    * @param flags the flags
    * @param files files to delete when the process ends
@@ -648,10 +654,14 @@ public final class ClaudeCode implements AutoCloseable {
     }
   }
 
-  private static void forget(List<Path> files) {
-    for (var f : files) {
+  /** The files made for processes ({@link Launch#files}) that are not deleted yet. */
+  private final Set<Path> made = ConcurrentHashMap.newKeySet();
+
+  private void forget(Collection<Path> files) {
+    for (var f : List.copyOf(files)) {
       try {
         Files.deleteIfExists(f);
+        made.remove(f);
       } catch (IOException e) {
         Report.line("could not delete " + f + ": " + e.getMessage());
       }
@@ -733,6 +743,7 @@ public final class ClaudeCode implements AutoCloseable {
     if (p == null) {
       var resume = Optional.ofNullable(ids.get(session));
       var launch = given == null ? new Launch(flags, List.of()) : given.launch(flags);
+      made.addAll(launch.files());
       var line = new ArrayList<>(command(mode, model, effort, resume, project, launch.flags()));
       crewAt.apply(session).ifPresent(url -> line.addAll(crewFlags(url)));
       Process process;
@@ -744,6 +755,7 @@ public final class ClaudeCode implements AutoCloseable {
       }
       process.onExit().thenRun(() -> forget(launch.files()));
       var started = new Proc(process, dir, model, effort, mode, resume.orElse(""), project, flags);
+      started.own = launch.files();
       Thread.ofPlatform()
           .daemon()
           .name("claude-code-out")
@@ -1004,6 +1016,7 @@ public final class ClaudeCode implements AutoCloseable {
           } catch (InterruptedException e) {
             p.process.destroyForcibly();
           }
+          forget(p.own);
         });
   }
 
@@ -1031,6 +1044,7 @@ public final class ClaudeCode implements AutoCloseable {
       p.process.destroy();
       Thread.currentThread().interrupt();
     }
+    forget(p.own);
   }
 
   /**
@@ -1708,7 +1722,11 @@ public final class ClaudeCode implements AutoCloseable {
     }
   }
 
-  /** Ends every session's process and waits for them to be gone, 4 s at most. */
+  /**
+   * Ends every session's process and waits for them to be gone, 4 s at most; the files made for
+   * each ({@link Launch#files}) are deleted before it returns, so a shutdown hook that calls it
+   * leaves none.
+   */
   @Override
   public void close() {
     var running = List.copyOf(procs.values());
@@ -1727,5 +1745,6 @@ public final class ClaudeCode implements AutoCloseable {
         p.process.destroyForcibly();
       }
     }
+    forget(made);
   }
 }

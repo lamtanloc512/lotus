@@ -2,13 +2,21 @@ package lotus.agent.secrets;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Secrets in the Secret Service through {@code secret-tool}, for a Linux where libsecret does not
@@ -18,12 +26,15 @@ import java.util.concurrent.TimeUnit;
  */
 final class SecretTool implements Secrets {
 
-  private static final long WAIT_SECONDS = 30;
+  private static final Duration WAIT = Duration.ofSeconds(30);
 
   private final String program;
+  private final Duration wait;
 
-  private SecretTool(String program) {
+  /** {@code program}, given {@code wait} to finish each call. */
+  SecretTool(String program, Duration wait) {
     this.program = program;
+    this.wait = wait;
   }
 
   /** {@code secret-tool}, when it is on {@code PATH} and the Secret Service answers. */
@@ -38,7 +49,7 @@ final class SecretTool implements Secrets {
       }
       var p = Path.of(dir, "secret-tool");
       if (Files.isExecutable(p)) {
-        var tool = new SecretTool(p.toString());
+        var tool = new SecretTool(p.toString(), WAIT);
         try {
           var probe =
               tool.run(List.of("lookup", "service", "lotuspad:probe", "account", "probe"), "");
@@ -58,26 +69,48 @@ final class SecretTool implements Secrets {
     line.add(program);
     line.addAll(args);
     var p = new ProcessBuilder(line).start();
-    try (var in = p.getOutputStream()) {
-      in.write(input.getBytes(StandardCharsets.UTF_8));
-    }
-    var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    var err = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+    var out = CompletableFuture.supplyAsync(() -> drain(p.getInputStream()), DRAINS);
+    var err = CompletableFuture.supplyAsync(() -> drain(p.getErrorStream()), DRAINS);
     try {
-      if (!p.waitFor(WAIT_SECONDS, TimeUnit.SECONDS)) {
-        p.destroyForcibly();
-        throw new IOException("secret-tool did not finish in " + WAIT_SECONDS + " s");
+      try (var in = p.getOutputStream()) {
+        in.write(input.getBytes(StandardCharsets.UTF_8));
+      } catch (IOException e) {
+        // it ended before reading its input; its exit and error stream say why
       }
+      if (!p.waitFor(wait.toMillis(), TimeUnit.MILLISECONDS)) {
+        p.destroyForcibly();
+        throw new IOException("secret-tool did not finish in " + wait.toSeconds() + " s");
+      }
+      return new Ran(
+          p.exitValue(),
+          out.get(wait.toMillis(), TimeUnit.MILLISECONDS),
+          err.get(wait.toMillis(), TimeUnit.MILLISECONDS));
     } catch (InterruptedException e) {
       p.destroyForcibly();
       Thread.currentThread().interrupt();
       throw new IOException("interrupted while secret-tool ran", e);
+    } catch (ExecutionException | TimeoutException e) {
+      p.destroyForcibly();
+      throw new IOException("could not read what secret-tool said: " + e.getMessage(), e);
     }
-    return new Ran(p.exitValue(), out, err);
   }
 
-  private static List<String> attributes(String service, String account) {
-    return List.of("service", "lotuspad:" + service, "account", account);
+  private static final Executor DRAINS = Executors.newVirtualThreadPerTaskExecutor();
+
+  private static String drain(InputStream stream) {
+    try (stream) {
+      return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /**
+   * The attributes an item of {@code service} and {@code account} is found by, the same as {@link
+   * LibSecret}'s, so either reads what the other kept.
+   */
+  static List<String> attributes(String service, String account) {
+    return List.of("service", LibSecret.attribute(service), "account", account);
   }
 
   @Override
