@@ -15,6 +15,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;

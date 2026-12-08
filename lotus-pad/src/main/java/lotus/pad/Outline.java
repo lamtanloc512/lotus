@@ -20,6 +20,8 @@ import lotus.api.Rope;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 
 /**
  * The outline: a page of the sidebar, beside the files, git and search, that lists the symbols of

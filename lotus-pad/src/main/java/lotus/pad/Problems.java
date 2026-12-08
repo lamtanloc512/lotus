@@ -9,6 +9,7 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
 import lotus.kit.Kit;
+import lotus.pad.lsp.Lsp;
 
 /**
  * The Problems tab: every problem the language servers found, as Zed's project diagnostics show

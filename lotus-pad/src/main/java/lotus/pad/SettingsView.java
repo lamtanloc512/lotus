@@ -27,6 +27,7 @@ import lotus.kit.Kit;
 import lotus.kit.Look;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.ServerConfig;
 
 /**
  * The settings dialog, as macOS lays settings out: sections on the left, labelled rows on the

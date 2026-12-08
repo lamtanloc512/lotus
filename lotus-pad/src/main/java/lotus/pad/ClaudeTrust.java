@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.claude.ProjectSettings;
+import lotus.pad.lsp.Trust;
+import lotus.pad.lsp.TrustFile;
 
 /**
  * A project's own Claude Code files ({@link ProjectSettings#FILES}) under the {@link Trust} record:

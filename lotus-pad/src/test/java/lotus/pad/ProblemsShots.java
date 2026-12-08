@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import lotus.core.Size;
 import lotus.kit.Theme;
+import lotus.pad.lsp.Lsp;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;

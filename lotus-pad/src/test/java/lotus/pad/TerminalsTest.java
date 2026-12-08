@@ -33,6 +33,7 @@ import lotus.core.vt.TermCells;
 import lotus.core.vt.TermFind;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.pad.terminal.TermPrefs;
 import lotus.process.Exit;
 import lotus.process.Launch;

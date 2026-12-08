@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lotus.api.Result;
 import lotus.kit.Look;
+import lotus.pad.lsp.Archive;
 
 /**
  * The extensions installed for the user: what each one is ({@link ExtensionManifest}), whether it

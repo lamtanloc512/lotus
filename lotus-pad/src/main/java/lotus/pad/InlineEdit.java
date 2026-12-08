@@ -14,6 +14,7 @@ import lotus.api.Node;
 import lotus.api.Result;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Inline assist (⌘K, Ctrl+K): the selected lines (or the caret's) rewritten by the model as the

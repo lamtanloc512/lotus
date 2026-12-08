@@ -63,6 +63,7 @@ import lotus.api.Rope;
 import lotus.api.Viewport;
 import lotus.git.Git;
 import lotus.kit.Kit;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Lotuspad as a coding-agent harness: its sessions with the agent, the request being written, the

@@ -17,6 +17,7 @@ import java.util.stream.IntStream;
 import lotus.api.Color;
 import lotus.api.Highlighter;
 import lotus.kit.Theme;
+import lotus.pad.lsp.Lsp;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

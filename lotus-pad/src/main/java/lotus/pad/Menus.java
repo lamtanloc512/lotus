@@ -31,6 +31,7 @@ import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.JdkSources;
 
 /**
  * The menus a right click opens in Lotuspad (on a file, a folder, a tab, the editor's text or a

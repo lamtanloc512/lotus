@@ -33,6 +33,7 @@ import lotus.git.GitPort;
 import lotus.kit.Icons;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;

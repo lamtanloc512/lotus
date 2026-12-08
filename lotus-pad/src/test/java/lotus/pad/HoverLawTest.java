@@ -33,6 +33,8 @@ import lotus.kit.Look;
 import lotus.kit.Theme;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 import lotus.process.ProcessEvent;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;

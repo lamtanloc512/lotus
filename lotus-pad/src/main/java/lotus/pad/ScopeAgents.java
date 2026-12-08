@@ -53,6 +53,7 @@ import lotus.agent.setup.Projection;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
 import lotus.api.Result;
+import lotus.pad.lsp.LanguagePort;
 
 /**
  * The agent port on AgentScope: one {@link Agents} for the open folder, made again when the folder

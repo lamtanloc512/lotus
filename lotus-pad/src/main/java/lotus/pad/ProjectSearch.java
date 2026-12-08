@@ -28,6 +28,7 @@ import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Find and replace across the project (task 2.2): a page of the sidebar beside the files and git.

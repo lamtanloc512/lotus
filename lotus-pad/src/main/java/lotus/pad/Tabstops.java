@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Delta;
 import lotus.api.TextRange;
+import lotus.pad.lsp.Snippet;
 
 /**
  * A snippet being filled in, in one document: the places Tab visits, in order, the final one last,

@@ -24,6 +24,8 @@ import java.util.regex.Pattern;
 import lotus.agent.Json;
 import lotus.api.Result;
 import lotus.kit.Look;
+import lotus.pad.lsp.HttpTransport;
+import lotus.pad.lsp.ManagedServers;
 
 /**
  * Where themes are found to install: a registry of VS Code extensions. {@link OpenVsx} reads Open

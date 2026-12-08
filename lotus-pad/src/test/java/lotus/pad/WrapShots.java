@@ -9,6 +9,7 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -71,7 +72,8 @@ final class WrapShots {
           app.send(new Settings.ToggleWrap()).settle();
         }
         var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
-        Files.write(out.resolve("wrap" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
+        Files.write(
+            out.resolve("wrap" + suffix + ".png"), Snapshot.png(app.overlay(), text, options));
         System.out.println("wrote " + out.resolve("wrap" + suffix + ".png"));
       }
     }

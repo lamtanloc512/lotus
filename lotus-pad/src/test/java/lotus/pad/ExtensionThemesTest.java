@@ -18,6 +18,7 @@ import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

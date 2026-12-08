@@ -1,5 +1,7 @@
 package lotus.pad;
 
+import lotus.pad.lsp.Lsp;
+
 /**
  * The whole lines a selection touches in a text: the first and last line (from 0) and where they
  * start and end in the text. Value type; every method is pure.

@@ -9,6 +9,8 @@ import java.util.Map;
 import lotus.api.Indent;
 import lotus.api.Position;
 import lotus.api.Rope;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspPolicy;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;

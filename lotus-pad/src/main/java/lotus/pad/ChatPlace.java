@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lotus.pad.lsp.Lsp;
 
 /**
  * What a link the agent wrote points at inside its file: the element its words name ({@code

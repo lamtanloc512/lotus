@@ -22,6 +22,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.GitCli;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;

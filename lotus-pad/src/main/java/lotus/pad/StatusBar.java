@@ -22,6 +22,8 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.kit.Type;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspPolicy;
 
 /**
  * The status bar: one quiet line, as Zed draws it. On the left the toggles of the sidebar's pages,

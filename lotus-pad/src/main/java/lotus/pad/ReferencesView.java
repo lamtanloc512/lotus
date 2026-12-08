@@ -24,6 +24,8 @@ import lotus.kit.MenuEntry;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.lsp.Library;
+import lotus.pad.lsp.Lsp;
 
 /**
  * How {@link References} is drawn: a header with the count and the tools, then the files, each a

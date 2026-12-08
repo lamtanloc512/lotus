@@ -21,6 +21,9 @@ import lotus.core.Size;
 import lotus.core.vt.Terminal;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.LspClients;
+import lotus.pad.lsp.SearchPath;
 import lotus.process.Processes;
 import lotus.render.SkiaText;
 

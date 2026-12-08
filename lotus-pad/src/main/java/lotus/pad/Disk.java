@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 import lotus.agent.AtomicFile;
 import lotus.api.Image;
 import lotus.api.Rope;
+import lotus.pad.lsp.Lsp;
 
 /**
  * The editor's file work, as plain blocking functions. The program never calls them: it returns

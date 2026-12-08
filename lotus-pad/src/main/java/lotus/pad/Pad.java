@@ -39,6 +39,9 @@ import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
 import lotus.pad.Disk.Entry;
 import lotus.pad.Disk.Eol;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Library;
 import lotus.process.ProcessPort;
 
 /**

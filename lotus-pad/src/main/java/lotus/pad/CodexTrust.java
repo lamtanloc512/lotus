@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.codex.ProjectConfig;
+import lotus.pad.lsp.Trust;
+import lotus.pad.lsp.TrustFile;
 
 /**
  * A project's own Codex folder ({@link ProjectConfig#FOLDER}) under the {@link Trust} record: Codex

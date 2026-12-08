@@ -20,6 +20,7 @@ import lotus.core.TextMeasurer;
 import lotus.core.vt.Screen;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessEvent;
 import lotus.render.SkiaText;
 import net.jqwik.api.Example;

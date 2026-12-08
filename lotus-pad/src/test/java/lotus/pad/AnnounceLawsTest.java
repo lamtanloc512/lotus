@@ -16,6 +16,7 @@ import lotus.core.TextMeasurer;
 import lotus.git.GitPort;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.process.Exit;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;

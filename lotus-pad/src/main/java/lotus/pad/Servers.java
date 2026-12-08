@@ -13,6 +13,13 @@ import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Kit;
+import lotus.pad.lsp.JdkSources;
+import lotus.pad.lsp.Lsp;
+import lotus.pad.lsp.LspClients;
+import lotus.pad.lsp.Managed;
+import lotus.pad.lsp.ServerConfig;
+import lotus.pad.lsp.ServerManager;
+import lotus.pad.lsp.ServerSources;
 
 /**
  * Installing the language servers from inside Lotuspad: the state of each fetch, the messages that

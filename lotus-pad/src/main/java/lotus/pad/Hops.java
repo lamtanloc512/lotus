@@ -3,6 +3,7 @@ package lotus.pad;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Where F8 and the next change go: the problem or the changed lines after (or before) the caret in

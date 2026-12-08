@@ -16,6 +16,8 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 
 /**
  * A project of Java files that use one class, and a language server that finds its uses by looking

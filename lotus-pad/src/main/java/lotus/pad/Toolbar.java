@@ -14,6 +14,7 @@ import lotus.kit.MenuEntry;
 import lotus.kit.Type;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
+import lotus.pad.lsp.Lsp;
 
 /**
  * The bar above each editor: its breadcrumbs (the file's path, then the symbols the caret is in,

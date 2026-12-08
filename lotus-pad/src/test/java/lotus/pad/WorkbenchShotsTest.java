@@ -12,6 +12,7 @@ import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.git.Git;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;

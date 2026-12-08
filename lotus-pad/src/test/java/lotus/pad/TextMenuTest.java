@@ -28,6 +28,8 @@ import lotus.git.Git;
 import lotus.git.GitPort;
 import lotus.kit.MenuEntry;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;

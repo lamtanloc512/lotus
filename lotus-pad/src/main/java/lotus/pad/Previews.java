@@ -15,6 +15,7 @@ import lotus.agent.Session;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.git.Gutter;
+import lotus.pad.lsp.Lsp;
 
 /**
  * What opening a file in the Agent view's right-hand panel does ({@link FilePreview}): the steps

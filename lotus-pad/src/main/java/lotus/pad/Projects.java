@@ -14,6 +14,7 @@ import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.pad.lsp.Trust;
 
 /**
  * The projects in the agent's side panel: folders kept across launches, each a git repository (its

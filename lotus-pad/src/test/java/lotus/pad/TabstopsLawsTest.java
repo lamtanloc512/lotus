@@ -8,6 +8,7 @@ import java.util.Random;
 import lotus.api.Delta;
 import lotus.api.Rope;
 import lotus.api.TextRange;
+import lotus.pad.lsp.Snippet;
 import net.jqwik.api.Assume;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;

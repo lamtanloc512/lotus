@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import lotus.api.Result;
 import lotus.api.TextRange;
+import lotus.pad.lsp.Lsp;
 
 /**
  * Find and replace over a text, quick open's file matching and the symbol pickers'. Pure: a text, a

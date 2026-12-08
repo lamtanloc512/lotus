@@ -19,6 +19,7 @@ import lotus.git.GitPort;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
+import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
