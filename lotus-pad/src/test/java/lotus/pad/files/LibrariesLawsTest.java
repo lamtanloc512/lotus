@@ -77,7 +77,7 @@ class LibrariesLawsTest {
   @Property(tries = 300)
   void everyRequiredModuleIsOneRootInTheCache(
       @ForAll("requirements") List<Req> reqs, @ForAll boolean block) {
-    var libs = Libraries.go(goMod(reqs, block), PROJECT, CACHE, p -> true);
+    var libs = Libraries.go(goMod(reqs, block), CACHE, p -> true);
     assertThat(libs).hasSize(reqs.size());
     for (int i = 0; i < reqs.size(); i++) {
       var r = reqs.get(i);
@@ -93,7 +93,7 @@ class LibrariesLawsTest {
   @Property(tries = 200)
   void aModuleMissingFromTheCacheIsShownWithWhatDownloadsIt(
       @ForAll("requirements") List<Req> reqs) {
-    var libs = Libraries.go(goMod(reqs, true), PROJECT, CACHE, p -> false);
+    var libs = Libraries.go(goMod(reqs, true), CACHE, p -> false);
     assertThat(libs)
         .allSatisfy(l -> {
           assertThat(l.installed()).isFalse();
@@ -113,10 +113,45 @@ class LibrariesLawsTest {
         replace example.com/a => ../a
         replace example.com/b v1.2.0 => example.com/c v1.3.0
         """;
-    var libs = Libraries.go(mod, PROJECT, CACHE, p -> true);
-    assertThat(libs.get(0).path()).isEqualTo(Path.of("/work/a"));
-    assertThat(libs.get(1).path()).isEqualTo(CACHE.resolve("example.com/c@v1.3.0"));
-    assertThat(libs.get(1).direct()).isFalse();
+    var libs = Libraries.go(mod, CACHE, p -> true);
+    assertThat(libs)
+        .singleElement()
+        .satisfies(l -> {
+          assertThat(l.path()).isEqualTo(CACHE.resolve("example.com/c@v1.3.0"));
+          assertThat(l.direct()).isFalse();
+        });
+  }
+
+  @Property(tries = 200)
+  void aModuleReplacedByAFolderIsTheProjectsOwnAndNoLibrary(
+      @ForAll("requirements") List<Req> reqs,
+      @ForAll("folders") List<String> targets,
+      @ForAll boolean versioned) {
+    var mod = new StringBuilder(goMod(reqs, true));
+    var replaced = new HashSet<String>();
+    for (int i = 0; i < reqs.size() && i < targets.size(); i++) {
+      var r = reqs.get(i);
+      mod.append("replace ")
+          .append(r.path())
+          .append(versioned ? " " + r.version() : "")
+          .append(" => ")
+          .append(targets.get(i))
+          .append('\n');
+      replaced.add(r.path());
+    }
+    var libs = Libraries.go(mod.toString(), CACHE, p -> true);
+    assertThat(libs)
+        .extracting(Lib::name)
+        .containsExactlyElementsOf(
+            reqs.stream().map(Req::path).filter(p -> !replaced.contains(p)).toList());
+    assertThat(libs).allSatisfy(l -> assertThat(l.path().startsWith(CACHE)).isTrue());
+  }
+
+  @Provide
+  Arbitrary<List<String>> folders() {
+    return Arbitraries.of(".", "..", "./", "./api", "../b", "../../c/d", "/abs/x", "C:\\x", "C:/y")
+        .list()
+        .ofMaxSize(12);
   }
 
   @Provide
@@ -221,7 +256,7 @@ class LibrariesLawsTest {
   @Property(tries = 200)
   void anyTextGivesAnAnswer(@ForAll("anyText") String text) {
     assertThat(Libraries.node(text, PROJECT, n -> Optional.empty(), "npm install")).isNotNull();
-    assertThat(Libraries.go(text, PROJECT, CACHE, p -> true)).isNotNull();
+    assertThat(Libraries.go(text, CACHE, p -> true)).isNotNull();
   }
 
   @Example

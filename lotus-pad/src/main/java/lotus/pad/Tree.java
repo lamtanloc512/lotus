@@ -494,11 +494,15 @@ final class Tree {
     }
   }
 
-  /** A library's row ({@code top}) or a row of its folders, {@code under} the row above it. */
+  /**
+   * A library's row ({@code top}) or a row of its folders, {@code under} the row above it. Its id
+   * names the library and its folder, so libraries that share a folder (Python's namespace
+   * packages, {@code google}) are rows apart.
+   */
   record Held(String under, Lib lib, boolean top) implements Shelf {
     @Override
     public String id() {
-      return under + "\u0000" + lib.path();
+      return under + "\u0000" + lib.name() + "\u0000" + lib.version() + "\u0000" + lib.path();
     }
   }
 

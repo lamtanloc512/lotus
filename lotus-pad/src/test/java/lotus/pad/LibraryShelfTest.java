@@ -133,6 +133,22 @@ class LibraryShelfTest {
   }
 
   @Test
+  void packagesThatShareANamespaceOpenSideBySide() throws IOException {
+    var site = Files.createDirectories(root.resolve(".venv/lib/python3.12/site-packages"));
+    Files.writeString(root.resolve(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+    Files.createDirectories(site.resolve("google/auth"));
+    for (var d : List.of("google_auth-2.30.0", "google_api_core-2.19.0")) {
+      var info = Files.createDirectories(site.resolve(d + ".dist-info"));
+      Files.writeString(info.resolve("top_level.txt"), "google\n");
+    }
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    app.press("External Libraries").settle().press("site-packages (.venv)").settle();
+    assertThat(labels(app)).contains("google_auth@2.30.0", "google_api_core@2.19.0");
+    app.press("google_auth").settle();
+    assertThat(labels(app)).contains("auth");
+  }
+
+  @Test
   void theOptionShowsNodeModulesAmongTheFilesAgain() {
     var app = pad(Theme.light(), TextMeasurer.monospace());
     app.send(new Settings.Set("project_panel.show_node_modules", "true")).settle();

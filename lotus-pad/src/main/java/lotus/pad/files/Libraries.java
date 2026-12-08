@@ -27,9 +27,10 @@ import java.util.regex.Pattern;
  * <p>Laws ({@code LibrariesLawsTest}): every module a {@code go.mod} requires is one root, under
  * the module cache at its case-encoded path, direct unless marked indirect, replaced where a {@code
  * replace} says; every package a {@code package.json} names is one root in its group, under {@code
- * node_modules}, with the installed version when there is one; {@link #sorted} is a permutation,
- * idempotent, keeps groups in their first order and puts direct before indirect, then names in
- * order regardless of case; {@link #escape} is injective and leaves lower case alone.
+ * node_modules}, with the installed version when there is one; a module replaced by a folder is no
+ * root; {@link #sorted} is a permutation, idempotent, keeps groups in their first order and puts
+ * direct before indirect, then names in order regardless of case; {@link #escape} is injective and
+ * leaves lower case alone.
  */
 public final class Libraries {
 
@@ -121,10 +122,11 @@ public final class Libraries {
 
   /**
    * The modules {@code goMod} requires, each a root: in {@code modCache} at {@code <escaped
-   * path>@<escaped version>}, or where a {@code replace} sends it (a folder relative to {@code
-   * project}, or another module). {@code exists} says whether a folder is there.
+   * path>@<escaped version>}, or at the module a {@code replace} sends it to. A module replaced by
+   * a folder is the project's own sources, as Cargo's path crates are, and no library. {@code
+   * exists} says whether a folder is there.
    */
-  public static List<Lib> go(String goMod, Path project, Path modCache, Predicate<Path> exists) {
+  public static List<Lib> go(String goMod, Path modCache, Predicate<Path> exists) {
     var requires = new ArrayList<Map.Entry<Module, Boolean>>();
     var replaces = new HashMap<Module, String[]>();
     String block = "";
@@ -157,14 +159,12 @@ public final class Libraries {
     for (var r : requires) {
       var m = r.getKey();
       var to = replaces.getOrDefault(m, replaces.get(new Module(m.path(), "")));
+      if (to != null && local(to[0])) {
+        continue;
+      }
       Path path;
       String version = m.version();
-      String hint = "go mod download";
-      if (to != null && local(to[0])) {
-        path = project.resolve(to[0]).normalize();
-        version = "=> " + to[0];
-        hint = "";
-      } else if (to != null && to.length > 1) {
+      if (to != null && to.length > 1) {
         path = modCache.resolve(escape(to[0]) + "@" + escape(to[1]));
         version = m.version() + " => " + to[0] + " " + to[1];
       } else {
@@ -173,7 +173,14 @@ public final class Libraries {
       boolean there = exists.test(path);
       out.add(
           new Lib(
-              m.path(), version, path, GO_MODULES, r.getValue(), there, there ? "" : hint, "go"));
+              m.path(),
+              version,
+              path,
+              GO_MODULES,
+              r.getValue(),
+              there,
+              there ? "" : "go mod download",
+              "go"));
     }
     return out;
   }
@@ -222,7 +229,9 @@ public final class Libraries {
   }
 
   private static boolean local(String target) {
-    return target.startsWith("./")
+    return target.equals(".")
+        || target.equals("..")
+        || target.startsWith("./")
         || target.startsWith("../")
         || target.startsWith("/")
         || target.matches("^[A-Za-z]:[\\\\/].*");

@@ -66,10 +66,7 @@ public final class Ecosystems {
               .ifPresent(r -> out.add(Libraries.goSdk(r, head(r.resolve("VERSION")).orElse(""))));
           out.addAll(
               Libraries.go(
-                  head(project.resolve("go.mod")).orElse(""),
-                  project,
-                  env.modCache(),
-                  Files::isDirectory));
+                  head(project.resolve("go.mod")).orElse(""), env.modCache(), Files::isDirectory));
           return out;
         }
       };
