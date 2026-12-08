@@ -427,7 +427,7 @@ public final class Layout {
       if (wraps(box)) {
         var lines = lines(box, inner);
         float widest = 0;
-        float tall = 0;
+        float tall = (float) box.style().gap().orElse(0) * Math.max(0, lines.size() - 1);
         for (var line : lines) {
           widest = Math.max(widest, line.width());
           tall += line.height();
@@ -968,8 +968,8 @@ public final class Layout {
     }
 
     /**
-     * The lines of a wrapping row, one under the other, each child at its natural size placed by
-     * {@code align}.
+     * The lines of a wrapping row, one under the other and {@code gap} apart, each child at its
+     * natural size placed by {@code align}.
      */
     private LayoutBox<M> arrangeWrapped(
         Node.Box<M> box, Rect rect, Rect content, float gap, Align align, NodeId id) {
@@ -990,7 +990,7 @@ public final class Layout {
           placed.add(arrange(children.get(i), new Rect(left, top + dy, w, h), id, i));
           left += w + gap;
         }
-        top += line.height();
+        top += line.height() + gap;
       }
       return new LayoutBox<>(box, rect, placed);
     }

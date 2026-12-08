@@ -486,9 +486,10 @@ public final class Style {
 
   /**
    * Lets a row's children flow onto the next line when they do not fit, like CSS {@code flex-wrap:
-   * wrap}: for a paragraph of words and styled runs. The gap is only between neighbours on a line,
-   * lines touch, and each line is as tall as its tallest child. A child wider than the row sits
-   * alone on its line.
+   * wrap}: for a paragraph of words and styled runs, or chips. The {@link #gap} is between
+   * neighbours on a line and between lines, as CSS's {@code gap} is; a paragraph sets none, so its
+   * lines touch. Each line is as tall as its tallest child; a child wider than the row sits alone
+   * on its line.
    */
   public Style wraps(boolean value) {
     return with(b -> b.wraps = value);
