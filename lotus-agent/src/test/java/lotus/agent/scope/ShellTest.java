@@ -59,6 +59,17 @@ class ShellTest {
   }
 
   @Test
+  void aProfileThatLosesTheSystemFoldersStillLeavesTheSystemsTools() throws Exception {
+    Files.writeString(
+        home.resolve(".bash_profile"), "export PATH=\"/bin:\"\nexport PATH=\"$PATH:/opt/mine\"\n");
+    var r =
+        run(
+            "printf 'a  b' | sed 's/  */ /g'; echo; case \":$PATH:\" in *:/opt/mine:*) echo kept;; esac");
+    assertThat(r.output()).isEqualTo("a b\nkept\n");
+    assertThat(r.exit()).isZero();
+  }
+
+  @Test
   void theCommandsExitStatusIsTheLines() throws Exception {
     assertThat(run("exit 3").exit()).isEqualTo(3);
     assertThat(run("for f in a b; do printf '%s' \"$f\"; done; false").output()).isEqualTo("ab");
