@@ -1,6 +1,7 @@
 package lotus.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,8 +38,8 @@ class LayoutWrapTest {
     var row = root.children().getFirst();
     assertThat(row.children().get(0).bounds()).isEqualTo(new Rect(0, 0, 21, 17.5f));
     assertThat(row.children().get(1).bounds()).isEqualTo(new Rect(26, 0, 21, 17.5f));
-    assertThat(row.children().get(2).bounds()).isEqualTo(new Rect(0, 17.5f, 21, 17.5f));
-    assertThat(row.bounds().height()).isEqualTo(35f);
+    assertThat(row.children().get(2).bounds()).isEqualTo(new Rect(0, 22.5f, 21, 17.5f));
+    assertThat(row.bounds().height()).isEqualTo(40f);
   }
 
   @Example
@@ -81,11 +82,11 @@ class LayoutWrapTest {
   }
 
   @Property
-  void noChildPassesTheRowsEdgeAndLinesNeverOverlap(
-      @ForAll("words") List<String> words, @ForAll("widths") int width) {
+  void noChildPassesTheRowsEdgeAndNeighboursAreTheGapApart(
+      @ForAll("words") List<String> words, @ForAll("widths") int width, @ForAll("gaps") int gap) {
     var texts = new ArrayList<Node.Keyed<String>>();
     words.forEach(w -> texts.add(ui.text(w).noWrap().key(texts.size())));
-    var row = place(ui.column(ui.row(texts).gap(4).wraps()), width, 2000).children().getFirst();
+    var row = place(ui.column(ui.row(texts).gap(gap).wraps()), width, 2000).children().getFirst();
     float edge = row.bounds().x() + row.bounds().width();
     for (var child : row.children()) {
       var b = child.bounds();
@@ -96,9 +97,22 @@ class LayoutWrapTest {
       var a = row.children().get(i - 1).bounds();
       var b = row.children().get(i).bounds();
       boolean sameLine = b.y() == a.y();
-      boolean apart = sameLine ? b.x() >= a.x() + a.width() : b.y() >= a.y() + a.height() - 0.01f;
+      boolean apart =
+          sameLine
+              ? b.x() >= a.x() + a.width() + gap - 0.01f
+              : b.y() >= a.y() + a.height() + gap - 0.01f;
       assertThat(apart).isTrue();
     }
+    if (!row.children().isEmpty()) {
+      var last = row.children().getLast().bounds();
+      assertThat(row.bounds().y() + row.bounds().height())
+          .isCloseTo(last.y() + last.height(), within(0.01f));
+    }
+  }
+
+  @Provide
+  Arbitrary<Integer> gaps() {
+    return Arbitraries.integers().between(0, 12);
   }
 
   @Provide
