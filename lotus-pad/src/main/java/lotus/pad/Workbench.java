@@ -18,6 +18,7 @@ import lotus.pad.files.Disk;
 import lotus.pad.files.Globs;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.Chars;
+import lotus.pad.text.Memo;
 import lotus.pad.text.Search;
 
 /**
@@ -237,6 +238,61 @@ final class Workbench {
    */
   static List<Disk.Entry> shown(Model m, List<Disk.Entry> entries) {
     boolean hide = on(m, "project_panel.hide_hidden");
+    var sort = options(m).choice("project_panel.sort_mode", Sort.class);
+    var key = new Shown(entries, hide, sort, exclusions(m), m.root(), m.projects().roots());
+    return SHOWN.get(key, k -> filtered(m, entries, hide, sort));
+  }
+
+  /**
+   * What {@link #shown} answers from: the folder's listing, the roots and the compiled exclusions
+   * by identity (each is kept as it is while it does not change), the settings by value.
+   */
+  private static final class Shown {
+    private final List<Disk.Entry> entries;
+    private final boolean hide;
+    private final Sort sort;
+    private final Globs globs;
+    private final Path root;
+    private final List<Path> roots;
+
+    Shown(
+        List<Disk.Entry> entries,
+        boolean hide,
+        Sort sort,
+        Globs globs,
+        Path root,
+        List<Path> roots) {
+      this.entries = entries;
+      this.hide = hide;
+      this.sort = sort;
+      this.globs = globs;
+      this.root = root;
+      this.roots = roots;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      return o instanceof Shown k
+          && k.entries == entries
+          && k.hide == hide
+          && k.sort == sort
+          && k.globs == globs
+          && k.roots == roots
+          && k.root.equals(root);
+    }
+
+    @Override
+    public int hashCode() {
+      return System.identityHashCode(entries) * 31 + root.hashCode();
+    }
+  }
+
+  /** The open folders' shown entries, at most 2,048 folders and 400,000 entries kept. */
+  private static final Memo<Shown, List<Disk.Entry>> SHOWN =
+      new Memo<>(2048, 400_000, k -> k.entries.size());
+
+  private static List<Disk.Entry> filtered(
+      Model m, List<Disk.Entry> entries, boolean hide, Sort sort) {
     var out = new ArrayList<Disk.Entry>(entries.size());
     for (var e : entries) {
       if (hide && e.name().startsWith(".") || excluded(m, e.path())) {
@@ -246,14 +302,14 @@ final class Workbench {
     }
     Comparator<Disk.Entry> byName = Comparator.comparing(e -> e.name().toLowerCase(Locale.ROOT));
     var order =
-        switch (options(m).choice("project_panel.sort_mode", Sort.class)) {
+        switch (sort) {
           case DIRECTORIES_FIRST ->
               Comparator.comparing((Disk.Entry e) -> !e.folder()).thenComparing(byName);
           case FILES_FIRST -> Comparator.comparing(Disk.Entry::folder).thenComparing(byName);
           case MIXED -> byName;
         };
     out.sort(order);
-    return out;
+    return List.copyOf(out);
   }
 
   // ---- tabs -------------------------------------------------------------------------------------

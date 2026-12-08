@@ -253,7 +253,7 @@ Các lần resize bằng script bị System Events điều nhịp (khoảng 30 m
 
 Bản đầu tốn gấp đôi (`PadView.rows` 6,9 ms): mỗi dòng package hỏi bộ lọc của bảng (`Workbench.shown`, một lần sắp xếp và các glob loại trừ) về toàn bộ danh sách của nó để xem có phải chỉ chứa một thư mục. Giờ `Tree.chain` dừng ở danh sách có hơn một mục không ẩn bằng dấu chấm, trước khi hỏi bộ lọc. `LongBench frames` ở 2.000 mục không đổi (view 0,88 / 1,25 ms trước, 0,95 / 1,15 ms sau; wheel 0,04 ms).
 
-- **Vẫn theo từng khung hình:** `PadView.rows` hỏi `Workbench.shown` cho danh sách của mọi thư mục đang mở ở mỗi khung hình (3,3 ms với 368 dòng, có từ trước thay đổi này).
+- **Giữ theo từng thư mục (2026-12-08):** `Workbench.shown` giữ các mục hiện ra của mỗi thư mục đang mở trong một `Memo` (2.048 thư mục, 400.000 mục), khoá theo danh sách, các thư mục gốc và các glob loại trừ đã biên dịch (so theo identity) cùng các cài đặt (so theo giá trị), nên một khung hình không lọc và sắp xếp lại danh sách nào không đổi (`WorkbenchLawsTest`: cái được giữ đi theo mọi thay đổi cài đặt). `TreeBench`, mỗi bên hai lần: `PadView.rows` trước là 3.420 và 3.455 µs, sau là 54 và 54 µs; khung hình dựng lại mọi dòng trước là 7,0 đến 7,4 ms, sau là 3,5 đến 3,9 ms; khung hình giữ nguyên các dòng trước là 4,5 đến 4,7 ms, sau là 1,1 ms.
 
 ### Câu trả lời đang stream bên cạnh editor (mới)
 

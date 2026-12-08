@@ -75,6 +75,19 @@ class WorkbenchLawsTest {
     assertThat(shown).noneMatch(e -> Workbench.excluded(m, e.path()));
   }
 
+  @Property(tries = 300)
+  void theEntriesKeptForAFolderFollowEverySettingChange(
+      @ForAll("entries") List<Disk.Entry> entries,
+      @ForAll("prefs") Prefs first,
+      @ForAll("prefs") Prefs then) {
+    for (var prefs : List.of(first, then, first)) {
+      var m = Pad.initial(ROOT).prefs(prefs);
+      var kept = Workbench.shown(m, entries);
+      assertThat(kept).isEqualTo(Workbench.shown(m, new ArrayList<>(entries)));
+      assertThat(Workbench.shown(m, entries)).isSameAs(kept);
+    }
+  }
+
   private static Pad.Model tabs(
       int count, List<Boolean> dirty, List<Boolean> pinned, int active, String max) {
     var m = Pad.initial(ROOT).prefs(Prefs.DEFAULT.option("max_tabs", max));

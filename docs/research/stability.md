@@ -253,7 +253,7 @@ The scripted resizes are paced by System Events (about 30 ms each), so the time 
 
 The first cut cost twice as much (`PadView.rows` 6.9 ms): every package row asked the panel's filters (`Workbench.shown`, a sort and the exclusion globs) for its whole listing to see whether it holds one folder. `Tree.chain` now stops at a listing with more than one entry not hidden by a dot before it asks them. `LongBench frames` at 2,000 items is unchanged (view 0.88 / 1.25 ms before, 0.95 / 1.15 ms after; wheel 0.04 ms).
 
-- **Still per frame:** `PadView.rows` asks `Workbench.shown` for every open folder's listing on every frame (3.3 ms at 368 rows, before this change too).
+- **Kept per folder (2026-12-08):** `Workbench.shown` keeps each open folder's shown entries in a `Memo` (2,048 folders, 400,000 entries) keyed on the listing, the roots and the compiled exclusions by identity and the settings by value, so a frame filters and sorts no listing that did not change (`WorkbenchLawsTest`: what is kept follows every setting change). `TreeBench`, two runs each: `PadView.rows` 3,420 and 3,455 µs before, 54 and 54 µs after; a frame with every row built again 7.0 to 7.4 ms before, 3.5 to 3.9 ms after; a frame with the rows kept 4.5 to 4.7 ms before, 1.1 ms after.
 
 ### A reply streaming beside the editor (new)
 
