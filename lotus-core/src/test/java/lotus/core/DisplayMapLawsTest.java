@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.api.Inlay;
 import lotus.api.Rope;
+import lotus.api.Style;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -81,9 +83,7 @@ class DisplayMapLawsTest {
       var s = lines.line(row.line());
       int base = lines.start(row.line());
       int width =
-          map.indent(row)
-              + Lines.column(s, row.end() - base)
-              - Lines.column(s, row.start() - base);
+          map.indent(row) + Lines.column(s, row.end() - base) - Lines.column(s, row.start() - base);
       int chars = Graphemes.boundaries(text.substring(row.start(), row.end())).length - 1;
       if (chars > 1) {
         assertThat(width).isLessThanOrEqualTo(wrap);
@@ -148,7 +148,8 @@ class DisplayMapLawsTest {
    * The cuts with each row's first column counted from the line's start, as they were found before.
    */
   private static int[] cutsCountedAfresh(String s, int wrap) {
-    int hang = indentation(s) == s.length() ? 0 : Math.min(Lines.column(s, indentation(s)), wrap / 2);
+    int hang =
+        indentation(s) == s.length() ? 0 : Math.min(Lines.column(s, indentation(s)), wrap / 2);
     var out = new ArrayList<Integer>(List.of(0));
     int rowStart = 0;
     int col = 0;
@@ -207,7 +208,8 @@ class DisplayMapLawsTest {
   @Example
   void aLineIsNotCutInsideItsIndentation() {
     assertThat(DisplayMap.cuts("    call(alpha, beta)", 14)).containsExactly(0, 14);
-    assertThat(DisplayMap.cuts("          ", 4)).containsExactly(0, 4, 8); // a blank line: where full
+    assertThat(DisplayMap.cuts("          ", 4))
+        .containsExactly(0, 4, 8); // a blank line: where full
   }
 
   @Example
@@ -215,7 +217,9 @@ class DisplayMapLawsTest {
     var map = map("    call(alpha, beta)\n", List.of(), 16);
     assertThat(map.all())
         .containsExactly(
-            new DisplayMap.Row(0, 0, 16), new DisplayMap.Row(0, 16, 21), new DisplayMap.Row(1, 22, 22));
+            new DisplayMap.Row(0, 0, 16),
+            new DisplayMap.Row(0, 16, 21),
+            new DisplayMap.Row(1, 22, 22));
     assertThat(map.indent(1)).isEqualTo(4);
     assertThat(map.column(16)).isEqualTo(4); // the caret at the cut stands under the indent
     assertThat(map.offset(1, 0)).isEqualTo(16); // a column inside the indent is the row's start
@@ -319,5 +323,51 @@ class DisplayMapLawsTest {
     assertThat(map.all()).extracting(DisplayMap.Row::line).containsExactly(0, 1, 4);
     assertThat(map.rowOf(5)).as("in a hidden line: its header's row").isEqualTo(1);
     assertThat(map.firstRow(4)).isEqualTo(2);
+  }
+
+  /**
+   * A map made from the map of the text before an edit is the map made anew: its rows, each line's
+   * first row and which lines are hidden.
+   */
+  @Property
+  void aMapMadeFromTheOneBeforeAnEditIsTheMapMadeAnew(
+      @ForAll("texts") String text,
+      @ForAll("texts") String typed,
+      @ForAll @IntRange(max = 80) int a,
+      @ForAll @IntRange(max = 80) int b,
+      @ForAll("folds") List<DisplayMap.Fold> folds,
+      @ForAll @IntRange(min = 0, max = 12) int wrap,
+      @ForAll List<@IntRange(max = 80) Integer> hints,
+      @ForAll boolean moved) {
+    var was = Rope.of(text);
+    int from = Math.min(Math.min(a, b), text.length());
+    int to = Math.min(Math.max(a, b), text.length());
+    var now = was.replace(from, to, Rope.of(typed));
+    int shift = typed.length() - (to - from);
+    var before = new ArrayList<Inlay>();
+    var after = new ArrayList<Inlay>();
+    for (int at : hints.stream().sorted().toList()) {
+      if (at > text.length()) {
+        continue;
+      }
+      before.add(Inlay.of(at, "h", Style.empty()));
+      if (at < from) {
+        after.add(Inlay.of(at, "h", Style.empty()));
+      } else if (at >= to) {
+        after.add(Inlay.of(at + shift, "h", Style.empty()));
+      }
+    }
+    if (moved && !after.isEmpty()) {
+      after.set(0, Inlay.of(after.getFirst().at(), "hh", Style.empty()));
+    }
+    var old = DisplayMap.of(Lines.of(was), folds, wrap, List.of(), before);
+    var lines = Lines.of(now);
+    var made = DisplayMap.of(old, lines, folds, wrap, List.of(), after, DisplayMap.CELLS);
+    var anew = DisplayMap.of(lines, folds, wrap, List.of(), after);
+    assertThat(made.all()).isEqualTo(anew.all());
+    for (int l = 0; l < lines.count(); l++) {
+      assertThat(made.firstRow(l)).isEqualTo(anew.firstRow(l));
+      assertThat(made.hidden(l)).isEqualTo(anew.hidden(l));
+    }
   }
 }

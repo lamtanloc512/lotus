@@ -2,7 +2,9 @@ package lotus.pad;
 
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.ImageInfo;
+import io.github.humbleui.skija.PictureRecorder;
 import io.github.humbleui.skija.Surface;
+import io.github.humbleui.types.Rect;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -68,6 +70,9 @@ final class FrameBench {
   private static final float SCALE = 2;
   private static final double VSYNC = 1.0 / 60;
 
+  /** Paints by recording a picture, as the macOS host does, instead of on a raster surface. */
+  private static final boolean RECORD = Boolean.getBoolean("bench.record");
+
   private FrameBench() {}
 
   public static void main(String[] args) throws IOException {
@@ -94,7 +99,9 @@ final class FrameBench {
         System.getProperty("os.version"),
         Runtime.getRuntime().availableProcessors(),
         System.getProperty("java.version"));
-    System.out.println("times in ms, median / p95; viewport 1200x800 at scale 2, raster paint");
+    System.out.println(
+        "times in ms, median / p95; viewport 1200x800 at scale 2, "
+            + (RECORD ? "recorded paint" : "raster paint"));
     var theme = Theme.light();
     try (var skia = SkiaText.of(theme.fonts().sans())) {
       if (which.contains("agent")) {
@@ -124,7 +131,10 @@ final class FrameBench {
         references(theme, skia);
       }
       if (which.contains("big")) {
-        big(theme, skia);
+        big(theme, skia, false);
+      }
+      if (which.contains("big") || which.contains("bigwrapped")) {
+        big(theme, skia, true);
       }
       if (which.contains("minified")) {
         minified(theme, skia, false);
@@ -564,17 +574,28 @@ final class FrameBench {
     scroll.print();
   }
 
-  /** A 30,000-line Java file: opening it, typing, scrolling. */
-  private static void big(Theme theme, SkiaText skia) throws IOException {
+  /** A 30,000-line Java file, with long lines wrapped or not: opening it, typing, scrolling. */
+  private static void big(Theme theme, SkiaText skia, boolean wrap) throws IOException {
     var root = Files.createTempDirectory("bench-big");
     var file = Files.writeString(root.resolve("Big.java"), java(30_000));
-    var rig = Rig.start(root, theme, skia, h -> h.send(new Harness.ShowView(Harness.View.EDITOR)));
+    var rig =
+        Rig.start(
+            root,
+            theme,
+            skia,
+            h -> {
+              h.send(new Harness.ShowView(Harness.View.EDITOR));
+              if (wrap != h.state().prefs().wrap()) {
+                h.send(new Settings.ToggleWrap());
+              }
+            });
     rig.warm(5);
-    var open = new Stats("java 30k lines: open");
+    var name = "java 30k lines" + (wrap ? " wrapped" : "");
+    var open = new Stats(name + ": open");
     open.add(open(rig, file));
     open.print();
     rig.warm(5);
-    typeAndScroll(rig, "java 30k lines", 200, 0);
+    typeAndScroll(rig, name, 200, 0);
   }
 
   /**
@@ -942,6 +963,7 @@ final class FrameBench {
     final SkiaText skia;
     final Counting text;
     final Surface surface;
+    final PictureRecorder recorder = new PictureRecorder();
     final RenderOptions options;
     final ArrayDeque<Pad.Msg> queue = new ArrayDeque<>();
     Pad.Model state;
@@ -1081,7 +1103,17 @@ final class FrameBench {
       long t4 = System.nanoTime();
       long refresh = pendingInput;
       pendingInput = 0;
-      if (paint) {
+      if (paint && RECORD) {
+        var canvas =
+            recorder.beginRecording(
+                Rect.makeWH(VIEWPORT.width() * SCALE, VIEWPORT.height() * SCALE));
+        canvas.clear(options.background().argb());
+        int save = canvas.save();
+        canvas.scale(SCALE, SCALE);
+        Painter.paint(overlay, canvas, skia, options);
+        canvas.restoreToCount(save);
+        recorder.finishRecordingAsPicture().close();
+      } else if (paint) {
         Canvas canvas = surface.getCanvas();
         canvas.clear(options.background().argb());
         int save = canvas.save();

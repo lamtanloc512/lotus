@@ -222,6 +222,23 @@ What changed: the Commands section is memoized on the session's items, compared 
 
 The scripted resizes are paced by System Events (about 30 ms each), so the time between sizes in that run does not show the change; the samples do. What is left per resize is the layout's placing pass (a box that only moves is placed again, since a reused box must keep its rectangle), the view of the rest of the window and the overlay.
 
+### Wrapped editors (new)
+
+`FrameBench` (`wrapped`, `bigwrapped`, `editor`, `decorated`; `-Dbench.record=true` records a picture as the macOS host does instead of painting on a raster surface) on an Apple M3 Pro, median / p95 per frame:
+
+| Case | Before | After |
+|---|---|---|
+| Scroll a wrapped 300,000-character line | 125.5 / 129.5 ms | 2.7 / 4.6 ms |
+| Type in that line | 128.4 / 131.4 ms | 6.8 / 10.3 ms |
+| Type in a wrapped 30,000-line Java file | 29.5 / 34.6 ms (input 22.1 ms) | 8.7 / 15.5 ms (input 0.5 ms) |
+| Scroll a 45,000-line Java file, not wrapped | 3.5 / 5.9 ms | 2.9 / 5.4 ms |
+
+`LongBench frames` at 500 and 2,000 items is unchanged (view 1.40 ms, wheel 0.05 ms at 2,000).
+
+- **White space was read per row from the whole line.** Each shown row of a wrapped line asked `Decor.whitespace` for its line's blanks, so a 300,000-character line was read about 40 times a frame. A row now reads its own part and the runs of blanks that cross its ends.
+- **A key rewrapped every line.** The display map of a wrapped file was made anew after each edit, reading every line through the rope. It is now made from the map of the text before the edit: lines the edit did not touch keep their rows, those after it move by the edit's length (`DisplayMap.of(old, …)`, law in `DisplayMapLawsTest`).
+- **Still per key:** `Runnables` reads the whole file for run buttons after each edit.
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

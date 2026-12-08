@@ -222,6 +222,23 @@ Thay đổi: mục Commands được memo theo danh sách item của phiên, so 
 
 Các lần resize bằng script bị System Events điều nhịp (khoảng 30 ms mỗi lần), nên thời gian giữa hai kích thước trong lần chạy đó không cho thấy thay đổi; số mẫu thì có. Còn lại mỗi lần resize là bước đặt chỗ của layout (một box chỉ dời chỗ vẫn được đặt lại, vì box tái dùng phải giữ nguyên hình chữ nhật), view của phần còn lại của cửa sổ và overlay.
 
+### Editor có wrap (mới)
+
+`FrameBench` (`wrapped`, `bigwrapped`, `editor`, `decorated`; `-Dbench.record=true` ghi frame thành picture như host macOS làm, thay vì paint lên surface raster) trên Apple M3 Pro, trung vị / p95 mỗi frame:
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| Cuộn một dòng 300.000 ký tự có wrap | 125,5 / 129,5 ms | 2,7 / 4,6 ms |
+| Gõ trong dòng đó | 128,4 / 131,4 ms | 6,8 / 10,3 ms |
+| Gõ trong file Java 30.000 dòng có wrap | 29,5 / 34,6 ms (input 22,1 ms) | 8,7 / 15,5 ms (input 0,5 ms) |
+| Cuộn file Java 45.000 dòng, không wrap | 3,5 / 5,9 ms | 2,9 / 5,4 ms |
+
+`LongBench frames` ở 500 và 2.000 item không đổi (view 1,40 ms, wheel 0,05 ms ở 2.000).
+
+- **Khoảng trắng được đọc theo từng hàng trên cả dòng.** Mỗi hàng đang hiện của một dòng wrap hỏi `Decor.whitespace` các khoảng trắng của cả dòng, nên một dòng 300.000 ký tự bị đọc khoảng 40 lần mỗi frame. Giờ mỗi hàng chỉ đọc phần của nó và các cụm khoảng trắng vắt qua hai đầu hàng.
+- **Mỗi phím gõ wrap lại mọi dòng.** Display map của file có wrap được dựng lại sau mỗi lần sửa, đọc mọi dòng qua rope. Giờ nó được dựng từ map của văn bản trước lần sửa: các dòng không bị đụng giữ nguyên hàng, các dòng phía sau dời đi đúng độ dài lần sửa (`DisplayMap.of(old, …)`, law trong `DisplayMapLawsTest`).
+- **Vẫn tốn theo mỗi phím:** `Runnables` đọc cả file để tìm nút chạy sau mỗi lần sửa.
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

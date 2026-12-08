@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lotus.api.Inlay;
+import lotus.api.Rope;
 
 /**
  * The display map (task 1.7), a value: which part of the text each row on screen shows, for soft
@@ -139,6 +140,13 @@ public final class DisplayMap {
   /** Each line's first row (a hidden line: its header's), when not the identity. */
   private final int[] lineRow;
 
+  /**
+   * What a map of an earlier version of the text gives a map of this one: lines before {@code
+   * first} have the same rows, lines after {@code last} have the rows of the old line {@code
+   * lineShift} before them, moved by {@code charShift}.
+   */
+  private record Reuse(DisplayMap old, int first, int last, int lineShift, int charShift) {}
+
   private DisplayMap(
       Lines lines,
       List<Fold> folds,
@@ -146,6 +154,17 @@ public final class DisplayMap {
       List<Space> spaces,
       List<Inlay> inlays,
       Widths widths) {
+    this(lines, folds, wrap, spaces, inlays, widths, null);
+  }
+
+  private DisplayMap(
+      Lines lines,
+      List<Fold> folds,
+      int wrap,
+      List<Space> spaces,
+      List<Inlay> inlays,
+      Widths widths,
+      Reuse reuse) {
     this.lines = lines;
     this.folds = folds;
     this.wrap = wrap;
@@ -174,6 +193,17 @@ public final class DisplayMap {
         continue;
       }
       lineRow[l] = rl.size();
+      if (reuse != null && (l < reuse.first || l > reuse.last)) {
+        boolean before = l < reuse.first;
+        var old = reuse.old;
+        int was = before ? l : l - reuse.lineShift;
+        int shift = before ? 0 : reuse.charShift;
+        for (int r = old.lineRow[was]; r < old.rowLine.length && old.rowLine[r] == was; r++) {
+          rl.add(l);
+          rs.add(old.rowStart[r] + shift);
+        }
+        continue;
+      }
       int start = lines.start(l);
       if (wrap <= 0) {
         rl.add(l);
@@ -266,6 +296,23 @@ public final class DisplayMap {
       List<Space> spaces,
       List<Inlay> inlays,
       Widths widths) {
+    return of(null, lines, folds, wrap, spaces, inlays, widths);
+  }
+
+  /**
+   * As {@link #of(Lines, List, int, List, List, Widths)}, made from {@code old} when it is a map of
+   * an earlier version of the same rope with the same folds and wrap: the lines an edit did not
+   * touch keep their rows, so a key typed in a long wrapped file wraps only its line. The result is
+   * the one {@code of} makes ({@code DisplayMapLawsTest}).
+   */
+  static DisplayMap of(
+      DisplayMap old,
+      Lines lines,
+      List<Fold> folds,
+      int wrap,
+      List<Space> spaces,
+      List<Inlay> inlays,
+      Widths widths) {
     Objects.requireNonNull(lines, "lines");
     Objects.requireNonNull(widths, "widths");
     var kept =
@@ -275,10 +322,89 @@ public final class DisplayMap {
             .toList();
     int length = lines.text().length();
     var shown =
-        inlays.isEmpty() || inlays.getLast().at() <= length
-            ? inlays
-            : inlays.stream().filter(i -> i.at() <= length).toList();
-    return new DisplayMap(lines, kept, wrap, List.copyOf(spaces), List.copyOf(shown), widths);
+        List.copyOf(
+            inlays.isEmpty() || inlays.getLast().at() <= length
+                ? inlays
+                : inlays.stream().filter(i -> i.at() <= length).toList());
+    var reuse = old == null ? null : reuse(old, lines, kept, wrap, shown, widths);
+    return new DisplayMap(lines, kept, wrap, List.copyOf(spaces), shown, widths, reuse);
+  }
+
+  /**
+   * What {@code old} gives a map of {@code lines} with these folds, wrap, inlays and widths: the
+   * rows of the lines before and after the part where the two texts differ; null when it gives
+   * nothing (not a rope, other folds or wrap, a fold whose lines moved, inlays that changed outside
+   * the edited lines).
+   */
+  private static Reuse reuse(
+      DisplayMap old, Lines lines, List<Fold> folds, int wrap, List<Inlay> inlays, Widths widths) {
+    if (old.rowLine == null
+        || old.wrap != wrap
+        || old.widths != widths
+        || !old.folds.equals(folds)
+        || !(old.lines.text() instanceof Rope was)
+        || !(lines.text() instanceof Rope now)) {
+      return null;
+    }
+    int prefix = now.commonPrefix(was);
+    int suffix = Math.min(now.commonSuffix(was), Math.min(was.length(), now.length()) - prefix);
+    int first = now.lineOf(prefix);
+    int lastWas = was.lineOf(was.length() - suffix);
+    int last = now.lineOf(now.length() - suffix);
+    int lineShift = last - lastWas;
+    int charShift = now.length() - was.length();
+    if (lineShift != 0 && !folds.isEmpty()) {
+      return null;
+    }
+    int before = now.lineStart(first);
+    int after = last + 1 < now.lineCount() ? now.lineStart(last + 1) : now.length() + 1;
+    if (!sameInlays(old.inlays, inlays, before, after - charShift, charShift)) {
+      return null;
+    }
+    return new Reuse(old, first, last, lineShift, charShift);
+  }
+
+  /**
+   * Whether {@code was} and {@code now} have the same inlays before {@code before}, and from {@code
+   * after} in {@code was} on the same ones {@code shift} later in {@code now}, by index and
+   * columns.
+   */
+  private static boolean sameInlays(
+      List<Inlay> was, List<Inlay> now, int before, int after, int shift) {
+    if (was.isEmpty() && now.isEmpty()) {
+      return true;
+    }
+    int i = 0;
+    int j = 0;
+    while (i < was.size() && was.get(i).at() < before) {
+      if (j >= now.size() || !same(was.get(i), now.get(j), 0)) {
+        return false;
+      }
+      i++;
+      j++;
+    }
+    if (j < now.size() && now.get(j).at() < before) {
+      return false;
+    }
+    while (i < was.size() && was.get(i).at() < after) {
+      i++;
+    }
+    while (j < now.size() && now.get(j).at() < after + shift) {
+      j++;
+    }
+    if (was.size() - i != now.size() - j) {
+      return false;
+    }
+    for (; i < was.size(); i++, j++) {
+      if (!same(was.get(i), now.get(j), shift)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean same(Inlay was, Inlay now, int shift) {
+    return was.at() + shift == now.at() && was.columns() == now.columns();
   }
 
   /**
@@ -350,11 +476,34 @@ public final class DisplayMap {
     synchronized (MADE) {
       var map = MADE.get(key);
       if (map == null) {
-        map = of(lines, folds, wrap, spaces, inlays, widths);
+        map = of(earlier(key), lines, folds, wrap, spaces, inlays, widths);
         MADE.put(key, map);
       }
       return map;
     }
+  }
+
+  /**
+   * The map made last of another version of a rope with {@code key}'s folds, wrap and widths, for
+   * {@link #of(DisplayMap, Lines, List, int, List, List, Widths)} to start from; null when none
+   * was.
+   */
+  private static DisplayMap earlier(Key key) {
+    if (!(key.text instanceof Rope)) {
+      return null;
+    }
+    DisplayMap found = null;
+    for (var e : MADE.entrySet()) {
+      var k = e.getKey() instanceof Key made ? made : null;
+      if (k != null
+          && k.text instanceof Rope
+          && k.wrap == key.wrap
+          && k.widths == key.widths
+          && k.folds.equals(key.folds)) {
+        found = e.getValue();
+      }
+    }
+    return found;
   }
 
   /** One row per line. */
