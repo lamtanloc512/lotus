@@ -832,10 +832,106 @@ final class Editors {
   // ---- what to draw ---------------------------------------------------------------------------
 
   /**
+   * What an editor was last drawn from, and what it drew. Its box, node, area and measurer are
+   * compared by identity: the same instances draw the same view.
+   */
+  private record Drawn(
+      LayoutBox<?> box,
+      Node.Editor<?> ed,
+      Interaction.Area area,
+      float mini,
+      boolean focused,
+      boolean caretOn,
+      Optional<Point> pointer,
+      TextMeasurer text,
+      Interaction.EditorView view) {
+
+    boolean from(
+        LayoutBox<?> box,
+        Node.Editor<?> ed,
+        Interaction.Area area,
+        float mini,
+        boolean focused,
+        boolean caretOn,
+        Optional<Point> pointer,
+        TextMeasurer text) {
+      return this.box == box
+          && this.ed == ed
+          && drawsAs(this.area, area)
+          && this.text == text
+          && this.mini == mini
+          && this.focused == focused
+          && this.caretOn == caretOn
+          && this.pointer.equals(pointer);
+    }
+  }
+
+  /**
+   * Whether {@code a} and {@code b} draw the same: equal in everything but when they were last on
+   * screen.
+   */
+  static boolean drawsAs(Interaction.Area a, Interaction.Area b) {
+    return a == b
+        || a.edit().equals(b.edit())
+            && a.history().equals(b.history())
+            && a.goal() == b.goal()
+            && a.scrollX() == b.scrollX()
+            && a.scrollY() == b.scrollY()
+            && a.applied().equals(b.applied())
+            && a.grab().equals(b.grab())
+            && a.extra().equals(b.extra())
+            && a.box().equals(b.box())
+            && a.folds().equals(b.folds())
+            && a.told().equals(b.told());
+  }
+
+  /** How many editors' last views are kept: more than a window shows at once. */
+  static final int DRAWN = 32;
+
+  private static final LinkedHashMap<NodeId, Drawn> DRAWN_VIEWS =
+      new LinkedHashMap<>(16, 0.75f, true);
+
+  /**
    * The editor as drawn: visible rows, caret, selection, marks, matched brackets and composition,
-   * in window coordinates.
+   * in window coordinates. An editor whose inputs are the instances it was last drawn from gives
+   * back the view it drew then, so a frame in which only something else changed (a reply streaming
+   * beside it) works out none of its lines again. Law: equal to {@link #draw}.
    */
   static Interaction.EditorView view(
+      NodeId id,
+      LayoutBox<?> box,
+      Node.Editor<?> ed,
+      Interaction.Area area,
+      float mini,
+      boolean focused,
+      boolean caretOn,
+      Optional<Point> pointer,
+      TextMeasurer text) {
+    synchronized (DRAWN_VIEWS) {
+      var last = DRAWN_VIEWS.get(id);
+      if (last != null && last.from(box, ed, area, mini, focused, caretOn, pointer, text)) {
+        return last.view();
+      }
+    }
+    var view = draw(id, box, ed, area, mini, focused, caretOn, pointer, text);
+    synchronized (DRAWN_VIEWS) {
+      DRAWN_VIEWS.put(id, new Drawn(box, ed, area, mini, focused, caretOn, pointer, text, view));
+      if (DRAWN_VIEWS.size() > DRAWN) {
+        DRAWN_VIEWS.pollFirstEntry();
+      }
+    }
+    return view;
+  }
+
+  /** Forgets every view kept. For tests. */
+  static void forget() {
+    synchronized (DRAWN_VIEWS) {
+      DRAWN_VIEWS.clear();
+    }
+  }
+
+  /** The editor as drawn, worked out afresh; see {@link #view}. */
+  static Interaction.EditorView draw(
       NodeId id,
       LayoutBox<?> box,
       Node.Editor<?> ed,
