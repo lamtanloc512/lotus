@@ -2882,9 +2882,10 @@ final class Code {
    * are edited, not saved); the others are read, changed and written in a command. Nothing is
    * applied when the edit asks for file operations or overlaps itself, or when an open file it
    * touches is not as it was in {@code asked}, the text of every open file when the request went
-   * out (a server's own applyEdit has no request: the texts now). When it is, one notification says
-   * how many places in how many files changed. {@code then}, a command, goes to the server once the
-   * edit has been applied, so the server has the new text first.
+   * out (a server's own applyEdit has no request: the texts now), or when it touches a read-only
+   * file ({@link Pad#readOnly(Pad.Model, Path)}). When it is, one notification says how many places
+   * in how many files changed. {@code then}, a command, goes to the server once the edit has been
+   * applied, so the server has the new text first.
    */
   static Next<Pad.Model, Pad.Msg> applyEdit(
       Pad.Model m,
@@ -2901,6 +2902,19 @@ final class Code {
     if (edit.isEmpty()) {
       return then.map(run -> sendCommand(quiet, run, env))
           .orElseGet(() -> Toasts.show(quiet, Kit.Tone.INFO, what + ": nothing to change", ""));
+    }
+    var locked = new ArrayList<String>();
+    for (var file : edit.files().keySet()) {
+      if (Pad.readOnly(m, file)) {
+        locked.add(label(m.root(), file));
+      }
+    }
+    if (!locked.isEmpty()) {
+      return Toasts.show(
+          quiet,
+          Kit.Tone.WARNING,
+          what + " refused",
+          String.join(", ", locked) + " is a library's source and read-only.");
     }
     var now = snapshot(m);
     var changed = new ArrayList<String>();

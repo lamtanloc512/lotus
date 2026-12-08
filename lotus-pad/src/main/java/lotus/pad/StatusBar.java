@@ -640,7 +640,7 @@ final class StatusBar {
         out.add(
             pressText(k, d.indent().label(), t.mutedForeground(), new Pad.CycleIndent(), INDENT)
                 .key("indent"));
-        if (d.readOnly()) {
+        if (Pad.readOnly(m, d)) {
           out.add(
               rank(
                       k.ui()

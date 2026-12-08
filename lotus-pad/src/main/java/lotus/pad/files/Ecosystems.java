@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -66,10 +67,7 @@ public final class Ecosystems {
               .ifPresent(r -> out.add(Libraries.goSdk(r, head(r.resolve("VERSION")).orElse(""))));
           out.addAll(
               Libraries.go(
-                  head(project.resolve("go.mod")).orElse(""),
-                  project,
-                  env.modCache(),
-                  Files::isDirectory));
+                  head(project.resolve("go.mod")).orElse(""), env.modCache(), Files::isDirectory));
           return out;
         }
       };
@@ -227,8 +225,11 @@ public final class Ecosystems {
   /** The ecosystems read, in the order their libraries are shown. */
   public static final List<Ecosystem> ALL = List.of(GO, NODE, CARGO, PYTHON);
 
-  /** What a project gave, and the modification times it was read at. */
-  private record Read(List<Long> stamp, List<Lib> libs) {}
+  /**
+   * What a project gave, the modification times of the ecosystems' files it was read at, and the
+   * times of the folders it {@link #watched} then.
+   */
+  private record Read(List<Long> stamp, List<Path> watched, List<Long> times, List<Lib> libs) {}
 
   /** The last read of each project, at most {@link #KEPT}. */
   private static final Map<Path, Read> CACHE =
@@ -244,7 +245,7 @@ public final class Ecosystems {
   /**
    * The libraries of {@code project} from every ecosystem it is of, sorted ({@link
    * Libraries#sorted}); the same list instance as last time when none of the ecosystems' files
-   * changed. Blocks.
+   * changed and none of the folders {@link #watched} did. Blocks.
    */
   public static List<Lib> read(Path project) {
     var stamp = new ArrayList<Long>();
@@ -253,27 +254,58 @@ public final class Ecosystems {
         stamp.add(modified(project.resolve(f)));
       }
     }
+    Read last;
     synchronized (CACHE) {
-      var last = CACHE.get(project);
-      if (last != null && last.stamp().equals(stamp)) {
-        return last.libs();
-      }
+      last = CACHE.get(project);
+    }
+    if (last != null && last.stamp().equals(stamp) && times(last.watched()).equals(last.times())) {
+      return last.libs();
     }
     var libs = new ArrayList<Lib>();
     for (var e : ALL) {
       if (present(e, stamp)) {
-        try {
-          libs.addAll(e.read(project));
-        } catch (IOException | RuntimeException err) {
-          // a manifest that cannot be read shows no libraries
-        }
+        libs.addAll(attempt(e, project));
       }
     }
     var sorted = Libraries.sorted(libs);
+    var watched = watched(sorted);
+    var read = new Read(List.copyOf(stamp), watched, times(watched), sorted);
     synchronized (CACHE) {
-      CACHE.put(project, new Read(List.copyOf(stamp), sorted));
+      CACHE.put(project, read);
     }
     return sorted;
+  }
+
+  /** {@code e}'s libraries of {@code project}; none when its manifest cannot be read. */
+  private static List<Lib> attempt(Ecosystem e, Path project) {
+    try {
+      return e.read(project);
+    } catch (IOException | RuntimeException err) {
+      return List.of();
+    }
+  }
+
+  /**
+   * The folders whose change may change {@code libs} though no manifest did: where a library not
+   * installed will be ({@code go mod download}, {@code cargo fetch}), and the folders at the top
+   * ({@code site-packages}, which {@code pip install} changes).
+   */
+  static List<Path> watched(List<Lib> libs) {
+    var out = new ArrayList<Path>();
+    for (var l : libs) {
+      if (!l.installed() || l.group().isEmpty()) {
+        out.add(l.path());
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  private static List<Long> times(List<Path> folders) {
+    var out = new ArrayList<Long>(folders.size());
+    for (var f : folders) {
+      out.add(modified(f));
+    }
+    return out;
   }
 
   /** Whether one of {@code e}'s manifests is there, by the times in {@code stamp}. */
@@ -316,44 +348,30 @@ public final class Ecosystems {
    */
   record GoEnv(Path modCache, Optional<Path> root) {
 
-    private static volatile GoEnv known;
+    /** How long {@code go env} may take before the defaults are used. */
+    static final Duration WAIT = Duration.ofSeconds(10);
 
-    static GoEnv get() {
-      var k = known;
-      if (k == null) {
-        k = ask();
-        known = k;
+    private static GoEnv known;
+
+    static synchronized GoEnv get() {
+      if (known == null) {
+        var home = Path.of(System.getProperty("user.home", "."));
+        known = ask(goBinary(home), home, WAIT);
       }
-      return k;
+      return known;
     }
 
-    private static GoEnv ask() {
-      var home = Path.of(System.getProperty("user.home", "."));
-      var go = goBinary(home);
+    /**
+     * What {@code go} says, waiting at most {@code wait} for it, else the defaults. A {@code go}
+     * that hangs is stopped.
+     */
+    static GoEnv ask(Optional<Path> go, Path home, Duration wait) {
+      var lines = go.map(g -> goEnv(g, wait)).orElse(List.of());
       Optional<Path> cache = Optional.empty();
       Optional<Path> root = Optional.empty();
-      if (go.isPresent()) {
-        try {
-          var p =
-              new ProcessBuilder(go.get().toString(), "env", "GOMODCACHE", "GOROOT")
-                  .redirectErrorStream(false)
-                  .start();
-          p.getOutputStream().close();
-          var out = new String(p.getInputStream().readNBytes(64 * 1024), StandardCharsets.UTF_8);
-          if (p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0) {
-            var lines = out.lines().toList();
-            if (lines.size() >= 2) {
-              cache = Optional.of(lines.get(0).strip()).filter(s -> !s.isEmpty()).map(Path::of);
-              root = Optional.of(lines.get(1).strip()).filter(s -> !s.isEmpty()).map(Path::of);
-            }
-          } else {
-            p.destroyForcibly();
-          }
-        } catch (IOException e) {
-          // no answer: the defaults below
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-        }
+      if (lines.size() >= 2) {
+        cache = Optional.of(lines.get(0).strip()).filter(s -> !s.isEmpty()).map(Path::of);
+        root = Optional.of(lines.get(1).strip()).filter(s -> !s.isEmpty()).map(Path::of);
       }
       if (cache.isEmpty()) {
         var env = System.getenv("GOMODCACHE");
@@ -366,14 +384,51 @@ public final class Ecosystems {
                         ? Path.of(gopath.split(File.pathSeparator)[0], "pkg", "mod")
                         : home.resolve("go/pkg/mod"));
       }
-      if (root.isEmpty() && go.isPresent()) {
-        try {
-          root = Optional.ofNullable(go.get().toRealPath().getParent()).map(Path::getParent);
-        } catch (IOException e) {
-          // no root: no Go SDK row
-        }
+      if (root.isEmpty()) {
+        root = go.flatMap(GoEnv::above);
       }
       return new GoEnv(cache.get(), root);
+    }
+
+    /**
+     * The lines {@code go env GOMODCACHE GOROOT} prints, when it ends well within {@code wait};
+     * none otherwise.
+     */
+    private static List<String> goEnv(Path go, Duration wait) {
+      Process p = null;
+      try {
+        p =
+            new ProcessBuilder(go.toString(), "env", "GOMODCACHE", "GOROOT")
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        p.getOutputStream().close();
+        if (!p.waitFor(wait.toMillis(), TimeUnit.MILLISECONDS) || p.exitValue() != 0) {
+          return List.of();
+        }
+        return new String(p.getInputStream().readNBytes(64 * 1024), StandardCharsets.UTF_8)
+            .lines()
+            .toList();
+      } catch (IOException e) {
+        return List.of();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return List.of();
+      } finally {
+        if (p != null) {
+          p.destroyForcibly();
+        }
+      }
+    }
+
+    /**
+     * The folder two above {@code go}'s real file, its {@code GOROOT}; none if it cannot be read.
+     */
+    private static Optional<Path> above(Path go) {
+      try {
+        return Optional.ofNullable(go.toRealPath().getParent()).map(Path::getParent);
+      } catch (IOException e) {
+        return Optional.empty();
+      }
     }
 
     private static Optional<Path> goBinary(Path home) {

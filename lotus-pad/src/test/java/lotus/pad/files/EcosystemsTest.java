@@ -7,11 +7,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.time.Duration;
 import java.util.Comparator;
+import java.util.Optional;
 import lotus.pad.files.Libraries.Lib;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** A project's libraries read from the disk, and read again only when its manifests change. */
 class EcosystemsTest {
@@ -68,6 +72,63 @@ class EcosystemsTest {
         .extracting(Lib::name)
         .contains("react")
         .doesNotContain("vitest");
+  }
+
+  @Test
+  void aPackageInstalledLaterIsReadThoughNoManifestChanged() throws IOException {
+    Files.createDirectories(project.resolve(".venv"));
+    Files.writeString(project.resolve(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+    var site = Files.createDirectories(project.resolve(".venv/lib/python3.12/site-packages"));
+    Files.createDirectories(site.resolve("six-1.16.0.dist-info"));
+    var first = Ecosystems.read(project);
+    assertThat(first).extracting(Lib::name).contains("six").doesNotContain("requests");
+    Files.createDirectories(site.resolve("requests-2.32.0.dist-info"));
+    Files.setLastModifiedTime(site, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
+    assertThat(Ecosystems.read(project)).extracting(Lib::name).contains("six", "requests");
+  }
+
+  @Test
+  void aLibraryThatComesLaterIsInstalledThoughNoManifestChanged() throws IOException {
+    Files.writeString(
+        project.resolve("package.json"),
+        "{\"dependencies\":{\"react\":\"^18.0.0\",\"zod\":\"^3.0.0\"}}");
+    var first = Ecosystems.read(project);
+    assertThat(first)
+        .filteredOn(l -> l.name().equals("zod"))
+        .extracting(Lib::installed)
+        .containsExactly(false);
+    var modules = project.resolve("node_modules");
+    var stamp = Files.getLastModifiedTime(modules);
+    var zod = Files.createDirectories(modules.resolve("zod"));
+    Files.writeString(zod.resolve("package.json"), "{\"name\":\"zod\",\"version\":\"3.23.8\"}");
+    Files.setLastModifiedTime(modules, stamp);
+    assertThat(Ecosystems.read(project))
+        .filteredOn(l -> l.name().equals("zod"))
+        .extracting(Lib::installed)
+        .containsExactly(true);
+  }
+
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void aGoThatHangsIsStoppedAndTheDefaultsServe() throws IOException {
+    var go = project.resolve("go");
+    Files.writeString(go, "#!/bin/sh\nsleep 30\n");
+    go.toFile().setExecutable(true);
+    long start = System.nanoTime();
+    var env = Ecosystems.GoEnv.ask(Optional.of(go), project, Duration.ofMillis(300));
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+    assertThat(env.modCache()).isNotNull();
+  }
+
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void goEnvIsRead() throws IOException {
+    var go = project.resolve("go");
+    Files.writeString(go, "#!/bin/sh\necho /cache/mod\necho /sdk/go\n");
+    go.toFile().setExecutable(true);
+    var env = Ecosystems.GoEnv.ask(Optional.of(go), project, Duration.ofSeconds(10));
+    assertThat(env.modCache()).isEqualTo(Path.of("/cache/mod"));
+    assertThat(env.root()).contains(Path.of("/sdk/go"));
   }
 
   @Test

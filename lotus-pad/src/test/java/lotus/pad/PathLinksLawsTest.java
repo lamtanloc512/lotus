@@ -112,6 +112,9 @@ class PathLinksLawsTest {
         name.map(n -> "/work/me/app/src/" + n + ".java"),
         name.map(n -> "/work/me/notes/" + n + ".md"),
         name.map(n -> "~/" + n + "/"),
-        Combinators.combine(name, line).as((n, l) -> "/work/me/app/" + n + ".txt:" + l));
+        Combinators.combine(name, line).as((n, l) -> "/work/me/app/" + n + ".txt:" + l),
+        name.map(n -> "/work/me/app/(" + n + ")/page.tsx"),
+        name.map(n -> "/work/me/app/[" + n + "]/page.tsx"),
+        name.map(n -> "~/" + n + "/[[...all]]/(x)/route.ts"));
   }
 }

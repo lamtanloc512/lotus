@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Platform;
 import lotus.core.Headless;
@@ -14,7 +15,10 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
+import lotus.pad.files.Disk;
+import lotus.pad.files.Libraries;
 import lotus.pad.lsp.LanguagePort;
+import lotus.pad.lsp.Lsp;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -133,6 +137,77 @@ class LibraryShelfTest {
   }
 
   @Test
+  void packagesThatShareANamespaceOpenSideBySide() throws IOException {
+    var site = Files.createDirectories(root.resolve(".venv/lib/python3.12/site-packages"));
+    Files.writeString(root.resolve(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+    Files.createDirectories(site.resolve("google/auth"));
+    for (var d : List.of("google_auth-2.30.0", "google_api_core-2.19.0")) {
+      var info = Files.createDirectories(site.resolve(d + ".dist-info"));
+      Files.writeString(info.resolve("top_level.txt"), "google\n");
+    }
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    app.press("External Libraries").settle().press("site-packages (.venv)").settle();
+    assertThat(labels(app)).contains("google_auth@2.30.0", "google_api_core@2.19.0");
+    app.press("google_auth").settle();
+    assertThat(labels(app)).contains("auth");
+  }
+
+  @Test
+  void aLibrarysFilesChangeNeitherByAServersEditNorBySavingInAnotherEncoding() throws IOException {
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    var open = root.resolve("node_modules/react/index.js");
+    var closed = root.resolve("node_modules/@types/node/index.js");
+    var before = Files.readAllBytes(open);
+    app.send(new Pad.Open(open, true)).settle();
+    var at = new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0));
+    var edit =
+        new Lsp.WorkspaceEdit(
+            Map.of(open, List.of(new Lsp.Edit(at, "x")), closed, List.of(new Lsp.Edit(at, "y"))),
+            List.of());
+    app.send(new Code.Event(new Lsp.ApplyEdit("Rename", edit, Map.of()))).settle();
+    assertThat(app.state().doc().orElseThrow().text().toString())
+        .isEqualTo("module.exports = {};\n");
+    assertThat(Files.readString(closed)).isEqualTo("module.exports = {};\n");
+    var utf16 = Disk.ENCODINGS.stream().filter(e -> e.charset().startsWith("UTF-16")).findFirst();
+    app.send(new Encodings.Show(Pad.Panel.SAVE_ENCODING))
+        .send(new Encodings.Pick(utf16.orElseThrow()))
+        .settle();
+    assertThat(Files.readAllBytes(open)).isEqualTo(before);
+    assertThat(app.state().doc().orElseThrow().encoding()).isEqualTo("UTF-8");
+    assertThat(app.dump()).contains("Read-only");
+  }
+
+  @Test
+  void aGroupShowsAtMostAFoldersRowsAndSaysHowManyMore() throws IOException {
+    int crates = PadView.FOLDER_ROWS + 234;
+    var lock = new StringBuilder("version = 3\n");
+    for (int i = 0; i < crates; i++) {
+      lock.append("\n[[package]]\nname = \"c")
+          .append(i)
+          .append("\"\nversion = \"1.0.0\"\n")
+          .append("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n");
+    }
+    Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"app\"\n");
+    Files.writeString(root.resolve("Cargo.lock"), lock);
+    var app = pad(Theme.light(), TextMeasurer.monospace());
+    app.press("External Libraries")
+        .settle()
+        .send(new Tree.ToggleShelf(new Tree.Group(root, Libraries.CARGO_LOCKED).id()))
+        .settle();
+    var rows = PadView.rows(app.state());
+    assertThat(rows)
+        .filteredOn(r -> r.shelf() instanceof Tree.Held h && h.lib().group().equals("Cargo.lock"))
+        .hasSize(PadView.FOLDER_ROWS);
+    assertThat(rows)
+        .filteredOn(r -> r.hidden() > 0)
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.hidden()).isEqualTo(234);
+          assertThat(r.shelf()).isEqualTo(new Tree.Group(root, Libraries.CARGO_LOCKED));
+        });
+  }
+
+  @Test
   void theOptionShowsNodeModulesAmongTheFilesAgain() {
     var app = pad(Theme.light(), TextMeasurer.monospace());
     app.send(new Settings.Set("project_panel.show_node_modules", "true")).settle();
@@ -164,6 +239,47 @@ class LibraryShelfTest {
             out.resolve("library-shelf-node" + (theme.darkMode() ? "-dark" : "") + ".png"),
             Snapshot.png(app.overlay(), text, options));
       }
+    }
+    var site = Files.createDirectories(root.resolve(".venv/lib/python3.12/site-packages"));
+    Files.writeString(root.resolve(".venv/pyvenv.cfg"), "home = /usr/bin\n");
+    Files.createDirectories(site.resolve("google/auth"));
+    Files.writeString(site.resolve("google/auth/__init__.py"), "\"\"\"Google auth.\"\"\"\n");
+    for (var d : List.of("google_auth-2.30.0", "google_api_core-2.19.0")) {
+      var info = Files.createDirectories(site.resolve(d + ".dist-info"));
+      Files.writeString(info.resolve("top_level.txt"), "google\n");
+    }
+    var lock = new StringBuilder("version = 3\n");
+    for (int i = 0; i < PadView.FOLDER_ROWS + 3; i++) {
+      lock.append("\n[[package]]\nname = \"crate")
+          .append(String.format("%04d", i))
+          .append("\"\nversion = \"1.0.0\"\n")
+          .append("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n");
+    }
+    Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"app\"\n");
+    Files.writeString(root.resolve("Cargo.lock"), lock);
+    var theme = Theme.light();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = pad(theme, text);
+      app.press("External Libraries")
+          .settle()
+          .press("site-packages (.venv)")
+          .settle()
+          .press("google_auth")
+          .settle()
+          .press("auth")
+          .settle()
+          .send(new Pad.Open(site.resolve("google/auth/__init__.py"), true))
+          .settle();
+      var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+      Files.write(
+          out.resolve("library-shelf-namespace.png"), Snapshot.png(app.overlay(), text, options));
+      app.send(new Tree.ToggleShelf(new Tree.Group(root, Libraries.CARGO_LOCKED).id())).settle();
+      for (int i = 0; i < 80; i++) {
+        app.scroll(150, 400, 2_000);
+      }
+      app.settle();
+      Files.write(
+          out.resolve("library-shelf-more.png"), Snapshot.png(app.overlay(), text, options));
     }
   }
 }

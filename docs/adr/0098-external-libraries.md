@@ -33,14 +33,14 @@ With the command key held over one, `Code.linked` underlines the whole path at o
 
 **Library roots, one pure function per ecosystem.** `files.Libraries` turns a manifest's text, and the few disk facts passed in, into `Lib` values: a name, a version, a folder, a group, direct or indirect, installed, the command that installs it, and its picture.
 
-- `go`: the `require` lines of `go.mod`, single or in blocks. `// indirect` marks indirect ones. A root is `$GOMODCACHE/<escaped path>@<escaped version>`, where `escape` writes a capital as `!` and the lower-case letter. A `replace` sends a module to a folder or to another module.
+- `go`: the `require` lines of `go.mod`, single or in blocks. `// indirect` marks indirect ones. A root is `$GOMODCACHE/<escaped path>@<escaped version>`, where `escape` writes a capital as `!` and the lower-case letter. A `replace` sends a module to another module. A module replaced by a folder (`=> ./api`, `=> ../b`) is the project's own sources, so it is left out, as Cargo's path crates are; listing it would open the user's own files read-only.
 - `goSdk`: `$GOROOT/src`, with the version from `$GOROOT/VERSION`.
 - `node`: `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`, a package in the first group that names it, under `node_modules/<name>`. The version is the one installed, else the version asked for. A name that would leave `node_modules` is dropped. `installer` reads the lockfile to name npm, pnpm, yarn or bun.
-- `cargo`: `Cargo.toml`'s dependency tables, plain and `target.…`, at the versions `Cargo.lock` pins. A root is `~/.cargo/registry/src/<index>/<name>-<version>`. The other registry crates of the lockfile are indirect, in a `Cargo.lock` group. Path crates are left out.
+- `cargo`: `Cargo.toml`'s dependency tables, plain and `target.…`, at the versions `Cargo.lock` pins. A root is `~/.cargo/registry/src/<index>/<name>-<version>`. The other registry crates of the lockfile are indirect, in a `Cargo.lock` group. Path crates are left out. A dotted key names its crate: `serde.workspace = true` is `serde`, at the version the lockfile pins.
 - `python`: each `*.dist-info` of a virtual environment's `site-packages` (`.venv`, `venv`, `env`, `.env` with a `pyvenv.cfg`), at the folder its `top_level.txt` names. A package is direct when `requirements.txt` or `pyproject.toml` asks for it (`wanted`, PEP 621, Poetry; names compared by `normalize`). The `site-packages` folder itself is listed last.
 - `sorted`: groups in the order they first come, then direct before indirect, then names regardless of case.
 
-**The shell.** `files.Ecosystems` reads each ecosystem's files and keeps what a project gave by the files' modification times (64 projects, LRU). The same files give the same list instance. It runs in a command (`Tree.libraries`) every time a project's own folder is listed: at launch and after every watcher change in that folder, so a change to `go.mod`, `go.sum`, `package.json`, a lockfile or `node_modules` reads it again. Go's folders come from `go env GOMODCACHE GOROOT`, asked once, else `$GOMODCACHE`, `$GOPATH/pkg/mod` or `~/go/pkg/mod`. Another ecosystem is one more `Ecosystem` (its files, its manifests, its read) in `Ecosystems.ALL`; the tree reads only `Lib`s.
+**The shell.** `files.Ecosystems` reads each ecosystem's files and keeps what a project gave by the files' modification times (64 projects, LRU). The same files give the same list instance. It runs in a command (`Tree.libraries`) every time a project's own folder is listed: at launch and after every watcher change in that folder, so a change to `go.mod`, `go.sum`, `package.json`, a lockfile or `node_modules` reads it again. It also keeps the times of the folders a read could not see change (`Ecosystems.watched`): where each library not installed will be, and the folders at the top (`site-packages`). So after `go mod download`, `cargo fetch` or `pip install` the next read shows them installed. Go's folders come from `go env GOMODCACHE GOROOT`, asked once (at most 10 seconds; a `go` that hangs is stopped, and the answer, or the defaults, is kept), else `$GOMODCACHE`, `$GOPATH/pkg/mod` or `~/go/pkg/mod`. Another ecosystem is one more `Ecosystem` (its files, its manifests, its read) in `Ecosystems.ALL`; the tree reads only `Lib`s.
 
 **The tree.** `Tree.Facts` keeps each project's libraries and which External Libraries rows are open (`shelves`, by id). Below a project's own entries, `PadView.shelf` puts a folded **External Libraries** row. It holds:
 
@@ -51,9 +51,10 @@ With the command key held over one, `Code.linked` underlines the whole path at o
 
 A library that is not installed is dimmed, with its install command muted after it and in its tooltip (`go mod download`, `npm install`, `cargo fetch`).
 
-- `PadView.Row` carries a `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` and `Held`. A library's folders are keyed under the row they hang from, so a folder shown twice is two rows.
+- `PadView.Row` carries a `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` and `Held`. A library's folders are keyed under the row they hang from, so a folder shown twice is two rows. A library's id names it, its version and its folder, so Python packages that share a namespace folder (`google-auth` and `google-api-core` both install `google`) are rows apart.
+- A group shows at most `PadView.FOLDER_ROWS` (1,000) libraries, as a folder shows at most that many entries, then a row that says how many more, so a `Cargo.lock` of thousands of crates costs a frame no more than a thousand rows.
 - A library's folders list only when opened (`Pad.Toggle`, `Pad.list`), as the project's do.
-- A file under a library opens read-only: `Pad.readOnly(m, tab)` asks `Tree.shelved`, a walk up the file's folders against the libraries' roots, kept per libraries' map by identity.
+- A file under a library opens read-only: `Pad.readOnly(m, tab)` asks `Tree.shelved`, a walk up the file's folders against the libraries' roots, kept per libraries' map by identity. The check is made where text is written, not at each command: `Pad.readOnly(m, path)` refuses `Saves.save` (Save, Save As onto the file, Save with Encoding) and any `Code.applyEdit` that touches such a file (a rename, a server's own edit, Replace All), and the status bar shows Read-only for it.
 - `node_modules` is left out of the project's own rows unless `project_panel.show_node_modules` is on (Show node_modules in the ⋯ menu).
 - Collapse All closes the shelves too.
 - Revealing a JDK package opens the External Libraries row first.
@@ -70,6 +71,7 @@ Laws in `ImportPathsLawsTest`:
 Laws in `LibrariesLawsTest`:
 
 - each required module is one root at its escaped path, direct unless marked;
+- a module replaced by a folder is no root;
 - a missing module carries `go mod download`;
 - escaping leaves lower case alone and keeps cases apart;
 - each package is one root in its first group, with the installed version;
@@ -77,6 +79,7 @@ Laws in `LibrariesLawsTest`:
 - normalizing is idempotent;
 - each `dist-info` is one package, direct when asked for;
 - any text gives an answer;
+- libraries that differ in name, version or folder have different row ids (`ShelfLawsTest`);
 - `sorted` is an idempotent permutation that keeps groups in order and puts direct before indirect, then names.
 
-Tests: `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Tests: `EcosystemsTest` (a Node project read with installed versions, read again only after a change); headless `ImportLinksTest` (underline without a request, a definition followed, a document link followed when there is none) and `LibraryShelfTest` (groups, scopes, `node_modules` hidden and shown again, lazy listing, read-only files that neither a server's edit nor Save with Encoding changes, namespace packages side by side); pictures from `LibraryShelfTest.drawsThePanelWhenAskedTo`.

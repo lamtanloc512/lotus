@@ -56,8 +56,14 @@ final class Saves {
     return true;
   }
 
-  /** Saves {@code d} as {@code file}: first its {@code .editorconfig} is read. */
+  /**
+   * Saves {@code d} as {@code file}: first its {@code .editorconfig} is read. A read-only {@code
+   * file} ({@link Pad#readOnly(Pad.Model, Path)}) is refused.
+   */
   static Next<Pad.Model, Pad.Msg> save(Pad.Model m, Pad.Doc d, Path file) {
+    if (Pad.readOnly(m, file)) {
+      return Pad.refuse(m);
+    }
     return Next.of(
         m.notice("Saving…"),
         Cmd.perform(

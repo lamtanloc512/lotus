@@ -33,14 +33,14 @@ Giữ phím command trên một đường dẫn, `Code.linked` gạch chân cả
 
 **Gốc thư viện: mỗi hệ sinh thái một hàm thuần.** `files.Libraries` biến nội dung manifest, cùng vài dữ kiện về đĩa được truyền vào, thành các giá trị `Lib`: tên, phiên bản, thư mục, nhóm, trực tiếp hay gián tiếp, đã cài chưa, lệnh để cài, và hình của nó.
 
-- `go`: các dòng `require` của `go.mod`, đứng lẻ hay trong khối. `// indirect` đánh dấu gián tiếp. Gốc là `$GOMODCACHE/<đường dẫn đã mã hoá>@<phiên bản đã mã hoá>`, trong đó `escape` viết chữ hoa thành `!` cùng chữ thường. `replace` đưa module sang một thư mục hoặc một module khác.
+- `go`: các dòng `require` của `go.mod`, đứng lẻ hay trong khối. `// indirect` đánh dấu gián tiếp. Gốc là `$GOMODCACHE/<đường dẫn đã mã hoá>@<phiên bản đã mã hoá>`, trong đó `escape` viết chữ hoa thành `!` cùng chữ thường. `replace` đưa module sang một module khác. Module bị thay bằng một thư mục (`=> ./api`, `=> ../b`) là mã nguồn của chính dự án nên bị bỏ ra, như crate `path` của Cargo; nếu liệt kê nó, tệp của chính người dùng sẽ mở ở chế độ chỉ đọc.
 - `goSdk`: `$GOROOT/src`, phiên bản đọc từ `$GOROOT/VERSION`.
 - `node`: `dependencies`, `devDependencies`, `peerDependencies` và `optionalDependencies`; một package thuộc nhóm đầu tiên nêu nó, nằm ở `node_modules/<tên>`. Phiên bản là bản đã cài, không thì bản được yêu cầu. Tên nào sẽ trỏ ra ngoài `node_modules` thì bỏ. `installer` đọc lockfile để chọn npm, pnpm, yarn hay bun.
-- `cargo`: các bảng dependency của `Cargo.toml`, bảng thường và `target.…`, theo phiên bản `Cargo.lock` ghim. Gốc là `~/.cargo/registry/src/<index>/<tên>-<phiên bản>`. Các crate khác từ registry trong lockfile là gián tiếp, trong nhóm `Cargo.lock`. Crate theo đường dẫn bị bỏ qua.
+- `cargo`: các bảng dependency của `Cargo.toml`, bảng thường và `target.…`, theo phiên bản `Cargo.lock` ghim. Gốc là `~/.cargo/registry/src/<index>/<tên>-<phiên bản>`. Các crate khác từ registry trong lockfile là gián tiếp, trong nhóm `Cargo.lock`. Crate theo đường dẫn bị bỏ qua. Khoá có dấu chấm chỉ tên crate: `serde.workspace = true` là `serde`, theo phiên bản lockfile ghim.
 - `python`: mỗi `*.dist-info` trong `site-packages` của môi trường ảo (`.venv`, `venv`, `env`, `.env` có `pyvenv.cfg`), tại thư mục mà `top_level.txt` của nó nêu. Package là trực tiếp khi `requirements.txt` hay `pyproject.toml` yêu cầu (`wanted`, PEP 621, Poetry; tên so bằng `normalize`). Chính thư mục `site-packages` đứng cuối danh sách.
 - `sorted`: các nhóm theo thứ tự xuất hiện đầu tiên, rồi trực tiếp trước gián tiếp, rồi theo tên không phân biệt hoa thường.
 
-**Lớp vỏ.** `files.Ecosystems` đọc các tệp của từng hệ sinh thái và nhớ kết quả của mỗi dự án theo thời điểm sửa của các tệp đó (64 dự án, LRU). Cùng các tệp ấy thì trả về cùng một instance danh sách. Nó chạy trong một command (`Tree.libraries`) mỗi lần chính thư mục của dự án được liệt kê: lúc mở và sau mỗi thay đổi watcher báo trong thư mục đó, nên sửa `go.mod`, `go.sum`, `package.json`, một lockfile hay `node_modules` đều khiến nó đọc lại. Thư mục của Go lấy từ `go env GOMODCACHE GOROOT`, hỏi một lần; không được thì dùng `$GOMODCACHE`, `$GOPATH/pkg/mod` hoặc `~/go/pkg/mod`. Thêm hệ sinh thái là thêm một `Ecosystem` (các tệp, các manifest, cách đọc) vào `Ecosystems.ALL`; cây chỉ đọc `Lib`.
+**Lớp vỏ.** `files.Ecosystems` đọc các tệp của từng hệ sinh thái và nhớ kết quả của mỗi dự án theo thời điểm sửa của các tệp đó (64 dự án, LRU). Cùng các tệp ấy thì trả về cùng một instance danh sách. Nó chạy trong một command (`Tree.libraries`) mỗi lần chính thư mục của dự án được liệt kê: lúc mở và sau mỗi thay đổi watcher báo trong thư mục đó, nên sửa `go.mod`, `go.sum`, `package.json`, một lockfile hay `node_modules` đều khiến nó đọc lại. Nó còn nhớ thời điểm sửa của những thư mục mà lần đọc không thấy đổi (`Ecosystems.watched`): chỗ mỗi thư viện chưa cài sẽ nằm, và các thư mục ở đầu (`site-packages`). Nhờ vậy sau `go mod download`, `cargo fetch` hay `pip install`, lần đọc kế tiếp thấy chúng đã cài. Thư mục của Go lấy từ `go env GOMODCACHE GOROOT`, hỏi một lần (tối đa 10 giây; `go` treo thì bị dừng, và câu trả lời, hay giá trị mặc định, được nhớ lại); không được thì dùng `$GOMODCACHE`, `$GOPATH/pkg/mod` hoặc `~/go/pkg/mod`. Thêm hệ sinh thái là thêm một `Ecosystem` (các tệp, các manifest, cách đọc) vào `Ecosystems.ALL`; cây chỉ đọc `Lib`.
 
 **Cây.** `Tree.Facts` giữ thư viện của từng dự án và những dòng External Libraries đang mở (`shelves`, theo id). Bên dưới các mục của chính dự án, `PadView.shelf` đặt một dòng **External Libraries** đang gập. Trong đó có:
 
@@ -51,9 +51,10 @@ Giữ phím command trên một đường dẫn, `Code.linked` gạch chân cả
 
 Thư viện chưa cài thì mờ đi, lệnh cài hiện màu nhạt phía sau và trong tooltip (`go mod download`, `npm install`, `cargo fetch`).
 
-- `PadView.Row` mang một `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` và `Held`. Thư mục của một thư viện được đặt khoá theo dòng mà nó treo dưới, nên một thư mục hiện ở hai nơi là hai dòng.
+- `PadView.Row` mang một `Tree.Shelf`: `Plain`, `Heading`, `Group`, `Scope` và `Held`. Thư mục của một thư viện được đặt khoá theo dòng mà nó treo dưới, nên một thư mục hiện ở hai nơi là hai dòng. Id của một thư viện gồm tên, phiên bản và thư mục của nó, nên các gói Python dùng chung một thư mục namespace (`google-auth` và `google-api-core` đều cài vào `google`) là hai dòng riêng.
+- Một nhóm hiện tối đa `PadView.FOLDER_ROWS` (1.000) thư viện, như một thư mục hiện tối đa ngần ấy mục, rồi một dòng cho biết còn bao nhiêu, nên một `Cargo.lock` hàng nghìn crate không làm khung hình tốn hơn một nghìn dòng.
 - Thư mục của thư viện chỉ được liệt kê khi mở ra (`Pad.Toggle`, `Pad.list`), như thư mục của dự án.
-- Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện.
+- Tệp trong thư viện mở ở chế độ chỉ đọc: `Pad.readOnly(m, tab)` hỏi `Tree.shelved`, tức là đi ngược lên các thư mục cha của tệp và so với các gốc thư viện; tập gốc được nhớ theo identity của map thư viện. Việc kiểm tra nằm ở chỗ ghi văn bản, không ở từng lệnh: `Pad.readOnly(m, path)` từ chối `Saves.save` (Save, Save As đè lên tệp, Save with Encoding) và mọi `Code.applyEdit` chạm tới một tệp như vậy (đổi tên, edit do server tự gửi, Replace All), và thanh trạng thái hiện Read-only cho nó.
 - `node_modules` bị ẩn khỏi các dòng của chính dự án, trừ khi bật `project_panel.show_node_modules` (Show node_modules trong menu ⋯).
 - Collapse All cũng gập luôn các dòng thư viện.
 - Reveal một package của JDK sẽ mở dòng External Libraries trước.
@@ -70,6 +71,7 @@ Luật trong `ImportPathsLawsTest`:
 Luật trong `LibrariesLawsTest`:
 
 - mỗi module được require là một gốc tại đường dẫn đã mã hoá, trực tiếp trừ khi bị đánh dấu;
+- module bị thay bằng một thư mục không là gốc nào;
 - module thiếu mang `go mod download`;
 - mã hoá giữ nguyên chữ thường và không để hai chữ khác hoa thường trùng nhau;
 - mỗi package là một gốc trong nhóm đầu tiên của nó, với phiên bản đã cài;
@@ -77,6 +79,7 @@ Luật trong `LibrariesLawsTest`:
 - chuẩn hoá tên là idempotent;
 - mỗi `dist-info` là một package, trực tiếp khi được yêu cầu;
 - văn bản nào cũng cho một câu trả lời;
+- các thư viện khác nhau về tên, phiên bản hay thư mục có id dòng khác nhau (`ShelfLawsTest`);
 - `sorted` là hoán vị idempotent, giữ thứ tự nhóm, đặt trực tiếp trước gián tiếp, rồi theo tên.
 
-Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.
+Kiểm thử: `EcosystemsTest` (một dự án Node đọc ra với phiên bản đã cài, chỉ đọc lại sau khi có thay đổi); headless `ImportLinksTest` (gạch chân mà không gửi request, đi theo định nghĩa, đi theo document link khi không có định nghĩa) và `LibraryShelfTest` (nhóm, scope, `node_modules` bị ẩn rồi hiện lại, liệt kê lười, tệp chỉ đọc mà cả edit của server lẫn Save with Encoding đều không đổi được, các gói chung namespace nằm cạnh nhau); ảnh từ `LibraryShelfTest.drawsThePanelWhenAskedTo`.

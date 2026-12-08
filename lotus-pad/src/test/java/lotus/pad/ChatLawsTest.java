@@ -2,7 +2,10 @@ package lotus.pad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Map;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -101,6 +104,39 @@ class ChatLawsTest {
     var range = hash ? "#L" + line + "-L" + (line + more) : ":" + line + "-" + (line + more);
     assertThat(Harness.chatLink(root, name + ".java" + range))
         .isEqualTo(root.resolve(name + ".java").toUri() + "#L" + line);
+  }
+
+  @Property
+  void aBareNameWithALineOrARangeReadsAsAPath(
+      @ForAll("words") String name,
+      @ForAll @IntRange(min = 1, max = 9999) int line,
+      @ForAll @IntRange(min = 0, max = 99) int more,
+      @ForAll boolean hash) {
+    var at = hash ? "#L" + line : ":" + line;
+    var range = more == 0 ? "" : hash ? "-L" + (line + more) : "-" + (line + more);
+    assertThat(Harness.pathLike(name + ".java" + at + range)).isTrue();
+  }
+
+  @Property
+  void aPercentEncodedPathLeadsWhereThePathDoes(
+      @ForAll("words") String dir, @ForAll("words") String name) {
+    var root = Path.of("/work/project");
+    var written = dir + " " + name + "é.md";
+    var encoded = URLEncoder.encode(written, StandardCharsets.UTF_8).replace("+", "%20");
+    assertThat(Harness.chatLink(root, encoded)).isEqualTo(Harness.chatLink(root, written));
+  }
+
+  @Property
+  void aFileAddressWithALineOpensTheFileAtThatLine(
+      @ForAll("words") String name,
+      @ForAll @IntRange(min = 1, max = 9999) int line,
+      @ForAll boolean range) {
+    var file = Path.of("/work/project").resolve(name + ".java");
+    var link =
+        Harness.chatLink(
+            Path.of("/x"), file.toUri() + ":" + line + (range ? "-" + (line + 1) : ""));
+    assertThat(link).isEqualTo(file.toUri() + "#L" + line);
+    assertThat(Harness.filePlace(link)).contains(Map.entry(file, line - 1));
   }
 
   @Property

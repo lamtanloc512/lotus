@@ -1,8 +1,12 @@
 package lotus.pad;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -2171,10 +2175,13 @@ final class Harness {
 
   /**
    * What a link's path is was asked of the disk: a {@code folder} in the project shows in the
-   * folder panel, opened, one outside it in the system's file manager; anything else is read for
-   * {@code line} and {@code label} ({@link ChatPlaceRead}).
+   * folder panel, opened, one outside it is revealed in the system's file manager, never opened (a
+   * {@code .app} folder would launch); a file pressed in the Agent view ({@code preview}) opens
+   * beside the conversation at {@code line}, else it is read for {@code line} and {@code label}
+   * ({@link ChatPlaceRead}).
    */
-  record ChatPlaceKind(Path file, int line, String label, boolean folder) implements Msg {}
+  record ChatPlaceKind(Path file, int line, String label, boolean folder, boolean preview)
+      implements Msg {}
 
   /** Nothing is at {@code file}, where a link leads, nor at the project's copy of it. */
   record ChatPlaceMissing(Path file) implements Msg {}
@@ -3605,48 +3612,40 @@ final class Harness {
       }
       case FetchModels(var again) ->
           ModelMenu.fetch(Next.of(m), port, port.settings(), ModelMenu.backends(port), again);
-      case OpenChatLink(var target, var label, var editor)
-          when !editor
-              && h.view() == View.AGENT
-              && Previews.place(h.layout().root(h.session().id(), m.root()), found(m, target))
-                  .isPresent() -> {
-        var place =
-            Previews.place(h.layout().root(h.session().id(), m.root()), found(m, target))
-                .orElseThrow();
-        yield Previews.open(m, place.path(), FilePreview.Mode.FILE, place.line());
-      }
       case OpenChatLink(var target, var label, var editor) -> {
         var address = chatLink(h.layout().root(h.session().id(), m.root()), found(m, target));
         var place = filePlace(address);
-        if (place.isEmpty()) { // a web page, or what is no file
+        if (place.isEmpty()) {
           yield Code.update(m, new Code.OpenLink(address), env);
         }
-        // the editor, in the Editor view: from the Agent view a command-click goes there
-        var shown = h.view() == View.AGENT ? m.harness(h.view(View.EDITOR)) : m;
+        boolean preview = !editor && h.view() == View.AGENT;
+        var shown = h.view() == View.AGENT && !preview ? m.harness(h.view(View.EDITOR)) : m;
         var file = place.get().getKey();
         int line = place.get().getValue();
         var open =
             shown.texts().stream()
                 .filter(d -> d.path().filter(file::equals).isPresent())
                 .findFirst();
-        if (open.isPresent()) {
+        if (open.isPresent() && !preview) {
           yield goToElement(shown, file, line, label, open.get().text(), env);
         }
         var places = places(file, h.layout().root(h.session().id(), m.root()), m.root());
         yield Next.of(
             shown,
             Cmd.perform(
-                () -> chatPlace(places, line, label),
-                r -> r.fold(x -> x, e -> new ChatPlaceKind(file, line, label, false))));
+                () -> chatPlace(places, line, label, preview),
+                r -> r.fold(x -> x, e -> new ChatPlaceKind(file, line, label, false, preview))));
       }
       case ChatPlaceMissing(var file) ->
           Toasts.show(m, Kit.Tone.ERROR, "Nothing at " + file.getFileName(), file.toString());
-      case ChatPlaceKind(var file, var line, var label, var folder) when folder ->
+      case ChatPlaceKind(var file, var line, var label, var folder, var preview) when folder ->
           Menus.inProject(m, file)
               ? Menus.update(
                   m.harness(h.view(View.EDITOR)), new Menus.RevealInPanel(file, true), env)
-              : Menus.update(m, new Menus.OpenDefault(file), env);
-      case ChatPlaceKind(var file, var line, var label, var folder) ->
+              : Menus.update(m, new Menus.Reveal(file), env);
+      case ChatPlaceKind(var file, var line, var label, var folder, var preview) when preview ->
+          Previews.open(m, file.toString(), FilePreview.Mode.FILE, line < 0 ? 0 : line + 1);
+      case ChatPlaceKind(var file, var line, var label, var folder, var preview) ->
           Next.of(
               m, Cmd.perform(() -> Disk.read(file), c -> new ChatPlaceRead(file, line, label, c)));
       case ChatPlaceRead(var file, var line, var label, var contents) ->
@@ -5147,13 +5146,13 @@ final class Harness {
    * The first of {@code places} that is on disk, as what it is ({@link ChatPlaceKind}); {@link
    * ChatPlaceMissing} for the first when none is. Reads the disk.
    */
-  private static Msg chatPlace(List<Path> places, int line, String label) {
+  private static Msg chatPlace(List<Path> places, int line, String label, boolean preview) {
     for (var place : places) {
       if (Files.isDirectory(place)) {
-        return new ChatPlaceKind(place, line, label, true);
+        return new ChatPlaceKind(place, line, label, true, preview);
       }
       if (Files.isRegularFile(place)) {
-        return new ChatPlaceKind(place, line, label, false);
+        return new ChatPlaceKind(place, line, label, false, preview);
       }
     }
     return new ChatPlaceMissing(places.getFirst());
@@ -5178,10 +5177,11 @@ final class Harness {
       text = home + text.substring(1);
     }
     var line = LINE_END.matcher(text);
-    // a name with a line ("Chat.java:12") is a path, though "Chat.java" is also what a scheme looks
-    // like
     var bare = line.find() ? text.substring(0, line.start()) : text;
-    if (bare.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*") && !bare.matches("^[a-zA-Z]:[\\\\/].*")) {
+    boolean file = bare.regionMatches(true, 0, "file:", 0, 5);
+    if (!file
+        && bare.matches("^[a-zA-Z][a-zA-Z0-9+.-]*:.*")
+        && !bare.matches("^[a-zA-Z]:[\\\\/].*")) {
       return text;
     }
     line.reset();
@@ -5191,15 +5191,53 @@ final class Harness {
       text = text.substring(0, line.start());
     }
     try {
-      var file = root.resolve(text).toAbsolutePath().normalize();
-      return file.toUri() + at;
-    } catch (RuntimeException e) {
+      if (file) {
+        var uri = new URI(text);
+        var path = Path.of(new URI("file", uri.getAuthority(), uri.getPath(), null));
+        return path.toUri()
+            + (at.isEmpty() && uri.getRawFragment() != null ? "#" + uri.getRawFragment() : at);
+      }
+      return root.resolve(decoded(text)).toAbsolutePath().normalize().toUri() + at;
+    } catch (URISyntaxException | RuntimeException e) {
+      return text;
+    }
+  }
+
+  /**
+   * {@code text} with each {@code %XX} run read as the UTF-8 bytes it encodes, as a Markdown link's
+   * target writes a space ({@code %20}); as it is when a run is no valid UTF-8. Pure.
+   */
+  static String decoded(String text) {
+    if (text.indexOf('%') < 0) {
+      return text;
+    }
+    var bytes = new ByteArrayOutputStream(text.length());
+    for (int i = 0; i < text.length(); ) {
+      char c = text.charAt(i);
+      int hi = i + 2 < text.length() ? Character.digit(text.charAt(i + 1), 16) : -1;
+      int lo = hi >= 0 ? Character.digit(text.charAt(i + 2), 16) : -1;
+      if (c == '%' && lo >= 0) {
+        bytes.write(hi * 16 + lo);
+        i += 3;
+      } else {
+        int cp = text.codePointAt(i);
+        bytes.writeBytes(new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8));
+        i += Character.charCount(cp);
+      }
+    }
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .decode(ByteBuffer.wrap(bytes.toByteArray()))
+          .toString();
+    } catch (CharacterCodingException e) {
       return text;
     }
   }
 
   private static final Pattern BARE =
-      Pattern.compile("[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?|#L\\d+)?");
+      Pattern.compile(
+          "[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?(?:-\\d+)?|#L\\d+(?:-L?\\d+)?)?");
 
   /**
    * Whether a code span's {@code text} reads as a file a command-press may open: a path ({@code

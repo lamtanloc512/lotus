@@ -108,25 +108,50 @@ final class PathLinks {
     if (i > 0 && "\t\n (\"'“‘[<".indexOf(text.charAt(i - 1)) < 0) {
       return false;
     }
-    return under(text.substring(i), root.toString())
-        || under(text.substring(i), home.toString())
+    return under(text, i, root.toString())
+        || under(text, i, home.toString())
         || text.startsWith("~/", i);
   }
 
   private static boolean under(String text, String folder) {
-    return text.startsWith(folder)
-        && (text.length() == folder.length()
-            || text.charAt(folder.length()) == '/'
-            || text.charAt(folder.length()) == '\\');
+    return under(text, 0, folder);
   }
 
-  /** Where the path that starts at {@code i} ends: at a space or a closing mark, past its line. */
+  private static boolean under(String text, int i, String folder) {
+    int after = i + folder.length();
+    return text.startsWith(folder, i)
+        && (text.length() == after || text.charAt(after) == '/' || text.charAt(after) == '\\');
+  }
+
+  /**
+   * Where the path that starts at {@code i} ends: at a space, a quote or a closing bracket it did
+   * not open, past its line. A bracket the path opens is part of it ({@code app/(marketing)/},
+   * {@code [slug]}).
+   */
   private static int end(String text, int i) {
     int j = i;
-    while (j < text.length()
-        && !Character.isWhitespace(text.charAt(j))
-        && "\"'”’<>`)]".indexOf(text.charAt(j)) < 0) {
-      j++;
+    int round = 0;
+    int square = 0;
+    for (; j < text.length(); j++) {
+      char c = text.charAt(j);
+      if (Character.isWhitespace(c) || "\"'”’<>`".indexOf(c) >= 0) {
+        break;
+      }
+      if (c == '(') {
+        round++;
+      } else if (c == '[') {
+        square++;
+      } else if (c == ')') {
+        if (round == 0) {
+          break;
+        }
+        round--;
+      } else if (c == ']') {
+        if (square == 0) {
+          break;
+        }
+        square--;
+      }
     }
     while (j > i && ".,;:!?".indexOf(text.charAt(j - 1)) >= 0) {
       j--;
