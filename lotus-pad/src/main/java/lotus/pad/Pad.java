@@ -2574,7 +2574,7 @@ public final class Pad {
         var fit = Prefs.fit(drag.x() - lead - SPLITTER / 2f, Prefs.SIDEBAR_MIN, most);
         var next =
             fit.isPresent()
-                ? m.prefs(m.prefs().sidebar(fit.getAsInt())).sidebar(true)
+                ? m.prefs(m.prefs().sidebar(m.harness().view(), fit.getAsInt())).sidebar(true)
                 : m.sidebar(false);
         var prefs = next.prefs();
         yield drag.phase() != Drag.Phase.END

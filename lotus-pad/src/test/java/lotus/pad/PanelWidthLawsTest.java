@@ -335,6 +335,38 @@ class PanelWidthLawsTest {
     assertThat(Prefs.parse(both.print())).isEqualTo(both);
   }
 
+  /**
+   * Law: setting one view's sidebar width leaves the other's, and gives back what was set (within
+   * the bounds).
+   */
+  @Property
+  void settingOneViewsSidebarLeavesTheOthers(
+      @ForAll @IntRange(min = 0, max = 3000) int agent,
+      @ForAll @IntRange(min = 0, max = 3000) int editor,
+      @ForAll @IntRange(min = 0, max = 3000) int width,
+      @ForAll Harness.View v) {
+    var p = Prefs.DEFAULT.sidebar(Harness.View.AGENT, agent).sidebar(Harness.View.EDITOR, editor);
+    var other = v == Harness.View.AGENT ? Harness.View.EDITOR : Harness.View.AGENT;
+    var set = p.sidebar(v, width);
+    assertThat(set.sidebar(other)).isEqualTo(p.sidebar(other));
+    assertThat(set.sidebar(v)).isEqualTo(Math.clamp(width, Prefs.SIDEBAR_MIN, Prefs.SIDEBAR_MAX));
+  }
+
+  /**
+   * Law: the settings file keeps each view's sidebar width; one written before the views had their
+   * own gives the Editor view the one width it held.
+   */
+  @Property
+  void eachViewsSidebarWidthIsReadBack(
+      @ForAll @IntRange(min = Prefs.SIDEBAR_MIN, max = Prefs.SIDEBAR_MAX) int agent,
+      @ForAll @IntRange(min = Prefs.SIDEBAR_MIN, max = Prefs.SIDEBAR_MAX) int editor) {
+    var both =
+        Prefs.DEFAULT.sidebar(Harness.View.AGENT, agent).sidebar(Harness.View.EDITOR, editor);
+    assertThat(Prefs.parse(both.print())).isEqualTo(both);
+    var old = Prefs.parse("sidebar=" + agent + "\n");
+    assertThat(old.sidebar(Harness.View.EDITOR)).isEqualTo(agent);
+  }
+
   // ---- what a drag may ask for ------------------------------------------------------------------
 
   @Property

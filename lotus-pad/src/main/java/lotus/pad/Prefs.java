@@ -40,7 +40,7 @@ import lotus.pad.terminal.TermPrefs;
  * @param defaultMode the mode new sessions start in
  * @param agent the agent's steps, allowed commands and whether it reads instructions (AGENTS.md,
  *     CLAUDE.md)
- * @param sidebar the sidebar's width, in logical pixels ({@link #SIDEBAR_MIN} to {@link
+ * @param sidebar the Agent view's sidebar width, in logical pixels ({@link #SIDEBAR_MIN} to {@link
  *     #SIDEBAR_MAX})
  * @param uiSize the workbench's body text size, in points (tabs, lists, the conversation)
  * @param uiFont the workbench's font: the system's or the bundled Auvyx faces
@@ -63,6 +63,8 @@ import lotus.pad.terminal.TermPrefs;
  * @param beside the Editor view's right-hand panel's width (the conversation beside the code), kept
  *     apart from the Agent view's {@code panel}: resizing the panel in one view leaves the other's
  *     width
+ * @param editorSidebar the Editor view's sidebar width, kept apart from the Agent view's {@code
+ *     sidebar} as {@code beside} is from {@code panel}: each view keeps its own split
  */
 record Prefs(
     Appearance appearance,
@@ -88,9 +90,10 @@ record Prefs(
     TermPrefs terminal,
     ModelPicks picks,
     Options options,
-    int beside) {
+    int beside,
+    int editorSidebar) {
 
-  /** With the Editor view's right-hand panel as wide as the Agent view's. */
+  /** With the Editor view's right-hand panel and sidebar as wide as the Agent view's. */
   Prefs(
       Appearance appearance,
       int codeSize,
@@ -139,7 +142,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        panel);
+        panel,
+        sidebar);
   }
 
   /** With every other setting at its default ({@link SettingsCatalog}). */
@@ -218,7 +222,8 @@ record Prefs(
         terminal,
         picks,
         o,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** These prefs with the user's {@code key} set to {@code value}. */
@@ -346,7 +351,8 @@ record Prefs(
         t,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** With the default theme: VS Code's Modern, as the appearance says. */
@@ -500,7 +506,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** With the minimap shown or not, and lines not wrapped. */
@@ -569,7 +576,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /**
@@ -691,7 +699,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   boolean trimWhitespace() {
@@ -762,7 +771,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** Without edit predictions. */
@@ -823,7 +833,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** With no projects yet. */
@@ -882,7 +893,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /**
@@ -1029,6 +1041,7 @@ record Prefs(
     Objects.requireNonNull(uiFont, "uiFont");
     panel = Math.clamp(panel, PANEL_MIN, PANEL_MAX);
     beside = Math.clamp(beside, PANEL_MIN, PANEL_MAX);
+    editorSidebar = Math.clamp(editorSidebar, SIDEBAR_MIN, SIDEBAR_MAX);
     projects = List.copyOf(projects);
     recentModels =
         recentModels.stream()
@@ -1068,7 +1081,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** These prefs with {@code p} as the starred and hidden models. */
@@ -1097,7 +1111,8 @@ record Prefs(
         terminal,
         p,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs appearance(Appearance a) {
@@ -1125,7 +1140,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs codeSize(int size) {
@@ -1153,7 +1169,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs indent(Indent i) {
@@ -1181,7 +1198,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs lineNumbers(boolean on) {
@@ -1209,7 +1227,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs guides(boolean on) {
@@ -1237,7 +1256,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs autoClose(boolean on) {
@@ -1265,7 +1285,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs defaultMode(Session.Mode m) {
@@ -1293,7 +1314,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs agent(AgentOptions a) {
@@ -1321,10 +1343,25 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
+  /** These prefs with both views' sidebars {@code width} wide. */
   Prefs sidebar(int width) {
+    return sidebar(Harness.View.AGENT, width).sidebar(Harness.View.EDITOR, width);
+  }
+
+  /** The width of view {@code v}'s sidebar. */
+  int sidebar(Harness.View v) {
+    return v == Harness.View.AGENT ? sidebar : editorSidebar;
+  }
+
+  /**
+   * These prefs with view {@code v}'s sidebar {@code width} wide; the other view's is left as is.
+   */
+  Prefs sidebar(Harness.View v, int width) {
+    boolean agentView = v == Harness.View.AGENT;
     return new Prefs(
         appearance,
         codeSize,
@@ -1334,7 +1371,7 @@ record Prefs(
         autoClose,
         defaultMode,
         agent,
-        width,
+        agentView ? width : sidebar,
         uiSize,
         uiFont,
         panel,
@@ -1349,7 +1386,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        agentView ? editorSidebar : width);
   }
 
   /** These prefs with both views' right-hand panels {@code width} wide. */
@@ -1392,7 +1430,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        agentView ? beside : width);
+        agentView ? beside : width,
+        editorSidebar);
   }
 
   Prefs uiSize(int size) {
@@ -1420,7 +1459,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   Prefs uiFont(UiFont font) {
@@ -1448,7 +1488,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** These prefs with {@code choice} as the look. */
@@ -1477,7 +1518,8 @@ record Prefs(
         terminal,
         picks,
         options,
-        beside);
+        beside,
+        editorSidebar);
   }
 
   /** The picker shows a fixed Modern look for settings saved with the old appearance override. */
@@ -1550,6 +1592,7 @@ record Prefs(
     p.setProperty("theme", theme.print());
     p.setProperty("panel", String.valueOf(panel));
     p.setProperty("panel.editor", String.valueOf(beside));
+    p.setProperty("sidebar.editor", String.valueOf(editorSidebar));
     p.setProperty("predict", String.valueOf(predict));
     p.setProperty("blame", String.valueOf(blame));
     p.setProperty("minimap", String.valueOf(minimap));
@@ -1613,6 +1656,7 @@ record Prefs(
             bool(p.getProperty("agent.readAgentsMd"), d.agent().readAgentsMd()),
             compact);
     int panel = integer(p.getProperty("panel"), d.panel());
+    int sidebar = integer(p.getProperty("sidebar"), d.sidebar());
     return new Prefs(
         appearance,
         size,
@@ -1622,7 +1666,7 @@ record Prefs(
         bool(p.getProperty("autoClose"), d.autoClose()),
         mode,
         agent,
-        integer(p.getProperty("sidebar"), d.sidebar()),
+        sidebar,
         integer(p.getProperty("uiSize"), d.uiSize()),
         pick(UiFont.class, p.getProperty("uiFont"), d.uiFont()),
         panel,
@@ -1654,7 +1698,8 @@ record Prefs(
         new ModelPicks(
             lines(p.getProperty("favouriteModels")), lines(p.getProperty("hiddenModels"))),
         new Options(options(p), Map.of()),
-        integer(p.getProperty("panel.editor"), panel));
+        integer(p.getProperty("panel.editor"), panel),
+        integer(p.getProperty("sidebar.editor"), sidebar));
   }
 
   /** What the settings file's keys of the other settings start with. */

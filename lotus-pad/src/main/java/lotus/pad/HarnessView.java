@@ -106,7 +106,7 @@ final class HarnessView {
     var bots =
         ui.column(Crews.panel(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
     return ui.column(header, ui.column(list, botsHeader, bots).grow(1).scrollY())
-        .width(m.prefs().sidebar());
+        .width(m.prefs().sidebar(m.harness().view()));
   }
 
   /**
