@@ -1,4 +1,4 @@
-package lotus.pad;
+package lotus.pad.terminal;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -18,7 +18,7 @@ import java.util.Locale;
  * {@code -Dlotus.termLog=true}; a failing write turns it off. Engine (OOP): thread-safe, any
  * thread.
  */
-final class TermLog {
+public final class TermLog {
 
   private static final boolean ON = Boolean.getBoolean("lotus.termLog");
   private static final long START = System.nanoTime();
@@ -28,7 +28,7 @@ final class TermLog {
   private TermLog() {}
 
   /** The program of terminal {@code id} wrote {@code bytes}. */
-  static void output(Object id, byte[] bytes, int off, int len) {
+  public static void output(Object id, byte[] bytes, int off, int len) {
     if (ON) {
       line(
           id, "out", Base64.getEncoder().encodeToString(Arrays.copyOfRange(bytes, off, off + len)));
@@ -36,14 +36,14 @@ final class TermLog {
   }
 
   /** {@code bytes} were sent to the program of terminal {@code id}. */
-  static void input(Object id, byte[] bytes) {
+  public static void input(Object id, byte[] bytes) {
     if (ON) {
       line(id, "in", Base64.getEncoder().encodeToString(bytes));
     }
   }
 
   /** An input method composes {@code text} in terminal {@code id} (empty: it ended). */
-  static void compose(Object id, String text) {
+  public static void compose(Object id, String text) {
     if (ON) {
       line(
           id, "compose", Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)));
@@ -51,7 +51,7 @@ final class TermLog {
   }
 
   /** Terminal {@code id} was resized to {@code columns} by {@code rows}. */
-  static void size(Object id, int columns, int rows) {
+  public static void size(Object id, int columns, int rows) {
     if (ON) {
       line(id, "size", columns + "x" + rows);
     }

@@ -21,6 +21,7 @@ import lotus.api.Indent;
 import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.Theme;
+import lotus.pad.terminal.TermPrefs;
 
 /**
  * The user's settings for Lotuspad (the model's key and name are in {@code AgentSettings}): the

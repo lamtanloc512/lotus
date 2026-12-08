@@ -46,6 +46,8 @@ import lotus.kit.Kit;
 import lotus.kit.TermColors;
 import lotus.kit.Theme;
 import lotus.kit.Type;
+import lotus.pad.terminal.TermLog;
+import lotus.pad.terminal.TermPrefs;
 import lotus.process.Exit;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;

@@ -28,6 +28,7 @@ import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Kit;
 import lotus.kit.Look;
+import lotus.pad.terminal.TermPrefs;
 import lotus.render.SkiaText;
 
 /**

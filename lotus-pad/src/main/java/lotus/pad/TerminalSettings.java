@@ -8,6 +8,7 @@ import static lotus.pad.SettingsCatalog.text;
 import static lotus.pad.SettingsCatalog.toggle;
 
 import java.util.List;
+import lotus.pad.terminal.TermPrefs;
 
 /**
  * The settings of the Terminal pages kept in {@link Options}, as {@link SettingsCatalog} lists

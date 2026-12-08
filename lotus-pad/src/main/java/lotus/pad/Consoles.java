@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import lotus.core.vt.Screen;
 import lotus.core.vt.TermFeed;
 import lotus.core.vt.Terminal;
+import lotus.pad.terminal.TermLog;
 import lotus.process.Io;
 import lotus.process.Launch;
 import lotus.process.ProcessEvent;

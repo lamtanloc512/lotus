@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import lotus.pad.terminal.TermPrefs;
 
 /**
  * The project configuration files the user trusts to start programs, each by its path and the
