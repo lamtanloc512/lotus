@@ -240,6 +240,20 @@ Các lần resize bằng script bị System Events điều nhịp (khoảng 30 m
 - **Mỗi phím gõ wrap lại mọi dòng.** Display map của file có wrap được dựng lại sau mỗi lần sửa, đọc mọi dòng qua rope. Giờ nó được dựng từ map của văn bản trước lần sửa: các dòng không bị đụng giữ nguyên hàng, các dòng phía sau dời đi đúng độ dài lần sửa (`DisplayMap.of(old, …)`, law trong `DisplayMapLawsTest`).
 - **Vẫn tốn theo mỗi phím:** `Runnables` đọc cả file để tìm nút chạy sau mỗi lần sửa.
 
+### Bảng thư mục đọc như một dự án (mới)
+
+`TreeBench` (trong test của `lotus-pad`) mở repository này ở chế độ Editor, mở các package main và test của `lotus-pad` (368 dòng) rồi đo một khung hình dựng lại mọi dòng, một khung hình giữ nguyên các dòng, và riêng `PadView.rows`, trên dev (trước ADR 0091) và sau đó:
+
+| Trường hợp | Trước | Sau |
+|---|---|---|
+| Khung hình, dựng lại mọi dòng | 6,9 ms | 7,1 ms |
+| Khung hình, giữ các dòng | 4,5 ms | 4,5 ms |
+| `PadView.rows` | 3,34 ms | 3,38 ms |
+
+Bản đầu tốn gấp đôi (`PadView.rows` 6,9 ms): mỗi dòng package hỏi bộ lọc của bảng (`Workbench.shown`, một lần sắp xếp và các glob loại trừ) về toàn bộ danh sách của nó để xem có phải chỉ chứa một thư mục. Giờ `Tree.chain` dừng ở danh sách có hơn một mục không ẩn bằng dấu chấm, trước khi hỏi bộ lọc. `LongBench frames` ở 2.000 mục không đổi (view 0,88 / 1,25 ms trước, 0,95 / 1,15 ms sau; wheel 0,04 ms).
+
+- **Vẫn theo từng khung hình:** `PadView.rows` hỏi `Workbench.shown` cho danh sách của mọi thư mục đang mở ở mỗi khung hình (3,3 ms với 368 dòng, có từ trước thay đổi này).
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

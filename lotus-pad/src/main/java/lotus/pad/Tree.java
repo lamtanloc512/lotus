@@ -347,7 +347,9 @@ final class Tree {
   /**
    * The folders a package row shows, {@code folder} first: while the last holds, as the panel shows
    * it, exactly one entry and that a folder that is no root, that folder follows. One folder when
-   * the last's listing is not known.
+   * the last's listing is not known. A listing with more than one entry not hidden by a dot ends
+   * the chain before the panel's filters are asked, so a wide package costs a scan of its names,
+   * not a sort.
    */
   static List<Path> chain(Pad.Model m, Path folder) {
     var out = new ArrayList<Path>();
@@ -355,7 +357,7 @@ final class Tree {
     var facts = m.projects().tree();
     for (int i = 0; i < CHAIN; i++) {
       var listing = m.listings().get(out.getLast());
-      if (listing == null) {
+      if (listing == null || single(listing).isEmpty()) {
         break;
       }
       var shown = Workbench.shown(m, listing);

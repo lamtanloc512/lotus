@@ -240,6 +240,20 @@ The scripted resizes are paced by System Events (about 30 ms each), so the time 
 - **A key rewrapped every line.** The display map of a wrapped file was made anew after each edit, reading every line through the rope. It is now made from the map of the text before the edit: lines the edit did not touch keep their rows, those after it move by the edit's length (`DisplayMap.of(old, …)`, law in `DisplayMapLawsTest`).
 - **Still per key:** `Runnables` reads the whole file for run buttons after each edit.
 
+### The folder panel read as a project (new)
+
+`TreeBench` (in `lotus-pad`'s tests) opens this repository in the Editor view with `lotus-pad`'s main and test packages open (368 rows) and times a frame that builds every row again, a frame that keeps them, and `PadView.rows` alone, on dev (before ADR 0091) and after it:
+
+| Case | Before | After |
+|---|---|---|
+| Frame, every row built again | 6.9 ms | 7.1 ms |
+| Frame, rows kept | 4.5 ms | 4.5 ms |
+| `PadView.rows` | 3.34 ms | 3.38 ms |
+
+The first cut cost twice as much (`PadView.rows` 6.9 ms): every package row asked the panel's filters (`Workbench.shown`, a sort and the exclusion globs) for its whole listing to see whether it holds one folder. `Tree.chain` now stops at a listing with more than one entry not hidden by a dot before it asks them. `LongBench frames` at 2,000 items is unchanged (view 0.88 / 1.25 ms before, 0.95 / 1.15 ms after; wheel 0.04 ms).
+
+- **Still per frame:** `PadView.rows` asks `Workbench.shown` for every open folder's listing on every frame (3.3 ms at 368 rows, before this change too).
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:
