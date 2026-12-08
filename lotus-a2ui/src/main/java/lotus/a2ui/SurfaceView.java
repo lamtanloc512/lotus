@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Color;
@@ -66,18 +67,40 @@ public final class SurfaceView {
 
   /**
    * What a host gives the view besides the surface: the pictures it has for {@code Image}
-   * addresses, and whether the block is still being written (missing components are then left out
-   * rather than named).
+   * addresses, whether the block is still being written (missing components are then left out
+   * rather than named), and whether the surface is locked: answered, or shown again later.
+   *
+   * <p>A locked surface is read only: its inputs show their values and take neither focus nor
+   * input, its buttons and sliders send nothing, and every button but the {@code pressed} one (the
+   * action, by name, that answered it) is dimmed. Tabs, modals and links still open, since they
+   * change nothing an action sends.
    *
    * @param images the picture for an address, if the host has it
    * @param writing whether the surface's text is still coming
+   * @param locked whether the surface is read only
+   * @param pressed the name of the action that answered it, if one did
    */
-  public record Assets(Function<String, Optional<Image>> images, boolean writing) {
+  public record Assets(
+      Function<String, Optional<Image>> images,
+      boolean writing,
+      boolean locked,
+      Optional<String> pressed) {
     /** No pictures, a whole block. */
     public static final Assets NONE = new Assets(a -> Optional.empty(), false);
 
     public Assets {
       Objects.requireNonNull(images, "images");
+      Objects.requireNonNull(pressed, "pressed");
+    }
+
+    /** A surface that is not locked. */
+    public Assets(Function<String, Optional<Image>> images, boolean writing) {
+      this(images, writing, false, Optional.empty());
+    }
+
+    /** These assets with the surface locked, answered by action {@code pressed} if any. */
+    public Assets locked(Optional<String> pressed) {
+      return new Assets(images, writing, true, pressed);
     }
   }
 
@@ -670,6 +693,14 @@ public final class SurfaceView {
             variant,
             Kit.Size.SM);
       }
+      if (assets.locked()) {
+        var press = action(id, o, scope);
+        var still = still(k.button(label, send(press), variant, Kit.Size.SM));
+        boolean answer =
+            press instanceof Signal.Acted a
+                && assets.pressed().filter(a.name()::equals).isPresent();
+        return answer ? still : still.style(Style.empty().opacity(0.5f));
+      }
       var wrong = failing(o, scope);
       if (!wrong.isEmpty() || !failures(o, scope).isEmpty()) {
         var tried =
@@ -751,6 +782,10 @@ public final class SurfaceView {
       var variant = o.text("variant").orElse("shortText");
       boolean date = "DateTimeInput".equals(o.text("component").orElse(""));
       var placeholder = o.text("placeholder").orElse(date ? dateHint(o) : "");
+      if (assets.locked()) {
+        var shown = "obscured".equals(variant) ? masked(current) : current;
+        return labelled(string(o, "label", scope), frozen(shown, placeholder, variant));
+      }
       Node<M> input =
           switch (variant) {
             case "longText" -> {
@@ -850,9 +885,10 @@ public final class SurfaceView {
     Node<M> checkBox(String id, Json.Obj o, String scope) {
       var on = bool(o, "value", scope);
       var path = bound(id, o, "value", scope);
+      var toggle = k.toggle(on, send(new Signal.Changed(s.id(), path, new Json.Bool(!on))));
       return k.ui()
           .row(
-              k.toggle(on, send(new Signal.Changed(s.id(), path, new Json.Bool(!on)))),
+              assets.locked() ? still(toggle) : toggle,
               k.body(string(o, "label", scope).orElse("")).color(k.theme().foreground()))
           .gap(k.theme().space(2))
           .align(Align.CENTER);
@@ -887,16 +923,17 @@ public final class SurfaceView {
           next.add(new Json.Str(v));
         }
         var press = send(new Signal.Changed(s.id(), path, new Json.Arr(next)));
-        options.add(
+        var option =
             chips
                 ? k.chip(label, on, press, Kit.Size.SM)
-                : many ? k.checkbox(label, on, press) : k.radio(label, on, press));
+                : many ? k.checkbox(label, on, press) : k.radio(label, on, press);
+        options.add(assets.locked() ? still(option) : option);
       }
       Node<M> list =
           chips
               ? rowOf(options).gap(k.theme().space(1.5f)).wraps()
               : columnOf(options).gap(k.theme().space(0.5f));
-      if (bool(o, "filterable", scope)) {
+      if (bool(o, "filterable", scope) && !assets.locked()) {
         var search =
             k.input(
                 filter,
@@ -921,26 +958,25 @@ public final class SurfaceView {
             double snapped = Math.clamp(Math.round((at - min) / step) * step + min, min, max);
             return send(new Signal.Changed(s.id(), path, new Json.Num(decimal(snapped))));
           };
-      var track =
+      var done =
           k.ui()
-              .row(
-                  k.ui()
-                      .row(k.ui().row().height(6).grow(1).background(t.primary()))
-                      .grow(fill)
-                      .height(16)
-                      .align(Align.CENTER)
-                      .onDrag(Axis.ROW, drag),
-                  k.ui()
-                      .row(k.ui().row().height(6).grow(1).background(t.muted()))
-                      .grow(1 - fill)
-                      .height(16)
-                      .align(Align.CENTER)
-                      .onDrag(Axis.ROW, drag))
+              .row(k.ui().row().height(6).grow(1).background(t.primary()))
+              .grow(fill)
               .height(16)
-              .radius(3)
-              .grow(1)
-              .clip()
-              .cursor(Cursor.HAND);
+              .align(Align.CENTER);
+      var left =
+          k.ui()
+              .row(k.ui().row().height(6).grow(1).background(t.muted()))
+              .grow(1 - fill)
+              .height(16)
+              .align(Align.CENTER);
+      var track =
+          assets.locked()
+              ? k.ui().row(done, left)
+              : k.ui()
+                  .row(done.onDrag(Axis.ROW, drag), left.onDrag(Axis.ROW, drag))
+                  .cursor(Cursor.HAND);
+      track = track.height(16).radius(3).grow(1).clip();
       var less =
           k.button(
               "−",
@@ -957,6 +993,10 @@ public final class SurfaceView {
                       s.id(), path, new Json.Num(decimal(Math.min(max, value + step))))),
               Kit.Variant.GHOST,
               Kit.Size.XS);
+      if (assets.locked()) {
+        less = still(less);
+        more = still(more);
+      }
       var row =
           k.ui()
               .row(
@@ -964,6 +1004,40 @@ public final class SurfaceView {
               .gap(t.space(2))
               .align(Align.CENTER);
       return labelled(string(o, "label", scope), row);
+    }
+
+    /**
+     * {@code box} as it looks, sending nothing and taking no focus: no handlers, a hover and press
+     * that keep its rest colour, and disabled for screen readers.
+     */
+    private Node.Box<M> still(Node.Box<M> box) {
+      var rest = Style.empty().background(box.style().background().orElse(Color.TRANSPARENT));
+      return new Node.Box<M>(box.axis(), box.children(), box.style(), List.of())
+          .hover(rest)
+          .active(rest)
+          .access(Access.empty().disabled(true));
+    }
+
+    /** A text field's frame showing {@code text} (or {@code placeholder}, muted) as plain text. */
+    private Node<M> frozen(String text, String placeholder, String variant) {
+      var t = k.theme();
+      var m = k.metrics(Kit.Size.DEFAULT);
+      var shown =
+          k.ui()
+              .text(text.isEmpty() ? placeholder : text)
+              .fontFamily(t.fonts().sans())
+              .fontSize(m.text())
+              .lineHeight(m.leading())
+              .color(text.isEmpty() ? t.mutedForeground() : t.foreground());
+      if (!"longText".equals(variant)) {
+        return k.framed(shown.noWrap().grow(1), Kit.Size.DEFAULT).clip();
+      }
+      return k.ui()
+          .row(shown.grow(1))
+          .padding(Insets.symmetric(t.space(1.5f), t.space(3)))
+          .radius(t.radiusMd())
+          .border(1, t.fieldBorder())
+          .background(t.fieldBackground());
     }
 
     private Node<M> labelled(Optional<String> label, Node<M> control) {
