@@ -26,7 +26,9 @@ import lotus.api.Ui;
  * <p>One {@link #frame()}:
  *
  * <ol>
- *   <li>apply every message queued before the frame began, in order, through {@code update};
+ *   <li>apply every message queued before the frame began, in order, through {@code update}; two in
+ *       a row that the program joins ({@link Program#joins}) are applied as the one it joins them
+ *       into, so pieces of a stream that came within one frame are one step;
  *   <li>start the commands those updates returned;
  *   <li>render and lay out the new state, the layout taking over what the last one found for the
  *       nodes the new tree shares with it ({@link Layout#measure(Node, Size, TextMeasurer,
@@ -254,6 +256,15 @@ public final class Loop<S, M> implements AutoCloseable {
     boolean failed = false;
     for (int i = 0; i < n; i++) {
       var message = queue.poll();
+      while (i + 1 < n) {
+        var joined = join(message, queue.peek());
+        if (joined.isEmpty()) {
+          break;
+        }
+        queue.poll();
+        i++;
+        message = joined.get();
+      }
       boolean fromFault = telling.remove(message);
       last = Fault.nameOf(message);
       probe.begin("update", last);
@@ -279,6 +290,22 @@ public final class Loop<S, M> implements AutoCloseable {
     }
     draw().ifPresent(m -> measured = m);
     return true;
+  }
+
+  /**
+   * The one message that does what {@code first} then {@code second} do, if the program has one;
+   * never for a message that tells of a fault. A join that throws joins nothing.
+   */
+  private Optional<M> join(M first, M second) {
+    if (second == null || telling.contains(first) || telling.contains(second)) {
+      return Optional.empty();
+    }
+    try {
+      return program.joined(first, second);
+    } catch (RuntimeException | Error e) {
+      faults.add(Fault.of(Fault.Phase.UPDATE, Fault.nameOf(first), e));
+      return Optional.empty();
+    }
   }
 
   /**
