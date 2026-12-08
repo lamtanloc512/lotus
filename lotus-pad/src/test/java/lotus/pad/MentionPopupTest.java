@@ -17,6 +17,7 @@ import lotus.agent.Skills;
 import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.core.Headless;
+import lotus.core.Interaction;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -168,13 +169,16 @@ class MentionPopupTest {
   }
 
   @Example
-  void aPathWithSpacesIsQuotedAndBecomesAChip() {
+  void aPathWithSpacesIsQuotedAndShowsAsAChip() {
     var app = start(new Keeping());
     app.type("@plan").settle();
     assertThat(chosen(app)).isEqualTo("my notes/Plan b.md");
     app.key("enter").settle();
     assertThat(app.state().harness().draft()).isEqualTo("@\"my notes/Plan b.md\" ");
-    assertThat(app.dump()).contains("text \"Plan b.md\"");
+    assertThat(app.overlay().editors().values())
+        .as("the quoted mention is one chip in the text")
+        .flatExtracting(Interaction.EditorView::pills)
+        .hasSize(1);
   }
 
   @Example

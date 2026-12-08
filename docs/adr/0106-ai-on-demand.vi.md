@@ -14,6 +14,14 @@
 - **Những chỗ sẽ hỏi:** Send từ ô soạn tin (`Harness.Send` kèm id của session; bản nháp vẫn nằm trong ô soạn tin; các lệnh slash chỉ đổi cửa sổ như `/new`, `/clear`, `/mode`, `/model`, `/help` thì không hỏi), Compact Conversation, sửa inline bằng ⌘K (`InlineEdit.Ask`, giữ lại câu lệnh đã gõ), Suggest để viết commit message và Send Queue to Agent trong màn review (`Review.Suggest`, `Review.Send`, hiện đè lên màn review), và Draft with the agent trong form thêm mới (`Customize.Draft`, hiện đè lên form). Mở view Agent hay một session thì không cần model; ở đó hiện thẻ cài đặt. `Harness.unready`, dùng ở những chỗ không giữ việc nào, giờ mở dialog không kèm việc nào, thay cho thông báo "Set up a model first" trước đây.
 - **Không có gì tự chạy hay tự hỏi.** Khi chưa có model, gợi ý sửa code (edit prediction) không làm gì (`Predict.typed`, `Predict.Due`): không hỏi, không báo, không gửi request. Lúc khởi động, hạn mức của backend chỉ được đọc khi đã có model (`Harness.startLimits`). Danh sách model thì vốn đã chỉ được tải khi có model. Lúc khởi động chỉ còn việc đọc file trên máy (model đã lưu, hạn mức, form, bot, session, phần cài đặt đã import) và tìm chương trình `claude` và `codex`.
 
+## Escape và Agent view (2026-12-08)
+
+Escape đóng hộp thoại thiết lập dù focus đang ở đâu (gốc cửa sổ bắt phím này khi hộp thoại mở, `PadView`), và khi hộp
+thoại che inline assist, Escape đóng hộp thoại và giữ assist (`InlineEdit.Discard`). Agent view không vẽ thẻ thiết lập
+trong transcript khi hộp thoại đang mở (`Connect.asking`), nên phần thiết lập chỉ hiện một lần. Test trong
+`AiOnDemandTest`.
+
+
 ## Hệ quả
 
 - Người dùng mới mở thư mục và soạn thảo ngay. Lần đầu dùng tính năng AI, họ được hỏi chọn model, rồi việc họ định làm được thực hiện.

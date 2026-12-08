@@ -48,3 +48,15 @@ cho cùng state) và `MentionPopupTest` (các phím, cú nhấn, thư mục, ngo
 → 1,36 và 1,45 ms, layout 0,41 và 0,37 → 0,27 và 0,32 ms; ở 2.000 mục, view 1,74 và 1,60 → 1,91 và 1,47 ms, layout 0,36
 và 0,36 → 0,48 và 0,43 ms (237 → 242 KB mỗi lần gọi). Update giữ ở 0,05 tới 0,06 ms. Phiên bản mới đặt thêm một box
 (357 và 361): cột chứa popup và khung soạn tin.
+
+### Mention của file nằm đúng chỗ đã viết (2026-12-08)
+
+Mention của file từng là chip phía trên chữ và vẫn nằm trong chữ dạng `@path`, nên hiện hai lần; đưa nó lên trên còn
+làm gãy câu chứa nó và đảo thứ tự các mention. Giờ chỉ hình mới là chip phía trên chữ (đường dẫn vẫn ẩn như trước).
+Mention của file nằm đúng chỗ đã viết và được vẽ thành chip ngay trong chữ: khung soạn tin phủ một paint lên nó
+(`Paints`, màu primary trên nền nhạt của chính màu đó), và editor vẽ paint nào có nền thành một pill sau chữ, như vẽ
+pill của inlay (`Editors`, `pills` của `Interaction.EditorView`). Mention không dẫn tới file nào là chữ thường. Trong
+bubble của yêu cầu đã gửi, mention cũng nằm tại chỗ, vẽ thành link mở file (`HarnessView.words`, đoạn giữa hai dấu
+backtick là một mention, qua `MarkdownView.flow`). Test: `InlayEditorTest.aPaintWithABackgroundHasAPillBehindItsTextAndOneWithoutHasNone`,
+`ComposerAttachmentsTest` (hình ở trên và file trong chữ, mention theo thứ tự đã viết, mention không có file thì không
+thành chip, bubble giữ mention tại chỗ), `MentionPopupTest.aPathWithSpacesIsQuotedAndShowsAsAChip`.

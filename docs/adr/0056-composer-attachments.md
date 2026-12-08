@@ -51,3 +51,16 @@ not send while the popup shows). `LongBench frames`, two runs on each revision o
 at 500 items, view 1.55 and 1.54 → 1.36 and 1.45 ms, layout 0.41 and 0.37 → 0.27 and 0.32 ms; at 2,000 items, view
 1.74 and 1.60 → 1.91 and 1.47 ms, layout 0.36 and 0.36 → 0.48 and 0.43 ms (237 → 242 KB a call). Update stays at 0.05
 to 0.06 ms. The new revision places one box more (357 and 361): the column that holds the popup and the composer.
+
+### A file's mention stays where it was written (2026-12-08)
+
+A file's mention was a chip above the text and stayed in the text as `@path` too, so it showed twice, and moving it
+above the text broke the sentence it was in and the order the mentions were written in. Now only a picture is a chip
+above the text (its reference hidden, as before). A file's mention stays where it was written and is drawn as a chip in
+the text: the composer lays a paint over it (`Paints`, in the primary colour on a tint of it), and an editor draws a
+paint whose style has a background as a pill behind its text, as it draws an inlay's (`Editors`, the `pills` of
+`Interaction.EditorView`). A mention of no file is plain text. In a sent request's bubble the mention stays in place
+too, drawn as a link that opens the file (`HarnessView.words`, a span between backticks that is one mention, through
+`MarkdownView.flow`). Tests: `InlayEditorTest.aPaintWithABackgroundHasAPillBehindItsTextAndOneWithoutHasNone`,
+`ComposerAttachmentsTest` (a picture above and a file in the text, the mentions in the order written, a mention of no
+file is no chip, the bubble keeps the mention where it was), `MentionPopupTest.aPathWithSpacesIsQuotedAndShowsAsAChip`.

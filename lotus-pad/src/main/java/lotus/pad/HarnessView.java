@@ -46,6 +46,7 @@ import lotus.api.Indent;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Offstage;
+import lotus.api.Paints;
 import lotus.api.Platform;
 import lotus.api.Role;
 import lotus.api.ScrollAnchor;
@@ -244,7 +245,7 @@ final class HarnessView {
     // enters) and an
     // item that grows (a reply streaming in) or a status line that moves down stays the same node
     var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
-    if (!h.ready()) {
+    if (!h.ready() && !Connect.asking(m)) {
       keyed.add(setup(h, k).key("setup"));
     }
     if (s.items().isEmpty()) {
@@ -2132,7 +2133,8 @@ final class HarnessView {
 
   /**
    * What the user said, as a request's or a steer's bubble holds it: the pictures it mentions above
-   * its text, which no longer names them; a press opens one.
+   * its text, which no longer names them, a press opening one; a file it mentions stays where it
+   * was written, drawn as a link that opens it.
    */
   static Node.Box<Pad.Msg> said(String text, Path root, Kit<Pad.Msg> k) {
     return said(text, Map.of(), root, k);
@@ -2156,6 +2158,15 @@ final class HarnessView {
     for (var mention : Mentions.of(text).reversed()) {
       var file = mentioned(root, mention.path()).filter(f -> held(f) != Held.NONE);
       var image = file.flatMap(HarnessView::picture);
+      var written = said.substring(mention.start(), mention.end());
+      if (file.isPresent() && image.isEmpty() && written.indexOf('`') < 0) {
+        said =
+            said.substring(0, mention.start())
+                + "`"
+                + written
+                + "`"
+                + said.substring(mention.end());
+      }
       if (image.isPresent()) {
         said = withoutImage(said, mention);
         var shown = image.get();
@@ -2566,6 +2577,43 @@ final class HarnessView {
         .clip();
   }
 
+  /**
+   * A user's words: plain text, a span between backticks drawn as code, or as a link to its file
+   * when it is a file's mention (which a bubble shows where it was written), a line break kept.
+   * Text with no backtick, or an odd number of them, is one text.
+   */
+  private static Node<Pad.Msg> words(String text, Kit<Pad.Msg> k) {
+    var parts = text.split("`", -1);
+    if (parts.length < 3 || parts.length % 2 == 0) {
+      return k.body(text).color(k.theme().foreground());
+    }
+    var spans = new ArrayList<Markdown.Span>();
+    for (int i = 0; i < parts.length; i++) {
+      var lines = parts[i].split("\n", -1);
+      for (int j = 0; j < lines.length; j++) {
+        if (j > 0) {
+          spans.add(new Markdown.Break());
+        }
+        if (lines[j].isEmpty()) {
+          continue;
+        }
+        var mention = i % 2 == 1 ? Mentions.of(lines[j]) : List.<Mentions.Mention>of();
+        spans.add(
+            mention.size() == 1
+                    && mention.getFirst().end() - mention.getFirst().start() == lines[j].length()
+                ? new Markdown.Text(
+                    lines[j], false, false, false, Optional.of(mention.getFirst().path()))
+                : new Markdown.Text(lines[j], false, false, i % 2 == 1, Optional.empty()));
+      }
+    }
+    var look =
+        new MarkdownView.Look(
+            Type.SM,
+            (f, i) -> codeBlock(f, SyntaxTheme.of(k.theme()), k),
+            Harness.OpenChatLink::new);
+    return MarkdownView.flow(spans, Type.SM, null, look, k);
+  }
+
   private static final Pattern ITEM = Pattern.compile("^(\\s*)([-*\u2022]|\\d+[.)])\\s+(.*)$");
 
   /**
@@ -2581,7 +2629,7 @@ final class HarnessView {
     Runnable flush =
         () -> {
           if (!para.toString().isBlank()) {
-            blocks.add(k.body(para.toString().strip()).color(t.foreground()));
+            blocks.add(words(para.toString().strip(), k));
           }
           para.setLength(0);
         };
@@ -2594,7 +2642,7 @@ final class HarnessView {
         blocks.add(
             ui.row(
                     ui.row(k.body(marker).color(t.mutedForeground())).width(t.space(5)),
-                    k.body(m.group(3)).color(t.foreground()).grow(1))
+                    ui.row(words(m.group(3), k)).grow(1))
                 .padding(Insets.of(0, 0, 0, t.space(4) * depth)));
       } else if (line.isBlank()) {
         flush.run();
@@ -3527,18 +3575,19 @@ final class HarnessView {
         });
   }
 
-  /** The composer text and chips, with the image references to keep when the text is edited. */
+  /**
+   * The composer's text, the chips above it and the paints over it, with the picture references the
+   * text no longer shows, kept when it is edited.
+   */
   private record ComposerAttachments(
-      String session, List<Node.Keyed<Pad.Msg>> chips, String text, String images) {
+      String session, List<Node.Keyed<Pad.Msg>> chips, String text, Paints paints, String refs) {
     Harness.Draft edit(String edited) {
       return new Harness.Draft(
-          session, images.isEmpty() ? edited : edited.isEmpty() ? images : edited + " " + images);
+          session, refs.isEmpty() ? edited : edited.isEmpty() ? refs : edited + " " + refs);
     }
   }
 
-  /**
-   * Removes an image reference and its separator, including the leading space on an appended image.
-   */
+  /** Removes a mention and its separator, including the leading space on an appended one. */
   private static String withoutImage(String text, Mentions.Mention mention) {
     int start = mention.start();
     if (mention.end() == text.length() && start > 0 && text.charAt(start - 1) == ' ') {
@@ -3548,17 +3597,17 @@ final class HarnessView {
   }
 
   /**
-   * The files and pictures {@code draft} mentions ({@link Mentions}), a chip each above the text: a
-   * picture shows itself and hides its reference from the editor, a file shows its name and lines.
-   * A press opens it, the X takes the mention out of the draft. Only a file that is there gets a
-   * chip.
+   * The files and pictures {@code draft} mentions ({@link Mentions}): a picture is a chip above the
+   * text showing itself, whose reference the editor no longer shows, and a file that is there stays
+   * where it was written, drawn as a chip in the text (a paint with a background). A press on a
+   * picture's chip opens it, its X takes the mention out of the draft.
    */
   private static ComposerAttachments attached(Pad.Model m, String draft, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var chips = new ArrayList<Node.Keyed<Pad.Msg>>();
     var hidden = new ArrayList<Mentions.Mention>();
-    var images = new StringJoiner(" ");
+    var refs = new StringJoiner(" ");
     for (var mention : Mentions.of(draft)) {
       var file = mentioned(m.root(), mention.path());
       if (file.isEmpty() || held(file.get()) == Held.NONE) {
@@ -3566,30 +3615,22 @@ final class HarnessView {
       }
       var path = file.get();
       var image = picture(path);
-      if (image.isPresent()) {
-        hidden.add(mention);
-        images.add(draft.substring(mention.start(), mention.end()));
+      if (image.isEmpty()) {
+        continue;
       }
-      Node<Pad.Msg> lead =
-          image
-              .<Node<Pad.Msg>>map(p ->
-                  ui.picture(p)
-                      .fit(Node.Picture.Fit.SCALE_DOWN)
-                      .size(CHIP, CHIP)
-                      .background(t.mutedForeground().withAlpha(0.25f)))
-              .orElseGet(() ->
-                  ui.row(PadView.fileGlyph(k, mention.label(), 16))
-                      .width(CHIP)
-                      .height(CHIP)
-                      .align(Align.CENTER));
-      var without =
-          image.isPresent() ? withoutImage(draft, mention) : Mentions.without(draft, mention);
+      hidden.add(mention);
+      refs.add(draft.substring(mention.start(), mention.end()));
       chips.add(
           ui.row(
-                  lead,
+                  ui.picture(image.get())
+                      .fit(Node.Picture.Fit.SCALE_DOWN)
+                      .size(CHIP, CHIP)
+                      .background(t.mutedForeground().withAlpha(0.25f)),
                   k.text(mention.label(), Type.XS).color(t.foreground()).maxLines(1).maxWidth(180),
                   k.iconButton(
-                      Icons.X, new Harness.Draft(m.harness().session().id(), without), Kit.Size.XS))
+                      Icons.X,
+                      new Harness.Draft(m.harness().session().id(), withoutImage(draft, mention)),
+                      Kit.Size.XS))
               .gap(t.space(1.5f))
               .align(Align.CENTER)
               .padding(t.space(1))
@@ -3603,7 +3644,15 @@ final class HarnessView {
     for (var mention : hidden.reversed()) {
       text = withoutImage(text, mention);
     }
-    return new ComposerAttachments(m.harness().session().id(), chips, text, images.toString());
+    var look = Style.empty().color(t.primary()).background(t.primary().withAlpha(0.14f));
+    var paints = new ArrayList<Paints.Paint>();
+    for (var mention : Mentions.of(text)) {
+      if (mentioned(m.root(), mention.path()).filter(f -> held(f) != Held.NONE).isPresent()) {
+        paints.add(new Paints.Paint(mention.start(), mention.end(), look));
+      }
+    }
+    return new ComposerAttachments(
+        m.harness().session().id(), chips, text, Paints.of(paints), refs.toString());
   }
 
   /** Where a mention's path leads: itself when absolute, else in the project's folder. */
@@ -3650,6 +3699,7 @@ final class HarnessView {
     boolean modifierSends = options.bool(GitAiSettings.MODIFIER_SENDS);
     var editor =
         ui.editor(attachments.text(), attachments::edit)
+            .paints(attachments.paints())
             .label("Message")
             .lineNumbers(false)
             .lists(true)

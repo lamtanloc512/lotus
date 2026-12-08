@@ -244,13 +244,17 @@ final class PadView {
   /**
    * The app's shortcuts, on the window's root so they work with nothing focused, and the program
    * told which strokes of a sequence wait for the rest; while an {@link Alerts alert} is open, only
-   * Escape, which cancels it.
+   * Escape, which cancels it; while the setup dialog ({@link Connect}) is open, Escape closes it
+   * wherever the focus is.
    */
   private static Node.Box<Msg> keys(Node.Box<Msg> box, Model m) {
     if (m.toasts()
         .alert()
         .isPresent()) { // an alert is answered before anything else: the app's keys wait
       return box.onKey("escape", new Alerts.Cancel());
+    }
+    if (Connect.asking(m)) {
+      box = box.onKey("escape", new Harness.CloseDialog());
     }
     return contextKeys(box, m, Keymap.Context.APP).onChord(UserKeys.Waiting::new);
   }

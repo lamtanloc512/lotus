@@ -69,6 +69,11 @@ final class Connect {
     return ask(m, Optional.of(then));
   }
 
+  /** Whether the setup dialog is open in {@code m}. */
+  static boolean asking(Pad.Model m) {
+    return m.harness().dialog().filter(Open.class::isInstance).isPresent();
+  }
+
   /** {@code m} with the setup dialog closed and its action forgotten, the covered dialog back. */
   static Pad.Model closed(Pad.Model m) {
     var h = m.harness();

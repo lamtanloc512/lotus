@@ -17,6 +17,7 @@ import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -99,6 +100,11 @@ class ComposerAttachmentsTest {
         .size();
   }
 
+  /** The chips drawn in the composer's text: a pill behind each mention of a file. */
+  private static int pills(Headless<Pad.Model, Pad.Msg> app) {
+    return app.overlay().editors().values().stream().mapToInt(v -> v.pills().size()).sum();
+  }
+
   /** The chips above the text: one pressable row per mention that leads to a file. */
   private static int chips(Headless<Pad.Model, Pad.Msg> app) {
     return find(
@@ -113,18 +119,18 @@ class ComposerAttachmentsTest {
   }
 
   @Example
-  void aDraftMentionsAPictureAndAFileAndTheXFindsTheDraftLessOne() {
+  void aPictureIsAChipAboveTheTextAndAFileAChipInIt() {
     var app = start();
     app.type("@logo.png @Greeting.java ").settle();
     assertThat(app.state().harness().draft()).isEqualTo("@logo.png @Greeting.java ");
     assertThat(thumbnails(app)).isEqualTo(1);
-    assertThat(app.dump()).contains("text \"logo.png\"").contains("text \"Greeting.java\"");
-    assertThat(chips(app)).isEqualTo(2);
+    assertThat(chips(app)).isEqualTo(1);
+    assertThat(composerText(app)).isEqualTo("@Greeting.java ");
+    assertThat(pills(app)).isEqualTo(1);
 
     app.send(new Harness.Draft("@logo.png ")).settle();
     assertThat(thumbnails(app)).isEqualTo(1);
-    assertThat(chips(app)).isEqualTo(1);
-    assertThat(app.dump()).contains("text \"logo.png\"").doesNotContain("text \"Greeting.java\"");
+    assertThat(pills(app)).isZero();
   }
 
   @Example
@@ -160,6 +166,53 @@ class ComposerAttachmentsTest {
     app.click(remove.x(), remove.y()).settle();
     assertThat(thumbnails(app)).isZero();
     assertThat(app.state().harness().draft()).isEqualTo("Compare this image");
+  }
+
+  @Example
+  void aFileMentionStaysWhereItWasWrittenAsAChip() {
+    var app = start();
+    app.type("fix @Greeting.java ").settle();
+    assertThat(chips(app)).isZero();
+    assertThat(pills(app)).isEqualTo(1);
+    assertThat(composerText(app)).isEqualTo("fix @Greeting.java ");
+    app.type("now").settle().type("!").settle();
+    assertThat(composerText(app)).isEqualTo("fix @Greeting.java now!");
+    assertThat(Harness.request(app.state().harness().draft())).isEqualTo("fix @Greeting.java now!");
+  }
+
+  @Example
+  void mentionsKeepTheOrderTheyWereWrittenIn() throws IOException {
+    Files.writeString(root.resolve("README.md"), "read me\n");
+    var app = start();
+    app.type("bump @logo.png in @Greeting.java and @README.md ").settle();
+    assertThat(composerText(app)).isEqualTo("bump in @Greeting.java and @README.md ");
+    assertThat(pills(app)).isEqualTo(2);
+  }
+
+  @Example
+  void aMentionOfNoFileIsNoChip() {
+    var app = start();
+    app.type("see @Nothing.java please").settle();
+    assertThat(pills(app)).isZero();
+    assertThat(composerText(app)).isEqualTo("see @Nothing.java please");
+  }
+
+  @Example
+  void theBubbleShowsAMentionedFileWhereItWasWritten() {
+    var said = HarnessView.said("fix @Greeting.java now", root, Kit.of(Theme.light()));
+    var texts = new ArrayList<String>();
+    collect(said, texts);
+    assertThat(String.join("", texts)).contains("fix").contains("@Greeting.java").contains("now");
+    assertThat(String.join("", texts)).doesNotContain("`");
+  }
+
+  private static void collect(Node<Pad.Msg> node, List<String> out) {
+    switch (node) {
+      case Node.Text<Pad.Msg> t -> out.add(t.content());
+      case Node.Box<Pad.Msg> b -> b.children().forEach(c -> collect(c, out));
+      case Node.Keyed<Pad.Msg> k -> collect(k.node(), out);
+      default -> {}
+    }
   }
 
   private static String composerText(Headless<Pad.Model, Pad.Msg> app) {

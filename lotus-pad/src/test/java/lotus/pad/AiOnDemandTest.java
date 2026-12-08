@@ -344,6 +344,39 @@ class AiOnDemandTest {
     assertThat(agent.work).containsExactly("signInCodex", "summarize");
   }
 
+  /** Escape closes the setup wherever the focus is: in the ⌘K bar, which stays, or the composer. */
+  @Example
+  void escapeClosesTheSetupWhereverTheFocusIs() {
+    var app = launch(new Spy());
+    app.send(new Pad.Open(root.resolve("a.txt"))).settle();
+    app.send(new InlineEdit.Show())
+        .send(new InlineEdit.Text("make it loud"))
+        .send(new InlineEdit.Ask())
+        .settle();
+    assertThat(asking(app)).isTrue();
+    app.key("escape").settle();
+    assertThat(asking(app)).isFalse();
+    assertThat(app.state().code().inline()).isPresent();
+
+    app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+    app.send(new Harness.Draft("Say hi")).send(new Harness.Send()).settle();
+    assertThat(asking(app)).isTrue();
+    app.key("escape").settle();
+    assertThat(asking(app)).isFalse();
+    assertThat(app.state().harness().draft()).isEqualTo("Say hi");
+  }
+
+  /** While the setup is open over the Agent view, its choices are shown once, in the dialog. */
+  @Example
+  void theAgentViewShowsTheSetupOnceWhileTheDialogIsOpen() {
+    var app = launch(new Spy());
+    app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+    app.send(new Harness.Draft("Say hi")).send(new Harness.Send()).settle();
+    assertThat(asking(app)).isTrue();
+    var dump = app.dump();
+    assertThat(dump.split("Use Claude Code", -1)).hasSize(2);
+  }
+
   /** Law: compacting with no model asks, then compacts once a model is ready. */
   @Example
   void compactingAsks() {

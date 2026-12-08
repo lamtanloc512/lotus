@@ -92,7 +92,10 @@ final class InlineEdit {
   /** Put the model's text in the document. */
   record Accept() implements Msg {}
 
-  /** Close the assist, changing nothing. */
+  /**
+   * Close the assist, changing nothing; while the setup ({@link Connect}) covers it, which only
+   * Escape reaches, close the setup instead and keep the assist.
+   */
   record Discard() implements Msg {}
 
   /**
@@ -256,6 +259,7 @@ final class InlineEdit {
             Optional.empty(),
             env);
       }
+      case Discard() when Connect.asking(m) -> Next.of(Connect.closed(m));
       case Discard() -> Next.of(m.code(code.inline(Optional.empty())));
     };
   }

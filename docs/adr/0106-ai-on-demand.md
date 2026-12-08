@@ -14,6 +14,14 @@
 - **The entry points that ask:** Send from the composer (`Harness.Send` with the session's id; the draft stays in the composer, and slash commands that only change the window, such as `/new`, `/clear`, `/mode`, `/model` and `/help`, do not ask), Compact Conversation, ⌘K inline edit (`InlineEdit.Ask`, the instruction kept), Suggest a commit message and Send Queue to Agent in a review (`Review.Suggest`, `Review.Send`, over the review), and Draft with the agent in the add form (`Customize.Draft`, over the form). Showing the Agent view or a session needs no model and shows the inline card. `Harness.unready`, used where no action is kept, opens the dialog with no action in place of the old "Set up a model first" notification.
 - **Nothing runs or asks by itself.** Edit prediction does nothing while no model is ready (`Predict.typed`, `Predict.Due`): no prompt, no notification, no request. At launch the configured backend's limits are read only when a model is ready (`Harness.startLimits`). The model lists were already fetched only when ready. What remains at launch is reading local files (kept models, limits, forms, bots, sessions, the imported setup) and looking for the `claude` and `codex` programs.
 
+## Escape and the Agent view (2026-12-08)
+
+Escape closes the setup dialog wherever the focus is (the window's root captures it while the dialog is open,
+`PadView`), and while the dialog covers the inline assist, Escape closes the dialog and keeps the assist
+(`InlineEdit.Discard`). The Agent view no longer draws its inline setup card while the dialog is open
+(`Connect.asking`), so the setup shows once. Tests in `AiOnDemandTest`.
+
+
 ## Consequences
 
 - A new user opens a folder and edits. The first AI feature they use asks for a model and then does what they asked.
