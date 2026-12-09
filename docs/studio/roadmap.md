@@ -1,0 +1,40 @@
+# Lotus Studio: moving Lotuspad over
+
+> Vietnamese reader copy: [roadmap.vi.md](roadmap.vi.md). Keep both in sync in the same commit.
+
+Lotus Studio (ADR 0110) takes Lotuspad's features one at a time, in the order below. A step lists the `lotus-pad`
+files it copies from and how messages from outside come in, when they do (the `Inbox`, through CDI events). Each step
+ends with its handler's tests, an end-to-end `@QuarkusTest`, PNGs looked at, and this list updated.
+
+A library that `lotus-pad` keeps in a subpackage (`syntax`, `text`, `markdown`, `lsp`, …) is copied when the first
+step needs it, into the layer its code belongs to: pure parsing and rules into `domain`, I/O into `infrastructure`.
+They are not shared as a module yet: `text` reads `lsp`, which reads `lotus.agent`, so sharing one would bring the
+agent with it.
+
+## Done
+
+| Step | What | From `lotus-pad` |
+|---|---|---|
+| 1 | Select Color Theme: bundled looks, Follow system, VS Code theme files | `ThemePicker`, `Themes` |
+| 2 | Folder panel: ⌘O, a tree that follows the disk, the last folder opened again | `Tree` (plain folders), `FolderWatcher`, `Lotuspad.chooseFolder` |
+| 3 | Editor: tabs, editing, ⌘S, ⌘W asking before unsaved edits are lost, line breaks kept | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (UTF-8 only) |
+
+## Next, in order
+
+| Step | What | From `lotus-pad` | From outside |
+|---|---|---|---|
+| 4 | Syntax colours and TextMate themes | `syntax/`, `look/`, `EditorLook` | |
+| 5 | Status bar (caret, line breaks, encoding), other encodings, pictures | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
+| 6 | Open files follow the disk (reload, or ask when edited) | `Pad` (reload), `Unsaved` | watcher |
+| 7 | Key map with chords (⌘K ⌘T), command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` | |
+| 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |
+| 9 | Find and replace in a file, then in the project | `FindBar`, `ProjectSearch` | search results |
+| 10 | Folder panel menus: new, rename, delete, reveal; the project tree (modules, libraries) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
+| 11 | Settings page; format, trim and final newline on save; `.editorconfig`; autosave; hot exit; workspace restore | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
+| 12 | Split panes | `Panes` | |
+| 13 | Git: gutter marks, tints, the Git page, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | git status |
+| 14 | Terminal panel and tasks | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) | process output |
+| 15 | Language servers | `lsp/`, `Code`, `Diagnostics`, `Problems`, `References*`, `Symbols`, `Outline`, `Servers` | diagnostics, progress |
+| 16 | Markdown preview; extensions and their themes | `markdown/`, `MdPreview`, `Extensions` | |
+| 17 | The agent: sessions, composer, tool cards, approvals, review, setup, MCP | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, … | the agent's stream |
+| 18 | Packages for macOS, Linux and Windows; `lotus-pad` retired by its own ADR | `packaging/` | |

@@ -55,6 +55,9 @@ class StudioShotsTest {
       app.send(new FilesMessage.Toggle(here.resolve("src/main"))).settle();
       app.send(new FilesMessage.Select(here.resolve("pom.xml"))).settle();
       write(out, "studio-folder", app, text);
+      app.type("<!-- edited -->").key("mod-w").settle();
+      write(out, "studio-asking", app, text);
+      app.key("escape").settle();
       app.key("mod-t").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-picker", app, text);
       app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();

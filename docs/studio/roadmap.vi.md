@@ -1,0 +1,41 @@
+# Lotus Studio: chuyển Lotuspad sang
+
+> Bản tiếng Anh: [roadmap.md](roadmap.md). Sửa bản này thì sửa cả bản kia trong cùng một commit.
+
+Lotus Studio (ADR 0110) nhận từng tính năng của Lotuspad, theo thứ tự dưới đây. Mỗi bước ghi rõ các file của
+`lotus-pad` được chép sang, và nếu có message từ bên ngoài đi vào thì ghi cả nguồn của nó (đi qua `Inbox` bằng CDI
+event). Một bước chỉ xong khi có đủ: test cho handler, một test end to end `@QuarkusTest`, ảnh PNG đã xem, và danh
+sách này đã được cập nhật.
+
+Các thư viện con của `lotus-pad` (`syntax`, `text`, `markdown`, `lsp`, …) được chép sang ở bước đầu tiên cần đến
+chúng, vào đúng tầng của code đó: phần đọc cú pháp và luật thuần vào `domain`, phần I/O vào `infrastructure`. Tạm thời
+chưa tách chúng thành module dùng chung, vì `text` dùng `lsp`, còn `lsp` lại dùng `lotus.agent`; dùng chung một thư
+viện là kéo theo cả agent.
+
+## Đã xong
+
+| Bước | Nội dung | Lấy từ `lotus-pad` |
+|---|---|---|
+| 1 | Select Color Theme: các look có sẵn, Follow system, file theme VS Code | `ThemePicker`, `Themes` |
+| 2 | Panel thư mục: ⌘O, cây tự cập nhật theo đĩa, mở lại thư mục lần trước | `Tree` (thư mục thường), `FolderWatcher`, `Lotuspad.chooseFolder` |
+| 3 | Editor: tab, sửa chữ, ⌘S, ⌘W hỏi trước khi mất phần chưa lưu, giữ nguyên kiểu xuống dòng | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (chỉ UTF-8) |
+
+## Tiếp theo, theo thứ tự
+
+| Bước | Nội dung | Lấy từ `lotus-pad` | Từ bên ngoài |
+|---|---|---|---|
+| 4 | Tô màu cú pháp và theme TextMate | `syntax/`, `look/`, `EditorLook` | |
+| 5 | Thanh trạng thái (vị trí con trỏ, kiểu xuống dòng, bảng mã), các bảng mã khác, xem ảnh | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
+| 6 | File đang mở tự cập nhật theo đĩa (nạp lại, hoặc hỏi nếu đang sửa) | `Pad` (phần nạp lại), `Unsaved` | watcher |
+| 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T), command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` | |
+| 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |
+| 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
+| 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
+| 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
+| 12 | Chia khung (split pane) | `Panes` | |
+| 13 | Git: vạch ở lề, màu trạng thái, trang Git, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | trạng thái git |
+| 14 | Panel terminal và task | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) | output của process |
+| 15 | Language server | `lsp/`, `Code`, `Diagnostics`, `Problems`, `References*`, `Symbols`, `Outline`, `Servers` | diagnostics, tiến độ |
+| 16 | Xem trước Markdown; extension và theme của chúng | `markdown/`, `MdPreview`, `Extensions` | |
+| 17 | Agent: session, ô soạn tin, tool card, duyệt thao tác, review, setup, MCP | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, … | luồng trả về của agent |
+| 18 | Bộ cài cho macOS, Linux và Windows; `lotus-pad` được ngừng bằng một ADR riêng | `packaging/` | |

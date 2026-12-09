@@ -88,6 +88,9 @@ first, and a folder's row unfolds it; the folder open last is opened again at la
 `infrastructure.files.FolderWatcher` follows the root and the unfolded folders and fires `FilesMessage.Changed`,
 which reaches the panel through the `Inbox`; it is the first use of events and of `Startup` and `Shutdown`.
 
+**The order of the rest** is kept in [`docs/studio/roadmap.md`](../studio/roadmap.md): what each step copies from
+`lotus-pad`, and which messages come from outside.
+
 ## Consequences
 
 - A reader starts from a layer and a feature name, and the build keeps the layers apart.

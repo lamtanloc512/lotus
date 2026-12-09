@@ -1,6 +1,5 @@
 package lotus.studio.application;
 
-import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
@@ -34,8 +33,23 @@ public final class Requests {
     return Cmd.perform(new Ask<>(request), onResult);
   }
 
+  /**
+   * The work of a command that sends a message to another feature: it does nothing and answers the
+   * message. Value type.
+   */
+  public record Send(Message message) implements Callable<Message> {
+    public Send {
+      Objects.requireNonNull(message, "message");
+    }
+
+    @Override
+    public Message call() {
+      return message;
+    }
+  }
+
   /** A command that sends {@code message} next, for whichever feature answers it. */
   public static Cmd<Message> send(Message message) {
-    return Cmd.after(Duration.ZERO, message);
+    return Cmd.perform(new Send(message), r -> message);
   }
 }

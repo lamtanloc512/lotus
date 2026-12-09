@@ -3,6 +3,7 @@ package lotus.studio.domain;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.kit.Look;
+import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.theme.Picker;
@@ -17,6 +18,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param imported the look read from the theme file the settings name, once read
  * @param picker Select Color Theme, while it is open
  * @param folder the folder panel
+ * @param editors the files open in the editor
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -25,6 +27,7 @@ public record Studio(
     Optional<Look> imported,
     Optional<Picker> picker,
     Folder folder,
+    Editors editors,
     String notice) {
 
   public Studio {
@@ -32,12 +35,14 @@ public record Studio(
     Objects.requireNonNull(imported, "imported");
     Objects.requireNonNull(picker, "picker");
     Objects.requireNonNull(folder, "folder");
+    Objects.requireNonNull(editors, "editors");
     Objects.requireNonNull(notice, "notice");
   }
 
   /** The state at launch. */
   public static Studio initial(Settings settings, boolean systemDark) {
-    return new Studio(settings, systemDark, Optional.empty(), Optional.empty(), Folder.NONE, "");
+    return new Studio(
+        settings, systemDark, Optional.empty(), Optional.empty(), Folder.NONE, Editors.NONE, "");
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -51,22 +56,26 @@ public record Studio(
   }
 
   public Studio settings(Settings s) {
-    return new Studio(s, systemDark, imported, picker, folder, notice);
+    return new Studio(s, systemDark, imported, picker, folder, editors, notice);
   }
 
   public Studio imported(Optional<Look> l) {
-    return new Studio(settings, systemDark, l, picker, folder, notice);
+    return new Studio(settings, systemDark, l, picker, folder, editors, notice);
   }
 
   public Studio picker(Optional<Picker> p) {
-    return new Studio(settings, systemDark, imported, p, folder, notice);
+    return new Studio(settings, systemDark, imported, p, folder, editors, notice);
   }
 
   public Studio notice(String n) {
-    return new Studio(settings, systemDark, imported, picker, folder, n);
+    return new Studio(settings, systemDark, imported, picker, folder, editors, n);
+  }
+
+  public Studio editors(Editors e) {
+    return new Studio(settings, systemDark, imported, picker, folder, e, notice);
   }
 
   public Studio folder(Folder f) {
-    return new Studio(settings, systemDark, imported, picker, f, notice);
+    return new Studio(settings, systemDark, imported, picker, f, editors, notice);
   }
 }

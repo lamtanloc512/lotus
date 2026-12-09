@@ -1,0 +1,53 @@
+package lotus.studio.domain.editor;
+
+import java.nio.file.Path;
+import java.util.Objects;
+import lotus.api.Change;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.studio.domain.Message;
+
+/** What happens in the editor. Value types. */
+public sealed interface EditorMessage extends Message {
+
+  /** Show {@code file} in a tab, reading it first when it is not open. */
+  record Open(Path file) implements EditorMessage {
+    public Open {
+      Objects.requireNonNull(file, "file");
+    }
+  }
+
+  /** {@code file}, read. */
+  record Read(Path file, Result<Contents> contents) implements EditorMessage {}
+
+  /** Show the tab of {@code file}. */
+  record Show(Path file) implements EditorMessage {}
+
+  /** The user edited {@code file}'s text. */
+  record Edit(Path file, Change change) implements EditorMessage {}
+
+  /** Save the tab shown (⌘S). */
+  record Save() implements EditorMessage {}
+
+  /**
+   * {@code file} written: the text now on disk, or why not; its tab closes after when {@code
+   * thenClose}.
+   */
+  record Written(Path file, Result<Rope> written, boolean thenClose) implements EditorMessage {}
+
+  /** Close {@code file}'s tab, asking first when it has unsaved edits. */
+  record Close(Path file) implements EditorMessage {}
+
+  /** Close the tab shown (⌘W). */
+  record CloseShown() implements EditorMessage {}
+
+  /** The answer to "save before closing?". */
+  record Answer(Choice choice) implements EditorMessage {}
+
+  /** What the user may answer when closing a file with unsaved edits. */
+  enum Choice {
+    SAVE,
+    DISCARD,
+    CANCEL
+  }
+}

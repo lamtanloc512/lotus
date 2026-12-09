@@ -88,6 +88,9 @@ con lên trước, và bấm vào một thư mục thì mở nó ra. Thư mục 
 settings). `infrastructure.files.FolderWatcher` theo dõi thư mục gốc và các thư mục đang mở, rồi `fire`
 `FilesMessage.Changed`; message này tới panel qua `Inbox`. Đây là chỗ đầu tiên dùng event và `Startup`, `Shutdown`.
 
+**Thứ tự các phần còn lại** nằm trong [`docs/studio/roadmap.vi.md`](../studio/roadmap.vi.md): mỗi bước chép gì từ
+`lotus-pad`, và message nào đến từ bên ngoài.
+
 ## Hệ quả
 
 - Người đọc bắt đầu từ một tầng và một tên tính năng, và bản build giữ các tầng tách nhau.

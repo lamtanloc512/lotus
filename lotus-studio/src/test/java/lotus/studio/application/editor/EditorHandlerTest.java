@@ -1,0 +1,102 @@
+package lotus.studio.application.editor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.List;
+import lotus.api.Change;
+import lotus.api.Cmd;
+import lotus.api.Delta;
+import lotus.api.Next;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.studio.application.Request;
+import lotus.studio.application.Requests;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Contents;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.settings.Settings;
+import net.jqwik.api.Example;
+
+/**
+ * The editor's handler: opening reads the file once, saving writes only edits, and closing a file
+ * with unsaved edits asks, then saves, discards or keeps it as answered.
+ */
+class EditorHandlerTest {
+
+  private final EditorHandler handler = new EditorHandler();
+
+  private static final Path FILE = Path.of("/p/a.txt");
+
+  private Next<Studio, Message> send(Studio s, EditorMessage msg) {
+    return handler.update(s, msg);
+  }
+
+  private static List<Request<?>> asked(Next<Studio, Message> next) {
+    return next.cmd().leaves().stream()
+        .<Request<?>>mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, Message> p && p.work() instanceof Requests.Ask<?> a) {
+            out.accept(a.request());
+          }
+        })
+        .toList();
+  }
+
+  private Studio open() {
+    var s = Studio.initial(Settings.DEFAULT, false);
+    return send(
+            s, new EditorMessage.Read(FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\r\n"))))
+        .state();
+  }
+
+  private Studio edited() {
+    var before = Rope.of("ab");
+    return send(
+            open(),
+            new EditorMessage.Edit(FILE, Change.of(before, Delta.replace(2, 2, 2, Rope.of("c")))))
+        .state();
+  }
+
+  @Example
+  void openingReadsTheFileOnce() {
+    var s = Studio.initial(Settings.DEFAULT, false);
+    assertThat(asked(send(s, new EditorMessage.Open(FILE)))).containsExactly(new ReadFile(FILE));
+    assertThat(asked(send(open(), new EditorMessage.Open(FILE)))).isEmpty();
+  }
+
+  @Example
+  void savingWritesOnlyEditsInTheFilesOwnLineBreaks() {
+    assertThat(asked(send(open(), new EditorMessage.Save()))).isEmpty();
+    assertThat(asked(send(edited(), new EditorMessage.Save())))
+        .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n"));
+  }
+
+  @Example
+  void closingUnsavedEditsAsksAndEachAnswerDoesWhatItSays() {
+    var asking = send(edited(), new EditorMessage.CloseShown()).state();
+    assertThat(asking.editors().asking()).contains(FILE);
+    assertThat(asking.editors().tabs()).hasSize(1);
+
+    var kept = send(asking, new EditorMessage.Answer(EditorMessage.Choice.CANCEL)).state();
+    assertThat(kept.editors().asking()).isEmpty();
+    assertThat(kept.editors().tabs()).hasSize(1);
+
+    var dropped = send(asking, new EditorMessage.Answer(EditorMessage.Choice.DISCARD)).state();
+    assertThat(dropped.editors().tabs()).isEmpty();
+
+    var saving = send(asking, new EditorMessage.Answer(EditorMessage.Choice.SAVE));
+    assertThat(asked(saving)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n"));
+    var closed =
+        send(saving.state(), new EditorMessage.Written(FILE, Result.ok(Rope.of("abc")), true))
+            .state();
+    assertThat(closed.editors().tabs()).isEmpty();
+  }
+
+  @Example
+  void aFailedSaveKeepsTheEditsAndSaysWhy() {
+    var s = send(edited(), new EditorMessage.Written(FILE, Result.err("disk full"), true)).state();
+    assertThat(s.editors().tab(FILE).orElseThrow().dirty()).isTrue();
+    assertThat(s.notice()).contains("disk full");
+  }
+}

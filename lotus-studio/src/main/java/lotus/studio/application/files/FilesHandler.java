@@ -12,6 +12,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.settings.SaveSettings;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.files.FolderRules;
@@ -19,7 +20,8 @@ import lotus.studio.domain.files.FolderRules;
 /**
  * The folder panel: what each of its messages does to the state ({@link FolderRules}), and the I/O
  * it asks: a folder listed when it is opened, unfolded or changed on disk, the watcher told which
- * folders to follow, the folder remembered in the settings, the folder dialog.
+ * folders to follow, the folder remembered in the settings, the folder dialog. A file picked is
+ * opened by sending the editor {@link EditorMessage.Open}.
  */
 @Singleton
 public final class FilesHandler implements Handler<FilesMessage> {
@@ -58,7 +60,9 @@ public final class FilesHandler implements Handler<FilesMessage> {
             s.folder(after),
             after.open().contains(dir) ? list(dir).combine(watch(after)) : watch(after));
       }
-      case FilesMessage.Select(var file) -> Next.of(s.folder(f.selected(Optional.of(file))));
+      case FilesMessage.Select(var file) ->
+          Next.of(
+              s.folder(f.selected(Optional.of(file))), Requests.send(new EditorMessage.Open(file)));
       case FilesMessage.Changed(var folders) -> {
         Cmd<Message> relist = Cmd.none();
         for (var dir : FolderRules.stale(f, folders)) {
