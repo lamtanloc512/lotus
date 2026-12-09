@@ -3720,7 +3720,7 @@ final class Harness {
         var root = h.layout().root(id, m.root());
         yield Next.of(
             m.harness(h.dialog(Optional.of(new ContextView(id, Optional.empty(), "")))),
-            Cmd.perform(() -> port.context(root), r -> new ContextRead(id, r)));
+            Cmd.perform(() -> port.context(id, root), r -> new ContextRead(id, r)));
       }
       case ContextRead(var id, var read) ->
           h.dialog().filter(d -> d instanceof ContextView v && v.session().equals(id)).isEmpty()

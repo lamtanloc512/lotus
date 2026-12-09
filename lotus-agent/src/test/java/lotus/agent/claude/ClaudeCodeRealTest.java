@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Outgoing;
 import lotus.agent.Session;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,50 @@ class ClaudeCodeRealTest {
       }
     } finally {
       try (var files = Files.walk(dir)) {
+        for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
+          Files.deleteIfExists(f);
+        }
+      }
+    }
+  }
+
+  @Test
+  void theWindowIsCountedByClaudeCodeBeforeAndAfterATurn() throws IOException {
+    assumeTrue(Boolean.getBoolean("lotus.realClaude"), "set -Dlotus.realClaude=true to run");
+    var home = Path.of(System.getProperty("user.home"));
+    var found =
+        ClaudeCode.find(
+            List.of(
+                home.resolve(".local/bin"),
+                Path.of("/opt/homebrew/bin"),
+                Path.of("/usr/local/bin")));
+    assumeTrue(found.isPresent(), "claude is not installed");
+    var root = Files.createTempDirectory("claude-context");
+    Files.writeString(root.resolve("CLAUDE.md"), "Answer in one word.\n");
+    try (var claude = new ClaudeCode(found.get(), List.of(found.get().getParent()))) {
+      var file = root.toRealPath().resolve("CLAUDE.md").toString();
+      var before = claude.context(root, "fresh");
+      System.out.println("[claude-context] before " + before);
+      assertThat(before.parts()).anyMatch(p -> p.exact() && p.kind() == Context.Kind.SYSTEM);
+      assertThat(before.parts()).noneMatch(p -> p.kind() == Context.Kind.CONVERSATION);
+      assertThat(before.parts()).anyMatch(p -> p.exact() && p.source().equals(file));
+      claude.run(
+          root,
+          "real",
+          Outgoing.of("Reply with the single word: hi"),
+          Session.Mode.PLAN,
+          "haiku",
+          "low",
+          c -> false,
+          e -> {});
+      var after = claude.context(root, "real");
+      System.out.println("[claude-context] after " + after);
+      assertThat(after.counted()).isPositive();
+      assertThat(after.size()).isEqualTo(after.counted());
+      assertThat(after.parts())
+          .anyMatch(p -> p.exact() && p.kind() == Context.Kind.CONVERSATION && p.tokens() > 0);
+    } finally {
+      try (var files = Files.walk(root)) {
         for (var f : files.sorted(Comparator.reverseOrder()).toList()) {
           Files.deleteIfExists(f);
         }

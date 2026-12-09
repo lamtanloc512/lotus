@@ -6,10 +6,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import lotus.agent.Context;
 import lotus.agent.McpStatus;
 import lotus.agent.Session;
 
@@ -202,7 +204,8 @@ public final class Control {
    * <p>Law ({@code ControlLawsTest}): {@link #readRequest} of {@link #render} gives the request
    * back.
    */
-  public sealed interface Request permits Mode, Model, Effort, Status, Authenticate, Reconnect {
+  public sealed interface Request
+      permits Mode, Model, Effort, Status, Authenticate, Reconnect, Usage {
     /** The request's id, which its answer names. */
     String id();
   }
@@ -257,6 +260,16 @@ public final class Control {
     }
   }
 
+  /**
+   * Say what the window holds now, each category counted with the model's tokenizer ({@link
+   * #context(String)}).
+   */
+  public record Usage(String id) implements Request {
+    public Usage {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
   /** {@code r} as the line the host writes. */
   public static String render(Request r) {
     var body = JSON.createObjectNode();
@@ -278,6 +291,7 @@ public final class Control {
           body.put("subtype", "mcp_authenticate").put("serverName", server);
       case Reconnect(var _, var server) ->
           body.put("subtype", "mcp_reconnect").put("serverName", server);
+      case Usage _ -> body.put("subtype", "get_context_usage").put("detail", "full");
     }
     return request(r.id(), body);
   }
@@ -303,9 +317,174 @@ public final class Control {
             case "mcp_authenticate" ->
                 Optional.of(new Authenticate(id, r.path("serverName").asText("")));
             case "mcp_reconnect" -> Optional.of(new Reconnect(id, r.path("serverName").asText("")));
+            case "get_context_usage" -> Optional.of(new Usage(id));
             default -> Optional.empty();
           };
         });
+  }
+
+  private static final String CLAUDE_CODE = "Claude Code";
+
+  /**
+   * What the window holds, from Claude Code's answer {@code body} to {@link Usage}: a part per
+   * memory file, skill, subagent and MCP server and one for its prompt, its tools and the
+   * conversation, each with the tokens Claude Code counted, and the whole settled to its {@code
+   * totalTokens}; what is deferred (tools found by search) is listed as sent when read. Empty for a
+   * body of another shape.
+   *
+   * <p>Law ({@code ControlLawsTest}): the parts sent with every request sum to {@code totalTokens}.
+   */
+  public static Optional<Context> context(String body) {
+    return tree(body)
+        .filter(o -> o.path("categories").isArray() && o.path("totalTokens").canConvertToLong())
+        .map(Control::context);
+  }
+
+  private static Context context(JsonNode o) {
+    var parts = new ArrayList<Context.Part>();
+    var every = Context.Sent.EVERY;
+    for (var c : o.path("categories")) {
+      var id = c.path("id").asText("");
+      long tokens = c.path("tokens").asLong(0);
+      var sent =
+          c.path("kind").asText("").equals("deferred") ? Context.Sent.ON_USE : Context.Sent.EVERY;
+      switch (id) {
+        case "system_prompt" ->
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.SYSTEM, "Claude Code's prompt", CLAUDE_CODE, tokens, sent, ""));
+        case "system_tools" ->
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.TOOL, "Claude Code's tools", CLAUDE_CODE, tokens, sent, ""));
+        case "system_tools_deferred" ->
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.TOOL,
+                    "Claude Code's deferred tools",
+                    CLAUDE_CODE,
+                    tokens,
+                    sent,
+                    "Their names only; a definition once the agent searches for it"));
+        case "messages" ->
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.CONVERSATION,
+                    "Messages",
+                    "Claude Code's conversation",
+                    tokens,
+                    sent,
+                    "What was said and what the agent did, as Claude Code keeps it"));
+        case "memory_files" -> {
+          if (!o.path("memoryFiles").isArray()) {
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.MEMORY, "Memory files", CLAUDE_CODE, tokens, sent, ""));
+          }
+        }
+        case "skills" -> {
+          if (!o.path("skills").path("skillFrontmatter").isArray()) {
+            parts.add(
+                Context.Part.counted(Context.Kind.SKILL, "Skills", CLAUDE_CODE, tokens, sent, ""));
+          }
+        }
+        case "custom_agents" -> {
+          if (!o.path("agents").isArray()) {
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.AGENT, "Custom agents", CLAUDE_CODE, tokens, sent, ""));
+          }
+        }
+        case "mcp_tools", "mcp_tools_deferred", "mcp_instructions" -> {
+          if (!o.path("mcpTools").isArray() && !o.path("mcpInstructions").isArray()) {
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.MCP, c.path("name").asText(id), CLAUDE_CODE, tokens, sent, ""));
+          }
+        }
+        case "autocompact_buffer", "free_space" -> {}
+        default -> {
+          if (tokens > 0) {
+            parts.add(
+                Context.Part.counted(
+                    Context.Kind.SYSTEM, c.path("name").asText(id), CLAUDE_CODE, tokens, sent, ""));
+          }
+        }
+      }
+    }
+    for (var f : o.path("memoryFiles")) {
+      var path = f.path("path").asText("");
+      parts.add(
+          Context.Part.counted(
+              Context.Kind.MEMORY,
+              path.substring(path.lastIndexOf('/') + 1),
+              path,
+              f.path("tokens").asLong(0),
+              every,
+              switch (f.path("type").asText("")) {
+                case "User" -> "Yours, for every project";
+                case "Project" -> "The project's";
+                case "Local" -> "The project's, yours only";
+                case "AutoMem" -> "Claude Code's memory of this project";
+                default -> f.path("type").asText("");
+              }));
+    }
+    for (var s : o.path("skills").path("skillFrontmatter")) {
+      parts.add(
+          Context.Part.counted(
+              Context.Kind.SKILL,
+              s.path("name").asText(""),
+              s.path("path").asText(CLAUDE_CODE),
+              s.path("tokens").asLong(0),
+              every,
+              "Its description; the body when used"));
+    }
+    for (var a : o.path("agents")) {
+      parts.add(
+          Context.Part.counted(
+              Context.Kind.AGENT,
+              a.path("agentType").asText(""),
+              a.path("path").asText(a.path("source").asText(CLAUDE_CODE)),
+              a.path("tokens").asLong(0),
+              every,
+              "Its description"));
+    }
+    var loaded = new LinkedHashMap<String, long[]>();
+    for (var i : o.path("mcpInstructions")) {
+      loaded.computeIfAbsent(i.path("serverName").asText(""), k -> new long[3])[0] +=
+          i.path("tokens").asLong(0);
+    }
+    for (var t : o.path("mcpTools")) {
+      var server = loaded.computeIfAbsent(t.path("serverName").asText(""), k -> new long[3]);
+      server[t.path("isLoaded").asBoolean(false) ? 1 : 2] += t.path("tokens").asLong(0);
+    }
+    for (var e : loaded.entrySet()) {
+      var n = e.getValue();
+      parts.add(
+          Context.Part.counted(
+              Context.Kind.MCP,
+              e.getKey(),
+              "Claude Code's settings",
+              n[0] + n[1],
+              every,
+              n[2] == 0
+                  ? ""
+                  : "Its tools' definitions, " + n[2] + " tokens more, when the agent reads them"));
+    }
+    var commands = o.path("slashCommands");
+    if (commands.path("totalCommands").asInt(0) > 0) {
+      int count = commands.path("totalCommands").asInt(0);
+      parts.add(
+          Context.Part.counted(
+              Context.Kind.COMMAND,
+              count + (count == 1 ? " slash command" : " slash commands"),
+              CLAUDE_CODE,
+              commands.path("tokens").asLong(0),
+              Context.Sent.ON_USE,
+              "One is sent as the request when typed"));
+    }
+    return new Context(parts, "Claude Code marks its own requests for the prompt cache.")
+        .settled(o.path("totalTokens").asLong(0), CLAUDE_CODE);
   }
 
   /**

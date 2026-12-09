@@ -1652,10 +1652,92 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   /**
-   * What Claude Code puts in front of a request in {@code root}: the memory files it reads (the
-   * user's {@code ~/.claude/CLAUDE.md}, the project's {@code CLAUDE.md}, {@code .claude/CLAUDE.md}
-   * and {@code CLAUDE.local.md}) and what its last start in that folder listed; its own prompt and
-   * the tools' schemas are its own and not measured.
+   * What a request of {@code session} in {@code root} carries, as Claude Code counts it ({@link
+   * Control.Usage}): asked of the session's own process when one runs, so its conversation is
+   * counted too, else of a short-lived Claude Code there, which holds no conversation; when neither
+   * answers, what {@link #context(Path)} reads from the disk and the last {@code system/init} line.
+   * Blocks; call it off the UI thread.
+   */
+  public Context context(Path root, String session) {
+    var p = procs.get(session);
+    if (p != null && !p.stopped) {
+      var id = "usage-" + requests.incrementAndGet();
+      var reply = new CompletableFuture<String>();
+      p.replies.put(id, reply);
+      try {
+        p.send(Control.render(new Control.Usage(id)));
+        var counted = Control.context(answer(p, id, reply));
+        if (counted.isPresent()) {
+          return counted.get();
+        }
+      } catch (IOException | ExecutionException | TimeoutException e) {
+        // the session's process could not say; a helper can
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return context(root);
+      } finally {
+        p.replies.remove(id);
+      }
+    }
+    try (var h = new Helper(real(root))) {
+      return Control.context(h.ask(new Control.Usage("usage-" + requests.incrementAndGet()), WAIT))
+          .map(c ->
+              new Context(
+                  c.parts().stream()
+                      .filter(part ->
+                          part.kind() != Context.Kind.CONVERSATION
+                              && part.kind() != Context.Kind.REST)
+                      .toList(),
+                  c.caching()))
+          .orElseGet(() -> context(root));
+    } catch (IOException e) {
+      return context(root);
+    }
+  }
+
+  /**
+   * The answer to request {@code id} of {@code p}: read by the turn's reader while a turn runs, and
+   * taken from the waiting lines between turns, the others left for {@link #follow}.
+   */
+  private static String answer(Proc p, String id, CompletableFuture<String> reply)
+      throws IOException, ExecutionException, TimeoutException, InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (!reply.isDone()) {
+      synchronized (p) {
+        if (!p.working) {
+          for (var it = p.lines.iterator(); it.hasNext(); ) {
+            var line = it.next();
+            if (line.isEmpty()) {
+              throw new IOException("Claude Code ended");
+            }
+            if (!line.get().contains(id)) {
+              continue;
+            }
+            for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+              if (e instanceof ClaudeEvents.Answered a && a.request().equals(id)) {
+                it.remove();
+                if (!a.ok()) {
+                  throw new IOException(a.body());
+                }
+                return a.body();
+              }
+            }
+          }
+        }
+      }
+      if (System.nanoTime() - deadline > 0) {
+        throw new TimeoutException();
+      }
+      Thread.sleep(50);
+    }
+    return reply.get();
+  }
+
+  /**
+   * What Claude Code puts in front of a request in {@code root} as far as the disk and its last
+   * start there tell: the memory files it reads (the user's {@code ~/.claude/CLAUDE.md}, the
+   * project's {@code CLAUDE.md}, {@code .claude/CLAUDE.md} and {@code CLAUDE.local.md}) and what
+   * its {@code system/init} line listed; its own prompt and the tools' schemas are not measured.
    */
   public Context context(Path root) {
     var parts = new ArrayList<Context.Part>();

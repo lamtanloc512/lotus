@@ -23,8 +23,10 @@ class ContextLawsTest {
                 Arbitraries.of(Context.Kind.class),
                 Arbitraries.strings().alpha().ofMaxLength(8),
                 Arbitraries.integers().between(-1, 100_000),
-                Arbitraries.of(Context.Sent.class))
-            .as((kind, name, chars, sent) -> new Context.Part(kind, name, "src", chars, sent, ""));
+                Arbitraries.of(Context.Sent.class),
+                Arbitraries.integers().between(-1, 100_000))
+            .as((kind, name, chars, sent, tokens) ->
+                new Context.Part(kind, name, "src", chars, sent, "", tokens));
     return part.list().ofMaxSize(30).map(parts -> new Context(parts, ""));
   }
 
@@ -45,16 +47,36 @@ class ContextLawsTest {
   }
 
   @Property
-  void sizesAreTheSumsOfWhatIsMeasuredAndSent(@ForAll("contexts") Context c) {
+  void sizesAreTheSumsOfWhatIsKnownAndSentCountedBeforeEstimated(@ForAll("contexts") Context c) {
     long expected =
         c.parts().stream()
-            .filter(p -> p.chars() >= 0 && p.sent().counts())
-            .mapToLong(Context.Part::chars)
+            .filter(p -> p.sent().counts())
+            .mapToLong(
+                p -> p.tokens() >= 0 ? p.tokens() : p.chars() >= 0 ? Context.tokens(p.chars()) : 0)
             .sum();
-    assertThat(c.chars()).isEqualTo(expected);
-    assertThat(c.groups().stream().mapToLong(Context.Group::chars).sum()).isEqualTo(expected);
+    assertThat(c.size()).isEqualTo(expected);
+    assertThat(c.groups().stream().mapToLong(Context.Group::size).sum()).isEqualTo(expected);
     assertThat(c.partial())
-        .isEqualTo(c.parts().stream().anyMatch(p -> p.chars() < 0 && p.sent().counts()));
+        .isEqualTo(
+            c.parts().stream().anyMatch(p -> p.chars() < 0 && p.tokens() < 0 && p.sent().counts()));
+  }
+
+  @Property
+  void settlingCarriesAtLeastTheCountExactlyWhenThePartsCarryLessAndOnceIsEnough(
+      @ForAll("contexts") Context c, @ForAll @LongRange(min = -5, max = 3_000_000) long count) {
+    var s = c.settled(count, "model");
+    if (count <= 0) {
+      assertThat(s).isEqualTo(c);
+      return;
+    }
+    var withoutRest = c.parts().stream().filter(p -> p.kind() != Context.Kind.REST).toList();
+    long known = new Context(withoutRest, "").size();
+    assertThat(s.size()).isEqualTo(Math.max(known, count));
+    assertThat(s.counted()).isEqualTo(count);
+    assertThat(s.parts().subList(0, withoutRest.size())).isEqualTo(withoutRest);
+    assertThat(s.parts().stream().filter(p -> p.kind() == Context.Kind.REST).count())
+        .isEqualTo(count > known ? 1 : 0);
+    assertThat(s.settled(count, "model")).isEqualTo(s);
   }
 
   @Property

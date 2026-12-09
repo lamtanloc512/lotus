@@ -419,11 +419,11 @@ public interface AgentPort {
   }
 
   /**
-   * What a request in {@code root} carries before its conversation (prompt, instruction files,
-   * skills, tools, MCP servers), as far as this backend tells; nothing by default. May start the
-   * agent; call it in a command.
+   * What a request of {@code session} in {@code root} carries (prompt, instruction files, skills,
+   * tools, MCP servers, and the conversation when the backend holds it), as far as the backend the
+   * session runs on tells; nothing by default. May start the agent; call it in a command.
    */
-  default Context context(Path root) throws IOException {
+  default Context context(String session, Path root) throws IOException {
     return Context.EMPTY;
   }
 

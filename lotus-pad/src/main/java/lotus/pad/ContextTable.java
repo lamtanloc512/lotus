@@ -33,11 +33,26 @@ final class ContextTable {
   static final float SENT = 150;
   static final float SIZE = 72;
 
-  /** What session {@code v.session()} carries: the backend's parts and the session's own. */
+  /**
+   * What session {@code v.session()} carries: the backend's parts, the session's own conversation
+   * when the backend did not count one (the steers and pictures for the next request always), and
+   * the whole settled to the model's count, the backend's when it counted, else the session's last.
+   */
   static Context of(Pad.Model m, Harness.ContextView v, Context backend) {
     var h = m.harness();
     return h.byId(v.session())
-        .map(s -> backend.with(Context.conversation(s, h.library().reopened().contains(s.id()))))
+        .map(s -> {
+          boolean held =
+              backend.parts().stream().anyMatch(p -> p.kind() == Context.Kind.CONVERSATION);
+          var own =
+              Context.conversation(s, h.library().reopened().contains(s.id())).stream()
+                  .filter(p -> !held || p.sent() == Context.Sent.NEXT)
+                  .toList();
+          var c = backend.with(own);
+          return backend.counted() > 0
+              ? c.settled(Math.max(backend.counted(), c.size()), "The backend's count")
+              : c.settled(s.usage().context(), "The model's last count");
+        })
         .orElse(backend);
   }
 
@@ -124,32 +139,34 @@ final class ContextTable {
   private static Node.Box<Pad.Msg> whole(Pad.Model m, Context c, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
-    long tokens = Context.tokens(c.chars());
+    long tokens = c.size();
+    boolean counted = c.counted() > 0;
     var use = ContextUse.of(m.harness());
     var lines = new ArrayList<Node.Keyed<Pad.Msg>>();
     lines.add(
         ui.row(
                 k.text(
-                        "≈ "
+                        (counted ? "" : "≈ ")
                             + HarnessView.tokens((int) Math.min(tokens, Integer.MAX_VALUE))
                             + " tokens",
                         Type.LG)
                     .fontWeight(FontWeight.SEMI_BOLD)
                     .color(t.foreground()),
                 k.text(
-                        use.known()
-                            ? "with the next request, of a "
-                                + HarnessView.tokens(use.window())
-                                + " window ("
-                                + Math.round(100.0 * tokens / use.window())
-                                + "%)"
-                            : "with the next request",
+                        (counted ? "in the window now" : "with the next request")
+                            + (use.known()
+                                ? ", of a "
+                                    + HarnessView.tokens(use.window())
+                                    + " window ("
+                                    + Math.round(100.0 * tokens / use.window())
+                                    + "%)"
+                                : ""),
                         Type.SM)
                     .color(t.mutedForeground()))
             .gap(t.space(2))
             .align(Align.END)
             .key("total"));
-    if (c.partial()) {
+    if (c.partial() && !counted) {
       lines.add(
           k.text(
                   "Parts the backend writes itself are not measured, so the request is larger than"
@@ -158,16 +175,12 @@ final class ContextTable {
               .color(t.mutedForeground())
               .key("partial"));
     }
-    if (use.used() > 0) {
+    if (use.usage().cached() > 0) {
       lines.add(
           k.text(
-                  "The model's last count: "
-                      + HarnessView.tokens(use.used())
-                      + " tokens in the window"
-                      + (use.usage().cached() > 0
-                          ? ", " + HarnessView.tokens(use.usage().cached()) + " read from the cache"
-                          : "")
-                      + ".",
+                  "The model's last call read "
+                      + HarnessView.tokens(use.usage().cached())
+                      + " of its tokens from the cache.",
                   Type.XS)
               .color(t.mutedForeground())
               .key("measured"));
@@ -181,13 +194,19 @@ final class ContextTable {
               .align(Align.CENTER)
               .key("cache"));
     }
-    lines.add(
-        k.text(
-                "Sizes are characters divided by four, about what a model's tokenizer makes of"
-                    + " English and code.",
-                Type.XS)
-            .color(t.mutedForeground())
-            .key("estimate"));
+    if (!c.exact()) {
+      lines.add(
+          k.text(
+                  counted
+                      ? "The whole is the model's count. A size marked ≈ is characters divided by"
+                          + " four, about what a tokenizer makes of English and code; text in"
+                          + " other languages takes more."
+                      : "Sizes are characters divided by four, about what a model's tokenizer"
+                          + " makes of English and code; text in other languages takes more.",
+                  Type.XS)
+              .color(t.mutedForeground())
+              .key("estimate"));
+    }
     return ui.column(lines)
         .gap(t.space(1.5f))
         .padding(Insets.symmetric(t.space(3), t.space(3.5f)))
@@ -228,11 +247,14 @@ final class ContextTable {
                     .color(t.mutedForeground())
                     .grow(1),
                 k.text(
-                        g.chars() == 0
+                        g.size() == 0
                             ? ""
-                            : "≈ "
-                                + HarnessView.tokens(
-                                    (int) Math.min(Context.tokens(g.chars()), Integer.MAX_VALUE)),
+                            : (g.parts().stream()
+                                        .filter(p -> p.sent().counts())
+                                        .allMatch(Context.Part::exact)
+                                    ? ""
+                                    : "≈ ")
+                                + HarnessView.tokens((int) Math.min(g.size(), Integer.MAX_VALUE)),
                         Type.XS)
                     .fontFamily(t.fonts().mono())
                     .color(t.foreground())
@@ -263,9 +285,10 @@ final class ContextTable {
     var size =
         !p.measured()
             ? "—"
-            : p.chars() == 0
+            : p.size() == 0
                 ? "0"
-                : HarnessView.tokens((int) Math.min(Context.tokens(p.chars()), Integer.MAX_VALUE));
+                : (p.exact() ? "" : "≈ ")
+                    + HarnessView.tokens((int) Math.min(p.size(), Integer.MAX_VALUE));
     var sent = p.sent();
     return ui.row(
             name,
