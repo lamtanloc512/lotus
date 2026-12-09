@@ -20,12 +20,12 @@ viện là kéo theo cả agent.
 | 2 | Panel thư mục: ⌘O, cây tự cập nhật theo đĩa, mở lại thư mục lần trước | `Tree` (thư mục thường), `FolderWatcher`, `Lotuspad.chooseFolder` |
 | 3 | Editor: tab, sửa chữ, ⌘S, ⌘W hỏi trước khi mất phần chưa lưu, giữ nguyên kiểu xuống dòng | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (chỉ UTF-8) |
 | 4 | Tô màu cú pháp: ngôn ngữ của tab suy ra từ tên file, màu lấy từ look đang dùng (có sẵn hoặc theme VS Code nhập vào), cặp ngoặc, chú thích và thụt lề; đổi theme thì các file đang mở đổi màu theo | `syntax/` (`Languages`, `LanguageCatalog`, đặt trong `domain.syntax`), `PadView.editor`, `EditorLook` (chỉ phần màu; phần cài đặt để bước 11) |
+| 5 | Thanh trạng thái (vị trí con trỏ, vùng chọn, ngôn ngữ, bảng mã, kiểu xuống dòng, thụt lề, thông báo); file mở ra ở đầu file; đọc file theo UTF-16 khi có dấu BOM, rồi UTF-8, không được thì Windows 1252, lưu lại đúng bảng mã đã đọc (từ chối và nêu tên ký tự khi có ký tự không mã hoá được); Reopen và Save with Encoding từ thanh trạng thái; ảnh mở trong tab riêng, phóng to thu nhỏ được | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, đặt trong `domain.encoding`), `Pictures`, `PadView.picture` |
 
 ## Tiếp theo, theo thứ tự
 
 | Bước | Nội dung | Lấy từ `lotus-pad` | Từ bên ngoài |
 |---|---|---|---|
-| 5 | Thanh trạng thái (vị trí con trỏ, kiểu xuống dòng, bảng mã), các bảng mã khác, xem ảnh | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
 | 6 | File đang mở tự cập nhật theo đĩa (nạp lại, hoặc hỏi nếu đang sửa) | `Pad` (phần nạp lại), `Unsaved` | watcher |
 | 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T), command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` | |
 | 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |

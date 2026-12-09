@@ -7,15 +7,19 @@ import java.util.List;
 import lotus.api.Change;
 import lotus.api.Cmd;
 import lotus.api.Delta;
+import lotus.api.Image;
 import lotus.api.Next;
+import lotus.api.Position;
 import lotus.api.Result;
 import lotus.api.Rope;
+import lotus.studio.Pngs;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
 
@@ -46,7 +50,9 @@ class EditorHandlerTest {
   private Studio open() {
     var s = Studio.initial(Settings.DEFAULT, false);
     return send(
-            s, new EditorMessage.Read(FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\r\n"))))
+            s,
+            new EditorMessage.Read(
+                FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\r\n", "UTF-8"))))
         .state();
   }
 
@@ -69,7 +75,7 @@ class EditorHandlerTest {
   void savingWritesOnlyEditsInTheFilesOwnLineBreaks() {
     assertThat(asked(send(open(), new EditorMessage.Save()))).isEmpty();
     assertThat(asked(send(edited(), new EditorMessage.Save())))
-        .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n"));
+        .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
   }
 
   @Example
@@ -86,11 +92,35 @@ class EditorHandlerTest {
     assertThat(dropped.editors().tabs()).isEmpty();
 
     var saving = send(asking, new EditorMessage.Answer(EditorMessage.Choice.SAVE));
-    assertThat(asked(saving)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n"));
+    assertThat(asked(saving)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
     var closed =
         send(saving.state(), new EditorMessage.Written(FILE, Result.ok(Rope.of("abc")), true))
             .state();
     assertThat(closed.editors().tabs()).isEmpty();
+  }
+
+  @Example
+  void aFileOpensWithItsCaretAtTheStartAndTheCaretFollowsTheEditor() {
+    var doc = (Tab.Doc) open().editors().current().orElseThrow();
+    assertThat(doc.caret()).isEqualTo(Tab.Doc.START);
+    assertThat(doc.charset()).isEqualTo("UTF-8");
+    var moved = send(open(), new EditorMessage.Caret(FILE, new Position(1, 3, 2, 1))).state();
+    assertThat(((Tab.Doc) moved.editors().current().orElseThrow()).caret())
+        .isEqualTo(new Position(1, 3, 2, 1));
+  }
+
+  @Example
+  void aPictureOpensInATabOfItsOwnThatIsNeverDirty() {
+    var png = Path.of("/p/a.png");
+    var image = Image.of(Pngs.png(4, 3)).orElseThrow();
+    var s =
+        send(
+                Studio.initial(Settings.DEFAULT, false),
+                new EditorMessage.Read(png, Result.ok(new Contents.Picture(image, 99))))
+            .state();
+    assertThat(s.editors().current().orElseThrow()).isEqualTo(new Tab.Picture(png, image, 99, 0));
+    assertThat(s.editors().current().orElseThrow().dirty()).isFalse();
+    assertThat(asked(send(s, new EditorMessage.Save()))).isEmpty();
   }
 
   @Example

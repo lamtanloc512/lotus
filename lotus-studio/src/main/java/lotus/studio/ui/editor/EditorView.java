@@ -18,12 +18,15 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.syntax.Languages;
+import lotus.studio.ui.picture.PictureView;
 
 /**
  * The editor beside the folder panel: a strip of tabs over the file shown, and a bar asking whether
  * to save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer
  * from the editor too. Each file is coloured by its language in the worn look's syntax colours, so
- * wearing another theme recolours the open files. Pure view.
+ * wearing another theme recolours the open files. Each file's editor is keyed by its path, so a
+ * file opens at its top and keeps its caret, scroll and undo while another tab is shown; the caret
+ * is sent to the state for the status bar. A picture shows in its own tab. Pure view.
  */
 public final class EditorView {
 
@@ -119,6 +122,7 @@ public final class EditorView {
     var ui = k.ui();
     return switch (tab) {
       case Tab.Doc d -> code(d, s, k);
+      case Tab.Picture p -> PictureView.view(p, k);
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
     };
@@ -151,9 +155,10 @@ public final class EditorView {
             Optional.of(ink),
             Optional.of(ink.withAlpha(0.3)),
             Optional.of(syntax.guides().orElse(ink.withAlpha(0.12))));
+    var file = d.file();
     return k.ui()
-        .editor(d.text(), c -> (Message) new EditorMessage.Edit(d.file(), c))
-        .document(d.file())
+        .editor(d.text(), c -> (Message) new EditorMessage.Edit(file, c))
+        .onCaret(at -> new EditorMessage.Caret(file, at))
         .label(d.name())
         .style(style)
         .gutter(gutter)
@@ -174,6 +179,7 @@ public final class EditorView {
                     "enter",
                     (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
                 : Map.of())
-        .grow(1);
+        .grow(1)
+        .key("doc:" + file);
   }
 }

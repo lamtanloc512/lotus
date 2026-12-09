@@ -1,0 +1,109 @@
+package lotus.studio.domain.status;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.encoding.EncodingMessage;
+import lotus.studio.domain.encoding.EncodingPicker;
+import lotus.studio.domain.encoding.Encodings;
+import lotus.studio.domain.picture.PictureRules;
+
+/**
+ * What the status bar says, worked out from the state; the view only draws it. On the left the
+ * notice; on the right what the tab shown says of itself: for a text file the selection, the caret,
+ * the language, the encoding (a press opens Reopen with Encoding, or Save with Encoding when it has
+ * unsaved edits), the line breaks and the indent; for a picture its pixels, format and size. Pure
+ * functions, each a few fields of the state read, whatever the length of the file.
+ */
+public final class Status {
+
+  private Status() {}
+
+  /**
+   * One thing the bar says. Value type.
+   *
+   * @param key what it is, which keeps its place in the bar
+   * @param text what it says
+   * @param press what a press sends, if it is a button
+   */
+  public record Fact(String key, String text, Optional<Message> press) {
+    public Fact {
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(text, "text");
+      Objects.requireNonNull(press, "press");
+    }
+
+    static Fact of(String key, String text) {
+      return new Fact(key, text, Optional.empty());
+    }
+  }
+
+  /** What the tab shown says of itself, left to right; nothing when no tab is shown. */
+  public static List<Fact> facts(Studio s) {
+    var out = new ArrayList<Fact>();
+    switch (s.editors().current().orElse(null)) {
+      case null -> {}
+      case Tab.Doc d -> {
+        var selected = selection(d);
+        if (!selected.isEmpty()) {
+          out.add(Fact.of("selection", selected));
+        }
+        out.add(Fact.of("caret", caret(d)));
+        out.add(Fact.of("language", d.language().name()));
+        out.add(
+            new Fact(
+                "encoding",
+                Encodings.shortLabel(d.charset()),
+                Optional.of(
+                    new EncodingMessage.Show(
+                        d.dirty() ? EncodingPicker.Mode.SAVE : EncodingPicker.Mode.REOPEN))));
+        out.add(Fact.of("ends", ends(d.eol())));
+        out.add(Fact.of("indent", d.indent().label()));
+      }
+      case Tab.Picture p -> {
+        var image = p.image();
+        out.add(Fact.of("pixels", image.width() + " × " + image.height() + " pixels"));
+        out.add(Fact.of("format", image.format().label()));
+        out.add(Fact.of("size", PictureRules.size(p.size())));
+      }
+      case Tab.Other o -> {}
+    }
+    return List.copyOf(out);
+  }
+
+  /** The caret as {@code line:column}, from 1. */
+  public static String caret(Tab.Doc d) {
+    return d.caret().line() + ":" + d.caret().column();
+  }
+
+  /**
+   * "3 lines, 120 chars" for a selection over lines, "120 chars" within one, {@code ""} for a bare
+   * caret. A selection that ends at a line's start does not count that line.
+   */
+  public static String selection(Tab.Doc d) {
+    var c = d.caret();
+    if (c.selected() == 0) {
+      return "";
+    }
+    var text = d.text();
+    int start = Math.clamp(c.start(), 0, text.length());
+    int end = Math.clamp(c.end(), start, text.length());
+    int last = end > start && text.charAt(end - 1) == '\n' ? end - 1 : end;
+    int lines = text.lineOf(last) - text.lineOf(start) + 1;
+    var chars = c.selected() + (c.selected() == 1 ? " char" : " chars");
+    return lines > 1 ? lines + " lines, " + chars : chars;
+  }
+
+  /** How the bar names a line break: {@code LF}, {@code CRLF} or {@code CR}. */
+  public static String ends(String eol) {
+    return switch (eol) {
+      case "\r\n" -> "CRLF";
+      case "\r" -> "CR";
+      default -> "LF";
+    };
+  }
+}

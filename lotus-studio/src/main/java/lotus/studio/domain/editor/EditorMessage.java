@@ -3,6 +3,7 @@ package lotus.studio.domain.editor;
 import java.nio.file.Path;
 import java.util.Objects;
 import lotus.api.Change;
+import lotus.api.Position;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.studio.domain.Message;
@@ -25,6 +26,9 @@ public sealed interface EditorMessage extends Message {
 
   /** The user edited {@code file}'s text. */
   record Edit(Path file, Change change) implements EditorMessage {}
+
+  /** The caret or the selection in {@code file}'s editor moved to {@code at}. */
+  record Caret(Path file, Position at) implements EditorMessage {}
 
   /** Save the tab shown (⌘S). */
   record Save() implements EditorMessage {}

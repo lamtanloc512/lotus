@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lotus.kit.Look;
 import lotus.studio.domain.editor.Editors;
+import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.theme.Picker;
@@ -19,6 +20,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param picker Select Color Theme, while it is open
  * @param folder the folder panel
  * @param editors the files open in the editor
+ * @param encoding Reopen or Save with Encoding, while it is open
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -28,6 +30,7 @@ public record Studio(
     Optional<Picker> picker,
     Folder folder,
     Editors editors,
+    Optional<EncodingPicker> encoding,
     String notice) {
 
   public Studio {
@@ -36,13 +39,21 @@ public record Studio(
     Objects.requireNonNull(picker, "picker");
     Objects.requireNonNull(folder, "folder");
     Objects.requireNonNull(editors, "editors");
+    Objects.requireNonNull(encoding, "encoding");
     Objects.requireNonNull(notice, "notice");
   }
 
   /** The state at launch. */
   public static Studio initial(Settings settings, boolean systemDark) {
     return new Studio(
-        settings, systemDark, Optional.empty(), Optional.empty(), Folder.NONE, Editors.NONE, "");
+        settings,
+        systemDark,
+        Optional.empty(),
+        Optional.empty(),
+        Folder.NONE,
+        Editors.NONE,
+        Optional.empty(),
+        "");
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -56,26 +67,30 @@ public record Studio(
   }
 
   public Studio settings(Settings s) {
-    return new Studio(s, systemDark, imported, picker, folder, editors, notice);
+    return new Studio(s, systemDark, imported, picker, folder, editors, encoding, notice);
   }
 
   public Studio imported(Optional<Look> l) {
-    return new Studio(settings, systemDark, l, picker, folder, editors, notice);
+    return new Studio(settings, systemDark, l, picker, folder, editors, encoding, notice);
   }
 
   public Studio picker(Optional<Picker> p) {
-    return new Studio(settings, systemDark, imported, p, folder, editors, notice);
+    return new Studio(settings, systemDark, imported, p, folder, editors, encoding, notice);
   }
 
   public Studio notice(String n) {
-    return new Studio(settings, systemDark, imported, picker, folder, editors, n);
+    return new Studio(settings, systemDark, imported, picker, folder, editors, encoding, n);
   }
 
   public Studio editors(Editors e) {
-    return new Studio(settings, systemDark, imported, picker, folder, e, notice);
+    return new Studio(settings, systemDark, imported, picker, folder, e, encoding, notice);
   }
 
   public Studio folder(Folder f) {
-    return new Studio(settings, systemDark, imported, picker, f, editors, notice);
+    return new Studio(settings, systemDark, imported, picker, f, editors, encoding, notice);
+  }
+
+  public Studio encoding(Optional<EncodingPicker> p) {
+    return new Studio(settings, systemDark, imported, picker, folder, editors, p, notice);
   }
 }
