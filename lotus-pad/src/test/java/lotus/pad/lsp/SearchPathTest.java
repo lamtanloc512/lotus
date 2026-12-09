@@ -1,7 +1,9 @@
 package lotus.pad.lsp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.NotBlank;
 
 /**
  * Reading the shell's {@code PATH} out of what an interactive shell prints, and where managers put
@@ -146,6 +149,98 @@ class SearchPathTest {
                   List.of()))
           .noneMatch(d -> d.contains("\\"));
     }
+  }
+
+  /** What {@code reg query} prints reads back as the variables it names. */
+  @Example
+  void whatTheRegistryPrintsReadsBack() {
+    var vars =
+        SearchPath.registryVariables(
+            "\nHKEY_CURRENT_USER\\Environment\n"
+                + "    Path    REG_EXPAND_SZ    C:\\a b;%JAVA_HOME%\\bin\n"
+                + "    JAVA_HOME    REG_EXPAND_SZ    C:\\jdk=17\n"
+                + "    Count    REG_DWORD    0x2a\n"
+                + "ERROR: not found\n");
+    assertThat(vars)
+        .containsEntry("Path", "C:\\a b;%JAVA_HOME%\\bin")
+        .containsEntry("JAVA_HOME", "C:\\jdk=17")
+        .containsEntry("Count", "0x2a")
+        .doesNotContainKeys("HKEY_CURRENT_USER\\Environment", "ERROR:");
+  }
+
+  /** A saved Windows value expands the way a new process's does. */
+  @Example
+  void aSavedValueExpandsAgainstTheEnvironmentAndItself() {
+    var env = Map.of("systemroot", "C:\\Windows", "JAVA_HOME", "%SystemRoot%\\jdk");
+    assertThat(SearchPath.expandWindows("%JAVA_HOME%\\bin;%NOPE_XYZ%", env))
+        .isEqualTo("C:\\Windows\\jdk\\bin;%NOPE_XYZ%");
+    assertThat(SearchPath.expandWindows("plain;C:\\no vars", env)).isEqualTo("plain;C:\\no vars");
+  }
+
+  /** Whatever a value holds short of an expanding name, expansion never grows it unbounded. */
+  @Property
+  void expansionTerminates(@ForAll @NotBlank String value) {
+    assertThat(SearchPath.expandWindows(value, Map.of("A", "%A%", "B", "%A%"))).isNotNull();
+  }
+
+  /**
+   * A new Windows process gets the machine's {@code PATH} then the user's, the user replacing the
+   * machine under other names, every value expanded.
+   */
+  @Example
+  void windowsInheritsMachineThenUserSavedVariables() {
+    var machine =
+        "    Path    REG_EXPAND_SZ    %SystemRoot%\\system32;C:\\tools\n"
+            + "    SHARED    REG_SZ    machine\n";
+    var user =
+        "    Path    REG_EXPAND_SZ    %JAVA_HOME%\\bin;C:\\mine\n"
+            + "    JAVA_HOME    REG_SZ    C:\\jdk\n"
+            + "    SHARED    REG_SZ    user\n";
+    var env = SearchPath.windowsEnvironmentOf(machine, user, Map.of("SystemRoot", "C:\\Windows"));
+    assertThat(env.get("Path")).isEqualTo("C:\\Windows\\system32;C:\\tools;C:\\jdk\\bin;C:\\mine");
+    assertThat(env).containsEntry("SHARED", "user").containsEntry("JAVA_HOME", "C:\\jdk");
+  }
+
+  /** On Windows the managers' folders named by their variables are searched too. */
+  @Example
+  void windowsSearchesWhereTheOtherManagersPutPrograms() {
+    var dirs =
+        SearchPath.known(
+            Platform.WINDOWS,
+            Map.of(
+                "ProgramFiles", "C:\\Program Files",
+                "ProgramData", "C:\\ProgramData",
+                "LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local",
+                "SCOOP", "D:\\scoop",
+                "NVM_HOME", "C:\\nvm",
+                "NVM_SYMLINK", "C:\\Program Files\\nodejs"),
+            "C:\\Users\\me",
+            List.of());
+    assertThat(dirs)
+        .contains(
+            "C:\\Program Files\\nodejs",
+            "C:\\Program Files\\Git\\bin",
+            "C:\\ProgramData\\chocolatey\\bin",
+            "D:\\scoop\\shims",
+            "C:\\nvm",
+            "C:\\Users\\me\\AppData\\Local\\Volta\\bin",
+            "C:\\Users\\me\\AppData\\Local\\pnpm",
+            "C:\\Users\\me\\AppData\\Local\\mise\\shims",
+            "C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links",
+            "C:\\Users\\me\\.deno\\bin");
+  }
+
+  /** A program is found by its Windows name in a folder, extension and all. */
+  @Example
+  void aWindowsShimIsFoundByItsBareName() throws Exception {
+    assumeTrue(
+        System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"));
+    var dir = Files.createTempDirectory("shim");
+    var shim = dir.resolve("tool.cmd");
+    Files.writeString(shim, "@echo off\r\n");
+    assertThat(SearchPath.find(List.of(dir), "tool")).contains(shim);
+    assertThat(SearchPath.find(List.of(dir), "absent")).isEmpty();
+    assertThat(SearchPath.find(List.of(dir), "tool.cmd")).contains(shim);
   }
 
   /** A higher version always sorts higher. */

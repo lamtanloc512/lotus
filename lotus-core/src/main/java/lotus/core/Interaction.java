@@ -1065,7 +1065,7 @@ public final class Interaction {
             if (!stray && !t.isEmpty() && hides(state, measured, false)) {
               out.add(new HidePointer<>());
             }
-            yield stray
+            yield stray || enterEcho(state, measured, t)
                 ? typed
                 : edit(
                     typed,
@@ -3507,6 +3507,22 @@ public final class Interaction {
   }
 
   // ---- frames -----------------------------------------------------------------------------
+
+  /**
+   * Whether {@code t} is only a line break sent to the focused editor: the text a host sends for
+   * the Enter press its key event already meant (a submit in a chat box, a newline elsewhere),
+   * which must not be typed as well — typed after the submit it would put the sent text back in the
+   * box. A longer text holding a break is a composition or a commit, kept as it is.
+   */
+  private static <M> boolean enterEcho(State<M> s, Measured<M> measured, String t) {
+    if (!t.equals("\r") && !t.equals("\n") && !t.equals("\r\n")) {
+      return false;
+    }
+    return s.focus()
+        .flatMap(f -> FocusTree.find(measured, f.id()))
+        .flatMap(FocusTree.Target::editor)
+        .isPresent();
+  }
 
   /**
    * Whether a refresh would leave {@code area} as it is but for its time of use: the editor shows

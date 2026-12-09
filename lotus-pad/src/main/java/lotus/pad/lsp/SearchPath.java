@@ -3,6 +3,7 @@ package lotus.pad.lsp;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -22,8 +24,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lotus.api.Platform;
 import lotus.core.Report;
+import lotus.process.Programs;
 
 /**
  * Where programs are found: the user's shell {@code PATH}, as a terminal has it, then this
@@ -75,6 +79,51 @@ public final class SearchPath {
           .filter(v -> !v.isBlank())
           .ifPresent(v -> out.add(v + "\\npm"));
       out.addAll(List.of(home + "\\.cargo\\bin", home + "\\go\\bin", home + "\\.bun\\bin"));
+      // where the other Windows managers put programs, each named by the variable that names
+      // it (a variable the environment lacks names no folder)
+      Optional.ofNullable(env.get("ProgramFiles"))
+          .filter(v -> !v.isBlank())
+          .ifPresent(v -> {
+            out.add(v + "\\nodejs");
+            out.add(v + "\\Git\\bin");
+            out.add(v + "\\Git\\cmd");
+          });
+      var chocolatey = env.get("ChocolateyInstall");
+      if (chocolatey != null && !chocolatey.isBlank()) {
+        out.add(chocolatey + "\\bin");
+      } else {
+        Optional.ofNullable(env.get("ProgramData"))
+            .filter(v -> !v.isBlank())
+            .ifPresent(v -> out.add(v + "\\chocolatey\\bin"));
+      }
+      var scoop = env.get("SCOOP");
+      out.add((scoop != null && !scoop.isBlank() ? scoop : home + "\\scoop") + "\\shims");
+      var volta = env.get("VOLTA_HOME");
+      if (volta != null && !volta.isBlank()) {
+        out.add(volta + "\\bin");
+      } else {
+        Optional.ofNullable(env.get("LOCALAPPDATA"))
+            .filter(v -> !v.isBlank())
+            .ifPresent(v -> out.add(v + "\\Volta\\bin"));
+      }
+      var pnpm = env.get("PNPM_HOME");
+      if (pnpm != null && !pnpm.isBlank()) {
+        out.add(pnpm);
+      } else {
+        Optional.ofNullable(env.get("LOCALAPPDATA"))
+            .filter(v -> !v.isBlank())
+            .ifPresent(v -> out.add(v + "\\pnpm"));
+      }
+      Optional.ofNullable(env.get("NVM_HOME")).filter(v -> !v.isBlank()).ifPresent(out::add);
+      Optional.ofNullable(env.get("NVM_SYMLINK")).filter(v -> !v.isBlank()).ifPresent(out::add);
+      Optional.ofNullable(env.get("LOCALAPPDATA"))
+          .filter(v -> !v.isBlank())
+          .ifPresent(v -> {
+            out.add(v + "\\Yarn\\bin");
+            out.add(v + "\\mise\\shims");
+            out.add(v + "\\Microsoft\\WinGet\\Links");
+          });
+      out.add(home + "\\.deno\\bin");
       return out;
     }
     var out = new ArrayList<String>();
@@ -127,15 +176,11 @@ public final class SearchPath {
     return String.join(File.pathSeparator, dirs.stream().map(Path::toString).toList());
   }
 
-  /** The program {@code name} in the first of {@code dirs} that has it. */
+  /**
+   * The program {@code name} in the first of {@code dirs} that has it, as {@link Programs#find}.
+   */
   static Optional<Path> find(List<Path> dirs, String name) {
-    for (var d : dirs) {
-      var p = d.resolve(name);
-      if (Files.isRegularFile(p) && Files.isExecutable(p)) {
-        return Optional.of(p);
-      }
-    }
-    return Optional.empty();
+    return Programs.find(dirs, name);
   }
 
   /**
@@ -148,13 +193,177 @@ public final class SearchPath {
 
   /**
    * What an interactive login shell prints as its {@code PATH}, if it prints it. Slow: it runs the
-   * user's shell setup.
+   * user's shell setup. On Windows there is no such shell: what a new terminal gets is the
+   * machine's and then the user's saved {@code PATH} from the registry, which an app started from
+   * the desktop does not inherit (the desktop's own environment is the one from when it started),
+   * so that saved {@code PATH} is read instead.
    */
   public static Optional<String> printedByLoginShell() {
+    if (Platform.current() == Platform.WINDOWS) {
+      var env = windowsEnvironment();
+      return env.isEmpty()
+          ? Optional.empty()
+          : Optional.ofNullable(env.get("Path")).filter(p -> !p.isBlank());
+    }
     var shell = Optional.ofNullable(System.getenv("SHELL")).orElse("/bin/zsh");
     var env = shell(shell, "-i", "-l").or(() -> shell(shell, "-l")).map(SearchPath::variables);
     env.map(SearchPath::kept).ifPresent(e -> login = e);
     return env.map(e -> e.get("PATH")).filter(p -> !p.isBlank());
+  }
+
+  /** The machine's saved environment key, where installers save the machine {@code PATH}. */
+  private static final String MACHINE_ENV =
+      "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+
+  /** The user's saved environment key, where installers save the user's {@code PATH}. */
+  private static final String USER_ENV = "HKCU\\Environment";
+
+  /**
+   * The variables Windows saved for new processes ({@link #MACHINE_ENV} then {@link #USER_ENV},
+   * expanded), as the login shell's on other platforms: kept in {@link #login} for commands that
+   * must find what a terminal finds. Empty when the registry cannot be read.
+   */
+  private static Map<String, String> windowsEnvironment() {
+    var env = windowsEnvironmentOf(regQuery(MACHINE_ENV), regQuery(USER_ENV), System.getenv());
+    if (!env.isEmpty()) {
+      login = kept(env);
+    }
+    return env;
+  }
+
+  /** What {@code reg query key} prints, or {@code ""} when it cannot be asked. */
+  private static String regQuery(String key) {
+    try {
+      var p =
+          new ProcessBuilder("reg", "query", key)
+              .redirectError(ProcessBuilder.Redirect.DISCARD)
+              .start();
+      p.getOutputStream().close();
+      var out = new ByteArrayOutputStream();
+      var reader =
+          Thread.ofVirtual()
+              .start(() -> {
+                try (var in = p.getInputStream()) {
+                  in.transferTo(out);
+                } catch (IOException e) {
+                  // reg went away
+                }
+              });
+      if (!p.waitFor(5, TimeUnit.SECONDS)) {
+        Programs.killForcibly(p);
+        return "";
+      }
+      reader.join(1000);
+      return out.toString(inputEncoding());
+    } catch (IOException e) {
+      return "";
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return "";
+    }
+  }
+
+  /**
+   * The encoding {@code reg} writes in: the platform encoding this process argues in, else UTF-8.
+   */
+  private static Charset inputEncoding() {
+    try {
+      return Charset.forName(System.getProperty("sun.jnu.encoding", "UTF-8"));
+    } catch (RuntimeException e) {
+      return StandardCharsets.UTF_8;
+    }
+  }
+
+  /**
+   * The variables {@code reg query} printouts name: {@code NAME REG_EXPAND_SZ value} lines, the
+   * name and type as the first two fields, the value the rest of the line (spaces and {@code =}
+   * hold). A name given twice keeps its last value. Pure.
+   */
+  static Map<String, String> registryVariables(String output) {
+    var out = new HashMap<String, String>();
+    for (var line : output.lines().toList()) {
+      var parts = line.strip().split("\\s+", 3);
+      if (parts.length == 3 && parts[1].startsWith("REG_") && !parts[0].startsWith("HKEY")) {
+        out.put(parts[0], parts[2]);
+      }
+    }
+    return Map.copyOf(out);
+  }
+
+  /** The value the variable {@code name} (any case) holds in {@code env}, if it holds one. Pure. */
+  private static Optional<String> named(Map<String, String> env, String name) {
+    for (var e : env.entrySet()) {
+      if (e.getKey().equalsIgnoreCase(name)) {
+        return Optional.ofNullable(e.getValue());
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * {@code value} with each {@code %NAME%} replaced by what {@code env} holds for it (any case),
+   * again and again while a replacement names another variable, at most eight rounds; a name {@code
+   * env} does not hold stays as written. Pure.
+   */
+  static String expandWindows(String value, Map<String, String> env) {
+    var out = value;
+    for (int round = 0; round < 8; round++) {
+      var next = new StringBuilder();
+      boolean changed = false;
+      for (int i = 0; i < out.length(); ) {
+        if (out.charAt(i) == '%') {
+          int end = out.indexOf('%', i + 1);
+          if (end > i + 1) {
+            var replaced = named(env, out.substring(i + 1, end));
+            if (replaced.isPresent()) {
+              next.append(replaced.get());
+              changed = true;
+              i = end + 1;
+              continue;
+            }
+          }
+        }
+        next.append(out.charAt(i));
+        i++;
+      }
+      out = next.toString();
+      if (!changed) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * What a new Windows process inherits: the machine variables then the user's (the user's replace
+   * the machine's under the same name), every value expanded against {@code env} and those
+   * variables, and {@code Path} the machine's then the user's, joined with {@code ;}. Pure.
+   */
+  static Map<String, String> windowsEnvironmentOf(
+      String machine, String user, Map<String, String> env) {
+    var machineVars = registryVariables(machine);
+    var userVars = registryVariables(user);
+    var base = new HashMap<String, String>();
+    env.forEach((k, v) -> base.put(k.toUpperCase(Locale.ROOT), v));
+    machineVars.forEach((k, v) -> base.put(k.toUpperCase(Locale.ROOT), v));
+    userVars.forEach((k, v) -> base.put(k.toUpperCase(Locale.ROOT), v));
+    var out = new HashMap<String, String>();
+    machineVars.forEach((k, v) -> {
+      if (named(userVars, k).isEmpty()) {
+        out.put(k, expandWindows(v, base));
+      }
+    });
+    userVars.forEach((k, v) -> out.put(k, expandWindows(v, base)));
+    var paths =
+        Stream.of(named(machineVars, "Path"), named(userVars, "Path"))
+            .flatMap(Optional::stream)
+            .map(p -> expandWindows(p, base).strip())
+            .filter(p -> !p.isBlank())
+            .toList();
+    if (!paths.isEmpty()) {
+      out.put("Path", String.join(";", paths));
+    }
+    return Map.copyOf(out);
   }
 
   /**
@@ -221,6 +430,23 @@ public final class SearchPath {
   }
 
   /**
+   * {@code current} refreshed: what a new terminal gets now (on Windows the saved registry {@code
+   * PATH}, read anew; elsewhere {@link #immediate}, which never runs a program), then {@code
+   * current}'s folders, each once. For looking again for a program installed since launch, in a
+   * folder this launch did not name.
+   */
+  public static List<Path> refreshed(List<Path> current) {
+    var dirs = new LinkedHashSet<Path>();
+    if (Platform.current() == Platform.WINDOWS) {
+      dirs.addAll(merged(printedByLoginShell()));
+    } else {
+      dirs.addAll(immediate());
+    }
+    dirs.addAll(current);
+    return List.copyOf(dirs);
+  }
+
+  /**
    * {@code printed} (a shell's {@code PATH}), then this process's {@code PATH}, then {@link #known}
    * places.
    */
@@ -276,11 +502,13 @@ public final class SearchPath {
   }
 
   /**
-   * The folders to search at launch: what the last launch kept in {@code cache}, at once; with
-   * nothing kept, what the login shell prints if it prints it within {@code wait}, else {@link
-   * #immediate}. The shell took 1.3 s here and can take 20 s when its setup hangs, and the window
-   * waited for it. The shell is still asked every launch, and its answer is kept for the next one,
-   * so a changed {@code PATH} is seen one launch late.
+   * The folders to search at launch: what the last launch kept in {@code cache} first, then what
+   * this launch's own environment and {@link #known} places add, at once; with nothing kept, what
+   * the login shell prints if it prints it within {@code wait}, else {@link #immediate}. The shell
+   * took 1.3 s here and can take 20 s when its setup hangs, and the window waited for it. The shell
+   * is still asked every launch, and its answer is kept for the next one, so a changed {@code PATH}
+   * from the shell is seen one launch late, while a folder this launch's environment or the known
+   * places name is searched at once (a kept list alone would freeze both).
    *
    * @param cache where the last answer is kept
    * @param asking asks the login shell for its {@code PATH}; runs on another thread
@@ -308,7 +536,9 @@ public final class SearchPath {
           answer.complete(fresh);
         });
     if (kept.isPresent()) {
-      return kept.get();
+      var dirs = new LinkedHashSet<>(kept.get());
+      dirs.addAll(immediate());
+      return List.copyOf(dirs);
     }
     try {
       var fresh = answer.get(wait.toMillis(), TimeUnit.MILLISECONDS);

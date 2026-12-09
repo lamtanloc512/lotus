@@ -1,7 +1,9 @@
 package lotus.process;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ class StopAllTest {
 
   @Example
   void closingTheProcessesEndsARunningCommandAndItsChild() throws Exception {
+    assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
     var processes = new Processes(ProcessPort.NONE, new PipeProcesses());
     {
       var id = new ProcessId("sleeper");

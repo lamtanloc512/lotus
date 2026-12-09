@@ -3752,6 +3752,7 @@ final class HarnessView {
             .autofocus(true)
             .style(
                 Style.empty()
+                    .fontFamily(t.fonts().sans())
                     .fontSize(TEXT)
                     .lineHeight(LINE)
                     .color(t.foreground())

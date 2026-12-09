@@ -61,12 +61,17 @@ class SearchPathStartupTest {
         .startsWith(Path.of("/from/the/shell/bin"));
   }
 
+  /**
+   * What the last launch kept comes first, then what this launch's environment and the known places
+   * add: a kept list alone would freeze both.
+   */
   @Example
   void theNextLaunchStartsFromWhatTheLastOneKept() throws Exception {
     var cache = Files.createTempDirectory("path").resolve("search-path");
     Files.writeString(cache, "/kept/one\n/kept/two\n");
     var now = SearchPath.startup(cache, Optional::empty, Duration.ofSeconds(5));
-    assertThat(now).containsExactly(Path.of("/kept/one"), Path.of("/kept/two"));
+    assertThat(now).startsWith(Path.of("/kept/one"), Path.of("/kept/two"));
+    assertThat(now).containsAll(SearchPath.immediate());
   }
 
   @Example
@@ -94,7 +99,8 @@ class SearchPathStartupTest {
               return Optional.of("/fresh/bin");
             },
             Duration.ofSeconds(10));
-    assertThat(now).containsExactly(Path.of("/kept/one"));
+    assertThat(now).startsWith(Path.of("/kept/one"));
+    assertThat(now).containsAll(SearchPath.immediate());
     release.countDown();
     for (int i = 0; i < 200 && !Files.readString(cache).startsWith("/fresh/bin"); i++) {
       Thread.sleep(50);
@@ -117,6 +123,15 @@ class SearchPathStartupTest {
     assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
     Thread.sleep(100);
     assertThat(Files.readString(cache)).isEqualTo("/kept/one\n");
+  }
+
+  /** A refreshed search keeps its folders and gains what a new terminal would get now. */
+  @Example
+  void aRefreshedSearchKeepsItsFoldersAndGainsTheCurrentOnes() {
+    var kept = List.of(Path.of("/kept/one"), Path.of("/kept/two"));
+    var now = SearchPath.refreshed(kept);
+    assertThat(now).containsAll(kept);
+    assertThat(now).containsAll(SearchPath.immediate());
   }
 
   private static void waitFor(Path file) throws IOException, InterruptedException {

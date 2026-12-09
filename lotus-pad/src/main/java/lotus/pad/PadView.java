@@ -178,18 +178,27 @@ final class PadView {
     // in enters and what goes out leaves
     var layers = new ArrayList<Node.Keyed<Msg>>();
     layers.add(root.key("page"));
-    m.harness()
-        .dialog()
-        .ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
+    var dialog = m.harness().dialog();
+    var alert = Alerts.layer(m, k);
+    var caption = captionLayer(k, chrome);
+    // a modal dialog (or an alert asking) covers the caption buttons too: while one is open
+    // its scrim is what takes presses at the window's top right, as it takes them everywhere
+    boolean modal = dialog.isPresent() || alert.isPresent();
+    if (modal) {
+      caption.ifPresent(l -> layers.add(l.key("caption")));
+    }
+    dialog.ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
     Code.layer(m, k).ifPresent(l -> layers.add(l.key("code")));
     Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
-    Alerts.layer(m, k).ifPresent(l -> layers.add(l.key("alert")));
+    alert.ifPresent(l -> layers.add(l.key("alert")));
     dragGhost(m, k).ifPresent(l -> layers.add(l.key("drag")));
     Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
     Palette.layer(m, k).ifPresent(l -> layers.add(l.key("palette")));
     ThemePicker.layer(m, k, system).ifPresent(l -> layers.add(l.key("themes")));
     TitlePickers.layer(m, k).ifPresent(l -> layers.add(l.key("title-picker")));
-    captionLayer(k, chrome).ifPresent(l -> layers.add(l.key("caption")));
+    if (!modal) {
+      caption.ifPresent(l -> layers.add(l.key("caption")));
+    }
     // always a stack, even of one layer: the page keeps its place in the tree when a menu or popup
     // opens
     // over it, so its editors keep their carets and undo
@@ -208,13 +217,20 @@ final class PadView {
                 n instanceof Node.Box<Msg> b ? (Node<Msg>) contextKeys(b, m, ZedKeys.TERMINAL) : n);
     var layers = new ArrayList<Node.Keyed<Msg>>();
     layers.add(Welcome.page(m, k, chrome, terminal).key("welcome"));
-    m.harness()
-        .dialog()
-        .ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
+    var dialog = m.harness().dialog();
+    var alert = Alerts.layer(m, k);
+    var caption = captionLayer(k, chrome);
+    boolean modal = dialog.isPresent() || alert.isPresent(); // as in the editor view above
+    if (modal) {
+      caption.ifPresent(l -> layers.add(l.key("caption")));
+    }
+    dialog.ifPresent(d -> layers.add(HarnessView.dialog(m, d, k, system).key("dialog")));
     Toasts.layer(m, k).ifPresent(l -> layers.add(l.key("toasts")));
-    Alerts.layer(m, k).ifPresent(l -> layers.add(l.key("alert")));
+    alert.ifPresent(l -> layers.add(l.key("alert")));
     Menus.layer(m, k).ifPresent(l -> layers.add(l.key("menu")));
-    captionLayer(k, chrome).ifPresent(l -> layers.add(l.key("caption")));
+    if (!modal) {
+      caption.ifPresent(l -> layers.add(l.key("caption")));
+    }
     return Welcome.keys(stacked(layers), m);
   }
 
@@ -1198,10 +1214,11 @@ final class PadView {
   }
 
   /**
-   * The caption buttons as the window's top layer with {@code chrome} WINDOWS, over the room the
-   * bar leaves for them: above every dialog, menu and alert, as the system's own buttons are, so
-   * the window can still be closed, minimized or maximized while one is open; the rest of the layer
-   * lets the pointer through. Empty elsewhere.
+   * The caption buttons with {@code chrome} WINDOWS, over the room the bar leaves for them: the
+   * window's top layer, above menus and popovers, so the window can still be closed, minimized or
+   * maximized while one is open — but under a modal dialog or an alert when one is open, whose
+   * scrim then covers them and takes the presses there; the rest of the layer lets the pointer
+   * through. Empty elsewhere.
    */
   static Optional<Node<Msg>> captionLayer(Kit<Msg> k, Chrome chrome) {
     if (chrome != Chrome.WINDOWS) {

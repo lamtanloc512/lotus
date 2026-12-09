@@ -2,6 +2,7 @@ package lotus.pad.lsp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,7 +104,10 @@ class JdkSourcesLawsTest {
 
   @Property(tries = 200)
   void aJdtlsAddressReadsBackItsJdk(@ForAll("packages") List<String> folders) {
-    var home = Path.of("/", folders.toArray(String[]::new));
+    var home = FileSystems.getDefault().getPath(FileSystems.getDefault().getSeparator());
+    for (var folder : folders) {
+      home = home.resolve(folder);
+    }
     var uri =
         "jdt://contents/java.base/java.lang/Object.java?=app-app/"
             + home.toString().replace("/", "%5C/")
@@ -134,5 +138,10 @@ class JdkSourcesLawsTest {
     assertThat(
             JdkSources.home("jdt://contents/x.jar/a/B.class?=app/%5C/Users%5C/me%5C/lib%5C/x.jar"))
         .isEmpty();
+    // a Windows jdtls names the JDK with backslashes and a drive: C:\Users\me\jdk\lib\jrt-fs.jar
+    assertThat(
+            JdkSources.home(
+                "jdt://contents/java.base/java.lang/Object.java?=app/C%3A%5CUsers%5Cme%5Cjdk%5C/lib%5C/jrt-fs.jar%60java.base="))
+        .contains(Path.of("C:/Users/me/jdk"));
   }
 }

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,9 @@ import java.util.regex.Pattern;
  * address was made from.
  */
 public final class JdkSources {
+
+  /** {@code /lib/jrt-fs.jar} as jdtls writes it, separators possibly doubled. */
+  private static final Pattern LIB_JAR = Pattern.compile("/lib/+jrt-fs\\.jar");
 
   private JdkSources() {}
 
@@ -138,19 +142,25 @@ public final class JdkSources {
     try {
       query =
           URLDecoder.decode(uri.substring(q + 2).replace("+", "%2B"), StandardCharsets.UTF_8)
-              .replace("\\", "");
+              .replace('\\', '/');
     } catch (IllegalArgumentException e) {
       return Optional.empty();
     }
     int slash = query.indexOf('/');
-    int lib = query.indexOf("/lib/jrt-fs.jar", slash + 1);
-    if (slash < 0 || lib < 0) {
+    // the separators around lib may be doubled (a backslash that was beside a slash)
+    var lib = LIB_JAR.matcher(query);
+    if (slash < 0 || !lib.find(slash + 1)) {
       return Optional.empty();
     }
-    var folder = query.substring(slash + 1, lib);
-    return folder.startsWith("/") || folder.matches("[A-Za-z]:.*")
-        ? Optional.of(Path.of(folder))
-        : Optional.empty();
+    var folder = query.substring(slash + 1, lib.start()).replaceAll("/{2,}", "/");
+    if (!folder.startsWith("/") && !folder.matches("[A-Za-z]:.*")) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(Path.of(folder));
+    } catch (InvalidPathException e) {
+      return Optional.empty();
+    }
   }
 
   /**

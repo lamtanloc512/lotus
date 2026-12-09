@@ -449,7 +449,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
   /** How often a server's progress may change the status bar. */
   private static final long PROGRESS_EVERY_NS = TimeUnit.MILLISECONDS.toNanos(250);
 
-  private final List<Path> path;
+  private volatile List<Path> path;
   private final Path home;
 
   /**
@@ -464,9 +464,42 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
   /**
    * The folder each program was found in: read from the disk once, and again after {@link
    * #restart}. A message asks about the servers of every open file, so a search path walked on each
-   * of them would put the disk in the fold of every keypress.
+   * of them would put the disk in the fold of every keypress. A miss is believed only for {@link
+   * #MISS_FOR}: a server installed while Lotuspad runs (in any terminal) is a miss at first, and
+   * must not stay invisible for the whole session.
    */
   private final Map<String, Optional<Path>> programs = new ConcurrentHashMap<>();
+
+  /** When each program was not found, for {@link #MISS_FOR}. */
+  private final Map<String, Long> missed = new ConcurrentHashMap<>();
+
+  /** How long a program not found is believed absent before the search path is walked again. */
+  private static final long MISS_FOR = TimeUnit.SECONDS.toNanos(10);
+
+  /** Whether a miss (or a failed start) at {@code at} is old enough to try again at {@code now}. */
+  static boolean expired(long at, long now, long spanNanos) {
+    return now - at >= spanNanos;
+  }
+
+  /** When each server last failed to start, for {@link #FAILED_FOR}. */
+  private final Map<String, Long> failed = new ConcurrentHashMap<>();
+
+  /**
+   * How long a server that failed its first start is left alone before it is started again: a
+   * failed start completes its future with nothing, and without another try a transient failure (a
+   * just-installed server still being scanned, a slow first import) would silence the server until
+   * the next restart.
+   */
+  private static final long FAILED_FOR = TimeUnit.SECONDS.toNanos(30);
+
+  /** What a folder's own TypeScript (<em>tsc --lsp</em>) offers, and when it was asked. */
+  private record TsSeen(Optional<List<String>> command, long at) {}
+
+  /** Per folder: the command a folder's own TypeScript offers, believed for {@link #TS_FOR}. */
+  private final Map<Path, TsSeen> tsLocal = new ConcurrentHashMap<>();
+
+  /** How long a folder with no usable TypeScript of its own is believed before asking again. */
+  private static final long TS_FOR = TimeUnit.SECONDS.toNanos(30);
 
   /** Where rustup keeps its toolchains, which tell a working proxy from an empty one. */
   private final Path rustup = Rustup.home();
@@ -915,12 +948,38 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       return Optional.empty();
     }
     var entry = config(folderOf(file)).of(spec.get().id());
-    return command(spec.get(), entry).isPresent() ? Optional.of(spec.get().id()) : Optional.empty();
+    if (command(spec.get(), entry).isPresent()) {
+      return Optional.of(spec.get().id());
+    }
+    return localTypeScript(spec.get(), entry, folderOf(file)).isPresent()
+        ? Optional.of(spec.get().id())
+        : Optional.empty();
+  }
+
+  /**
+   * The command {@code folder}'s own TypeScript offers ({@link TypeScripts}), asked only when no
+   * server is on the search path and believed for {@link #TS_FOR}: a project whose only server is
+   * its own TypeScript 7 ({@code tsc --lsp}) is served, though the bridge on the search path is not
+   * there. Empty for every other language.
+   */
+  private Optional<List<String>> localTypeScript(Spec spec, ServerConfig.Entry entry, Path folder) {
+    if (!spec.id().equals("typescript") || entry.off()) {
+      return Optional.empty();
+    }
+    var seen = tsLocal.get(folder);
+    if (seen != null && !expired(seen.at(), System.nanoTime(), TS_FOR)) {
+      return seen.command();
+    }
+    var command = command(spec, entry, folder);
+    tsLocal.put(folder, new TsSeen(command, System.nanoTime()));
+    return command;
   }
 
   @Override
   public void rescan() {
     programs.clear();
+    missed.clear();
+    tsLocal.clear();
     nearest.clear();
   }
 
@@ -934,6 +993,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
               ? at.getParent()
               : at;
       nearest.keySet().removeIf(folder -> folder.startsWith(reach));
+      tsLocal.keySet().removeIf(folder -> folder.startsWith(reach));
     }
   }
 
@@ -945,7 +1005,9 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     }
     var config = config(folderOf(file));
     var entry = config.of(spec.get().id());
-    if (entry.off() || command(spec.get(), entry).isPresent()) {
+    if (entry.off()
+        || command(spec.get(), entry).isPresent()
+        || localTypeScript(spec.get(), entry, folderOf(file)).isPresent()) {
       return Optional.empty();
     }
     var server = entry.command().orElse(spec.get().commands().getFirst()).getFirst();
@@ -1140,11 +1202,26 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
 
   /**
    * Where {@code program} is on the search path, unless it is a rustup proxy without its program
-   * ({@link Rustup}): kept until {@link #restart} or {@link #rescan}.
+   * ({@link Rustup}): a find is kept until {@link #restart} or {@link #rescan}, a miss only for
+   * {@link #MISS_FOR} (a server installed while Lotuspad runs is found without a restart).
    */
   private Optional<Path> find(String program) {
-    return programs.computeIfAbsent(
-        program, p -> Programs.find(path, p).filter(f -> Rustup.runs(f, rustup)));
+    var hit = programs.get(program);
+    if (hit != null && hit.isPresent()) {
+      return hit;
+    }
+    var at = missed.get(program);
+    if (hit != null && at != null && !expired(at, System.nanoTime(), MISS_FOR)) {
+      return hit;
+    }
+    var found = Programs.find(path, program).filter(f -> Rustup.runs(f, rustup));
+    programs.put(program, found);
+    if (found.isPresent()) {
+      missed.remove(program);
+    } else {
+      missed.put(program, System.nanoTime());
+    }
+    return found;
   }
 
   // ---- documents
@@ -2962,6 +3039,18 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     var key = spec.id() + "@" + root;
     synchronized (this) {
       f = servers.get(key);
+      if (f != null && f.isDone() && f.getNow(null) == null) {
+        // a start that failed: believed for FAILED_FOR, then started again, so a transient
+        // failure does not silence the server for the rest of the session
+        var at = failed.get(key);
+        if (at == null || expired(at, System.nanoTime(), FAILED_FOR)) {
+          servers.remove(key);
+          failed.remove(key);
+          f = null;
+        } else {
+          return Optional.empty();
+        }
+      }
       if (f == null) {
         var command = command(spec, config(root).of(spec.id()), root);
         if (command.isEmpty()) {
@@ -2983,9 +3072,11 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
         var launched =
             launch(root, spec, command(spec, config.of(spec.id()), root).orElseThrow(), config);
         f.complete(launched);
+        failed.remove(key);
         launched.process().onExit().thenRun(() -> stoppedByItself(key, launched));
       } catch (Exception e) {
         events.add(Lsp.Status.failed(spec.id(), String.valueOf(e.getMessage())));
+        failed.put(key, System.nanoTime());
         f.complete(null);
       }
     }
@@ -3060,7 +3151,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       listening.bind(UnixDomainSocketAddress.of(socket));
       args.add(socket.toString());
     }
-    var builder = new ProcessBuilder(args).directory(root.toFile());
+    var builder = new ProcessBuilder(Programs.launch(args)).directory(root.toFile());
     builder
         .environment()
         .put("PATH", String.join(File.pathSeparator, path.stream().map(Path::toString).toList()));
@@ -3167,8 +3258,9 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
   /**
    * {@code command}, which starts jdtls, with Lombok's jar {@code jar} as its Java agent: before
    * {@code -jar} when the command runs Java itself (the managed jdtls), as {@code --jvm-arg} when
-   * it is the {@code jdtls} script (on the {@code PATH}, Homebrew's), else as it was. A command
-   * that already names an agent is left as it is. Pure.
+   * it is the {@code jdtls} script (on the {@code PATH}, Homebrew's; a Windows {@code .exe}, {@code
+   * .cmd} or {@code .bat} of that name counts too), else as it was. A command that already names an
+   * agent is left as it is. Pure.
    */
   public static List<String> withLombok(List<String> command, Path jar) {
     if (command.stream()
@@ -3182,7 +3274,13 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
       out.add(at, agent);
       return List.copyOf(out);
     }
-    var program = Path.of(command.getFirst()).getFileName().toString();
+    var program = Path.of(command.getFirst()).getFileName().toString().toLowerCase(Locale.ROOT);
+    for (var suffix : List.of(".exe", ".cmd", ".bat", ".ps1")) {
+      if (program.endsWith(suffix)) {
+        program = program.substring(0, program.length() - suffix.length());
+        break;
+      }
+    }
     if (program.equals("jdtls") || program.equals("jdtls.py")) {
       var out = new ArrayList<>(command);
       out.add(1, "--jvm-arg=" + agent);
@@ -3650,7 +3748,22 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     }
     configs.clear();
     programs.clear();
+    missed.clear();
+    failed.clear();
+    tsLocal.clear();
     nearest.clear();
+    managed.forget();
+    // the folders themselves, again: a server installed since launch may live in a folder this
+    // launch's environment did not name (on Windows: one an installer saved in the registry
+    // PATH since; here the saved PATH is read anew). The old folders stay, so nothing a running
+    // server's children resolved stops resolving.
+    var dirs =
+        new LinkedHashSet<Path>(
+            Platform.current() == Platform.WINDOWS
+                ? SearchPath.ofLoginShell()
+                : SearchPath.immediate());
+    dirs.addAll(path);
+    path = List.copyOf(dirs);
     trusted = Optional.empty();
     asked.clear();
     stops.clear();
@@ -3667,6 +3780,7 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     synchronized (this) {
       all = new ArrayList<>(servers.values());
       servers.clear();
+      failed.clear();
       down.clear(); // and no stopped server is started again later
     }
     var stopping = new ArrayList<CompletableFuture<Void>>();

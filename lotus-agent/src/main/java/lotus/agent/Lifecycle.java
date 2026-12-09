@@ -452,7 +452,7 @@ public final class Lifecycle {
       var key = back.getOrDefault(k, k);
       if (tool.paths().contains(k) && v instanceof String path && !path.isEmpty()) {
         var p = Path.of(path).normalize();
-        out.put(key, p.isAbsolute() && p.startsWith(root) ? root.relativize(p).toString() : path);
+        out.put(key, p.startsWith(root) ? root.relativize(p).toString().replace('\\', '/') : path);
       } else if (tool.name().equals("Bash") && k.equals("timeout") && v instanceof Number n) {
         out.put(key, (int) Math.max(1, n.longValue() / 1000));
       } else {

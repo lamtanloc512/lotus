@@ -1601,6 +1601,7 @@ final class Review {
                                 "mod-enter", new SaveNote(), "escape", new CancelNote()))
                         .style(
                             Style.empty()
+                                .fontFamily(t.fonts().sans())
                                 .height(t.space(16))
                                 .fontSize(t.size(Type.SM))
                                 .padding(Insets.all(t.space(1.5f)))

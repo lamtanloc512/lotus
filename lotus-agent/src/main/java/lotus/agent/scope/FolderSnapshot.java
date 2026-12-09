@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lotus.agent.AgentEvent;
+import lotus.process.Programs;
 
 /**
  * What a shell command changed in the folder ({@code sed -i}, {@code git checkout}, a code
@@ -262,7 +263,7 @@ public final class FolderSnapshot {
             }
           });
       if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-        p.destroyForcibly();
+        Programs.killForcibly(p);
         return Optional.empty();
       }
       var bytes = out.get(limit.toMillis(), TimeUnit.MILLISECONDS);
@@ -271,12 +272,12 @@ public final class FolderSnapshot {
           : Optional.empty();
     } catch (IOException | ExecutionException | TimeoutException e) {
       if (p != null) {
-        p.destroyForcibly();
+        Programs.killForcibly(p);
       }
       return Optional.empty();
     } catch (InterruptedException e) {
       if (p != null) {
-        p.destroyForcibly();
+        Programs.killForcibly(p);
       }
       Thread.currentThread().interrupt();
       return Optional.empty();

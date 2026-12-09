@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import lotus.agent.Lifecycle;
+import lotus.process.Programs;
 
 /**
  * Runs the user's lifecycle hooks ({@link Lifecycle}) in one project folder: the commands of an
@@ -41,6 +42,14 @@ final class LifecycleHooks {
   /** Runs {@code list} from now on. */
   void set(List<Lifecycle.Command> list) {
     commands = List.copyOf(list);
+  }
+
+  /** What each hook command is given besides this process's environment (its {@code PATH}). */
+  private volatile Map<String, String> environment = Map.of();
+
+  /** Gives each hook command {@code env} besides this process's own environment. */
+  void environment(Map<String, String> env) {
+    environment = Map.copyOf(env);
   }
 
   /** Whether any command runs on {@code event}. */
@@ -99,8 +108,7 @@ final class LifecycleHooks {
   }
 
   private static void kill(Process p) {
-    p.descendants().forEach(ProcessHandle::destroyForcibly);
-    p.destroyForcibly();
+    Programs.killForcibly(p);
   }
 
   private Lifecycle.Reply one(
@@ -108,6 +116,7 @@ final class LifecycleHooks {
     Process process;
     try {
       var pb = new ProcessBuilder(Shell.of(c.command())).directory(root.toFile());
+      pb.environment().putAll(environment);
       pb.environment().put("CLAUDE_PROJECT_DIR", root.toString());
       process = pb.start();
     } catch (IOException | RuntimeException e) {

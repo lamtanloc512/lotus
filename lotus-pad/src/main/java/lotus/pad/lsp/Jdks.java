@@ -154,9 +154,35 @@ final class Jdks {
             userHome.resolve(".jdks"),
             Path.of("/usr/lib/jvm"),
             Path.of("C:/Program Files/Java"),
-            Path.of("C:/Program Files/Eclipse Adoptium"))) {
+            Path.of("C:/Program Files/Eclipse Adoptium"),
+            Path.of("C:/Program Files/Microsoft"),
+            Path.of("C:/Program Files/Amazon Corretto"),
+            Path.of("C:/Program Files/Oracle/Java"),
+            Path.of("C:/Program Files/BellSoft"),
+            Path.of("C:/Program Files/Azul Systems"),
+            Path.of("C:/Program Files/SAP"),
+            Path.of("C:/Program Files/GraalVM"))) {
       list(dir).forEach(homes::add);
     }
+    Optional.ofNullable(System.getenv("ProgramFiles"))
+        .filter(p -> !p.isBlank())
+        .map(Path::of)
+        .filter(pf -> !pf.equals(Path.of("C:/Program Files")))
+        .ifPresent(pf -> {
+          for (var name :
+              List.of(
+                  "Java",
+                  "Eclipse Adoptium",
+                  "Microsoft",
+                  "Amazon Corretto",
+                  "Oracle/Java",
+                  "BellSoft",
+                  "Azul Systems",
+                  "SAP",
+                  "GraalVM")) {
+            list(pf.resolve(name)).forEach(homes::add);
+          }
+        });
     var out = new ArrayList<Jdk>();
     var seen = new HashSet<Path>();
     for (var h : homes) {

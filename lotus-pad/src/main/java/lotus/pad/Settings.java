@@ -520,6 +520,21 @@ final class Settings {
     }
   }
 
+  /**
+   * The line a terminal runs for {@code line} when the Claude Code program Lotuspad found is {@code
+   * claude}: the sign-in runs that program itself (quoted when its path has a space), not a bare
+   * {@code claude} the terminal's {@code PATH} may not have, though Lotuspad found the program in a
+   * folder that PATH lacks. Any other line, and the sign-in with no program found, runs as it was.
+   * Pure.
+   */
+  static String loginLine(String line, Optional<Path> claude) {
+    if (!line.equals("claude auth login") || claude.isEmpty()) {
+      return line;
+    }
+    var program = claude.get().toString();
+    return (program.contains(" ") ? "\"" + program + "\"" : program) + " auth login";
+  }
+
   /** {@code key} with all but its start and end hidden; {@code ""} for no key. */
   static String masked(String key) {
     if (key.isBlank()) {
@@ -1079,7 +1094,12 @@ final class Settings {
           Terminals.update(
               m.harness(m.harness().dialog(Optional.empty())),
               new Terminals.Run(
-                  title, m.root(), Tasks.command(line, System.getenv(), Platform.current())),
+                  title,
+                  m.root(),
+                  Tasks.command(
+                      loginLine(line, env.agent().claudeProgram()),
+                      System.getenv(),
+                      Platform.current())),
               env);
       case SetSearch(var search) -> {
         var port = env.agent();

@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import lotus.agent.Sandbox;
 import lotus.agent.claude.ProjectSettings;
+import lotus.process.Programs;
 
 /**
  * The machine's sandbox for the agent's commands in one project (ADR 0103): which one there is,
@@ -119,7 +120,7 @@ final class Sandboxes {
               .redirectOutput(ProcessBuilder.Redirect.DISCARD)
               .start();
       if (!p.waitFor(10, TimeUnit.SECONDS)) {
-        p.destroyForcibly();
+        Programs.killForcibly(p);
         return false;
       }
       return p.exitValue() == 0;
@@ -237,7 +238,7 @@ final class Sandboxes {
                 realOr(Path.of(lines.get(1))),
                 realOr(Path.of(lines.get(2)))));
       }
-      p.destroy();
+      Programs.kill(p);
     } catch (IOException | RuntimeException e) {
       // no git
     } catch (InterruptedException e) {

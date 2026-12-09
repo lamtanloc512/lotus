@@ -127,7 +127,16 @@ public final class ConsoleLogin implements Supplier<String> {
     var command = new ArrayList<String>();
     command.add(ant.toString());
     command.addAll(List.of(args));
-    var pb = new ProcessBuilder(command);
+    var pb = new ProcessBuilder(Programs.launch(command));
+    var own = ant.toAbsolutePath().getParent();
+    if (own != null) {
+      pb.environment()
+          .put(
+              "PATH",
+              own.toString()
+                  + java.io.File.pathSeparator
+                  + pb.environment().getOrDefault("PATH", ""));
+    }
     pb.environment()
         .remove("ANTHROPIC_API_KEY"); // a key or token in the environment wins over the profile
     pb.environment().remove("ANTHROPIC_AUTH_TOKEN");
@@ -140,7 +149,7 @@ public final class ConsoleLogin implements Supplier<String> {
       var reader = Thread.ofVirtual().start(() -> copy(p.getInputStream(), out));
       var errors = Thread.ofVirtual().start(() -> copy(p.getErrorStream(), err));
       if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-        p.destroy();
+        Programs.kill(p);
         throw new IOException("ant " + String.join(" ", args) + " did not finish");
       }
       reader.join();
@@ -152,7 +161,7 @@ public final class ConsoleLogin implements Supplier<String> {
       }
       return out.toString(StandardCharsets.UTF_8);
     } catch (InterruptedException e) {
-      p.destroy();
+      Programs.kill(p);
       Thread.currentThread().interrupt();
       throw new IOException("Interrupted", e);
     }

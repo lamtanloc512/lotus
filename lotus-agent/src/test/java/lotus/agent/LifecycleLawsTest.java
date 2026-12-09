@@ -197,7 +197,7 @@ class LifecycleLawsTest {
     assertThat(Lifecycle.toolName("multi_edit", n -> Optional.empty())).isEqualTo("MultiEdit");
     assertThat(Lifecycle.toolName("query", n -> Optional.of("db"))).isEqualTo("mcp__db__query");
     assertThat(Lifecycle.toolInput("edit_file", Map.of("path", "src/A.java"), root))
-        .containsEntry("file_path", "/work/p/src/A.java");
+        .containsEntry("file_path", root.resolve("src/A.java").toString());
     assertThat(Lifecycle.toolInput("execute", Map.of("command", "ls", "timeout", 5), root))
         .containsEntry("command", "ls")
         .containsEntry("timeout", 5000L);
@@ -226,7 +226,7 @@ class LifecycleLawsTest {
         .isEqualTo(
             Map.of(
                 "notebook_path",
-                "/work/p/nb/a.ipynb",
+                root.resolve("nb/a.ipynb").toString(),
                 "cell_id",
                 "c1",
                 "new_source",

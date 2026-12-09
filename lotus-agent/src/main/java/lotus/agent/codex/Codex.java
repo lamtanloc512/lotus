@@ -166,7 +166,7 @@ public final class Codex {
    * {@code PATH} and {@code CODEX_HOME}, so a server's variable never replaces them.
    */
   ProcessBuilder process(List<String> command) {
-    var pb = new ProcessBuilder(command);
+    var pb = new ProcessBuilder(Programs.launch(command));
     pb.environment().putAll(env.get());
     pb.environment().put("PATH", searchPath());
     ownHome.ifPresent(h -> pb.environment().put("CODEX_HOME", h.toString()));
@@ -304,10 +304,10 @@ public final class Codex {
               .start(() -> {
                 try {
                   if (!p.waitFor(30, TimeUnit.SECONDS)) {
-                    p.destroy();
+                    Programs.kill(p);
                   }
                 } catch (InterruptedException e) {
-                  p.destroy();
+                  Programs.kill(p);
                 }
               });
       String line;
@@ -324,7 +324,7 @@ public final class Codex {
       }
       watchdog.interrupt();
     } finally {
-      p.destroy();
+      Programs.kill(p);
     }
     if (answers.size() < methods.length) {
       throw new IOException("Codex's app server did not answer");
@@ -623,7 +623,7 @@ public final class Codex {
     } catch (IOException e) {
       // the process went away: stopped, or it failed
     } catch (InterruptedException e) {
-      p.destroy();
+      Programs.kill(p);
       Thread.currentThread().interrupt();
     } finally {
       boolean stopped = running.remove(session) == null;
@@ -647,7 +647,7 @@ public final class Codex {
   public void stop(String session) {
     var p = running.remove(session);
     if (p != null) {
-      p.destroy();
+      Programs.kill(p);
     }
   }
 
@@ -657,7 +657,7 @@ public final class Codex {
       var p = running.remove(session);
       if (p != null) {
         p.descendants().forEach(ProcessHandle::destroyForcibly);
-        p.destroyForcibly();
+        Programs.killForcibly(p);
       }
     }
   }
@@ -738,7 +738,7 @@ public final class Codex {
                 }
               });
       if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-        p.destroy();
+        Programs.kill(p);
         throw new IOException("codex " + String.join(" ", args) + " did not finish");
       }
       reader.join();
@@ -750,7 +750,7 @@ public final class Codex {
       }
       return text;
     } catch (InterruptedException e) {
-      p.destroy();
+      Programs.kill(p);
       Thread.currentThread().interrupt();
       throw new IOException("Interrupted", e);
     }

@@ -2,8 +2,10 @@ package lotus.process;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +43,7 @@ class PipeProcessesTest {
   /** A run folds to ended, and its id is listed exactly between Started and Ended. */
   @Example
   void aRunFoldsToEndedAndIsListedWhileItRuns() {
+    assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
     var id = new ProcessId("echo");
     var listed = new ArrayList<Boolean>();
     var events =
@@ -80,6 +83,7 @@ class PipeProcessesTest {
    */
   @Example
   void stoppingEndsItOnce() throws Exception {
+    assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
     var id = new ProcessId("sleeper");
     var events = new CopyOnWriteArrayList<ProcessEvent>();
     var t =
@@ -105,6 +109,7 @@ class PipeProcessesTest {
   /** What is written reaches the process's input. */
   @Example
   void writingReachesTheInput() throws Exception {
+    assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
     var id = new ProcessId("cat");
     var events = new CopyOnWriteArrayList<ProcessEvent>();
     var t =

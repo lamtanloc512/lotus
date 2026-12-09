@@ -923,6 +923,18 @@ public final class ProjectTools {
     sandbox = Objects.requireNonNull(wrap, "wrap");
   }
 
+  /** What each command is given besides this process's environment (its {@code PATH}, say). */
+  private volatile Map<String, String> environment = Map.of();
+
+  /**
+   * Gives each command {@code env} besides this process's own environment: the search path the app
+   * started with, so a command finds the programs a terminal finds even when this process's
+   * inherited {@code PATH} is the stale one a desktop launch inherits.
+   */
+  void environment(Map<String, String> env) {
+    environment = Map.copyOf(env);
+  }
+
   /** The tool that runs a command outside the sandbox, always asked about. */
   static final String OUTSIDE = Permissions.OUTSIDE_SANDBOX;
 
@@ -990,6 +1002,7 @@ public final class ProjectTools {
     var line = sandboxed ? sandbox.apply(plain) : plain;
     boolean boxed = !line.equals(plain);
     var pb = new ProcessBuilder(line).directory(root.toFile()).redirectErrorStream(true);
+    pb.environment().putAll(environment);
     var process = pb.start();
     var output = new Captured(MAX_OUTPUT, MAX_CAPTURED);
     var reader =

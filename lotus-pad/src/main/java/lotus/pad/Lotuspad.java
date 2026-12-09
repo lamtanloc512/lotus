@@ -354,10 +354,22 @@ public final class Lotuspad {
     var agents =
         new ScopeAgents(
                 GitAiSettings.agent(prefs),
-                ConsoleLogin.find(path).map(ConsoleLogin::new),
-                () -> Codex.find(path).map(c -> new Codex(c, path)),
-                () -> ClaudeCode.find(path).map(c -> new ClaudeCode(c, path)))
-            .openCode(() -> OpenCode.find(path).map(o -> new OpenCode(o, path)))
+                () -> {
+                  var dirs = SearchPath.refreshed(path);
+                  return ConsoleLogin.find(dirs).map(ConsoleLogin::new);
+                },
+                () -> {
+                  var dirs = SearchPath.refreshed(path);
+                  return Codex.find(dirs).map(c -> new Codex(c, dirs));
+                },
+                () -> {
+                  var dirs = SearchPath.refreshed(path);
+                  return ClaudeCode.find(dirs).map(c -> new ClaudeCode(c, dirs));
+                })
+            .openCode(() -> {
+              var dirs = SearchPath.refreshed(path);
+              return OpenCode.find(dirs).map(o -> new OpenCode(o, dirs));
+            })
             .serveCrew();
     agents.languages(languages); // the agent hears the servers' problems after its edits
     var sessions = SessionFiles.home();
