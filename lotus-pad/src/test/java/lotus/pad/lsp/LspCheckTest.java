@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import lotus.api.Rope;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
@@ -34,6 +35,7 @@ class LspCheckTest {
   private Path root;
   private LspClients clients;
   private final List<String> heard = new CopyOnWriteArrayList<>();
+  private final AtomicInteger answered = new AtomicInteger();
 
   @BeforeTry
   void start() throws Exception {
@@ -82,6 +84,7 @@ class LspCheckTest {
                         return;
                       }
                       client.publishDiagnostics(new PublishDiagnosticsParams(u, problems));
+                      answered.incrementAndGet();
                     });
               }
               return method.getReturnType() == CompletableFuture.class
@@ -130,7 +133,10 @@ class LspCheckTest {
   void aFileTheEditorHasWaitsForTheEditorsUpdate() throws Exception {
     var file = root.resolve("b.py");
     clients.open(root, file, "x = 1\n", 1);
-    Thread.sleep(150); // the answer to the open
+    for (int i = 0; i < 100 && answered.get() == 0; i++) {
+      Thread.sleep(50);
+    }
+    assertThat(answered).as("the answer to the open").hasValue(1);
     heard.clear();
     Thread.ofVirtual()
         .start(() -> {
