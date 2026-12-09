@@ -253,6 +253,18 @@ class TabGroupsTest {
     assertThat(app.state().harness().session().id()).isEqualTo(main);
   }
 
+  @Example
+  void aPinnedSessionStaysVisibleInAFoldedGroup() {
+    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    app.send(new Harness.PinSession("s2", true)).send(new Harness.ToggleGroup("s1")).settle();
+    assertThat(app.state().harness().layout().groups().collapsed("s1")).isTrue();
+    assertThat(app.dump())
+        .contains(PadView.sessionKey("s2"), "text \"+2\"")
+        .doesNotContain(PadView.sessionKey("s3"));
+    app.send(new Harness.PinSession("s2", false)).settle();
+    assertThat(app.dump()).doesNotContain(PadView.sessionKey("s2")).contains("text \"+3\"");
+  }
+
   /**
    * Ungroup keeps the tabs as plain tabs; Remove from Group takes one out; both are kept in the
    * workspace.

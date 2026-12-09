@@ -1414,9 +1414,17 @@ final class Menus {
       case Session(var i) -> {
         out.add(item("Open", new Harness.PickSession(i)));
         if (i >= 0 && i < m.harness().sessions().size()) {
+          var id = m.harness().sessions().get(i).id();
+          boolean pinned = m.harness().layout().pinned().contains(id);
+          out.add(item("Rename Session…", new Harness.RenameSession(id)).icon(Icons.PENCIL));
           out.add(
-              item("Rename Session…", new Harness.RenameSession(m.harness().sessions().get(i).id()))
-                  .icon(Icons.PENCIL));
+              item(
+                      pinned ? "Unpin Session Tab" : "Pin Session Tab",
+                      new Harness.PinSession(id, !pinned))
+                  .icon(Icons.PIN));
+          if (pinned) {
+            out.add(item("Close Tab", new Harness.CloseTab(id)).icon(Icons.X));
+          }
         }
         out.add(item("New Session", new Harness.NewSession()).shortcut("⌘N").icon(Icons.PLUS));
         if (i >= 0 && i < m.harness().sessions().size()) {

@@ -497,14 +497,14 @@ record Workspace(
 
   /**
    * What {@code m} shows, as a workspace; {@code store} names the files sessions are kept in. Its
-   * sessions are the folder's own ({@link Harness#shownTabs}): the tabs of other projects open in
+   * sessions are the folder's own ({@link Harness#projectTabs}): the tabs of other projects open in
    * the window are kept in their own folders' workspaces.
    */
   static Workspace of(Pad.Model m, SessionStore store) {
     var h = m.harness();
     var sessions = new ArrayList<SessionTab>();
     int shown = -1;
-    var tabs = Harness.shownTabs(m);
+    var tabs = Harness.projectTabs(m);
     var placeOf = new HashMap<String, Integer>();
     for (var id : tabs) {
       if (h.byId(id).isPresent()) {
@@ -1630,11 +1630,14 @@ record Workspace(
             && first.items().isEmpty()
             && h.draft().isEmpty()
             && !first.busy()
+            && !h.layout().pinned().contains(first.id())
             && h.library().files().isEmpty();
     var open = new HashSet<>(h.library().files().values());
     var blank = new ArrayDeque<String>(); // open sessions nothing was asked in, each taken once
     for (var s : h.sessions()) {
-      if (s.items().isEmpty() && !s.busy()) {
+      if (s.items().isEmpty()
+          && !s.busy()
+          && (!h.layout().pinned().contains(s.id()) || Harness.belongs(m, s.id()))) {
         blank.add(s.id());
       }
     }
@@ -1751,7 +1754,7 @@ record Workspace(
   /**
    * The places in {@code loaded} of the sessions of another project on {@code m}'s list, and of
    * those such a session started: a session started by another shows with its starter, wherever it
-   * works ({@link Harness#shownTabs}). A session whose folder is no project known yet (a worktree
+   * works ({@link Harness#projectTabs}). A session whose folder is no project known yet (a worktree
    * not listed so far) is kept.
    */
   private static Set<Integer> foreign(Pad.Model m, List<Loaded> loaded) {

@@ -661,6 +661,7 @@ final class Harness {
    *     ADR 0087)
    * @param gone the sessions whose working folder was gone when last shown: read-only until it is
    *     back
+   * @param pinned the open tabs shown in every project
    */
   record Layout(
       List<String> tabs,
@@ -682,11 +683,13 @@ final class Harness {
       Map<String, Branch> branches,
       Bots.State bots,
       TabGroups.State groups,
-      Set<String> gone) {
+      Set<String> gone,
+      Set<String> pinned) {
     Layout {
       Objects.requireNonNull(bots, "bots");
       Objects.requireNonNull(groups, "groups");
       gone = Set.copyOf(gone);
+      pinned = Set.copyOf(pinned);
       branches = Map.copyOf(branches);
       gitAsks = Map.copyOf(gitAsks);
       limits = Map.copyOf(limits);
@@ -737,6 +740,7 @@ final class Harness {
           Map.of(),
           Bots.State.EMPTY,
           TabGroups.State.EMPTY,
+          Set.of(),
           Set.of());
     }
 
@@ -767,7 +771,8 @@ final class Harness {
               branches,
               b,
               groups,
-              gone);
+              gone,
+              pinned);
     }
 
     /**
@@ -797,7 +802,8 @@ final class Harness {
               branches,
               bots,
               g,
-              gone);
+              gone,
+              pinned);
     }
 
     /** The session tabs {@code shown} as plain tabs and groups ({@link TabGroups#segments}). */
@@ -846,7 +852,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          set);
+          set,
+          pinned);
     }
 
     /**
@@ -884,7 +891,8 @@ final class Harness {
           map,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** The model settings session {@code id} runs on, if it chose or ran on any. */
@@ -922,7 +930,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** The run session {@code id}'s events are taken from ({@link Ran}), if any. */
@@ -960,7 +969,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -990,7 +1000,8 @@ final class Harness {
               branches,
               bots,
               groups,
-              gone);
+              gone,
+              pinned);
     }
 
     /** How long session {@code id} has been working, in whole seconds, if it is. */
@@ -1024,7 +1035,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     private Map<String, String> withoutStatus(String id) {
@@ -1067,7 +1079,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1105,7 +1118,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1139,7 +1153,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     Layout opened(String id) {
@@ -1168,12 +1183,15 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     Layout closed(String id) {
       var list = new ArrayList<>(tabs);
       list.remove(id);
+      var pins = new HashSet<>(pinned);
+      pins.remove(id);
       return new Layout(
           list,
           right,
@@ -1194,7 +1212,43 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pins);
+    }
+
+    /** Show an open tab in every project, or put it back among its project's tabs. */
+    Layout pin(String id, boolean on) {
+      if (!tabs.contains(id) || on == pinned.contains(id)) {
+        return this;
+      }
+      var pins = new HashSet<>(pinned);
+      if (on) {
+        pins.add(id);
+      } else {
+        pins.remove(id);
+      }
+      return new Layout(
+          tabs,
+          right,
+          chat,
+          base,
+          roots,
+          queued,
+          elapsed,
+          status,
+          sending,
+          summaries,
+          steers,
+          otherRight,
+          picks,
+          runs,
+          gitAsks,
+          limits,
+          branches,
+          bots,
+          groups,
+          gone,
+          pins);
     }
 
     /**
@@ -1232,7 +1286,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1265,7 +1320,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** The right-hand panel of the view not shown open, or not. */
@@ -1274,7 +1330,7 @@ final class Harness {
           ? this
           : new Layout(
               tabs, right, chat, base, roots, queued, elapsed, status, sending, summaries, steers,
-              on, picks, runs, gitAsks, limits, branches, bots, groups, gone);
+              on, picks, runs, gitAsks, limits, branches, bots, groups, gone, pinned);
     }
 
     Layout right(boolean on) {
@@ -1298,7 +1354,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     Layout chat(Chat c) {
@@ -1322,7 +1379,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     Layout base(int b) {
@@ -1346,7 +1404,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** The requests waiting for session {@code id}'s turn to end, oldest first. */
@@ -1378,7 +1437,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1413,7 +1473,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** The steer session {@code id}'s backend is being asked to take, if one is. */
@@ -1447,7 +1508,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /** Where the summary of session {@code id} stands. */
@@ -1483,7 +1545,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1528,7 +1591,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
 
     /**
@@ -1566,7 +1630,8 @@ final class Harness {
           branches,
           bots,
           groups,
-          gone);
+          gone,
+          pinned);
     }
   }
 
@@ -2099,6 +2164,9 @@ final class Harness {
 
   /** Close the tab of session {@code id} (the session stays in the list). */
   record CloseTab(String id) implements Msg {}
+
+  /** Keep session {@code id}'s tab visible across projects, or unpin it. */
+  record PinSession(String id, boolean on) implements Msg {}
 
   /** Show or hide the right-hand panel (⌥⌘B). */
   record ToggleRight() implements Msg {}
@@ -3510,9 +3578,17 @@ final class Harness {
                 ? next.notice("Unsaved changes: save the file so the agent reads these lines")
                 : next);
       }
+      case PinSession(var id, var on) -> {
+        var layout = h.layout().pin(id, on);
+        if (layout == h.layout()) {
+          yield Next.of(m);
+        }
+        var next = m.harness(h.layout(on ? layout.rooted(id, m.root()) : layout));
+        yield Next.of(!on && h.session().id().equals(id) ? ofWorkingProject(next) : next);
+      }
       case CloseTab(var id) -> {
         var tabs = h.layout().closed(id);
-        var mine = shownTabs(m);
+        var mine = projectTabs(m);
         var left = mine.stream().filter(t -> !t.equals(id)).toList();
         if (!h.session().id().equals(id) || tabs.tabs().isEmpty()) {
           yield Next.of(m.harness(h.layout(tabs.tabs().isEmpty() ? h.layout() : tabs)));
@@ -3934,14 +4010,26 @@ final class Harness {
   }
 
   /**
-   * The session tabs of the working project, in their order: the only ones the window shows. A
-   * session another started shows with its starter's, wherever it works.
+   * The session tabs of the working project, in their order. A session another started shows with
+   * its starter's, wherever it works.
    */
+  static List<String> projectTabs(Pad.Model m) {
+    return tabs(m, Set.of());
+  }
+
+  /** The project's session tabs and any pinned tabs, in tab order. */
   static List<String> shownTabs(Pad.Model m) {
-    var spawned = m.harness().layout().bots().spawned();
-    return m.harness().layout().tabs().stream()
+    return tabs(m, m.harness().layout().pinned());
+  }
+
+  private static List<String> tabs(Pad.Model m, Set<String> extra) {
+    var layout = m.harness().layout();
+    var spawned = layout.bots().spawned();
+    return layout.tabs().stream()
         .filter(id ->
-            belongs(m, id) || spawned.containsKey(id) && belongs(m, TabGroups.rootOf(id, spawned)))
+            extra.contains(id)
+                || belongs(m, id)
+                || spawned.containsKey(id) && belongs(m, TabGroups.rootOf(id, spawned)))
         .toList();
   }
 
@@ -3955,7 +4043,7 @@ final class Harness {
     if (h.sessions().isEmpty()) {
       return m;
     }
-    var tabs = shownTabs(m);
+    var tabs = projectTabs(m);
     if (tabs.contains(h.session().id()) || belongs(m, h.session().id())) {
       return m;
     }

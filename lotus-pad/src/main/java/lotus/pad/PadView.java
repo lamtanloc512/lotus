@@ -3,6 +3,7 @@ package lotus.pad;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1488,7 +1489,8 @@ final class PadView {
             Optional.ofNullable(index.get(g.root()))
                 .map(i -> h.sessions().get(i).title())
                 .orElse("Group"));
-    var hidden = g.hidden(h.session().id());
+    var hidden = new HashSet<>(g.hidden(h.session().id()));
+    hidden.removeAll(h.layout().pinned());
     int running = 0;
     boolean asking = false;
     for (var id : hidden) {
@@ -1543,8 +1545,8 @@ final class PadView {
       chip = chip.opacity(0.45f);
     }
     var shown = new ArrayList<String>();
-    for (var id : g.shown(h.session().id())) {
-      if (index.containsKey(id)) {
+    for (var id : g.tabs()) {
+      if (!hidden.contains(id) && index.containsKey(id)) {
         shown.add(id);
       }
     }
@@ -1602,6 +1604,7 @@ final class PadView {
     var s = h.sessions().get(at);
     boolean shown = at == h.current();
     boolean gone = h.layout().gone(id);
+    boolean pinned = h.layout().pinned().contains(id);
     Node<Msg> lead =
         gone
             ? k.tabIcon(Icons.LOCK, false)
@@ -1617,17 +1620,23 @@ final class PadView {
             : fullTitle;
     var label =
         whole ? k.tabLabel(title, shown && !gone).noWrap() : k.tabLabel(title, shown && !gone);
+    Node<Msg> trail =
+        pinned
+            ? k.slot(k.icon(Icons.PIN, k.metrics(Kit.Size.XS).icon()).color(t.mutedForeground()))
+            : k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS);
+    var tooltip =
+        fullTitle
+            + (pinned ? " (pinned across projects)" : "")
+            + (gone ? " (worktree removed, read-only)" : "");
     var pill =
-        k.tab(
-                lead,
-                label,
-                shown,
-                k.iconButton(Icons.X, new Harness.CloseTab(id), Kit.Size.XS),
-                new Harness.PickSession(at))
+        k.tab(lead, label, shown, trail, new Harness.PickSession(at))
             .onMiddlePress(new Harness.CloseTab(id))
             .onContextMenu(a -> new Menus.ShowMenu(new Menus.Session(at), a))
             .onDrag(Axis.ROW, drag -> new Harness.DragSession(id, drag))
-            .tooltip(gone ? fullTitle + " (worktree removed, read-only)" : fullTitle);
+            .tooltip(tooltip);
+    if (pinned) {
+      pill = pill.access(Access.of(Role.TAB).label(tooltip).selected(shown));
+    }
     if (framed) {
       pill = pill.background(Color.TRANSPARENT);
     }
