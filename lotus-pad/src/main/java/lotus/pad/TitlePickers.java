@@ -28,7 +28,7 @@ import lotus.kit.Type;
  * branch. A button opens its picker under itself: a field that filters as one types and a list that
  * ↑ ↓ walk, Enter chooses and Escape closes. The project picker lists the projects Lotuspad keeps
  * ({@link PadView#folders}), the open one checked, and Open Folder…; choosing one is {@link
- * Projects.Open}, as in the Projects panel. In the Editor's Git checkout, the worktree picker lists
+ * Projects.Open}, as in the Projects panel. In a Git checkout, the worktree picker lists
  * that repository's worktrees and checks the active one. The branch picker lists the local branches
  * and the repository's other worktrees, read through {@link lotus.git.GitPort} when it opens;
  * choosing a branch is {@link GitPanel.Ask}, the Git page's switch, a branch checked out in another
@@ -178,10 +178,10 @@ final class TitlePickers {
   /** Open the project picker under the button at {@code at}. */
   record ShowProjects(Anchor at) implements Msg {}
 
-  /** Open the worktree picker for the Editor's current checkout. */
+  /** Open the worktree picker for the current checkout. */
   record ShowWorktrees(Anchor at) implements Msg {}
 
-  /** The checkout list read for the editor folder that asked for it. */
+  /** The checkout list read for the folder that asked for it. */
   record WorktreesRead(Path folder, Result<List<Item>> items) implements Msg {}
 
   /** Open the branch picker under the button at {@code at}; git is asked for the branches. */
@@ -468,16 +468,13 @@ final class TitlePickers {
   // ---- view --------------------------------------------------------------------------------
 
   /**
-   * The title bar's two buttons: the project (the worktree in the Editor), then the branch of the
-   * open checkout. Both give their width back before the tabs do, the branch's first.
+   * The title bar's two buttons: the project or worktree, then the branch of the open checkout.
+   * Both give their width back before the tabs do, the branch's first.
    */
   static Node.Box<Pad.Msg> buttons(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var open = state(m).map(Open::kind);
-    var worktree =
-        m.harness().view() == Harness.View.EDITOR
-            ? m.projects().changes().repo().map(Changes.Repo::top)
-            : Optional.<Path>empty();
+    var worktree = m.projects().changes().repo().map(Changes.Repo::top);
     var folder = name(worktree.orElse(m.root()));
     var kind = worktree.isPresent() ? Kind.WORKTREE : Kind.PROJECT;
     var project =

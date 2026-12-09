@@ -167,7 +167,8 @@ class GitEndToEndTest {
   }
 
   @Example
-  void theEditorTitleSwitchesWorktreesAndShowsTheSelectedCheckoutAndItsBranch() throws IOException {
+  void theTitleSwitchesWorktreesInEditorAndAgentAndShowsTheCheckoutAndItsBranch()
+      throws IOException {
     var linked = home.resolve("checkout-cart");
     git("worktree", "add", "-q", "-b", "feature/cart", linked.toString());
     var app = pad();
@@ -187,10 +188,22 @@ class GitEndToEndTest {
         .contains("button \"Worktree checkout-cart\"")
         .contains("button \"Branch feature/cart\"");
     assertThat(engine.status(root).head().branch()).isEqualTo("main");
+    app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+    assertThat(app.access().dump())
+        .contains("button \"Worktree checkout-cart\"")
+        .contains("button \"Branch feature/cart\"");
     app.press("checkout-cart").settle();
-    assertThat(app.access().dump()).contains("list_item \"checkout-cart\" checked=on selected");
+    assertThat(app.access().dump())
+        .contains("dialog \"Switch worktree\"")
+        .contains("list_item \"checkout-cart\" checked=on selected")
+        .contains("list_item \"" + main + "\"");
     app.key("enter").settle();
     assertThat(app.state().root()).isEqualTo(linked.toRealPath());
+    app.press("checkout-cart").settle().type(main).key("enter").settle();
+    assertThat(app.state().root()).isEqualTo(root.toRealPath());
+    assertThat(app.access().dump())
+        .contains("button \"Worktree " + main + "\"")
+        .contains("button \"Branch main\"");
   }
 
   @Example

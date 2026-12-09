@@ -109,7 +109,8 @@ class TitlePickersTest {
   }
 
   @Example
-  void theProjectButtonListsTheProjectsAndEnterOpensTheOneTyped() {
+  void outsideGitTheProjectButtonListsProjectsAndEnterOpensTheOneTyped() {
+    git.repository = false;
     var app = pad().send(new Harness.ShowView(Harness.View.AGENT)).settle().press("shop").settle();
     assertThat(open(app).orElseThrow().kind()).isEqualTo(TitlePickers.Kind.PROJECT);
     assertThat(rows(app)).containsExactly("shop", "blog", "Open Folder…");
@@ -122,12 +123,15 @@ class TitlePickersTest {
   }
 
   @Example
-  void arrowsWalkTheRowsAndEscapeClosesLeavingTheFolder() {
+  void arrowsWalkTheWorktreesAndEscapeClosesLeavingTheFolder() {
     var app = pad().send(new Harness.ShowView(Harness.View.AGENT)).settle().press("shop").settle();
+    assertThat(rows(app)).containsExactly("shop", "shop-wip");
     app.key("down").settle();
     assertThat(open(app).orElseThrow().selected()).isEqualTo(1);
-    app.key("up").key("up").settle();
-    assertThat(open(app).orElseThrow().selected()).isEqualTo(2);
+    app.key("up").settle();
+    assertThat(open(app).orElseThrow().selected()).isZero();
+    app.key("up").settle();
+    assertThat(open(app).orElseThrow().selected()).isEqualTo(1);
     app.key("escape").settle();
     assertThat(open(app)).isEmpty();
     assertThat(app.state().root()).isEqualTo(root);
