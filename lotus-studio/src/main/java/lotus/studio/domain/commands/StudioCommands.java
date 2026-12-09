@@ -10,6 +10,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.theme.ThemeMessage;
 
 /**
@@ -32,6 +33,11 @@ public final class StudioCommands {
           Command.<Studio, Message>send(
               "file.open-folder", "Open Folder…", "File", new FilesMessage.Choose()),
           Command.<Studio, Message>when(
+              "file.go-to-file",
+              "Go to File…",
+              "File",
+              s -> s.folder().root().map(r -> new QuickOpenMessage.Show())),
+          Command.<Studio, Message>when(
               "file.save",
               "Save",
               "File",
@@ -53,6 +59,7 @@ public final class StudioCommands {
   private static final List<List<String>> ROWS =
       List.of(
           List.of("file.open-folder", "mod-o", "mod-k mod-o"),
+          List.of("file.go-to-file", "mod-p", "mod-p"),
           List.of("file.save", "mod-s", "mod-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),

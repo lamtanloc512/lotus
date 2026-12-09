@@ -18,13 +18,14 @@ import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FolderView;
+import lotus.studio.ui.quickopen.QuickOpenView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
  * Lotus Studio's window: the folder panel beside the editor (the page while no file is open), in
- * the worn look, and over it the theme picker or the command palette when open. The root is always
- * a stack, so a layer opening never moves the page in the tree, and holds the key map's bindings
- * ({@link StudioCommands}), so they work with nothing focused. Pure view.
+ * the worn look, and over it the theme picker, the command palette or Go to File when open. The
+ * root is always a stack, so a layer opening never moves the page in the tree, and holds the key
+ * map's bindings ({@link StudioCommands}), so they work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -50,6 +51,7 @@ public final class StudioView {
     layers.add(ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page)).grow(1).key("window"));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
+    QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }

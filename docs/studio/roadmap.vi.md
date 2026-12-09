@@ -21,6 +21,7 @@ viện là kéo theo cả agent.
 | 3 | Editor: tab, sửa chữ, ⌘S, ⌘W hỏi trước khi mất phần chưa lưu, giữ nguyên kiểu xuống dòng | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (chỉ UTF-8) |
 | 4 | Tô màu cú pháp: ngôn ngữ của tab suy ra từ tên file, màu lấy từ look đang dùng (có sẵn hoặc theme VS Code nhập vào), cặp ngoặc, chú thích và thụt lề; đổi theme thì các file đang mở đổi màu theo | `syntax/` (`Languages`, `LanguageCatalog`, đặt trong `domain.syntax`), `PadView.editor`, `EditorLook` (chỉ phần màu; phần cài đặt để bước 11) |
 | 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T) và file `keymap` của người dùng, command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` |
+| 8 | Go to File ⌘P: tìm file trong thư mục đang mở theo kiểu fuzzy, kết quả tốt nhất lên đầu, tô các chữ khớp, file mở gần đây đứng trước; danh sách file chỉ quét lại mỗi khi đĩa thay đổi (tối đa 20.000 file, bỏ qua thư mục build và file ẩn), gõ thêm chữ thì chỉ lọc tiếp trong kết quả trước | `QuickOpen`, `files/Globs`, `Disk.index`, `Search.files` |
 
 ## Tiếp theo, theo thứ tự
 
@@ -28,7 +29,6 @@ viện là kéo theo cả agent.
 |---|---|---|---|
 | 5 | Thanh trạng thái (vị trí con trỏ, kiểu xuống dòng, bảng mã), các bảng mã khác, xem ảnh | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
 | 6 | File đang mở tự cập nhật theo đĩa (nạp lại, hoặc hỏi nếu đang sửa) | `Pad` (phần nạp lại), `Unsaved` | watcher |
-| 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |
 | 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
 | 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
