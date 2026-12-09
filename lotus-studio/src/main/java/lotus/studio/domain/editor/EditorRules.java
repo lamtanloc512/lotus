@@ -16,8 +16,8 @@ public final class EditorRules {
   }
 
   /**
-   * {@code file} read as {@code contents}: a tab for it after the one shown, and shown. A file
-   * already open is shown as it is, its edits kept.
+   * {@code file} read as {@code contents}: a tab for it after the one shown, and shown, indented as
+   * its lines say. A file already open is shown as it is, its edits kept.
    */
   public static Editors opened(Editors e, Path file, Contents contents) {
     if (e.tab(file).isPresent()) {
@@ -25,7 +25,7 @@ public final class EditorRules {
     }
     Tab tab =
         switch (contents) {
-          case Contents.Text(var text, var eol) -> new Tab.Doc(file, text, text, eol);
+          case Contents.Text(var text, var eol) -> Tab.Doc.read(file, text, eol);
           case Contents.Unreadable(var why) -> new Tab.Other(file, why);
         };
     var tabs = new ArrayList<>(e.tabs());

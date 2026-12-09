@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.List;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -19,14 +20,17 @@ import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.Test;
 
 /**
  * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
  * picker open, a folder open with two folders unfolded, and the picker after ↓ ↓ wearing another
- * theme. Skipped without the property.
+ * theme, then a Java file in four looks. Skipped without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
@@ -62,6 +66,19 @@ class StudioShotsTest {
       write(out, "studio-picker", app, text);
       app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-picker-worn", app, text);
+      app.send(new ThemeMessage.Close()).settle();
+      app.send(
+              new EditorMessage.Open(here.resolve("src/main/java/lotus/studio/domain/Studio.java")))
+          .settle();
+      for (var look : List.of("light-modern", "dark-modern", "lotus-light", "lotus-dark")) {
+        app.send(new ThemeMessage.Show())
+            .settle()
+            .send(new ThemeMessage.Pick(new ThemeChoice.Bundled(look)))
+            .settle()
+            .advance(Duration.ofSeconds(1))
+            .settle();
+        write(out, "studio-java-" + look, app, text);
+      }
     }
   }
 

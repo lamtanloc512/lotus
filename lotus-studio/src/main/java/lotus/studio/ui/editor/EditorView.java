@@ -2,7 +2,9 @@ package lotus.studio.ui.editor;
 
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Optional;
 import lotus.api.Align;
+import lotus.api.EditorOptions;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
@@ -15,11 +17,13 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.syntax.Languages;
 
 /**
  * The editor beside the folder panel: a strip of tabs over the file shown, and a bar asking whether
  * to save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer
- * from the editor too. Pure view.
+ * from the editor too. Each file is coloured by its language in the worn look's syntax colours, so
+ * wearing another theme recolours the open files. Pure view.
  */
 public final class EditorView {
 
@@ -113,29 +117,63 @@ public final class EditorView {
 
   private static Node<Message> body(Tab tab, Studio s, Kit<Message> k) {
     var ui = k.ui();
-    var t = k.theme();
     return switch (tab) {
-      case Tab.Doc d ->
-          ui.editor(d.text(), c -> (Message) new EditorMessage.Edit(d.file(), c))
-              .document(d.file())
-              .style(
-                  Style.empty()
-                      .fontFamily(t.fonts().mono())
-                      .fontSize(TEXT_SIZE)
-                      .color(t.foreground()))
-              .gutter(Style.empty().color(t.mutedForeground()))
-              .autofocus(true)
-              .captures(
-                  s.editors().asking().isPresent()
-                      ? Map.of(
-                          "escape",
-                          (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
-                          "enter",
-                          (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
-                      : Map.of())
-              .grow(1);
+      case Tab.Doc d -> code(d, s, k);
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
     };
+  }
+
+  /**
+   * A text file's editor in the worn look's syntax colours: its language (from the file's name)
+   * colours it, closes its pairs and opens its blocks; a look that brings its own page (an imported
+   * VS Code theme) paints the text, the gutter and the guides with it. The highlighter is the same
+   * instance for one language and look ({@link Languages#highlighter}), so the editor keeps the
+   * lines it highlighted while the text is typed in.
+   */
+  private static Node<Message> code(Tab.Doc d, Studio s, Kit<Message> k) {
+    var t = k.theme();
+    var syntax = s.look().syntax();
+    var language = d.language();
+    var ink = syntax.foreground().orElse(t.foreground());
+    var style = Style.empty().fontFamily(t.fonts().mono()).fontSize(TEXT_SIZE).color(ink);
+    var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
+    var page = syntax.background();
+    if (page.isPresent()) {
+      style = style.background(page.get());
+      gutter =
+          gutter.background(page.get()).color(syntax.lineNumbers().orElse(ink.withAlpha(0.45)));
+    }
+    var guides = syntax.guides().orElse(page.isPresent() ? ink.withAlpha(0.15) : t.border());
+    var colors =
+        new EditorOptions.Colors(
+            Optional.of(ink.withAlpha(t.darkMode() ? 0.07 : 0.05)),
+            Optional.of(ink),
+            Optional.of(ink.withAlpha(0.3)),
+            Optional.of(syntax.guides().orElse(ink.withAlpha(0.12))));
+    return k.ui()
+        .editor(d.text(), c -> (Message) new EditorMessage.Edit(d.file(), c))
+        .document(d.file())
+        .label(d.name())
+        .style(style)
+        .gutter(gutter)
+        .highlight(Languages.highlighter(language, syntax))
+        .indent(d.indent().opens(language.opens()).guides(guides))
+        .syntax(language.syntax(true))
+        .lists(language.name().equals("Markdown"))
+        .matchStyle(
+            Style.empty()
+                .background(page.isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
+        .options(EditorOptions.DEFAULT.colors(colors))
+        .autofocus(true)
+        .captures(
+            s.editors().asking().isPresent()
+                ? Map.of(
+                    "escape",
+                    (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
+                    "enter",
+                    (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
+                : Map.of())
+        .grow(1);
   }
 }
