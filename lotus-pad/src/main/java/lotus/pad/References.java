@@ -302,18 +302,23 @@ final class References {
      * and the place.
      */
     View reloaded(Loaded loaded) {
-      var fresh = group(loaded.hits(), query.file(), root);
+      return reloaded(query, loaded, origin);
+    }
+
+    /** The same results from another place, with its source editor and fresh excerpts. */
+    View reloaded(Query asked, Loaded loaded, int from) {
+      var fresh = group(loaded.hits(), asked.file(), root);
       var files = fresh.stream().map(Group::file).collect(Collectors.toSet());
       var still = new HashSet<>(folded);
       still.retainAll(files);
       var next =
           new View(
-              query,
+              asked,
               fresh,
               loaded.found(),
               loaded.texts(),
               root,
-              origin,
+              from,
               still,
               narrowing,
               context,
@@ -1272,8 +1277,8 @@ final class References {
   }
 
   /**
-   * The answer arrived: a popup for a short choice, else the tab (the unpinned one replaced, or a
-   * new one).
+   * The answer arrived: a popup for a short choice, else an existing tab for the same references, a
+   * replaced preview, or a new tab.
    */
   private static Next<Pad.Model, Pad.Msg> found(
       Pad.Model m, Query query, int origin, Where where, Loaded loaded) {
@@ -1320,6 +1325,12 @@ final class References {
                                   origin,
                                   loaded.found()))))));
     }
+    if (query.kind() == Kind.REFERENCES) {
+      var reused = reuseReferences(m, query, origin, loaded);
+      if (reused.isPresent()) {
+        return Next.of(reused.get());
+      }
+    }
     var view = View.of(query, loaded, m.root(), origin);
     var tab = new Pad.Results(m.nextId(), view, true, false);
     // the tab that is not pinned and not kept is replaced, in its place: the next search reuses it
@@ -1337,6 +1348,33 @@ final class References {
         pane.isEmpty()
             ? next
             : next.panes(next.panes().show(pane.get(), tab.id()).focus(pane.get())));
+  }
+
+  /** Reopen a tab for the same symbol and full set of locations, wherever the search started. */
+  private static Optional<Pad.Model> reuseReferences(
+      Pad.Model m, Query query, int origin, Loaded loaded) {
+    if (loaded.found() != loaded.hits().size()) {
+      return Optional.empty();
+    }
+    var hits = Set.copyOf(loaded.hits());
+    for (var t : m.docs().reversed()) {
+      if (!(t instanceof Pad.Results r)) {
+        continue;
+      }
+      var v = r.view();
+      if (v.query().kind() != Kind.REFERENCES
+          || !v.query().symbol().equals(query.symbol())
+          || v.found() != hits.size()
+          || v.size() != hits.size()
+          || !v.groups().stream().allMatch(g -> hits.containsAll(g.hits()))) {
+        continue;
+      }
+      var tab = v.loading() ? r : r.view(v.reloaded(query, loaded, origin));
+      int leaf = leafOf(m, tab.id());
+      return Optional.of(
+          Panes.focused(with(m.notice(""), tab), m.panes().show(leaf, tab.id()).focus(leaf)));
+    }
+    return Optional.empty();
   }
 
   /** The leaf the results tab {@code tab} is in: the focused one when it holds it. */
@@ -1358,31 +1396,21 @@ final class References {
     var results = leafOf(m, tab);
     var place = new Lsp.Location(hit.file(), hit.span());
     switch (how) {
-      case OPEN -> {
-        var kept =
-            remembering(
-                with(
-                    m,
-                    r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()),
-                r);
+      case OPEN, SIDE -> {
+        var selected = r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty()));
+        if (r.view().query().kind() != Kind.REFERENCES) {
+          selected = selected.kept();
+        }
+        var next = remembering(with(m, selected), r);
         var go = new Code.GoTo(hit.file(), hit.span());
-        var into = home(kept, results, hit.file()).or(() -> codePane(kept, results, hit.file()));
+        if (how == How.SIDE) {
+          var beside = beside(next, results, tab, hit.file());
+          return Panes.update(next.panes(beside.panes()), new Panes.In(beside.leaf(), go), env);
+        }
+        var into = home(next, results, hit.file()).or(() -> codePane(next, results, hit.file()));
         return into.isPresent()
-            ? Panes.update(kept, new Panes.In(into.get(), go), env)
-            : Code.update(kept, go, env);
-      }
-      case SIDE -> {
-        var kept =
-            remembering(
-                with(
-                    m,
-                    r.view(r.view().selected(Optional.of(hit)).pending(Optional.empty())).kept()),
-                r);
-        var beside = beside(kept, results, tab, hit.file());
-        return Panes.update(
-            kept.panes(beside.panes()),
-            new Panes.In(beside.leaf(), new Code.GoTo(hit.file(), hit.span())),
-            env);
+            ? Panes.update(next, new Panes.In(into.get(), go), env)
+            : Code.update(next, go, env);
       }
       case PEEK -> {
         var beside = beside(m, results, tab, hit.file());

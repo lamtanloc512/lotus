@@ -13,6 +13,7 @@ import java.util.Optional;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Node;
+import lotus.api.Position;
 import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
@@ -345,7 +346,7 @@ class ReferencesTest {
   }
 
   @Example
-  void aClickOpensThePlaceInATabOfTheResultsPaneAndKeepsIt() {
+  void aClickKeepsTheOpenedFileAndLeavesTheResultsAsAPreview() {
     var app = searched();
     int panes = app.state().panes().leaves().size();
     ReferencesFixture.clickRow(app, "handle1(EzyPacket");
@@ -354,7 +355,7 @@ class ReferencesTest {
     assertThat(d.preview()).as("kept").isFalse();
     assertThat(app.state().panes().leaves()).as("no pane split off").hasSize(panes);
     assertThat(app.state().found()).isPresent();
-    assertThat(results(app).preview()).as("following a place keeps the results").isFalse();
+    assertThat(results(app).preview()).isTrue();
     assertThat(app.state().code().back())
         .as("Go Back returns to where the search began")
         .isNotEmpty();
@@ -463,6 +464,7 @@ class ReferencesTest {
     assertThat(app.state().panes().split()).isTrue();
     var d = app.state().doc().orElseThrow();
     assertThat(d.preview()).isFalse();
+    assertThat(results(app).preview()).isTrue();
     assertThat(d.name()).isEqualTo("EzyPacket.java");
     assertThat(app.state().panes().focusedLeaf())
         .as("the editor beside has the keyboard")
@@ -575,29 +577,90 @@ class ReferencesTest {
   // ------------------------------------------------------------------------------
 
   @Example
-  void theNextSearchReusesTheTabUnlessItIsPinned() {
+  void aDifferentSearchInTheSameFileReplacesAReferencePreviewAfterFollowingAPlace() {
     var app = searched();
     var first = results(app);
-    app.send(new References.Escape(first.id())).settle();
-    app.send(new Code.FindReferences()).settle();
+    app.key("enter").settle();
+    assertThat(app.state().doc().orElseThrow().path()).contains(declaration());
+    findAt(app, "send");
     assertThat(allResults(app)).hasSize(1);
-    assertThat(results(app).id()).as("a new tab in the old one's place").isNotEqualTo(first.id());
-    app.send(new References.TogglePin(results(app).id())).settle();
-    assertThat(results(app).pinned()).isTrue();
-    app.send(new References.Escape(results(app).id())).settle();
-    app.send(new Code.FindReferences()).settle();
-    assertThat(allResults(app)).hasSize(2);
+    assertThat(results(app).name()).isEqualTo("References: send");
+    assertThat(results(app).id()).isNotEqualTo(first.id());
+    assertThat(results(app).preview()).isTrue();
   }
 
   @Example
-  void aKeptTabIsNotReplacedEither() {
+  void theSameReferencesFromAnotherFileReuseThePinnedTabAndItsPane() {
     var app = searched();
-    var index = app.state().docs().indexOf(results(app));
-    app.send(new Pad.Keep(index)).settle();
-    assertThat(results(app).preview()).isFalse();
-    app.send(new References.Escape(results(app).id())).settle();
-    app.send(new Code.FindReferences()).settle();
+    var first = results(app);
+    var other = core("EzyAbstractResponseApi1.java");
+    var hit = firstIn(app, other);
+    app.send(new References.TogglePin(first.id()))
+        .send(new References.Fold(first.id(), declaration()))
+        .send(new References.Filter(first.id(), "handle"))
+        .settle();
+    app.send(new References.Select(first.id(), hit, References.How.SIDE)).settle();
+    int pane = resultsPane(app).id();
+    int origin = app.state().doc().orElseThrow().id();
+    findAt(app, ReferencesFixture.SYMBOL);
+    assertThat(allResults(app)).hasSize(1);
+    var reused = results(app);
+    assertThat(reused.id()).isEqualTo(first.id());
+    assertThat(reused.pinned()).isTrue();
+    assertThat(reused.view().filter()).isEqualTo("handle");
+    assertThat(reused.view().folded()).containsExactly(declaration());
+    assertThat(reused.view().query().file()).isEqualTo(other);
+    assertThat(reused.view().groups().getFirst().file()).isEqualTo(other);
+    assertThat(app.state().panes().focusedLeaf().id()).isEqualTo(pane);
+    assertThat(app.state().panes().holding(reused.id())).hasSize(1);
+    app.send(new References.Escape(reused.id())).settle();
+    assertThat(app.state().doc().orElseThrow().id()).isEqualTo(origin);
+  }
+
+  @Example
+  void aDifferentSymbolLeavesExplicitlyKeptAndPinnedResultsOpen() {
+    var app = searched();
+    var first = results(app);
+    app.send(new Pad.Keep(app.state().docs().indexOf(first)))
+        .send(new References.Escape(first.id()))
+        .settle();
+    findAt(app, "send");
+    var second = results(app);
+    app.send(new References.TogglePin(second.id()))
+        .send(new References.Escape(second.id()))
+        .settle();
+    findAt(app, "String");
+    assertThat(allResults(app))
+        .extracting(Pad.Results::name)
+        .containsExactly("References: EzyPacket", "References: send", "References: String");
+    assertThat(References.find(app.state(), first.id()).orElseThrow().preview()).isFalse();
+    assertThat(References.find(app.state(), second.id()).orElseThrow().pinned()).isTrue();
+  }
+
+  @Example
+  void aDifferentSetOfLocationsDoesNotReuseAKeptTabWithTheSameTitle() throws IOException {
+    var app = searched();
+    var first = results(app);
+    app.send(new Pad.Keep(app.state().docs().indexOf(first)))
+        .send(new References.Escape(first.id()))
+        .settle();
+    var other = core("EzyAbstractResponseApi1.java");
+    Files.writeString(other, "\n" + Files.readString(other));
+    findAt(app, ReferencesFixture.SYMBOL);
     assertThat(allResults(app)).hasSize(2);
+    assertThat(results(app).name()).isEqualTo(first.name());
+    assertThat(results(app).view().found()).isEqualTo(first.view().found());
+    assertThat(results(app).id()).isNotEqualTo(first.id());
+  }
+
+  private static void findAt(Headless<Pad.Model, Pad.Msg> app, String symbol) {
+    var text = app.state().doc().orElseThrow().text();
+    int index = text.toString().indexOf(symbol);
+    assertThat(index).isNotNegative();
+    var pos = Lsp.pos(text, index);
+    app.send(new Pad.Caret(new Position(pos.line() + 1, pos.character() + 1, index, 0)))
+        .send(new Code.FindReferences())
+        .settle();
   }
 
   @Example
