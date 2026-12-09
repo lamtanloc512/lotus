@@ -12,12 +12,14 @@ import lotus.agent.Session;
 import lotus.agent.SessionCodec;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.core.Interaction;
 import lotus.core.Layout;
 import lotus.core.LayoutBox;
 import lotus.core.Point;
 import lotus.core.Pointer;
 import lotus.core.Scrolling;
+import lotus.git.Git;
 import lotus.kit.Theme;
 import lotus.render.SkiaText;
 
@@ -31,7 +33,9 @@ import lotus.render.SkiaText;
  * 40 lines: opening it, a frame after a message, the wheel through it) and {@code panels} (the
  * wheel over the folder panel with {@code -Dbench.rows=2000} files, over the editor and over the
  * conversation beside it: a trackpad's exact amounts and a mouse wheel's notches, the cost of each
- * step and how far the content jumps between two frames).
+ * step and how far the content jumps between two frames), {@code blame} (a file of {@code
+ * -Dbench.lines=3000} lines open with its blame known: what a view costs, one ask whether the
+ * caret's line has a commit, and one tooltip that asks).
  *
  * <pre>
  * java --enable-native-access=ALL-UNNAMED -cp "lotus-pad/target/test-classes:lotus-pad/target/classes:$(cat lotus-pad/target/cp.txt)" lotus.pad.LongBench frames apply codec
@@ -113,6 +117,12 @@ final class LongBench {
     if (which.contains("panels")) {
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         panels(theme, skia, Integer.getInteger("bench.rows", 2000));
+      }
+    }
+    if (which.contains("blame")) {
+      try (var skia = SkiaText.of(theme.fonts().sans())) {
+        for (var n : System.getProperty("bench.lines", "3000").split(","))
+          blame(theme, skia, Integer.parseInt(n));
       }
     }
     if (which.contains("apply")) apply();
@@ -320,6 +330,75 @@ final class LongBench {
       sum += area.scrollY();
     }
     return sum;
+  }
+
+  /**
+   * What a frame costs with a file of {@code lines} lines open and its blame known: the controls
+   * that can show the caret's commit ask whether there is one each time they are drawn, so this is
+   * on the path of every frame. Also the cost of one such ask and of one tooltip that asks.
+   *
+   * <p>At 3000 lines: the ask took 0.88 ms and a view 1.63 ms while {@code Blame.lineOf} walked the
+   * text; reading the rope's line index instead, the ask takes 0.005 ms and a view 0.73 ms.
+   */
+  static void blame(Theme theme, SkiaText skia, int lines) throws Exception {
+    var root = Files.createTempDirectory("lb-blame");
+    var file = Files.writeString(root.resolve("Big.java"), FrameBench.java(lines));
+    var rig =
+        FrameBench.Rig.start(
+            root,
+            theme,
+            skia,
+            h -> {
+              h.send(new Harness.ShowView(Harness.View.EDITOR)).send(new Pad.Open(file, true));
+              h.settle();
+            });
+    rig.paint = false;
+    var text = rig.state.doc().orElseThrow().text();
+    rig.state =
+        rig.program
+            .step(rig.state, new Pad.Caret(new Position(lines, 1, text.length() - 1, 0)))
+            .state();
+    var at = java.time.Instant.parse("2026-01-01T00:00:00Z");
+    var commits = new ArrayList<Git.Commit>(lines + 8);
+    for (int i = 0; i < lines + 8; i++) {
+      commits.add(new Git.Commit("0123456", "Ann", "ann@example.com", at, "Line " + i));
+    }
+    var changes = rig.state.projects().changes();
+    var blame = new HashMap<>(changes.blame());
+    blame.put(
+        file,
+        new Blame.Known(
+            rig.state.doc().orElseThrow().text(),
+            changes.repo().map(Changes.Repo::head).orElse("HEAD"),
+            commits,
+            at));
+    rig.state = rig.state.projects(rig.state.projects().changes(changes.blame(blame)));
+    rig.warm(40);
+    var view = new Acc("view (program.render)");
+    for (int i = 0; i < 120; i++) {
+      time(view, () -> rig.program.render(rig.state));
+    }
+    var frame = new Acc("frame with blame known");
+    for (int i = 0; i < 120; i++) {
+      rig.now += 1.0 / 60;
+      time(frame, rig::frame);
+    }
+    var ask = new Acc("hasLineCommit");
+    for (int i = 0; i < 200; i++) {
+      time(ask, () -> Blame.hasLineCommit(rig.state));
+    }
+    var tip = new Acc("Tips.of (Show Commit for Line)");
+    for (int i = 0; i < 200; i++) {
+      time(tip, () -> Tips.of(rig.state, new Blame.ShowLineCommit()));
+    }
+    System.out.printf(
+        Locale.ROOT,
+        "blame: %d lines%n  %s%n  %s%n  %s%n  %s%n",
+        lines,
+        view.toString2(),
+        frame.toString2(),
+        ask.toString2(),
+        tip.toString2());
   }
 
   static void review(Theme theme, SkiaText skia, int files) throws Exception {

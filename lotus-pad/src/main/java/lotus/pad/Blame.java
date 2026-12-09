@@ -189,10 +189,17 @@ final class Blame {
     return Math.max(padding, least - width);
   }
 
-  /** The line (from 0) that index {@code at} of {@code text} is on. Pure. */
+  /**
+   * The line (from 0) that index {@code at} of {@code text} is on. Pure; a rope answers from its
+   * own line index, in O(log n) instead of a walk over the text (this is asked for every control
+   * that can show the caret's commit, on every frame).
+   */
   static int lineOf(CharSequence text, int at) {
-    int line = 0;
     int end = Math.min(Math.max(at, 0), text.length());
+    if (text instanceof Rope rope) {
+      return rope.lineOf(end);
+    }
+    int line = 0;
     for (int i = 0; i < end; i++) {
       if (text.charAt(i) == '\n') {
         line++;

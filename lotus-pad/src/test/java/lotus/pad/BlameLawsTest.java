@@ -3,6 +3,7 @@ package lotus.pad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import lotus.api.Rope;
 import lotus.git.Git;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -84,5 +85,12 @@ class BlameLawsTest {
     assertThat(Blame.lineOf(text, text.length()))
         .isEqualTo((int) text.chars().filter(ch -> ch == '\n').count());
     assertThat(Blame.lineOf(text, 0)).isZero();
+  }
+
+  /** Law: a rope answers the line of an index as the same text in a string does. */
+  @Property
+  void aRopeAnswersAsItsTextDoes(
+      @ForAll("text") String text, @ForAll @IntRange(min = -2, max = 44) int at) {
+    assertThat(Blame.lineOf(Rope.of(text), at)).isEqualTo(Blame.lineOf(text, at));
   }
 }
