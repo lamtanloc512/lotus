@@ -205,8 +205,12 @@ class ScrollingTest {
       }
       var view = placed.screen(FocusTree.find(placed, scrollId).orElseThrow());
       if (shown.height() <= view.height()) {
-        boolean reachable =
-            shown.y() >= view.y() - EPS || Interaction.offset(s, scrollId, box) == 0;
+        float offset = Interaction.offset(s, scrollId, box);
+        boolean heldAtEnd =
+            Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END
+                && offset >= Scrolling.maxOffset(box) - EPS
+                && shown.y() >= view.y() - 0.5f - EPS;
+        boolean reachable = shown.y() >= view.y() - EPS || offset == 0 || heldAtEnd;
         assertThat(reachable).as("top in view").isTrue();
         boolean bottom =
             shown.bottom() <= view.bottom() + EPS

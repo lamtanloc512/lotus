@@ -98,6 +98,10 @@ class ProgramsTest {
             : List.of("/bin/sh", "-c", "sleep 120 & wait");
     var p = new ProcessBuilder(command).start();
     var descendants = p.descendants().toList();
+    for (int i = 0; i < 100 && descendants.isEmpty(); i++) {
+      Thread.sleep(50);
+      descendants = p.descendants().toList();
+    }
     assertThat(descendants).as("the started process has a child").isNotEmpty();
     Programs.killForcibly(p);
     assertThat(p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
