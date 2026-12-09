@@ -1,0 +1,17 @@
+# Lotuspad · Agent riêng qua API tương thích OpenAI và Claude Code
+
+**Kết luận.** Agent riêng phù hợp khi cần chạy model local, đổi nhà cung cấp hoặc tìm nguyên nhân một request tốn nhiều token. Claude Code có lợi thế khi cần duyệt lệnh tự động theo mức rủi ro và ghi nhớ góp ý qua nhiều phiên. Khác biệt cần lưu ý nhất khi chuyển backend là quyền chạy lệnh của chế độ **Auto**.
+
+## Cùng một yêu cầu, hai cách thực thi
+
+Với agent riêng, Lotuspad dùng AgentScope để gửi prompt đến model, thực thi công cụ mà model chọn và trả kết quả cho bước kế tiếp. Với backend Claude Code, Lotuspad khởi chạy CLI `claude` và nhận sự kiện để hiển thị trong giao diện. Vì thế, chọn một model Claude qua gateway tương thích OpenAI vẫn sử dụng công cụ và quy tắc của agent riêng. [Vòng lặp AgentScope](../../lotus-agent/src/main/java/lotus/agent/scope/Harness.java) · [Tích hợp Claude Code](../../lotus-agent/src/main/java/lotus/agent/claude/ClaudeCode.java)
+
+| Tiêu chí | Agent riêng qua API tương thích OpenAI | Claude Code trong Lotuspad |
+|---|---|---|
+| Quyền chạy lệnh ở chế độ Auto | Lệnh shell chạy với quyền của người dùng. Harness bỏ bước hỏi duyệt và không áp dụng sandbox cho lệnh. | Lotuspad chuyển sang chế độ `auto` của CLI. Claude Code dùng bộ phân loại để quyết định cho chạy hay hỏi người dùng. [Quyền theo từng backend](../../SECURITY.md) |
+| Tác vụ dài | Mặc định 60 bước mỗi lượt cho agent chính, chỉnh được trong Settings. Agent con dùng mức nhỏ hơn giữa cấu hình này và 40 bước. | Lotuspad không truyền trần số bước đó cho CLI. Một lượt vẫn có thể bị Lotuspad dừng nếu tiến trình im lặng liên tục 10 phút. [Cấu hình mặc định](../../lotus-agent/src/main/java/lotus/agent/scope/AgentOptions.java) · [Giới hạn agent con](../../lotus-agent/src/main/java/lotus/agent/scope/Agents.java) · [Ngưỡng im lặng](../../lotus-agent/src/main/java/lotus/agent/Patience.java) |
+| Ghi nhớ giữa các phiên | Lịch sử được lưu để tiếp tục cùng phiên. Muốn một quy ước áp dụng cho phiên mới, cần ghi nó vào hướng dẫn dự án hoặc người dùng. | Khi bật *auto memory*, Claude Code có thể tự lưu góp ý và dùng lại trong phiên sau của cùng repo. [Bộ nhớ phiên của Lotuspad](../../lotus-agent/src/main/java/lotus/agent/scope/Memories.java) · [Auto memory của Claude Code](https://code.claude.com/docs/en/memory#auto-memory) |
+| Chọn model và endpoint | Hỗ trợ dịch vụ cloud và local, gồm OpenRouter, Ollama và LM Studio. Endpoint cần xử lý được streaming và lời gọi công cụ. Với effort cao hơn Low, Lotuspad còn gửi `reasoning_effort`. | CLI quản lý kết nối tới model. Lotuspad truyền lựa chọn model và effort qua tham số dòng lệnh. [Các dịch vụ](../../lotus-agent/src/main/java/lotus/agent/scope/Services.java) · [Cách tạo request](../../lotus-agent/src/main/java/lotus/agent/scope/Models.java) · [Tham số CLI](../../lotus-agent/src/main/java/lotus/agent/claude/ClaudeCode.java) |
+| Tìm nguyên nhân tốn token | Lotuspad biết prompt và schema công cụ mà nó gửi, nên có thể ước lượng dung lượng từng phần. | CLI chỉ công bố một phần ngữ cảnh. Lotuspad thấy tên công cụ đã nạp nhưng không đo riêng được prompt nội bộ hay schema từng công cụ. [Cách tính cho từng backend](agentscope-harness.vi.md) |
+
+**Phạm vi đánh giá.** Đối chiếu mã nguồn Lotuspad tại commit `6c79d6f5`. Khả năng một endpoint từ chối tham số hoặc xử lý sai lời gọi công cụ phụ thuộc vào endpoint và model cụ thể. Chưa có phép thử đối đầu trong đánh giá này để kết luận bên nào sửa code chính xác hơn, nhanh hơn hoặc rẻ hơn trên cùng tác vụ.
