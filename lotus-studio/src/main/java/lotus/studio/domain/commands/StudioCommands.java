@@ -1,0 +1,90 @@
+package lotus.studio.domain.commands;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import lotus.api.Platform;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.theme.ThemeMessage;
+
+/**
+ * Lotus Studio's commands and its default key map, as data: the one place keys are bound. Each
+ * command sends its feature's own message.
+ *
+ * <p>Laws ({@code StudioCommandsTest}): on every platform the defaults have no conflicts (no two
+ * commands share keys, no binding is the start of another) and bind only registered commands.
+ */
+public final class StudioCommands {
+
+  private StudioCommands() {}
+
+  /** The palette's own command, which it never lists. */
+  public static final Command.Id PALETTE = Command.Id.of("view.command-palette");
+
+  /** Every command Lotus Studio has, in the order the palette lists them. */
+  public static final CommandRegistry<Studio, Message> REGISTRY =
+      CommandRegistry.of(
+          Command.<Studio, Message>send(
+              "file.open-folder", "Open Folder…", "File", new FilesMessage.Choose()),
+          Command.<Studio, Message>when(
+              "file.save",
+              "Save",
+              "File",
+              s -> s.editors().current().map(t -> new EditorMessage.Save())),
+          Command.<Studio, Message>when(
+              "file.close-tab",
+              "Close Tab",
+              "File",
+              s -> s.editors().current().map(t -> new EditorMessage.CloseShown())),
+          Command.<Studio, Message>send(
+              PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
+          Command.<Studio, Message>send(
+              "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()));
+
+  /**
+   * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
+   * by {@code |}, the first the one the palette shows; a sequence is strokes split by spaces.
+   */
+  private static final List<List<String>> ROWS =
+      List.of(
+          List.of("file.open-folder", "mod-o", "mod-k mod-o"),
+          List.of("file.save", "mod-s", "mod-s"),
+          List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
+          List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
+          List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"));
+
+  private static final Map<Platform, Keymap> DEFAULTS = defaults();
+
+  /** The default key map on {@code platform}, every binding in {@code app}. */
+  public static Keymap keys(Platform platform) {
+    return DEFAULTS.get(platform);
+  }
+
+  /**
+   * The keys shown for {@code command} in {@code keymap}, as {@code platform} writes them ({@code
+   * ⇧⌘P}, {@code Ctrl+Shift+P}, {@code ⌘K ⌘T}): its first one-stroke binding, else its first.
+   */
+  public static Optional<String> label(Keymap keymap, Command.Id command, Platform platform) {
+    return keymap.shownAnywhere(command).map(k -> k.label(platform));
+  }
+
+  private static Map<Platform, Keymap> defaults() {
+    var out = new EnumMap<Platform, Keymap>(Platform.class);
+    for (var platform : Platform.values()) {
+      var rules = new ArrayList<Keymap.Rule>();
+      for (var row : ROWS) {
+        var keys = row.get(platform == Platform.MAC ? 1 : 2);
+        for (var one : keys.split("\\|")) {
+          rules.add(Keymap.bind(Keymap.Context.APP, one, row.getFirst()));
+        }
+      }
+      out.put(platform, Keymap.of(rules));
+    }
+    return Map.copyOf(out);
+  }
+}

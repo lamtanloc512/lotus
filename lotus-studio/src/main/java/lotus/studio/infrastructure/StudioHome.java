@@ -20,6 +20,11 @@ public record StudioHome(Path root) {
     return root.resolve("settings.properties");
   }
 
+  /** The user's key map file. */
+  public Path keymap() {
+    return root.resolve("keymap");
+  }
+
   /** The folder of imported theme files. */
   public Path themes() {
     return root.resolve("themes");
