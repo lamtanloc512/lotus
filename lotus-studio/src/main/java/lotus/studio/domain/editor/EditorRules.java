@@ -3,6 +3,8 @@ package lotus.studio.domain.editor;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import lotus.api.Position;
 import lotus.api.Rope;
 
 /** What the editor's messages do to the {@link Editors}. Pure functions. */
@@ -25,7 +27,9 @@ public final class EditorRules {
     }
     Tab tab =
         switch (contents) {
-          case Contents.Text(var text, var eol) -> Tab.Doc.read(file, text, eol);
+          case Contents.Text(var text, var eol, var charset) ->
+              Tab.Doc.read(file, text, eol, charset);
+          case Contents.Picture(var image, var size) -> new Tab.Picture(file, image, size, 0);
           case Contents.Unreadable(var why) -> new Tab.Other(file, why);
         };
     var tabs = new ArrayList<>(e.tabs());
@@ -79,14 +83,34 @@ public final class EditorRules {
     return new Editors(e.tabs(), e.shown(), Optional.empty());
   }
 
-  private static Editors replace(Editors e, Path file, Rope text, boolean onDisk) {
+  /** {@code file}'s caret is now {@code at}. */
+  public static Editors caret(Editors e, Path file, Position at) {
+    return doc(e, file, d -> d.caret(at));
+  }
+
+  /**
+   * {@code file}'s tab, when it is a text file, changed by {@code change}; the others as they are.
+   */
+  public static Editors doc(Editors e, Path file, UnaryOperator<Tab.Doc> change) {
+    return map(e, file, t -> t instanceof Tab.Doc d ? change.apply(d) : t);
+  }
+
+  /**
+   * {@code file}'s tab, when it is a picture, changed by {@code change}; the others as they are.
+   */
+  public static Editors picture(Editors e, Path file, UnaryOperator<Tab.Picture> change) {
+    return map(e, file, t -> t instanceof Tab.Picture p ? change.apply(p) : t);
+  }
+
+  private static Editors map(Editors e, Path file, UnaryOperator<Tab> change) {
     var tabs = new ArrayList<Tab>();
     for (var t : e.tabs()) {
-      tabs.add(
-          t instanceof Tab.Doc d && d.file().equals(file)
-              ? (onDisk ? d.saved(text) : d.text(text))
-              : t);
+      tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
     return new Editors(tabs, e.shown(), e.asking());
+  }
+
+  private static Editors replace(Editors e, Path file, Rope text, boolean onDisk) {
+    return doc(e, file, d -> onDisk ? d.saved(text) : d.text(text));
   }
 }

@@ -6,6 +6,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,6 +19,7 @@ import lotus.core.Size;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
+import lotus.studio.Pngs;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
@@ -31,7 +33,8 @@ import org.junit.jupiter.api.Test;
  * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
  * picker open, a folder open with two folders unfolded, the command palette open and filtered, Go
  * to File empty and filtered, ⌘K waiting for its second stroke, and the picker after ↓ ↓ wearing
- * another theme, then a Java file in four looks. Skipped without the property.
+ * another theme, then a Java file in four looks, the status bar of a Windows 1252 file, its
+ * encoding picker, and a picture fitted and at its own size. Skipped without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
@@ -91,6 +94,29 @@ class StudioShotsTest {
             .advance(Duration.ofSeconds(1))
             .settle();
         write(out, "studio-java-" + look, app, text);
+      }
+      var scratch = Files.createTempDirectory("studio-shots");
+      var latin = scratch.resolve("latin.txt");
+      Files.write(latin, "café\r\nnaïve\r\n".getBytes(Charset.forName("windows-1252")));
+      var png = scratch.resolve("gradient.png");
+      Files.write(png, Pngs.png(320, 200));
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      app.send(new EditorMessage.Open(latin)).settle().key("down").key("end").settle();
+      write(out, "studio-status", app, text);
+      app.clickOn("Windows 1252").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-encoding", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new EditorMessage.Open(png)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picture", app, text);
+      app.clickOn("100%").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picture-100", app, text);
+      try (var walk = Files.walk(scratch)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
   }

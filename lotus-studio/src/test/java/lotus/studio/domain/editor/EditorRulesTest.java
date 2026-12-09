@@ -23,7 +23,7 @@ class EditorRulesTest {
       List.of(Path.of("/p/a.txt"), Path.of("/p/b.txt"), Path.of("/p/c.txt"), Path.of("/p/d.txt"));
 
   private static Contents text(String s) {
-    return new Contents.Text(Rope.of(s), "\n");
+    return new Contents.Text(Rope.of(s), "\n", "UTF-8");
   }
 
   /** One step: open, show, edit or close one of the files. */

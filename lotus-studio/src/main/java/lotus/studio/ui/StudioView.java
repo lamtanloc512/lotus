@@ -17,15 +17,18 @@ import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.editor.EditorView;
+import lotus.studio.ui.encoding.EncodingPickerView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.quickopen.QuickOpenView;
+import lotus.studio.ui.status.StatusBarView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
- * Lotus Studio's window: the folder panel beside the editor (the page while no file is open), in
- * the worn look, and over it the theme picker, the command palette or Go to File when open. The
- * root is always a stack, so a layer opening never moves the page in the tree, and holds the key
- * map's bindings ({@link StudioCommands}), so they work with nothing focused. Pure view.
+ * Lotus Studio's window: the folder panel beside the editor (the page while no file is open) over
+ * the status bar, in the worn look, and over it the theme picker, the encoding picker, the command
+ * palette or Go to File when open. The root is always a stack, so a layer opening never moves the
+ * page in the tree, and holds the key map's bindings ({@link StudioCommands}), so they work with
+ * nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -41,15 +44,20 @@ public final class StudioView {
                 k.heading("Lotus Studio", Type.XXL),
                 k.muted("Wearing " + s.look().name()),
                 ui.row(k.button("Select Color Theme…", (Message) new ThemeMessage.Show())),
-                s.notice().isEmpty() ? ui.spacer() : k.muted(s.notice()),
                 ui.spacer())
             .gap(t.space(2))
             .align(Align.CENTER)
             .grow(1)
             .background(t.background());
     var layers = new ArrayList<Node.Keyed<Message>>();
-    layers.add(ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page)).grow(1).key("window"));
+    layers.add(
+        ui.column(
+                ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page)).grow(1),
+                StatusBarView.view(s, k))
+            .grow(1)
+            .key("window"));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
+    EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
     QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));

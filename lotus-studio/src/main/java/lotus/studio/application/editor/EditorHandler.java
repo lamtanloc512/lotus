@@ -46,6 +46,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
       case EditorMessage.Show(var file) -> Next.of(s.editors(EditorRules.show(e, file)));
       case EditorMessage.Edit(var file, var change) ->
           Next.of(s.editors(EditorRules.edited(e, file, change.after())));
+      case EditorMessage.Caret(var file, var at) ->
+          Next.of(s.editors(EditorRules.caret(e, file, at)));
       case EditorMessage.Save() ->
           e.current().map(t -> save(s, t, false)).orElseGet(() -> Next.of(s));
       case EditorMessage.Written(var file, var written, var thenClose) ->
@@ -87,7 +89,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
     return Next.of(
         s,
         Requests.ask(
-            new WriteFile(file, d.text(), d.eol()),
+            new WriteFile(file, d.text(), d.eol(), d.charset()),
             r -> new EditorMessage.Written(file, r, thenClose)));
   }
 }

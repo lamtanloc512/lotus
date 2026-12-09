@@ -70,7 +70,10 @@ class CommandsHandlerTest {
     var editor = new EditorHandler();
     var s = editor.update(start(), new EditorMessage.Open(file)).state();
     return editor
-        .update(s, new EditorMessage.Read(file, Result.ok(new Contents.Text(Rope.of("hi"), "\n"))))
+        .update(
+            s,
+            new EditorMessage.Read(
+                file, Result.ok(new Contents.Text(Rope.of("hi"), "\n", "UTF-8"))))
         .state();
   }
 

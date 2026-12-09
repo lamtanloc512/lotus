@@ -166,7 +166,8 @@ class QuickOpenHandlerTest {
       var before = s;
       var o = editor.update(s, new EditorMessage.Open(file));
       o = recent.react(before, new EditorMessage.Open(file), o);
-      var read = new EditorMessage.Read(file, Result.ok(new Contents.Text(Rope.of("x"), "\n")));
+      var read =
+          new EditorMessage.Read(file, Result.ok(new Contents.Text(Rope.of("x"), "\n", "UTF-8")));
       var mid = o.state();
       s = recent.react(mid, read, editor.update(mid, read)).state();
     }
