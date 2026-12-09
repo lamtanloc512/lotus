@@ -28,7 +28,7 @@ và vẫn được phát hành cho tới khi Lotus Studio làm được những 
 | Application | `lotus.studio.application` | framework (`Handler`, `Reaction`, `Request`, `Performer`, `Dispatcher`) và handler của từng tính năng: nhận message, trả state mới và các request | domain |
 | Infrastructure | `lotus.studio.infrastructure` | các `Performer`: đọc ghi file, chạy git, nói chuyện với language server | application, domain, mọi thư viện |
 | UI | `lotus.studio.ui` | các view: nhận state, trả cây `Node` | domain, `lotus.kit` |
-| Boot | `lotus.studio.boot` | `main`: tạo các performer, dispatcher và cửa sổ | tất cả |
+| Boot | `lotus.studio.boot` | `main` và các producer của container: thư mục lấy từ cấu hình, dispatcher của mọi bean tìm được, cửa sổ | tất cả |
 
 Mỗi tầng có một package con cho từng tính năng (`domain.theme`, `application.theme`, `ui.theme`, …), nên đọc một tính
 năng từ trên xuống: state và message của nó, handler của nó, performer của nó, view của nó.
@@ -48,12 +48,20 @@ năng từ trên xuống: state và message của nó, handler của nó, perfor
 - Một tính năng không bao giờ gọi handler của tính năng khác. Nó gửi một message (`Requests.send(message)`) và
   dispatcher trả lời message đó ở lượt sau.
 
-**Nối bằng tay trong `boot`.** Không dùng container: các tầng không cần, và nếu sau này thêm container thì `boot` là chỗ
-duy nhất phải đổi.
+**Container nối các phần lại.** Container CDI của Quarkus là ArC (`quarkus-arc`, build bằng `quarkus-maven-plugin`;
+không dùng BOM của platform vì nó sẽ ghim lại phiên bản thư viện của các module khác). ArC tìm mọi `Handler`,
+`Reaction` và `Performer`: mỗi cái là một bean `@Singleton`. Performer cần gì thì nhận qua `@Inject`, ví dụ
+`StudioHome`, thư mục do `lotus.studio.home` chỉ định (mặc định `~/.lotus-studio`). `boot.StudioBeans` dựng `Dispatcher`
+từ `@All` của từng loại. `boot.StudioApp` là `@QuarkusMain`, mở cửa sổ trên luồng đã gọi `main`. Thêm một tính năng chỉ
+là thêm bean, không sửa gì trong `boot`. Các tầng chỉ dùng annotation của `jakarta.inject`. Chỉ `boot` được nhắc tới
+`io.quarkus` và API cấu hình. Nếu một request không có bean performer thì container dừng ngay lúc khởi động, vì
+`Dispatcher.of` từ chối nó.
 
 **Giữ bằng test:** `ArchitectureTest` giữ các tầng bằng luật ArchUnit trên class đã biên dịch: mỗi tầng chỉ được các
 tầng bên ngoài nó dùng; domain, application và UI không dùng API file, mạng hay process; mọi `Performer` nằm ở
-infrastructure; handler và reaction không có field instance. Các luật của dispatcher (một message một chủ, reaction
+infrastructure; handler và reaction không có field instance; domain và UI không dùng gì của CDI và chỉ boot nhắc tới
+container; mọi handler, reaction và performer là `@Singleton`, nên không cái nào bị sót. `StudioAppTest` là một
+`@QuarkusTest`: nó lấy dispatcher từ container, giống như app. Các luật của dispatcher (một message một chủ, reaction
 theo priority, dispatcher rỗng không đổi gì, mọi request gắn đúng một performer) là property jqwik trong
 `DispatcherLawsTest`.
 

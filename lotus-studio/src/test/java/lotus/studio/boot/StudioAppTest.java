@@ -2,46 +2,50 @@ package lotus.studio.boot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Comparator;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Look;
+import lotus.studio.application.Dispatcher;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.theme.ThemeChoice;
-import org.junit.jupiter.api.AfterEach;
+import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.settings.SettingsFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Lotus Studio end to end, headless, on real files, with every layer as boot wires it: ⌘T opens
- * Select Color Theme, ↓ wears the next theme, Enter keeps it and writes the settings file, Escape
- * puts back what was worn, and a theme file in the themes folder is offered.
+ * Lotus Studio end to end, headless, on real files, with the beans the container finds as the app
+ * gets them ({@code lotus.studio.home} is {@code target/studio-test-home}): ⌘T opens Select Color
+ * Theme, ↓ wears the next theme, Enter keeps it and writes the settings file, Escape puts back what
+ * was worn, and a theme file in the themes folder is offered.
  */
+@QuarkusTest
 class StudioAppTest {
 
-  private Path home;
+  @Inject StudioHome folder;
+  @Inject Dispatcher dispatcher;
+  @Inject SettingsFile settings;
 
   @BeforeEach
-  void folder() throws IOException {
-    home = Files.createTempDirectory("lotus-studio");
-  }
-
-  @AfterEach
-  void clean() throws IOException {
-    try (var walk = Files.walk(home)) {
-      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+  void empty() throws IOException {
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
     }
   }
 
   private Headless<Studio, Message> start() {
     return Headless.start(
-            StudioApp.program(home, false),
+            StudioApp.program(dispatcher, settings, false),
             Size.of(1000, 700),
             TextMeasurer.monospace(),
             Platform.MAC)
@@ -56,12 +60,12 @@ class StudioAppTest {
     app.key("down").settle();
     var worn = app.state().settings().theme();
     assertThat(worn).isNotEqualTo(ThemeChoice.AUTO);
-    assertThat(Files.exists(home.resolve("settings.properties"))).isFalse();
+    assertThat(Files.exists(folder.settings())).isFalse();
     app.key("enter").settle();
     assertThat(app.state().picker()).isEmpty();
-    assertThat(Files.readString(home.resolve("settings.properties")))
-        .isEqualTo("theme=" + worn.print() + "\n");
-    assertThat(StudioApp.program(home, false).init().settings().theme()).isEqualTo(worn);
+    assertThat(Files.readString(folder.settings())).isEqualTo("theme=" + worn.print() + "\n");
+    assertThat(StudioApp.program(dispatcher, settings, false).init().settings().theme())
+        .isEqualTo(worn);
   }
 
   @Test
@@ -74,7 +78,7 @@ class StudioAppTest {
 
   @Test
   void aThemeFileInTheFolderIsOfferedAndWorn() throws IOException {
-    var themes = Files.createDirectories(home.resolve("themes"));
+    var themes = Files.createDirectories(folder.themes());
     Files.writeString(
         themes.resolve("night.json"),
         """

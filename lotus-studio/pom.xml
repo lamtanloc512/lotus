@@ -14,12 +14,30 @@
     <name>lotus.studio</name>
     <description>Lotus Studio: Lotuspad rebuilt in clean-architecture layers (ADR 0110)</description>
 
+    <properties>
+        <quarkus.version>4.0.1</quarkus.version>
+    </properties>
+
     <dependencies>
+        <dependency>
+            <!-- the CDI container (ArC) finds and joins the handlers, reactions and performers (ADR 0110);
+                 no platform BOM, which would re-pin the other modules' libraries -->
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-arc</artifactId>
+            <version>${quarkus.version}</version>
+        </dependency>
         <dependency>
             <!-- Skija's classes carry these annotations -->
             <groupId>org.jetbrains</groupId>
             <artifactId>annotations</artifactId>
             <version>20.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <!-- MicroProfile Config's packages carry these annotations -->
+            <groupId>org.osgi</groupId>
+            <artifactId>osgi.annotation</artifactId>
+            <version>8.1.0</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -39,15 +57,35 @@
             <version>1.5.1</version>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- @QuarkusTest: the tests that start the container as the app does -->
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-junit</artifactId>
+            <version>${quarkus.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
             <plugin>
+                <groupId>io.quarkus</groupId>
+                <artifactId>quarkus-maven-plugin</artifactId>
+                <version>${quarkus.version}</version>
+                <extensions>true</extensions>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>build</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+                    <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
         </plugins>

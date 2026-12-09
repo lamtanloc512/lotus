@@ -1,14 +1,16 @@
 package lotus.studio.infrastructure.theme;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Objects;
 import lotus.studio.application.Performer;
 import lotus.studio.application.theme.ListThemes;
 import lotus.studio.domain.theme.Shelf;
 import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.infrastructure.StudioHome;
 
 /**
  * The themes folder: every {@code .json} file in it that reads as a VS Code theme, in name order;
@@ -16,12 +18,14 @@ import lotus.studio.domain.theme.ThemeChoice;
  *
  * <p>Engine (OOP shell): reads the disk.
  */
+@Singleton
 public final class ThemeFolder implements Performer<ListThemes> {
 
   private final Path folder;
 
-  public ThemeFolder(Path folder) {
-    this.folder = Objects.requireNonNull(folder, "folder");
+  @Inject
+  public ThemeFolder(StudioHome home) {
+    this.folder = home.themes();
   }
 
   @Override

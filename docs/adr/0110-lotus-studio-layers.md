@@ -28,7 +28,7 @@
 | Application | `lotus.studio.application` | the framework (`Handler`, `Reaction`, `Request`, `Performer`, `Dispatcher`) and each feature's handler: a message in, the next state and the requests out | domain |
 | Infrastructure | `lotus.studio.infrastructure` | the `Performer`s: what reads and writes files, runs git, talks to language servers | application, domain, any library |
 | UI | `lotus.studio.ui` | the views: state in, a `Node` tree out | domain, `lotus.kit` |
-| Boot | `lotus.studio.boot` | `main`: makes the performers, the dispatcher and the window | everything |
+| Boot | `lotus.studio.boot` | `main` and the container's producers: the folder from the configuration, the dispatcher of every bean found, the window | everything |
 
 Each layer has a subpackage per feature (`domain.theme`, `application.theme`, `ui.theme`, …), so one feature reads
 top to bottom: its state and messages, its handler, its performers, its view.
@@ -48,12 +48,20 @@ top to bottom: its state and messages, its handler, its performers, its view.
 - A feature never calls another feature's handler. It sends a message (`Requests.send(message)`), which the
   dispatcher answers next.
 
-**Wiring is by hand in `boot`.** No container: the layers need none, and `boot` is the one place that would change if
-one is added.
+**The container joins the parts.** Quarkus's CDI container, ArC (`quarkus-arc`, built by `quarkus-maven-plugin`;
+no platform BOM, which would re-pin the other modules' libraries), finds every `Handler`, `Reaction` and `Performer`:
+each is a `@Singleton` bean, and a performer gets what it needs by `@Inject` (`StudioHome`, the folder named by
+`lotus.studio.home`, `~/.lotus-studio` by default). `boot.StudioBeans` makes the `Dispatcher` from `@All` of each;
+`boot.StudioApp` is the `@QuarkusMain` that opens the window on the thread that called `main`. A new feature adds
+beans and changes nothing in `boot`. The layers name only `jakarta.inject`'s annotations; `io.quarkus` and the
+configuration API are named in `boot` alone. A request with no performer bean stops the container at start, since
+`Dispatcher.of` refuses it.
 
 **Kept by tests:** `ArchitectureTest` holds the layers as ArchUnit rules over the compiled classes: each layer is
 used only by the layers outside it; domain, application and UI use no file, network or process API; every
-`Performer` lives in infrastructure; handlers and reactions have no instance fields. The dispatcher's laws (one owner
+`Performer` lives in infrastructure; handlers and reactions have no instance fields; domain and UI use nothing of
+CDI and only boot names the container; every handler, reaction and performer is a `@Singleton`, so none is missed.
+`StudioAppTest` is a `@QuarkusTest`: it gets the dispatcher from the container, as the app does. The dispatcher's laws (one owner
 per message, reactions by priority, the empty dispatcher changes nothing, every request bound to one performer) are
 jqwik properties in `DispatcherLawsTest`.
 

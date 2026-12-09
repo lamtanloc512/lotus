@@ -1,6 +1,9 @@
 package lotus.studio.boot;
 
-import java.nio.file.Path;
+import io.quarkus.runtime.Quarkus;
+import io.quarkus.runtime.QuarkusApplication;
+import io.quarkus.runtime.annotations.QuarkusMain;
+import jakarta.inject.Inject;
 import java.util.List;
 import lotus.api.Cmd;
 import lotus.api.Program;
@@ -11,29 +14,39 @@ import lotus.render.SkiaText;
 import lotus.studio.application.Dispatcher;
 import lotus.studio.application.Requests;
 import lotus.studio.application.theme.ReadTheme;
-import lotus.studio.application.theme.ThemeHandler;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.settings.SettingsFile;
-import lotus.studio.infrastructure.theme.ThemeFiles;
-import lotus.studio.infrastructure.theme.ThemeFolder;
 import lotus.studio.ui.StudioView;
 
 /**
- * Starts Lotus Studio: {@code java ... lotus.studio.boot.StudioApp [--dark]}. Makes the performers
- * on {@code home}, the dispatcher, and the window; the one place that knows every layer.
+ * Starts Lotus Studio: {@code java ... lotus.studio.boot.StudioApp [--dark]}. The container (ArC)
+ * makes every bean ({@link StudioBeans}); {@link #run} opens the window on the thread that called
+ * {@code main}, the one JWM needs on macOS.
  *
  * <p>Engine (OOP shell): the entry point; returns when the window closes.
  */
-public final class StudioApp {
+@QuarkusMain
+public class StudioApp implements QuarkusApplication {
 
-  private StudioApp() {}
+  private final Dispatcher dispatcher;
+  private final SettingsFile settings;
+
+  @Inject
+  StudioApp(Dispatcher dispatcher, SettingsFile settings) {
+    this.dispatcher = dispatcher;
+    this.settings = settings;
+  }
 
   public static void main(String[] args) {
-    var home = Path.of(System.getProperty("user.home"), ".lotus-studio");
-    var program = program(home, List.of(args).contains("--dark"));
+    Quarkus.run(StudioApp.class, args);
+  }
+
+  @Override
+  public int run(String... args) {
+    var program = program(dispatcher, settings, List.of(args).contains("--dark"));
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
       Desktop.run(
@@ -42,22 +55,14 @@ public final class StudioApp {
               .colors(theme.background(), theme.foreground(), theme.ring()),
           text);
     }
+    return 0;
   }
 
-  /** The program on the settings and themes kept in {@code home}. */
-  static Program<Studio, Message> program(Path home, boolean systemDark) {
-    var settings = new SettingsFile(home.resolve("settings.properties"));
-    var dispatcher = dispatcher(home, settings);
+  /** The program on {@code dispatcher}, starting from what {@code settings} holds. */
+  static Program<Studio, Message> program(
+      Dispatcher dispatcher, SettingsFile settings, boolean systemDark) {
     var start = Studio.initial(settings.load(), systemDark);
     return Program.of(start, dispatcher.bind(launch(start)), StudioView::view, dispatcher::run);
-  }
-
-  /** Every handler, reaction and performer, on the files in {@code home}. */
-  static Dispatcher dispatcher(Path home, SettingsFile settings) {
-    return Dispatcher.of(
-        List.of(new ThemeHandler()),
-        List.of(),
-        List.of(settings, new ThemeFiles(), new ThemeFolder(home.resolve("themes"))));
   }
 
   private static Cmd<Message> launch(Studio start) {

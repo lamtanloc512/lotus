@@ -1,15 +1,17 @@
 package lotus.studio.infrastructure.settings;
 
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Objects;
 import java.util.Properties;
 import lotus.studio.application.Performer;
 import lotus.studio.application.theme.SaveSettings;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.infrastructure.StudioHome;
 
 /**
  * The settings file, {@code settings.properties} in Lotus Studio's folder: read at launch ({@link
@@ -17,12 +19,14 @@ import lotus.studio.domain.settings.Settings;
  *
  * <p>Engine (OOP shell): touches the disk; safe from any thread, the last write wins.
  */
+@Singleton
 public final class SettingsFile implements Performer<SaveSettings> {
 
   private final Path file;
 
-  public SettingsFile(Path file) {
-    this.file = Objects.requireNonNull(file, "file");
+  @Inject
+  public SettingsFile(StudioHome home) {
+    this.file = home.settings();
   }
 
   @Override

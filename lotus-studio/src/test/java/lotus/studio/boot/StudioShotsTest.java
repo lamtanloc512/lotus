@@ -1,33 +1,49 @@
 package lotus.studio.boot;
 
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
+import lotus.studio.application.Dispatcher;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
-import net.jqwik.api.Assume;
-import net.jqwik.api.Example;
+import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.settings.SettingsFile;
+import org.junit.jupiter.api.Test;
 
 /**
  * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
  * picker open, and the picker after ↓ ↓ wearing another theme. Skipped without the property.
  */
+@QuarkusTest
 class StudioShotsTest {
 
-  @Example
+  @Inject StudioHome folder;
+  @Inject Dispatcher dispatcher;
+  @Inject SettingsFile settings;
+
+  @Test
   void shots() throws IOException {
     var dir = System.getProperty("lotus.shots");
-    Assume.that(dir != null);
+    assumeTrue(dir != null);
     var out = Files.createDirectories(Path.of(dir));
-    var home = Files.createTempDirectory("lotus-studio-shots");
-    var program = StudioApp.program(home, false);
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = StudioApp.program(dispatcher, settings, false);
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
       var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();

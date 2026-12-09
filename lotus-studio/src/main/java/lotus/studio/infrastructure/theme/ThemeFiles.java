@@ -1,5 +1,6 @@
 package lotus.studio.infrastructure.theme;
 
+import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -17,6 +18,7 @@ import lotus.studio.application.theme.ReadTheme;
  *
  * <p>Engine (OOP shell): reads the disk; holds nothing.
  */
+@Singleton
 public final class ThemeFiles implements Performer<ReadTheme> {
 
   /** The largest theme file read, in bytes: real ones are a few dozen kilobytes. */

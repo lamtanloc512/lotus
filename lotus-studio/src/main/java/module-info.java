@@ -1,11 +1,18 @@
 /**
  * Lotus Studio: Lotuspad rebuilt in layers (ADR 0110). Domain, application, infrastructure, UI and
- * boot are packages under {@code lotus.studio}; inner layers never name outer ones.
+ * boot are packages under {@code lotus.studio}; inner layers never name outer ones. The CDI
+ * container (ArC) makes the beans; only {@code boot} names it.
  */
-module lotus.studio {
+@SuppressWarnings({"requires-automatic", "requires-transitive-automatic"})
+open module lotus.studio {
   requires lotus.kit;
   requires lotus.desktop;
   requires lotus.render;
+  requires jakarta.inject;
+  requires jakarta.cdi;
+  requires io.quarkus.arc;
+  requires transitive io.quarkus.core;
+  requires org.eclipse.microprofile.config;
 
   exports lotus.studio.boot;
 }

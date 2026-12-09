@@ -1,5 +1,6 @@
 package lotus.studio.application.theme;
 
+import jakarta.inject.Singleton;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
@@ -19,6 +20,7 @@ import lotus.studio.domain.theme.ThemeRules;
  * it asks: the themes folder listed when it opens, the settings saved when a theme is kept, a theme
  * file read when its look is not known yet.
  */
+@Singleton
 public final class ThemeHandler implements Handler<ThemeMessage> {
 
   @Override
