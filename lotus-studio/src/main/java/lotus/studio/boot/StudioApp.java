@@ -8,13 +8,14 @@ import lotus.api.Program;
 import lotus.desktop.Desktop;
 import lotus.desktop.WindowOptions;
 import lotus.render.SkiaText;
+import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 
 /**
  * Starts Lotus Studio: the container makes the program and its window from the configuration
  * ({@link StudioConfig}, {@link StudioBeans}), and {@link #run} opens it on the thread that called
- * {@code main}, the one JWM needs on macOS.
+ * {@code main}, the one JWM needs on macOS, reading the {@link Inbox} for messages from outside.
  *
  * <p>Engine (OOP shell): the entry point; returns when the window closes.
  */
@@ -23,11 +24,13 @@ public class StudioApp implements QuarkusApplication {
 
   private final Program<Studio, Message> program;
   private final WindowOptions window;
+  private final Inbox inbox;
 
   @Inject
-  StudioApp(Program<Studio, Message> program, WindowOptions window) {
+  StudioApp(Program<Studio, Message> program, WindowOptions window, Inbox inbox) {
     this.program = program;
     this.window = window;
+    this.inbox = inbox;
   }
 
   public static void main(String[] args) {
@@ -37,7 +40,7 @@ public class StudioApp implements QuarkusApplication {
   @Override
   public int run(String... args) {
     try (var text = SkiaText.of(program.init().look().theme().fonts().sans())) {
-      Desktop.run(program, window, text);
+      Desktop.run(inbox.attach(program), window, text);
     }
     return 0;
   }

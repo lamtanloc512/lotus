@@ -1,4 +1,4 @@
-package lotus.studio.application.theme;
+package lotus.studio.application.settings;
 
 import java.util.Objects;
 import lotus.studio.application.Request;

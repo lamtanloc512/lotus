@@ -19,12 +19,14 @@ import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.Test;
 
 /**
  * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
- * picker open, and the picker after ↓ ↓ wearing another theme. Skipped without the property.
+ * picker open, a folder open with two folders unfolded, and the picker after ↓ ↓ wearing another
+ * theme. Skipped without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
@@ -47,6 +49,12 @@ class StudioShotsTest {
     try (var text = SkiaText.of(theme.fonts().sans())) {
       var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
       write(out, "studio", app, text);
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new FilesMessage.Toggle(here.resolve("src"))).settle();
+      app.send(new FilesMessage.Toggle(here.resolve("src/main"))).settle();
+      app.send(new FilesMessage.Select(here.resolve("pom.xml"))).settle();
+      write(out, "studio-folder", app, text);
       app.key("mod-t").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-picker", app, text);
       app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();

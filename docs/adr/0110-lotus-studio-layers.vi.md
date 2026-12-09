@@ -47,6 +47,12 @@ năng từ trên xuống: state và message của nó, handler của nó, perfor
   message, hai reaction trùng priority, hoặc một request không có performer.
 - Một tính năng không bao giờ gọi handler của tính năng khác. Nó gửi một message (`Requests.send(message)`) và
   dispatcher trả lời message đó ở lượt sau.
+- Message từ bên ngoài đi vào bằng CDI event. Bean nào biết được một việc không ai hỏi (đĩa thay đổi, server báo về)
+  thì `fire` một `Message` qua `Event<Message>`. `application.Inbox` nhận mọi `Message`, xếp vào hàng đợi, và program
+  của cửa sổ đọc hàng đợi đó ngay từ lúc mở (`Inbox.attach`). Nhờ vậy message tới dispatcher như thể người dùng gửi.
+  Event chỉ dùng cho loại message này: observer không trả về gì, nên request cần câu trả lời vẫn đi qua dispatcher và
+  performer. Bean nào giữ tài nguyên thì mở và đóng theo event `Startup` và `Shutdown` của container
+  (`jakarta.enterprise.event`).
 
 **Container nối các phần lại.** Container CDI của Quarkus là ArC (`quarkus-arc`, build bằng `quarkus-maven-plugin`;
 không dùng BOM của platform vì nó sẽ ghim lại phiên bản thư viện của các module khác). ArC tìm mọi `Handler`,
@@ -76,6 +82,11 @@ tầng đòi.
 
 **Mốc đầu tiên:** framework, `ArchitectureTest`, `DispatcherLawsTest`, và Select Color Theme (các look có sẵn, Follow
 system, và file theme VS Code trong `~/.lotus-studio/themes`), chạy trong cửa sổ thật.
+
+**Tính năng thứ hai:** panel thư mục. ⌘O mở một thư mục qua hộp thoại của hệ thống. Panel liệt kê thư mục đó, thư mục
+con lên trước, và bấm vào một thư mục thì mở nó ra. Thư mục mở lần trước được mở lại khi khởi động (`folder=` trong
+settings). `infrastructure.files.FolderWatcher` theo dõi thư mục gốc và các thư mục đang mở, rồi `fire`
+`FilesMessage.Changed`; message này tới panel qua `Inbox`. Đây là chỗ đầu tiên dùng event và `Startup`, `Shutdown`.
 
 ## Hệ quả
 

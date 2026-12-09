@@ -6,6 +6,7 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.util.List;
 import lotus.api.Cmd;
+import lotus.api.Next;
 import lotus.api.Program;
 import lotus.core.Size;
 import lotus.desktop.WindowOptions;
@@ -17,6 +18,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.theme.ReadTheme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.StudioHome;
@@ -48,13 +50,23 @@ final class StudioBeans {
     return Dispatcher.of(handlers, reactions, performers);
   }
 
-  /** A program from the settings on disk now; a new one each time it is asked for. */
+  /**
+   * A program from the settings on disk now; a new one each time it is asked for. The folder open
+   * last is opened again by sending {@link FilesMessage.Open} through the dispatcher before the
+   * first frame.
+   */
   @Produces
   @Dependent
   Program<Studio, Message> program(
       StudioConfig config, Dispatcher dispatcher, SettingsFile settings) {
-    var start = Studio.initial(settings.load(), config.dark());
-    return Program.of(start, dispatcher.bind(launch(start)), StudioView::view, dispatcher::run);
+    var initial = Studio.initial(settings.load(), config.dark());
+    var start = Next.<Studio, Message>of(initial, theme(initial));
+    for (var folder : initial.settings().folder().stream().toList()) {
+      var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
+      start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));
+    }
+    return Program.of(
+        start.state(), dispatcher.bind(start.cmd()), StudioView::view, dispatcher::run);
   }
 
   @Produces
@@ -66,7 +78,7 @@ final class StudioBeans {
         .colors(theme.background(), theme.foreground(), theme.ring());
   }
 
-  private static Cmd<Message> launch(Studio start) {
+  private static Cmd<Message> theme(Studio start) {
     return start.settings().theme() instanceof ThemeChoice.Imported(var file)
         ? Requests.ask(new ReadTheme(file), r -> new ThemeMessage.Read(start.settings().theme(), r))
         : Cmd.none();

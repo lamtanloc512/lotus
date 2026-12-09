@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 import lotus.studio.application.Performer;
-import lotus.studio.application.theme.SaveSettings;
+import lotus.studio.application.settings.SaveSettings;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.infrastructure.StudioHome;
 

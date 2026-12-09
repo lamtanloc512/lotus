@@ -47,6 +47,12 @@ top to bottom: its state and messages, its handler, its performers, its view.
   priority, and a request with no performer, when it is made.
 - A feature never calls another feature's handler. It sends a message (`Requests.send(message)`), which the
   dispatcher answers next.
+- Messages from outside come in as CDI events. A bean that learns something nobody asked for (a change on disk, a
+  server's report) fires a `Message` with `Event<Message>`; `application.Inbox` observes every `Message`, queues it,
+  and the window's program reads the queue from its start (`Inbox.attach`), so the message reaches the dispatcher as
+  if the user had sent it. Events carry only these: an observer returns nothing, so requests that answer stay with
+  the dispatcher and its performers. A bean that holds a resource starts and stops on the container's `Startup` and
+  `Shutdown` events (`jakarta.enterprise.event`).
 
 **The container joins the parts.** Quarkus's CDI container, ArC (`quarkus-arc`, built by `quarkus-maven-plugin`;
 no platform BOM, which would re-pin the other modules' libraries), finds every `Handler`, `Reaction` and `Performer`:
@@ -76,6 +82,11 @@ and changed only where the layers need it.
 
 **First milestone:** the framework, `ArchitectureTest`, `DispatcherLawsTest`, and Select Color Theme (bundled looks,
 Follow system, and VS Code theme files in `~/.lotus-studio/themes`), running in a window.
+
+**Second feature:** the folder panel. ⌘O opens a folder through the system's dialog; the panel lists it, folders
+first, and a folder's row unfolds it; the folder open last is opened again at launch (`folder=` in the settings).
+`infrastructure.files.FolderWatcher` follows the root and the unfolded folders and fires `FilesMessage.Changed`,
+which reaches the panel through the `Inbox`; it is the first use of events and of `Startup` and `Shutdown`.
 
 ## Consequences
 

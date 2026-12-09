@@ -7,11 +7,14 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
- * Lotus Studio's window: the page in the worn look, and the picker over it when open. Pure view.
+ * Lotus Studio's window: the folder panel beside the page, in the worn look, and the picker over it
+ * when open. Pure view.
  */
 public final class StudioView {
 
@@ -32,8 +35,14 @@ public final class StudioView {
             .gap(t.space(2))
             .align(Align.CENTER)
             .grow(1)
-            .background(t.background())
-            .onKey("mod-t", (Message) new ThemeMessage.Show());
-    return PickerView.layer(s, k).<Node<Message>>map(layer -> ui.stack(page, layer)).orElse(page);
+            .background(t.background());
+    var window =
+        ui.row(FolderView.panel(s, k), page)
+            .grow(1)
+            .onKey("mod-t", (Message) new ThemeMessage.Show())
+            .onKey("mod-o", (Message) new FilesMessage.Choose());
+    return PickerView.layer(s, k)
+        .<Node<Message>>map(layer -> ui.stack(window, layer))
+        .orElse(window);
   }
 }
