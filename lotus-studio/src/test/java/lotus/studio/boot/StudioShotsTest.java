@@ -1,0 +1,48 @@
+package lotus.studio.boot;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import lotus.api.Platform;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import net.jqwik.api.Assume;
+import net.jqwik.api.Example;
+
+/**
+ * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
+ * picker open, and the picker after ↓ ↓ wearing another theme. Skipped without the property.
+ */
+class StudioShotsTest {
+
+  @Example
+  void shots() throws IOException {
+    var dir = System.getProperty("lotus.shots");
+    Assume.that(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var home = Files.createTempDirectory("lotus-studio-shots");
+    var program = StudioApp.program(home, false);
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      write(out, "studio", app, text);
+      app.key("mod-t").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picker", app, text);
+      app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picker-worn", app, text);
+    }
+  }
+
+  private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)
+      throws IOException {
+    var t = app.state().look().theme();
+    var options = new RenderOptions(t.background(), t.foreground(), t.ring(), 2);
+    Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
+  }
+}
