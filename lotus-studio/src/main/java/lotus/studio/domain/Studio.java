@@ -7,6 +7,7 @@ import lotus.kit.Look;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.files.Folder;
+import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -22,6 +23,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param folder the folder panel
  * @param editors the files open in the editor
  * @param commands the key map and the command palette
+ * @param quickOpen Go to File: the folder's index and the finder
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -32,6 +34,7 @@ public record Studio(
     Folder folder,
     Editors editors,
     Commands commands,
+    QuickOpen quickOpen,
     String notice) {
 
   public Studio {
@@ -41,6 +44,7 @@ public record Studio(
     Objects.requireNonNull(folder, "folder");
     Objects.requireNonNull(editors, "editors");
     Objects.requireNonNull(commands, "commands");
+    Objects.requireNonNull(quickOpen, "quickOpen");
     Objects.requireNonNull(notice, "notice");
   }
 
@@ -54,6 +58,7 @@ public record Studio(
         Folder.NONE,
         Editors.NONE,
         Commands.initial(platform),
+        QuickOpen.NONE,
         "");
   }
 
@@ -68,30 +73,41 @@ public record Studio(
   }
 
   public Studio settings(Settings s) {
-    return new Studio(s, systemDark, imported, picker, folder, editors, commands, notice);
+    return new Studio(
+        s, systemDark, imported, picker, folder, editors, commands, quickOpen, notice);
   }
 
   public Studio imported(Optional<Look> l) {
-    return new Studio(settings, systemDark, l, picker, folder, editors, commands, notice);
+    return new Studio(
+        settings, systemDark, l, picker, folder, editors, commands, quickOpen, notice);
   }
 
   public Studio picker(Optional<Picker> p) {
-    return new Studio(settings, systemDark, imported, p, folder, editors, commands, notice);
+    return new Studio(
+        settings, systemDark, imported, p, folder, editors, commands, quickOpen, notice);
   }
 
   public Studio notice(String n) {
-    return new Studio(settings, systemDark, imported, picker, folder, editors, commands, n);
+    return new Studio(
+        settings, systemDark, imported, picker, folder, editors, commands, quickOpen, n);
   }
 
   public Studio editors(Editors e) {
-    return new Studio(settings, systemDark, imported, picker, folder, e, commands, notice);
+    return new Studio(
+        settings, systemDark, imported, picker, folder, e, commands, quickOpen, notice);
   }
 
   public Studio folder(Folder f) {
-    return new Studio(settings, systemDark, imported, picker, f, editors, commands, notice);
+    return new Studio(
+        settings, systemDark, imported, picker, f, editors, commands, quickOpen, notice);
   }
 
   public Studio commands(Commands c) {
-    return new Studio(settings, systemDark, imported, picker, folder, editors, c, notice);
+    return new Studio(
+        settings, systemDark, imported, picker, folder, editors, c, quickOpen, notice);
+  }
+
+  public Studio quickOpen(QuickOpen q) {
+    return new Studio(settings, systemDark, imported, picker, folder, editors, commands, q, notice);
   }
 }
