@@ -4247,6 +4247,10 @@ public final class Interaction {
    * @param shades the boxes leaving, by the placed node they are drawn in, compared by identity
    * @param selected the rectangles the selection of rendered text lights up on each text inside the
    *     window, one per line, by placed node, compared by identity; drawn behind the text's glyphs
+   * @implNote the four maps of placed nodes are the overlay's own: a caller hands over maps it has
+   *     just made, comparing those boxes by identity, and does not change them afterwards, so they
+   *     become read-only views of them rather than copies. A frame's overlay is made and drawn at
+   *     once, and copying five identity maps was the largest allocation a frame made.
    */
   public record Overlay(
       Measured<?> placed,
@@ -4266,19 +4270,11 @@ public final class Interaction {
       Objects.requireNonNull(ring, "ring");
       Objects.requireNonNull(field, "field");
       scrollbars = List.copyOf(scrollbars);
-      styles = Collections.unmodifiableMap(new IdentityHashMap<>(styles));
-      editors = Collections.unmodifiableMap(new IdentityHashMap<>(editors));
-      layers = Collections.unmodifiableMap(new IdentityHashMap<>(layers));
-      var copied = new IdentityHashMap<LayoutBox<?>, List<Stage.Shade>>();
-      shades.forEach((box, list) -> copied.put(box, List.copyOf(list)));
-      shades = Collections.unmodifiableMap(copied);
-      if (!selected.isEmpty()) {
-        var lit = new IdentityHashMap<LayoutBox<?>, List<Rect>>();
-        selected.forEach((box, list) -> lit.put(box, List.copyOf(list)));
-        selected = Collections.unmodifiableMap(lit);
-      } else {
-        selected = Map.of();
-      }
+      styles = Collections.unmodifiableMap(styles);
+      editors = Collections.unmodifiableMap(editors);
+      layers = Collections.unmodifiableMap(layers);
+      shades = Collections.unmodifiableMap(shades);
+      selected = selected.isEmpty() ? Map.of() : Collections.unmodifiableMap(selected);
     }
 
     /** A frame with no tooltip. */

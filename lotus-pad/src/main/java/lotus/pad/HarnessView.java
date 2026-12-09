@@ -2527,6 +2527,7 @@ final class HarnessView {
 
   /** The code font's size in the conversation, and its line height. */
   private static final float CODE = 13, CODE_LINE = 1.5f;
+  private static final float TOOL_CODE_SCALE = 0.9f;
 
   /**
    * A fenced {@code mermaid} block: its drawing, or its text as a {@link #codeBlock} in the theme's
@@ -2898,8 +2899,8 @@ final class HarnessView {
               .key("verb"));
       if (space >= 0) {
         var what = k.text(label.substring(space + 1), Type.SM);
-        if (code(tool)) { // a command or a path reads in the code font
-          what = what.fontFamily(t.fonts().mono());
+        if (code(tool)) {
+          what = what.fontFamily(t.fonts().mono()).fontSize(t.size(Type.SM) * TOOL_CODE_SCALE);
         }
         parts.add(what.color(t.foreground()).maxLines(1).giveUp(1).key("what"));
       }
@@ -3251,6 +3252,7 @@ final class HarnessView {
   private static Node.Box<Pad.Msg> command(String command, SyntaxTheme syntax, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
+    float fontSize = t.size(Type.SM) * TOOL_CODE_SCALE;
     var editor =
         ui.editor(command, x -> new Harness.Done())
             .label("Command")
@@ -3261,14 +3263,15 @@ final class HarnessView {
             .style(
                 Style.empty()
                     .fontFamily(t.fonts().mono())
-                    .fontSize(t.size(Type.SM))
+                    .fontSize(fontSize)
                     .lineHeight(CODE_LINE)
                     .color(t.foreground())
-                    .maxHeight(COMMAND_ROWS * t.size(Type.SM) * CODE_LINE)
+                    .maxHeight(COMMAND_ROWS * fontSize * CODE_LINE)
                     .grow(1));
     return ui.row(
             k.text("$", Type.SM)
                 .fontFamily(t.fonts().mono())
+                .fontSize(fontSize)
                 .lineHeight(CODE_LINE)
                 .color(t.mutedForeground()),
             editor,

@@ -125,6 +125,16 @@ final class LongBench {
           blame(theme, skia, Integer.parseInt(n));
       }
     }
+    if (which.contains("lsp")) {
+      for (var n : System.getProperty("bench.lsp.lines", "5000").split(","))
+        lsp(Integer.parseInt(n));
+    }
+    if (which.contains("minimap")) {
+      try (var skia = SkiaText.of(theme.fonts().sans())) {
+        for (var n : System.getProperty("bench.minimap.lines", "5000").split(","))
+          minimap(theme, skia, Integer.parseInt(n));
+      }
+    }
     if (which.contains("apply")) apply();
     if (which.contains("answers")) answers();
     if (which.contains("codec")) codec();
@@ -330,6 +340,126 @@ final class LongBench {
       sum += area.scrollY();
     }
     return sum;
+  }
+
+  /**
+   * What converting between a document's positions and indices costs, on a file of {@code lines}
+   * lines: a rope answers from its line index, and the protocol's counting from the text before the
+   * place, so this is on the path of every decoration, hover and completion a frame draws.
+   */
+  static void lsp(int lines) {
+    var text = new StringBuilder();
+    for (int i = 0; i < lines; i++) {
+      text.append("    var value").append(i).append(" = other").append(i).append("; // a line\n");
+    }
+    lotus.api.Rope rope = lotus.api.Rope.of(text.toString());
+    var random = new java.util.Random(7);
+    var positions = new Acc("1,000 Lsp.pos (a rope)");
+    var indices = new Acc("1,000 Lsp.index (a rope)");
+    for (int k = 0; k < 100; k++) {
+      var at = new int[1000];
+      var ps = new lotus.pad.lsp.Lsp.Pos[1000];
+      for (int j = 0; j < 1000; j++) {
+        at[j] = random.nextInt(rope.length());
+        ps[j] = new lotus.pad.lsp.Lsp.Pos(random.nextInt(lines), random.nextInt(40));
+      }
+      time(
+          positions,
+          () -> {
+            for (int j = 0; j < 1000; j++) {
+              lotus.pad.lsp.Lsp.pos(rope, at[j]);
+            }
+          });
+      time(
+          indices,
+          () -> {
+            for (int j = 0; j < 1000; j++) {
+              lotus.pad.lsp.Lsp.index(rope, ps[j]);
+            }
+          });
+    }
+    System.out.printf(
+        Locale.ROOT,
+        "lsp: %d lines%n  %s%n  %s%n",
+        lines,
+        positions.toString2(),
+        indices.toString2());
+  }
+
+  /**
+   * A file of {@code lines} lines open in an editor with its minimap and syntax colours: what a
+   * frame's overlay costs while the file does not change, and what each step of a scroll costs.
+   */
+  static void minimap(Theme theme, SkiaText skia, int lines) throws Exception {
+    var text = new StringBuilder();
+    for (int i = 0; i < lines; i++) {
+      text.append("    var value").append(i).append(" = other").append(i).append("; // a line\n");
+    }
+    var color = lotus.api.Style.empty().color(lotus.api.Color.hex(0x0000FF));
+    lotus.api.Highlighter words =
+        (line, state) -> {
+          var tokens = new ArrayList<lotus.api.Highlighter.Token>();
+          int i = 0;
+          while (i < line.length()) {
+            while (i < line.length() && !Character.isLetter(line.charAt(i))) {
+              i++;
+            }
+            int start = i;
+            while (i < line.length() && Character.isLetter(line.charAt(i))) {
+              i++;
+            }
+            if (i - start >= 4) {
+              tokens.add(new lotus.api.Highlighter.Token(start, i, color));
+            }
+          }
+          return new lotus.api.Highlighter.Line(tokens, state);
+        };
+    lotus.api.Ui<Object> ui = lotus.api.Ui.of();
+    lotus.api.Program<List<Object>, Object> program =
+        lotus.api.Program.of(
+            List.of(),
+            lotus.api.Cmd.none(),
+            (log, u) ->
+                ui.column(
+                        ui.editor(text.toString(), (Object t) -> t)
+                            .minimap(true)
+                            .highlight(words)
+                            .grow(1))
+                    .grow(1),
+            (log, msg) -> lotus.api.Next.of(log));
+    var app =
+        lotus.core.Headless.start(program, lotus.core.Size.of(1200, 800), skia, Platform.MAC)
+            .settle();
+    var frame = new Acc("overlay (one frame)");
+    var scroll = new Acc("overlay after a scroll step");
+    for (int i = 0; i < 80; i++) {
+      time(frame, () -> Interaction.overlay(app.interaction(), app.measured(), skia, Platform.MAC));
+    }
+    for (int i = 0; i < 80; i++) {
+      app.scroll(500, 400, 60f);
+      time(
+          scroll, () -> Interaction.overlay(app.interaction(), app.measured(), skia, Platform.MAC));
+    }
+    var shown =
+        Interaction.overlay(app.interaction(), app.measured(), skia, Platform.MAC)
+            .editors()
+            .values();
+    var strip =
+        shown.isEmpty()
+            ? "no editor"
+            : shown
+                .iterator()
+                .next()
+                .minimap()
+                .map(m -> m.blocks().size() + " blocks")
+                .orElse("no mini");
+    System.out.printf(
+        Locale.ROOT,
+        "minimap: %d lines (%s)%n  %s%n  %s%n",
+        lines,
+        strip,
+        frame.toString2(),
+        scroll.toString2());
   }
 
   /**

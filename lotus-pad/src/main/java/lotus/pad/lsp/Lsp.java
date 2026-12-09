@@ -452,8 +452,16 @@ public final class Lsp {
    * columns never include its end. A leading U+FEFF (a byte order mark) is not counted: servers
    * drop it when they read a file, and Lotuspad does not send it, so column 0 of the first line is
    * the index after it.
+   *
+   * <p>A {@link Rope} answers through its line index (so in O(log n), where counting is linear in
+   * the text before {@code p}): a rope in Lotuspad holds a document's text, whose lines end with
+   * {@code \n} alone as {@code Disk} reads them, where counting characters and the line index
+   * agree.
    */
   public static int index(CharSequence text, Pos p) {
+    if (text instanceof Rope rope) {
+      return indexInLines(rope, p);
+    }
     int at = bomLength(text);
     for (int line = 0; line < p.line(); line++) {
       int end = lineEnd(text, at);
@@ -471,6 +479,9 @@ public final class Lsp {
    * order mark is the line's start.
    */
   public static Pos pos(CharSequence text, int i) {
+    if (text instanceof Rope rope) {
+      return posInLines(rope, i);
+    }
     int at = Math.clamp(i, 0, text.length());
     int line = 0;
     int start = bomLength(text);
@@ -550,7 +561,11 @@ public final class Lsp {
    * none.
    */
   private static int lineEnd(CharSequence text, int from) {
-    for (int i = from; i < text.length(); i++) {
+    int at = Math.clamp(from, 0, text.length());
+    if (text instanceof Rope rope) {
+      return rope.lineEnd(rope.lineOf(at));
+    }
+    for (int i = at; i < text.length(); i++) {
       char c = text.charAt(i);
       if (c == '\n' || c == '\r') {
         return i;

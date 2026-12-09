@@ -165,8 +165,19 @@ class StepsViewTest {
       var status = head.children().getLast().bounds();
       assertThat(status.right()).isLessThan(head.bounds().right());
       assertThat(label.right()).isLessThan(status.x());
-      assertThat(label.height()).isEqualTo(verb.height());
+      assertThat(label.height()).isLessThan(verb.height());
       assertThat(app.dump()).contains("onPress=Copy[text=" + command + "]");
+
+      var caption = (Node.Text<?>) head.children().get(1).content();
+      var detail =
+          boxes(app.measured().root())
+              .map(LayoutBox::content)
+              .filter(node -> node instanceof Node.Editor<?>)
+              .map(node -> (Node.Editor<?>) node)
+              .filter(editor -> editor.text().toString().equals(command))
+              .findFirst()
+              .orElseThrow();
+      assertThat(detail.style().fontSize()).isEqualTo(caption.style().fontSize());
     }
   }
 

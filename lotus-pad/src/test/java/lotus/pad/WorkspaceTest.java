@@ -22,6 +22,7 @@ import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
+import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
 import lotus.api.Platform;
@@ -999,6 +1000,82 @@ class WorkspaceTest {
         .as("closing the project's last tab stays in the project")
         .isEqualTo(home);
     assertThat(app.state().harness().session().id()).isNotIn(homeSession, otherSession);
+  }
+
+  @Example
+  void aPinnedSessionIsVisibleFromAnotherProjectAndOpensItsOwnFolder() throws IOException {
+    var other = Files.createDirectory(sessions.getParent().resolve("other-project"));
+    var app = launch();
+    app.type("Home request").key("enter").settle();
+    var home = app.state().harness().session().id();
+    var menu = new Menus.ShowMenu(new Menus.Session(0), new Anchor(500, 10, 1300, 820, 28, 28));
+    app.send(menu).settle().press("Pin Session Tab").settle();
+
+    app.send(new Projects.Open(other)).settle();
+    var away = app.state().harness().session().id();
+    assertThat(away).isNotEqualTo(home);
+    assertThat(Harness.projectTabs(app.state())).containsExactly(away);
+    assertThat(Harness.shownTabs(app.state())).containsExactly(home, away);
+    assertThat(app.dump()).contains(PadView.sessionKey(home), PadView.sessionKey(away));
+
+    app.send(new Harness.ShowView(Harness.View.EDITOR))
+        .send(new Harness.ShowBeside(false))
+        .settle();
+    assertThat(app.dump()).contains(PadView.sessionKey(home), PadView.sessionKey(away));
+    app.press("Home request").settle();
+    assertThat(app.state().root()).isEqualTo(root);
+    assertThat(app.state().harness().session().id()).isEqualTo(home);
+    var saved = Workspace.decode(store.kept.get(other)).fold(Workspace::sessions, e -> List.of());
+    assertThat(saved).hasSize(1);
+
+    app.send(new Projects.Open(other)).settle();
+    app.send(menu).settle().press("Unpin Session Tab").settle();
+    assertThat(Harness.shownTabs(app.state())).doesNotContain(home);
+    assertThat(app.state().harness().layout().tabs()).contains(home);
+    assertThat(app.state().root()).isEqualTo(other);
+    assertThat(app.dump()).doesNotContain(PadView.sessionKey(home));
+
+    app.send(new Projects.Open(root)).settle();
+    app.send(new Harness.PinSession(home, true)).send(new Harness.CloseTab(home)).settle();
+    assertThat(app.state().harness().layout().pinned()).doesNotContain(home);
+    assertThat(Harness.shownTabs(app.state())).doesNotContain(home);
+  }
+
+  @Example
+  void aPinnedBlankSessionKeepsItsFolderAndDraftWhenAnotherProjectIsRestored() throws IOException {
+    var other = Files.createDirectory(sessions.getParent().resolve("other-project"));
+    var app = launch();
+    app.type("Draft for home").settle();
+    var home = app.state().harness().session().id();
+    app.send(new Harness.PinSession(home, true)).settle();
+    var saved =
+        new Workspace.SessionTab(
+            Optional.empty(), Optional.empty(), Map.of(), Optional.empty(), "Draft for other");
+    store.kept.put(
+        other,
+        Workspace.encode(
+            new Workspace(
+                true,
+                true,
+                Workspace.Page.FILES,
+                false,
+                List.of(saved),
+                0,
+                List.of(),
+                -1,
+                Optional.empty(),
+                false,
+                List.of(),
+                -1,
+                Workspace.GitLook.DEFAULT)));
+
+    app.send(new Projects.Open(other)).settle();
+    var h = app.state().harness();
+    assertThat(h.session().id()).isNotEqualTo(home);
+    assertThat(h.draft()).isEqualTo("Draft for other");
+    assertThat(h.drafts()).containsEntry(home, "Draft for home");
+    assertThat(h.layout().root(home, other)).isEqualTo(root);
+    assertThat(Harness.shownTabs(app.state())).containsExactlyInAnyOrder(home, h.session().id());
   }
 
   @Example

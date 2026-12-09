@@ -1174,13 +1174,10 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   }
 
   @Override
-  public Context context(Path root) throws IOException {
-    AgentSettings now;
-    synchronized (this) {
-      now = settings;
-    }
+  public Context context(String session, Path root) throws IOException {
+    var now = settingsOf(session);
     return switch (now.provider()) {
-      case CLAUDE_CODE -> claude().map(c -> c.context(root)).orElse(Context.EMPTY);
+      case CLAUDE_CODE -> claude().map(c -> c.context(root, session)).orElse(Context.EMPTY);
       case CODEX -> Codex.context(root);
       case OPENCODE -> Context.EMPTY;
       case ANTHROPIC, OPENAI -> {

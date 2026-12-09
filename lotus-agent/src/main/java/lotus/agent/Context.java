@@ -9,27 +9,37 @@ import java.util.Objects;
  * and when it is sent, so the user sees what a message of theirs takes with it. The backend lists
  * what it puts in front of every request (its system prompt, instruction files, the names of skills
  * and subagents, the tools and MCP servers); {@link #conversation} adds what the session itself
- * adds.
+ * adds. A part's size is the tokens the backend counted for it when it says, else an estimate from
+ * its characters; {@link #settled} sets the whole to the model's own count.
  *
  * <p>Laws (in {@code ContextLawsTest}): the groups hold every part exactly once, in the order of
  * {@link Kind} and in their own order within it; a group's size and the whole's are the sums of
- * their measured parts sent with the request, so a part not measured or not sent never counts; the
- * estimate of tokens grows with the characters and is zero for none.
+ * their known parts sent with the request, so a part of unknown size or not sent never counts; the
+ * estimate of tokens grows with the characters and is zero for none; a context settled to a count
+ * carries at least that many tokens, exactly that many when its parts carry no more, and settling
+ * twice to the same count is settling once.
  *
  * @param parts the parts, in the order the backend gave them
  * @param caching how the requests are cached, in a sentence; empty when the backend does not say
+ * @param counted the tokens of the whole as the model counted them, {@code 0} when not counted
  */
-public record Context(List<Part> parts, String caching) {
+public record Context(List<Part> parts, String caching, long counted) {
 
   /** A context that says nothing. */
   public static final Context EMPTY = new Context(List.of(), "");
 
-  /** A part whose size is not known: a backend that runs its own prompt does not show it. */
+  /** A size that is not known: a backend that runs its own prompt does not show it. */
   public static final int UNMEASURED = -1;
 
   public Context {
     parts = List.copyOf(parts);
     Objects.requireNonNull(caching, "caching");
+    counted = Math.max(0, counted);
+  }
+
+  /** A context whose whole the model has not counted. */
+  public Context(List<Part> parts, String caching) {
+    this(parts, caching, 0);
   }
 
   /** What kind of thing a part is; the table's groups, in this order. */
@@ -43,7 +53,9 @@ public record Context(List<Part> parts, String caching) {
     TOOL("Tools"),
     MCP("MCP servers"),
     PLUGIN("Plugins and hooks"),
-    CONVERSATION("Conversation");
+    CONVERSATION("Conversation"),
+    /** What the model counted that no part above names ({@link #settled}). */
+    REST("Not itemized");
 
     /** The group's heading. */
     public final String title;
@@ -83,8 +95,10 @@ public record Context(List<Part> parts, String caching) {
    * @param chars its length in characters, or {@link #UNMEASURED}
    * @param note a line more about it (how it was cut, how many tools a server gives), empty for
    *     none
+   * @param tokens its tokens as the backend counted them, or {@link #UNMEASURED} when it did not
    */
-  public record Part(Kind kind, String name, String source, int chars, Sent sent, String note) {
+  public record Part(
+      Kind kind, String name, String source, int chars, Sent sent, String note, int tokens) {
     public Part {
       Objects.requireNonNull(kind, "kind");
       Objects.requireNonNull(name, "name");
@@ -92,21 +106,44 @@ public record Context(List<Part> parts, String caching) {
       Objects.requireNonNull(sent, "sent");
       Objects.requireNonNull(note, "note");
       chars = Math.max(chars, UNMEASURED);
+      tokens = Math.max(tokens, UNMEASURED);
     }
 
-    /** Whether its size is known. */
+    /** A part measured in characters only. */
+    public Part(Kind kind, String name, String source, int chars, Sent sent, String note) {
+      this(kind, name, source, chars, sent, note, UNMEASURED);
+    }
+
+    /** A part the backend counted in tokens. */
+    public static Part counted(
+        Kind kind, String name, String source, long tokens, Sent sent, String note) {
+      return new Part(
+          kind, name, source, UNMEASURED, sent, note, Math.clamp(tokens, 0, Integer.MAX_VALUE));
+    }
+
+    /** Whether its size is known, counted or estimated. */
     public boolean measured() {
-      return chars != UNMEASURED;
+      return chars != UNMEASURED || tokens != UNMEASURED;
     }
 
-    /** The characters it adds to the next request: none when it is not measured or not sent. */
-    public int counted() {
-      return measured() && sent.counts() ? chars : 0;
+    /** Whether the backend counted its tokens, so {@link #size} is no estimate. */
+    public boolean exact() {
+      return tokens != UNMEASURED;
+    }
+
+    /** Its tokens: counted when the backend counted them, else estimated, else {@code -1}. */
+    public long size() {
+      return exact() ? tokens : chars == UNMEASURED ? UNMEASURED : Context.tokens(chars);
+    }
+
+    /** The tokens it adds to the next request: none when its size is unknown or it is not sent. */
+    public long counts() {
+      return measured() && sent.counts() ? size() : 0;
     }
   }
 
-  /** The parts of one kind, and what they add to the next request. */
-  public record Group(Kind kind, List<Part> parts, long chars) {
+  /** The parts of one kind, and the tokens they add to the next request. */
+  public record Group(Kind kind, List<Part> parts, long size) {
     public Group {
       Objects.requireNonNull(kind, "kind");
       parts = List.copyOf(parts);
@@ -124,30 +161,61 @@ public record Context(List<Part> parts, String caching) {
     for (var kind : Kind.values()) {
       var of = parts.stream().filter(p -> p.kind() == kind).toList();
       if (!of.isEmpty()) {
-        out.add(new Group(kind, of, of.stream().mapToLong(Part::counted).sum()));
+        out.add(new Group(kind, of, of.stream().mapToLong(Part::counts).sum()));
       }
     }
     return out;
   }
 
-  /** The characters the next request carries, as far as they are measured. */
-  public long chars() {
-    return parts.stream().mapToLong(Part::counted).sum();
+  /** The tokens the next request carries, as far as its parts' sizes are known. */
+  public long size() {
+    return parts.stream().mapToLong(Part::counts).sum();
   }
 
   /**
-   * Whether some part that goes with the request is not measured, so {@link #chars} says too
+   * Whether some part that goes with the request has no known size, so {@link #size} says too
    * little.
    */
   public boolean partial() {
     return parts.stream().anyMatch(p -> !p.measured() && p.sent().counts());
   }
 
+  /** Whether every part sent with the request was counted by the backend: no estimate in it. */
+  public boolean exact() {
+    return parts.stream().filter(p -> p.sent().counts()).allMatch(Part::exact);
+  }
+
   /** This context with {@code more} after its parts. */
   public Context with(List<Part> more) {
     var all = new ArrayList<>(parts);
     all.addAll(more);
-    return new Context(all, caching);
+    return new Context(all, caching, counted);
+  }
+
+  /**
+   * This context as the model counted it: {@code count} tokens in all, the part its parts do not
+   * name added as one {@link Kind#REST} row from {@code source} (what the backend writes itself and
+   * what the estimates miss). A count of {@code 0} or less says nothing and changes nothing.
+   */
+  public Context settled(long count, String source) {
+    if (count <= 0) {
+      return this;
+    }
+    var kept = parts.stream().filter(p -> p.kind() != Kind.REST).toList();
+    long known = kept.stream().mapToLong(Part::counts).sum();
+    var all = new ArrayList<>(kept);
+    if (count > known) {
+      all.add(
+          Part.counted(
+              Kind.REST,
+              "The rest of the model's count",
+              source,
+              count - known,
+              Sent.EVERY,
+              "What the backend writes itself (its prompt, tool definitions, what it keeps of"
+                  + " the conversation) and what the estimates above miss"));
+    }
+    return new Context(all, caching, count);
   }
 
   /**

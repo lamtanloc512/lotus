@@ -307,6 +307,22 @@ Danh sách item của session là một `Seq` (lotus-agent: một trie bất bi�
 - **Mà do nấc chuột.** Chỉ nhánh editor của `Interaction.wheel` đọc `Wheel.stepped` và trượt; box cuộn thì nhảy trọn một nấc trong một frame. Giờ nó trượt theo cùng spring.
 - `LongBench frames` ở 500 và 2.000 mục không đổi: wheel 0,10, 0,10 → 0,11, 0,11 ms và 0,04, 0,05 → 0,05, 0,05 ms, 35 đến 42 KB.
 
+### Minimap trên mỗi frame (2026-12-09)
+
+- Một bản ghi JFR của cửa sổ đang chạy (827 s, editor mở minimap) cho 10.7% mẫu của main thread trong `RopeTree.lineStart`, tất cả đi vào từ `Editors.minimap`, và 29.3 GB `Object[]` trong `Interaction$Overlay.<init>` (35 MB/s trên UI thread, copy năm identity map mỗi frame). ZGC không phải nguyên nhân: 1.271 lần pause tốn tổng 9.4 ms.
+- Frame khi cuộn: 37 frame dài hơn 100 ms, dài nhất 218 ms.
+- Sau ADR 0107: một dòng thu nhỏ được tính một lần theo map, highlighter, bề rộng dải và các mark (chặn 4.096 dòng), và overlay giữ chính các map được đưa.
+- `LongBench blame -Dbench.lines=5000`: một frame 0.11/0.32 ms và 69 KB → 0.10/0.20 ms và 63 KB.
+- `LongBench minimap -Dbench.minimap.lines=5000` (2.814 block trong miniature): frame không đổi gì 45 → 38 KB; một bước cuộn 2.15/3.83 ms → 1.97/3.16 ms (median/p95), cấp phát như nhau. Bước đó là các dòng của vùng text.
+- Chưa ghi JFR lại trên app đã cài.
+
+
+### Vị trí trên đường vẽ của frame (2026-12-09)
+
+- Sau khi minimap rời đường vẽ (ADR 0107), JFR cho 46% số mẫu `RopeTree.charAt` còn lại nằm sau `Lsp.lineEnd`: `pos` và `index` đếm ký tự từ đầu text.
+- `LongBench lsp -Dbench.lsp.lines=5000`, 1.000 lần đổi: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
+- Còn mở: `Style.with`/`Style.combine` trong `Overlay.styleOf` (20% cấp phát, 3% mẫu của main thread) và folder watcher dò file (`newDirectoryStream` 18% và `UnixFileAttributes.get` 13% cấp phát).
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

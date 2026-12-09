@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
+import lotus.api.Color;
 import lotus.api.EditorOptions;
 import lotus.api.Ghost;
 import lotus.api.GutterButton;
@@ -2002,6 +2003,59 @@ final class Editors {
   /** How wide the minimap is, how tall one of its lines, and how wide one character. */
   static final float MINI_WIDTH = 96, MINI_LINE = 2, MINI_CHAR = 1.25f;
 
+  /** How many editors' miniatures are remembered, and the characters of the texts they keep. */
+  static final int MINI_EDITORS = 32;
+
+  static final long MINI_CHARS = 16_000_000;
+
+  /**
+   * How many rows of one editor's miniature are remembered: screens of it, and the scrolling
+   * around.
+   */
+  static final int MINI_ROWS = 4096;
+
+  /** A run of non-blank characters in a miniature row: its columns, and the colour of its text. */
+  private record MiniRun(int start, int end, Optional<Color> color) {}
+
+  /** A gutter mark as the miniature draws it: the rows it covers, its colour, whether a point. */
+  private record MiniTick(int from, int to, Color color, boolean point) {}
+
+  /**
+   * A miniature row as it was worked out: its top among the file's rows, and its coloured words.
+   */
+  private record MiniRow(float top, List<MiniRun> runs) {}
+
+  /**
+   * What an editor's miniature showed: the rows worked out so far, and the gutter's marks as bars.
+   * Kept while the {@link DisplayMap} it was made from is the same instance, which ties it to the
+   * text, the folds, the wrap, the inline blocks and the inlays that made that map, and while the
+   * highlighter and the strip's width are the same too; an edit or a resize makes a new map and
+   * drops all of it.
+   *
+   * <p>The rows are bounded: {@link #MINI_ROWS} of them, the least recently shown dropped first, so
+   * scrolling works a row out once and a long file costs a screen's rows, not the file's.
+   */
+  private static final class Mini {
+    final DisplayMap map;
+    final Highlighter highlighter;
+    final int maxCols;
+    final List<?> marks;
+    final CharSequence text;
+    final LinkedHashMap<Integer, MiniRow> rows = new LinkedHashMap<>(256, 0.75f, true);
+    List<MiniTick> ticks;
+
+    Mini(DisplayMap map, Highlighter highlighter, int maxCols, List<?> marks, CharSequence text) {
+      this.map = map;
+      this.highlighter = highlighter;
+      this.maxCols = maxCols;
+      this.marks = marks;
+      this.text = text;
+    }
+  }
+
+  /** The miniatures remembered, by editor, the least recently shown dropped past the bounds. */
+  private static final LinkedHashMap<Object, Mini> MINIS = new LinkedHashMap<>(16, 0.75f, true);
+
   /** The minimap's strip, inside the editor's box, when the editor has one. */
   static Optional<Rect> miniArea(Node.Editor<?> ed, Rect b) {
     if (!ed.assist().minimap() || b.width() < MINI_WIDTH * 4) {
@@ -2032,73 +2086,37 @@ final class Editors {
       return Optional.empty();
     }
     var a = strip.get();
-    var lines = map.lines();
     var scale = miniScale(map, m, b);
     float scroll = scale.shift(area.scrollY()) + mini;
     int first = map.atOrAbove((int) Math.floor(scroll / MINI_LINE));
     int last = map.atOrAbove((int) Math.ceil((scroll + a.height()) / MINI_LINE));
-    int firstLine = map.row(first).line();
-    var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
-    var blocks = new ArrayList<Interaction.Block>();
     int maxCols = (int) ((a.width() - 8) / MINI_CHAR);
+    var worked = miniOf(id, ed, map, maxCols);
+    var blocks = new ArrayList<Interaction.Block>();
     for (int i = first; i <= last; i++) {
-      var row = map.row(i);
-      var seg = plain(map, row);
-      var raw = seg.shown();
-      float y = a.y() + map.top(i) * MINI_LINE - scroll;
-      var runs =
-          colours.isEmpty()
-              ? List.<Highlighter.Token>of()
-              : rowRuns(
-                  colours.get(row.line() - firstLine).tokens(),
-                  new Segment(
-                      seg.raw(),
-                      seg.base(),
-                      seg.from(),
-                      seg.shown().substring(0, Math.min(seg.shown().length(), maxCols)),
-                      seg.tabs()));
-      int col = 0;
-      while (col < raw.length() && col < maxCols) { // one block per run of non-blank characters
-        while (col < raw.length() && Character.isWhitespace(raw.charAt(col))) {
-          col++;
-        }
-        int start = col;
-        while (col < raw.length() && !Character.isWhitespace(raw.charAt(col))) {
-          col++;
-        }
-        if (col > start
-            && start < maxCols) { // a word that starts past the strip's edge shows nothing
-          int at = start;
-          var colour =
-              runs.stream()
-                  .filter(t -> t.start() <= at && at < t.end())
-                  .flatMap(t -> t.style().color().stream())
-                  .findFirst();
-          blocks.add(
-              new Interaction.Block(
-                  new Rect(
-                      a.x() + 4 + start * MINI_CHAR,
-                      y,
-                      (Math.min(col, maxCols) - start) * MINI_CHAR,
-                      MINI_LINE * 0.75f),
-                  colour));
-        }
+      var row = miniRow(worked, map, i, maxCols);
+      float y = a.y() + row.top() * MINI_LINE - scroll;
+      for (var run : row.runs()) {
+        blocks.add(
+            new Interaction.Block(
+                new Rect(
+                    a.x() + 4 + run.start() * MINI_CHAR,
+                    y,
+                    (run.end() - run.start()) * MINI_CHAR,
+                    MINI_LINE * 0.75f),
+                run.color()));
       }
     }
     var ticks = new ArrayList<Interaction.Bar>();
-    for (var mark : ed.assist().gutterMarks()) {
-      if (past(mark, lines)) {
-        continue;
-      }
-      int from = rowAbove(map, mark.from());
-      int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
-      float y = a.y() + map.top(from) * MINI_LINE - scroll;
-      float height = mark.point() ? 1.5f : (map.top(to - 1) + 1 - map.top(from)) * MINI_LINE;
+    for (var tick : miniTicks(worked, map, ed)) {
+      float y = a.y() + map.top(tick.from()) * MINI_LINE - scroll;
+      float height =
+          tick.point() ? 1.5f : (map.top(tick.to() - 1) + 1 - map.top(tick.from())) * MINI_LINE;
       ticks.add(
           new Interaction.Bar(
               new Rect(a.x() + 1, y, TICK, Math.max(height, 2)),
-              mark.color(),
-              mark.point(),
+              tick.color(),
+              tick.point(),
               false));
     }
     return Optional.of(
@@ -2108,6 +2126,143 @@ final class Editors {
             new Rect(
                 a.x(), a.y() + scale.bandTop(area.scrollY()) - mini, a.width(), scale.bandHeight()),
             ticks));
+  }
+
+  /**
+   * The miniature of {@code ed} as {@code map} makes it {@code maxCols} columns wide: the one
+   * remembered when nothing it was made from changed, else a new, empty one.
+   */
+  private static Mini miniOf(Object editor, Node.Editor<?> ed, DisplayMap map, int maxCols) {
+    var marks = ed.assist().gutterMarks();
+    synchronized (MINIS) {
+      var kept = MINIS.get(editor);
+      if (kept != null
+          && kept.map == map
+          && kept.highlighter == ed.highlighter()
+          && kept.maxCols == maxCols
+          && kept.marks.equals(marks)) {
+        return kept;
+      }
+      var made = new Mini(map, ed.highlighter(), maxCols, List.copyOf(marks), ed.text());
+      MINIS.put(editor, made);
+      long chars = 0;
+      for (var m : MINIS.values()) {
+        chars += m.text.length();
+      }
+      var it = MINIS.values().iterator();
+      while ((MINIS.size() > MINI_EDITORS || chars > MINI_CHARS) && MINIS.size() > 1) {
+        chars -= it.next().text.length();
+        it.remove();
+      }
+      return made;
+    }
+  }
+
+  /**
+   * Forgets every remembered miniature: what a frame keeps must change its cost, not its picture.
+   */
+  static void forgetMinis() {
+    synchronized (MINIS) {
+      MINIS.clear();
+    }
+  }
+
+  /** How many miniatures are remembered now. For tests. */
+  static int rememberedMinis() {
+    synchronized (MINIS) {
+      return MINIS.size();
+    }
+  }
+
+  /**
+   * Row {@code i} of {@code mini}: the one it kept, else the row worked out now and kept, dropping
+   * the least recently shown past {@link #MINI_ROWS}.
+   */
+  private static MiniRow miniRow(Mini mini, DisplayMap map, int i, int maxCols) {
+    synchronized (mini) {
+      var kept = mini.rows.get(i);
+      if (kept != null) {
+        return kept;
+      }
+      var row = map.row(i);
+      var seg = plain(map, row);
+      var raw = seg.shown();
+      var cut =
+          new Segment(
+              seg.raw(),
+              seg.base(),
+              seg.from(),
+              raw.substring(0, Math.min(raw.length(), maxCols)),
+              seg.tabs());
+      List<Highlighter.Token> tokens = List.of();
+      if (mini.highlighter != Highlighter.NONE) {
+        var line = Highlights.rows(mini, mini.highlighter, map.lines(), row.line(), row.line());
+        if (!line.isEmpty()) {
+          tokens = line.get(0).tokens();
+        }
+      }
+      var made = new MiniRow(map.top(i), miniRuns(tokens, cut, raw, maxCols));
+      mini.rows.put(i, made);
+      if (mini.rows.size() > MINI_ROWS) {
+        var it = mini.rows.values().iterator();
+        it.next();
+        it.remove();
+      }
+      return made;
+    }
+  }
+
+  /**
+   * The runs of non-blank characters of {@code raw}'s first {@code maxCols} columns, each with the
+   * colour {@code tokens} give the column it starts at: one block per word, as the miniature draws
+   * it. The tokens are sorted, so one walk answers every word.
+   */
+  private static List<MiniRun> miniRuns(
+      List<Highlighter.Token> tokens, Segment seg, String raw, int maxCols) {
+    var runs = rowRuns(tokens, seg);
+    var out = new ArrayList<MiniRun>();
+    int col = 0;
+    int k = 0;
+    while (col < raw.length() && col < maxCols) {
+      while (col < raw.length() && Character.isWhitespace(raw.charAt(col))) {
+        col++;
+      }
+      int start = col;
+      while (col < raw.length() && !Character.isWhitespace(raw.charAt(col))) {
+        col++;
+      }
+      if (col > start && start < maxCols) {
+        while (k < runs.size() && runs.get(k).end() <= start) {
+          k++;
+        }
+        var color =
+            k < runs.size() && runs.get(k).start() <= start
+                ? runs.get(k).style().color()
+                : Optional.<Color>empty();
+        out.add(new MiniRun(start, Math.min(col, maxCols), color));
+      }
+    }
+    return out;
+  }
+
+  /** The gutter's marks as the miniature draws them, worked out once per miniature. */
+  private static List<MiniTick> miniTicks(Mini mini, DisplayMap map, Node.Editor<?> ed) {
+    synchronized (mini) {
+      if (mini.ticks == null) {
+        var lines = map.lines();
+        var out = new ArrayList<MiniTick>();
+        for (var mark : ed.assist().gutterMarks()) {
+          if (past(mark, lines)) {
+            continue;
+          }
+          int from = rowAbove(map, mark.from());
+          int to = Math.max(from + 1, rowAbove(map, Math.min(mark.to(), lines.count())));
+          out.add(new MiniTick(from, to, mark.color(), mark.point()));
+        }
+        mini.ticks = List.copyOf(out);
+      }
+      return mini.ticks;
+    }
   }
 
   /** Where the caret of {@code area} is drawn in {@code box}, whether or not it blinks on now. */

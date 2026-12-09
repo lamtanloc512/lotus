@@ -56,6 +56,15 @@ class LspSyncLawsTest {
     }
   }
 
+  @Property
+  void aRopeAnswersWhatCountingTheTextAnswers(@ForAll("texts") String a, @ForAll int where) {
+    CharSequence text = Rope.of(a);
+    int at = Math.floorMod(where, a.length() + 1);
+    assertThat(Lsp.pos(text, at)).isEqualTo(Lsp.pos(a, at));
+    var p = Lsp.pos(a, at);
+    assertThat(Lsp.index(text, p)).isEqualTo(Lsp.index(a, p));
+  }
+
   @Example
   void aMarkThatComesOrGoesSendsTheWholeText() {
     assertThat(Lsp.sync(Rope.of("x\n"), Rope.of("﻿x\n"))).isEmpty();

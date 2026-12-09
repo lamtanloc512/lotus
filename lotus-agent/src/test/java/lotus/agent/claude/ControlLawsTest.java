@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lotus.agent.Context;
 import lotus.agent.McpStatus;
 import lotus.agent.Session;
 import net.jqwik.api.Arbitraries;
@@ -185,7 +186,105 @@ class ControlLawsTest {
         Combinators.combine(ids, words).as(Control.Effort::new),
         ids.map(Control.Status::new),
         Combinators.combine(ids, words).as(Control.Authenticate::new),
-        Combinators.combine(ids, words).as(Control.Reconnect::new));
+        Combinators.combine(ids, words).as(Control.Reconnect::new),
+        ids.map(Control.Usage::new));
+  }
+
+  @Provide
+  Arbitrary<List<Object[]>> categories() {
+    return Combinators.combine(
+            Arbitraries.of(
+                "system_prompt",
+                "system_tools",
+                "system_tools_deferred",
+                "mcp_tools",
+                "mcp_tools_deferred",
+                "mcp_instructions",
+                "custom_agents",
+                "memory_files",
+                "skills",
+                "messages",
+                "something_new"),
+            Arbitraries.longs().between(0, 200_000),
+            Arbitraries.of("used", "deferred"))
+        .as((id, tokens, kind) -> new Object[] {id, tokens, kind})
+        .list()
+        .ofMaxSize(12);
+  }
+
+  /**
+   * Law: what Claude Code says the window holds reads as parts that sum to its total, each counted
+   * by Claude Code, none estimated.
+   */
+  @Property
+  void theWindowReadsAsCountedPartsThatSumToItsTotal(
+      @ForAll("categories") List<Object[]> categories) {
+    var body = JSON.createObjectNode();
+    var array = body.putArray("categories");
+    long total = 0;
+    for (var c : categories) {
+      array
+          .addObject()
+          .put("id", (String) c[0])
+          .put("name", "N")
+          .put("tokens", (long) c[1])
+          .put("kind", (String) c[2]);
+      if (c[2].equals("used")) {
+        total += (long) c[1];
+      }
+    }
+    array.addObject().put("id", "free_space").put("tokens", 900_000).put("kind", "free");
+    body.put("totalTokens", total);
+    var read = Control.context(body.toString()).orElseThrow();
+    assertThat(read.size()).isEqualTo(total);
+    assertThat(read.counted()).isEqualTo(total);
+    assertThat(read.parts()).allMatch(Context.Part::exact);
+  }
+
+  @Example
+  void theWindowNamesEachMemoryFileSkillSubagentAndServer() {
+    var body =
+        """
+        {"categories":[{"id":"system_prompt","tokens":3487,"kind":"used"},
+         {"id":"mcp_instructions","tokens":1319,"kind":"used"},
+         {"id":"mcp_tools_deferred","tokens":393,"kind":"deferred"},
+         {"id":"system_tools_deferred","tokens":3112,"kind":"deferred"},
+         {"id":"custom_agents","tokens":42,"kind":"used"},
+         {"id":"memory_files","tokens":10286,"kind":"used"},
+         {"id":"skills","tokens":93,"kind":"used"},
+         {"id":"messages","tokens":1455,"kind":"used"},
+         {"id":"autocompact_buffer","tokens":33000,"kind":"buffer"},
+         {"id":"free_space","tokens":938308,"kind":"free"}],
+         "totalTokens":16682,"maxTokens":1000000,
+         "memoryFiles":[{"path":"/home/u/.claude/CLAUDE.md","type":"User","tokens":371},
+          {"path":"/work/CLAUDE.md","type":"Project","tokens":9915}],
+         "mcpTools":[{"name":"mcp__icm__recall","serverName":"icm","tokens":158,"isLoaded":false},
+          {"name":"mcp__icm__store","serverName":"icm","tokens":235,"isLoaded":false}],
+         "mcpInstructions":[{"serverName":"icm","tokens":1319}],
+         "agents":[{"agentType":"reviewer","source":"plugin","path":"/p/reviewer.md","tokens":42}],
+         "slashCommands":{"totalCommands":3,"tokens":91},
+         "skills":{"skillFrontmatter":[{"name":"tdd","path":"/s/tdd/SKILL.md","tokens":93}]}}
+        """;
+    var read = Control.context(body).orElseThrow();
+    assertThat(read.size()).isEqualTo(16_682);
+    assertThat(read.parts())
+        .extracting(Context.Part::name)
+        .containsExactly(
+            "Claude Code's prompt",
+            "Claude Code's deferred tools",
+            "Messages",
+            "CLAUDE.md",
+            "CLAUDE.md",
+            "tdd",
+            "reviewer",
+            "icm",
+            "3 slash commands");
+    var icm = read.parts().stream().filter(p -> p.name().equals("icm")).findFirst().orElseThrow();
+    assertThat(icm.tokens()).isEqualTo(1319);
+    assertThat(icm.note()).contains("393 tokens more");
+    assertThat(read.parts().get(3).source()).isEqualTo("/home/u/.claude/CLAUDE.md");
+    assertThat(read.parts().get(4).note()).isEqualTo("The project's");
+    assertThat(Control.context("{\"mcpServers\":[]}")).isEmpty();
   }
 
   /** Law: a request the host renders reads back as itself. */

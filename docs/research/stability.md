@@ -307,6 +307,22 @@ A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its l
 - **Notches were.** Only the editor's branch of `Interaction.wheel` read `Wheel.stepped` and glided; a scrolling box jumped a whole notch in one frame. It now glides on the same spring.
 - `LongBench frames` at 500 and 2,000 items is unchanged: wheel 0.10, 0.10 → 0.11, 0.11 ms and 0.04, 0.05 → 0.05, 0.05 ms, 35 to 42 KB.
 
+### The minimap on every frame (2026-12-09)
+
+- A JFR recording of a running window (827 s, an editor with its minimap open) put 10.7% of the main thread's samples in `RopeTree.lineStart`, all reached from `Editors.minimap`, and 29.3 GB of `Object[]` in `Interaction$Overlay.<init>` (35 MB/s on the UI thread, copying five identity maps a frame). ZGC was not the cause: 1,271 pauses took 9.4 ms together.
+- Frames while scrolling: 37 over 100 ms, 218 ms the longest.
+- After ADR 0107: a miniature row is worked out once per map, highlighter, strip width and marks (bounded to 4,096 rows), and the overlay holds the maps it is given.
+- `LongBench blame -Dbench.lines=5000`: a frame 0.11/0.32 ms and 69 KB → 0.10/0.20 ms and 63 KB.
+- `LongBench minimap -Dbench.minimap.lines=5000` (2,814 blocks in the miniature): a frame that changes nothing 45 → 38 KB; one step of a scroll 2.15/3.83 ms → 1.97/3.16 ms (median/p95), allocation unchanged. The step is the text area's own rows.
+- Not yet re-recorded with JFR on the installed app.
+
+
+### Positions on a frame's path (2026-12-09)
+
+- After the minimap left the frame's path (ADR 0107), JFR put 46% of the remaining `RopeTree.charAt` samples behind `Lsp.lineEnd`: `pos` and `index` counted characters from the start of the text.
+- `LongBench lsp -Dbench.lsp.lines=5000`, 1,000 conversions: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
+- Still open: `Style.with`/`Style.combine` in `Overlay.styleOf` (20% of the allocation, 3% of the main thread's samples) and the folder watcher's probing (`newDirectoryStream` 18% and `UnixFileAttributes.get` 13% of the allocation).
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

@@ -219,8 +219,8 @@ public final class Pad {
    *
    * @param id see {@link Tab#id}
    * @param view what it shows and how
-   * @param preview see {@link Tab#preview}: the next search replaces it; keeping it (a double click
-   *     on its tab, or following a place with Enter) lets it stay
+   * @param preview see {@link Tab#preview}: a different search can replace it. Double-click its tab
+   *     to keep it. Following a place also keeps other kinds of results.
    * @param pinned see {@link Tab#pinned}
    */
   public record Results(int id, References.View view, boolean preview, boolean pinned)

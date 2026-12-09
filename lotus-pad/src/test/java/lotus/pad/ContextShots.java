@@ -8,6 +8,7 @@ import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.Context;
 import lotus.agent.Session;
+import lotus.agent.claude.Control;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -134,10 +135,40 @@ final class ContextShots {
     return new Context.Part(kind, name, source, chars, sent, note);
   }
 
+  /** What Claude Code says its window holds, each part counted by it. */
+  static final Context COUNTED =
+      Control.context(
+              """
+              {"categories":[{"id":"system_prompt","tokens":3487,"kind":"used"},
+               {"id":"system_tools","tokens":1072,"kind":"used"},
+               {"id":"system_tools_deferred","tokens":14981,"kind":"deferred"},
+               {"id":"mcp_instructions","tokens":1106,"kind":"used"},
+               {"id":"custom_agents","tokens":189,"kind":"used"},
+               {"id":"memory_files","tokens":10286,"kind":"used"},
+               {"id":"skills","tokens":456,"kind":"used"},
+               {"id":"messages","tokens":88204,"kind":"used"}],
+               "totalTokens":104800,
+               "memoryFiles":[{"path":"/Users/me/.claude/CLAUDE.md","type":"User","tokens":371},
+                {"path":"/work/lotus-ui/CLAUDE.md","type":"Project","tokens":9915}],
+               "mcpTools":[{"name":"mcp__icm__recall","serverName":"icm","tokens":158,"isLoaded":false}],
+               "mcpInstructions":[{"serverName":"icm","tokens":366},{"serverName":"auvyx","tokens":740}],
+               "agents":[{"agentType":"reviewer","path":"/work/.claude/agents/reviewer.md","tokens":189}],
+               "slashCommands":{"totalCommands":41,"tokens":917},
+               "skills":{"skillFrontmatter":[{"name":"tdd","path":"/Users/me/.claude/skills/tdd/SKILL.md","tokens":201},
+                {"name":"performance","path":"/work/.claude/skills/performance/SKILL.md","tokens":255}]}}
+              """)
+          .orElseThrow();
+
   static final class Carrying extends WorkingStatusTest.IdleAgent {
+    final Context carries;
+
+    Carrying(Context carries) {
+      this.carries = carries;
+    }
+
     @Override
-    public Context context(Path folder) {
-      return SAMPLE;
+    public Context context(String session, Path folder) {
+      return carries;
     }
   }
 
@@ -160,13 +191,21 @@ final class ContextShots {
         app = talked(root, theme, text, false);
         app.send(new Harness.ShowContext()).settle();
         write(out, "context-view" + suffix, app, text, theme);
+        app = talked(root, theme, text, false, COUNTED);
+        app.send(new Harness.ShowContext()).settle();
+        write(out, "context-view-counted" + suffix, app, text, theme);
       }
     }
   }
 
   private static Headless<Pad.Model, Pad.Msg> talked(
       Path root, Theme theme, SkiaText text, boolean ready) {
-    var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Carrying());
+    return talked(root, theme, text, ready, SAMPLE);
+  }
+
+  private static Headless<Pad.Model, Pad.Msg> talked(
+      Path root, Theme theme, SkiaText text, boolean ready, Context carries) {
+    var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new Carrying(carries));
     var base = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
     var start = base.init();
     var h = start.harness();

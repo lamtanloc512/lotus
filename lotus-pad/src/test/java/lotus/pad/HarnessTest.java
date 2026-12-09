@@ -128,7 +128,7 @@ class HarnessTest {
     final List<String> summarized = new ArrayList<>();
 
     @Override
-    public Context context(Path folder) throws IOException {
+    public Context context(String session, Path folder) throws IOException {
       if (carries == null) {
         throw new IOException("the agent could not start");
       }
@@ -531,11 +531,12 @@ class HarnessTest {
 
   /**
    * The table of what a request carries: the backend's parts by group, the session's own, and the
-   * whole.
+   * whole as the model counted it, what no part names in a row of its own.
    */
   @Example
   void theContextViewListsWhatARequestCarries() {
     var agent = new Scripted();
+    agent.context = 20_000;
     var app = harness(agent);
     app.type("Say new").key("enter").settle().press("Allow").settle();
     app.send(new Harness.ShowContext()).settle();
@@ -560,15 +561,23 @@ class HarnessTest {
     var all =
         ContextTable.of(
             app.state(), (Harness.ContextView) app.state().harness().dialog().orElseThrow(), shown);
-    assertThat(all.chars())
-        .isEqualTo(
-            4_000
-                + 2_000
-                + 1_200
-                + all.parts().stream()
-                    .filter(p -> p.kind() == Context.Kind.CONVERSATION)
-                    .mapToInt(Context.Part::counted)
-                    .sum());
+    long itemized =
+        Context.tokens(4_000)
+            + Context.tokens(2_000)
+            + Context.tokens(1_200)
+            + all.parts().stream()
+                .filter(p -> p.kind() == Context.Kind.CONVERSATION)
+                .mapToLong(Context.Part::counts)
+                .sum();
+    assertThat(all.counted()).isEqualTo(agent.context);
+    assertThat(all.size()).isEqualTo(Math.max(itemized, agent.context));
+    assertThat(all.parts().stream().filter(p -> p.kind() == Context.Kind.REST).toList())
+        .singleElement()
+        .satisfies(p -> assertThat(p.tokens()).isEqualTo(agent.context - itemized));
+    assertThat(app.dump())
+        .contains("Not itemized")
+        .contains("text \"" + HarnessView.tokens(agent.context) + " tokens\"")
+        .contains("in the window now");
     app.key("escape").settle();
     assertThat(app.state().harness().dialog()).isEmpty();
 
