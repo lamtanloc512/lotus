@@ -28,10 +28,10 @@ public record AgentOptions(
     Sandbox.Options sandbox) {
 
   /**
-   * 60 steps, no command allowed without asking, instructions read, summed up at the default
+   * 100 steps, no command allowed without asking, instructions read, summed up at the default
    * shares.
    */
-  public static final AgentOptions DEFAULT = new AgentOptions(60, List.of(), true);
+  public static final AgentOptions DEFAULT = new AgentOptions(100, List.of(), true);
 
   /** These options summing the conversation up at the default shares. */
   public AgentOptions(int maxSteps, List<String> allowedCommands, boolean readAgentsMd) {
