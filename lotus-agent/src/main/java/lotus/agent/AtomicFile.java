@@ -147,7 +147,7 @@ public final class AtomicFile {
       var temp =
           folder.resolve("." + name + "." + UUID.randomUUID().toString().substring(0, 8) + ".tmp");
       try {
-        if (owner) {
+        if (owner && posix(folder)) {
           return Files.createFile(temp, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
         }
         return Files.createFile(temp, new FileAttribute<?>[0]);

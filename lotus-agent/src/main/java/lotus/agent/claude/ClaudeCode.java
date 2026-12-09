@@ -320,7 +320,7 @@ public final class ClaudeCode implements AutoCloseable {
   }
 
   private ProcessBuilder process(List<String> command) {
-    var pb = new ProcessBuilder(command);
+    var pb = new ProcessBuilder(Programs.launch(command));
     pb.environment().put("PATH", searchPath());
     return pb;
   }
@@ -468,10 +468,10 @@ public final class ClaudeCode implements AutoCloseable {
             .start(() -> {
               try {
                 if (!p.waitFor(30, TimeUnit.SECONDS)) {
-                  p.destroy();
+                  Programs.kill(p);
                 }
               } catch (InterruptedException e) {
-                p.destroy();
+                Programs.kill(p);
               }
             });
     try (var in =
@@ -493,7 +493,7 @@ public final class ClaudeCode implements AutoCloseable {
       throw new IOException("Claude Code did not answer");
     } finally {
       watchdog.interrupt();
-      p.destroy();
+      Programs.kill(p);
     }
   }
 
@@ -900,7 +900,7 @@ public final class ClaudeCode implements AutoCloseable {
       try {
         process.getOutputStream().close();
       } catch (IOException e) {
-        process.destroy();
+        Programs.kill(process);
       }
     }
 
@@ -912,10 +912,10 @@ public final class ClaudeCode implements AutoCloseable {
       try {
         long left = deadline - System.nanoTime();
         if (left <= 0 || !process.waitFor(left, TimeUnit.NANOSECONDS)) {
-          process.destroyForcibly();
+          Programs.killForcibly(process);
         }
       } catch (InterruptedException e) {
-        process.destroyForcibly();
+        Programs.killForcibly(process);
         Thread.currentThread().interrupt();
       }
       forget(own);
@@ -1163,7 +1163,7 @@ public final class ClaudeCode implements AutoCloseable {
       // the process went away
     } catch (Throwable e) {
       Report.line("Claude Code's reader died: " + e);
-      p.process.destroyForcibly();
+      Programs.killForcibly(p.process);
     } finally {
       p.lines.add(Optional.empty());
     }
@@ -1389,10 +1389,10 @@ public final class ClaudeCode implements AutoCloseable {
           }
           try {
             if (!p.process.waitFor(3, TimeUnit.SECONDS)) {
-              p.process.destroyForcibly();
+              Programs.killForcibly(p.process);
             }
           } catch (InterruptedException e) {
-            p.process.destroyForcibly();
+            Programs.killForcibly(p.process);
           }
           forget(p.own);
         });
@@ -1414,12 +1414,12 @@ public final class ClaudeCode implements AutoCloseable {
     try {
       p.out.close();
       if (!p.process.waitFor(3, TimeUnit.SECONDS)) {
-        p.process.destroy();
+        Programs.kill(p.process);
       }
     } catch (IOException e) {
-      p.process.destroy();
+      Programs.kill(p.process);
     } catch (InterruptedException e) {
-      p.process.destroy();
+      Programs.kill(p.process);
       Thread.currentThread().interrupt();
     }
     forget(p.own);
@@ -2190,13 +2190,13 @@ public final class ClaudeCode implements AutoCloseable {
                 }
               });
       if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-        p.destroy();
+        Programs.kill(p);
         throw new IOException("claude " + String.join(" ", args) + " did not finish");
       }
       reader.join();
       return out.toString(StandardCharsets.UTF_8).strip();
     } catch (InterruptedException e) {
-      p.destroy();
+      Programs.kill(p);
       Thread.currentThread().interrupt();
       throw new IOException("Interrupted", e);
     }
@@ -2223,11 +2223,11 @@ public final class ClaudeCode implements AutoCloseable {
       try {
         long left = deadline - System.nanoTime();
         if (left <= 0 || !p.process.waitFor(left, TimeUnit.NANOSECONDS)) {
-          p.process.destroyForcibly();
+          Programs.killForcibly(p.process);
         }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        p.process.destroyForcibly();
+        Programs.killForcibly(p.process);
       }
     }
     forget(made);

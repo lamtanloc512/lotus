@@ -18,6 +18,7 @@ import lotus.process.ProcessEvent;
 import lotus.process.ProcessId;
 import lotus.process.ProcessPort;
 import lotus.process.ProcessState;
+import lotus.process.Programs;
 
 /**
  * Commands the agent leaves running: a dev server, a watcher, a long build. {@code
@@ -57,6 +58,14 @@ public final class BackgroundTools implements AutoCloseable {
     sandbox = Objects.requireNonNull(wrap, "wrap");
   }
 
+  /** What each command is given besides this process's environment (its {@code PATH}, say). */
+  private volatile Map<String, String> environment = Map.of();
+
+  /** Gives each started command {@code env} besides this process's own environment. */
+  void environment(Map<String, String> env) {
+    environment = Map.copyOf(env);
+  }
+
   BackgroundTools(Path root, ProcessPort port) {
     this.root = Objects.requireNonNull(root, "root");
     this.port = Objects.requireNonNull(port, "port");
@@ -88,7 +97,7 @@ public final class BackgroundTools implements AutoCloseable {
           try {
             port.run(
                 id,
-                Launch.pipes(sandbox.apply(Shell.of(command)), root),
+                Launch.pipes(sandbox.apply(Shell.of(command)), root).withEnvironment(environment),
                 e -> states.computeIfPresent(key, (k, s) -> s.step(e)));
           } catch (RuntimeException e) {
             states.computeIfPresent(
@@ -180,7 +189,7 @@ public final class BackgroundTools implements AutoCloseable {
         return key + " has ended already";
       }
       a.process().descendants().forEach(ProcessHandle::destroyForcibly);
-      a.process().destroyForcibly();
+      Programs.killForcibly(a.process());
       a.process().waitFor(3, TimeUnit.SECONDS);
       return describe(key, a);
     }
@@ -227,7 +236,7 @@ public final class BackgroundTools implements AutoCloseable {
   public void close() {
     for (var a : adopted.values()) {
       a.process().descendants().forEach(ProcessHandle::destroyForcibly);
-      a.process().destroyForcibly();
+      Programs.killForcibly(a.process());
     }
     port.stopAll(Duration.ofSeconds(3));
   }

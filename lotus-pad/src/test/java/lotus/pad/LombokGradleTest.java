@@ -95,6 +95,16 @@ class LombokGradleTest {
         .containsExactly("/usr/bin/other-server", "--stdio");
   }
 
+  /** A Windows jdtls (.exe/.cmd/.bat from the search path) is the jdtls script too. */
+  @Example
+  void aWindowsJdtlsTakesTheAgentAsAJvmArgument() {
+    for (var name : List.of("jdtls.exe", "jdtls.cmd", "jdtls.bat", "JDTLS.EXE")) {
+      var program = "C:/Users/me/bin/" + name;
+      assertThat(LspClients.withLombok(List.of(program), JAR))
+          .containsExactly(program, "--jvm-arg=" + AGENT);
+    }
+  }
+
   private void publishLombok(byte[] jar, String sha1) {
     net.page(
         ServerSources.LOMBOK_VERSIONS.toString(),
@@ -164,7 +174,7 @@ class LombokGradleTest {
     assertThat(ServerSources.command(source, MAC, whole, Path.of("/jdk/bin/java")))
         .hasValue(
             List.of(
-                "/jdk/bin/java",
+                Path.of("/jdk/bin/java").toString(),
                 "-Djava.awt.headless=true",
                 "-Dapple.awt.UIElement=true",
                 "-Xmx512m",

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import lotus.process.Programs;
 
 /**
  * Runs one command line and waits for it for at most a time limit. Engine: starts a process and a
@@ -27,7 +28,7 @@ final class GitProcess {
    * output when it exits non-zero.
    */
   static void run(List<String> command, Path dir, Duration limit) throws IOException {
-    var builder = new ProcessBuilder(command).redirectErrorStream(true);
+    var builder = new ProcessBuilder(Programs.launch(command)).redirectErrorStream(true);
     if (dir != null) {
       builder.directory(dir.toFile());
     }
@@ -62,8 +63,7 @@ final class GitProcess {
   }
 
   private static void kill(Process process) {
-    process.descendants().forEach(ProcessHandle::destroyForcibly);
-    process.destroyForcibly();
+    Programs.killForcibly(process);
   }
 
   private static final class Said {

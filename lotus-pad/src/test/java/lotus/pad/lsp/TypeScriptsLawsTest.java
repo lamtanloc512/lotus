@@ -1,6 +1,7 @@
 package lotus.pad.lsp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,12 +40,13 @@ class TypeScriptsLawsTest {
   @Property
   void theNativeServerComesFirstOnlyForSevenAndLater(
       @ForAll @IntRange(max = 40) int major, @ForAll boolean local) {
-    var tsc = local ? Optional.of(Path.of("/p/node_modules/.bin/tsc")) : Optional.<Path>empty();
+    var own = Path.of("/p/node_modules/.bin/tsc");
+    var tsc = local ? Optional.of(own) : Optional.<Path>empty();
     var commands =
         TypeScripts.commands(List.of(BRIDGE, TypeScripts.NATIVE), Optional.of(major + ".0.0"), tsc);
     if (major >= 7) {
       assertThat(commands.getFirst())
-          .isEqualTo(List.of(local ? "/p/node_modules/.bin/tsc" : "tsc", "--lsp", "--stdio"));
+          .isEqualTo(List.of(local ? own.toString() : "tsc", "--lsp", "--stdio"));
       assertThat(commands).contains(BRIDGE).hasSize(2);
     } else {
       assertThat(commands).containsExactly(BRIDGE);
@@ -59,8 +61,37 @@ class TypeScriptsLawsTest {
         .containsExactly(BRIDGE);
   }
 
+  /** The project's own {@code tsc} may be a Windows shim ({@code tsc.cmd}) beside the package. */
+  @Example
+  void aWindowsShimIsTheProjectsOwnTsc() throws Exception {
+    var dir = Files.createTempDirectory("ts7").toRealPath();
+    var installed = Files.createDirectories(dir.resolve("node_modules/typescript"));
+    Files.writeString(
+        installed.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
+    var shim = shim(Files.createDirectories(dir.resolve("node_modules/.bin")).resolve("tsc.cmd"));
+    assertThat(TypeScripts.ownTsc(installed)).contains(shim);
+    assertThat(TypeScripts.installed(dir, Optional.empty())).contains(installed);
+  }
+
+  /**
+   * The global package beside a Windows shim (%APPDATA%\npm\tsc.cmd next to node_modules) is the
+   * TypeScript the shim belongs to.
+   */
+  @Example
+  void theGlobalPackageBesideAWindowsShimIsFound() throws Exception {
+    var dir = Files.createTempDirectory("ts7").toRealPath();
+    var npm = Files.createDirectories(dir.resolve("npm"));
+    var shim = shim(npm.resolve("tsc.cmd"));
+    var global = Files.createDirectories(npm.resolve("node_modules/typescript"));
+    Files.writeString(
+        global.resolve("package.json"), "{\"name\": \"typescript\", \"version\": \"7.0.2\"}");
+    var project = Files.createDirectories(dir.resolve("project"));
+    assertThat(TypeScripts.installed(project, Optional.of(shim))).contains(global);
+  }
+
   @Example
   void aProjectsOwnTypeScriptWinsOverTheOneOnThePath() throws Exception {
+    assumeTrue(posix());
     var dir = Files.createTempDirectory("ts7").toRealPath();
     var bin = Files.createDirectories(dir.resolve("bin"));
     var bridge = executable(bin.resolve("typescript-language-server"));
@@ -89,6 +120,7 @@ class TypeScriptsLawsTest {
 
   @Example
   void theTypeScriptOnThePathDecidesWhenTheProjectHasNone() throws Exception {
+    assumeTrue(posix());
     var dir = Files.createTempDirectory("ts7").toRealPath();
     var bin = Files.createDirectories(dir.resolve("bin"));
     executable(bin.resolve("typescript-language-server"));
@@ -103,6 +135,22 @@ class TypeScriptsLawsTest {
 
     assertThat(clients.command(spec, ServerConfig.Entry.NONE, project))
         .contains(List.of(bin.resolve("tsc").toString(), "--lsp", "--stdio"));
+  }
+
+  private static boolean posix() throws Exception {
+    return Files.createTempDirectory("probe")
+        .getFileSystem()
+        .supportedFileAttributeViews()
+        .contains("posix");
+  }
+
+  /** A shim file, executable where the file system has executable bits. */
+  private static Path shim(Path p) throws Exception {
+    Files.writeString(p, "@echo off\r\n");
+    if (posix()) {
+      Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxr-xr-x"));
+    }
+    return p;
   }
 
   private static Path executable(Path p) throws Exception {

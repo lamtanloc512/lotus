@@ -132,7 +132,8 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   /** How many folders keep an agent at once. */
   static final int MAX_FOLDERS = 6;
 
-  private final Optional<ConsoleLogin> login;
+  private final Supplier<Optional<ConsoleLogin>> findLogin;
+  private volatile Optional<ConsoleLogin> login = Optional.empty();
   private final Supplier<Optional<Codex>> findCodex;
   private volatile Optional<Codex> codex = Optional.empty();
   private Optional<CodexServer> server = Optional.empty();
@@ -206,6 +207,27 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
         SetupStore.of(Agents.settingsFolder()));
   }
 
+  /**
+   * As {@link #ScopeAgents(AgentOptions, Optional, Supplier, Supplier)}, but the Console sign-in is
+   * looked for again while it is not found, like Codex and Claude Code: {@code ant} installed while
+   * Lotuspad runs is used without a restart.
+   */
+  public ScopeAgents(
+      AgentOptions options,
+      Supplier<Optional<ConsoleLogin>> findLogin,
+      Supplier<Optional<Codex>> findCodex,
+      Supplier<Optional<ClaudeCode>> findClaude) {
+    this(
+        installed(AgentSettings.load(), findCodex, findClaude),
+        options,
+        findLogin,
+        findCodex,
+        findClaude,
+        Agents.settingsFolder(),
+        Agents::of,
+        SetupStore.of(Agents.settingsFolder()));
+  }
+
   private static AgentSettings installed(
       AgentSettings s,
       Supplier<Optional<Codex>> findCodex,
@@ -253,15 +275,37 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
       Path settingsFolder,
       Maker maker,
       SetupStore setup) {
+    this(settings, options, () -> login, findCodex, findClaude, settingsFolder, maker, setup);
+  }
+
+  private ScopeAgents(
+      AgentSettings settings,
+      AgentOptions options,
+      Supplier<Optional<ConsoleLogin>> findLogin,
+      Supplier<Optional<Codex>> findCodex,
+      Supplier<Optional<ClaudeCode>> findClaude,
+      Path settingsFolder,
+      Maker maker,
+      SetupStore setup) {
     this.settings = settings;
     this.settingsFolder = settingsFolder;
     this.setup = setup;
     this.maker = maker;
     this.options = options;
     UiBlocks.on(options.generativeUi());
-    this.login = login;
+    this.findLogin = findLogin;
     this.findCodex = findCodex;
     this.findClaude = findClaude;
+  }
+
+  /** The Console sign-in, if {@code ant} is installed (looked for again while it is not). */
+  private Optional<ConsoleLogin> login() {
+    synchronized (finding) {
+      if (login.isEmpty()) {
+        login = findLogin.get();
+      }
+      return login;
+    }
   }
 
   /** Claude Code, if it is installed (looked for again while it is not). */
@@ -402,8 +446,9 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
   private List<String> mcpProblems = List.of();
 
   /**
-   * What every MCP server command gets in its environment: the user's {@code PATH}, so {@code npx}
-   * is found.
+   * What every MCP server command and every command the agent runs gets in its environment: the
+   * user's {@code PATH} as the app found it, so {@code npx}, {@code git} and {@code node} are found
+   * even when this process's inherited {@code PATH} is a stale one.
    */
   public void mcpEnvironment(Map<String, String> env) {
     mcpEnv = Map.copyOf(env);
@@ -619,7 +664,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
           opts = options;
         }
         Supplier<String> tokens =
-            login
+            login()
                 .<Supplier<String>>map(l -> l)
                 .orElse(() -> {
                   throw new IllegalStateException(
@@ -627,6 +672,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
                 });
         var made = maker.make(dir, now, opts, tokens, settingsFolder);
         made.checks(checks(dir));
+        made.environment(mcpEnv); // the search path commands run with, as MCP servers get it
         if (serving) {
           made.crew(desk);
         }
@@ -1275,7 +1321,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     }
     try {
       Supplier<String> tokens =
-          login
+          login()
               .<Supplier<String>>map(l -> l)
               .orElse(() -> {
                 throw new IllegalStateException(
@@ -1363,14 +1409,16 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
 
   @Override
   public boolean canSignIn() {
-    return login.isPresent();
+    return login().isPresent();
   }
 
   @Override
   public String signIn() throws IOException {
     var l =
-        login.orElseThrow(() ->
-            new IOException("Install the Anthropic command line first: " + ConsoleLogin.INSTALL));
+        login()
+            .orElseThrow(() ->
+                new IOException(
+                    "Install the Anthropic command line first: " + ConsoleLogin.INSTALL));
     l.login(); // not holding the lock: this waits for the browser
     synchronized (this) {
       settings = settings.withAuth(AgentSettings.Auth.CONSOLE);
@@ -1429,7 +1477,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
     return Catalog.fetch(
         s,
         () ->
-            login
+            login()
                 .orElseThrow(() ->
                     new IllegalStateException(
                         "Install the Anthropic command line: " + ConsoleLogin.INSTALL))
@@ -1625,6 +1673,7 @@ public final class ScopeAgents implements AgentPort, AutoCloseable {
 
   @Override
   public void signOut() throws IOException {
+    var login = login();
     if (login.isPresent()) {
       login.get().logout();
     }

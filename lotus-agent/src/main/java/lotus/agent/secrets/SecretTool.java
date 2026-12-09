@@ -17,6 +17,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lotus.process.Programs;
 
 /**
  * Secrets in the Secret Service through {@code secret-tool}, for a Linux where libsecret does not
@@ -78,7 +79,7 @@ final class SecretTool implements Secrets {
         // it ended before reading its input; its exit and error stream say why
       }
       if (!p.waitFor(wait.toMillis(), TimeUnit.MILLISECONDS)) {
-        p.destroyForcibly();
+        Programs.killForcibly(p);
         throw new IOException("secret-tool did not finish in " + wait.toSeconds() + " s");
       }
       return new Ran(
@@ -86,11 +87,11 @@ final class SecretTool implements Secrets {
           out.get(wait.toMillis(), TimeUnit.MILLISECONDS),
           err.get(wait.toMillis(), TimeUnit.MILLISECONDS));
     } catch (InterruptedException e) {
-      p.destroyForcibly();
+      Programs.killForcibly(p);
       Thread.currentThread().interrupt();
       throw new IOException("interrupted while secret-tool ran", e);
     } catch (ExecutionException | TimeoutException e) {
-      p.destroyForcibly();
+      Programs.killForcibly(p);
       throw new IOException("could not read what secret-tool said: " + e.getMessage(), e);
     }
   }

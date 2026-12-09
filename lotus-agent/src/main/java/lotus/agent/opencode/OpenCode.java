@@ -182,9 +182,14 @@ public final class OpenCode implements AutoCloseable {
       return server;
     }
     var pb =
-        new ProcessBuilder(opencode.toString(), "serve", "--hostname", "127.0.0.1", "--port", "0");
+        new ProcessBuilder(
+            Programs.launch(
+                List.of(opencode.toString(), "serve", "--hostname", "127.0.0.1", "--port", "0")));
     var dirs = new ArrayList<String>();
-    dirs.add(opencode.getParent().toString());
+    var folder = opencode.toAbsolutePath().getParent();
+    if (folder != null) {
+      dirs.add(folder.toString());
+    }
     path.forEach(p -> dirs.add(p.toString()));
     var own = System.getenv("PATH");
     if (own != null) {
@@ -203,14 +208,14 @@ public final class OpenCode implements AutoCloseable {
     try {
       started = ready.get(startup.toMillis(), TimeUnit.MILLISECONDS);
     } catch (TimeoutException | ExecutionException e) {
-      process.destroyForcibly();
+      Programs.killForcibly(process);
       throw new IOException(
           "OpenCode's server did not say where it listens within "
               + startup.toSeconds()
               + " s. Lotuspad needs OpenCode 2; install it with: "
               + INSTALL);
     } catch (InterruptedException e) {
-      process.destroyForcibly();
+      Programs.killForcibly(process);
       Thread.currentThread().interrupt();
       throw new IOException("Interrupted while OpenCode's server started", e);
     }
@@ -632,7 +637,7 @@ public final class OpenCode implements AutoCloseable {
   @Override
   public synchronized void close() {
     if (server != null) {
-      server.process().destroy();
+      Programs.kill(server.process());
       server = null;
     }
     paused.values().forEach(OpenCode::close);

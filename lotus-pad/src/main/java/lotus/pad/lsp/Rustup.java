@@ -3,6 +3,7 @@ package lotus.pad.lsp;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -83,7 +84,7 @@ final class Rustup {
     } catch (IOException e) {
       return false;
     }
-    for (var name : new String[] {"rustup", "rustup.exe"}) {
+    for (var name : new String[] {"rustup", "rustup.exe", "rustup.cmd", "rustup.bat"}) {
       var rustup = program.resolveSibling(name);
       if (Files.isRegularFile(rustup) && same(program, rustup)) {
         return true;
@@ -143,6 +144,11 @@ final class Rustup {
   private static String bare(Path p) {
     var name = p.getFileName() == null ? "" : p.getFileName().toString();
     var lower = name.toLowerCase(Locale.ROOT);
-    return lower.endsWith(".exe") ? lower.substring(0, lower.length() - 4) : lower;
+    for (var suffix : List.of(".exe", ".cmd", ".bat", ".ps1")) {
+      if (lower.endsWith(suffix)) {
+        return lower.substring(0, lower.length() - suffix.length());
+      }
+    }
+    return lower;
   }
 }

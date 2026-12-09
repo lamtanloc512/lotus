@@ -45,6 +45,7 @@ import lotus.agent.Session;
 import lotus.agent.UiBlocks;
 import lotus.agent.scope.FolderSnapshot;
 import lotus.core.Report;
+import lotus.process.Programs;
 
 /**
  * The coding agent on OpenAI's Codex through {@code codex app-server}, its JSON-RPC protocol: one
@@ -434,11 +435,11 @@ public final class CodexServer implements AutoCloseable {
         p.call("initialize", init, answerLimit, cancelled);
         p.send(JSON.createObjectNode().put("jsonrpc", "2.0").put("method", "initialized"));
       } catch (Stopped e) {
-        p.process.destroyForcibly();
+        Programs.killForcibly(p.process);
         throw e;
       } catch (IOException e) {
         var why = p.ended(Duration.ofMillis(500)) ? p.endedWhy() : e.getMessage();
-        p.process.destroyForcibly();
+        Programs.killForcibly(p.process);
         throw new IOException(why, e);
       }
       proc = p;
@@ -501,7 +502,7 @@ public final class CodexServer implements AutoCloseable {
       // the process went away
     } catch (Throwable e) {
       Report.line("Codex's app server reader died: " + e);
-      p.process.destroyForcibly();
+      Programs.killForcibly(p.process);
     } finally {
       p.alive = false;
       p.waiting.values().forEach(f -> f.completeExceptionally(new IOException("ended")));
@@ -971,7 +972,7 @@ public final class CodexServer implements AutoCloseable {
           "Codex did not end an interrupted turn in "
               + Math.max(1, grace.toSeconds())
               + " s: ending its app server");
-      p.process.destroyForcibly();
+      Programs.killForcibly(p.process);
       try {
         p.process.waitFor(2, TimeUnit.SECONDS); // gone before the next request looks for a process
       } catch (InterruptedException e) {
@@ -1485,7 +1486,7 @@ public final class CodexServer implements AutoCloseable {
     var p = proc;
     proc = null;
     if (p != null) {
-      p.process.destroy();
+      Programs.kill(p.process);
     }
   }
 }

@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import lotus.process.Programs;
 
 /**
  * A backend's sandbox refusing to write a repository's {@code .git}, and letting it: Codex's {@code
@@ -56,7 +57,7 @@ public final class SandboxWrites {
       if (p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0 && !out.isEmpty()) {
         return Path.of(out).normalize();
       }
-      p.destroy();
+      Programs.kill(p);
     } catch (IOException | RuntimeException e) {
       // no git: the usual place
     } catch (InterruptedException e) {

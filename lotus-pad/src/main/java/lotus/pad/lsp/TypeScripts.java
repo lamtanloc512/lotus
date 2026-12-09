@@ -70,10 +70,20 @@ final class TypeScripts {
     try {
       if (tscOnPath.isPresent()) {
         var bin = tscOnPath.get().toRealPath().getParent();
-        if (bin != null
-            && bin.getParent() != null
-            && Files.isRegularFile(bin.getParent().resolve("package.json"))) {
-          return Optional.of(bin.getParent());
+        if (bin != null) {
+          // the POSIX layout: a link in a bin folder to ../lib/node_modules/typescript/bin/tsc,
+          // so the package is the bin folder's parent
+          if (bin.getParent() != null
+              && Files.isRegularFile(bin.getParent().resolve("package.json"))) {
+            return Optional.of(bin.getParent());
+          }
+          // the Windows (and pnpm) layout: a shim beside node_modules, tsc.cmd in the same
+          // folder as the package (npm's global folder: %APPDATA%\npm\tsc.cmd next to
+          // node_modules\typescript)
+          var beside = bin.resolve("node_modules").resolve("typescript");
+          if (Files.isRegularFile(beside.resolve("package.json"))) {
+            return Optional.of(beside);
+          }
         }
       }
     } catch (IOException e) {
@@ -82,14 +92,23 @@ final class TypeScripts {
     return Optional.empty();
   }
 
-  /** The project's own {@code tsc} beside the {@code installed} package, if npm linked one. */
+  /**
+   * The project's own {@code tsc} beside the {@code installed} package, if npm linked one: the bare
+   * name, or a Windows shim of it ({@code tsc.cmd}, {@code tsc.bat}, {@code tsc.ps1}).
+   */
   static Optional<Path> ownTsc(Path installed) {
     var parent = installed.getParent();
     if (parent == null || !parent.getFileName().toString().equals("node_modules")) {
       return Optional.empty();
     }
-    var tsc = parent.resolve(".bin").resolve("tsc");
-    return Files.isExecutable(tsc) ? Optional.of(tsc) : Optional.empty();
+    var bin = parent.resolve(".bin");
+    for (var name : List.of("tsc", "tsc.cmd", "tsc.bat", "tsc.ps1")) {
+      var tsc = bin.resolve(name);
+      if (Files.isRegularFile(tsc) && Files.isExecutable(tsc)) {
+        return Optional.of(tsc);
+      }
+    }
+    return Optional.empty();
   }
 
   /**

@@ -1520,6 +1520,7 @@ final class GitPanel {
             .autofocus(true)
             .style(
                 Style.empty()
+                    .fontFamily(t.fonts().sans())
                     .fontSize(size)
                     .lineHeight(1.5f)
                     .color(t.foreground())

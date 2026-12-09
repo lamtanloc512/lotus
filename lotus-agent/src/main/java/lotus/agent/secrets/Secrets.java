@@ -119,12 +119,20 @@ public interface Secrets {
 
     @Override
     public Optional<String> get(String service, String account) throws IOException {
-      return chosen().get(service, account);
+      var found = chosen().get(service, account);
+      // The store this launch picked depends on how the app was started (a packaged app reaches
+      // the system keyring, a plain terminal launch may not), so a secret kept in the file by
+      // one launch style must still be found by the other: the file is read when the chosen
+      // store has nothing.
+      return found.isPresent()
+          ? found
+          : new FileSecrets(settings.resolve(FileSecrets.NAME)).get(service, account);
     }
 
     @Override
     public void delete(String service, String account) throws IOException {
       chosen().delete(service, account);
+      new FileSecrets(settings.resolve(FileSecrets.NAME)).delete(service, account);
     }
 
     @Override

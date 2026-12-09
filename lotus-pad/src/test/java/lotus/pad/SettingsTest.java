@@ -277,6 +277,21 @@ class SettingsTest {
     assertThat(Settings.masked("sk-ant-api03-abcdefghijklmnop1234")).isEqualTo("sk-ant-…1234");
   }
 
+  /** The Claude Code sign-in runs the program Lotuspad found, quoted when its path needs it. */
+  @Example
+  void theSignInRunsTheProgramThatWasFound() {
+    assertThat(Settings.loginLine("claude auth login", Optional.empty()))
+        .isEqualTo("claude auth login");
+    var plain = Path.of("/Users/me/.local/bin/claude");
+    assertThat(Settings.loginLine("claude auth login", Optional.of(plain)))
+        .isEqualTo(plain + " auth login");
+    var spaced = Path.of("C:/Program Files/Claude/claude.exe");
+    assertThat(Settings.loginLine("claude auth login", Optional.of(spaced)))
+        .isEqualTo("\"" + spaced + "\" auth login");
+    assertThat(Settings.loginLine("npm install -g x", Optional.of(Path.of("/bin/claude"))))
+        .isEqualTo("npm install -g x");
+  }
+
   // ---- the dialog
   // ----------------------------------------------------------------------------------
 

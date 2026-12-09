@@ -1017,6 +1017,17 @@ public final class Agents implements AutoCloseable {
     tools.checks(checks);
   }
 
+  /**
+   * Gives each command the agent runs (and each lifecycle hook command) {@code env} besides this
+   * process's own environment: the search path the app started with, so {@code git}, {@code mvn} or
+   * {@code node} are found as a terminal finds them.
+   */
+  public void environment(Map<String, String> env) {
+    tools.environment(env);
+    background.environment(env);
+    lifecycle.environment(env);
+  }
+
   /** Whether the crew's tools are registered: once, by the first {@link #crew}. */
   private volatile boolean crewed;
 

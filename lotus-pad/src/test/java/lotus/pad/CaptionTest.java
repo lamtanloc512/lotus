@@ -129,17 +129,23 @@ class CaptionTest {
     assertThat(quit[0]).isFalse();
   }
 
+  /**
+   * While a modal dialog is open its scrim covers the caption buttons: a press where Close stands
+   * reaches the dialog, not the window's close.
+   */
   @Example
-  void theCaptionButtonsStayOverADialog() {
+  void theCaptionButtonsGoUnderADialog() {
     var quit = new boolean[1];
     var app = pad(PadView.Chrome.WINDOWS, Platform.WINDOWS, () -> quit[0] = true);
     app.send(new Settings.Show(Settings.Section.MODEL)).settle();
     assertThat(app.state().harness().dialog()).isPresent();
-    var layers = Scrolling.copy(app.overlay().placed()).root().children();
-    var close = tooltip(layers.getLast(), "Close");
-    assertThat(close).as("the caption is the top layer").isNotNull();
+    // the first "Close" in the tree is the caption's (the caption layer now lies under the
+    // dialog layer, whose own close button carries the same tooltip further down)
+    var close = bar(app, "Close");
+    assertThat(close).as("the button is still drawn, under the scrim").isNotNull();
+    assertThat(close.bounds().y()).isLessThan(24f); // in the bar, not the dialog's own close
     app.click(close.bounds().center().x(), close.bounds().center().y()).settle();
-    assertThat(quit[0]).as("the close button is above the dialog's scrim").isTrue();
+    assertThat(quit[0]).as("the dialog's scrim took the press").isFalse();
   }
 
   @Example

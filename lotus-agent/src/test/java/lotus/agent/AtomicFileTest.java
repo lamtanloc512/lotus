@@ -2,6 +2,7 @@ package lotus.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,8 +33,13 @@ class AtomicFileTest {
     assertThat(files()).isEqualTo(1);
   }
 
+  private boolean posix() {
+    return dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+  }
+
   @Test
   void keepsThePermissionsOfAnExistingFile() throws IOException {
+    assumeTrue(posix());
     var file = dir.resolve("f.sh");
     Files.writeString(file, "old");
     Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-x---"));
@@ -47,7 +54,11 @@ class AtomicFileTest {
     var real = dir.resolve("real.txt");
     var link = dir.resolve("link.txt");
     Files.writeString(real, "old");
-    Files.createSymbolicLink(link, real.getFileName());
+    try {
+      Files.createSymbolicLink(link, real.getFileName());
+    } catch (IOException | UnsupportedOperationException e) {
+      Assumptions.abort("no symbolic links here: " + e.getMessage());
+    }
     AtomicFile.writeString(link, "new");
     assertThat(Files.isSymbolicLink(link)).isTrue();
     assertThat(Files.readString(real)).isEqualTo("new");
@@ -83,8 +94,20 @@ class AtomicFileTest {
     assertThat(files()).isZero();
   }
 
+  /** A private write holds on a file system without POSIX permissions too (Windows). */
+  @Test
+  void aPrivateFileWritesOnAnyFileSystem() throws IOException {
+    var file = dir.resolve("keys");
+    AtomicFile.writePrivateString(file, "secret");
+    assertThat(Files.readString(file)).isEqualTo("secret");
+    AtomicFile.writePrivateString(file, "again");
+    assertThat(Files.readString(file)).isEqualTo("again");
+    assertThat(files()).isEqualTo(1);
+  }
+
   @Test
   void privateFilesAreOwnerOnlyEvenWhenTheyReplaceALooseOne() throws IOException {
+    assumeTrue(posix());
     var fresh = dir.resolve("keys");
     AtomicFile.writePrivateString(fresh, "secret");
     assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(fresh)))
@@ -100,6 +123,7 @@ class AtomicFileTest {
 
   @Test
   void privateFoldersAreOwnerOnly() throws IOException {
+    assumeTrue(posix());
     var inner = dir.resolve("x/y");
     AtomicFile.privateFolders(inner);
     assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(inner)))

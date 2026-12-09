@@ -194,6 +194,13 @@ public final class ManagedServers {
     return out;
   }
 
+  /**
+   * Forgets every command read from an installation, so the next {@link #command} reads it anew.
+   */
+  public void forget() {
+    started.clear();
+  }
+
   /** The command that starts {@code language}'s installed server, if one is installed and whole. */
   public Optional<List<String>> command(String language) {
     var version = installed(language);
