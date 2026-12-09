@@ -317,6 +317,12 @@ A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its l
 - Not yet re-recorded with JFR on the installed app.
 
 
+### Positions on a frame's path (2026-12-09)
+
+- After the minimap left the frame's path (ADR 0107), JFR put 46% of the remaining `RopeTree.charAt` samples behind `Lsp.lineEnd`: `pos` and `index` counted characters from the start of the text.
+- `LongBench lsp -Dbench.lsp.lines=5000`, 1,000 conversions: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
+- Still open: `Style.with`/`Style.combine` in `Overlay.styleOf` (20% of the allocation, 3% of the main thread's samples) and the folder watcher's probing (`newDirectoryStream` 18% and `UnixFileAttributes.get` 13% of the allocation).
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

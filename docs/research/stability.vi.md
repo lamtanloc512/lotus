@@ -317,6 +317,12 @@ Danh sách item của session là một `Seq` (lotus-agent: một trie bất bi�
 - Chưa ghi JFR lại trên app đã cài.
 
 
+### Vị trí trên đường vẽ của frame (2026-12-09)
+
+- Sau khi minimap rời đường vẽ (ADR 0107), JFR cho 46% số mẫu `RopeTree.charAt` còn lại nằm sau `Lsp.lineEnd`: `pos` và `index` đếm ký tự từ đầu text.
+- `LongBench lsp -Dbench.lsp.lines=5000`, 1.000 lần đổi: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
+- Còn mở: `Style.with`/`Style.combine` trong `Overlay.styleOf` (20% cấp phát, 3% mẫu của main thread) và folder watcher dò file (`newDirectoryStream` 18% và `UnixFileAttributes.get` 13% cấp phát).
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

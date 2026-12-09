@@ -125,6 +125,10 @@ final class LongBench {
           blame(theme, skia, Integer.parseInt(n));
       }
     }
+    if (which.contains("lsp")) {
+      for (var n : System.getProperty("bench.lsp.lines", "5000").split(","))
+        lsp(Integer.parseInt(n));
+    }
     if (which.contains("minimap")) {
       try (var skia = SkiaText.of(theme.fonts().sans())) {
         for (var n : System.getProperty("bench.minimap.lines", "5000").split(","))
@@ -336,6 +340,50 @@ final class LongBench {
       sum += area.scrollY();
     }
     return sum;
+  }
+
+  /**
+   * What converting between a document's positions and indices costs, on a file of {@code lines}
+   * lines: a rope answers from its line index, and the protocol's counting from the text before the
+   * place, so this is on the path of every decoration, hover and completion a frame draws.
+   */
+  static void lsp(int lines) {
+    var text = new StringBuilder();
+    for (int i = 0; i < lines; i++) {
+      text.append("    var value").append(i).append(" = other").append(i).append("; // a line\n");
+    }
+    lotus.api.Rope rope = lotus.api.Rope.of(text.toString());
+    var random = new java.util.Random(7);
+    var positions = new Acc("1,000 Lsp.pos (a rope)");
+    var indices = new Acc("1,000 Lsp.index (a rope)");
+    for (int k = 0; k < 100; k++) {
+      var at = new int[1000];
+      var ps = new lotus.pad.lsp.Lsp.Pos[1000];
+      for (int j = 0; j < 1000; j++) {
+        at[j] = random.nextInt(rope.length());
+        ps[j] = new lotus.pad.lsp.Lsp.Pos(random.nextInt(lines), random.nextInt(40));
+      }
+      time(
+          positions,
+          () -> {
+            for (int j = 0; j < 1000; j++) {
+              lotus.pad.lsp.Lsp.pos(rope, at[j]);
+            }
+          });
+      time(
+          indices,
+          () -> {
+            for (int j = 0; j < 1000; j++) {
+              lotus.pad.lsp.Lsp.index(rope, ps[j]);
+            }
+          });
+    }
+    System.out.printf(
+        Locale.ROOT,
+        "lsp: %d lines%n  %s%n  %s%n",
+        lines,
+        positions.toString2(),
+        indices.toString2());
   }
 
   /**
