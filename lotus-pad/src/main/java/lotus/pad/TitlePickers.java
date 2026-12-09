@@ -24,15 +24,16 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 
 /**
- * The title bar's two pickers, beside the Agent and Editor switch: the project (the open folder)
- * and the git branch. A button opens its picker under itself: a field that filters as one types and
- * a list that ↑ ↓ walk, Enter chooses and Escape closes. The project picker lists the projects
- * Lotuspad keeps ({@link PadView#folders}), the open one checked, and Open Folder…; choosing one is
- * {@link Projects.Open}, as in the Projects panel. The branch picker lists the local branches and
- * the repository's other worktrees, read through {@link lotus.git.GitPort} when it opens; choosing
- * a branch is {@link GitPanel.Ask}, the Git page's switch, a branch checked out in another worktree
- * opens that worktree, and Create Branch… names a new one in the same field. State, update and view
- * are pure.
+ * The title bar's pickers, beside the Agent and Editor switch: the project or worktree, and the git
+ * branch. A button opens its picker under itself: a field that filters as one types and a list that
+ * ↑ ↓ walk, Enter chooses and Escape closes. The project picker lists the projects Lotuspad keeps
+ * ({@link PadView#folders}), the open one checked, and Open Folder…; choosing one is {@link
+ * Projects.Open}, as in the Projects panel. In the Editor's Git checkout, the worktree picker lists
+ * that repository's worktrees and checks the active one. The branch picker lists the local branches
+ * and the repository's other worktrees, read through {@link lotus.git.GitPort} when it opens;
+ * choosing a branch is {@link GitPanel.Ask}, the Git page's switch, a branch checked out in another
+ * worktree opens that worktree, and Create Branch… names a new one in the same field. State, update
+ * and view are pure.
  *
  * <p>Laws ({@code TitlePickersLawsTest}): {@link #filter} with no words keeps every item in order;
  * what it keeps is a subsequence of the items; each kept item has every word in its name; typing
@@ -50,6 +51,7 @@ final class TitlePickers {
   /** Which picker. */
   enum Kind {
     PROJECT,
+    WORKTREE,
     BRANCH
   }
 
@@ -123,17 +125,12 @@ final class TitlePickers {
     }
   }
 
-  /** Another checkout of the repository; the open folder's own is never listed. */
-  record Worktree(Path path, String name, String detail) implements Item {
+  /** A checkout of the repository, with its branch or detached commit. */
+  record Worktree(Path path, String name, String detail, boolean current) implements Item {
     Worktree {
       Objects.requireNonNull(path, "path");
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(detail, "detail");
-    }
-
-    @Override
-    public boolean current() {
-      return false;
     }
   }
 
@@ -166,10 +163,26 @@ final class TitlePickers {
 
   /** Messages of the pickers. */
   sealed interface Msg extends Pad.Msg
-      permits ShowProjects, ShowBranches, Read, Typed, Naming, Move, Choose, Confirm, Close {}
+      permits ShowProjects,
+          ShowWorktrees,
+          WorktreesRead,
+          ShowBranches,
+          Read,
+          Typed,
+          Naming,
+          Move,
+          Choose,
+          Confirm,
+          Close {}
 
   /** Open the project picker under the button at {@code at}. */
   record ShowProjects(Anchor at) implements Msg {}
+
+  /** Open the worktree picker for the Editor's current checkout. */
+  record ShowWorktrees(Anchor at) implements Msg {}
+
+  /** The checkout list read for the editor folder that asked for it. */
+  record WorktreesRead(Path folder, Result<List<Item>> items) implements Msg {}
 
   /** Open the branch picker under the button at {@code at}; git is asked for the branches. */
   record ShowBranches(Anchor at) implements Msg {}
@@ -231,7 +244,12 @@ final class TitlePickers {
           : List.of();
     }
     var listed = o.items().stream().filter(i -> !(i instanceof Action)).toList();
-    var out = new ArrayList<Item>(filter(listed, Item::name, o.typed()));
+    var out =
+        new ArrayList<>(
+            filter(
+                listed,
+                i -> o.kind() == Kind.WORKTREE ? i.name() + " " + i.detail() : i.name(),
+                o.typed()));
     o.items().stream().filter(i -> i instanceof Action).forEach(out::add);
     return out;
   }
@@ -280,7 +298,8 @@ final class TitlePickers {
         continue;
       }
       out.add(
-          new Worktree(w.path(), name(w.path()), w.branch().isEmpty() ? "detached" : w.branch()));
+          new Worktree(
+              w.path(), name(w.path()), w.branch().isEmpty() ? "detached" : w.branch(), false));
     }
     out.add(new Action("Create Branch…", Icons.PLUS, new Naming()));
     return out;
@@ -292,6 +311,21 @@ final class TitlePickers {
 
   private static String where(Path p) {
     return p.getParent() == null ? "" : Welcome.shown(HOME, p.getParent());
+  }
+
+  /** The repository's worktrees, with git's real path matched to the editor's checkout. */
+  private static List<Item> worktrees(Path checkout, Path real, List<Git.Worktree> worktrees) {
+    var out = new ArrayList<Item>();
+    for (var w : worktrees) {
+      if (w.bare()) {
+        continue;
+      }
+      boolean current = w.path().equals(real) || w.path().equals(checkout);
+      var path = current ? checkout : w.path();
+      var branch = w.branch().isEmpty() ? FileGit.shortId(w.oid()) : w.branch();
+      out.add(new Worktree(path, name(path), branch.isEmpty() ? "detached" : branch, current));
+    }
+    return out;
   }
 
   /** The branch the open folder is on, as the button says it; empty outside a repository. */
@@ -310,6 +344,39 @@ final class TitlePickers {
     return switch (msg) {
       case ShowProjects(var at) ->
           Next.of(with(m, Optional.of(new Open(Kind.PROJECT, at, "", 0, projects(m), false))));
+      case ShowWorktrees(var at) -> {
+        var top = m.projects().changes().repo().map(Changes.Repo::top);
+        if (top.isEmpty()) {
+          yield Next.of(m);
+        }
+        var checkout = top.get();
+        var folder = m.root();
+        var git = env.git();
+        var current = new Worktree(checkout, name(checkout), branch(m).orElse(""), true);
+        yield Next.of(
+            with(m, Optional.of(new Open(Kind.WORKTREE, at, "", 0, List.of(current), false))),
+            Cmd.perform(
+                () -> worktrees(checkout, checkout.toRealPath(), git.worktrees(checkout)),
+                r -> new WorktreesRead(folder, r)));
+      }
+      case WorktreesRead(var folder, var items) ->
+          open.filter(o -> o.kind() == Kind.WORKTREE && folder.equals(m.root()))
+              .map(o ->
+                  items.fold(
+                      list -> {
+                        var next = list.isEmpty() ? o : o.items(list);
+                        var rows = rows(next);
+                        int checked =
+                            rows.stream()
+                                .filter(Item::current)
+                                .findFirst()
+                                .map(rows::indexOf)
+                                .orElse(0);
+                        return Next.<Pad.Model, Pad.Msg>of(
+                            with(m, Optional.of(next.selected(checked))));
+                      },
+                      e -> Toasts.show(m, Kit.Tone.ERROR, "Could not read the worktrees", e)))
+              .orElseGet(() -> Next.of(m));
       case ShowBranches(var at) -> {
         var top = m.projects().changes().repo().map(Changes.Repo::top);
         if (top.isEmpty()) {
@@ -379,7 +446,8 @@ final class TitlePickers {
     return switch (item) {
       case Folder f ->
           f.current() ? Next.of(closed) : Pad.update(closed, new Projects.Open(f.path()), env);
-      case Worktree w -> Pad.update(closed, new Projects.Open(w.path()), env);
+      case Worktree w ->
+          w.current() ? Next.of(closed) : Pad.update(closed, new Projects.Open(w.path()), env);
       case Branch b when b.current() -> Next.of(closed);
       case Branch b when b.elsewhere().isPresent() ->
           Pad.update(closed, new Projects.Open(b.elsewhere().get()), env);
@@ -400,21 +468,26 @@ final class TitlePickers {
   // ---- view --------------------------------------------------------------------------------
 
   /**
-   * The title bar's two buttons: the project's name, and the branch with its icon when the folder
-   * is in a repository. Both give their width back before the tabs do, the branch's first, each
-   * name cut short.
+   * The title bar's two buttons: the project (the worktree in the Editor), then the branch of the
+   * open checkout. Both give their width back before the tabs do, the branch's first.
    */
   static Node.Box<Pad.Msg> buttons(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var open = state(m).map(Open::kind);
+    var worktree =
+        m.harness().view() == Harness.View.EDITOR
+            ? m.projects().changes().repo().map(Changes.Repo::top)
+            : Optional.<Path>empty();
+    var folder = name(worktree.orElse(m.root()));
+    var kind = worktree.isPresent() ? Kind.WORKTREE : Kind.PROJECT;
     var project =
         button(
                 k,
                 Optional.empty(),
-                name(m.root()),
-                "Project " + name(m.root()),
-                open.filter(Kind.PROJECT::equals).isPresent(),
-                ShowProjects::new,
+                folder,
+                (kind == Kind.WORKTREE ? "Worktree " : "Project ") + folder,
+                open.filter(kind::equals).isPresent(),
+                kind == Kind.WORKTREE ? ShowWorktrees::new : ShowProjects::new,
                 1)
             .key("project");
     var branch = branch(m);
@@ -463,8 +536,24 @@ final class TitlePickers {
     var t = k.theme();
     var o = open.get();
     var rows = rows(o);
-    boolean branch = o.kind() == Kind.BRANCH;
-    var hint = o.naming() ? "New branch name…" : branch ? "Switch to a branch…" : "Open a project…";
+    var hint =
+        switch (o.kind()) {
+          case PROJECT -> "Open a project…";
+          case WORKTREE -> "Switch to a worktree…";
+          case BRANCH -> o.naming() ? "New branch name…" : "Switch to a branch…";
+        };
+    var listLabel =
+        switch (o.kind()) {
+          case PROJECT -> "Projects";
+          case WORKTREE -> "Worktrees";
+          case BRANCH -> "Branches";
+        };
+    var dialogLabel =
+        switch (o.kind()) {
+          case PROJECT -> "Open project";
+          case WORKTREE -> "Switch worktree";
+          case BRANCH -> "Switch branch";
+        };
     var field =
         Picking.field(
             k,
@@ -483,13 +572,13 @@ final class TitlePickers {
             "title-picker-text");
     var metrics = k.metrics(Kit.Size.SM);
     Node<Pad.Msg> body =
-        branch && o.items().isEmpty()
+        o.kind() == Kind.BRANCH && o.items().isEmpty()
             ? k.muted("Reading the branches…")
             : rows.isEmpty()
                 ? k.muted(o.naming() ? "Type a branch name" : "Nothing matches")
                 : Picking.list(
                         k, rows.size(), o.selected(), (i, chosen) -> row(k, rows.get(i), chosen))
-                    .access(Access.of(Role.LIST).label(branch ? "Branches" : "Projects"));
+                    .access(Access.of(Role.LIST).label(listLabel));
     var card =
         ui.column(field, body)
             .gap(t.space(1.5f))
@@ -500,7 +589,7 @@ final class TitlePickers {
             .background(t.card())
             .shadow(k.shadowLg())
             .passThrough(false)
-            .access(Access.of(Role.DIALOG).label(branch ? "Switch branch" : "Open project"));
+            .access(Access.of(Role.DIALOG).label(dialogLabel));
     float height =
         metrics.height() * (Picking.drawn(Math.max(1, rows.size())) + 1)
             + t.space(1.5f) * 3
@@ -516,7 +605,7 @@ final class TitlePickers {
     Node<Pad.Msg> mark =
         switch (item) {
           case Action a -> k.icon(a.icon(), 14).color(t.mutedForeground());
-          case Worktree w -> k.icon(Icons.FOLDER, 14).color(t.mutedForeground());
+          case Worktree w when !w.current() -> k.icon(Icons.FOLDER, 14).color(t.mutedForeground());
           default ->
               item.current() ? k.icon(Icons.CHECK, 14).color(t.foreground()) : ui.row().width(14);
         };
