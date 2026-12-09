@@ -61,8 +61,8 @@ More in [Lotuspad in detail](docs/guide/lotuspad.md).
 
 ## Install
 
-Lotuspad is in public beta; 0.1.7 is the newest beta. Download the build for your machine from the
-[newest release](https://github.com/lamtanloc512/lotus-ui/releases) (a beta is marked *Pre-release* on GitHub). Each build
+0.1.7 is the newest release. Download the build for your machine from the
+[releases page](https://github.com/lamtanloc512/lotus-ui/releases). Each build
 carries its own Java runtime, so there is nothing else to install. Report what breaks in
 [Issues](https://github.com/lamtanloc512/lotus-ui/issues).
 
@@ -361,7 +361,7 @@ flowchart LR
 
 ## Status
 
-Lotus and Lotuspad are young (0.1.7 beta), and the APIs will still change. Lotuspad is built on macOS first.
+Lotus and Lotuspad are young (0.1.7), and the APIs will still change. Lotuspad is built on macOS first.
 The Linux build runs (checked in a real X window); Linux and Windows are previews.
 
 Next: ConPTY for the terminal on Windows, signed builds, and drawing that never waits for the

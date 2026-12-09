@@ -61,8 +61,8 @@ Xem thêm ở [Lotuspad chi tiết](docs/guide/lotuspad.vi.md).
 
 ## Cài đặt
 
-Lotuspad đang ở giai đoạn beta công khai; 0.1.7 là bản beta mới nhất. Tải bản cho máy của bạn ở
-[bản phát hành mới nhất](https://github.com/lamtanloc512/lotus-ui/releases) (bản beta được GitHub đánh dấu *Pre-release*).
+0.1.7 là bản chính thức mới nhất. Tải bản cho máy của bạn ở
+[trang phát hành](https://github.com/lamtanloc512/lotus-ui/releases).
 Mỗi bản mang sẵn Java runtime riêng, nên không cần cài gì thêm. Gặp lỗi gì thì báo ở
 [Issues](https://github.com/lamtanloc512/lotus-ui/issues).
 
@@ -362,7 +362,7 @@ flowchart LR
 
 ## Tình trạng
 
-Lotus và Lotuspad còn non trẻ (0.1.7 beta), và API vẫn sẽ thay đổi. Lotuspad được làm trên macOS trước. Bản
+Lotus và Lotuspad còn non trẻ (0.1.7), và API vẫn sẽ thay đổi. Lotuspad được làm trên macOS trước. Bản
 Linux chạy được (đã kiểm tra trong cửa sổ X thật); Linux và Windows đều là bản xem trước.
 
 Tiếp theo: ConPTY cho terminal trên Windows, bản build có chữ ký, và việc vẽ không bao
