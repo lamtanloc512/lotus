@@ -19,6 +19,7 @@ agent with it.
 | 2 | Folder panel: ⌘O, a tree that follows the disk, the last folder opened again | `Tree` (plain folders), `FolderWatcher`, `Lotuspad.chooseFolder` |
 | 3 | Editor: tabs, editing, ⌘S, ⌘W asking before unsaved edits are lost, line breaks kept | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (UTF-8 only) |
 | 4 | Syntax colours: a tab's language from its file name, colours from the worn look (bundled or an imported VS Code theme), pairs, comments and indent; another theme recolours open files | `syntax/` (`Languages`, `LanguageCatalog`, in `domain.syntax`), `PadView.editor`, `EditorLook` (colours only; the settings are step 11) |
+| 7 | Key map with chords (⌘K ⌘T) and the user's `keymap` file, command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` |
 
 ## Next, in order
 
@@ -26,7 +27,6 @@ agent with it.
 |---|---|---|---|
 | 5 | Status bar (caret, line breaks, encoding), other encodings, pictures | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
 | 6 | Open files follow the disk (reload, or ask when edited) | `Pad` (reload), `Unsaved` | watcher |
-| 7 | Key map with chords (⌘K ⌘T), command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` | |
 | 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |
 | 9 | Find and replace in a file, then in the project | `FindBar`, `ProjectSearch` | search results |
 | 10 | Folder panel menus: new, rename, delete, reveal; the project tree (modules, libraries) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |

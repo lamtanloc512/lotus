@@ -29,8 +29,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
- * picker open, a folder open with two folders unfolded, and the picker after ↓ ↓ wearing another
- * theme, then a Java file in four looks. Skipped without the property.
+ * picker open, a folder open with two folders unfolded, the command palette open and filtered, ⌘K
+ * waiting for its second stroke, and the picker after ↓ ↓ wearing another theme, then a Java file
+ * in four looks. Skipped without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
@@ -62,6 +63,13 @@ class StudioShotsTest {
       app.type("<!-- edited -->").key("mod-w").settle();
       write(out, "studio-asking", app, text);
       app.key("escape").settle();
+      app.key("mod-shift-p").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-palette", app, text);
+      app.type("s").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-palette-typed", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.key("mod-k").settle();
+      write(out, "studio-chord", app, text);
       app.key("mod-t").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-picker", app, text);
       app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();

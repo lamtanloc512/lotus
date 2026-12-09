@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
@@ -46,7 +47,9 @@ class FilesHandlerTest {
   }
 
   private Studio opened() {
-    var s = send(Studio.initial(Settings.DEFAULT, false), new FilesMessage.Open(ROOT)).state();
+    var s =
+        send(Studio.initial(Settings.DEFAULT, false, Platform.MAC), new FilesMessage.Open(ROOT))
+            .state();
     return send(
             s,
             new FilesMessage.Listed(
@@ -57,7 +60,8 @@ class FilesHandlerTest {
 
   @Example
   void openingListsFollowsAndRemembersTheFolder() {
-    var next = send(Studio.initial(Settings.DEFAULT, false), new FilesMessage.Open(ROOT));
+    var next =
+        send(Studio.initial(Settings.DEFAULT, false, Platform.MAC), new FilesMessage.Open(ROOT));
     assertThat(next.state().folder().root()).contains(ROOT);
     assertThat(next.state().settings().folder()).contains(ROOT);
     assertThat(asked(next))

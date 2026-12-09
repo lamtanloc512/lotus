@@ -20,6 +20,7 @@ viện là kéo theo cả agent.
 | 2 | Panel thư mục: ⌘O, cây tự cập nhật theo đĩa, mở lại thư mục lần trước | `Tree` (thư mục thường), `FolderWatcher`, `Lotuspad.chooseFolder` |
 | 3 | Editor: tab, sửa chữ, ⌘S, ⌘W hỏi trước khi mất phần chưa lưu, giữ nguyên kiểu xuống dòng | `Pad.Tab`, `Saves`, `Unsaved`, `files/Disk` (chỉ UTF-8) |
 | 4 | Tô màu cú pháp: ngôn ngữ của tab suy ra từ tên file, màu lấy từ look đang dùng (có sẵn hoặc theme VS Code nhập vào), cặp ngoặc, chú thích và thụt lề; đổi theme thì các file đang mở đổi màu theo | `syntax/` (`Languages`, `LanguageCatalog`, đặt trong `domain.syntax`), `PadView.editor`, `EditorLook` (chỉ phần màu; phần cài đặt để bước 11) |
+| 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T) và file `keymap` của người dùng, command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` |
 
 ## Tiếp theo, theo thứ tự
 
@@ -27,7 +28,6 @@ viện là kéo theo cả agent.
 |---|---|---|---|
 | 5 | Thanh trạng thái (vị trí con trỏ, kiểu xuống dòng, bảng mã), các bảng mã khác, xem ảnh | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
 | 6 | File đang mở tự cập nhật theo đĩa (nạp lại, hoặc hỏi nếu đang sửa) | `Pad` (phần nạp lại), `Unsaved` | watcher |
-| 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T), command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` | |
 | 8 | Quick open ⌘P | `QuickOpen`, `files/Globs` | |
 | 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
 | 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |

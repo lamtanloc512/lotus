@@ -1,22 +1,30 @@
 package lotus.studio.ui;
 
+import java.util.ArrayList;
+import java.util.List;
 import lotus.api.Align;
+import lotus.api.Axis;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
-import lotus.studio.domain.editor.EditorMessage;
-import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.commands.CommandsMessage;
+import lotus.studio.domain.commands.Keymap;
+import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
  * Lotus Studio's window: the folder panel beside the editor (the page while no file is open), in
- * the worn look, and the picker over it when open. Pure view.
+ * the worn look, and over it the theme picker or the command palette when open. The root is always
+ * a stack, so a layer opening never moves the page in the tree, and holds the key map's bindings
+ * ({@link StudioCommands}), so they work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -38,15 +46,22 @@ public final class StudioView {
             .align(Align.CENTER)
             .grow(1)
             .background(t.background());
-    var window =
-        ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page))
-            .grow(1)
-            .onKey("mod-t", (Message) new ThemeMessage.Show())
-            .onKey("mod-o", (Message) new FilesMessage.Choose())
-            .onKey("mod-s", (Message) new EditorMessage.Save())
-            .onKey("mod-w", (Message) new EditorMessage.CloseShown());
-    return PickerView.layer(s, k)
-        .<Node<Message>>map(layer -> ui.stack(window, layer))
-        .orElse(window);
+    var layers = new ArrayList<Node.Keyed<Message>>();
+    layers.add(ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page)).grow(1).key("window"));
+    PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
+    PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
+    PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
+    return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
+  }
+
+  /**
+   * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
+   * to say which strokes of a sequence wait for the rest.
+   */
+  private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
+    for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
+      root = root.onKey(key.keystroke(), key.message());
+    }
+    return root.onChord(CommandsMessage.Waiting::new);
   }
 }

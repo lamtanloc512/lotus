@@ -50,7 +50,7 @@ class StudioAppTest {
 
   @Test
   void enterKeepsTheNextThemeAndWritesTheSettings() throws IOException {
-    var app = start().key("mod-t").settle();
+    var app = start().key("mod-k").key("mod-t").settle();
     assertThat(app.state().picker()).isPresent();
     assertThat(app.dump()).contains("text \"Follow system\"");
     app.key("down").settle();
@@ -65,7 +65,7 @@ class StudioAppTest {
 
   @Test
   void escapePutsBackWhatWasWorn() {
-    var app = start().key("mod-t").settle().key("down").key("down").settle();
+    var app = start().key("mod-k").key("mod-t").settle().key("down").key("down").settle();
     app.key("escape").settle();
     assertThat(app.state().settings().theme()).isEqualTo(ThemeChoice.AUTO);
     assertThat(app.state().look()).isEqualTo(Look.modern(false));
@@ -80,7 +80,7 @@ class StudioAppTest {
         {"name": "Night Owl Test", "type": "dark",
          "colors": {"editor.background": "#011627", "editor.foreground": "#d6deeb"}}
         """);
-    var app = start().key("mod-t").settle();
+    var app = start().key("mod-k").key("mod-t").settle();
     assertThat(app.dump()).contains("text \"Night Owl Test\"");
     app.type("night").settle().key("enter").settle();
     assertThat(app.state().look().name()).isEqualTo("Night Owl Test");

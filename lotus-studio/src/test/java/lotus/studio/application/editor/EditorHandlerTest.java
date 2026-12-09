@@ -8,6 +8,7 @@ import lotus.api.Change;
 import lotus.api.Cmd;
 import lotus.api.Delta;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.studio.application.Request;
@@ -44,7 +45,7 @@ class EditorHandlerTest {
   }
 
   private Studio open() {
-    var s = Studio.initial(Settings.DEFAULT, false);
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
     return send(
             s, new EditorMessage.Read(FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\r\n"))))
         .state();
@@ -60,7 +61,7 @@ class EditorHandlerTest {
 
   @Example
   void openingReadsTheFileOnce() {
-    var s = Studio.initial(Settings.DEFAULT, false);
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
     assertThat(asked(send(s, new EditorMessage.Open(FILE)))).containsExactly(new ReadFile(FILE));
     assertThat(asked(send(open(), new EditorMessage.Open(FILE)))).isEmpty();
   }

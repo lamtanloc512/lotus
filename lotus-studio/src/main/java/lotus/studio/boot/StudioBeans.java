@@ -7,6 +7,7 @@ import jakarta.inject.Singleton;
 import java.util.List;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Size;
 import lotus.desktop.WindowOptions;
@@ -59,7 +60,7 @@ final class StudioBeans {
   @Dependent
   Program<Studio, Message> program(
       StudioConfig config, Dispatcher dispatcher, SettingsFile settings) {
-    var initial = Studio.initial(settings.load(), config.dark());
+    var initial = Studio.initial(settings.load(), config.dark(), Platform.current());
     var start = Next.<Studio, Message>of(initial, theme(initial));
     for (var folder : initial.settings().folder().stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));

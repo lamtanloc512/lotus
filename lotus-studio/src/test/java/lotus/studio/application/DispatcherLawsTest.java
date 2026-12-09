@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.studio.application.settings.SaveSettings;
 import lotus.studio.application.theme.ListThemes;
@@ -37,7 +38,7 @@ import net.jqwik.api.Provide;
 class DispatcherLawsTest {
 
   private static Studio studio() {
-    return Studio.initial(Settings.DEFAULT, false);
+    return Studio.initial(Settings.DEFAULT, false, Platform.MAC);
   }
 
   @Provide

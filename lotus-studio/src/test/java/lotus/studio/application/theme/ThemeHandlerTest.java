@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Properties;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.kit.Look;
 import lotus.studio.application.Request;
@@ -64,7 +65,7 @@ class ThemeHandlerTest {
   }
 
   private static Studio start(ThemeChoice theme) {
-    return Studio.initial(Settings.DEFAULT.theme(theme), false);
+    return Studio.initial(Settings.DEFAULT.theme(theme), false, Platform.MAC);
   }
 
   @Example
