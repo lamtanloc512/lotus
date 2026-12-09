@@ -165,7 +165,7 @@ class StepsViewTest {
       var status = head.children().getLast().bounds();
       assertThat(status.right()).isLessThan(head.bounds().right());
       assertThat(label.right()).isLessThan(status.x());
-      assertThat(label.height()).isEqualTo(verb.height());
+      assertThat(label.height()).isLessThan(verb.height());
       assertThat(app.dump()).contains("onPress=Copy[text=" + command + "]");
     }
   }

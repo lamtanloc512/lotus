@@ -2898,8 +2898,8 @@ final class HarnessView {
               .key("verb"));
       if (space >= 0) {
         var what = k.text(label.substring(space + 1), Type.SM);
-        if (code(tool)) { // a command or a path reads in the code font
-          what = what.fontFamily(t.fonts().mono());
+        if (code(tool)) {
+          what = what.fontFamily(t.fonts().mono()).fontSize(t.size(Type.SM) * 0.9f);
         }
         parts.add(what.color(t.foreground()).maxLines(1).giveUp(1).key("what"));
       }
