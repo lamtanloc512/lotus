@@ -1101,8 +1101,8 @@ final class PadView {
   // ---- the title bar: buttons and tabs ----------------------------------------------------------
 
   /**
-   * The bar at the top: window buttons' room, open folder (in the Agent view also the panel toggle
-   * and settings), tabs as pills, new tab.
+   * The bar at the top: window buttons' room, the sidebar toggle, open folder and settings (the
+   * same in both views, so the view switch after them stays in place), tabs as pills, new tab.
    */
   private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
     var ui = k.ui();
@@ -1111,17 +1111,13 @@ final class PadView {
     // room for the window buttons the system draws over a bar that replaces its title bar
     var buttons = ui.row().width(chrome == Chrome.MAC ? WindowOptions.Titlebar.INSET : 0);
     boolean agent = m.harness().view() == Harness.View.AGENT;
-    // quick open has its keys (⌘P) and the palette; the Editor view's settings are on its activity
-    // bar
+    // the same buttons in both views, so the view switch beside them never moves
     var left =
-        agent
-            ? ui.row(
-                buttons,
-                k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
-                k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM),
-                k.iconButton(
-                    Icons.SETTINGS, new Settings.Show(Settings.Section.MODEL), Kit.Size.SM))
-            : ui.row(buttons, k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM));
+        ui.row(
+            buttons,
+            k.iconButton(Icons.PANEL_LEFT, new Pad.ToggleSidebar(), Kit.Size.SM),
+            k.iconButton(Icons.PLUS, new Pad.OpenFolder(), Kit.Size.SM),
+            k.iconButton(Icons.SETTINGS, new Settings.Show(Settings.Section.MODEL), Kit.Size.SM));
     var views =
         k.segmented(
             k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
