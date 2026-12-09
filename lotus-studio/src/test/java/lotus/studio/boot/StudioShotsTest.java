@@ -3,6 +3,7 @@ package lotus.studio.boot;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,16 +11,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import lotus.api.Platform;
+import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
-import lotus.studio.application.Dispatcher;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.infrastructure.StudioHome;
-import lotus.studio.infrastructure.settings.SettingsFile;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,8 +30,7 @@ import org.junit.jupiter.api.Test;
 class StudioShotsTest {
 
   @Inject StudioHome folder;
-  @Inject Dispatcher dispatcher;
-  @Inject SettingsFile settings;
+  @Inject Instance<Program<Studio, Message>> programs;
 
   @Test
   void shots() throws IOException {
@@ -43,7 +42,7 @@ class StudioShotsTest {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
-    var program = StudioApp.program(dispatcher, settings, false);
+    var program = programs.get();
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
       var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();

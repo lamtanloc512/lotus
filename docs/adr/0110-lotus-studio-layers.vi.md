@@ -51,8 +51,12 @@ năng từ trên xuống: state và message của nó, handler của nó, perfor
 **Container nối các phần lại.** Container CDI của Quarkus là ArC (`quarkus-arc`, build bằng `quarkus-maven-plugin`;
 không dùng BOM của platform vì nó sẽ ghim lại phiên bản thư viện của các module khác). ArC tìm mọi `Handler`,
 `Reaction` và `Performer`: mỗi cái là một bean `@Singleton`. Performer cần gì thì nhận qua `@Inject`, ví dụ
-`StudioHome`, thư mục do `lotus.studio.home` chỉ định (mặc định `~/.lotus-studio`). `boot.StudioBeans` dựng `Dispatcher`
-từ `@All` của từng loại. `boot.StudioApp` là `@QuarkusMain`, mở cửa sổ trên luồng đã gọi `main`. Thêm một tính năng chỉ
+`StudioHome`, thư mục do `lotus.studio.home` chỉ định (mặc định `~/.lotus-studio`). Tuỳ chọn khi khởi động là
+configuration chứ không phải tham số dòng lệnh: `boot.StudioConfig` là một `@ConfigMapping` cho các khoá `lotus.studio.*`
+(`home`, `dark`, `window.title`, `window.width`, `window.height`). Giá trị đọc từ `application.properties`, từ system
+property (`-Dlotus.studio.dark=true`) hoặc từ biến môi trường. `boot.StudioBeans` dùng nó để dựng `Dispatcher` (từ `@All`
+của từng loại), `Program` và `WindowOptions`. `boot.StudioApp` là `@QuarkusMain`: nó nhận hai thứ đó và mở cửa sổ trên
+luồng đã gọi `main`, ngoài ra không làm gì khác. Thêm một tính năng chỉ
 là thêm bean, không sửa gì trong `boot`. Các tầng chỉ dùng annotation của `jakarta.inject`. Chỉ `boot` được nhắc tới
 `io.quarkus` và API cấu hình. Nếu một request không có bean performer thì container dừng ngay lúc khởi động, vì
 `Dispatcher.of` từ chối nó.

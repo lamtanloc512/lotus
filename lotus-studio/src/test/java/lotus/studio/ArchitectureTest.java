@@ -102,7 +102,8 @@ class ArchitectureTest {
           .resideInAnyPackage("lotus.studio.domain..", "lotus.studio.ui..")
           .should()
           .dependOnClassesThat()
-          .resideInAnyPackage("jakarta..", "io.quarkus..", "org.eclipse.microprofile..")
+          .resideInAnyPackage(
+              "jakarta..", "io.quarkus..", "io.smallrye..", "org.eclipse.microprofile..")
           .because("state, rules and views are plain values and functions (ADR 0110)");
 
   @ArchTest
@@ -112,7 +113,7 @@ class ArchitectureTest {
           .resideOutsideOfPackage("lotus.studio.boot..")
           .should()
           .dependOnClassesThat()
-          .resideInAnyPackage("io.quarkus..", "org.eclipse.microprofile..")
+          .resideInAnyPackage("io.quarkus..", "io.smallrye..", "org.eclipse.microprofile..")
           .because("the layers name only jakarta.inject's annotations (ADR 0110)");
 
   @ArchTest

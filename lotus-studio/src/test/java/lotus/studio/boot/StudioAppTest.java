@@ -3,21 +3,21 @@ package lotus.studio.boot;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Comparator;
 import lotus.api.Platform;
+import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Look;
-import lotus.studio.application.Dispatcher;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.infrastructure.StudioHome;
-import lotus.studio.infrastructure.settings.SettingsFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -31,8 +31,7 @@ import org.junit.jupiter.api.Test;
 class StudioAppTest {
 
   @Inject StudioHome folder;
-  @Inject Dispatcher dispatcher;
-  @Inject SettingsFile settings;
+  @Inject Instance<Program<Studio, Message>> programs;
 
   @BeforeEach
   void empty() throws IOException {
@@ -45,10 +44,7 @@ class StudioAppTest {
 
   private Headless<Studio, Message> start() {
     return Headless.start(
-            StudioApp.program(dispatcher, settings, false),
-            Size.of(1000, 700),
-            TextMeasurer.monospace(),
-            Platform.MAC)
+            programs.get(), Size.of(1000, 700), TextMeasurer.monospace(), Platform.MAC)
         .settle();
   }
 
@@ -64,8 +60,7 @@ class StudioAppTest {
     app.key("enter").settle();
     assertThat(app.state().picker()).isEmpty();
     assertThat(Files.readString(folder.settings())).isEqualTo("theme=" + worn.print() + "\n");
-    assertThat(StudioApp.program(dispatcher, settings, false).init().settings().theme())
-        .isEqualTo(worn);
+    assertThat(programs.get().init().settings().theme()).isEqualTo(worn);
   }
 
   @Test

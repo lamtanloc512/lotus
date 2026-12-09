@@ -51,8 +51,12 @@ top to bottom: its state and messages, its handler, its performers, its view.
 **The container joins the parts.** Quarkus's CDI container, ArC (`quarkus-arc`, built by `quarkus-maven-plugin`;
 no platform BOM, which would re-pin the other modules' libraries), finds every `Handler`, `Reaction` and `Performer`:
 each is a `@Singleton` bean, and a performer gets what it needs by `@Inject` (`StudioHome`, the folder named by
-`lotus.studio.home`, `~/.lotus-studio` by default). `boot.StudioBeans` makes the `Dispatcher` from `@All` of each;
-`boot.StudioApp` is the `@QuarkusMain` that opens the window on the thread that called `main`. A new feature adds
+`lotus.studio.home`, `~/.lotus-studio` by default). Launch options are configuration, not arguments:
+`boot.StudioConfig` is a `@ConfigMapping` of the `lotus.studio.*` keys (`home`, `dark`, `window.title`, `window.width`,
+`window.height`), read from `application.properties`, system properties (`-Dlotus.studio.dark=true`) or the
+environment. `boot.StudioBeans` makes from it the `Dispatcher` (from `@All` of each part), the `Program` and its
+`WindowOptions`; `boot.StudioApp` is the `@QuarkusMain` that gets those two and opens the window on the thread that
+called `main`, and nothing else. A new feature adds
 beans and changes nothing in `boot`. The layers name only `jakarta.inject`'s annotations; `io.quarkus` and the
 configuration API are named in `boot` alone. A request with no performer bean stops the container at start, since
 `Dispatcher.of` refuses it.

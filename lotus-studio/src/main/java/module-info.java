@@ -12,7 +12,7 @@ open module lotus.studio {
   requires jakarta.cdi;
   requires io.quarkus.arc;
   requires transitive io.quarkus.core;
-  requires org.eclipse.microprofile.config;
+  requires io.smallrye.config;
 
   exports lotus.studio.boot;
 }
