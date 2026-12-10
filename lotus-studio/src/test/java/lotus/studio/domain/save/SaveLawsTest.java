@@ -111,6 +111,35 @@ class SaveLawsTest {
     assertThat(SaveRules.prepared(d, Saving.DEFAULT, Map.of())).isSameAs(d);
   }
 
+  /**
+   * Law: with {@code line_ending} enforcing a break and no {@code .editorconfig}, a prepared text
+   * breaks its lines with it; preferring one changes no save, only new files.
+   */
+  @Property
+  void anEnforcedLineEndingIsWhatEverySaveMakes(
+      @ForAll("texts") String text, @ForAll("endings") String ending, @ForAll("ends") String eol) {
+    var d = Tab.Doc.read(Path.of("/p/a.txt"), Rope.of(text.replace("\r", "")), eol, "UTF-8");
+    var ready = SaveRules.prepared(d, Saving.DEFAULT, ending, Map.of());
+    switch (ending) {
+      case "enforce_lf" -> assertThat(ready.eol()).isEqualTo("\n");
+      case "enforce_crlf" -> assertThat(ready.eol()).isEqualTo("\r\n");
+      default -> assertThat(ready).isSameAs(d);
+    }
+    assertThat(SaveRules.newEol(ending)).isEqualTo(ending.endsWith("crlf") ? "\r\n" : "\n");
+    var config = Map.of("end_of_line", "lf");
+    assertThat(SaveRules.prepared(d, Saving.DEFAULT, ending, config).eol()).isEqualTo("\n");
+  }
+
+  @Provide
+  Arbitrary<String> endings() {
+    return Arbitraries.of("detect", "prefer_lf", "prefer_crlf", "enforce_lf", "enforce_crlf");
+  }
+
+  @Provide
+  Arbitrary<String> ends() {
+    return Arbitraries.of("\n", "\r\n");
+  }
+
   private static Tab.Doc doc(String text) {
     return Tab.Doc.read(Path.of("/p/a.txt"), Rope.of(text), "\n", "UTF-8");
   }

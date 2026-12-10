@@ -27,6 +27,7 @@ import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.ReferencesView;
 import lotus.studio.ui.picture.PictureView;
+import lotus.studio.ui.runnables.RunButtons;
 import lotus.studio.ui.search.FindBarView;
 
 /**
@@ -264,7 +265,8 @@ public final class EditorView {
             .minimap(viewing.minimap())
             .wrap(viewing.wrap())
             .folding(true)
-            .gutterMarks(GitMarks.bars(s, d, t));
+            .gutterMarks(GitMarks.bars(s, d, t))
+            .gutterButtons(RunButtons.of(s, d, t));
     editor = EditorLook.apply(editor, prefs, t, syntax, ink);
     return k.ui()
         .column(

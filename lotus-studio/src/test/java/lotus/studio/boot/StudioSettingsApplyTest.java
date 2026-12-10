@@ -15,6 +15,7 @@ import lotus.api.Platform;
 import lotus.api.Position;
 import lotus.api.Program;
 import lotus.core.Headless;
+import lotus.core.Interaction;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.studio.application.Inbox;
@@ -23,6 +24,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.CommandsRules;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
@@ -246,5 +248,51 @@ class StudioSettingsApplyTest {
     set(app, "terminal.toolbar.breadcrumbs", "true");
     assertThat(app.dump().lines().filter(l -> l.contains("text \"Build Things\"")).count())
         .isEqualTo(titles + 1);
+  }
+
+  private static Interaction.EditorView editor(Headless<Studio, Message> app) {
+    return app.overlay().editors().values().iterator().next();
+  }
+
+  @Test
+  void theSelectionsTextIsMarkedElsewhereWithItsSetting() throws IOException {
+    var file = project.resolve("words.txt");
+    Files.writeString(file, "foo bar foo bar foo\n");
+    var app = open();
+    app.send(new EditorMessage.Open(file)).settle();
+    app.send(new EditorMessage.Caret(file, new Position(1, 4, 3, 3))).settle();
+    assertThat(editor(app).marks()).hasSize(2);
+    set(app, "selection_highlight", "false");
+    assertThat(editor(app).marks()).isEmpty();
+  }
+
+  @Test
+  void newFilesAndSavesEndLinesAsTheSettingSays() throws IOException {
+    var app = open();
+    set(app, "line_ending", "prefer_crlf");
+    app.send(new EditorMessage.New()).settle();
+    assertThat(((Tab.Doc) app.state().editors().current().orElseThrow()).eol()).isEqualTo("\r\n");
+    set(app, "line_ending", "prefer_lf");
+    app.send(new EditorMessage.New()).settle();
+    assertThat(((Tab.Doc) app.state().editors().current().orElseThrow()).eol()).isEqualTo("\n");
+    var file = project.resolve("b.txt");
+    app.send(new EditorMessage.Open(file)).settle();
+    set(app, "line_ending", "enforce_crlf");
+    app.type("a").key("mod-s").settle();
+    app.advance(Duration.ofSeconds(1)).settle();
+    assertThat(Files.readString(file)).isEqualTo("ab\r\n");
+  }
+
+  @Test
+  void aMarkdownFileOpensWithItsPreviewWithItsSetting() {
+    var app = open();
+    app.send(new EditorMessage.Open(project.resolve("A.md"))).settle();
+    assertThat(app.state().preview().source()).isEmpty();
+    app.send(new EditorMessage.Close(project.resolve("A.md"))).settle();
+    set(app, "markdown_preview.open_markdown_files_in_preview", "true");
+    app.send(new EditorMessage.Open(project.resolve("b.txt"))).settle();
+    assertThat(app.state().preview().source()).isEmpty();
+    app.send(new EditorMessage.Open(project.resolve("A.md"))).settle();
+    assertThat(app.state().preview().source()).contains(project.resolve("A.md"));
   }
 }

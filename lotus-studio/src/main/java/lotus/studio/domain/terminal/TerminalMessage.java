@@ -34,11 +34,20 @@ public sealed interface TerminalMessage extends Message {
     }
   }
 
-  /** Run {@code line} through the user's login shell in a new tab named {@code title}. */
-  record Run(String title, String line) implements TerminalMessage {
+  /**
+   * Run {@code line} through the user's login shell in a new tab named {@code title}, in {@code
+   * folder}, or the open folder when none is named.
+   */
+  record Run(String title, String line, Optional<Path> folder) implements TerminalMessage {
     public Run {
       Objects.requireNonNull(title, "title");
       Objects.requireNonNull(line, "line");
+      Objects.requireNonNull(folder, "folder");
+    }
+
+    /** Run {@code line} in the open folder. */
+    public Run(String title, String line) {
+      this(title, line, Optional.empty());
     }
   }
 

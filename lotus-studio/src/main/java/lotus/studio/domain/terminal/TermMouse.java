@@ -1,6 +1,6 @@
 package lotus.studio.domain.terminal;
 
-import java.net.URLDecoder;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -164,11 +164,32 @@ public record TermMouse(float scroll, boolean alternate, boolean copyOnSelect, b
       return Optional.empty();
     }
     try {
-      var path =
-          URLDecoder.decode(cwd.substring(slash).replace("+", "%2B"), StandardCharsets.UTF_8);
-      return Optional.of(Path.of(path));
+      return decoded(cwd.substring(slash)).map(Path::of);
     } catch (IllegalArgumentException e) {
       return Optional.empty();
     }
+  }
+
+  /** {@code s} with its {@code %XX} escapes read as UTF-8 bytes; none when an escape is broken. */
+  static Optional<String> decoded(String s) {
+    var bytes = new ByteArrayOutputStream(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c != '%') {
+        bytes.writeBytes(String.valueOf(c).getBytes(StandardCharsets.UTF_8));
+        continue;
+      }
+      if (i + 2 >= s.length()) {
+        return Optional.empty();
+      }
+      int hi = Character.digit(s.charAt(i + 1), 16);
+      int lo = Character.digit(s.charAt(i + 2), 16);
+      if (hi < 0 || lo < 0) {
+        return Optional.empty();
+      }
+      bytes.write(hi * 16 + lo);
+      i += 2;
+    }
+    return Optional.of(bytes.toString(StandardCharsets.UTF_8));
   }
 }

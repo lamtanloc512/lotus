@@ -74,7 +74,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         Cmd<Message> cmd = Cmd.none();
         int first = p.nextId();
         for (var folder : folders) {
-          var started = start(next, "Terminal", Optional.empty(), folder);
+          var started = started(next, "Terminal", Optional.empty(), folder);
           next = started.state();
           cmd = cmd.combine(started.cmd());
         }
@@ -82,7 +82,8 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         var picked = TerminalRules.picked(t, first + Math.clamp(shown, 0, folders.size() - 1));
         yield Next.of(next.terminals(picked.open(open)), cmd);
       }
-      case TerminalMessage.Run(var title, var line) -> start(s, title, Optional.of(line));
+      case TerminalMessage.Run(var title, var line, var folder) ->
+          start(s, title, Optional.of(line), folder);
       case TerminalMessage.Pick(var id) -> Next.of(s.terminals(TerminalRules.picked(p, id)));
       case TerminalMessage.Close(var id) ->
           p.tab(id)
@@ -248,10 +249,15 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
    * opens the panel {@code terminal.default_height} tall.
    */
   private static Next<Studio, Message> start(Studio s, String title, Optional<String> line) {
+    return start(s, title, line, Optional.empty());
+  }
+
+  private static Next<Studio, Message> start(
+      Studio s, String title, Optional<String> line, Optional<Path> in) {
     var o = s.inUse().options();
     var folder =
         line.isPresent()
-            ? s.folder().root()
+            ? in.or(() -> s.folder().root())
             : TerminalRules.startIn(
                 o.text("terminal.working_directory"),
                 s.folder().root(),
@@ -261,10 +267,10 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         p.tabs().isEmpty()
             ? s.terminals(p.height(o.integer("terminal.default_height"), Optional.empty()))
             : s;
-    return start(sized, title, line, folder);
+    return started(sized, title, line, folder);
   }
 
-  private static Next<Studio, Message> start(
+  private static Next<Studio, Message> started(
       Studio s, String title, Optional<String> line, Optional<Path> folder) {
     var p = s.terminals();
     int id = p.nextId();
