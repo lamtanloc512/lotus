@@ -36,6 +36,11 @@ public record StudioHome(Path root) {
     return root.resolve("last-folder");
   }
 
+  /** The projects the title bar's project picker lists, one path a line, in order. */
+  public Path projects() {
+    return root.resolve("projects");
+  }
+
   /** The user's key map file. */
   public Path keymap() {
     return root.resolve("keymap");

@@ -24,6 +24,7 @@ import lotus.studio.application.theme.ReadTheme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.pickers.Pickers;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.domain.workspace.WorkspaceMessage;
@@ -31,6 +32,7 @@ import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.lsp.LanguagePort;
 import lotus.studio.infrastructure.lsp.LspClients;
 import lotus.studio.infrastructure.lsp.SearchPath;
+import lotus.studio.infrastructure.pickers.ProjectsFile;
 import lotus.studio.infrastructure.settings.SettingsFile;
 import lotus.studio.ui.StudioView;
 
@@ -90,8 +92,10 @@ final class StudioBeans {
   @Produces
   @Dependent
   Program<Studio, Message> program(
-      StudioConfig config, Dispatcher dispatcher, SettingsFile settings) {
-    var initial = Studio.initial(settings.load(), config.dark(), Platform.current());
+      StudioConfig config, Dispatcher dispatcher, SettingsFile settings, ProjectsFile projects) {
+    var loaded = Studio.initial(settings.load(), config.dark(), Platform.current());
+    var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
+    var initial = loaded.pickers(Pickers.of(home, projects.load(loaded.settings().folder())));
     var start = Next.<Studio, Message>of(initial, theme(initial));
     for (var folder : initial.settings().folder().stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));

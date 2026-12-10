@@ -53,6 +53,21 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.BASE,
                       around(keyed("caret"::equals), r -> r.width() >= WIDE),
                       around(keyed("caret"::equals), r -> r.width() >= WIDE)),
+                  new Region(
+                      "project-picker",
+                      Scene.PROJECT_PICKER,
+                      inside(keyed("title-picker"::equals), shaped(Region::picker)),
+                      inside(keyed("title-picker"::equals), shaped(Region::picker))),
+                  new Region(
+                      "project-picker-title-bar",
+                      Scene.PROJECT_PICKER,
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
+                  new Region(
+                      "branch-picker",
+                      Scene.BRANCH_PICKER,
+                      inside(keyed("title-picker"::equals), shaped(Region::picker)),
+                      inside(keyed("title-picker"::equals), shaped(Region::picker))),
                   new Region("find-bar", Scene.FIND, key("FIND"), key("find-bar")),
                   new Region("go-to-line", Scene.GO_TO_LINE, key("GO_TO_LINE"), key("go-to-line")),
                   new Region(
@@ -143,6 +158,11 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
   /** A box smaller than the window and tall enough to be a dialog's card. */
   private static boolean card(Rect r) {
     return r.width() < ParityTest.WINDOW.width() && r.height() > 100;
+  }
+
+  /** A box as wide as a title bar picker's card. */
+  private static boolean picker(Rect r) {
+    return r.width() == 340 && r.height() > 40;
   }
 
   /** The regions compared in {@code scene}. */

@@ -454,6 +454,19 @@ public final class GitRules {
     return nl < 0 ? t : t.substring(0, nl);
   }
 
+  /**
+   * Whether {@code status} has changes to tracked files, staged or not, or conflicts: what a switch
+   * of branches carries over or refuses on. Untracked and ignored files do not count.
+   */
+  public static boolean dirty(Git.Status status) {
+    for (var e : status.entries()) {
+      if (e instanceof Git.Changed || e instanceof Git.Renamed || e instanceof Git.Unmerged) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Whether {@code name} can be a new branch's name: what git's own check refuses most often. */
   public static boolean validBranch(String name) {
     if (name.isBlank()

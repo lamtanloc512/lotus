@@ -85,6 +85,13 @@ public sealed interface GitPageMessage extends Message {
   /** Check out {@code branch}, first making it at HEAD with {@code create}. */
   record SwitchTo(String branch, boolean create) implements GitPageMessage {}
 
+  /**
+   * Check out {@code branch}, asking first when the working tree has changes to tracked files
+   * ({@link GitRules#dirty}): git carries them over to the branch, or refuses when they would be
+   * overwritten.
+   */
+  record Ask(String branch) implements GitPageMessage {}
+
   /** Open the field for a new branch's name. */
   record NewBranch() implements GitPageMessage {}
 
