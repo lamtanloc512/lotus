@@ -68,6 +68,7 @@ public final class StatusBarView {
           rank(item(k, k.text(s.notice(), Type.XS).color(t.foreground()).noWrap()), NOTICE)
               .key("notice"));
     }
+    ServersBar.items(s, k, row);
     row.add(ui.spacer().key("spacer"));
     for (var f : Status.facts(s)) {
       var label = k.text(f.text(), Type.XS).color(t.mutedForeground()).noWrap();

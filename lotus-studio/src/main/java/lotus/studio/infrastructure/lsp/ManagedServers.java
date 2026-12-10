@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.Version;
 
 /**
  * The language servers Lotuspad keeps itself, in {@code ~/.lotuspad/servers/<language>/<version>/}:

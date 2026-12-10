@@ -110,6 +110,8 @@ public final class StudioCommands {
                       .map(PanelMessage.RevealInPanel::new)),
           Command.<Studio, Message>send(
               "app.settings", "Settings…", "File", new SettingsMessage.Show()),
+          Command.<Studio, Message>send(
+              "app.language-servers", "Language Servers…", "File", new LspMessage.ShowServers()),
           Command.<Studio, Message>send("app.quit", "Quit", "File", new WorkspaceMessage.Quit()),
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),

@@ -52,6 +52,7 @@ import lotus.api.Rope;
 import lotus.core.Report;
 import lotus.process.Programs;
 import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.Managed;
 import lotus.studio.domain.lsp.ServerConfig;
 import lotus.studio.domain.lsp.Snippet;
 import lotus.studio.domain.lsp.Trust;

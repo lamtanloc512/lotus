@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import lotus.api.Platform;
+import lotus.studio.domain.lsp.Version;
 
 /**
  * The language servers Lotuspad can fetch and keep itself, where each comes from, and how to start

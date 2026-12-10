@@ -21,6 +21,7 @@ import lotus.studio.domain.tasks.Tasks;
 import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.toasts.Toasts;
 import lotus.studio.domain.workspace.Workbench;
 
 /**
@@ -49,6 +50,7 @@ import lotus.studio.domain.workspace.Workbench;
  * @param sidebar whether the sidebar (the folder panel, the Git or the Search page) is shown
  * @param project what the open folder's {@code .lotuspad/settings.json} sets over the user's
  *     settings ({@link #inUse})
+ * @param toasts the notifications in the corner of the window
  */
 public record Studio(
     Settings settings,
@@ -71,7 +73,8 @@ public record Studio(
     Preview preview,
     Optional<ExtensionsPanel> extensions,
     boolean sidebar,
-    Layer project) {
+    Layer project,
+    Toasts toasts) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -93,6 +96,7 @@ public record Studio(
     Objects.requireNonNull(preview, "preview");
     Objects.requireNonNull(extensions, "extensions");
     Objects.requireNonNull(project, "project");
+    Objects.requireNonNull(toasts, "toasts");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -118,7 +122,8 @@ public record Studio(
         Preview.NONE,
         Optional.empty(),
         true,
-        Layer.EMPTY);
+        Layer.EMPTY,
+        Toasts.NONE);
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -153,7 +158,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -178,7 +184,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -203,7 +210,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio notice(String n) {
@@ -228,7 +236,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio editors(Editors e) {
@@ -253,7 +262,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio folder(Folder f) {
@@ -278,7 +288,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio commands(Commands c) {
@@ -303,7 +314,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -328,7 +340,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -353,7 +366,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio terminals(Terminals t) {
@@ -378,7 +392,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio tasks(Tasks t) {
@@ -403,7 +418,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio find(Finding f) {
@@ -428,7 +444,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -453,7 +470,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio workbench(Workbench w) {
@@ -478,7 +496,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio git(GitState g) {
@@ -503,7 +522,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio lsp(LspState l) {
@@ -528,7 +548,8 @@ public record Studio(
         preview,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio preview(Preview p) {
@@ -553,7 +574,8 @@ public record Studio(
         p,
         extensions,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -578,7 +600,8 @@ public record Studio(
         preview,
         x,
         sidebar,
-        project);
+        project,
+        toasts);
   }
 
   public Studio sidebar(boolean shown) {
@@ -603,7 +626,8 @@ public record Studio(
         preview,
         extensions,
         shown,
-        project);
+        project,
+        toasts);
   }
 
   public Studio project(Layer p) {
@@ -630,7 +654,34 @@ public record Studio(
             preview,
             extensions,
             sidebar,
-            p);
+            p,
+            toasts);
+  }
+
+  public Studio toasts(Toasts t) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        extensions,
+        sidebar,
+        project,
+        t);
   }
 
   /**

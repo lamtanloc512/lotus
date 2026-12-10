@@ -1,4 +1,4 @@
-package lotus.studio.infrastructure.lsp;
+package lotus.studio.domain.lsp;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -22,9 +22,9 @@ import java.util.Objects;
  *
  * @param text the version as published
  */
-record Version(String text) implements Comparable<Version> {
+public record Version(String text) implements Comparable<Version> {
 
-  Version {
+  public Version {
     Objects.requireNonNull(text, "text");
   }
 
@@ -107,12 +107,12 @@ record Version(String text) implements Comparable<Version> {
   }
 
   /** Whether this version is newer than {@code other}. */
-  boolean newerThan(Version other) {
+  public boolean newerThan(Version other) {
     return compareTo(other) > 0;
   }
 
   /** Whether the text has a word in it ({@code RC1}, {@code M3}, {@code beta}): a pre-release. */
-  boolean preRelease() {
+  public boolean preRelease() {
     return parts(text).stream().anyMatch(p -> p instanceof Word);
   }
 }

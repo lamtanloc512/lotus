@@ -1,4 +1,4 @@
-package lotus.studio.infrastructure.lsp;
+package lotus.studio.domain.lsp;
 
 import java.util.Objects;
 import java.util.Optional;
