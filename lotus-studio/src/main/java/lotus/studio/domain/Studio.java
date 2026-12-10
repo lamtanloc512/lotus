@@ -28,6 +28,7 @@ import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Layer;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsPage;
+import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.tasks.Tasks;
 import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
@@ -74,6 +75,8 @@ import lotus.studio.domain.workspace.Workbench;
  * @param pickers the title bar's project, worktree and branch pickers, and the projects kept
  * @param agent the sessions with the coding agent
  * @param review one session's changes under review, while the panel is open
+ * @param setup Skills &amp; MCP: what the setup store holds for the open folder, the switches, and
+ *     the MCP server being added or edited
  */
 public record Studio(
     Settings settings,
@@ -106,7 +109,8 @@ public record Studio(
     Toasts toasts,
     Pickers pickers,
     Agent agent,
-    Optional<Review> review) {
+    Optional<Review> review,
+    Setup setup) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -138,6 +142,7 @@ public record Studio(
     Objects.requireNonNull(pickers, "pickers");
     Objects.requireNonNull(agent, "agent");
     Objects.requireNonNull(review, "review");
+    Objects.requireNonNull(setup, "setup");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -173,7 +178,8 @@ public record Studio(
         Toasts.NONE,
         Pickers.NONE,
         Agent.starting("", Session.Mode.ASK),
-        Optional.empty());
+        Optional.empty(),
+        Setup.NONE);
   }
 
   /**
@@ -250,7 +256,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -285,7 +292,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -320,7 +328,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio notice(String n) {
@@ -355,7 +364,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio editors(Editors e) {
@@ -390,7 +400,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio folder(Folder f) {
@@ -425,7 +436,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio commands(Commands c) {
@@ -460,7 +472,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -495,7 +508,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -530,7 +544,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio terminals(Terminals t) {
@@ -565,7 +580,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio tasks(Tasks t) {
@@ -600,7 +616,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio find(Finding f) {
@@ -635,7 +652,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -670,7 +688,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio workbench(Workbench w) {
@@ -705,7 +724,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio git(GitState g) {
@@ -740,7 +760,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio lsp(LspState l) {
@@ -775,7 +796,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio preview(Preview p) {
@@ -810,7 +832,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -845,7 +868,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   /**
@@ -886,7 +910,8 @@ public record Studio(
             toasts,
             pickers,
             agent,
-            review);
+            review,
+            setup);
   }
 
   public Studio sidebar(boolean shown) {
@@ -921,7 +946,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio project(Layer p) {
@@ -958,7 +984,8 @@ public record Studio(
             toasts,
             pickers,
             agent,
-            review);
+            review,
+            setup);
   }
 
   public Studio menu(Optional<ContextMenu> x) {
@@ -993,7 +1020,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio goToLine(Optional<String> x) {
@@ -1028,7 +1056,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio tabSyntax(Optional<SyntaxTheme> x) {
@@ -1063,7 +1092,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio outlinePage(OutlinePage x) {
@@ -1098,7 +1128,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio history(Optional<FileHistory> x) {
@@ -1133,7 +1164,8 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio toasts(Toasts t) {
@@ -1168,7 +1200,8 @@ public record Studio(
         t,
         pickers,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio pickers(Pickers x) {
@@ -1203,7 +1236,8 @@ public record Studio(
         toasts,
         x,
         agent,
-        review);
+        review,
+        setup);
   }
 
   public Studio agent(Agent a) {
@@ -1238,9 +1272,11 @@ public record Studio(
         toasts,
         pickers,
         a,
-        review);
+        review,
+        setup);
   }
 
+  /** One session's changes under review, or none. */
   public Studio review(Optional<Review> r) {
     return new Studio(
         settings,
@@ -1273,7 +1309,45 @@ public record Studio(
         toasts,
         pickers,
         agent,
-        r);
+        r,
+        setup);
+  }
+
+  /** Skills &amp; MCP: what the store holds for the open folder, the switches and the dialog. */
+  public Studio setup(Setup x) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        extensions,
+        sidebar,
+        sidebarWidth,
+        project,
+        menu,
+        goToLine,
+        tabSyntax,
+        outlinePage,
+        history,
+        toasts,
+        pickers,
+        agent,
+        review,
+        x);
   }
 
   /**

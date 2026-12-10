@@ -75,6 +75,17 @@ status again; a value in `domain.review` with its laws in `ReviewLawsTest`, draw
 window with the files beside the diff, opened from the title bar and the agent panel. Shots:
 `studio-review`, `studio-review-chosen`.
 
-Left: a review of the whole session written by the agent, setup and MCP, the rest of the agent's
-palette commands, multi-select questions, and parity scenes.
+And Skills &amp; MCP (ADR [0113](../adr/0113-studio-skills-and-mcp.md)): the setup store read for the
+open folder, every MCP server, plugin, skill, command and subagent with where it came from, and a
+switch per target (Studio, Claude Code, Codex) for every project or for this one; adding, editing and
+removing an MCP server through a dialog that masks secrets and keeps them in the system's store; an
+import of what Claude Code and Codex have, with the items it would copy shown before it is applied
+(`Importer.preview`); and Claude Code's MCP sign-ins in the open folder, asked with a short-lived
+Claude Code and signed in through `mcp_authenticate` with a page in the browser; shots:
+`studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
+`studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
+
+Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
+the whole session written by the agent, the rest of the agent's palette commands, multi-select
+questions, and parity scenes.
 

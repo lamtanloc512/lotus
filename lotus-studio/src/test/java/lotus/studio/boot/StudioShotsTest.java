@@ -16,7 +16,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpStatus;
 import lotus.agent.Session;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Ledger;
+import lotus.agent.setup.Origin;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
@@ -61,6 +66,8 @@ import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.setup.McpDraft;
+import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -679,6 +686,144 @@ class StudioShotsTest {
       write(out, "studio-commands-zoomed-wrapped", app, text);
       app.key("mod-0").key("mod-k").key("z").settle();
     }
+  }
+
+  /**
+   * Settings › Skills &amp; MCP: the store read for a folder with three MCP servers, a skill, a
+   * command and a subagent, the switches every project shares, the project's own layer, and the
+   * dialog adding a server (a command, then an address), and the question before a removal. Skipped
+   * without the property.
+   */
+  @Test
+  void setupShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var home = Files.createDirectories(folder.root());
+    Files.writeString(
+        home.resolve("mcp.json"),
+        "{\"mcpServers\": {"
+            + "\"github\": {\"command\": \"npx\", \"args\": [\"-y\","
+            + " \"@modelcontextprotocol/server-github\"], \"env\": {\"GITHUB_TOKEN\":"
+            + " \"${secret:user/github/GITHUB_TOKEN}\"}}, "
+            + "\"context7\": {\"type\": \"http\", \"url\": \"https://mcp.context7.com/mcp\"}, "
+            + "\"postgres\": {\"command\": \"uvx\", \"args\": [\"mcp-server-postgres\"]}}}");
+    Files.writeString(
+        home.resolve("setup.json"),
+        "{\"switches\": {\"mcp:context7\": {\"codex\": false}, \"mcp:postgres\":"
+            + " {\"claude_code\": false}}}");
+    var skill = Files.createDirectories(home.resolve("skills/review"));
+    Files.writeString(
+        skill.resolve("SKILL.md"),
+        "---\nname: review\ndescription: Review a diff before it lands\n---\n\nRead it.\n");
+    Files.createDirectories(home.resolve("commands"));
+    Files.writeString(
+        home.resolve("commands/ship.md"), "---\ndescription: Ship the worktree\n---\n\nShip.\n");
+    Files.createDirectories(home.resolve("agents"));
+    Files.writeString(
+        home.resolve("agents/tester.md"), "---\ndescription: Test it\n---\n\nTest.\n");
+    var project = Files.createTempDirectory("studio-setup-shots").toRealPath();
+    Files.writeString(
+        project.resolve(".mcp.json"),
+        "{\"mcpServers\": {\"local-db\": {\"command\": \"node\", \"args\":" + " [\"db.js\"]}}}");
+    Files.createDirectories(project.resolve(".lotuspad"));
+    Files.writeString(
+        project.resolve(".lotuspad/setup.json"),
+        "{\"switches\": {\"skill:review\": {\"lotus\": true}}}");
+    inbox.drain();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 760), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
+      app.clickOn("Skills & MCP").settle();
+      pump(app, () -> !app.state().setup().reading() && !app.state().setup().rows().isEmpty());
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-setup", app, text);
+      app.send(new SetupMessage.ScopePicked(true)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-setup-project", app, text);
+      app.send(new SetupMessage.ScopePicked(false)).settle();
+      app.send(new SetupMessage.Add()).settle();
+      pump(app, () -> app.state().setup().form().isPresent());
+      app.advance(Duration.ofSeconds(1)).settle();
+      app.type(
+              "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz012345 npx -y"
+                  + " @modelcontextprotocol/server-github")
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-add", app, text);
+      app.send(new SetupMessage.Transport(McpDraft.Transport.REMOTE))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-remote", app, text);
+      app.send(new SetupMessage.Cancel()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new SetupMessage.AskRemove("github"))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-remove", app, text);
+      app.send(new SetupMessage.Remove(false)).settle();
+      app.send(
+              new SetupMessage.PlanImported(
+                  Result.ok(
+                      new Import.Plan(
+                          List.of(
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.command("release")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.agent("helper")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.mcp("sentry")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.plugin("acme@official")),
+                              Import.Found.of(Origin.CODEX, Item.skill("plan")),
+                              Import.Found.of(Origin.CODEX, Item.mcp("context7"))),
+                          Ledger.EMPTY))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-import", app, text);
+      app.send(new SetupMessage.CancelImport()).settle();
+      app.send(
+              new SetupMessage.SignInsChecked(
+                  Result.ok(
+                      Optional.of(
+                          List.of(
+                              new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("github", McpStatus.State.CONNECTED, ""))))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-signin", app, text);
+      app.send(new SetupMessage.SignedIn("sentry", Result.ok(Optional.empty()))).settle();
+    } finally {
+      try (var walk = Files.walk(project)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /** Sends every message the inbox holds, and those that arrive, until {@code done}. */
+  private void pump(Headless<Studio, Message> app, java.util.function.BooleanSupplier done)
+      throws InterruptedException {
+    var deadline = Instant.now().plus(Duration.ofSeconds(20));
+    while (!done.getAsBoolean() && Instant.now().isBefore(deadline)) {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle();
+      Thread.sleep(20);
+    }
+    for (var m : inbox.drain()) {
+      app.send(m);
+    }
+    app.settle();
   }
 
   @Inject FakeLanguages servers;
