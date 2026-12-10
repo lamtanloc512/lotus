@@ -2,6 +2,7 @@ package lotus.studio.ui.files;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +16,7 @@ import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Role;
 import lotus.api.Style;
+import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
@@ -32,7 +34,9 @@ import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
 import lotus.studio.domain.files.Shape;
 import lotus.studio.domain.files.Shelf;
+import lotus.studio.domain.git.Repo;
 import lotus.studio.ui.common.Picking;
+import lotus.studio.ui.git.GitMarks;
 
 /**
  * The folder panel on the left, read as a project (ADR 0091, 0098): a header with Collapse All and
@@ -59,8 +63,17 @@ public final class FolderView {
   /** The rows kept by what they show; enough for a panel of many open folders. */
   private static final int KEPT = 16_384;
 
-  /** What a row is drawn from: the same values draw the same node. */
-  private record RowKey(Folder.Row row, boolean picked, String build) {}
+  /**
+   * What a row is drawn from: the same values draw the same node. {@code tint} is git's for the
+   * row's path, {@code null} when clean or outside a repository.
+   */
+  private record RowKey(Folder.Row row, boolean picked, String build, Git.Tint tint) {}
+
+  /** The status the kept tints were read from; another one drops them. */
+  private static Optional<Repo> tintedBy = Optional.empty();
+
+  /** Git's tint of each row's path, read once per status. */
+  private static final Map<Path, Optional<Git.Tint>> TINTS = new HashMap<>();
 
   /** The theme the kept rows were drawn in; another one drops them. */
   private static Theme drawnIn;
@@ -125,7 +138,7 @@ public final class FolderView {
                     ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose())))
                 .gap(t.space(2))
                 .padding(Insets.all(t.space(2)))
-            : tree(f, k));
+            : tree(f, s.git().repo(), k));
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
     return ui.row(
@@ -158,7 +171,7 @@ public final class FolderView {
         .padding(Insets.symmetric(t.space(1), t.space(2)));
   }
 
-  private static Node<Message> tree(Folder f, Kit<Message> k) {
+  private static Node<Message> tree(Folder f, Optional<Repo> repo, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Message>>();
@@ -167,11 +180,25 @@ public final class FolderView {
         ROWS.clear();
         drawnIn = t;
       }
+      if (tintedBy != repo) {
+        TINTS.clear();
+        tintedBy = repo;
+      }
       for (var r : f.rows()) {
         boolean picked =
             !r.shelfOnly() && f.selected().filter(r.entry().path()::equals).isPresent();
         var build = r.project() ? f.facts().names().getOrDefault(r.entry().path(), "") : "";
-        rows.add(ROWS.computeIfAbsent(new RowKey(r, picked, build), key -> row(key, k)));
+        var tint =
+            r.held() || r.shelfOnly() || repo.isEmpty()
+                ? null
+                : TINTS
+                    .computeIfAbsent(
+                        r.entry().path(), path -> GitMarks.tint(repo, path, r.entry().folder()))
+                    .orElse(null);
+        if (TINTS.size() > KEPT) {
+          TINTS.clear();
+        }
+        rows.add(ROWS.computeIfAbsent(new RowKey(r, picked, build, tint), key -> row(key, k)));
       }
     }
     return ui.column(
@@ -220,7 +247,7 @@ public final class FolderView {
                     ? new FilesMessage.Toggle(e.path())
                     : new PanelMessage.ToggleChain(r.chain());
     var lead = ui.row(indent, mark, kind).gap(t.space(1)).align(Align.CENTER);
-    var item = k.sidebarItem(lead, label, "", key.picked(), press);
+    var item = tinted(k.sidebarItem(lead, label, "", key.picked(), press), key.tint(), k);
     if (r.project()) {
       item = described(k, item, key.build().equals(label) ? "" : key.build(), e.path());
     }
@@ -232,6 +259,25 @@ public final class FolderView {
       item = item.onContextMenu(a -> new PanelMessage.ShowMenu(target, a));
     }
     return item.key(prefix(r) + e.path());
+  }
+
+  /** {@code item} with its name in git's colour for {@code tint}, unless clean. */
+  private static Node.Box<Message> tinted(Node.Box<Message> item, Git.Tint tint, Kit<Message> k) {
+    if (tint == null) {
+      return item;
+    }
+    var color = GitMarks.color(tint, k.theme());
+    var children = new ArrayList<Node<Message>>();
+    boolean named = false;
+    for (var c : item.children()) {
+      if (!named && c instanceof Node.Text<Message> name) {
+        children.add(name.color(color));
+        named = true;
+      } else {
+        children.add(c);
+      }
+    }
+    return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
   }
 
   /** What a row is keyed under, so a library's folder shown twice is two rows. */

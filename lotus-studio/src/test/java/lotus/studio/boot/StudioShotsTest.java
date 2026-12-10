@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -27,6 +28,10 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.git.Blamed;
+import lotus.studio.domain.git.ChangesMessage;
+import lotus.studio.domain.git.GitPage;
+import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.terminal.TermTab;
@@ -243,6 +248,129 @@ class StudioShotsTest {
       try (var walk = Files.walk(node)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
+    }
+  }
+
+  /**
+   * Git on a repository made for the shots: the folder panel's tints with a changed file's gutter
+   * marks and the caret line's blame, the Git page as a list and as a tree with a message typed,
+   * the diff dialog, Compare with HEAD, the branch menu, and the history with a commit open.
+   * Skipped without the property or without git.
+   */
+  @Test
+  void gitShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var repo = Files.createTempDirectory("studio-repo").toRealPath();
+    assumeTrue(run(repo, "git", "init", "-q", "-b", "main") == 0);
+    run(repo, "git", "config", "user.name", "Ada Lovelace");
+    run(repo, "git", "config", "user.email", "ada@example.com");
+    run(repo, "git", "config", "commit.gpgsign", "false");
+    Files.createDirectories(repo.resolve("src/app"));
+    Files.createDirectories(repo.resolve("docs"));
+    Files.writeString(repo.resolve(".gitignore"), "build/\n");
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello\");\n  }\n\n  static int twice(int x) {\n"
+            + "    return x * 2;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project.\n");
+    Files.writeString(repo.resolve("docs/guide.md"), "# Guide\n");
+    run(repo, "git", "add", "-A");
+    run(repo, "git", "commit", "-q", "-m", "Start the demo");
+    Files.writeString(repo.resolve("docs/guide.md"), "# Guide\n\nRead me first.\n");
+    run(repo, "git", "commit", "-qam", "Write the guide");
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello, world\");\n    System.out.println(twice(21));\n"
+            + "  }\n\n  static int twice(int x) {\n    return x * 2;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project, staged.\n");
+    run(repo, "git", "add", "README.md");
+    Files.writeString(repo.resolve("src/app/Util.java"), "package app;\n\nclass Util {}\n");
+    Files.createDirectories(repo.resolve("build"));
+    Files.writeString(repo.resolve("build/out.txt"), "built\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle();
+      app.send(new FilesMessage.Open(repo)).settle();
+      for (var d : List.of("src", "src/app", "docs", "build")) {
+        app.send(new FilesMessage.Toggle(repo.resolve(d))).settle();
+      }
+      var main = repo.resolve("src/app/Main.java");
+      app.send(new EditorMessage.Open(main)).settle();
+      app.key("down").key("down").settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(20));
+      while (!(app.state().git().blame().get(main) instanceof Blamed.Known)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(300)).settle();
+        Thread.sleep(50);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-tints", app, text);
+      app.send(new GitPageMessage.Show(true)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-page", app, text);
+      app.send(new GitPageMessage.SetListing(GitPage.Listing.TREE)).settle();
+      app.send(new GitPageMessage.Typed("Greet the world\n\nAnd print twice 21.")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-tree", app, text);
+      app.send(new GitPageMessage.OpenDiff("src/app/Main.java", false))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-diff", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new ChangesMessage.CompareWithHead())
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-compare", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new GitPageMessage.ShowBranches(new Anchor(60, 100, 1100, 700, 230, 30)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-branches", app, text);
+      app.send(new GitPageMessage.CloseMenu()).settle();
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.HISTORY)).settle();
+      var log = app.state().git().page().log().orElseThrow();
+      app.send(new GitPageMessage.Expand(log.getFirst().oid()))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-history", app, text);
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern")))
+          .settle();
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.CHANGES))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-dark", app, text);
+    } finally {
+      try (var walk = Files.walk(repo)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  private static int run(Path in, String... command) throws InterruptedException {
+    try {
+      var p = new ProcessBuilder(command).directory(in.toFile()).redirectErrorStream(true).start();
+      p.getInputStream().readAllBytes();
+      return p.waitFor();
+    } catch (IOException missing) {
+      return -1;
     }
   }
 

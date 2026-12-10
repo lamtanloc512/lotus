@@ -3,16 +3,19 @@ package lotus.studio.application.search;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
+import lotus.git.Git;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.git.Repo;
 import lotus.studio.domain.quickopen.FileIndex;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
@@ -24,8 +27,9 @@ import lotus.studio.domain.search.ProjectSearchRules;
  * The sidebar's Search page ({@link ProjectSearchRules}): typing rests {@link
  * ProjectSearch#REST_MS} before the query runs ({@link Rest}, which also stops the older search),
  * Enter or an option switched runs it at once ({@link SearchFiles}), matches arrive file by file
- * from the {@code Inbox}, a result opens its file with the match selected, and Replace All changes
- * the open tabs in memory and asks for the other files to be rewritten ({@link ReplaceInFiles}).
+ * from the {@code Inbox} (files git ignores left out once the status is read), a result opens its
+ * file with the match selected, and Replace All changes the open tabs in memory and asks for the
+ * other files to be rewritten ({@link ReplaceInFiles}).
  */
 @Singleton
 public final class ProjectSearchHandler implements Handler<ProjectSearchMessage> {
@@ -104,14 +108,18 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
         s.quickOpen()
             .index()
             .filter(i -> i.root().equals(root.get()))
-            .map(ProjectSearchHandler::paths);
+            .map(i -> paths(i, s.git().repo()));
     var request =
         new SearchFiles(gen, root.get(), files, ProjectSearchRules.open(s.editors()), p.find());
     return Next.of(started, Requests.ask(request, r -> new ProjectSearchMessage.Ended(gen, r)));
   }
 
-  private static List<Path> paths(FileIndex index) {
-    return index.files().stream().map(FileIndex.File::path).toList();
+  /** The index's files, those git ignores left out when the folder is in a repository. */
+  private static List<Path> paths(FileIndex index, Optional<Repo> repo) {
+    return index.files().stream()
+        .map(FileIndex.File::path)
+        .filter(p -> repo.flatMap(r -> r.tint(p, false)).orElse(null) != Git.Tint.IGNORED)
+        .toList();
   }
 
   private static Next<Studio, Message> replaceAll(Studio s) {

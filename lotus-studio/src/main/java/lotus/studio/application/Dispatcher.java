@@ -74,17 +74,21 @@ public final class Dispatcher {
     }
     var bound = new HashMap<Class<?>, Performer<?>>();
     for (var p : performers) {
-      var other = bound.putIfAbsent(p.performs(), p);
-      if (other != null) {
-        throw new IllegalArgumentException(
-            p.performs().getName() + " has two performers: " + name(other) + " and " + name(p));
+      for (var leaf : leaves(p.performs())) {
+        var other = bound.putIfAbsent(leaf, p);
+        if (other != null) {
+          throw new IllegalArgumentException(
+              leaf.getName() + " has two performers: " + name(other) + " and " + name(p));
+        }
       }
     }
     for (var h : handlers) {
       for (var kind : h.asks()) {
-        if (!bound.containsKey(kind)) {
-          throw new IllegalArgumentException(
-              name(h) + " asks " + kind.getName() + ", which has no performer");
+        for (var leaf : leaves(kind)) {
+          if (!bound.containsKey(leaf)) {
+            throw new IllegalArgumentException(
+                name(h) + " asks " + leaf.getName() + ", which has no performer");
+          }
         }
       }
     }

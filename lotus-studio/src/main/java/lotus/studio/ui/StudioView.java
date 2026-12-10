@@ -16,9 +16,12 @@ import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.ui.commands.PaletteView;
+import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.encoding.EncodingPickerView;
 import lotus.studio.ui.files.FolderView;
+import lotus.studio.ui.git.GitDiffView;
+import lotus.studio.ui.git.GitPageView;
 import lotus.studio.ui.quickopen.QuickOpenView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.status.StatusBarView;
@@ -62,12 +65,21 @@ public final class StudioView {
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
     FolderView.menu(s, k).ifPresent(l -> layers.add(l.key("panel-menu")));
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
+    GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
+    GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 
-  /** The sidebar: the Search page while shown, else the folder panel. */
+  /**
+   * The sidebar: the activity bar, then the page it chose: the Git page or the Search page while
+   * shown, else the folder panel.
+   */
   private static Node<Message> sidebar(Studio s, Kit<Message> k) {
-    return SearchView.panel(s, k).orElseGet(() -> FolderView.panel(s, k));
+    var page =
+        GitPageView.panel(s, k)
+            .or(() -> SearchView.panel(s, k))
+            .orElseGet(() -> FolderView.panel(s, k));
+    return k.ui().row(ActivityBar.view(s, k), page);
   }
 
   /**

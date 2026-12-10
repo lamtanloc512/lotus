@@ -8,6 +8,7 @@ import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
+import lotus.studio.domain.git.GitState;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Settings;
@@ -32,6 +33,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param terminals the terminal panel under the editor
  * @param tasks the task runner
  * @param find the find bar and the project search
+ * @param git what git says of the open folder and files, and the Git page
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -47,6 +49,7 @@ public record Studio(
     Terminals terminals,
     Tasks tasks,
     Finding find,
+    GitState git,
     String notice) {
 
   public Studio {
@@ -61,6 +64,7 @@ public record Studio(
     Objects.requireNonNull(terminals, "terminals");
     Objects.requireNonNull(tasks, "tasks");
     Objects.requireNonNull(find, "find");
+    Objects.requireNonNull(git, "git");
     Objects.requireNonNull(notice, "notice");
   }
 
@@ -79,6 +83,7 @@ public record Studio(
         Terminals.NONE,
         Tasks.NONE,
         Finding.NONE,
+        GitState.NONE,
         "");
   }
 
@@ -106,6 +111,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -123,6 +129,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -140,6 +147,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -157,6 +165,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         n);
   }
 
@@ -174,6 +183,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -191,6 +201,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -208,6 +219,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -225,6 +237,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -242,6 +255,7 @@ public record Studio(
         terminals,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -259,6 +273,7 @@ public record Studio(
         t,
         tasks,
         find,
+        git,
         notice);
   }
 
@@ -276,6 +291,7 @@ public record Studio(
         terminals,
         t,
         find,
+        git,
         notice);
   }
 
@@ -293,6 +309,25 @@ public record Studio(
         terminals,
         tasks,
         f,
+        git,
+        notice);
+  }
+
+  public Studio git(GitState g) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        g,
         notice);
   }
 }

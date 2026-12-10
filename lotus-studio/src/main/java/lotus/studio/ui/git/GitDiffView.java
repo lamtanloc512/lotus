@@ -1,0 +1,187 @@
+package lotus.studio.ui.git;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Align;
+import lotus.api.Color;
+import lotus.api.FontWeight;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
+import lotus.kit.Theme;
+import lotus.kit.Type;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.git.ChangesMessage;
+import lotus.studio.domain.git.DiffView;
+import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.ui.files.FileSymbols;
+
+/**
+ * The diff dialog over the window: a file's hunks on one side of the index, each with the button
+ * that stages or unstages it, the whole file staged or unstaged, and the file opened in the editor;
+ * or the buffer against HEAD (Compare with HEAD), read only. Escape or the scrim closes it. The
+ * lines are placed only near what is in view, so a long diff costs a frame what a short one does.
+ * Pure view.
+ */
+public final class GitDiffView {
+
+  private GitDiffView() {}
+
+  /** The diff last drawn, in which theme, and what it drew. */
+  private record Drawn(DiffView diff, Theme theme, Node<Message> node) {}
+
+  private static volatile Drawn last;
+
+  /** The dialog for {@code s}, while open; the same diff draws the same node. */
+  public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
+    return s.git()
+        .diff()
+        .map(d -> {
+          var drawn = last;
+          if (drawn != null && drawn.diff() == d && drawn.theme() == k.theme()) {
+            return drawn.node();
+          }
+          var node = dialog(d, k);
+          last = new Drawn(d, k.theme(), node);
+          return node;
+        });
+  }
+
+  private static Node<Message> dialog(DiffView d, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var counts = d.tally();
+    var path = d.path();
+    var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
+    Message close = new ChangesMessage.CloseDiff();
+    var side =
+        switch (d.side()) {
+          case STAGED -> "Staged";
+          case UNSTAGED -> "Not staged";
+          case HEAD -> "Against HEAD";
+        };
+    Node<Message> whole =
+        switch (d.side()) {
+          case STAGED ->
+              k.button(
+                  "Unstage File",
+                  (Message) new GitPageMessage.Unstage(List.of(path)),
+                  Kit.Variant.SECONDARY,
+                  Kit.Size.SM);
+          case UNSTAGED ->
+              k.button(
+                  "Stage File",
+                  (Message) new GitPageMessage.Stage(List.of(path)),
+                  Kit.Variant.SECONDARY,
+                  Kit.Size.SM);
+          case HEAD -> ui.row();
+        };
+    var header =
+        ui.row(
+                FileSymbols.file(k, name),
+                k.text(path, Type.SM)
+                    .fontWeight(FontWeight.MEDIUM)
+                    .color(t.foreground())
+                    .maxLines(1)
+                    .grow(1)
+                    .giveUp(1),
+                k.badge(side, Kit.Variant.SECONDARY),
+                k.text("+" + counts[0], Type.SM).color(t.success()),
+                k.text("−" + counts[1], Type.SM).color(t.destructive()),
+                whole,
+                k.button(
+                    "Open File",
+                    (Message) new GitPageMessage.OpenFile(path),
+                    Kit.Variant.GHOST,
+                    Kit.Size.SM),
+                k.iconButton(Icons.X, close, Kit.Size.SM, "Close"))
+            .gap(t.space(2))
+            .align(Align.CENTER)
+            .height(t.space(12))
+            .padding(Insets.symmetric(0, t.space(4)));
+    var panel =
+        ui.column(header, k.separator(), body(d, k).grow(1))
+            .grow(1)
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.background())
+            .shadow(k.shadowLg())
+            .clip()
+            .onKey("escape", close);
+    var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(close);
+    return k.modal(scrim, panel, Align.STRETCH);
+  }
+
+  /** The hunks: each {@code @@} line with its button, then its lines. */
+  private static Node.Box<Message> body(DiffView d, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (d.patch().binary()) {
+      return ui.column(k.muted("A binary file: git shows no lines."))
+          .padding(Insets.all(t.space(6)));
+    }
+    if (d.patch().hunks().isEmpty()) {
+      return ui.column(k.muted("No changes.")).padding(Insets.all(t.space(6)));
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    var mono = t.fonts().mono();
+    int n = 0;
+    for (int i = 0; i < d.patch().hunks().size(); i++) {
+      var h = d.patch().hunks().get(i);
+      var title =
+          k.text("@@ −" + h.oldStart() + " +" + h.newStart() + " @@", Type.XS)
+              .fontFamily(mono)
+              .color(t.info());
+      Node<Message> button =
+          switch (d.side()) {
+            case STAGED ->
+                k.button(
+                    "Unstage Hunk",
+                    (Message) new GitPageMessage.Hunk(i),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.XS);
+            case UNSTAGED ->
+                k.button(
+                    "Stage Hunk",
+                    (Message) new GitPageMessage.Hunk(i),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.XS);
+            case HEAD -> ui.row();
+          };
+      rows.add(
+          ui.row(title, ui.spacer(), button)
+              .align(Align.CENTER)
+              .padding(Insets.symmetric(t.space(1), t.space(3)))
+              .background(t.info().withAlpha(0.08))
+              .key("h" + n++));
+      for (var l : h.lines()) {
+        var sign =
+            switch (l.kind()) {
+              case SAME -> " ";
+              case ADDED -> "+";
+              case REMOVED -> "−";
+            };
+        var line =
+            ui.row(
+                    k.text(sign, Type.SM).fontFamily(mono).color(t.mutedForeground()).width(14),
+                    k.text(l.text().isEmpty() ? " " : l.text(), Type.SM)
+                        .fontFamily(mono)
+                        .color(t.foreground())
+                        .maxLines(1)
+                        .noWrap())
+                .padding(Insets.symmetric(0, t.space(3)));
+        rows.add(
+            (switch (l.kind()) {
+                  case SAME -> line;
+                  case ADDED -> line.background(t.success().withAlpha(0.14));
+                  case REMOVED -> line.background(t.destructive().withAlpha(0.14));
+                })
+                .key("l" + n++));
+      }
+    }
+    return ui.column(ui.column(rows).windowed()).scrollY();
+  }
+}

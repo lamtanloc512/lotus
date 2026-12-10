@@ -57,6 +57,12 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <!-- git as values (status, patches, gutter marks, blame) and the git command line -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-git</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <!-- the layers' rules (ADR 0110) as ArchUnit rules over the compiled classes -->
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit-junit5</artifactId>
