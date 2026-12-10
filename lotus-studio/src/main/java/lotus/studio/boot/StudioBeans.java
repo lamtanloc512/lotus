@@ -23,12 +23,15 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.theme.ReadTheme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.pickers.Pickers;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.agent.AgentPort;
+import lotus.studio.infrastructure.agent.SettingsAgent;
 import lotus.studio.infrastructure.lsp.LanguagePort;
 import lotus.studio.infrastructure.lsp.LspClients;
 import lotus.studio.infrastructure.lsp.SearchPath;
@@ -68,6 +71,23 @@ final class StudioBeans {
     return new LspClients(path, Path.of(System.getProperty("user.home")), home.root());
   }
 
+  /**
+   * The coding agent: AgentScope, its model read off the settings file at each run. A test gives
+   * its own {@code AgentPort}, which this producer then leaves alone.
+   */
+  @Produces
+  @Singleton
+  AgentPort agent(StudioHome home, SettingsFile settings) {
+    return new SettingsAgent(home.root(), () -> Model.of(settings.load()));
+  }
+
+  /** Stops the agent when the container closes, and the language servers. */
+  void close(@Disposes AgentPort port) throws Exception {
+    if (port instanceof AutoCloseable c) {
+      c.close();
+    }
+  }
+
   /** Stops the servers when the container closes. */
   void close(@Disposes LanguagePort port) throws Exception {
     if (port instanceof AutoCloseable c) {
@@ -92,8 +112,14 @@ final class StudioBeans {
   @Produces
   @Dependent
   Program<Studio, Message> program(
-      StudioConfig config, Dispatcher dispatcher, SettingsFile settings, ProjectsFile projects) {
+      StudioConfig config,
+      Dispatcher dispatcher,
+      SettingsFile settings,
+      ProjectsFile projects,
+      AgentPort agent) {
     var loaded = Studio.initial(settings.load(), config.dark(), Platform.current());
+    var model = Model.of(loaded.settings());
+    loaded = loaded.agent(loaded.agent().model(model.model(), model.effort()).ready(agent.ready()));
     var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
     var initial = loaded.pickers(Pickers.of(home, projects.load(loaded.settings().folder())));
     var start = Next.<Studio, Message>of(initial, theme(initial));

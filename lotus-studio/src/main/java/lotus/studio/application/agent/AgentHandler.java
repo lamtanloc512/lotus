@@ -4,19 +4,28 @@ import jakarta.inject.Singleton;
 import java.util.Set;
 import lotus.agent.Session;
 import lotus.api.Next;
+import lotus.api.Result;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
+import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 
 /**
- * The sessions with the agent: a new one, selecting one, typing in one, closing one, and the mode
- * and model the next request runs with. Every answer is a pure change of {@link
- * lotus.studio.domain.agent.Agent}; what runs a request is another handler's.
+ * The sessions with the agent: a new one, selecting one, typing in one, closing one, the mode the
+ * next request runs with, sending that request, stopping the run and folding what the agent reports
+ * back into the transcript. What runs is another feature's: this asks {@link RunAgent} and {@link
+ * StopAgent}.
  */
 @Singleton
 public final class AgentHandler implements Handler<AgentMessage> {
+
+  /** What is said when a request is sent with no model chosen. */
+  public static final String NO_MODEL = "Choose a model in Settings to start.";
+
+  /** What is said when a request is sent with no folder open. */
+  public static final String NO_FOLDER = "Open a folder first: the agent works in one.";
 
   @Override
   public Class<AgentMessage> owns() {
@@ -25,7 +34,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of();
+    return Set.of(RunAgent.class, StopAgent.class);
   }
 
   @Override
@@ -41,7 +50,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
           Next.of(s.agent(a.model(model, effort)));
       case AgentMessage.Show(var beside) -> Next.of(s.agent(a.beside(beside)));
       case AgentMessage.Send() -> send(s);
-      case AgentMessage.Stop() -> Next.of(s.agent(a.with(a.session().interrupted())));
+      case AgentMessage.Stop() -> stop(s);
+      case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
       case AgentMessage.Event(var id, var event) ->
           Next.of(
               a.find(id).map(session -> s.agent(a.with(Session.apply(session, event)))).orElse(s));
@@ -49,9 +59,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
   }
 
   /**
-   * The request typed in the session shown sent: as a new request while the session rests, as a
-   * steering line while it works. An empty request changes nothing, and the draft is always taken
-   * out of the composer.
+   * The request typed in the session shown sent: it is added to the transcript and the engine is
+   * asked to run it. Nothing is sent with no model chosen, with no folder open, or while the
+   * session still works; the draft is only taken out when the request is.
    */
   private static Next<Studio, Message> send(Studio s) {
     var a = s.agent();
@@ -59,8 +69,47 @@ public final class AgentHandler implements Handler<AgentMessage> {
     if (text.isEmpty()) {
       return Next.of(s);
     }
+    if (!a.ready()) {
+      return Next.of(s.notice(NO_MODEL));
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
     var session = a.session();
-    var sent = session.busy() ? session.steer(text) : session.ask(text);
-    return Next.of(s.agent(a.typed("").with(sent)));
+    if (session.busy()) {
+      return Next.of(s.notice("The agent is still working; stop it before sending again."));
+    }
+    var sent = session.ask(text);
+    return Next.of(
+        s.agent(a.typed("").with(sent)),
+        Requests.ask(
+            new RunAgent(root.get(), session.id(), text, a.mode()),
+            r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /**
+   * The session shown stopped: the engine is asked to stop it and reports that it ended, which is
+   * the event that puts it back to resting. Nothing is asked while it rests.
+   */
+  private static Next<Studio, Message> stop(Studio s) {
+    var session = s.agent().session();
+    if (!session.busy()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s,
+        Requests.ask(new StopAgent(session.id()), r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /** A run that could not start is said, and its session put back to resting. */
+  private static Next<Studio, Message> started(Studio s, String id, Result<Void> outcome) {
+    var a = s.agent();
+    return outcome.fold(
+        ok -> Next.of(s),
+        error ->
+            Next.of(
+                s.notice(error)
+                    .agent(a.find(id).map(session -> a.with(session.interrupted())).orElse(a))));
   }
 }

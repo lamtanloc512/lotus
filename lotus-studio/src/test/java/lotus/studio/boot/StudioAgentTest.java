@@ -51,33 +51,27 @@ class StudioAgentTest {
   }
 
   @Test
-  void theComposerSendsWhatIsTypedAndTheAnswerShows() {
+  void theComposerSaysAModelIsNeededBeforeAnythingIsSent() {
     var app = start();
-    assertThat(app.dump()).contains("Agent");
+    assertThat(app.dump()).contains("Agent").contains("Choose a model in Settings to start.");
 
-    app = app.send(new AgentMessage.Draft("rename the field")).settle();
-    app = app.send(new AgentMessage.Send()).settle();
+    app =
+        app.send(new AgentMessage.Draft("rename the field")).send(new AgentMessage.Send()).settle();
 
-    assertThat(app.state().agent().draft()).isEmpty();
-    assertThat(app.state().agent().session().busy()).isTrue();
-    assertThat(app.dump()).contains("rename the field");
+    assertThat(app.state().notice())
+        .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_MODEL);
+    assertThat(app.state().agent().draft()).isEqualTo("rename the field");
+    assertThat(app.state().agent().session().items()).isEmpty();
+  }
 
+  @Test
+  void whatTheAgentReportsShowsInTheTranscript() {
+    var app = start();
     app = app.send(new AgentMessage.Event("s1", new AgentEvent.Text("b1", "Done."))).settle();
     app = app.send(new AgentMessage.Event("s1", new AgentEvent.Finished("", false))).settle();
 
     assertThat(app.dump()).contains("Done.");
     assertThat(app.state().agent().session().busy()).isFalse();
-  }
-
-  @Test
-  void stopEndsTheTurnAndKeepsWhatWasSaid() {
-    var app = start();
-    app = app.send(new AgentMessage.Draft("build it")).send(new AgentMessage.Send()).settle();
-    app = app.send(new AgentMessage.Event("s1", new AgentEvent.Text("b1", "Half"))).settle();
-    app = app.send(new AgentMessage.Stop()).settle();
-
-    assertThat(app.state().agent().session().busy()).isFalse();
-    assertThat(app.dump()).contains("Half");
   }
 
   @Test

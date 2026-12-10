@@ -4,6 +4,7 @@ import java.util.Objects;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Result;
 import lotus.studio.domain.Message;
 
 /**
@@ -59,6 +60,14 @@ public sealed interface AgentMessage extends Message {
 
   /** The session shown stopped, keeping what it said so far. */
   record Stop() implements AgentMessage {}
+
+  /** A run of session {@code session} that started, or the error that kept it from starting. */
+  record Started(String session, Result<Void> outcome) implements AgentMessage {
+    public Started {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(outcome, "outcome");
+    }
+  }
 
   /** What the agent reported while running session {@code session}. */
   record Event(String session, AgentEvent event) implements AgentMessage {
