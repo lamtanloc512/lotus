@@ -44,6 +44,7 @@ import lotus.studio.domain.panes.PanesRules;
 import lotus.studio.domain.picture.PictureMessage;
 import lotus.studio.domain.picture.PictureRules;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
+import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.search.ProjectSearchMessage;
@@ -204,6 +205,14 @@ public final class StudioCommands {
                     "Model and Thinking…",
                     "Agent",
                     s -> Optional.of(new SettingsMessage.ShowAt(Setting.Section.MODEL))),
+                Command.when(
+                    "agent.review",
+                    "Review Session Changes",
+                    "Agent",
+                    s ->
+                        s.review().isPresent()
+                            ? Optional.empty()
+                            : Optional.of(new ReviewMessage.Open(s.agent().session().id()))),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
                 Command.send(
                     "app.language-servers",
