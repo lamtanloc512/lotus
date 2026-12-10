@@ -10,6 +10,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -21,10 +22,13 @@ import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
 import lotus.studio.Pngs;
+import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.terminal.TermTab;
+import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.StudioHome;
@@ -35,16 +39,19 @@ import org.junit.jupiter.api.Test;
  * picker open, a folder open with two folders unfolded, the command palette open and filtered, Go
  * to File empty and filtered, ⌘K waiting for its second stroke, and the picker after ↓ ↓ wearing
  * another theme, then a Java file in four looks, the status bar of a Windows 1252 file, its
- * encoding picker, and a picture fitted and at its own size. Skipped without the property.
+ * encoding picker, a picture fitted and at its own size, a file changed on disk and gone, Run Task
+ * listing a Makefile's targets, and the terminal panel with a finished task's output. Skipped
+ * without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
 
   @Inject StudioHome folder;
   @Inject Instance<Program<Studio, Message>> programs;
+  @Inject Inbox inbox;
 
   @Test
-  void shots() throws IOException {
+  void shots() throws Exception {
     var dir = System.getProperty("lotus.shots");
     assumeTrue(dir != null);
     var out = Files.createDirectories(Path.of(dir));
@@ -126,6 +133,31 @@ class StudioShotsTest {
       Files.delete(notes);
       app.send(new FilesMessage.Changed(Set.of(scratch))).settle();
       write(out, "studio-gone", app, text);
+      Files.writeString(
+          scratch.resolve("Makefile"), "build:\n\t@echo built\ntest:\n\t@echo tested\n");
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.key("mod-shift-r").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-run-task", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(
+              new TerminalMessage.Run(
+                  "make: build",
+                  "printf 'Compiling 12 files\\n\\033[32mBUILD SUCCESS\\033[0m\\n'; ls"))
+          .settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(30));
+      while (app.state().terminals().shown().map(TermTab::running).orElse(true)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(50);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-terminal", app, text);
       try (var walk = Files.walk(scratch)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
