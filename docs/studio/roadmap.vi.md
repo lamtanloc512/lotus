@@ -24,6 +24,7 @@ viện là kéo theo cả agent.
 | 8 | Go to File ⌘P: tìm file trong thư mục đang mở theo kiểu fuzzy, kết quả tốt nhất lên đầu, tô các chữ khớp, file mở gần đây đứng trước; danh sách file chỉ quét lại mỗi khi đĩa thay đổi (tối đa 20.000 file, bỏ qua thư mục build và file ẩn), gõ thêm chữ thì chỉ lọc tiếp trong kết quả trước | `QuickOpen`, `files/Globs`, `Disk.index`, `Search.files` |
 | 5 | Thanh trạng thái (vị trí con trỏ, vùng chọn, ngôn ngữ, bảng mã, kiểu xuống dòng, thụt lề, thông báo); file mở ra ở đầu file; đọc file theo UTF-16 khi có dấu BOM, rồi UTF-8, không được thì Windows 1252, lưu lại đúng bảng mã đã đọc (từ chối và nêu tên ký tự khi có ký tự không mã hoá được); Reopen và Save with Encoding từ thanh trạng thái; ảnh mở trong tab riêng, phóng to thu nhỏ được | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, đặt trong `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | File đang mở tự cập nhật theo đĩa: tab chưa sửa nhận nội dung mới, tab đang sửa hỏi Reload hay Keep Mine, file bị xoá thì tab giữ nguyên nội dung và lưu sẽ ghi lại file; watcher theo dõi cả thư mục của các file đang mở | `Pad` (phần nạp lại), `Unsaved` |
+| 14 | Panel terminal dưới editor (`` ⌃` `` bật tắt, `` ⌃⇧` `` mở shell mới; nhiều tab, cuộn lại lịch sử, kéo để đổi cỡ), Run Task ⇧⌘R với script `package.json`, Maven, Gradle, make, Cargo, Go và Python của dự án, Run Tests, Rerun Last Task; task chạy với biến môi trường của login shell; output được phân tích ngoài UI thread, mỗi frame nhiều nhất một màn hình | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
 
 ## Tiếp theo, theo thứ tự
 
@@ -34,7 +35,6 @@ viện là kéo theo cả agent.
 | 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Chia khung (split pane) | `Panes` | |
 | 13 | Git: vạch ở lề, màu trạng thái, trang Git, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | trạng thái git |
-| 14 | Panel terminal và task | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) | output của process |
 | 15 | Language server | `lsp/`, `Code`, `Diagnostics`, `Problems`, `References*`, `Symbols`, `Outline`, `Servers` | diagnostics, tiến độ |
 | 16 | Xem trước Markdown; extension và theme của chúng | `markdown/`, `MdPreview`, `Extensions` | |
 | 17 | Agent: session, ô soạn tin, tool card, duyệt thao tác, review, setup, MCP | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, … | luồng trả về của agent |

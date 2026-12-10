@@ -23,6 +23,7 @@ agent with it.
 | 8 | Go to File ⌘P: the open folder's files by fuzzy match, best first, letters marked, files shown lately first; the index walked once per change on disk (at most 20,000 files, build output and hidden files left out), typing narrows the last matches | `QuickOpen`, `files/Globs`, `Disk.index`, `Search.files` |
 | 5 | Status bar (caret, selection, language, encoding, line breaks, indent, the notice); a file opens at its top; files read in UTF-16 by its mark, UTF-8, else Windows 1252, saved in the charset they were read in (refused, naming the character, when one does not fit); Reopen and Save with Encoding from the bar; pictures in a tab of their own that zooms | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, in `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | Open files follow the disk: a tab without edits takes the new text, a tab with edits asks Reload or Keep Mine, a deleted file's tab keeps its text and saving writes it again; the watcher follows the folders of open files too | `Pad` (reload), `Unsaved` |
+| 14 | Terminal panel under the editor (`` ⌃` `` toggles, `` ⌃⇧` `` a new shell; tabs, scrollback, a drag to resize), Run Task ⇧⌘R over the project's package.json scripts, Maven, Gradle, make, Cargo, Go and Python tasks, Run Tests, Rerun Last Task; a task runs in the login shell's environment; output parsed off the UI thread, at most one screen per frame | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
 
 ## Next, in order
 
@@ -33,7 +34,6 @@ agent with it.
 | 11 | Settings page; format, trim and final newline on save; `.editorconfig`; autosave; hot exit; workspace restore | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Split panes | `Panes` | |
 | 13 | Git: gutter marks, tints, the Git page, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | git status |
-| 14 | Terminal panel and tasks | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) | process output |
 | 15 | Language servers | `lsp/`, `Code`, `Diagnostics`, `Problems`, `References*`, `Symbols`, `Outline`, `Servers` | diagnostics, progress |
 | 16 | Markdown preview; extensions and their themes | `markdown/`, `MdPreview`, `Extensions` | |
 | 17 | The agent: sessions, composer, tool cards, approvals, review, setup, MCP | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, … | the agent's stream |
