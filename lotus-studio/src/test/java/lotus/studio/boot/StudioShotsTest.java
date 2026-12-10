@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import lotus.api.Anchor;
+import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -27,11 +28,13 @@ import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -305,6 +308,71 @@ class StudioShotsTest {
     }
   }
 
+  /**
+   * Split panes: a Java file beside itself, then a third pane below the right one, a divider
+   * dragged, a tab being dragged onto a pane's edge, and the panes in a dark look.
+   */
+  @Test
+  void panesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1200, 760), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      var java = here.resolve("src/main/java/lotus/studio/domain/editor/Panes.java");
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.send(new EditorMessage.Open(java)).settle();
+      app.key("mod-backslash").settle();
+      write(out, "studio-panes-split", app, text);
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.key("mod-k").key("down").settle();
+      var split = app.state().editors().panes().splits().getFirst();
+      app.send(
+              new PanesMessage.Resize(
+                  split.id(),
+                  split.axis(),
+                  new Drag(
+                      Drag.Phase.MOVE, 0, 0, 261 + 939 * 0.4f, 0, new Drag.Room(261, 0, 939, 734))))
+          .settle();
+      write(out, "studio-panes-three", app, text);
+      var p = app.state().editors().panes();
+      var first = p.leaves().getFirst();
+      app.send(
+              new PanesMessage.DragTab(
+                  first.id(),
+                  java,
+                  new Drag(
+                      Drag.Phase.MOVE,
+                      0,
+                      0,
+                      0,
+                      0,
+                      Drag.Room.NONE,
+                      List.of(new Panes.Target(first.id(), Panes.Zone.BOTTOM)))))
+          .settle();
+      write(out, "studio-panes-dragging", app, text);
+      app.send(
+              new PanesMessage.DragTab(
+                  first.id(),
+                  java,
+                  new Drag(Drag.Phase.END, 0, 0, 0, 0, Drag.Room.NONE, List.of())))
+          .settle();
+      app.send(new ThemeMessage.Show()).settle();
+      app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
+      app.key("escape").settle();
+      write(out, "studio-panes-dark", app, text);
+    }
+  }
+
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)
       throws IOException {
     var t = app.state().look().theme();
@@ -424,6 +492,7 @@ class StudioShotsTest {
       }
     }
   }
+
   private static int run(Path in, String... command) throws InterruptedException {
     try {
       var p = new ProcessBuilder(command).directory(in.toFile()).redirectErrorStream(true).start();
@@ -432,4 +501,5 @@ class StudioShotsTest {
     } catch (IOException missing) {
       return -1;
     }
-  }}
+  }
+}

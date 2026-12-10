@@ -10,20 +10,39 @@ import java.util.Optional;
  * whether to save it before it closes. Value type.
  *
  * <p>Laws: no two tabs show one file; the one shown, when any, is a tab; so is the one asked about.
+ * After every message the panes hold every tab and the focused pane shows the one shown ({@link
+ * Panes#sync}).
  *
  * @param tabs the tabs, left to right
- * @param shown the file whose tab is shown, or empty when none is open
+ * @param shown the file whose tab is shown, or empty when none is open: the focused pane's
  * @param asking a file with unsaved edits the user asked to close, or empty
+ * @param panes how the editor area is split into panes, each showing some of the tabs
  */
-public record Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> asking) {
+public record Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> asking, Panes panes) {
 
   /** Nothing open. */
-  public static final Editors NONE = new Editors(List.of(), Optional.empty(), Optional.empty());
+  public static final Editors NONE =
+      new Editors(List.of(), Optional.empty(), Optional.empty(), Panes.ONE);
 
   public Editors {
     tabs = List.copyOf(tabs);
     Objects.requireNonNull(shown, "shown");
     Objects.requireNonNull(asking, "asking");
+    Objects.requireNonNull(panes, "panes");
+  }
+
+  /** {@code tabs} in one pane, which {@link Panes#sync} fills. */
+  public Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> asking) {
+    this(tabs, shown, asking, Panes.ONE);
+  }
+
+  public Editors panes(Panes p) {
+    return p == panes ? this : new Editors(tabs, shown, asking, p);
+  }
+
+  /** These tabs with {@code file} shown, as {@link Panes#sync} found it. */
+  public Editors shown(Optional<Path> file) {
+    return file.equals(shown) ? this : new Editors(tabs, file, asking, panes);
   }
 
   /** The tab showing {@code file}, if open. */

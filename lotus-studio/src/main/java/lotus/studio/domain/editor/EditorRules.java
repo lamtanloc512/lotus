@@ -14,7 +14,9 @@ public final class EditorRules {
 
   /** {@code file}'s tab shown, if it is open. */
   public static Editors show(Editors e, Path file) {
-    return e.tab(file).isPresent() ? new Editors(e.tabs(), Optional.of(file), e.asking()) : e;
+    return e.tab(file).isPresent()
+        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes())
+        : e;
   }
 
   /**
@@ -35,7 +37,7 @@ public final class EditorRules {
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
     tabs.add(at, tab);
-    return new Editors(tabs, Optional.of(file), e.asking());
+    return new Editors(tabs, Optional.of(file), e.asking(), e.panes());
   }
 
   /** {@code file}'s text is now {@code text}. */
@@ -123,7 +125,7 @@ public final class EditorRules {
             : tabs.isEmpty()
                 ? Optional.<Path>empty()
                 : Optional.of(tabs.get(Math.min(at, tabs.size() - 1)).file());
-    return new Editors(tabs, shown, e.asking().filter(a -> !a.equals(file)));
+    return new Editors(tabs, shown, e.asking().filter(a -> !a.equals(file)), e.panes());
   }
 
   /**
@@ -139,7 +141,10 @@ public final class EditorRules {
       tabs.add(t.file().startsWith(from) ? at(t, moved(t.file(), from, to)) : t);
     }
     return new Editors(
-        tabs, e.shown().map(p -> moved(p, from, to)), e.asking().map(p -> moved(p, from, to)));
+        tabs,
+        e.shown().map(p -> moved(p, from, to)),
+        e.asking().map(p -> moved(p, from, to)),
+        e.panes().moved(from, to));
   }
 
   private static Path moved(Path p, Path from, Path to) {
@@ -158,12 +163,14 @@ public final class EditorRules {
 
   /** Ask whether to save {@code file} before it closes. */
   public static Editors ask(Editors e, Path file) {
-    return e.tab(file).isPresent() ? new Editors(e.tabs(), e.shown(), Optional.of(file)) : e;
+    return e.tab(file).isPresent()
+        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes())
+        : e;
   }
 
   /** No question asked. */
   public static Editors answered(Editors e) {
-    return new Editors(e.tabs(), e.shown(), Optional.empty());
+    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes());
   }
 
   /** {@code file}'s caret is now {@code at}. */
@@ -190,6 +197,6 @@ public final class EditorRules {
     for (var t : e.tabs()) {
       tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
-    return new Editors(tabs, e.shown(), e.asking());
+    return new Editors(tabs, e.shown(), e.asking(), e.panes());
   }
 }

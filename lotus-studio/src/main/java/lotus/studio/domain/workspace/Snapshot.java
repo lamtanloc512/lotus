@@ -2,21 +2,24 @@ package lotus.studio.domain.workspace;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lotus.api.Axis;
 import lotus.api.Result;
 import lotus.api.Viewport;
+import lotus.studio.domain.editor.Panes;
 
 /**
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
- * carets and scroll, the tab shown, the unfolded folders and the panels. Written as text ({@link
- * #encode}, {@link #decode}).
+ * carets and scroll, the tab shown, the unfolded folders, the panels and the split panes. Written
+ * as text ({@link #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
- * never an exception. Value type.
+ * never an exception; a file of version 1, which knew no panes, still reads, with none. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -24,6 +27,7 @@ import lotus.api.Viewport;
  * @param terminal whether the terminal panel was open
  * @param height the terminal panel's height
  * @param search whether the sidebar showed the Search page
+ * @param panes how the editor was split, when it was; its panes hold only files of {@code tabs}
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -31,10 +35,14 @@ public record Snapshot(
     Set<Path> unfolded,
     boolean terminal,
     float height,
-    boolean search) {
+    boolean search,
+    Optional<Panes> panes) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 1";
+  public static final String HEADER = "lotus-studio-workspace 2";
+
+  /** The first line of a workspace file written before the panes were kept. */
+  public static final String HEADER_1 = "lotus-studio-workspace 1";
 
   public Snapshot {
     tabs = List.copyOf(tabs);
@@ -43,6 +51,19 @@ public record Snapshot(
     if (!Float.isFinite(height) || height < 0) {
       throw new IllegalArgumentException("not a height: " + height);
     }
+    Objects.requireNonNull(panes, "panes");
+    panes = panes.map(p -> p.dropping(Optional.empty()));
+  }
+
+  /** A window whose editor was not split. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search) {
+    this(tabs, shown, unfolded, terminal, height, search, Optional.empty());
   }
 
   /**
@@ -65,8 +86,11 @@ public record Snapshot(
   /**
    * {@code w} as text: the header, then a line per fact: {@code tab <anchor> <caret> <top> <folds,
    * or ->} then the path; {@code shown}, {@code unfolded} then a path; {@code terminal <open>
-   * <height>}; {@code search <shown>}. A path is the rest of its line, escaped ({@link Lines}).
-   * Pure.
+   * <height>}; {@code search <shown>}; then, when the editor was split, its panes, children before
+   * their split: {@code pane <id> <shown> <tabs>} (the tabs by their place among the {@code tab}
+   * lines, {@code -} for none), {@code split <id> <ROW|COLUMN> <ratio> <first> <second>}, and
+   * {@code focus <id>}; the last pane or split written is the root. A path is the rest of its line,
+   * escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -93,21 +117,72 @@ public record Snapshot(
     }
     out.append("terminal ").append(w.terminal()).append(' ').append(w.height()).append('\n');
     out.append("search ").append(w.search()).append('\n');
+    w.panes()
+        .ifPresent(p -> {
+          var files = new ArrayList<Path>();
+          for (var t : w.tabs()) {
+            files.add(t.file());
+          }
+          write(p.root(), files, out);
+          out.append("focus ").append(p.focused()).append('\n');
+        });
     return out.toString();
+  }
+
+  private static void write(Panes.Pane p, List<Path> files, StringBuilder out) {
+    switch (p) {
+      case Panes.Leaf l -> {
+        var held = new StringBuilder();
+        for (var f : l.tabs()) {
+          int i = files.indexOf(f);
+          if (i >= 0) {
+            held.append(held.isEmpty() ? "" : ",").append(i);
+          }
+        }
+        out.append("pane ")
+            .append(l.id())
+            .append(' ')
+            .append(
+                l.shown().map(files::indexOf).filter(i -> i >= 0).map(String::valueOf).orElse("-"))
+            .append(' ')
+            .append(held.isEmpty() ? "-" : held)
+            .append('\n');
+      }
+      case Panes.Split sp -> {
+        write(sp.first(), files, out);
+        write(sp.second(), files, out);
+        out.append("split ")
+            .append(sp.id())
+            .append(' ')
+            .append(sp.axis().name())
+            .append(' ')
+            .append(sp.ratio())
+            .append(' ')
+            .append(sp.first().id())
+            .append(' ')
+            .append(sp.second().id())
+            .append('\n');
+      }
+    }
   }
 
   /** The snapshot {@code text} holds; an error, never an exception, for text that is not one. */
   public static Result<Snapshot> decode(String text) {
-    if (!text.startsWith(HEADER + "\n")) {
+    var header =
+        text.startsWith(HEADER + "\n") ? HEADER : text.startsWith(HEADER_1 + "\n") ? HEADER_1 : "";
+    if (header.isEmpty()) {
       return Result.err("not a workspace file");
     }
+    var nodes = new HashMap<Integer, Panes.Pane>();
+    Panes.Pane root = null;
+    Integer focus = null;
     var tabs = new ArrayList<FileTab>();
     Optional<Path> shown = Optional.empty();
     var unfolded = new LinkedHashSet<Path>();
     boolean terminal = false;
     float height = 0;
     boolean search = false;
-    var lines = text.substring(HEADER.length() + 1).split("\n", -1);
+    var lines = text.substring(header.length() + 1).split("\n", -1);
     try {
       for (var line : lines) {
         if (line.isEmpty()) {
@@ -146,13 +221,56 @@ public record Snapshot(
             height = Float.parseFloat(w[1]);
           }
           case "search" -> search = Boolean.parseBoolean(rest);
+          case "pane" -> {
+            var w = rest.split(" ");
+            if (w.length != 3 || header.equals(HEADER_1)) {
+              return Result.err("not a pane's line: " + line);
+            }
+            int id = Integer.parseInt(w[0]);
+            var held = new ArrayList<Path>();
+            if (!w[2].equals("-")) {
+              for (var i : w[2].split(",")) {
+                held.add(tabs.get(Integer.parseInt(i)).file());
+              }
+            }
+            Optional<Path> paneShown =
+                w[1].equals("-")
+                    ? Optional.empty()
+                    : Optional.of(tabs.get(Integer.parseInt(w[1])).file());
+            root = new Panes.Leaf(id, held, paneShown);
+            if (nodes.put(id, root) != null) {
+              return Result.err("two panes with one id: " + line);
+            }
+          }
+          case "split" -> {
+            var w = rest.split(" ");
+            if (w.length != 5 || header.equals(HEADER_1)) {
+              return Result.err("not a split's line: " + line);
+            }
+            int id = Integer.parseInt(w[0]);
+            var first = nodes.remove(Integer.parseInt(w[3]));
+            var second = nodes.remove(Integer.parseInt(w[4]));
+            if (first == null || second == null || nodes.containsKey(id)) {
+              return Result.err("not a split of two panes: " + line);
+            }
+            root = new Panes.Split(id, Axis.valueOf(w[1]), Float.parseFloat(w[2]), first, second);
+            nodes.put(id, root);
+          }
+          case "focus" -> focus = Integer.parseInt(rest);
           default -> {
             return Result.err("not a line of a workspace: " + line);
           }
         }
       }
-      return Result.ok(new Snapshot(tabs, shown, unfolded, terminal, height, search));
-    } catch (IllegalArgumentException e) {
+      Optional<Panes> panes = Optional.empty();
+      if (root != null) {
+        if (nodes.size() != 1 || focus == null) {
+          return Result.err("not a tree of panes");
+        }
+        panes = Optional.of(new Panes(root, focus));
+      }
+      return Result.ok(new Snapshot(tabs, shown, unfolded, terminal, height, search, panes));
+    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }
   }
