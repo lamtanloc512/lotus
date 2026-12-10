@@ -7,9 +7,11 @@ import lotus.studio.application.Request;
 
 /**
  * Running {@code request} in session {@code session} on {@code root}, the events reported as they
- * come through the inbox. It answers when the turn ends or pauses. Value type.
+ * come through the inbox. The session is the conversation as it was before the request, with its
+ * backend when one knows it, so the engine is told what was said whenever it does not remember it.
+ * It answers when the turn ends or pauses. Value type.
  */
-public record RunAgent(Path root, String session, String request, Session.Mode mode)
+public record RunAgent(Path root, Session session, String request, Session.Mode mode)
     implements Request<Void> {
 
   public RunAgent {

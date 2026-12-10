@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.Session;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
@@ -64,6 +65,7 @@ import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.agent.SessionStore;
 import lotus.studio.infrastructure.lsp.FakeDownloads;
 import org.junit.jupiter.api.Test;
 
@@ -82,6 +84,7 @@ class StudioShotsTest {
   @Inject StudioHome folder;
   @Inject Instance<Program<Studio, Message>> programs;
   @Inject Inbox inbox;
+  @Inject SessionStore sessions;
 
   @Test
   void agent() throws Exception {
@@ -120,6 +123,58 @@ class StudioShotsTest {
           .settle();
       write(out, "studio-agent-asking", app, text);
     }
+  }
+
+  /**
+   * The agent's sessions brought back from the last launch: their tabs, the one shown with the
+   * transcript it had, and the request typed and not sent in its composer.
+   */
+  @Test
+  void agentRestored() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var project = Files.createTempDirectory("studio-restore").toRealPath();
+    sessions.save(
+        Optional.of(project),
+        "s4",
+        session(
+            "s4",
+            "Why is the sidebar too narrow?",
+            "It holds the file's path, so it grew with the longest one."));
+    sessions.save(
+        Optional.of(project),
+        "s7",
+        session(
+            "s7",
+            "Rename the tab's text field",
+            "Done: `Tab.Doc` names it `title` now, as `Pad` does."));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var left =
+          Headless.start(program, Size.of(1000, 700), text, Platform.MAC)
+              .settle()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new AgentMessage.Show(true))
+              .settle()
+              .send(new AgentMessage.Draft("and the composer beside it"))
+              .settle();
+      left.key("mod-q").settle();
+      write(
+          out,
+          "studio-agent-restored",
+          Headless.start(programs.get(), Size.of(1000, 700), text, Platform.MAC).settle(),
+          text);
+    }
+  }
+
+  /** Session {@code id} that asked {@code request} and was answered, as its file holds it. */
+  private static Session session(String id, String request, String reply) {
+    var s = Session.start(id, Session.Mode.ASK).ask(request);
+    s = Session.apply(s, new AgentEvent.Text("b1", reply));
+    return Session.apply(s, new AgentEvent.Finished("", false));
   }
 
   @Test
