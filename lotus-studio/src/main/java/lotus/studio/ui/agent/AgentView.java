@@ -33,9 +33,16 @@ public final class AgentView {
     if (!s.agent().beside()) {
       return Optional.empty();
     }
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    parts.add(header(s, k).key("agent-header"));
+    parts.add(transcript(s, k).grow(1).key("agent-transcript"));
+    s.agent().session().asking().stream()
+        .findFirst()
+        .ifPresent(call -> parts.add(asking(s, k).key("agent-asking")));
+    parts.add(composer(s, k).key("agent-composer"));
     var panel =
         k.ui()
-            .column(header(s, k), transcript(s, k).grow(1), composer(s, k))
+            .column(parts)
             .gap(k.theme().space(2))
             .padding(Insets.symmetric(k.theme().space(2), k.theme().space(2)))
             .width(WIDTH)
@@ -148,6 +155,36 @@ public final class AgentView {
       case FAILED -> "failed";
       case DENIED -> "not allowed";
     };
+  }
+
+  /** What the run waits for: the calls it asks about, and Allow or Deny for all of them. */
+  private static Node<Message> asking(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var caller = s.agent().session().asking();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var call : caller) {
+      rows.add(
+          ui.row(
+                  k.text(call.name(), Type.SM),
+                  ui.spacer(),
+                  k.muted(call.path().isEmpty() ? "" : call.path()))
+              .gap(t.space(1))
+              .key(call.call()));
+    }
+    return ui.column(
+            ui.row(k.text("May the agent run these?", Type.SM)).gap(t.space(1)).align(Align.CENTER),
+            ui.column(rows).gap(t.space(1)),
+            ui.row(
+                    ui.spacer(),
+                    k.button("Deny", (Message) new AgentMessage.Allow(false)),
+                    k.button("Allow", (Message) new AgentMessage.Allow(true)))
+                .gap(t.space(1)))
+        .gap(t.space(1))
+        .background(t.muted())
+        .radius(t.radiusMd())
+        .border(1, t.border())
+        .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
   }
 
   /** What is typed, the mode it will run in, and Send while it can. */

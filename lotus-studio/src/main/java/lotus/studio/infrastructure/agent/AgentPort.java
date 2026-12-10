@@ -19,6 +19,17 @@ public interface AgentPort {
   /** Runs {@code request} in session {@code session} on {@code root}, reporting as it goes. */
   void run(Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
 
+  /**
+   * Answers the calls a paused run waits for: {@code allowed} names each call and whether it may
+   * run. The rest of the turn is reported as a run is.
+   */
+  void answer(
+      Path root,
+      String session,
+      java.util.Map<String, Boolean> allowed,
+      Session.Mode mode,
+      Consumer<AgentEvent> emit);
+
   /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */
   void stop(String session);
 }

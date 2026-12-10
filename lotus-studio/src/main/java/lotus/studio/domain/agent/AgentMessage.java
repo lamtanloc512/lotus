@@ -61,6 +61,12 @@ public sealed interface AgentMessage extends Message {
   /** The session shown stopped, keeping what it said so far. */
   record Stop() implements AgentMessage {}
 
+  /**
+   * The calls the session shown waits for allowed ({@code true}) or denied ({@code false}), all of
+   * them, and the turn going on.
+   */
+  record Allow(boolean allowed) implements AgentMessage {}
+
   /** A run of session {@code session} that started, or the error that kept it from starting. */
   record Started(String session, Result<Void> outcome) implements AgentMessage {
     public Started {

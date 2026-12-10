@@ -62,6 +62,20 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   }
 
   @Override
+  public void answer(
+      Path root,
+      String session,
+      Map<String, Boolean> allowed,
+      Session.Mode mode,
+      Consumer<AgentEvent> emit) {
+    if (!ready()) {
+      emit.accept(new AgentEvent.Finished("Choose a model in Settings first.", false));
+      return;
+    }
+    agent(root).answer(session, allowed, mode, emit);
+  }
+
+  @Override
   public void stop(String session) {
     for (var a : agents.values()) {
       a.stop(session);

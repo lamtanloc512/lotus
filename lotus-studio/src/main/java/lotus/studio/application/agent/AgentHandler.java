@@ -1,6 +1,7 @@
 package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import lotus.agent.Session;
 import lotus.api.Next;
@@ -34,7 +35,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(RunAgent.class, StopAgent.class);
+    return Set.of(RunAgent.class, StopAgent.class, AnswerAgent.class);
   }
 
   @Override
@@ -51,6 +52,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Show(var beside) -> Next.of(s.agent(a.beside(beside)));
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Stop() -> stop(s);
+      case AgentMessage.Allow(var allowed) -> allow(s, allowed);
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
       case AgentMessage.Event(var id, var event) ->
           Next.of(
@@ -100,6 +102,33 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s,
         Requests.ask(new StopAgent(session.id()), r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /**
+   * Every call the session shown waits for allowed or denied at once, and the turn going on. With
+   * no call waiting nothing is asked.
+   */
+  private static Next<Studio, Message> allow(Studio s, boolean allowed) {
+    var a = s.agent();
+    var session = a.session();
+    var asking = session.asking();
+    if (asking.isEmpty()) {
+      return Next.of(s);
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    var answers = new LinkedHashMap<String, Boolean>();
+    for (var call : asking) {
+      answers.put(call.call(), allowed);
+    }
+    var going = session.answered();
+    return Next.of(
+        s.agent(a.with(going)),
+        Requests.ask(
+            new AnswerAgent(root.get(), session.id(), answers, a.mode()),
+            r -> new AgentMessage.Started(session.id(), r)));
   }
 
   /** A run that could not start is said, and its session put back to resting. */

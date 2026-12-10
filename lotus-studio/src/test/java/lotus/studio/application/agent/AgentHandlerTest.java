@@ -113,6 +113,27 @@ class AgentHandlerTest {
   }
 
   @Test
+  void allowingAnswersEveryCallTheRunWaitsFor() {
+    var start = at(true, true);
+    var session = start.agent().session();
+    var called =
+        Session.apply(session, new AgentEvent.ToolCall("c1", "read_file", "{}", "Pad.java"));
+    var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("c1")));
+    var studio = start.agent(start.agent().with(paused));
+    assertThat(studio.agent().session().asking()).hasSize(1);
+
+    var next = handler.update(studio, new AgentMessage.Allow(true));
+
+    assertThat(asked(next)).hasSize(1);
+    assertThat(next.state().agent().session().asking()).isEmpty();
+  }
+
+  @Test
+  void allowingWithNothingWaitingAsksNothing() {
+    assertThat(asked(handler.update(at(true, true), new AgentMessage.Allow(true)))).isEmpty();
+  }
+
+  @Test
   void aRunThatCouldNotStartSaysSoAndPutsTheSessionBackToResting() {
     var studio = at(true, true);
     var next =
