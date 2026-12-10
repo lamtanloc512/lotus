@@ -155,7 +155,13 @@ public final class FolderView {
     var parts = new ArrayList<Node<Message>>();
     parts.add(header(k, "Project", actions));
     f.panel().naming().ifPresent(n -> parts.add(naming(f, n, k)));
-    parts.add(tree(f, s.git().repo(), f.selected().or(() -> shown), k));
+    var o = s.inUse().options();
+    boolean tints =
+        o.bool("git.enable_status")
+            && o.bool("project_panel.git_status")
+            && !o.bool("git.disable_git");
+    parts.add(
+        tree(f, tints ? s.git().repo() : Optional.empty(), f.selected().or(() -> shown), k));
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
     return ui.column(column)
@@ -233,7 +239,11 @@ public final class FolderView {
         var path = r.entry().path();
         var build = r.project() ? f.facts().names().getOrDefault(path, "") : "";
         var tint =
-            r.held() || r.shelfOnly() || r.project() || repo.isEmpty() || Archives.holds(path)
+            r.held()
+                    || r.shelfOnly()
+                    || r.project()
+                    || repo.isEmpty()
+                    || Archives.holds(path)
                 ? null
                 : TINTS
                     .computeIfAbsent(path, p -> GitMarks.tint(repo, p, r.entry().folder()))

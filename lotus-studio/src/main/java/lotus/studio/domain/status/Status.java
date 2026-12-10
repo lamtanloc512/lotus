@@ -50,13 +50,19 @@ public final class Status {
     switch (s.editors().current().orElse(null)) {
       case null -> {}
       case Tab.Doc d -> {
-        var selected = selection(d);
+        var o = s.inUse().options();
+        boolean position = o.bool("status_bar.cursor_position_button");
+        var selected = position ? selection(d) : "";
         if (!selected.isEmpty()) {
           out.add(Fact.of("selection", selected));
         }
-        out.add(new Fact("caret", caret(d), Optional.of(new GoLineMessage.Show())));
-        out.add(Fact.of("language", d.language().name()));
-        if (!d.charset().equalsIgnoreCase("UTF-8")) {
+        if (position) {
+          out.add(new Fact("caret", caret(d), Optional.of(new GoLineMessage.Show())));
+        }
+        if (o.bool("status_bar.active_language_button")) {
+          out.add(Fact.of("language", d.language().name()));
+        }
+        if (encoding(o.text("status_bar.active_encoding_button"), d.charset())) {
           out.add(
               new Fact(
                   "encoding",
@@ -65,7 +71,7 @@ public final class Status {
                       new EncodingMessage.Show(
                           d.dirty() ? EncodingPicker.Mode.SAVE : EncodingPicker.Mode.REOPEN))));
         }
-        if (!d.eol().equals("\n")) {
+        if (!d.eol().equals("\n") || o.bool("status_bar.line_endings_button")) {
           out.add(Fact.of("ends", ends(d.eol())));
         }
         out.add(Fact.of("indent", d.indent().label()));
@@ -103,6 +109,18 @@ public final class Status {
     int lines = text.lineOf(last) - text.lineOf(start) + 1;
     var chars = c.selected() + (c.selected() == 1 ? " char" : " chars");
     return lines > 1 ? lines + " lines, " + chars : chars;
+  }
+
+  /**
+   * Whether the bar names {@code charset}, as {@code status_bar.active_encoding_button} ({@code
+   * how}) says: always, never, or when it is not UTF-8.
+   */
+  static boolean encoding(String how, String charset) {
+    return switch (how) {
+      case "always" -> true;
+      case "never" -> false;
+      default -> !charset.equalsIgnoreCase("UTF-8");
+    };
   }
 
   /** How the bar names a line break: {@code LF}, {@code CRLF} or {@code CR}. */

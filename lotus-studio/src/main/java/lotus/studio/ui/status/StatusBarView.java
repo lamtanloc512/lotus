@@ -49,7 +49,10 @@ public final class StatusBarView {
     var ui = k.ui();
     var t = k.theme();
     var row = new ArrayList<Node.Keyed<Message>>();
-    ProblemsBar.items(s, k, row);
+    var o = s.inUse().options();
+    if (o.bool("diagnostics.button")) {
+      ProblemsBar.items(s, k, row);
+    }
     var busy = ProblemsBar.activity(s);
     if (busy.isPresent()) {
       row.add(
@@ -80,13 +83,15 @@ public final class StatusBarView {
       row.add((rank > 0 ? rank(box, rank) : box).key(f.key()));
     }
     var terminals = s.terminals();
-    row.add(
-        toggle(
-                k,
-                Icons.TERMINAL,
-                terminals.open() && terminals.shown().isPresent(),
-                new TerminalMessage.Toggle())
-            .key("terminal"));
+    if (o.bool("terminal.button")) {
+      row.add(
+          toggle(
+                  k,
+                  Icons.TERMINAL,
+                  terminals.open() && terminals.shown().isPresent(),
+                  new TerminalMessage.Toggle())
+              .key("terminal"));
+    }
     row.add(toggle(k, Icons.PANEL_RIGHT, false, new WindowMessage.ToggleRight()).key("right"));
     return ui.column(
         k.separator(),
