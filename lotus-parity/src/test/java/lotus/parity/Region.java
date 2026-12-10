@@ -1,12 +1,16 @@
 package lotus.parity;
 
 import static lotus.parity.Finder.around;
+import static lotus.parity.Finder.inside;
 import static lotus.parity.Finder.key;
 import static lotus.parity.Finder.keyStarting;
 import static lotus.parity.Finder.keyed;
+import static lotus.parity.Finder.shaped;
 import static lotus.parity.Finder.text;
+import static lotus.parity.Finder.textStarting;
 
 import java.util.List;
+import lotus.core.Rect;
 import lotus.parity.ParityTest.Scene;
 
 /**
@@ -46,13 +50,43 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
               Scene.BASE,
               around(keyed("caret"::equals), r -> r.width() >= WIDE),
               around(keyed("caret"::equals), r -> r.width() >= WIDE)),
-          new Region("find-bar", Scene.FIND, Finder.NONE, Finder.NONE),
-          new Region("command-palette", Scene.PALETTE, Finder.NONE, Finder.NONE),
-          new Region("go-to-file", Scene.GO_TO_FILE, Finder.NONE, Finder.NONE),
-          new Region("settings", Scene.SETTINGS, Finder.NONE, Finder.NONE),
-          new Region("terminal-panel", Scene.TERMINAL, Finder.NONE, Finder.NONE),
-          new Region("git-page", Scene.GIT, Finder.NONE, Finder.NONE),
-          new Region("split-panes", Scene.SPLIT, Finder.NONE, Finder.NONE));
+          new Region(
+              "find-bar", Scene.FIND, key("FIND"), around(text("Aa"), r -> r.width() >= WIDE)),
+          new Region(
+              "command-palette",
+              Scene.PALETTE,
+              inside(keyed("palette"::equals), shaped(Region::card)),
+              inside(keyed("palette"::equals), shaped(Region::card))),
+          new Region(
+              "go-to-file",
+              Scene.GO_TO_FILE,
+              key("QUICK_OPEN"),
+              inside(keyed("quick-open"::equals), shaped(Region::card))),
+          new Region(
+              "settings",
+              Scene.SETTINGS,
+              inside(keyed("dialog"::equals), keyed("panel"::equals)),
+              inside(keyed("settings"::equals), keyed("panel"::equals))),
+          new Region(
+              "terminal-panel",
+              Scene.TERMINAL,
+              around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200),
+              around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200)),
+          new Region(
+              "git-page",
+              Scene.GIT,
+              around(textStarting("Changes"), r -> r.height() > 300),
+              around(textStarting("Changes"), r -> r.height() > 300)),
+          new Region(
+              "split-panes",
+              Scene.SPLIT,
+              around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
+              around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE)));
+
+  /** A box smaller than the window and tall enough to be a dialog's card. */
+  private static boolean card(Rect r) {
+    return r.width() < ParityTest.WINDOW.width() && r.height() > 100;
+  }
 
   /** The regions compared in {@code scene}. */
   static List<Region> in(Scene scene) {

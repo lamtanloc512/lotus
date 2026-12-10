@@ -21,9 +21,14 @@ final class Fixture {
 
   private Fixture() {}
 
-  /** A new repository in a fresh temporary folder named {@code parity-demo}. */
+  /**
+   * A new repository at {@code <tmp>/lotus-parity/parity-demo}, made afresh: the same path every
+   * run, since both apps show parts of it.
+   */
   static Path repository() throws IOException, InterruptedException {
-    var root = Files.createTempDirectory("parity").toRealPath().resolve("parity-demo");
+    var parent = Path.of(System.getProperty("java.io.tmpdir"), "lotus-parity");
+    ParityTest.wipe(parent);
+    var root = Files.createDirectories(parent).toRealPath().resolve("parity-demo");
     Files.createDirectories(root.resolve("src/demo"));
     Files.writeString(
         root.resolve(FILE),

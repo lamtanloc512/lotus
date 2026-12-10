@@ -53,22 +53,34 @@ interface Finder {
     };
   }
 
-  /** The first finder of {@code finders} that finds something. */
-  static Finder either(Finder... finders) {
-    return root -> {
-      for (var f : finders) {
-        var r = f.find(root);
-        if (r.isPresent()) {
-          return r;
-        }
-      }
-      return Optional.empty();
-    };
+  /**
+   * The first box, in reading order, inside the first box {@code outer} finds (that box left out)
+   * that passes {@code inner}.
+   */
+  static Finder inside(Predicate<LayoutBox<?>> outer, Predicate<LayoutBox<?>> inner) {
+    return root ->
+        first(root, outer)
+            .flatMap(o ->
+                o.children().stream()
+                    .map(c -> first(c, inner))
+                    .flatMap(Optional::stream)
+                    .findFirst())
+            .map(LayoutBox::bounds);
+  }
+
+  /** A box whose bounds pass {@code shape}. */
+  static Predicate<LayoutBox<?>> shaped(Predicate<Rect> shape) {
+    return b -> shape.test(b.bounds());
   }
 
   /** A box holding exactly the text {@code content}. */
   static Predicate<LayoutBox<?>> text(String content) {
     return b -> b.content() instanceof Node.Text<?> t && t.content().equals(content);
+  }
+
+  /** A box holding a text that starts with {@code prefix}. */
+  static Predicate<LayoutBox<?>> textStarting(String prefix) {
+    return b -> b.content() instanceof Node.Text<?> t && t.content().startsWith(prefix);
   }
 
   /** A box whose key's text passes {@code key}. */
