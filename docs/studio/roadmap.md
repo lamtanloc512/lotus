@@ -53,6 +53,14 @@ waits for (`AnswerAgent`); readiness as a message, so naming a model reaches the
 restart; and the AI section of the Settings page (`ai.provider`, `ai.model`, `ai.base_url`,
 `ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
 
-Left: the agent's questions (`AskUserQuestion`), review, setup and MCP, restoring session tabs in the
-workspace file, the agent's palette commands, and parity scenes.
+The review of a session's changes (ADR 0112): the files the agent changed, as the session recorded
+them and as git still lists them, each one's diff read from HEAD against the file on disk, the hunk
+or line picked in it, the files chosen for the commit and its message, and the commit itself, which
+asks git and the folder's status again; a value in `domain.review` with its laws in `ReviewLawsTest`,
+drawn as a dialog over the window with the files beside the diff, opened from the title bar and the
+agent panel. Shots: `studio-review`, `studio-review-chosen`.
+
+Left: the agent's questions (`AskUserQuestion`), line comments on a diff and a review of the whole
+session written by the agent, setup and MCP, restoring session tabs in the workspace file, the
+agent's palette commands, and parity scenes.
 

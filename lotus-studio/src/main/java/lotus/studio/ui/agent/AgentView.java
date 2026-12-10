@@ -20,6 +20,7 @@ import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.markdown.Memo;
+import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.ui.markdown.MarkdownView;
 
 /**
@@ -95,6 +96,11 @@ public final class AgentView {
         ui.row(
                 k.muted("Agent"),
                 ui.spacer(),
+                k.iconButton(
+                    Icons.GIT_PULL_REQUEST,
+                    new ReviewMessage.Open(a.session().id()),
+                    Kit.Size.XS,
+                    "Review the session's changes"),
                 k.iconButton(Icons.PLUS, new AgentMessage.NewSession(), Kit.Size.XS, "New session"))
             .gap(t.space(2))
             .align(Align.CENTER);

@@ -1,0 +1,49 @@
+# 112. Reviewing a session's changes: the session names the files, HEAD against disk draws them
+
+> Vietnamese reader copy: [0112-studio-session-review.vi.md](0112-studio-session-review.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-10
+- **Status:** Proposed (step 17 of ADR 0110's roadmap, first slice built)
+- **Context:** The agent changes files in the open folder, and the user has to read what it did and
+  commit it. Lotuspad keeps that in `Review`, one class of 1,739 lines that reaches git, the model
+  and the view from one place. Lotus Studio's layers (ADR 0110) separate those, and the agent's
+  session is already a value (ADR 0111). What is missing is where the review's three answers come
+  from: which files a session changed, what one file's change looks like, and what a commit takes.
+
+  `infrastructure.agent.AgentPort` reports a run and nothing else; it has no list of files. The
+  session does: the engine reports every file it writes as `AgentEvent.FileChanged`, and
+  `Session.apply` keeps them in `Session.changes`, each with its text before the session first
+  touched it and its text now.
+
+## Decision
+
+**The session names the files; git and the disk draw them; git commits them.** Each is a request
+done by a performer, so the panel never does I/O (ADR 0110).
+
+- **The list is the session's `changes`.** `ReviewMessage.Open(session)` takes the paths the session
+  recorded, in the order it first changed them, and asks `ReviewRequest.ListChanged(folder, paths)`
+  for the ones `git status` still lists. A file the session put back, or one already committed,
+  drops out; outside a repository the paths come back as they were and the panel still shows them.
+- **A file's diff is its text in HEAD against the file on disk**, built with `LineDiff` and
+  `Patch.of`. Not `git diff`: that leaves out a file a session created (no text in the index) or
+  deleted (no file), which are the two cases an agent produces most. A file whose two sides come to
+  more than 20,000 lines says so instead of being diffed, so one generated file cannot hold the
+  panel.
+- **A commit stages the chosen paths and commits the index** (`git add` then `git commit`), answers
+  the commit's object id, closes the panel, says the commit in the notice and asks the folder's
+  status again. It records the whole index, as git does, so anything already staged goes with these
+  files; the panel says so.
+- **The panel is one value.** `domain.review.Review` holds the files, the one shown, its patch, the
+  hunk or line picked in it, the files chosen for the commit, the message and what failed; its laws
+  are in `ReviewLawsTest`. `Studio.review` is `Optional<Review>`, the shape a dialog has there, and
+  it is drawn by `ui.review.ReviewView` as files beside the diff with the commit row under them.
+  The title bar and the agent's panel each carry the button that opens it.
+
+## Consequences
+
+- A file a shell command changed is not in the list: the engine reports edits it makes through its
+  own tools, not every byte on disk. The diff still shows disk truth for the files that are listed.
+- Copying is kept honest: the review of a session is one value, its diffs are read when asked for,
+  and a frame rebuilds only the rows in view.
+- Line comments on the diff and a review of the whole session written by the agent remain, in that
+  order; see `docs/studio/roadmap.md`.
