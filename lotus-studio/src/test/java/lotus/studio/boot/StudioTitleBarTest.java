@@ -25,6 +25,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.window.Sidebars;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.workspace.WorkspaceStore;
 import org.junit.jupiter.api.AfterEach;
@@ -34,8 +35,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The title bar end to end, headless: the open files' pills sit in it while the editor is one pane,
  * and move to each pane's own strip when it splits; a pill pressed there shows its file and its
- * close button closes it; the sidebar toggle hides and shows the sidebar; the Agent side of the
- * switch says it is not here yet.
+ * close button closes it; the sidebar toggle hides and shows the sidebar, and its splitter widens
+ * it or, dragged narrow, closes it; the Agent side of the switch says it is not here yet.
  */
 @QuarkusTest
 class StudioTitleBarTest {
@@ -133,5 +134,37 @@ class StudioTitleBarTest {
     assertThat(app.dump()).contains("PROJECT");
     app.clickOn("Agent").settle();
     assertThat(app.state().notice()).contains("Agent view");
+  }
+
+  /** The bounds of the box keyed {@code key}. */
+  private static Rect keyed(LayoutBox<?> box, String key) {
+    if (box.node() instanceof Node.Keyed<?> k && key.equals(k.key().value())) {
+      return box.bounds();
+    }
+    for (var c : box.children()) {
+      var r = keyed(c, key);
+      if (r != null) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void theSplitterWidensTheSidebarAndClosesItWhenDraggedNarrow() {
+    var app = opened();
+    var side = keyed(app.laidOut().root(), "sidebar");
+    var split = keyed(app.laidOut().root(), "splitter");
+    float x = split.x() + split.width() / 2;
+    float y = split.y() + split.height() / 2;
+    app.down(x, y).hover(x + 100, y).up(x + 100, y).settle();
+    var wider = keyed(app.laidOut().root(), "sidebar");
+    assertThat(wider.width()).isGreaterThan(side.width() + 50);
+    assertThat(app.state().sidebarWidth()).isGreaterThan(Sidebars.WIDTH);
+    var moved = keyed(app.laidOut().root(), "splitter");
+    float mx = moved.x() + moved.width() / 2;
+    app.down(mx, y).hover(side.x() + 20, y).up(side.x() + 20, y).settle();
+    assertThat(app.state().sidebar()).isFalse();
+    assertThat(keyed(app.laidOut().root(), "sidebar")).isNull();
   }
 }

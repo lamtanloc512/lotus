@@ -61,9 +61,6 @@ public final class FolderView {
 
   private FolderView() {}
 
-  /** How wide the panel is. */
-  static final float WIDTH = 260;
-
   /** The rows kept by what they show; enough for a panel of many open folders. */
   private static final int KEPT = 16_384;
 
@@ -138,16 +135,15 @@ public final class FolderView {
     var f = s.folder();
     if (f.root().isEmpty()) {
       return ui.column(
-              header(
-                  k,
-                  "No Folder",
-                  ui.row(
-                      k.iconButton(
-                          Icons.FOLDER_OPEN,
-                          (Message) new FilesMessage.Choose(),
-                          Kit.Size.XS,
-                          "Open Folder… (⌘O)"))))
-          .width(WIDTH);
+          header(
+              k,
+              "No Folder",
+              ui.row(
+                  k.iconButton(
+                      Icons.FOLDER_OPEN,
+                      (Message) new FilesMessage.Choose(),
+                      Kit.Size.XS,
+                      "Open Folder… (⌘O)"))));
     }
     var root = f.root().get();
     var shown = s.editors().current().map(Tab::file).filter(p -> inProject(root, p));
@@ -194,7 +190,6 @@ public final class FolderView {
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
     return ui.column(column)
-        .width(WIDTH)
         .onContextMenu(a -> new PanelMessage.ShowMenu(new Panel.OnFolder(root, true), a));
   }
 

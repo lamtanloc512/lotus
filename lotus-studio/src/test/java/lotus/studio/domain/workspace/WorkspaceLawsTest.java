@@ -75,11 +75,13 @@ class WorkspaceLawsTest {
                 .as((split, axis, ratio, focus) -> split ? split(w, axis, ratio, focus) : w))
         .flatMap(w ->
             Combinators.combine(
-                    paths().optional().list().ofMaxSize(3), Arbitraries.integers().between(-1, 3))
-                .as((shells, shell) -> shells(w, shells, shell)));
+                    paths().optional().list().ofMaxSize(3),
+                    Arbitraries.integers().between(-1, 3),
+                    Arbitraries.integers().between(0, 600))
+                .as((shells, shell, sidebar) -> shells(w, shells, shell, sidebar)));
   }
 
-  private static Snapshot shells(Snapshot w, List<Optional<Path>> shells, int shell) {
+  private static Snapshot shells(Snapshot w, List<Optional<Path>> shells, int shell, int sidebar) {
     return new Snapshot(
         w.tabs(),
         w.shown(),
@@ -89,7 +91,18 @@ class WorkspaceLawsTest {
         w.search(),
         w.panes(),
         shells,
-        shell);
+        shell,
+        sidebar);
+  }
+
+  /** A workspace file of version 3, written before the sidebar's width was kept, still reads. */
+  @Example
+  void aFileOfVersionThreeStillReadsAndKeepsNoSidebarWidth() {
+    var text = Snapshot.HEADER_3 + "\ntab 0 3 0 - /p/a.txt\nshell /p\nshell-shown 0\n";
+    var w = Snapshot.decode(text).fold(x -> x, err -> null);
+    assertThat(w.shells()).hasSize(1);
+    assertThat(w.sidebar()).isZero();
+    assertThat(Snapshot.decode(Snapshot.HEADER_3 + "\nsidebar 300\n").isOk()).isFalse();
   }
 
   /** A workspace file of version 2, written before shells were kept, still reads, with none. */

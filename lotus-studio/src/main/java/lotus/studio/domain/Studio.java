@@ -30,6 +30,7 @@ import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.toasts.Toasts;
+import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.workspace.Workbench;
 
 /**
@@ -56,6 +57,8 @@ import lotus.studio.domain.workspace.Workbench;
  * @param preview the Markdown preview beside the editor
  * @param extensions the extensions picker (Open VSX or the installed ones), while open
  * @param sidebar whether the sidebar (the folder panel, the Git or the Search page) is shown
+ * @param sidebarWidth the sidebar's width in logical pixels, {@link Sidebars#MIN} to {@link
+ *     Sidebars#MAX}
  * @param project what the open folder's {@code .lotuspad/settings.json} sets over the user's
  *     settings ({@link #inUse})
  * @param menu the right-click menu open over the window, or empty
@@ -88,6 +91,7 @@ public record Studio(
     Preview preview,
     Optional<ExtensionsPanel> extensions,
     boolean sidebar,
+    int sidebarWidth,
     Layer project,
     Optional<ContextMenu> menu,
     Optional<String> goToLine,
@@ -100,6 +104,7 @@ public record Studio(
   public Studio {
     Objects.requireNonNull(settings, "settings");
     Objects.requireNonNull(imported, "imported");
+    sidebarWidth = Sidebars.clamp(sidebarWidth);
     Objects.requireNonNull(picker, "picker");
     Objects.requireNonNull(folder, "folder");
     Objects.requireNonNull(editors, "editors");
@@ -149,6 +154,7 @@ public record Studio(
         Preview.NONE,
         Optional.empty(),
         true,
+        Sidebars.WIDTH,
         Layer.EMPTY,
         Optional.empty(),
         Optional.empty(),
@@ -223,6 +229,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -255,6 +262,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -287,6 +295,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -319,6 +328,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -351,6 +361,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -383,6 +394,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -415,6 +427,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -447,6 +460,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -479,6 +493,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -511,6 +526,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -543,6 +559,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -575,6 +592,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -607,6 +625,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -639,6 +658,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -671,6 +691,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -703,6 +724,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -735,6 +757,7 @@ public record Studio(
         p,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -767,6 +790,7 @@ public record Studio(
         preview,
         x,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -775,6 +799,45 @@ public record Studio(
         history,
         toasts,
         pickers);
+  }
+
+  /**
+   * This state with the sidebar {@code width} wide, kept within {@link Sidebars#MIN} and {@link
+   * Sidebars#MAX}.
+   */
+  public Studio sidebarWidth(int width) {
+    return Sidebars.clamp(width) == sidebarWidth
+        ? this
+        : new Studio(
+            settings,
+            systemDark,
+            imported,
+            picker,
+            folder,
+            editors,
+            commands,
+            quickOpen,
+            encoding,
+            terminals,
+            tasks,
+            find,
+            notice,
+            settingsPage,
+            workbench,
+            git,
+            lsp,
+            preview,
+            extensions,
+            sidebar,
+            Sidebars.clamp(width),
+            project,
+            menu,
+            goToLine,
+            tabSyntax,
+            outlinePage,
+            history,
+            toasts,
+            pickers);
   }
 
   public Studio sidebar(boolean shown) {
@@ -799,6 +862,7 @@ public record Studio(
         preview,
         extensions,
         shown,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -833,6 +897,7 @@ public record Studio(
             preview,
             extensions,
             sidebar,
+            sidebarWidth,
             p,
             menu,
             goToLine,
@@ -865,6 +930,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         x,
         goToLine,
@@ -897,6 +963,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         x,
@@ -929,6 +996,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -961,6 +1029,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -993,6 +1062,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -1025,6 +1095,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,
@@ -1057,6 +1128,7 @@ public record Studio(
         preview,
         extensions,
         sidebar,
+        sidebarWidth,
         project,
         menu,
         goToLine,

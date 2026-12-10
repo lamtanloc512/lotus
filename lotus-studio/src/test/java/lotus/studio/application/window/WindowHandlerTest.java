@@ -3,9 +3,11 @@ package lotus.studio.application.window;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import lotus.api.Cmd;
+import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
@@ -52,5 +54,30 @@ class WindowHandlerTest {
     var next = handler.update(s, new WindowMessage.ShowEditor());
     assertThat(next.state()).isEqualTo(s);
     assertThat(next.cmd()).isInstanceOf(Cmd.None.class);
+  }
+
+  private static WindowMessage.ResizeSidebar dragTo(float x) {
+    var within = new Drag.Room(0, 0, 1200, 800);
+    return new WindowMessage.ResizeSidebar(
+        new Drag(Drag.Phase.MOVE, 0, 0, x, 400, within), 48, 456);
+  }
+
+  /**
+   * Dragging the splitter sets the width, held within the most the row leaves; well below the least
+   * it closes the sidebar, and the same drag coming back opens it again.
+   */
+  @Example
+  void theSplitterResizesClosesAndOpensTheSidebar() {
+    var wider = handler.update(start(), dragTo(348));
+    assertThat(wider.state().sidebarWidth()).isEqualTo(300);
+    assertThat(wider.cmd()).isInstanceOf(Cmd.None.class);
+    assertThat(handler.update(start(), dragTo(1100)).state().sidebarWidth()).isEqualTo(520);
+    assertThat(handler.update(start(), dragTo(160)).state().sidebarWidth()).isEqualTo(Sidebars.MIN);
+    var closed = handler.update(wider.state(), dragTo(80)).state();
+    assertThat(closed.sidebar()).isFalse();
+    assertThat(closed.sidebarWidth()).isEqualTo(300);
+    var open = handler.update(closed, dragTo(298)).state();
+    assertThat(open.sidebar()).isTrue();
+    assertThat(open.sidebarWidth()).isEqualTo(250);
   }
 }

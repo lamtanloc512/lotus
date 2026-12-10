@@ -49,9 +49,6 @@ public final class GitPageView {
 
   private GitPageView() {}
 
-  /** How wide the page is: the folder panel's width. */
-  static final float WIDTH = 260;
-
   /** What the page was last drawn from, and what it drew. */
   private record Drawn(
       Optional<Repo> repo, GitState.Run run, GitPage page, Theme theme, Node<Message> node) {}
@@ -89,9 +86,9 @@ public final class GitPageView {
                   ui.column(k.text(why, Type.SM).color(t.mutedForeground()))
                       .padding(Insets.all(t.space(4))))
               .grow(1);
-      return ui.column(empty).width(WIDTH);
+      return ui.column(empty);
     }
-    return ui.column(page(g.repo().get(), g.page(), k).grow(1)).width(WIDTH);
+    return ui.column(page(g.repo().get(), g.page(), k).grow(1));
   }
 
   /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs. */
