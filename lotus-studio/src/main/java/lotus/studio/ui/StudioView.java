@@ -1,0 +1,230 @@
+package lotus.studio.ui;
+
+import java.util.ArrayList;
+import java.util.List;
+import lotus.api.Align;
+import lotus.api.Axis;
+import lotus.api.Insets;
+import lotus.api.Keystroke;
+import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Style;
+import lotus.api.Ui;
+import lotus.kit.Kit;
+import lotus.kit.Type;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.commands.CommandsMessage;
+import lotus.studio.domain.commands.Keymap;
+import lotus.studio.domain.commands.StudioCommands;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.window.Sidebars;
+import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.ui.commands.PaletteView;
+import lotus.studio.ui.common.ActivityBar;
+import lotus.studio.ui.editor.EditorBars;
+import lotus.studio.ui.encoding.EncodingPickerView;
+import lotus.studio.ui.extensions.ExtensionsView;
+import lotus.studio.ui.files.FolderView;
+import lotus.studio.ui.git.GitDiffView;
+import lotus.studio.ui.git.GitPageView;
+import lotus.studio.ui.lsp.CodeView;
+import lotus.studio.ui.lsp.SymbolsView;
+import lotus.studio.ui.lsp.TrustView;
+import lotus.studio.ui.markdown.PreviewView;
+import lotus.studio.ui.menus.MenuView;
+import lotus.studio.ui.outline.OutlineView;
+import lotus.studio.ui.panes.PaneView;
+import lotus.studio.ui.pickers.TitlePickerView;
+import lotus.studio.ui.search.SearchView;
+import lotus.studio.ui.settings.SettingsView;
+import lotus.studio.ui.status.ServersBar;
+import lotus.studio.ui.status.StatusBarView;
+import lotus.studio.ui.tasks.TasksView;
+import lotus.studio.ui.terminal.TerminalView;
+import lotus.studio.ui.theme.PickerView;
+import lotus.studio.ui.toasts.ToastsView;
+import lotus.studio.ui.window.TitleBarView;
+
+/**
+ * Lotus Studio's window, on the window's own colour: the title bar at the top ({@link
+ * TitleBarView}), then the activity bar, the sidebar's page as a card while shown, and the content
+ * card: Go to File or the find bar across its top when open ({@link EditorBars}), the editor's
+ * panes (the page while no file is open) with the Markdown preview beside them when open, the
+ * terminal panel under them when open, and the status bar at its bottom, in the worn look; over it
+ * the Settings page, the theme picker, the extensions picker, the encoding picker, the command
+ * palette or Run Task when open. The root is always a stack, so a layer opening never moves the
+ * page in the tree, and holds the key map's bindings ({@link StudioCommands}), so they work with
+ * nothing focused. Pure view.
+ */
+public final class StudioView {
+
+  private StudioView() {}
+
+  /** The editor's page while no folder is open: one way to open one. */
+  private static Node<Message> openFolder(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.column(
+            ui.spacer(),
+            k.muted("Open a folder to start"),
+            ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose()), k.muted("⌘O"))
+                .gap(t.space(2))
+                .align(Align.CENTER),
+            ui.spacer())
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .grow(1)
+        .background(t.background());
+  }
+
+  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private static Node<Message> hints(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.column(
+            ui.spacer(),
+            ui.row(
+                ui.spacer(),
+                ui.column(
+                        k.heading("Lotus Studio", Type.XL),
+                        k.muted("A plain text editor, built with lotus-ui."),
+                        k.space(2),
+                        hint(k, "mod-n", "New file"),
+                        hint(k, "mod-p", "Open a file from the folder"),
+                        hint(k, "mod-b", "Show or hide the folder panel"),
+                        hint(k, "mod-f", "Find and replace"))
+                    .gap(t.space(2)),
+                ui.spacer()),
+            ui.spacer())
+        .grow(1)
+        .background(t.background());
+  }
+
+  private static Node<Message> hint(Kit<Message> k, String keystroke, String what) {
+    var platform = Platform.current();
+    return k.ui()
+        .row(
+            k.kbd(Keystroke.parse(keystroke, platform).label(platform)).width(56),
+            k.text(what, Type.SM))
+        .gap(k.theme().space(3))
+        .align(Align.CENTER);
+  }
+
+  /** The window for {@code s}. */
+  public static Node<Message> view(Studio s, Ui<Message> ui) {
+    var k = new Kit<>(ui, s.look().theme());
+    var t = k.theme();
+    var page = s.folder().root().isEmpty() ? openFolder(k) : hints(k);
+    var layers = new ArrayList<Node.Keyed<Message>>();
+    var area = PaneView.area(s, k, page);
+    var main =
+        PreviewView.side(s, k).map(preview -> ui.row(area, preview)).orElseGet(() -> ui.row(area));
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    parts.add(ActivityBar.view(s, k).key("activity"));
+    if (s.sidebar()) {
+      parts.add(
+          card(sidebar(s, k), k).width(s.sidebarWidth()).shrinkTo(Sidebars.MIN).key("sidebar"));
+      float lead = ActivityBar.WIDTH + SPLITTER / 2;
+      float others = ActivityBar.WIDTH + CONTENT_BASIS + SPLITTER;
+      parts.add(
+          ui.row()
+              .width(SPLITTER)
+              .onDrag(Axis.ROW, d -> new WindowMessage.ResizeSidebar(d, lead, others))
+              .key("splitter"));
+    }
+    parts.add(content(s, k, main).key("content"));
+    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), 0));
+    layers.add(
+        ui.column(TitleBarView.view(s, k).key("title"), below.grow(1).key("below"))
+            .background(t.muted())
+            .key("window"));
+    CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
+    SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
+    PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
+    ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
+    EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));
+    PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
+    TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
+    SymbolsView.layer(s, k).ifPresent(l -> layers.add(l.key("symbols")));
+    PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
+    FolderView.menu(s, k).ifPresent(l -> layers.add(l.key("panel-menu")));
+    FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
+    GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
+    GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
+    TrustView.layer(s, k).ifPresent(l -> layers.add(l.key("trust")));
+    ToastsView.layer(s, k).ifPresent(l -> layers.add(l.key("toasts")));
+    MenuView.layer(s, k).ifPresent(l -> layers.add(l.key("menu")));
+    TitlePickerView.layer(s, k).ifPresent(l -> layers.add(l.key("title-picker")));
+    ServersBar.menu(s, k).ifPresent(l -> layers.add(l.key("servers-menu")));
+    return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
+  }
+
+  /** The room between the sidebar's card and the content's. */
+  static final float SPLITTER = 8;
+
+  /**
+   * The width the content card starts from before it grows into the room the sidebar leaves, so a
+   * long line in it never pushes the sidebar.
+   */
+  static final float CONTENT_BASIS = 360;
+
+  /**
+   * The page the sidebar shows: the Outline, the Git or the Search page while shown, else the
+   * files.
+   */
+  private static Node<Message> sidebar(Studio s, Kit<Message> k) {
+    return OutlineView.panel(s, k)
+        .or(() -> GitPageView.panel(s, k))
+        .or(() -> SearchView.panel(s, k))
+        .orElseGet(() -> FolderView.panel(s, k));
+  }
+
+  /**
+   * {@code panel} drawn as a card on the window's colour: on the background, rounded, with a border
+   * and a faint shadow.
+   */
+  private static Node.Box<Message> card(Node<Message> panel, Kit<Message> k) {
+    var t = k.theme();
+    var box = panel instanceof Node.Box<Message> b ? b : k.ui().column(panel);
+    return box.radius(t.radiusXl())
+        .border(1, t.border())
+        .background(t.background())
+        .shadow(k.shadowXs())
+        .clip();
+  }
+
+  /**
+   * The content card: the editor's bar, {@code main}, the terminal panel under it when open, and
+   * the status bar at the bottom. Always a column, so the panel opening never moves the editor in
+   * the tree.
+   */
+  private static Node.Box<Message> content(Studio s, Kit<Message> k, Node.Box<Message> main) {
+    var ui = k.ui();
+    var panel = TerminalView.panel(s, k);
+    var status = StatusBarView.view(s, k).key("status");
+    var bar = EditorBars.view(s, k);
+    var column =
+        panel.isPresent()
+            ? ui.column(
+                bar.key("bar"), main.grow(1).key("main"), panel.get().key("terminal"), status)
+            : ui.column(bar.key("bar"), main.grow(1).key("main"), status);
+    return card(column.grow(1).width(CONTENT_BASIS), k);
+  }
+
+  /**
+   * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
+   * to say which strokes of a sequence wait for the rest; Escape closes the Settings dialog while
+   * it is open, whatever has focus.
+   */
+  private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
+    for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
+      root = root.onKey(key.keystroke(), key.message());
+    }
+    var escape = SettingsView.escape(s);
+    if (escape.isPresent()) {
+      root = root.onKey("escape", escape.get());
+    }
+    return root.onChord(CommandsMessage.Waiting::new);
+  }
+}

@@ -1,0 +1,1088 @@
+package lotus.studio.boot;
+
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import lotus.api.Anchor;
+import lotus.api.Axis;
+import lotus.api.Drag;
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.api.Result;
+import lotus.api.TextRange;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.render.Snapshot;
+import lotus.studio.Pngs;
+import lotus.studio.application.Inbox;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Panes;
+import lotus.studio.domain.extensions.ExtensionsMessage;
+import lotus.studio.domain.filegit.FileGitMessage;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.git.Blamed;
+import lotus.studio.domain.git.ChangesMessage;
+import lotus.studio.domain.git.GitPage;
+import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.git.HunkMessage;
+import lotus.studio.domain.lsp.Goal;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.ReferencesMessage;
+import lotus.studio.domain.lsp.ServersMessage;
+import lotus.studio.domain.lsp.Trust;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.outline.OutlineMessage;
+import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.search.FindMessage;
+import lotus.studio.domain.search.Phase;
+import lotus.studio.domain.search.ProjectSearchMessage;
+import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.terminal.TermTab;
+import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.lsp.FakeDownloads;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Lotus Studio drawn to PNG, to look at by eye: {@code -Dlotus.shots=dir} writes the window, the
+ * picker open, a folder open with two folders unfolded, the command palette open and filtered, Go
+ * to File empty and filtered, ⌘K waiting for its second stroke, and the picker after ↓ ↓ wearing
+ * another theme, then a Java file in four looks, the status bar of a Windows 1252 file, its
+ * encoding picker, a picture fitted and at its own size, a file changed on disk and gone, the find
+ * bar finding and replacing, the Search page with results, Run Task listing a Makefile's targets,
+ * and the terminal panel with a finished task's output. Skipped without the property.
+ */
+@QuarkusTest
+class StudioShotsTest {
+
+  @Inject StudioHome folder;
+  @Inject Instance<Program<Studio, Message>> programs;
+  @Inject Inbox inbox;
+
+  @Test
+  void shots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      write(out, "studio", app, text);
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new FilesMessage.Toggle(here.resolve("src"))).settle();
+      app.send(new FilesMessage.Toggle(here.resolve("src/main"))).settle();
+      app.send(new FilesMessage.Select(here.resolve("pom.xml"))).settle();
+      write(out, "studio-folder", app, text);
+      app.type("<!-- edited -->").key("mod-w").settle();
+      write(out, "studio-asking", app, text);
+      app.key("escape").settle();
+      app.key("mod-shift-p").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-palette", app, text);
+      app.type("s").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-palette-typed", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.key("mod-p").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-quick-open", app, text);
+      app.type("stdview").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-quick-open-typed", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.key("mod-k").settle();
+      write(out, "studio-chord", app, text);
+      app.key("mod-t").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picker", app, text);
+      app.key("down").key("down").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picker-worn", app, text);
+      app.send(new ThemeMessage.Close()).settle();
+      app.send(
+              new EditorMessage.Open(here.resolve("src/main/java/lotus/studio/domain/Studio.java")))
+          .settle();
+      for (var look : List.of("light-modern", "dark-modern", "lotus-light", "lotus-dark")) {
+        app.send(new ThemeMessage.Show())
+            .settle()
+            .send(new ThemeMessage.Pick(new ThemeChoice.Bundled(look)))
+            .settle()
+            .advance(Duration.ofSeconds(1))
+            .settle();
+        write(out, "studio-java-" + look, app, text);
+      }
+      var scratch = Files.createTempDirectory("studio-shots");
+      var latin = scratch.resolve("latin.txt");
+      Files.write(latin, "café\r\nnaïve\r\n".getBytes(Charset.forName("windows-1252")));
+      var png = scratch.resolve("gradient.png");
+      Files.write(png, Pngs.png(320, 200));
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      app.send(
+              new EditorMessage.Open(here.resolve("src/main/java/lotus/studio/domain/Studio.java")))
+          .settle();
+      app.key("mod-f").settle().type("notice").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-find", app, text);
+      app.key("mod-g").settle().key("mod-alt-f").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-find-replace", app, text);
+      app.key("escape").settle();
+      app.key("mod-shift-f").settle().type("Finding").key("enter").settle();
+      var searched = Instant.now().plus(Duration.ofSeconds(30));
+      while (!(app.state().find().project().phase() instanceof Phase.Done)
+          && Instant.now().isBefore(searched)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(20);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-search", app, text);
+      app.send(new ProjectSearchMessage.Hide()).settle();
+      app.send(new EditorMessage.Open(latin)).settle().key("down").key("end").settle();
+      write(out, "studio-status", app, text);
+      app.clickOn("Windows 1252").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-encoding", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new EditorMessage.Open(png)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picture", app, text);
+      app.clickOn("100%").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-picture-100", app, text);
+      var notes = scratch.resolve("notes.txt");
+      Files.writeString(notes, "first line\nsecond line\n");
+      app.send(new EditorMessage.Open(notes)).settle().type("mine: ").settle();
+      Files.writeString(notes, "first line\nchanged by someone else\n");
+      app.send(new FilesMessage.Changed(Set.of(scratch))).settle();
+      write(out, "studio-changed-on-disk", app, text);
+      app.clickOn("Keep Mine").settle();
+      Files.delete(notes);
+      app.send(new FilesMessage.Changed(Set.of(scratch))).settle();
+      write(out, "studio-gone", app, text);
+      Files.writeString(
+          scratch.resolve("Makefile"), "build:\n\t@echo built\ntest:\n\t@echo tested\n");
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.key("mod-shift-r").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-run-task", app, text);
+      app.key("escape").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(
+              new TerminalMessage.Run(
+                  "make: build",
+                  "printf 'Compiling 12 files\\n\\033[32mBUILD SUCCESS\\033[0m\\n'; ls"))
+          .settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(30));
+      while (app.state().terminals().shown().map(TermTab::running).orElse(true)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(50);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-terminal", app, text);
+      try (var walk = Files.walk(scratch)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * The folder panel read as a project: this module's tree with its source roots and a compacted
+   * package, a file's menu, the name field, the alert before a delete, and a Node project's
+   * External Libraries open.
+   */
+  @Test
+  void treeShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      for (var d : List.of("src", "src/main", "src/main/java", "src/test", "src/test/java")) {
+        app.send(new FilesMessage.Toggle(here.resolve(d))).settle();
+      }
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree", app, text);
+      PanelRows.rightClick(app, "pom.xml").advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-menu", app, text);
+      app.clickOn("Rename…").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-rename", app, text);
+      app.key("escape").settle();
+      PanelRows.rightClick(app, "pom.xml").clickOn("Delete…").settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-delete", app, text);
+      app.clickOn("Cancel").settle().advance(Duration.ofSeconds(1)).settle();
+      var node = Files.createTempDirectory("studio-node").toRealPath();
+      Files.writeString(
+          node.resolve("package.json"),
+          "{\"dependencies\":{\"react\":\"^18.0.0\",\"@types/node\":\"^20.0.0\"},"
+              + "\"devDependencies\":{\"vitest\":\"^1.0.0\"}}");
+      for (var p : List.of("react", "@types/node")) {
+        var lib = Files.createDirectories(node.resolve("node_modules").resolve(p));
+        Files.writeString(lib.resolve("package.json"), "{\"version\":\"18.3.1\"}");
+        Files.writeString(lib.resolve("index.js"), "module.exports = {};\n");
+      }
+      Files.createDirectories(node.resolve("src"));
+      Files.writeString(node.resolve("src/main.ts"), "export {};\n");
+      app.send(new FilesMessage.Open(node)).settle();
+      app.clickOn("External Libraries").settle();
+      app.clickOn("dependencies").settle();
+      app.clickOn("devDependencies").settle();
+      app.clickOn("@types").settle();
+      app.clickOn("react").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-libraries", app, text);
+      try (var walk = Files.walk(node)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * A Java project's External Libraries (ADR 0100), with {@link FakeLanguages} as its Java server:
+   * the JDK and a Maven jar opened down to a type, which is open read-only beside.
+   */
+  @Test
+  void jvmLibrariesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    servers.reset();
+    var project = Files.createTempDirectory("studio-jvm-shots").toRealPath();
+    Files.writeString(
+        project.resolve("pom.xml"), "<project><artifactId>app</artifactId></project>");
+    Files.createDirectories(project.resolve("src/main/java"));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var jvm = new JvmProject();
+        var text = SkiaText.of(theme.fonts().sans())) {
+      jvm.serve(servers, project);
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "jdtls"))).settle();
+      clickWhenShown(app, "External Libraries");
+      clickWhenShown(app, "JDK 25.0.1");
+      clickWhenShown(app, "Maven");
+      clickWhenShown(app, JvmProject.GSON);
+      clickWhenShown(app, "com");
+      clickWhenShown(app, "google");
+      clickWhenShown(app, "gson");
+      clickWhenShown(app, "Gson.java");
+      var deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (app.state().editors().shown().isEmpty() && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(100)).settle();
+        Thread.sleep(20);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm", app, text);
+      app.send(new EditorMessage.Save()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm-readonly", app, text);
+    } finally {
+      servers.reset();
+      try (var walk = Files.walk(project)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * The Settings page: General, Editor with trimming on, Panels in a dark look, and a search; then
+   * the window as a quit left it, brought back at the next launch with its unsaved file.
+   */
+  @Test
+  void settingsShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings", app, text);
+      app.clickOn("Reset").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-reset", app, text);
+      app.send(new SettingsMessage.Reset(false)).settle();
+      app.clickOn("Editor").settle();
+      app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-editor", app, text);
+      app.send(new ThemeMessage.Show()).settle();
+      app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
+      app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-panels-dark", app, text);
+      app.send(new SettingsMessage.Search("save")).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-search", app, text);
+      app.key("escape").settle();
+      var scratch = Files.createTempDirectory("studio-left").toRealPath();
+      var notes = scratch.resolve("notes.md");
+      Files.writeString(notes, "# Notes\n\nkept across launches\n");
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.send(new FilesMessage.Select(notes)).settle();
+      app.key("down").key("down").type("Unsaved: ").settle();
+      app.key("mod-q").settle();
+      var next =
+          Headless.start(programs.get(), Size.of(1000, 700), text, Platform.MAC)
+              .settle()
+              .advance(Duration.ofSeconds(1))
+              .settle();
+      write(out, "studio-restored", next, text);
+      try (var walk = Files.walk(scratch)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * What the Settings page promises: a project's settings file setting the folder panel's compact
+   * packages over the user's, the page's Panels section saying so, an untitled document typed in,
+   * and Save As's bar asking for its path.
+   */
+  @Test
+  void promisesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    var scratch = Files.createTempDirectory("studio-promises").toRealPath();
+    Files.createDirectories(scratch.resolve(".lotuspad"));
+    Files.writeString(
+        scratch.resolve(".lotuspad/settings.json"),
+        "{\"project_panel\": {\"compact_packages\": false}}\n");
+    Files.createDirectories(scratch.resolve("src/main/java/app"));
+    Files.writeString(scratch.resolve("src/main/java/app/Main.java"), "package app;\n");
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.key("mod-comma").settle();
+      app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-project", app, text);
+      app.key("escape").settle();
+      app.send(new EditorMessage.New()).settle();
+      app.type("A note not saved yet").settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-untitled", app, text);
+      app.key("mod-s").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-save-as", app, text);
+    } finally {
+      try (var walk = Files.walk(scratch)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * Split panes: a Java file beside itself, then a third pane below the right one, a divider
+   * dragged, a tab being dragged onto a pane's edge, and the panes in a dark look.
+   */
+  @Test
+  void panesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1200, 760), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      var java = here.resolve("src/main/java/lotus/studio/domain/editor/Panes.java");
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.send(new EditorMessage.Open(java)).settle();
+      app.key("mod-backslash").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-panes-split", app, text);
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.key("mod-k").key("down").settle();
+      var split = app.state().editors().panes().splits().getFirst();
+      app.send(
+              new PanesMessage.Resize(
+                  split.id(),
+                  split.axis(),
+                  new Drag(
+                      Drag.Phase.MOVE, 0, 0, 261 + 939 * 0.4f, 0, new Drag.Room(261, 0, 939, 734))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-panes-three", app, text);
+      var p = app.state().editors().panes();
+      var first = p.leaves().getFirst();
+      app.send(
+              new PanesMessage.DragTab(
+                  first.id(),
+                  java,
+                  new Drag(
+                      Drag.Phase.MOVE,
+                      0,
+                      0,
+                      0,
+                      0,
+                      Drag.Room.NONE,
+                      List.of(new Panes.Target(first.id(), Panes.Zone.BOTTOM)))))
+          .settle();
+      write(out, "studio-panes-dragging", app, text);
+      app.send(
+              new PanesMessage.DragTab(
+                  first.id(),
+                  java,
+                  new Drag(Drag.Phase.END, 0, 0, 0, 0, Drag.Room.NONE, List.of())))
+          .settle();
+      app.send(new ThemeMessage.Show()).settle();
+      app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
+      app.key("escape").settle();
+      write(out, "studio-panes-dark", app, text);
+    }
+  }
+
+  /**
+   * Lotuspad's editor commands: Go to Line with a place typed, the editor's right-click menu, a
+   * tab's menu, the Editor Layout menu, three columns, and the code zoomed in and wrapped. Skipped
+   * without the property.
+   */
+  @Test
+  void commandsShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1200, 760), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      var java = here.resolve("src/main/java/lotus/studio/domain/editor/Panes.java");
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.send(new EditorMessage.Open(java)).settle();
+      app.key("ctrl-g").settle();
+      app.type("42:7").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-commands-go-to-line", app, text);
+      app.key("enter").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Text(), new Anchor(520, 300, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-text-menu", app, text);
+      app.send(new MenuMessage.Close()).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.OnTab(java), new Anchor(500, 40, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-tab-menu", app, text);
+      app.send(new MenuMessage.Close()).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Layout(), new Anchor(1080, 36, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-layout-menu", app, text);
+      app.send(new MenuMessage.Pick(new PanesMessage.Layout(3, Axis.ROW)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-three-columns", app, text);
+      app.send(new PanesMessage.Layout(1, Axis.ROW)).settle();
+      app.key("mod-equal").key("mod-equal").key("mod-equal").settle();
+      app.key("mod-k").key("z").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-commands-zoomed-wrapped", app, text);
+      app.key("mod-0").key("mod-k").key("z").settle();
+    }
+  }
+
+  @Inject FakeLanguages servers;
+
+  /**
+   * The servers Lotus Studio fetches itself, with {@link FakeLanguages} and the network faked: a
+   * fetch under way in a pinned notification and the status bar, the server ready, the Language
+   * servers page, a language with none installed offered with its install line and named in the
+   * status bar, the servers' menu, and the question before a project's settings run a program.
+   * Skipped without the property.
+   */
+  @Test
+  void serversShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    servers.reset();
+    servers.javaFetchedThrough(FakeDownloads.jdtls(folder.root(), "1.64.0-202612022318"));
+    var project = Files.createTempDirectory("studio-servers-shots").toRealPath();
+    var main = project.resolve("Main.java");
+    Files.writeString(main, "package app;\n\nclass Main {}\n");
+    var kt = project.resolve("Main.kt");
+    Files.writeString(kt, "fun main() {}\n");
+    inbox.drain();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var held =
+          new Program<Studio, Message>(
+              program.init(),
+              program.initCmd(),
+              program.view(),
+              (s, m) -> {
+                var next = program.update().apply(s, m);
+                return m instanceof ServersMessage.Install ? Next.of(next.state()) : next;
+              },
+              program.faults(),
+              program.joins());
+      var fetching = Headless.start(held, Size.of(1100, 700), text, Platform.MAC).settle();
+      fetching.send(new FilesMessage.Open(project)).settle();
+      fetching.send(new ServersMessage.Install("scala")).settle();
+      fetching
+          .send(
+              new ServersMessage.Advanced(
+                  "scala", "Metals", new Managed.Progress(Managed.Phase.DOWNLOADING, 42, 100)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-servers-installing", fetching, text);
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new EditorMessage.Open(main)).settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (!(app.state().lsp().installs().of("java") instanceof Managed.Installed)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(20);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-ready", app, text);
+      app.send(new LspMessage.ShowServers()).settle();
+      deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (app.state().lsp().installs().inventory().entries().isEmpty()
+          && Instant.now().isBefore(deadline)) {
+        Thread.sleep(20);
+        app.settle();
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-servers", app, text);
+      app.key("escape").settle();
+      app.advance(Duration.ofSeconds(10)).settle();
+      app.send(new EditorMessage.Open(kt)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-missing", app, text);
+      app.clickOn("Kotlin server").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-menu", app, text);
+      app.send(new LspMessage.CloseServerMenu()).settle().advance(Duration.ofSeconds(10)).settle();
+      var file = project.resolve(".lotuspad/servers.json");
+      var says = "{\"java\": {\"command\": [\"./tools/jdtls\", \"--serve\"]}}";
+      app.send(
+              new LspMessage.Event(
+                  new Lsp.Untrusted(
+                      new Trust.Question(
+                          Trust.Source.of(file, says),
+                          List.of(new Trust.Program("java", "./tools/jdtls --serve"))))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-trust", app, text);
+    }
+    servers.reset();
+    try (var walk = Files.walk(project)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
+  }
+
+  /**
+   * Language servers, with {@link FakeLanguages}: a Java file with an error underlined and counted
+   * in the status bar with its message, the completion list with the chosen row's documentation,
+   * and a hover card. Skipped without the property.
+   */
+  @Test
+  void lspShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    servers.reset();
+    var project = Files.createTempDirectory("studio-lsp-shots").toRealPath();
+    var main = project.resolve("Main.java");
+    Files.writeString(
+        main,
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    int count = \"three\";\n    System.out.println(count);\n  }\n}\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new EditorMessage.Open(main)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "JDT LS"))).settle();
+      app.send(
+              new LspMessage.Event(
+                  new Lsp.Diagnostics(
+                      main,
+                      List.of(
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 16), new Lsp.Pos(4, 23)),
+                              Lsp.Severity.ERROR,
+                              "Type mismatch: cannot convert from String to int",
+                              "Java"),
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13)),
+                              Lsp.Severity.WARNING,
+                              "The value of the local variable count is not used",
+                              "Java")))))
+          .settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems", app, text);
+      servers.completions(
+          List.of(
+              new Lsp.Completion(
+                  "println(String x)",
+                  "void",
+                  "println",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "a",
+                  List.of(),
+                  "Prints a String and then terminates the line.",
+                  0),
+              new Lsp.Completion(
+                  "print(String s)", "void", "print", Lsp.Kind.METHOD, Optional.empty(), "b"),
+              new Lsp.Completion(
+                  "printf(String format, Object... args)",
+                  "PrintStream",
+                  "printf",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "c")));
+      app.send(new LspMessage.CaretAt(new Anchor(380, 180, 1100, 700, 8, 18))).settle();
+      app.send(new LspMessage.Complete()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-completions", app, text);
+      app.key("escape").settle();
+      servers.hover(
+          "```java\nvoid java.io.PrintStream.println(String x)\n```\n"
+              + "Prints a String and then terminates the line. See `print(String)`.");
+      app.send(new LspMessage.Hovered(111, new Anchor(420, 190, 1100, 700, 8, 18))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-hover", app, text);
+      app.send(new LspMessage.Hovered(-2, new Anchor(0, 0, 1100, 700))).settle();
+      servers.references(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-references", app, text);
+      app.key("escape").settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.send(new ReferencesMessage.ShowUsages()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-usages", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      servers.definitions(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.DEFINITION)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-choice", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      app.send(new ReferencesMessage.ShowProblems()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems-tab", app, text);
+      app.send(new EditorMessage.Show(main)).settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(80, 80))).settle();
+      servers.actions(
+          List.of(
+              new Lsp.Action(
+                  "Change type of 'count' to 'String'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action("Remove 'count'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action(
+                  "Extract to constant", "refactor.extract", Optional.empty(), false, 0)));
+      app.key("mod-period").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-actions", app, text);
+      app.key("escape").settle();
+      app.key("f2").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-rename", app, text);
+      app.send(new LspMessage.RenameCancel()).settle();
+      servers.symbols(
+          List.of(
+              new Lsp.Symbol(
+                  "Main",
+                  Lsp.SymbolKind.CLASS,
+                  "app",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(2, 6), new Lsp.Pos(2, 10))),
+                  0),
+              new Lsp.Symbol(
+                  "main(String[])",
+                  Lsp.SymbolKind.FUNCTION,
+                  "Main",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(3, 21), new Lsp.Pos(3, 25))),
+                  1),
+              new Lsp.Symbol(
+                  "count",
+                  Lsp.SymbolKind.VARIABLE,
+                  "main(String[])",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+                  2)));
+      app.send(new LspMessage.Symbols(false)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-symbols", app, text);
+      app.send(new LspMessage.SymbolsClose()).settle();
+      app.type(" ");
+      app.settle().advance(Duration.ofSeconds(1)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-breadcrumbs", app, text);
+      app.send(new OutlineMessage.Show()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-outline", app, text);
+    }
+    servers.reset();
+  }
+
+  /**
+   * The Markdown preview beside a README with headings, a list, a table, a quote, code and links,
+   * in a light and a dark look; then an extension installed from a folder: Select Color Theme
+   * offering and wearing its theme, the installed list, and Open VSX's themes when the network
+   * answers.
+   */
+  @Test
+  void markdownShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var scratch = Files.createTempDirectory("studio-md").toRealPath();
+    var readme = scratch.resolve("README.md");
+    Files.writeString(
+        readme,
+        """
+        # Lotus Studio
+
+        A declarative UI framework for **Java 25**: the UI is a *pure function* of state, drawn \
+        on the GPU. See the [guide](docs/guide.md) or [the website](https://lotus.auvyx.org/).
+
+        ## Build
+
+        - Install a JDK 25
+        - Run `mvn -q verify`
+          - then open a window
+
+        | Module | Role |
+        |---|---|
+        | `lotus.api` | Public types |
+        | `lotus.core` | Layout and runtime |
+
+        > Cost stays flat with the session's length.
+
+        ```java
+        record Counter(int count) {
+          Counter next() { return new Counter(count + 1); }
+        }
+        ```
+        """);
+    var ext = Files.createDirectories(scratch.resolve("midnight/themes"));
+    Files.writeString(
+        ext.getParent().resolve("package.json"),
+        """
+        {"name": "midnight", "publisher": "acme", "displayName": "Acme Midnight",
+         "version": "1.2.0", "contributes": {"themes": [
+           {"label": "Midnight Blue", "uiTheme": "vs-dark", "path": "./themes/blue.json"}]}}
+        """);
+    Files.writeString(
+        ext.resolve("blue.json"),
+        """
+        {"name": "Midnight Blue", "type": "dark",
+         "colors": {"editor.background": "#0b1a33", "editor.foreground": "#d6deeb",
+                    "sideBar.background": "#08142a", "activityBar.background": "#08142a"},
+         "tokenColors": [
+           {"scope": "comment", "settings": {"foreground": "#637777"}},
+           {"scope": "keyword", "settings": {"foreground": "#c792ea"}},
+           {"scope": "string", "settings": {"foreground": "#ecc48d"}}]}
+        """);
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1400, 860), text, Platform.MAC).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle();
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.send(new EditorMessage.Open(readme)).settle();
+      app.key("mod-k").key("v").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-markdown-preview", app, text);
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern")))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-markdown-preview-dark", app, text);
+      app.send(new ExtensionsMessage.Chosen(Result.ok(Optional.of(ext.getParent())))).settle();
+      app.send(new ThemeMessage.Typed("Midnight")).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extension-theme", app, text);
+      app.key("enter").settle();
+      app.send(new ExtensionsMessage.Manage()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extensions-installed", app, text);
+      app.key("escape").settle();
+      app.send(new ExtensionsMessage.Browse()).settle();
+      var asked = Instant.now().plus(Duration.ofSeconds(20));
+      while (app.state().extensions().flatMap(p -> p.found()).isEmpty()
+          && Instant.now().isBefore(asked)) {
+        app.settle();
+        Thread.sleep(100);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extensions-browse", app, text);
+    }
+    try (var walk = Files.walk(scratch)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
+  }
+
+  /** Clicks the row named {@code text} once the program, its commands and the clock show it. */
+  private void clickWhenShown(Headless<Studio, Message> app, String text) throws Exception {
+    var deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (!app.dump().contains("text \"" + text + "\"") && Instant.now().isBefore(deadline)) {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofMillis(100)).settle();
+      Thread.sleep(20);
+    }
+    app.advance(Duration.ofSeconds(1)).settle().press(text).settle();
+  }
+
+  private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)
+      throws IOException {
+    var t = app.state().look().theme();
+    var options = new RenderOptions(t.background(), t.foreground(), t.ring(), 2);
+    Files.write(dir.resolve(name + ".png"), Snapshot.png(app.overlay(), text, options));
+  }
+
+  /**
+   * Git on a repository made for the shots: the folder panel's tints with a changed file's gutter
+   * marks and the caret line's blame, the Git page as a list and as a tree with a message typed,
+   * the diff dialog, Compare with HEAD, the branch menu, and the history with a commit open.
+   * Skipped without the property or without git.
+   */
+  @Test
+  void gitShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var repo = Files.createTempDirectory("studio-repo").toRealPath();
+    assumeTrue(run(repo, "git", "init", "-q", "-b", "main") == 0);
+    run(repo, "git", "config", "user.name", "Ada Lovelace");
+    run(repo, "git", "config", "user.email", "ada@example.com");
+    run(repo, "git", "config", "commit.gpgsign", "false");
+    Files.createDirectories(repo.resolve("src/app"));
+    Files.createDirectories(repo.resolve("docs"));
+    Files.writeString(repo.resolve(".gitignore"), "build/\n");
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello\");\n  }\n\n  static int twice(int x) {\n"
+            + "    return x * 2;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project.\n");
+    Files.writeString(repo.resolve("docs/guide.md"), "# Guide\n");
+    run(repo, "git", "add", "-A");
+    run(repo, "git", "commit", "-q", "-m", "Start the demo");
+    Files.writeString(repo.resolve("docs/guide.md"), "# Guide\n\nRead me first.\n");
+    run(repo, "git", "commit", "-qam", "Write the guide");
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello, world\");\n    System.out.println(twice(21));\n"
+            + "  }\n\n  static int twice(int x) {\n    return x * 2;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project, staged.\n");
+    run(repo, "git", "add", "README.md");
+    Files.writeString(repo.resolve("src/app/Util.java"), "package app;\n\nclass Util {}\n");
+    Files.createDirectories(repo.resolve("build"));
+    Files.writeString(repo.resolve("build/out.txt"), "built\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle();
+      app.send(new FilesMessage.Open(repo)).settle();
+      for (var d : List.of("src", "src/app", "docs", "build")) {
+        app.send(new FilesMessage.Toggle(repo.resolve(d))).settle();
+      }
+      var main = repo.resolve("src/app/Main.java");
+      app.send(new EditorMessage.Open(main)).settle();
+      app.key("down").key("down").settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(20));
+      while (!(app.state().git().blame().get(main) instanceof Blamed.Known)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(300)).settle();
+        Thread.sleep(50);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-tints", app, text);
+      app.send(new GitPageMessage.Show(true)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-page", app, text);
+      app.send(new GitPageMessage.SetListing(GitPage.Listing.TREE)).settle();
+      app.send(new GitPageMessage.Typed("Greet the world\n\nAnd print twice 21.")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-tree", app, text);
+      app.send(new GitPageMessage.OpenDiff("src/app/Main.java", false))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-diff", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new ChangesMessage.CompareWithHead())
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-compare", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new GitPageMessage.ShowBranches(new Anchor(60, 100, 1100, 700, 230, 30)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-branches", app, text);
+      app.send(new GitPageMessage.CloseMenu()).settle();
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.HISTORY)).settle();
+      var log = app.state().git().page().log().orElseThrow();
+      app.send(new GitPageMessage.Expand(log.getFirst().oid()))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-history", app, text);
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.CHANGES)).settle();
+      app.send(
+              new GitPageMessage.ShowMenu(
+                  new GitPage.OnFile(
+                      new Anchor(120, 220, 1100, 700),
+                      "src/app/Main.java",
+                      false,
+                      false,
+                      false,
+                      false,
+                      true)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-file-menu", app, text);
+      app.send(new GitPageMessage.CloseMenu()).settle();
+      app.send(new HunkMessage.ExpandAll()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-inline-change", app, text);
+      app.send(new HunkMessage.CollapseAll()).settle();
+      app.send(new FileGitMessage.ShowHistory()).settle();
+      for (int i = 0; i < 50 && app.state().history().isEmpty(); i++) {
+        Thread.sleep(40);
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-file-history", app, text);
+      var first = app.state().history().orElseThrow();
+      app.send(new FileGitMessage.OpenCommit(first.top(), first.path(), first.commits().getFirst()))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-commit", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle();
+      app.send(new FileGitMessage.CloseHistory()).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern")))
+          .settle();
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.CHANGES))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-dark", app, text);
+    } finally {
+      try (var walk = Files.walk(repo)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  private static int run(Path in, String... command) throws InterruptedException {
+    try {
+      var p = new ProcessBuilder(command).directory(in.toFile()).redirectErrorStream(true).start();
+      p.getInputStream().readAllBytes();
+      return p.waitFor();
+    } catch (IOException missing) {
+      return -1;
+    }
+  }
+}

@@ -40,6 +40,8 @@
         <module>lotus-git</module>
         <module>lotus-agent</module>
         <module>lotus-pad</module>
+        <module>lotus-studio</module>
+        <module>lotus-parity</module>
     </modules>
 
     <properties>

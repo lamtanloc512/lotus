@@ -1,0 +1,3 @@
+# Known differences between Lotuspad and Lotus Studio, one per line: <region> <look>: <reason>.
+# The list only shrinks: a listed region that matches fails the test until its line is removed.
+# Every region matches in both looks and none is listed.

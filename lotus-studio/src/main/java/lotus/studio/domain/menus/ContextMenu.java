@@ -1,0 +1,35 @@
+package lotus.studio.domain.menus;
+
+import java.nio.file.Path;
+import java.util.Objects;
+import lotus.api.Anchor;
+
+/**
+ * A right-click menu open over the window: where it opened and what it is about. Value type.
+ *
+ * @param at where it opened
+ * @param target what it is about
+ */
+public record ContextMenu(Anchor at, Target target) {
+
+  public ContextMenu {
+    Objects.requireNonNull(at, "at");
+    Objects.requireNonNull(target, "target");
+  }
+
+  /** What a menu is about. Value types. */
+  public sealed interface Target {}
+
+  /** The shown editor's text: go to, edit, clipboard, the file and git. */
+  public record Text() implements Target {}
+
+  /** The tab of {@code file}: closing it and its neighbours, its path, where it lives. */
+  public record OnTab(Path file) implements Target {
+    public OnTab {
+      Objects.requireNonNull(file, "file");
+    }
+  }
+
+  /** The title bar's Editor Layout menu: splitting the focused pane, or a preset layout. */
+  public record Layout() implements Target {}
+}

@@ -1,0 +1,136 @@
+package lotus.studio.boot;
+
+import io.quarkus.arc.All;
+import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.Disposes;
+import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Singleton;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Cmd;
+import lotus.api.Next;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.core.Size;
+import lotus.desktop.WindowOptions;
+import lotus.studio.application.Dispatcher;
+import lotus.studio.application.Handler;
+import lotus.studio.application.Performer;
+import lotus.studio.application.Reaction;
+import lotus.studio.application.Requests;
+import lotus.studio.application.theme.ReadTheme;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.pickers.Pickers;
+import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.workspace.WorkspaceMessage;
+import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.lsp.LanguagePort;
+import lotus.studio.infrastructure.lsp.LspClients;
+import lotus.studio.infrastructure.lsp.SearchPath;
+import lotus.studio.infrastructure.pickers.ProjectsFile;
+import lotus.studio.infrastructure.settings.SettingsFile;
+import lotus.studio.ui.StudioView;
+
+/**
+ * What the container cannot find by itself, made from {@link StudioConfig}: the folder, the {@link
+ * Dispatcher} of every {@link Handler}, {@link Reaction} and {@link Performer} bean it found, the
+ * program and its window. A new feature adds beans; nothing here changes.
+ *
+ * <p>Engine (OOP shell): producers, called by the container.
+ */
+@Singleton
+final class StudioBeans {
+
+  @Produces
+  @Singleton
+  StudioHome home(StudioConfig config) {
+    return new StudioHome(config.home());
+  }
+
+  /**
+   * The language servers: those found on the login shell's search path (waiting three seconds at
+   * most for the shell, then the path kept last time), set up by {@code servers.json} in the
+   * studio's folder and in each project. A test gives its own port instead.
+   */
+  @Produces
+  @Singleton
+  LanguagePort languages(StudioHome home) {
+    var path =
+        SearchPath.startup(
+            home.root().resolve("search-path"),
+            SearchPath::printedByLoginShell,
+            Duration.ofSeconds(3));
+    return new LspClients(path, Path.of(System.getProperty("user.home")), home.root());
+  }
+
+  /** Stops the servers when the container closes. */
+  void close(@Disposes LanguagePort port) throws Exception {
+    if (port instanceof AutoCloseable c) {
+      c.close();
+    }
+  }
+
+  @Produces
+  @Singleton
+  Dispatcher dispatcher(
+      @All List<Handler<?>> handlers,
+      @All List<Reaction> reactions,
+      @All List<Performer<?>> performers) {
+    return Dispatcher.of(handlers, reactions, performers);
+  }
+
+  /**
+   * A program from the settings on disk now; a new one each time it is asked for. The folder open
+   * last is opened again by sending {@link FilesMessage.Open} through the dispatcher before the
+   * first frame, which brings back what was kept for it; with no folder, what was kept for none.
+   */
+  @Produces
+  @Dependent
+  Program<Studio, Message> program(
+      StudioConfig config, Dispatcher dispatcher, SettingsFile settings, ProjectsFile projects) {
+    var loaded = Studio.initial(settings.load(), config.dark(), Platform.current());
+    var home = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
+    var initial = loaded.pickers(Pickers.of(home, projects.load(loaded.settings().folder())));
+    var start = Next.<Studio, Message>of(initial, theme(initial));
+    for (var folder : initial.settings().folder().stream().toList()) {
+      var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
+      start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));
+    }
+    if (initial.settings().folder().isEmpty()) {
+      start =
+          Next.of(
+              start.state(),
+              start.cmd().combine(Requests.send(new WorkspaceMessage.Load(Optional.empty()))));
+    }
+    return Program.of(
+        start.state(), dispatcher.bind(start.cmd()), StudioView::view, dispatcher::run);
+  }
+
+  /**
+   * The window's title, size and colours; on macOS the view draws the title bar, the window buttons
+   * sitting over its left end.
+   */
+  @Produces
+  @Dependent
+  WindowOptions window(StudioConfig config, Program<Studio, Message> program) {
+    var w = config.window();
+    var theme = program.init().look().theme();
+    var options =
+        WindowOptions.of(w.title(), Size.of(w.width(), w.height()))
+            .colors(theme.background(), theme.foreground(), theme.ring());
+    return Platform.current() == Platform.MAC
+        ? options.titlebar(WindowOptions.Titlebar.DRAWN)
+        : options;
+  }
+
+  private static Cmd<Message> theme(Studio start) {
+    return start.settings().theme() instanceof ThemeChoice.Imported(var file)
+        ? Requests.ask(new ReadTheme(file), r -> new ThemeMessage.Read(start.settings().theme(), r))
+        : Cmd.none();
+  }
+}
