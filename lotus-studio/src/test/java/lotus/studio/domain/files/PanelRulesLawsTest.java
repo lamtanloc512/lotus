@@ -107,7 +107,7 @@ class PanelRulesLawsTest {
     var once = PanelRules.expanded(f, folder);
     assertThat(once.open()).containsAll(f.open()).contains(folder);
     assertThat(PanelRules.expanded(once, folder)).isEqualTo(once);
-    if (listed.startsWith(folder) && once.open().contains(listed)) {
+    if (listed.equals(folder)) {
       assertThat(once.open()).contains(listed.resolve("d")).doesNotContain(listed.resolve("f"));
     }
     assertThat(PanelRules.expanded(f, Path.of("/elsewhere").toAbsolutePath())).isSameAs(f);

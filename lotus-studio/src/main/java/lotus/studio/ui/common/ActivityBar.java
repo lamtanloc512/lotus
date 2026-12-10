@@ -68,7 +68,7 @@ public final class ActivityBar {
     rows.add(ui.spacer().key("space"));
     rows.add(
         button(k, Icons.SETTINGS, false, new SettingsMessage.Show(), 0, "Settings")
-            .key("settings"));
+            .key("Settings"));
     return ui.column(rows)
         .gap(t.space(1))
         .align(Align.CENTER)
