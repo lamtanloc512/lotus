@@ -8,12 +8,9 @@ import java.util.Optional;
 import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.FontWeight;
-import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Role;
-import lotus.kit.Icons;
 import lotus.kit.Kit;
-import lotus.kit.Motion;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -22,22 +19,20 @@ import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.quickopen.QuickOpenRules;
 import lotus.studio.ui.common.Picking;
+import lotus.studio.ui.files.FolderView;
 
 /**
- * Go to File drawn over the window while it is open: a field with the count of matches, and under
- * it the files that match, each its name with the typed letters marked and its folder dimmed after
- * it, and "open" when it has a tab. Draws only the rows in view, so a frame costs the same however
- * many files the folder holds. Pure view.
+ * Go to File, a bar across the top of the editor while it is open: a field with the count of
+ * matches and a close button, and under it the files that match, each its file's picture, its name
+ * with the typed letters marked and its folder dimmed after it, and "open" when it has a tab. Draws
+ * only the rows in view, so a frame costs the same however many files the folder holds. Pure view.
  */
 public final class QuickOpenView {
 
   private QuickOpenView() {}
 
-  /** How wide the card is. */
-  static final float WIDTH = 640;
-
-  /** The layer over the window, while Go to File is open. */
-  public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
+  /** The bar, while Go to File is open. */
+  public static Optional<Node<Message>> bar(Studio s, Kit<Message> k) {
     var open = s.quickOpen().finder();
     if (open.isEmpty()) {
       return Optional.empty();
@@ -69,30 +64,21 @@ public final class QuickOpenView {
         hits.isEmpty()
             ? k.muted(s.quickOpen().index().isEmpty() ? "Indexing…" : "No file matches")
             : Picking.list(k, hits.size(), chosen, (i, on) -> row(s, k, hits.get(i), on));
-    var card =
+    return Optional.of(
         ui.column(
-                ui.row(field.grow(1), k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1))
+                ui.row(
+                        field.grow(1),
+                        k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1),
+                        k.button(
+                            "×",
+                            (Message) new QuickOpenMessage.Close(),
+                            Kit.Variant.GHOST,
+                            Kit.Size.SM))
                     .gap(t.space(2))
                     .align(Align.CENTER),
                 body)
             .gap(t.space(2))
-            .width(WIDTH)
-            .padding(Insets.all(t.space(2)))
-            .radius(t.radiusLg())
-            .border(1, t.border())
-            .background(t.card())
-            .shadow(k.shadowLg())
-            .clip()
-            .passThrough(false)
-            .enter(Motion.pop())
-            .exit(Motion.leave(Motion.pop()));
-    var placed =
-        ui.column(ui.row(card))
-            .align(Align.CENTER)
-            .padding(Insets.of(t.space(16), 0, 0, 0))
-            .passThrough(true);
-    var scrim = ui.row().onPress((Message) new QuickOpenMessage.Close()).role(Role.NONE);
-    return Optional.of(ui.stack(scrim, placed).access(Access.of(Role.DIALOG).label("Go to file")));
+            .access(Access.of(Role.DIALOG).label("Go to file")));
   }
 
   private static Node<Message> row(Studio s, Kit<Message> k, Path file, boolean chosen) {
@@ -103,7 +89,7 @@ public final class QuickOpenView {
         s.folder().root().filter(file::startsWith).map(r -> r.relativize(file).getParent());
     var folder = parent.map(Path::toString).orElse("");
     var parts = new ArrayList<Node<Message>>();
-    parts.add(k.icon(Icons.FILE, 14));
+    parts.add(FolderView.glyph(k, file));
     parts.add(named(k, name, Fuzzy.marks(name, s.quickOpen().finder().orElseThrow().typed())));
     parts.add(k.text(folder, Type.XS).color(t.mutedForeground()).keepEnd().giveUp(1));
     parts.add(ui.spacer());

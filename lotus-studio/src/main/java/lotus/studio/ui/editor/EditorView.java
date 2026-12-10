@@ -29,10 +29,10 @@ import lotus.studio.ui.search.FindBarView;
  * The editor of a pane (the panes are laid out by {@code PaneView}): its tab strip over the file it
  * shows, and in the focused pane a bar asking whether to save a file being closed with unsaved
  * edits, which Enter (save) and Escape (cancel) answer from the editor too, and a bar when the
- * shown file changed on disk while edited (Reload or Keep Mine) or is gone from the disk, and the
- * find bar while open ({@link FindBarView}). Each file is coloured by its language in the worn
- * look's syntax colours, so wearing another theme recolours the open files. Each file's editor is
- * keyed by its path within its pane, so a file opens at its top and keeps its caret, scroll and
+ * shown file changed on disk while edited (Reload or Keep Mine) or is gone from the disk; the find
+ * bar is drawn over every pane ({@link EditorBars}). Each file is coloured by its language in the
+ * worn look's syntax colours, so wearing another theme recolours the open files. Each file's editor
+ * is keyed by its path within its pane, so a file opens at its top and keeps its caret, scroll and
  * undo while another tab is shown, and two panes showing one file keep a caret each; the caret is
  * sent to the state for the status bar, and what is on screen to the workbench, so the window can
  * be left and found again; an editor the workbench asks to be as it was left puts its selection,
@@ -44,9 +44,9 @@ public final class EditorView {
 
   /**
    * The editor of a pane showing {@code shown} under its tab strip {@code strip}: in the focused
-   * pane, the question about closing, the disk's bar and the find bar over it; {@code frame} wraps
-   * the file's body (the drop zones of a dragged tab). In a pane that is not focused, what its
-   * editor sends goes through {@code via}, which focuses the pane first.
+   * pane, the question about closing and the disk's bar over it; {@code frame} wraps the file's
+   * body (the drop zones of a dragged tab). In a pane that is not focused, what its editor sends
+   * goes through {@code via}, which focuses the pane first.
    */
   public static Node<Message> pane(
       Studio s,
@@ -67,7 +67,6 @@ public final class EditorView {
     if (shown instanceof Tab.Doc d) {
       disk(d, k).ifPresent(rows::add);
       if (focused) {
-        FindBarView.bar(s, k).ifPresent(rows::add);
         CodeView.renameBar(s, k).ifPresent(rows::add);
       }
     }

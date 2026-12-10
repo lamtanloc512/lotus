@@ -21,7 +21,8 @@ import lotus.api.TextRange;
  * in the text; with no option on, the matches of a text are exactly where it holds the find text,
  * ignoring case; {@link #replaceAll} with the find text itself gives the text back; putting each of
  * {@link #replacements} in its place gives {@link #replaceAll}'s text; an empty find matches
- * nothing.
+ * nothing; the matches of a plain find within a span are the matches in the span's own text, moved
+ * to where the span starts.
  */
 public final class Search {
 
@@ -33,18 +34,40 @@ public final class Search {
    * @param regex the find text is a regular expression ({@code ^} and {@code $} match at each line)
    * @param matchCase upper and lower case differ
    * @param wholeWord a match has no letter, digit or underscore next to it
+   * @param within only matches inside this span of the text (clamped to the text), or anywhere
    */
-  public record Options(boolean regex, boolean matchCase, boolean wholeWord) {
+  public record Options(
+      boolean regex, boolean matchCase, boolean wholeWord, Optional<TextRange> within) {
 
     public static final Options DEFAULT = new Options(false, false, false);
 
-    /** These options with {@code option} switched. */
+    public Options {
+      Objects.requireNonNull(within, "within");
+    }
+
+    /** The options read anywhere in the text. */
+    public Options(boolean regex, boolean matchCase, boolean wholeWord) {
+      this(regex, matchCase, wholeWord, Optional.empty());
+    }
+
+    /** These options with {@code option} switched; the span searched stays. */
     public Options flip(Option option) {
       return switch (option) {
-        case REGEX -> new Options(!regex, matchCase, wholeWord);
-        case MATCH_CASE -> new Options(regex, !matchCase, wholeWord);
-        case WHOLE_WORD -> new Options(regex, matchCase, !wholeWord);
+        case REGEX -> new Options(!regex, matchCase, wholeWord, within);
+        case MATCH_CASE -> new Options(regex, !matchCase, wholeWord, within);
+        case WHOLE_WORD -> new Options(regex, matchCase, !wholeWord, within);
       };
+    }
+
+    /** These options searching only {@code span}, or anywhere when empty. */
+    public Options within(Optional<TextRange> span) {
+      return new Options(regex, matchCase, wholeWord, span);
+    }
+
+    /** The options for a text that grew by {@code delta} inside the span searched. */
+    public Options shift(int delta) {
+      return within(
+          within.map(w -> new TextRange(w.start(), Math.max(w.start(), w.end() + delta))));
     }
 
     /** Whether {@code option} is on. */
@@ -274,6 +297,11 @@ public final class Search {
     return pattern(find)
         .flatMap(p -> {
           var m = p.matcher(new Budgeted(text, BASE_BUDGET + 4L * text.length()));
+          find.options()
+              .within()
+              .ifPresent(w ->
+                  m.region(Math.min(w.start(), text.length()), Math.min(w.end(), text.length())));
+          m.useTransparentBounds(true).useAnchoringBounds(false);
           try {
             return Result.ok(body.apply(m));
           } catch (Exhausted | StackOverflowError e) {

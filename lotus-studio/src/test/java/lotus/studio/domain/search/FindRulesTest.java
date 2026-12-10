@@ -105,6 +105,36 @@ class FindRulesTest {
     assertThat(s.find().bar().find()).isEqualTo(find);
   }
 
+  /**
+   * Law: searching in a selection finds only matches inside it, and switching it twice searches the
+   * whole file again.
+   */
+  @Property
+  void inSelectionFindsOnlyInsideAndTwiceIsTheWholeFile(
+      @ForAll("texts") String body, @ForAll int a, @ForAll int b) {
+    var shown = FindRules.show(with(body), false);
+    var bar = shown.find().bar();
+    var s = shown.find(shown.find().bar(bar.find(bar.find().text("a"))));
+    int from = Math.floorMod(a, body.length());
+    int to = from + 1 + Math.floorMod(b, body.length() - from);
+    s = s.editors(EditorRules.caret(s.editors(), FILE, new Position(1, 1, to, to - from, from)));
+    var on = FindRules.inSelection(s);
+    var span = new TextRange(from, to);
+    assertThat(on.find().bar().find().options().within()).contains(span);
+    assertThat(all(on)).allMatch(r -> r.start() >= from && r.end() <= to);
+    var off = FindRules.inSelection(selected(on));
+    assertThat(off.find().bar().find().options().within()).isEmpty();
+    assertThat(all(off)).isEqualTo(all(s));
+  }
+
+  @Example
+  void inSelectionWithNothingSelectedSaysSo() {
+    var s = FindRules.inSelection(FindRules.typed(with("abc"), "a"));
+    assertThat(s.find().bar().open()).isTrue();
+    assertThat(s.find().bar().find().options().within()).isEmpty();
+    assertThat(s.notice()).isEqualTo("Select some text first to search in it");
+  }
+
   @Example
   void aSelectionOnOneLineSeedsTheFind() {
     var s = with("hello world\nhello again");

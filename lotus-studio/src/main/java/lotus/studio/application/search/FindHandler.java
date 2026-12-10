@@ -37,6 +37,7 @@ public final class FindHandler implements Handler<FindMessage> {
           case FindMessage.Typed(var text) -> FindRules.typed(s, text);
           case FindMessage.ReplaceTyped(var text) -> FindRules.replaceTyped(s, text);
           case FindMessage.Toggle(var option) -> FindRules.toggle(s, option);
+          case FindMessage.InSelection() -> FindRules.inSelection(s);
           case FindMessage.Next() -> FindRules.next(s);
           case FindMessage.Previous() -> FindRules.previous(s);
           case FindMessage.ReplaceOne() -> FindRules.replaceOne(s);
