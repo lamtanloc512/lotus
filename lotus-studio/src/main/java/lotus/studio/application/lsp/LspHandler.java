@@ -1,25 +1,41 @@
 package lotus.studio.application.lsp;
 
 import jakarta.inject.Singleton;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import lotus.api.Anchor;
+import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.TextRange;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
 import lotus.studio.domain.lsp.MissingServer;
+import lotus.studio.domain.lsp.Popup;
+import lotus.studio.domain.search.FindMessage;
+import lotus.studio.domain.search.FindRules;
+import lotus.studio.domain.syntax.Languages;
 
 /**
- * The language servers' reports and their lifecycle: problems and states as they come ({@link
- * LspRules#event}), a missing server said once per language, a notice shown, Restart Language
- * Servers.
+ * The language servers' reports and lifecycle, and what they give the editor: problems and states
+ * as they come ({@link LspRules#event}), a missing server said once per language, Restart Language
+ * Servers; the completion list (asked, filtered, moved through, filled in, accepted) and the hover
+ * card ({@link CodeRules}). An accepted completion's caret is placed by {@link FindMessage.Reveal}.
  */
 @Singleton
 public final class LspHandler implements Handler<LspMessage> {
@@ -31,23 +47,29 @@ public final class LspHandler implements Handler<LspMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(SyncDocs.class, RestartServers.class);
+    return Set.of(
+        SyncDocs.class,
+        RestartServers.class,
+        Complete.class,
+        ResolveCompletion.class,
+        AskHover.class);
   }
 
   @Override
   public Next<Studio, Message> update(Studio s, LspMessage msg) {
+    var c = s.lsp();
     return switch (msg) {
       case LspMessage.Event(Lsp.Notice(var title, var text)) ->
           Next.of(s.notice(title + ": " + text));
       case LspMessage.Event(Lsp.Status(var language, var text))
           when Lsp.Status.stateOf(text) == Lsp.ServerState.FAILED ->
-          Next.of(s.lsp(LspRules.event(s.lsp(), new Lsp.Status(language, text))).notice(text));
-      case LspMessage.Event(var e) -> Next.of(s.lsp(LspRules.event(s.lsp(), e)));
+          Next.of(s.lsp(LspRules.event(c, new Lsp.Status(language, text))).notice(text));
+      case LspMessage.Event(var e) -> Next.of(s.lsp(LspRules.event(c, e)));
       case LspMessage.Synced(var missing) -> told(s, missing);
       case LspMessage.Restart() -> {
-        var reopen = LspRules.reopen(s.editors().tabs(), s.lsp().seq());
+        var reopen = LspRules.reopen(s.editors().tabs(), c.seq());
         yield Next.of(
-            s.lsp(s.lsp().problems(Map.of()).status(Map.of()).seq(reopen.seq()))
+            s.lsp(c.problems(Map.of()).status(Map.of()).seq(reopen.seq()))
                 .notice("Restarting the language servers…"),
             Requests.ask(
                 new RestartServers(s.folder().root(), reopen.updates()),
@@ -57,6 +79,79 @@ public final class LspHandler implements Handler<LspMessage> {
           missing.fold(
               found -> told(s.notice("Language servers restarted"), missing),
               why -> Next.of(s.notice("Language servers did not restart: " + why)));
+      case LspMessage.CaretAt(var at) -> Next.of(s.lsp(c.caretAt(Optional.of(at))));
+      case LspMessage.Complete() -> FindRules.doc(s).map(d -> complete(s, d)).orElse(Next.of(s));
+      case LspMessage.Completed(var file, var from, var items) -> {
+        var d = FindRules.doc(s).filter(x -> x.file().equals(file));
+        var list =
+            d.flatMap(x ->
+                CodeRules.completed(
+                    x,
+                    from,
+                    items.fold(all -> all, e -> List.of()),
+                    c.caretAt().orElse(new Anchor(0, 0, 0, 0))));
+        var shown = s.lsp(c.popup(list));
+        yield Next.of(shown, resolveChosen(shown));
+      }
+      case LspMessage.Resolved(var file, var ref, var item) -> {
+        var list = CodeRules.completions(c).filter(l -> l.file().equals(file));
+        if (list.isEmpty() || !item.isOk()) {
+          yield Next.of(s);
+        }
+        var filled = CodeRules.resolved(list.get(), ref, item.fold(x -> x, e -> null));
+        yield Next.of(s.lsp(c.popup(Optional.of(filled))));
+      }
+      case LspMessage.Move(var delta) -> {
+        var d = FindRules.doc(s);
+        var list = CodeRules.completions(c);
+        if (d.isEmpty() || list.isEmpty()) {
+          yield Next.of(s);
+        }
+        var moved = s.lsp(c.popup(Optional.of(CodeRules.move(list.get(), d.get(), delta))));
+        yield Next.of(moved, resolveChosen(moved));
+      }
+      case LspMessage.Accept() ->
+          CodeRules.completions(c).map(list -> accept(s, list, list.selected())).orElse(Next.of(s));
+      case LspMessage.AcceptAt(var i) ->
+          CodeRules.completions(c).map(list -> accept(s, list, i)).orElse(Next.of(s));
+      case LspMessage.Dismiss() ->
+          Next.of(c.popup().isEmpty() ? s : s.lsp(c.popup(Optional.empty())));
+      case LspMessage.Hovered(var index, var at) -> hovered(s, index, at);
+      case LspMessage.HoverMoved(var index, var at) -> {
+        var h = CodeRules.hover(c);
+        if (h.isEmpty()) {
+          yield Next.of(s);
+        }
+        boolean on = FindRules.doc(s).filter(d -> h.get().covers(d.file(), index)).isPresent();
+        yield on ? Next.of(s.lsp(c.popup(Optional.of(h.get().staying())))) : leave(s);
+      }
+      case LspMessage.CardOver(var over) -> {
+        var h = CodeRules.hover(c);
+        yield over && h.isPresent()
+            ? Next.of(s.lsp(c.popup(Optional.of(h.get().staying()))))
+            : over ? Next.of(s) : leave(s);
+      }
+      case LspMessage.HoverGrace(var file, var leaves) ->
+          Next.of(
+              CodeRules.hover(c)
+                  .filter(h -> h.file().equals(file) && h.away() && h.leaves() == leaves)
+                  .map(h -> s.lsp(c.popup(Optional.empty())))
+                  .orElse(s));
+      case LspMessage.HoverShown(var file, var text, var over, var index, var said) -> {
+        var current = FindRules.doc(s).filter(d -> d.file().equals(file) && d.text() == text);
+        if (current.isEmpty()) {
+          yield Next.of(s);
+        }
+        var next =
+            CodeRules.hoverShown(c, file, over, index, said.fold(x -> x, e -> Optional.empty()));
+        yield Next.of(next == c ? s : s.lsp(next));
+      }
+      case LspMessage.OpenLink(var target) -> openLink(s, target);
+      case LspMessage.NextProblem(var forward) ->
+          FindRules.doc(s)
+              .flatMap(d -> CodeRules.nextProblem(c, d, forward).map(r -> Map.entry(d.file(), r)))
+              .map(e -> Next.of(s, Requests.send(new FindMessage.Reveal(e.getKey(), e.getValue()))))
+              .orElseGet(() -> Next.of(s));
     };
   }
 
@@ -76,5 +171,116 @@ public final class LspHandler implements Handler<LspMessage> {
           return Next.of(s.lsp(noted).notice(first));
         },
         why -> Next.of(s));
+  }
+
+  /** Asks for the completions at {@code d}'s caret, for the word that ends there. */
+  static Next<Studio, Message> complete(Studio s, Tab.Doc d) {
+    var file = d.file();
+    int caret = Math.clamp(d.caret().index(), 0, d.text().length());
+    int from = Lsp.wordStart(d.text(), caret);
+    return Next.of(
+        s,
+        Requests.ask(
+            new Complete(file, Lsp.pos(d.text(), caret)),
+            r -> new LspMessage.Completed(file, from, r)));
+  }
+
+  /**
+   * Asks the server to fill in the row chosen in the list {@code s} shows, when it can say more.
+   */
+  private static Cmd<Message> resolveChosen(Studio s) {
+    var list = CodeRules.completions(s.lsp());
+    var d = list.flatMap(l -> FindRules.doc(s).filter(x -> x.file().equals(l.file())));
+    if (d.isEmpty()) {
+      return Cmd.none();
+    }
+    var chosen = CodeRules.chosen(list.get(), d.get()).filter(Lsp.Completion::unresolved);
+    if (chosen.isEmpty()) {
+      return Cmd.none();
+    }
+    var file = d.get().file();
+    var item = chosen.get();
+    return Requests.ask(
+        new ResolveCompletion(file, item), r -> new LspMessage.Resolved(file, item.ref(), r));
+  }
+
+  private static Next<Studio, Message> accept(Studio s, Popup.Completions list, int i) {
+    var closed = s.lsp(s.lsp().popup(Optional.empty()).typed(false));
+    var d = FindRules.doc(s).filter(x -> x.file().equals(list.file()));
+    var done = d.flatMap(x -> CodeRules.accept(list, x, i));
+    if (done.isEmpty()) {
+      return Next.of(closed);
+    }
+    var file = list.file();
+    var typed =
+        closed.editors(EditorRules.edited(closed.editors(), file, Rope.of(done.get().text())));
+    int caret = done.get().caret();
+    return Next.of(typed, Requests.send(new FindMessage.Reveal(file, new TextRange(caret, caret))));
+  }
+
+  private static Next<Studio, Message> leave(Studio s) {
+    var h = CodeRules.hover(s.lsp());
+    if (h.isEmpty() || h.get().away()) {
+      return Next.of(s);
+    }
+    var gone = h.get().leaving();
+    return Next.of(
+        s.lsp(s.lsp().popup(Optional.of(gone))),
+        Cmd.after(CodeRules.HOVER_GRACE, new LspMessage.HoverGrace(gone.file(), gone.leaves())));
+  }
+
+  /** The pointer rested on {@code index} of the shown text, or the hover ended. */
+  private static Next<Studio, Message> hovered(Studio s, int index, Anchor at) {
+    var c = s.lsp();
+    if (index == Node.Editor.Assist.HOVER_LEFT) {
+      return leave(s);
+    }
+    if (index < 0) {
+      return Next.of(CodeRules.hover(c).isPresent() ? s.lsp(c.popup(Optional.empty())) : s);
+    }
+    var doc = FindRules.doc(s);
+    if (doc.isEmpty()
+        || c.popup()
+            .filter(p -> p instanceof Popup.Completions || p instanceof Popup.Actions)
+            .isPresent()) {
+      return Next.of(s);
+    }
+    var d = doc.get();
+    var open = CodeRules.hover(c).filter(h -> h.covers(d.file(), index));
+    if (open.isPresent()) {
+      return Next.of(s.lsp(c.popup(Optional.of(open.get().staying()))));
+    }
+    var here = CodeRules.problemsAt(c, d.file(), d.text(), index);
+    var over = CodeRules.overAt(d.text(), index, here);
+    if (!CodeRules.served(c, d) || !Languages.names(d.language(), d.text(), index)) {
+      return Next.of(
+          here.isEmpty()
+              ? s
+              : s.lsp(
+                  c.popup(
+                      Optional.of(
+                          new Popup.Hover(d.file(), "", here, at, over, true, false, 0, false)))));
+    }
+    boolean name = true;
+    var file = d.file();
+    var text = d.text();
+    return Next.of(
+        s.lsp(
+            c.popup(Optional.of(new Popup.Hover(file, "", here, at, over, false, false, 0, name)))),
+        Requests.ask(
+            new AskHover(file, Lsp.pos(text, index)),
+            r -> new LspMessage.HoverShown(file, text, over, index, r)));
+  }
+
+  /** A link in a card: a {@code file:} one opens the file; any other is left alone. */
+  private static Next<Studio, Message> openLink(Studio s, String target) {
+    var t = target.strip();
+    if (!t.startsWith("file:")) {
+      return Next.of(s);
+    }
+    var path = t.substring("file:".length()).replaceFirst("^//", "");
+    int hash = path.indexOf('#');
+    var file = Path.of(hash < 0 ? path : path.substring(0, hash));
+    return file.isAbsolute() ? Next.of(s, Requests.send(new EditorMessage.Open(file))) : Next.of(s);
   }
 }

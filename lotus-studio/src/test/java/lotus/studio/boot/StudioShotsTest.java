@@ -13,11 +13,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import lotus.api.Anchor;
 import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
@@ -34,7 +36,10 @@ import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -373,6 +378,92 @@ class StudioShotsTest {
       app.key("escape").settle();
       write(out, "studio-panes-dark", app, text);
     }
+  }
+
+  @Inject FakeLanguages servers;
+
+  /**
+   * Language servers, with {@link FakeLanguages}: a Java file with an error underlined and counted
+   * in the status bar with its message, the completion list with the chosen row's documentation,
+   * and a hover card. Skipped without the property.
+   */
+  @Test
+  void lspShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    servers.reset();
+    var project = Files.createTempDirectory("studio-lsp-shots").toRealPath();
+    var main = project.resolve("Main.java");
+    Files.writeString(
+        main,
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    int count = \"three\";\n    System.out.println(count);\n  }\n}\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new EditorMessage.Open(main)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "JDT LS"))).settle();
+      app.send(
+              new LspMessage.Event(
+                  new Lsp.Diagnostics(
+                      main,
+                      List.of(
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 16), new Lsp.Pos(4, 23)),
+                              Lsp.Severity.ERROR,
+                              "Type mismatch: cannot convert from String to int",
+                              "Java"),
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13)),
+                              Lsp.Severity.WARNING,
+                              "The value of the local variable count is not used",
+                              "Java")))))
+          .settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems", app, text);
+      servers.completions(
+          List.of(
+              new Lsp.Completion(
+                  "println(String x)",
+                  "void",
+                  "println",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "a",
+                  List.of(),
+                  "Prints a String and then terminates the line.",
+                  0),
+              new Lsp.Completion(
+                  "print(String s)", "void", "print", Lsp.Kind.METHOD, Optional.empty(), "b"),
+              new Lsp.Completion(
+                  "printf(String format, Object... args)",
+                  "PrintStream",
+                  "printf",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "c")));
+      app.send(new LspMessage.CaretAt(new Anchor(380, 180, 1100, 700, 8, 18))).settle();
+      app.send(new LspMessage.Complete()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-completions", app, text);
+      app.key("escape").settle();
+      servers.hover(
+          "```java\nvoid java.io.PrintStream.println(String x)\n```\n"
+              + "Prints a String and then terminates the line. See `print(String)`.");
+      app.send(new LspMessage.Hovered(111, new Anchor(420, 190, 1100, 700, 8, 18))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-hover", app, text);
+    }
+    servers.reset();
   }
 
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)

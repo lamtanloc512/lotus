@@ -22,6 +22,7 @@ import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.git.GitMarks;
+import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
 
@@ -43,7 +44,7 @@ public final class EditorView {
   private EditorView() {}
 
   /** The size of the editor's text. */
-  static final float TEXT_SIZE = 13;
+  public static final float TEXT_SIZE = 13;
 
   /**
    * The editor of a pane showing {@code shown} under its tab strip {@code strip}: in the focused
@@ -230,7 +231,7 @@ public final class EditorView {
                             (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
                         : s.find().bar().open()
                             ? Map.of("escape", (Message) new FindMessage.Close())
-                            : Map.of())
+                            : CodeView.captures(s, d))
             .grow(1);
     if (focused) {
       editor = editor.onCaret(at -> new EditorMessage.Caret(file, at));
@@ -246,7 +247,7 @@ public final class EditorView {
               restore.view(),
               "restore:" + restore.token());
     }
-    editor = editor.gutterMarks(GitMarks.bars(s, d, t));
+    editor = CodeView.decorate(editor.gutterMarks(GitMarks.bars(s, d, t)), s, d, t, focused);
     return (focused ? FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k) : editor)
         .key("doc:" + file);
   }

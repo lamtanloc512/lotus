@@ -21,6 +21,7 @@ import lotus.studio.ui.encoding.EncodingPickerView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.git.GitDiffView;
 import lotus.studio.ui.git.GitPageView;
+import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.quickopen.QuickOpenView;
 import lotus.studio.ui.search.SearchView;
@@ -59,6 +60,7 @@ public final class StudioView {
             .background(t.background());
     var layers = new ArrayList<Node.Keyed<Message>>();
     layers.add(withPanel(s, k, ui.row(sidebar(s, k), PaneView.area(s, k, page))));
+    CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));

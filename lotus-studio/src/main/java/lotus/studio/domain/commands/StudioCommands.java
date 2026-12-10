@@ -17,6 +17,7 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
@@ -185,8 +186,24 @@ public final class StudioCommands {
           Command.<Studio, Message>when(
               "git.fetch", "Fetch", "Git", s -> sync(s, GitPage.Sync.FETCH)),
           Command.<Studio, Message>when("git.pull", "Pull", "Git", s -> sync(s, GitPage.Sync.PULL)),
+          Command.<Studio, Message>when("git.push", "Push", "Git", s -> sync(s, GitPage.Sync.PUSH)),
           Command.<Studio, Message>when(
-              "git.push", "Push", "Git", s -> sync(s, GitPage.Sync.PUSH)));
+              "code.complete", "Show Completions", "Code", s -> doc(s, new LspMessage.Complete())),
+          Command.<Studio, Message>when(
+              "code.next-problem",
+              "Go to Next Problem",
+              "Code",
+              s -> doc(s, new LspMessage.NextProblem(true))),
+          Command.<Studio, Message>when(
+              "code.previous-problem",
+              "Go to Previous Problem",
+              "Code",
+              s -> doc(s, new LspMessage.NextProblem(false))),
+          Command.<Studio, Message>send(
+              "code.restart-servers",
+              "Restart Language Servers",
+              "Code",
+              new LspMessage.Restart()));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
@@ -223,7 +240,10 @@ public final class StudioCommands {
           List.of("find.regex", "mod-alt-r", "alt-r"),
           List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
           List.of("view.explorer", "mod-shift-e", "mod-shift-e"),
-          List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"));
+          List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"),
+          List.of("code.complete", "ctrl-space", "ctrl-space"),
+          List.of("code.next-problem", "f8", "f8"),
+          List.of("code.previous-problem", "shift-f8", "shift-f8"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
 

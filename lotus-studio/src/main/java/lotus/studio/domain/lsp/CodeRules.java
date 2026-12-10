@@ -1,0 +1,252 @@
+package lotus.studio.domain.lsp;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import lotus.api.Anchor;
+import lotus.api.Rope;
+import lotus.api.Syntax;
+import lotus.api.TextRange;
+import lotus.studio.domain.editor.Tab;
+
+/**
+ * The language features' pure rules in the editor: the problems where the caret or the pointer is,
+ * the completion list (filtered by what is typed, moved through, accepted), and the hover card's
+ * life (asked, answered, kept while the pointer is on the word or the card, closed after a grace).
+ *
+ * <p>Laws ({@code CodeRulesLawsTest}): accepting a completion leaves the text before the word and
+ * after the caret as they were; moving through the list keeps the row among those shown; a hover
+ * answer for a word the pointer left changes nothing.
+ */
+public final class CodeRules {
+
+  private CodeRules() {}
+
+  /** How many completions the list shows at once. */
+  public static final int SHOWN = 10;
+
+  /** How long the pointer may be off both the word and its hover card before the card closes. */
+  public static final Duration HOVER_GRACE = Duration.ofMillis(300);
+
+  /** The server state of {@code language} (the editor's name, {@code "Java"}), if one said any. */
+  public static Optional<Map.Entry<String, String>> serverFor(LspState s, String language) {
+    var name = language.toLowerCase(Locale.ROOT);
+    return s.status().entrySet().stream()
+        .filter(e -> e.getKey().equalsIgnoreCase(name) || name.startsWith(e.getKey()))
+        .findFirst();
+  }
+
+  /** Whether a server serves {@code d}: it runs, or is loading its project. */
+  public static boolean served(LspState s, Tab.Doc d) {
+    return serverFor(s, d.language().name())
+        .map(e -> Lsp.Status.stateOf(e.getValue()))
+        .filter(x -> x == Lsp.ServerState.READY || x == Lsp.ServerState.LOADING)
+        .isPresent();
+  }
+
+  /**
+   * The most serious problem on the caret's line (the first of them in the line), as the status bar
+   * tells it beside the counts.
+   */
+  public static Optional<Lsp.Diagnostic> atCaret(LspState s, Tab.Doc d) {
+    var list = s.problems().get(d.file());
+    if (list == null) {
+      return Optional.empty();
+    }
+    int line = d.caret().line() - 1;
+    return list.stream()
+        .filter(p -> p.severity() != Lsp.Severity.HINT)
+        .filter(p -> p.span().start().line() <= line && line <= p.span().end().line())
+        .min(Comparator.comparing(Lsp.Diagnostic::severity));
+  }
+
+  /** The problems of {@code file} whose span holds {@code index} of {@code text}. */
+  public static List<Lsp.Diagnostic> problemsAt(LspState s, Path file, Rope text, int index) {
+    var out = new ArrayList<Lsp.Diagnostic>();
+    for (var p : s.of(file)) {
+      int from = Lsp.index(text, p.span().start());
+      int to = Math.max(from + 1, Lsp.index(text, p.span().end()));
+      if (index >= from && index <= to) {
+        out.add(p);
+      }
+    }
+    return out;
+  }
+
+  /** The word at {@code index} and the problems there, as the text indices a hover is for. */
+  public static TextRange overAt(CharSequence text, int index, List<Lsp.Diagnostic> problems) {
+    int at = Math.clamp(index, 0, text.length());
+    int from = Lsp.wordStart(text, at);
+    int to = at;
+    while (to < text.length() && Lsp.isWord(text.charAt(to))) {
+      to++;
+    }
+    for (var p : problems) {
+      int start = Lsp.index(text, p.span().start());
+      from = Math.min(from, start);
+      to = Math.max(to, Math.max(start + 1, Lsp.index(text, p.span().end())));
+    }
+    return new TextRange(from, to);
+  }
+
+  /** Whether {@code index} of {@code text} is on a word, which a server may know of. */
+  public static boolean onWord(CharSequence text, int index) {
+    return index >= 0 && index < text.length() && Lsp.isWord(text.charAt(index));
+  }
+
+  /** The hover card shown, if one is. */
+  public static Optional<Popup.Hover> hover(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Hover).map(p -> (Popup.Hover) p);
+  }
+
+  /** The completion list shown, if one is. */
+  public static Optional<Popup.Completions> completions(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Completions).map(p -> (Popup.Completions) p);
+  }
+
+  /** What was typed of the word a list completes: the text from its start to the caret. */
+  public static String typed(Popup.Completions list, Tab.Doc d) {
+    int caret = Math.clamp(d.caret().index(), 0, d.text().length());
+    int from = Math.min(list.from(), caret);
+    return d.text().slice(from, caret).toString();
+  }
+
+  /** The rows {@code list} shows over {@code d}. */
+  public static List<Lsp.Completion> shown(Popup.Completions list, Tab.Doc d) {
+    return list.shown(typed(list, d));
+  }
+
+  /**
+   * The list the server gave for {@code d} at {@code from}, hanging from {@code at}: none when it
+   * gave nothing that matches what is typed.
+   */
+  public static Optional<Popup> completed(
+      Tab.Doc d, int from, List<Lsp.Completion> items, Anchor at) {
+    var list = new Popup.Completions(d.file(), from, items, 0, at);
+    return shown(list, d).isEmpty() ? Optional.empty() : Optional.of(list);
+  }
+
+  /** {@code list} with its chosen row moved by {@code delta}, round the rows shown. */
+  public static Popup.Completions move(Popup.Completions list, Tab.Doc d, int delta) {
+    int n = Math.min(SHOWN, shown(list, d).size());
+    return list.selected(n == 0 ? 0 : Math.floorMod(list.selected() + delta, n));
+  }
+
+  /** The row chosen in {@code list} over {@code d}, if it shows one. */
+  public static Optional<Lsp.Completion> chosen(Popup.Completions list, Tab.Doc d) {
+    var rows = shown(list, d);
+    return list.selected() < rows.size()
+        ? Optional.of(rows.get(list.selected()))
+        : Optional.empty();
+  }
+
+  /** {@code list} with the item numbered {@code ref} filled in as {@code item}. */
+  public static Popup.Completions resolved(Popup.Completions list, long ref, Lsp.Completion item) {
+    var out = new ArrayList<Lsp.Completion>(list.all().size());
+    for (var c : list.all()) {
+      out.add(c.ref() == ref ? Lsp.resolved(c, item) : c);
+    }
+    return new Popup.Completions(list.file(), list.from(), out, list.selected(), list.at());
+  }
+
+  /** The text and caret after accepting row {@code i} of {@code list} in {@code d}, if it shows. */
+  public static Optional<Lsp.Accepted> accept(Popup.Completions list, Tab.Doc d, int i) {
+    var rows = shown(list, d);
+    if (i < 0 || i >= rows.size()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        Lsp.accept(d.text().toString(), list.from(), d.caret().index(), rows.get(i)));
+  }
+
+  /**
+   * Whether the list still fits the caret: it stays on the line and after the word's start, and
+   * only word characters lie between them.
+   */
+  public static boolean fits(Popup.Completions list, Tab.Doc d) {
+    int caret = d.caret().index();
+    if (caret < list.from() || caret > d.text().length()) {
+      return false;
+    }
+    for (int i = list.from(); i < caret; i++) {
+      if (!Lsp.isWord(d.text().charAt(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether {@code now} is {@code was} with one character typed: one character longer, or two
+   * longer when the two are an opener and the closer typing added with it, or a quote and its twin.
+   */
+  public static boolean typedOne(Rope was, Rope now, Syntax pairs) {
+    if (now.length() == was.length() + 1) {
+      return true;
+    }
+    if (now.length() != was.length() + 2) {
+      return false;
+    }
+    int common = was.commonPrefix(now);
+    for (int at = Math.max(0, common - 1); at <= common; at++) {
+      if (at + 1 >= now.length()) {
+        continue;
+      }
+      char c = now.charAt(at);
+      if ((pairs.isOpener(c) || pairs.isQuote(c))
+          && now.charAt(at + 1) == pairs.closerOf(c)
+          && now.slice(0, at).concat(now.slice(at + 2, now.length())).equals(was)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The hover after the server's answer {@code said} for {@code over} of {@code file}: the card
+   * filled in if it still waits for that word, else as it was; none when there is nothing to show.
+   */
+  public static LspState hoverShown(
+      LspState s, Path file, TextRange over, int index, Optional<String> said) {
+    var h = hover(s).filter(x -> !x.ready() && x.file().equals(file) && x.over().equals(over));
+    if (h.isEmpty() || !h.get().covers(file, index)) {
+      return s;
+    }
+    var answered = h.get().withAnswer(said.map(String::strip).orElse(""));
+    return s.popup(
+        !answered.visible() && !answered.name() ? Optional.empty() : Optional.of(answered));
+  }
+
+  /**
+   * The span of the problem of {@code d} that comes next after its caret ({@code forward}), or
+   * before it, round the file; none when the file has none.
+   */
+  public static Optional<TextRange> nextProblem(LspState s, Tab.Doc d, boolean forward) {
+    var spans = new ArrayList<TextRange>();
+    for (var p : s.of(d.file())) {
+      int from = Lsp.index(d.text(), p.span().start());
+      int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
+      spans.add(new TextRange(from, to));
+    }
+    if (spans.isEmpty()) {
+      return Optional.empty();
+    }
+    spans.sort(Comparator.comparingInt(TextRange::start).thenComparingInt(TextRange::end));
+    int caret = d.caret().index();
+    if (forward) {
+      return spans.stream()
+          .filter(r -> r.start() > caret)
+          .findFirst()
+          .or(() -> Optional.of(spans.getFirst()));
+    }
+    return spans.reversed().stream()
+        .filter(r -> r.start() < caret)
+        .findFirst()
+        .or(() -> Optional.of(spans.getLast()));
+  }
+}

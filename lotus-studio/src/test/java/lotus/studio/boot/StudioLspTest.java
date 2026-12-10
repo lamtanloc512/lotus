@@ -12,17 +12,24 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
+import lotus.api.Anchor;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -138,5 +145,80 @@ class StudioLspTest {
     app.send(new FilesMessage.Select(other)).settle();
     assertThat(app.state().lsp().told()).containsExactly("kotlin");
     assertThat(app.state().notice()).isEqualTo(said);
+  }
+
+  private static Lsp.Diagnostic error(int line, int from, int to, String message) {
+    return new Lsp.Diagnostic(
+        new Lsp.Span(new Lsp.Pos(line, from), new Lsp.Pos(line, to)),
+        Lsp.Severity.ERROR,
+        message,
+        "javac");
+  }
+
+  private static Node.Editor<?> editor(Headless<Studio, Message> app) {
+    return app.overlay().editors().values().stream()
+        .map(v -> v.box().content())
+        .filter(n -> n instanceof Node.Editor<?>)
+        .map(n -> (Node.Editor<?>) n)
+        .filter(Node.Editor::lineNumbers)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  void problemsAreUnderlinedCountedAndGoneTo() throws Exception {
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    servers.report(new Lsp.Diagnostics(main, List.of(error(1, 2, 5, "int is not allowed here"))));
+    until(app, s -> !s.lsp().of(main).isEmpty());
+    assertThat(editor(app).assist().squiggles()).hasSize(1);
+    assertThat(editor(app).assist().squiggles().getFirst().range())
+        .isEqualTo(new TextRange(15, 18));
+    app.key("f8").settle();
+    assertThat(app.state().editors().current().orElseThrow()).isInstanceOf(Tab.Doc.class);
+    until(app, s -> ((Tab.Doc) s.editors().current().orElseThrow()).caret().line() == 2);
+    assertThat(app.dump()).contains("int is not allowed here");
+  }
+
+  @Test
+  void typingAWordListsCompletionsAndEnterTypesTheChosenOne() throws Exception {
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> s.lsp().status().containsKey("java"));
+    servers.completions(
+        List.of(
+            new Lsp.Completion(
+                "print", "void print(String)", "print", Lsp.Kind.METHOD, Optional.empty(), "b"),
+            new Lsp.Completion(
+                "println",
+                "void println(String)",
+                "println",
+                Lsp.Kind.METHOD,
+                Optional.empty(),
+                "a"),
+            new Lsp.Completion("other", "", "other", Lsp.Kind.FIELD, Optional.empty(), "c")));
+    app.type("p").settle();
+    assertThat(CodeRules.completions(app.state().lsp())).isPresent();
+    assertThat(app.dump()).contains("println").doesNotContain("other");
+    app.key("down").settle().key("enter").settle();
+    var d = (Tab.Doc) app.state().editors().current().orElseThrow();
+    assertThat(d.text().toString()).startsWith("printclass Main");
+    assertThat(app.state().lsp().popup()).isEmpty();
+  }
+
+  @Test
+  void restingOnANameShowsWhatTheServerSaysOfIt() throws Exception {
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> s.lsp().status().containsKey("java"));
+    servers.hover("```java\nclass Main\n```\nThe program's **entry**.");
+    app.send(new LspMessage.Hovered(7, new Anchor(100, 40, 1000, 700, 8, 16))).settle();
+    var card = CodeRules.hover(app.state().lsp()).orElseThrow();
+    assertThat(card.visible()).isTrue();
+    assertThat(card.over()).isEqualTo(new TextRange(6, 10));
+    assertThat(app.dump()).contains("entry");
+    app.send(new LspMessage.Hovered(-1, new Anchor(0, 0, 1000, 700))).settle();
+    app.advance(Duration.ofMillis(400)).settle();
+    assertThat(app.state().lsp().popup()).isEmpty();
   }
 }
