@@ -10,6 +10,7 @@ open module lotus.studio {
   requires lotus.render;
   requires lotus.process;
   requires lotus.git;
+  requires java.net.http;
   requires jakarta.inject;
   requires jakarta.cdi;
   requires io.quarkus.arc;

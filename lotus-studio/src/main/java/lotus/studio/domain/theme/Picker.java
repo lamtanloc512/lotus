@@ -76,11 +76,7 @@ public record Picker(
     }
     for (var offer : shelf.themes()) {
       out.add(
-          new Item(
-              offer.choice(),
-              offer.look().name(),
-              String.valueOf(offer.choice().file().getFileName()),
-              Optional.of(offer.look())));
+          new Item(offer.choice(), offer.look().name(), offer.about(), Optional.of(offer.look())));
     }
     if (theme instanceof ThemeChoice.Imported(var file)
         && shelf.themes().stream().noneMatch(o -> o.choice().equals(theme))) {
