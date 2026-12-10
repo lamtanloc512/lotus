@@ -17,7 +17,7 @@ import net.jqwik.api.Provide;
 /**
  * The folder panel's rules: a row is shown only under unfolded folders, folding twice changes
  * nothing, a folder gone from disk is forgotten with all under it, and only folders the panel shows
- * are listed again.
+ * are listed again, and the folders followed on disk are the panel's and the open files'.
  */
 class FolderRulesTest {
 
@@ -90,6 +90,37 @@ class FolderRulesTest {
     var stale = FolderRules.stale(f, changed);
     assertThat(f.watched()).containsAll(stale);
     assertThat(changed).containsAll(stale);
+  }
+
+  /** Law: the folders followed are those the panel shows and every open file's, and no others. */
+  @Property
+  void theFoldersFollowedAreThePanelsAndTheOpenFiles(
+      @ForAll("toggles") List<Path> toggles, @ForAll("openFiles") List<Path> files) {
+    var f = listedAll();
+    for (var t : toggles) {
+      f = FolderRules.toggle(f, t);
+    }
+    var followed = FolderRules.followed(f, files);
+    assertThat(followed).containsAll(f.watched());
+    for (var file : files) {
+      assertThat(followed).contains(file.getParent());
+    }
+    for (var dir : followed) {
+      assertThat(
+              f.watched().contains(dir) || files.stream().anyMatch(x -> dir.equals(x.getParent())))
+          .isTrue();
+    }
+  }
+
+  @Provide
+  Arbitrary<List<Path>> openFiles() {
+    return Arbitraries.of(
+            ROOT.resolve("pom.xml"),
+            SRC.resolve("A.java"),
+            MAIN.resolve("B.java"),
+            Path.of("/elsewhere/c.txt"))
+        .list()
+        .ofMaxSize(4);
   }
 
   @Provide

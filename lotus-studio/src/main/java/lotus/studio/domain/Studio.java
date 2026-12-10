@@ -6,6 +6,7 @@ import lotus.api.Platform;
 import lotus.kit.Look;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
+import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.settings.Settings;
@@ -26,6 +27,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param editors the files open in the editor
  * @param commands the key map and the command palette
  * @param quickOpen Go to File: the folder's index and the finder
+ * @param encoding Reopen or Save with Encoding, while it is open
  * @param terminals the terminal panel under the editor
  * @param tasks the task runner
  * @param notice a line for the user, or empty
@@ -39,6 +41,7 @@ public record Studio(
     Editors editors,
     Commands commands,
     QuickOpen quickOpen,
+    Optional<EncodingPicker> encoding,
     Terminals terminals,
     Tasks tasks,
     String notice) {
@@ -51,6 +54,7 @@ public record Studio(
     Objects.requireNonNull(editors, "editors");
     Objects.requireNonNull(commands, "commands");
     Objects.requireNonNull(quickOpen, "quickOpen");
+    Objects.requireNonNull(encoding, "encoding");
     Objects.requireNonNull(terminals, "terminals");
     Objects.requireNonNull(tasks, "tasks");
     Objects.requireNonNull(notice, "notice");
@@ -67,6 +71,7 @@ public record Studio(
         Editors.NONE,
         Commands.initial(platform),
         QuickOpen.NONE,
+        Optional.empty(),
         Terminals.NONE,
         Tasks.NONE,
         "");
@@ -92,6 +97,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -107,6 +113,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -122,6 +129,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -137,6 +145,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         n);
@@ -152,6 +161,7 @@ public record Studio(
         e,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -167,6 +177,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -182,6 +193,7 @@ public record Studio(
         editors,
         c,
         quickOpen,
+        encoding,
         terminals,
         tasks,
         notice);
@@ -197,6 +209,23 @@ public record Studio(
         editors,
         commands,
         q,
+        encoding,
+        terminals,
+        tasks,
+        notice);
+  }
+
+  public Studio encoding(Optional<EncodingPicker> p) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        p,
         terminals,
         tasks,
         notice);
@@ -212,6 +241,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         t,
         tasks,
         notice);
@@ -227,6 +257,7 @@ public record Studio(
         editors,
         commands,
         quickOpen,
+        encoding,
         terminals,
         t,
         notice);

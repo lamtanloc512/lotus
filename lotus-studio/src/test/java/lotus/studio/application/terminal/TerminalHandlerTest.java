@@ -50,13 +50,11 @@ class TerminalHandlerTest {
 
   private static List<Object> asked(Next<Studio, Message> next) {
     return next.cmd().leaves().stream()
-        .<Object>mapMulti(
-            (leaf, out) -> {
-              if (leaf instanceof Cmd.Perform<?, Message> p
-                  && p.work() instanceof Requests.Ask<?> a) {
-                out.accept(a.request());
-              }
-            })
+        .<Object>mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, Message> p && p.work() instanceof Requests.Ask<?> a) {
+            out.accept(a.request());
+          }
+        })
         .toList();
   }
 
@@ -69,7 +67,8 @@ class TerminalHandlerTest {
     assertThat(p.shown().orElseThrow().shell()).isTrue();
     assertThat(asked(next))
         .containsExactly(
-            new RunTerminal(1, Optional.of(ROOT), Optional.empty(), 80, 24, TerminalRules.SCROLLBACK));
+            new RunTerminal(
+                1, Optional.of(ROOT), Optional.empty(), 80, 24, TerminalRules.SCROLLBACK));
     var hidden = handler.update(next.state(), new TerminalMessage.Toggle());
     assertThat(hidden.state().terminals().open()).isFalse();
     assertThat(asked(hidden)).isEmpty();

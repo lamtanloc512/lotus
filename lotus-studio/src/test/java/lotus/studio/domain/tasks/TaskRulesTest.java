@@ -14,10 +14,9 @@ import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 
 /**
- * The task runner's laws: package.json's script names read back in order from any JSON around
- * them; a quoted word reads back as itself in a POSIX shell; matching narrows as the query grows
- * and the empty query keeps every task; finding is stable; makefile targets leave out what is not a
- * target.
+ * The task runner's laws: package.json's script names read back in order from any JSON around them;
+ * a quoted word reads back as itself in a POSIX shell; matching narrows as the query grows and the
+ * empty query keeps every task; finding is stable; makefile targets leave out what is not a target.
  */
 class TaskRulesTest {
 

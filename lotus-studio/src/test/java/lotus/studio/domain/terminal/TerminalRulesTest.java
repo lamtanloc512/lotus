@@ -68,9 +68,7 @@ class TerminalRulesTest {
     return switch (op) {
       case Start() -> TerminalRules.started(s, "t", Optional.empty(), Optional.empty());
       case Close(var i) ->
-          s.tabs().isEmpty()
-              ? s
-              : TerminalRules.without(s, s.tabs().get(i % s.tabs().size()).id());
+          s.tabs().isEmpty() ? s : TerminalRules.without(s, s.tabs().get(i % s.tabs().size()).id());
       case Pick(var i) ->
           s.tabs().isEmpty() ? s : TerminalRules.picked(s, s.tabs().get(i % s.tabs().size()).id());
       case End(var i, var ok, var shell) -> {
@@ -185,8 +183,7 @@ class TerminalRulesTest {
 
   @Property
   void theWheelScrollsBackWithinTheScrollback(
-      @ForAll @IntRange(min = 0, max = 200) int lines,
-      @ForAll("wheel") List<Float> turns) {
+      @ForAll @IntRange(min = 0, max = 200) int lines, @ForAll("wheel") List<Float> turns) {
     var blank = Terminal.of(Screen.blank(20, 5, 1000));
     var tab =
         TermTab.started(1, "t", Optional.empty(), Optional.empty(), blank)
@@ -206,8 +203,7 @@ class TerminalRulesTest {
 
   @Example
   void keysTheAppBindsAreLeftToTheApp() {
-    var tab =
-        TermTab.started(1, "t", Optional.empty(), Optional.empty(), Terminal.of(20, 5));
+    var tab = TermTab.started(1, "t", Optional.empty(), Optional.empty(), Terminal.of(20, 5));
     for (var platform : Platform.values()) {
       var keymap = StudioCommands.keys(platform);
       for (var key : List.of("ctrl-backquote", "mod-shift-p", "mod-p", "mod-k")) {

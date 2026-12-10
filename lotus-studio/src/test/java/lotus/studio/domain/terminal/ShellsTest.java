@@ -44,12 +44,11 @@ class ShellsTest {
       @ForAll("variables") Map<String, String> inherited) {
     var env = Shells.environment(inherited, login);
     Shells.ENVIRONMENT.forEach((k, v) -> assertThat(env).containsEntry(k, v));
-    login.forEach(
-        (k, v) -> {
-          if (!Shells.ENVIRONMENT.containsKey(k)) {
-            assertThat(env).containsEntry(k, v);
-          }
-        });
+    login.forEach((k, v) -> {
+      if (!Shells.ENVIRONMENT.containsKey(k)) {
+        assertThat(env).containsEntry(k, v);
+      }
+    });
   }
 
   @Example

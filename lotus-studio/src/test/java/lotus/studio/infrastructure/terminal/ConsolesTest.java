@@ -57,7 +57,12 @@ class ConsolesTest {
     var exit =
         consoles.run(
             new RunTerminal(
-                1, Optional.of(folder.toRealPath()), Optional.of("echo lotus-pty-ok"), 80, 24, 100));
+                1,
+                Optional.of(folder.toRealPath()),
+                Optional.of("echo lotus-pty-ok"),
+                80,
+                24,
+                100));
     assertThat(exit).isEqualTo(new Exit.Exited(0));
     assertThat(fired.getFirst()).isInstanceOf(TerminalMessage.Shown.class);
     assertThat(fired).anyMatch(m -> m instanceof TerminalMessage.Started(var id, var p) && id == 1);
@@ -72,16 +77,10 @@ class ConsolesTest {
   void whatIsWrittenReachesTheProgram() throws Exception {
     Files.writeString(folder.resolve("x"), "");
     var run =
-        CompletableFuture.supplyAsync(
-            () ->
-                consoles.run(
-                    new RunTerminal(
-                        2,
-                        Optional.of(folder),
-                        Optional.of("read x; echo got:$x"),
-                        80,
-                        24,
-                        100)));
+        CompletableFuture.supplyAsync(() ->
+            consoles.run(
+                new RunTerminal(
+                    2, Optional.of(folder), Optional.of("read x; echo got:$x"), 80, 24, 100)));
     var deadline = Instant.now().plusSeconds(20);
     while (fired.stream().noneMatch(m -> m instanceof TerminalMessage.Started)
         && Instant.now().isBefore(deadline)) {

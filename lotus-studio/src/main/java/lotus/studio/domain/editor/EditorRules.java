@@ -3,6 +3,8 @@ package lotus.studio.domain.editor;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import lotus.api.Position;
 import lotus.api.Rope;
 
 /** What the editor's messages do to the {@link Editors}. Pure functions. */
@@ -25,7 +27,9 @@ public final class EditorRules {
     }
     Tab tab =
         switch (contents) {
-          case Contents.Text(var text, var eol) -> Tab.Doc.read(file, text, eol);
+          case Contents.Text(var text, var eol, var charset) ->
+              Tab.Doc.read(file, text, eol, charset);
+          case Contents.Picture(var image, var size) -> new Tab.Picture(file, image, size, 0);
           case Contents.Unreadable(var why) -> new Tab.Other(file, why);
         };
     var tabs = new ArrayList<>(e.tabs());
@@ -36,12 +40,65 @@ public final class EditorRules {
 
   /** {@code file}'s text is now {@code text}. */
   public static Editors edited(Editors e, Path file, Rope text) {
-    return replace(e, file, text, false);
+    return doc(e, file, d -> d.text(text));
   }
 
   /** {@code file} was written as {@code text}: that is what is on disk now. */
   public static Editors saved(Editors e, Path file, Rope text) {
-    return replace(e, file, text, true);
+    return doc(e, file, d -> d.saved(text).onDisk(OnDisk.SAME));
+  }
+
+  /**
+   * {@code file}'s text tab after its file was read again following a change on disk: {@code now}
+   * is what it holds, empty when it is gone.
+   *
+   * <p>Laws: a tab without edits takes the disk's text; a tab with edits keeps them, and when the
+   * disk holds neither its saved text nor its edited one, it waits for the user's {@link #resolve}
+   * ({@link OnDisk.Changed}); a gone file's tab keeps its text ({@link OnDisk.Gone}); a disk that
+   * holds what the tab last read or wrote (its own save) changes nothing; a file that no longer
+   * reads as text leaves the tab as it was.
+   */
+  public static Editors reread(Editors e, Path file, Optional<Contents> now) {
+    return doc(e, file, d -> reread(d, now));
+  }
+
+  /** {@link #reread(Editors, Path, Optional)} of one tab. */
+  public static Tab.Doc reread(Tab.Doc d, Optional<Contents> now) {
+    if (now.isEmpty()) {
+      return d.onDisk() instanceof OnDisk.Gone ? d : d.onDisk(new OnDisk.Gone());
+    }
+    if (!(now.get() instanceof Contents.Text(var text, var eol, var charset))) {
+      return d;
+    }
+    if (text.equals(d.saved())) {
+      return d.onDisk() instanceof OnDisk.Same ? d : d.onDisk(OnDisk.SAME);
+    }
+    if (!d.dirty()) {
+      return d.reread(text, eol, charset);
+    }
+    if (text.equals(d.text())) {
+      return d.saved(text).onDisk(OnDisk.SAME);
+    }
+    return d.onDisk(new OnDisk.Changed(text, eol));
+  }
+
+  /**
+   * {@code file}'s answer to "changed on disk": {@link EditorMessage.DiskChoice#RELOAD} takes the
+   * disk's text, its edits dropped; {@link EditorMessage.DiskChoice#KEEP} keeps the edits, now
+   * measured against the disk's text, so saving writes them over it. A tab not asking is left as it
+   * is.
+   */
+  public static Editors resolve(Editors e, Path file, EditorMessage.DiskChoice choice) {
+    return doc(
+        e,
+        file,
+        d ->
+            d.onDisk() instanceof OnDisk.Changed(var text, var eol)
+                ? switch (choice) {
+                  case RELOAD -> d.reread(text, eol, d.charset());
+                  case KEEP -> d.saved(text).onDisk(OnDisk.SAME);
+                }
+                : d);
   }
 
   /**
@@ -79,13 +136,29 @@ public final class EditorRules {
     return new Editors(e.tabs(), e.shown(), Optional.empty());
   }
 
-  private static Editors replace(Editors e, Path file, Rope text, boolean onDisk) {
+  /** {@code file}'s caret is now {@code at}. */
+  public static Editors caret(Editors e, Path file, Position at) {
+    return doc(e, file, d -> d.caret(at));
+  }
+
+  /**
+   * {@code file}'s tab, when it is a text file, changed by {@code change}; the others as they are.
+   */
+  public static Editors doc(Editors e, Path file, UnaryOperator<Tab.Doc> change) {
+    return map(e, file, t -> t instanceof Tab.Doc d ? change.apply(d) : t);
+  }
+
+  /**
+   * {@code file}'s tab, when it is a picture, changed by {@code change}; the others as they are.
+   */
+  public static Editors picture(Editors e, Path file, UnaryOperator<Tab.Picture> change) {
+    return map(e, file, t -> t instanceof Tab.Picture p ? change.apply(p) : t);
+  }
+
+  private static Editors map(Editors e, Path file, UnaryOperator<Tab> change) {
     var tabs = new ArrayList<Tab>();
     for (var t : e.tabs()) {
-      tabs.add(
-          t instanceof Tab.Doc d && d.file().equals(file)
-              ? (onDisk ? d.saved(text) : d.text(text))
-              : t);
+      tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
     return new Editors(tabs, e.shown(), e.asking());
   }

@@ -48,16 +48,15 @@ class TasksHandlerTest {
 
   private static List<Object> works(Next<Studio, Message> next) {
     return next.cmd().leaves().stream()
-        .<Object>mapMulti(
-            (leaf, out) -> {
-              if (leaf instanceof Cmd.Perform<?, Message> p) {
-                switch (p.work()) {
-                  case Requests.Ask<?> a -> out.accept(a.request());
-                  case Requests.Send s -> out.accept(s.message());
-                  default -> {}
-                }
-              }
-            })
+        .<Object>mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, Message> p) {
+            switch (p.work()) {
+              case Requests.Ask<?> a -> out.accept(a.request());
+              case Requests.Send s -> out.accept(s.message());
+              default -> {}
+            }
+          }
+        })
         .toList();
   }
 
@@ -91,8 +90,7 @@ class TasksHandlerTest {
     assertThat(works(asked)).containsExactly(new ReadBuildFiles(ROOT));
     var ran = handler.update(opened(), new TasksMessage.Found(ROOT, Result.ok(TASKS), true));
     assertThat(works(ran)).containsExactly(new TerminalMessage.Run("npm: test", "npm run test"));
-    var none =
-        handler.update(opened(), new TasksMessage.Found(ROOT, Result.ok(List.of()), true));
+    var none = handler.update(opened(), new TasksMessage.Found(ROOT, Result.ok(List.of()), true));
     assertThat(works(none)).isEmpty();
     assertThat(none.state().notice()).contains("No tests");
   }
@@ -100,8 +98,7 @@ class TasksHandlerTest {
   @Example
   void anAnswerForAnotherFolderIsDropped() {
     var s = opened();
-    var next =
-        handler.update(s, new TasksMessage.Found(Path.of("/other"), Result.ok(TASKS), true));
+    var next = handler.update(s, new TasksMessage.Found(Path.of("/other"), Result.ok(TASKS), true));
     assertThat(next.state()).isSameAs(s);
     assertThat(works(next)).isEmpty();
   }

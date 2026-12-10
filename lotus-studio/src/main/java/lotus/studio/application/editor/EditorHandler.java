@@ -2,7 +2,9 @@ package lotus.studio.application.editor;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.Set;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
@@ -11,12 +13,16 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.encoding.Encodings;
 
 /**
  * The editor: tabs opened, shown, edited, saved and closed ({@link EditorRules}), and the I/O it
  * asks: a file read when it is opened, written when it is saved. Closing a file with unsaved edits
- * asks first.
+ * asks first. A file changed on disk is read again ({@link EditorRules#reread}): a tab without
+ * edits takes it, a tab with edits asks whether to reload or keep them, a gone file's tab keeps its
+ * text and saving writes it again.
  */
 @Singleton
 public final class EditorHandler implements Handler<EditorMessage> {
@@ -28,7 +34,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(ReadFile.class, WriteFile.class);
+    return Set.of(ReadFile.class, WriteFile.class, RereadFile.class);
   }
 
   @Override
@@ -46,6 +52,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
       case EditorMessage.Show(var file) -> Next.of(s.editors(EditorRules.show(e, file)));
       case EditorMessage.Edit(var file, var change) ->
           Next.of(s.editors(EditorRules.edited(e, file, change.after())));
+      case EditorMessage.Caret(var file, var at) ->
+          Next.of(s.editors(EditorRules.caret(e, file, at)));
       case EditorMessage.Save() ->
           e.current().map(t -> save(s, t, false)).orElseGet(() -> Next.of(s));
       case EditorMessage.Written(var file, var written, var thenClose) ->
@@ -55,6 +63,23 @@ public final class EditorHandler implements Handler<EditorMessage> {
                 return Next.of(s.editors(thenClose ? EditorRules.close(saved, file) : saved));
               },
               err -> Next.of(s.notice("Could not save " + file.getFileName() + ": " + err)));
+      case EditorMessage.DiskChanged(var files) -> {
+        Cmd<Message> reads = Cmd.none();
+        for (var file : files) {
+          if (e.tab(file).orElse(null) instanceof Tab.Doc d) {
+            var charset = Optional.of(d.charset()).filter(c -> !c.equals(Encodings.UTF_8));
+            reads =
+                reads.combine(
+                    Requests.ask(
+                        new RereadFile(file, charset), r -> new EditorMessage.Reread(file, r)));
+          }
+        }
+        yield Next.of(s, reads);
+      }
+      case EditorMessage.Reread(var file, var contents) ->
+          Next.of(contents.fold(now -> s.editors(EditorRules.reread(e, file, now)), err -> s));
+      case EditorMessage.Resolve(var file, var choice) ->
+          Next.of(s.editors(EditorRules.resolve(e, file, choice)));
       case EditorMessage.Close(var file) -> close(s, file);
       case EditorMessage.CloseShown() ->
           e.shown().map(file -> close(s, file)).orElseGet(() -> Next.of(s));
@@ -80,14 +105,15 @@ public final class EditorHandler implements Handler<EditorMessage> {
   }
 
   private static Next<Studio, Message> save(Studio s, Tab tab, boolean thenClose) {
-    if (!(tab instanceof Tab.Doc d) || (!d.dirty() && !thenClose)) {
+    if (!(tab instanceof Tab.Doc d)
+        || (!d.dirty() && !thenClose && !(d.onDisk() instanceof OnDisk.Gone))) {
       return Next.of(s);
     }
     var file = d.file();
     return Next.of(
         s,
         Requests.ask(
-            new WriteFile(file, d.text(), d.eol()),
+            new WriteFile(file, d.text(), d.eol(), d.charset()),
             r -> new EditorMessage.Written(file, r, thenClose)));
   }
 }

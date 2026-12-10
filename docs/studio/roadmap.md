@@ -21,13 +21,13 @@ agent with it.
 | 4 | Syntax colours: a tab's language from its file name, colours from the worn look (bundled or an imported VS Code theme), pairs, comments and indent; another theme recolours open files | `syntax/` (`Languages`, `LanguageCatalog`, in `domain.syntax`), `PadView.editor`, `EditorLook` (colours only; the settings are step 11) |
 | 7 | Key map with chords (⌘K ⌘T) and the user's `keymap` file, command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` |
 | 8 | Go to File ⌘P: the open folder's files by fuzzy match, best first, letters marked, files shown lately first; the index walked once per change on disk (at most 20,000 files, build output and hidden files left out), typing narrows the last matches | `QuickOpen`, `files/Globs`, `Disk.index`, `Search.files` |
+| 5 | Status bar (caret, selection, language, encoding, line breaks, indent, the notice); a file opens at its top; files read in UTF-16 by its mark, UTF-8, else Windows 1252, saved in the charset they were read in (refused, naming the character, when one does not fit); Reopen and Save with Encoding from the bar; pictures in a tab of their own that zooms | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, in `domain.encoding`), `Pictures`, `PadView.picture` |
+| 6 | Open files follow the disk: a tab without edits takes the new text, a tab with edits asks Reload or Keep Mine, a deleted file's tab keeps its text and saving writes it again; the watcher follows the folders of open files too | `Pad` (reload), `Unsaved` |
 
 ## Next, in order
 
 | Step | What | From `lotus-pad` | From outside |
 |---|---|---|---|
-| 5 | Status bar (caret, line breaks, encoding), other encodings, pictures | `StatusBar`, `Encodings`, `files/Disk`, `Pictures`, `FilePreviewView` | |
-| 6 | Open files follow the disk (reload, or ask when edited) | `Pad` (reload), `Unsaved` | watcher |
 | 9 | Find and replace in a file, then in the project | `FindBar`, `ProjectSearch` | search results |
 | 10 | Folder panel menus: new, rename, delete, reveal; the project tree (modules, libraries) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Settings page; format, trim and final newline on save; `.editorconfig`; autosave; hot exit; workspace restore | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |

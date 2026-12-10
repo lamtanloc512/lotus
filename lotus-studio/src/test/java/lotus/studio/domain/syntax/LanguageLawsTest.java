@@ -70,7 +70,7 @@ class LanguageLawsTest {
   @Property
   void aTabSpeaksItsFileNamesLanguage(
       @ForAll("names") String name, @ForAll("folders") String folder) {
-    var tab = Tab.Doc.read(Path.of("/", folder, name), Rope.of(""), "\n");
+    var tab = Tab.Doc.read(Path.of("/", folder, name), Rope.of(""), "\n", "UTF-8");
     assertThat(tab.language()).isEqualTo(Languages.of(name));
   }
 
@@ -100,10 +100,12 @@ class LanguageLawsTest {
 
   @Example
   void aTabIndentsAsItsLinesDo() {
-    var tabs = Tab.Doc.read(Path.of("/p/Main.java"), Rope.of("class A {\n\tint x;\n}\n"), "\n");
+    var tabs =
+        Tab.Doc.read(Path.of("/p/Main.java"), Rope.of("class A {\n\tint x;\n}\n"), "\n", "UTF-8");
     var two =
-        Tab.Doc.read(Path.of("/p/a.json"), Rope.of("{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"), "\n");
-    var none = Tab.Doc.read(Path.of("/p/a.txt"), Rope.of("flat\n"), "\n");
+        Tab.Doc.read(
+            Path.of("/p/a.json"), Rope.of("{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"), "\n", "UTF-8");
+    var none = Tab.Doc.read(Path.of("/p/a.txt"), Rope.of("flat\n"), "\n", "UTF-8");
     assertThat(tabs.indent().tabs()).isTrue();
     assertThat(two.indent().columns()).isEqualTo(2);
     assertThat(none.indent()).isEqualTo(Tab.Doc.DEFAULT_INDENT);
@@ -113,7 +115,7 @@ class LanguageLawsTest {
 
   @Example
   void indentStaysAcrossEdits() {
-    var doc = Tab.Doc.read(Path.of("/p/Main.java"), Rope.of("\tx\n"), "\n");
+    var doc = Tab.Doc.read(Path.of("/p/Main.java"), Rope.of("\tx\n"), "\n", "UTF-8");
     assertThat(doc.text(Rope.of("y")).saved(Rope.of("z")).indent()).isEqualTo(Indent.TABS);
   }
 }
