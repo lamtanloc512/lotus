@@ -43,3 +43,16 @@ agent with it.
 |---|---|---|---|
 | 17 | The agent: sessions, composer, tool cards, approvals, review, setup, MCP. Restore on startup (`restore_on_startup`, Settings › General) already promises the session tabs: this step must keep them in the workspace file (a new version, the older ones still read) and bring them back with their drafts, as Lotuspad's `Workspace` does; until it lands, the setting brings back files, panes, panels and terminals only. The palette's agent commands come with it, in Lotuspad's places in `StudioCommands`: Stop, Run Command in Background, Close File Preview, Change Effort, Compact Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Add Problems to Agent Thread, Show Agent, Add to Agent Thread, Show Editor, Toggle Right Panel, Toggle Agent and Editor, Allow, Always Allow, Deny, Review Session Changes; and New (Session or File), which until then makes a file only. With them the Keymap section lists every command as Lotuspad does, and its parity scene compares the whole list again; the AI, Agent and Skills & MCP sections of Settings come with this step | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, `Workspace` (sessions) | the agent's stream |
 | 18 | Packages for macOS, Linux and Windows; `lotus-pad` retired by its own ADR | `packaging/` | |
+
+### Step 17, landed so far (branch `studio/step-17-agent`, ADR 0111)
+
+Sessions and drafts (`Agent`, its laws in `AgentLawsTest`); the panel beside the editor with the
+transcript and composer, opened by the title bar's switch and the status bar's button; a run through
+`RunAgent` on one `Agents` per folder, its events fired into the `Inbox`; approval of the calls a run
+waits for (`AnswerAgent`); readiness as a message, so naming a model reaches the composer without a
+restart; and the AI section of the Settings page (`ai.provider`, `ai.model`, `ai.base_url`,
+`ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
+
+Left: the agent's questions (`AskUserQuestion`), review, setup and MCP, restoring session tabs in the
+workspace file, the agent's palette commands, and parity scenes.
+

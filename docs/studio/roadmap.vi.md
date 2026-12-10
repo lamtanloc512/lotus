@@ -44,3 +44,16 @@ viện là kéo theo cả agent.
 |---|---|---|---|
 | 17 | Agent: session, ô soạn tin, tool card, duyệt thao tác, review, setup, MCP. Mục Khôi phục khi mở (`restore_on_startup`, Settings › General) đã hứa mở lại các tab session: bước này phải lưu chúng vào file workspace (một phiên bản mới, các bản cũ vẫn đọc được) và mở lại cùng bản nháp của chúng như `Workspace` của Lotuspad; khi chưa xong, mục này chỉ mở lại file, pane, panel và terminal. Các lệnh agent của bảng lệnh đến cùng bước này, đặt đúng chỗ của chúng như trong Lotuspad ở `StudioCommands`: Stop, Run Command in Background, Close File Preview, Change Effort, Compact Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Add Problems to Agent Thread, Show Agent, Add to Agent Thread, Show Editor, Toggle Right Panel, Toggle Agent and Editor, Allow, Always Allow, Deny, Review Session Changes; và New (Session or File), lệnh mà tới lúc đó chỉ tạo file. Có các lệnh này thì mục Keymap liệt kê đủ mọi lệnh như Lotuspad, và cảnh parity của nó lại so cả danh sách; các mục AI, Agent và Skills & MCP của Settings cũng đến cùng bước này | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, `Workspace` (session) | luồng trả về của agent |
 | 18 | Bộ cài cho macOS, Linux và Windows; `lotus-pad` được ngừng bằng một ADR riêng | `packaging/` | |
+
+### Bước 17, đã làm được (nhánh `studio/step-17-agent`, ADR 0111)
+
+Session và nháp (`Agent`, luật trong `AgentLawsTest`); panel bên cạnh editor với transcript và
+composer, mở bằng nút ở title bar và status bar; một lượt chạy qua `RunAgent` trên một `Agents` mỗi
+folder, event bắn vào `Inbox`; phê duyệt các call mà lượt chạy chờ (`AnswerAgent`); độ sẵn sàng là
+message, nên đặt tên model là tới được composer mà không phải khởi động lại; và section AI của
+Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`). Ảnh: `studio-agent`,
+`studio-agent-empty`, `studio-agent-asking`.
+
+Còn lại: câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, khôi phục tab session trong
+file workspace, các lệnh agent trong palette, và parity scene.
+
