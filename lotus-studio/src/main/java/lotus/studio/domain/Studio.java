@@ -14,6 +14,7 @@ import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.markdown.Preview;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.search.Finding;
+import lotus.studio.domain.settings.Layer;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.tasks.Tasks;
@@ -46,6 +47,8 @@ import lotus.studio.domain.workspace.Workbench;
  * @param preview the Markdown preview beside the editor
  * @param extensions the extensions picker (Open VSX or the installed ones), while open
  * @param sidebar whether the sidebar (the folder panel, the Git or the Search page) is shown
+ * @param project what the open folder's {@code .lotuspad/settings.json} sets over the user's
+ *     settings ({@link #inUse})
  */
 public record Studio(
     Settings settings,
@@ -67,7 +70,8 @@ public record Studio(
     LspState lsp,
     Preview preview,
     Optional<ExtensionsPanel> extensions,
-    boolean sidebar) {
+    boolean sidebar,
+    Layer project) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -88,6 +92,7 @@ public record Studio(
     Objects.requireNonNull(lsp, "lsp");
     Objects.requireNonNull(preview, "preview");
     Objects.requireNonNull(extensions, "extensions");
+    Objects.requireNonNull(project, "project");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -112,7 +117,8 @@ public record Studio(
         LspState.NONE,
         Preview.NONE,
         Optional.empty(),
-        true);
+        true,
+        Layer.EMPTY);
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -146,7 +152,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -170,7 +177,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -194,7 +202,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio notice(String n) {
@@ -218,7 +227,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio editors(Editors e) {
@@ -242,7 +252,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio folder(Folder f) {
@@ -266,7 +277,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio commands(Commands c) {
@@ -290,7 +302,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -314,7 +327,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -338,7 +352,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio terminals(Terminals t) {
@@ -362,7 +377,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio tasks(Tasks t) {
@@ -386,7 +402,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio find(Finding f) {
@@ -410,7 +427,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -434,7 +452,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio workbench(Workbench w) {
@@ -458,7 +477,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio git(GitState g) {
@@ -482,7 +502,8 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio lsp(LspState l) {
@@ -506,7 +527,8 @@ public record Studio(
         l,
         preview,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio preview(Preview p) {
@@ -530,7 +552,8 @@ public record Studio(
         lsp,
         p,
         extensions,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -554,7 +577,8 @@ public record Studio(
         lsp,
         preview,
         x,
-        sidebar);
+        sidebar,
+        project);
   }
 
   public Studio sidebar(boolean shown) {
@@ -578,6 +602,42 @@ public record Studio(
         lsp,
         preview,
         extensions,
-        shown);
+        shown,
+        project);
+  }
+
+  public Studio project(Layer p) {
+    return p.equals(project)
+        ? this
+        : new Studio(
+            settings,
+            systemDark,
+            imported,
+            picker,
+            folder,
+            editors,
+            commands,
+            quickOpen,
+            encoding,
+            terminals,
+            tasks,
+            find,
+            notice,
+            settingsPage,
+            workbench,
+            git,
+            lsp,
+            preview,
+            extensions,
+            sidebar,
+            p);
+  }
+
+  /**
+   * The settings in use: the user's, with what the open folder's settings set over them ({@link
+   * Layer#over}). The user's alone are what is written back.
+   */
+  public Settings inUse() {
+    return project.over(settings);
   }
 }

@@ -266,7 +266,9 @@ public final class SettingsView {
                 .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
         last = heading;
       }
-      out.add(row(k, x.title(), x.about(), control(x, x.value(s.settings()), k)));
+      var about =
+          s.project().sets(x.key()) ? x.about() + " This project's settings set it." : x.about();
+      out.add(row(k, x.title(), about, control(x, x.value(s.inUse()), k)));
     }
     return out;
   }

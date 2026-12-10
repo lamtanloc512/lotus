@@ -105,7 +105,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
               contents.fold(
                   now ->
                       now.isEmpty()
-                              && s.settings().closing().closeOnDelete()
+                              && s.inUse().closing().closeOnDelete()
                               && e.tab(file).filter(t -> !t.dirty()).isPresent()
                           ? s.editors(EditorRules.close(e, file))
                           : s.editors(EditorRules.reread(e, file, now)),
@@ -168,7 +168,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
           e.shown()
               .map(file -> close(s, file))
               .orElseGet(() ->
-                  e.tabs().isEmpty() && s.settings().closing().closesWindow(s.commands().platform())
+                  e.tabs().isEmpty() && s.inUse().closing().closesWindow(s.commands().platform())
                       ? Next.of(s, Requests.send(new WorkspaceMessage.Quit()))
                       : Next.of(s));
       case EditorMessage.Answer(var choice) ->
