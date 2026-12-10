@@ -11,6 +11,10 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
+import lotus.studio.domain.search.FindMessage;
+import lotus.studio.domain.search.FindRules;
+import lotus.studio.domain.search.ProjectSearchMessage;
+import lotus.studio.domain.search.Search;
 import lotus.studio.domain.tasks.TasksMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeMessage;
@@ -49,6 +53,34 @@ public final class StudioCommands {
               "Close Tab",
               "File",
               s -> s.editors().current().map(t -> new EditorMessage.CloseShown())),
+          Command.<Studio, Message>when(
+              "find.show", "Find", "Find", s -> doc(s, new FindMessage.Show(false))),
+          Command.<Studio, Message>when(
+              "find.replace", "Replace", "Find", s -> doc(s, new FindMessage.Show(true))),
+          Command.<Studio, Message>when(
+              "find.next", "Find Next", "Find", s -> doc(s, new FindMessage.Next())),
+          Command.<Studio, Message>when(
+              "find.previous", "Find Previous", "Find", s -> doc(s, new FindMessage.Previous())),
+          Command.<Studio, Message>when(
+              "find.match-case",
+              "Toggle Match Case",
+              "Find",
+              s -> doc(s, new FindMessage.Toggle(Search.Option.MATCH_CASE))),
+          Command.<Studio, Message>when(
+              "find.whole-word",
+              "Toggle Whole Word",
+              "Find",
+              s -> doc(s, new FindMessage.Toggle(Search.Option.WHOLE_WORD))),
+          Command.<Studio, Message>when(
+              "find.regex",
+              "Toggle Regular Expression",
+              "Find",
+              s -> doc(s, new FindMessage.Toggle(Search.Option.REGEX))),
+          Command.<Studio, Message>when(
+              "find.in-files",
+              "Find in Files…",
+              "Find",
+              s -> s.folder().root().map(r -> new ProjectSearchMessage.Show())),
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
@@ -83,6 +115,14 @@ public final class StudioCommands {
           List.of("file.go-to-file", "mod-p", "mod-p"),
           List.of("file.save", "mod-s", "mod-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
+          List.of("find.show", "mod-f", "mod-f"),
+          List.of("find.replace", "mod-alt-f", "mod-h"),
+          List.of("find.next", "mod-g|f3", "f3"),
+          List.of("find.previous", "mod-shift-g|shift-f3", "shift-f3"),
+          List.of("find.match-case", "mod-alt-c", "alt-c"),
+          List.of("find.whole-word", "mod-alt-w", "alt-w"),
+          List.of("find.regex", "mod-alt-r", "alt-r"),
+          List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
           List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
           List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
@@ -102,6 +142,11 @@ public final class StudioCommands {
    */
   public static Optional<String> label(Keymap keymap, Command.Id command, Platform platform) {
     return keymap.shownAnywhere(command).map(k -> k.label(platform));
+  }
+
+  /** {@code msg} when a text file is shown, for the find bar's commands. */
+  private static Optional<Message> doc(Studio s, Message msg) {
+    return FindRules.doc(s).map(d -> msg);
   }
 
   private static Map<Platform, Keymap> defaults() {
