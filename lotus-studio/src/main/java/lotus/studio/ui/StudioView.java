@@ -18,6 +18,8 @@ import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.window.Sidebars;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorBars;
@@ -121,8 +123,15 @@ public final class StudioView {
     var parts = new ArrayList<Node.Keyed<Message>>();
     parts.add(ActivityBar.view(s, k).key("activity"));
     if (s.sidebar()) {
-      parts.add(card(sidebar(s, k), k).key("sidebar"));
-      parts.add(ui.row().width(SPLITTER).key("splitter"));
+      parts.add(
+          card(sidebar(s, k), k).width(s.sidebarWidth()).shrinkTo(Sidebars.MIN).key("sidebar"));
+      float lead = ActivityBar.WIDTH + SPLITTER / 2;
+      float others = ActivityBar.WIDTH + CONTENT_BASIS + SPLITTER;
+      parts.add(
+          ui.row()
+              .width(SPLITTER)
+              .onDrag(Axis.ROW, d -> new WindowMessage.ResizeSidebar(d, lead, others))
+              .key("splitter"));
     }
     parts.add(content(s, k, main).key("content"));
     var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), 0));

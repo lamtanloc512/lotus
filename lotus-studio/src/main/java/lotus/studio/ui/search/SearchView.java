@@ -37,9 +37,6 @@ public final class SearchView {
 
   private SearchView() {}
 
-  /** How wide the page is: the folder panel's width. */
-  static final float WIDTH = 260;
-
   /** The page for {@code s}, while shown. */
   public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
     var p = s.find().project();
@@ -120,8 +117,7 @@ public final class SearchView {
             .padding(Insets.symmetric(t.space(1), t.space(1)))
             .windowed()
             .access(Access.of(Role.TREE).label("Search results"));
-    return Optional.of(
-        ui.column(header, head, k.separator(), ui.column(list).grow(1).scrollY()).width(WIDTH));
+    return Optional.of(ui.column(header, head, k.separator(), ui.column(list).grow(1).scrollY()));
   }
 
   private record Made(

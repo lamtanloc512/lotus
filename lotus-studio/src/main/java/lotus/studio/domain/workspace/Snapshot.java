@@ -21,7 +21,7 @@ import lotus.studio.domain.editor.Panes;
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
- * shells, still read, with none. Value type.
+ * shells, and of version 3, which knew no sidebar width, still read, with none. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -33,6 +33,7 @@ import lotus.studio.domain.editor.Panes;
  * @param shells the folders the terminal panel's shells ran in, in order, empty for the home
  *     folder; a task's terminal is not kept
  * @param shell the shell the panel showed, a place in {@code shells}, or -1
+ * @param sidebar the sidebar's width, or 0 when it was not kept
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -43,10 +44,14 @@ public record Snapshot(
     boolean search,
     Optional<Panes> panes,
     List<Optional<Path>> shells,
-    int shell) {
+    int shell,
+    int sidebar) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 3";
+  public static final String HEADER = "lotus-studio-workspace 4";
+
+  /** The first line of a workspace file written before the sidebar's width was kept. */
+  public static final String HEADER_3 = "lotus-studio-workspace 3";
 
   /** The first line of a workspace file written before the shells were kept. */
   public static final String HEADER_2 = "lotus-studio-workspace 2";
@@ -65,6 +70,21 @@ public record Snapshot(
     panes = panes.map(p -> p.dropping(Optional.empty()));
     shells = List.copyOf(shells);
     shell = Math.clamp(shell, shells.isEmpty() ? -1 : 0, shells.size() - 1);
+    sidebar = Math.max(0, sidebar);
+  }
+
+  /** A window that kept no sidebar width. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell) {
+    this(tabs, shown, unfolded, terminal, height, search, panes, shells, shell, 0);
   }
 
   /** A window that kept no shells. */
@@ -109,7 +129,16 @@ public record Snapshot(
     return kept.size() == shells.size()
         ? this
         : new Snapshot(
-            tabs, shown(), unfolded, terminal, height, search, panes, kept, Math.max(shown, 0));
+            tabs,
+            shown(),
+            unfolded,
+            terminal,
+            height,
+            search,
+            panes,
+            kept,
+            Math.max(shown, 0),
+            sidebar);
   }
 
   /**
@@ -137,7 +166,8 @@ public record Snapshot(
    * lines, {@code -} for none), {@code split <id> <ROW|COLUMN> <ratio> <first> <second>}, and
    * {@code focus <id>}; the last pane or split written is the root; then a {@code shell} line per
    * shell, its folder or nothing for the home folder, and {@code shell-shown <place>} when there
-   * are any. A path is the rest of its line, escaped ({@link Lines}). Pure.
+   * are any; then {@code sidebar <width>} when it was kept. A path is the rest of its line, escaped
+   * ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -180,6 +210,9 @@ public record Snapshot(
     }
     if (!w.shells().isEmpty()) {
       out.append("shell-shown ").append(w.shell()).append('\n');
+    }
+    if (w.sidebar() > 0) {
+      out.append("sidebar ").append(w.sidebar()).append('\n');
     }
     return out.toString();
   }
@@ -226,9 +259,11 @@ public record Snapshot(
     var header =
         text.startsWith(HEADER + "\n")
             ? HEADER
-            : text.startsWith(HEADER_2 + "\n")
-                ? HEADER_2
-                : text.startsWith(HEADER_1 + "\n") ? HEADER_1 : "";
+            : text.startsWith(HEADER_3 + "\n")
+                ? HEADER_3
+                : text.startsWith(HEADER_2 + "\n")
+                    ? HEADER_2
+                    : text.startsWith(HEADER_1 + "\n") ? HEADER_1 : "";
     if (header.isEmpty()) {
       return Result.err("not a workspace file");
     }
@@ -243,6 +278,7 @@ public record Snapshot(
     boolean search = false;
     var shells = new ArrayList<Optional<Path>>();
     int shell = -1;
+    int sidebar = 0;
     var lines = text.substring(header.length() + 1).split("\n", -1);
     try {
       for (var line : lines) {
@@ -319,16 +355,22 @@ public record Snapshot(
           }
           case "focus" -> focus = Integer.parseInt(rest);
           case "shell" -> {
-            if (!header.equals(HEADER)) {
+            if (!header.equals(HEADER) && !header.equals(HEADER_3)) {
               return Result.err("not a line of a workspace: " + line);
             }
             shells.add(rest.isEmpty() ? Optional.empty() : Optional.of(path(rest)));
           }
           case "shell-shown" -> {
-            if (!header.equals(HEADER)) {
+            if (!header.equals(HEADER) && !header.equals(HEADER_3)) {
               return Result.err("not a line of a workspace: " + line);
             }
             shell = Integer.parseInt(rest);
+          }
+          case "sidebar" -> {
+            if (!header.equals(HEADER)) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            sidebar = Integer.parseInt(rest);
           }
           default -> {
             return Result.err("not a line of a workspace: " + line);
@@ -343,7 +385,8 @@ public record Snapshot(
         panes = Optional.of(new Panes(root, focus));
       }
       return Result.ok(
-          new Snapshot(tabs, shown, unfolded, terminal, height, search, panes, shells, shell));
+          new Snapshot(
+              tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }

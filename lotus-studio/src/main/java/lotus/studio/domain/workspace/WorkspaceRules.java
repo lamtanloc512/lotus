@@ -29,9 +29,10 @@ import lotus.studio.domain.terminal.TerminalMessage;
  * are opens the same tabs in the same order, with the same carets, the same file shown and the same
  * split panes; an unsaved file kept is open again with its text, still unsaved against the disk;
  * the terminal panel's shells start again in their folders, the one shown shown, when the panel has
- * none; restoring never closes or changes a tab already open, except to put a kept unsaved text in
- * it; an untitled document kept is open again in its place among the tabs, renumbered when its name
- * is taken by one open now, never with a file on disk behind it.
+ * none; the sidebar is as wide as it was; restoring never closes or changes a tab already open,
+ * except to put a kept unsaved text in it; an untitled document kept is open again in its place
+ * among the tabs, renumbered when its name is taken by one open now, never with a file on disk
+ * behind it.
  */
 public final class WorkspaceRules {
 
@@ -74,7 +75,8 @@ public final class WorkspaceRules {
         s.find().project().shown(),
         Optional.of(s.editors().panes()).filter(Panes::split),
         shells,
-        Math.max(shell, 0));
+        Math.max(shell, 0),
+        s.sidebarWidth());
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
@@ -198,7 +200,10 @@ public final class WorkspaceRules {
     var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
     var terminals =
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());
-    return new Restoring(s.editors(editors).workbench(w).terminals(terminals), then);
+    var sidebar =
+        found.snapshot().map(Snapshot::sidebar).filter(px -> px > 0).orElse(s.sidebarWidth());
+    return new Restoring(
+        s.editors(editors).workbench(w).terminals(terminals).sidebarWidth(sidebar), then);
   }
 
   /** {@code s} and the messages that follow it, sent to the features they belong to. */

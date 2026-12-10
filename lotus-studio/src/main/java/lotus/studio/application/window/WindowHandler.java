@@ -7,10 +7,12 @@ import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
 
 /**
- * The title bar's own buttons: the sidebar shown or hidden, and a notice for the Agent view and the
+ * The title bar's own buttons and the sidebar's splitter: the sidebar shown, hidden or resized
+ * (closed when dragged well below its least width), and a notice for the Agent view and the
  * right-hand panel, which Studio does not have yet.
  */
 @Singleton
@@ -40,6 +42,11 @@ public final class WindowHandler implements Handler<WindowMessage> {
           case WindowMessage.ShowAgent a -> s.notice(NO_AGENT);
           case WindowMessage.ShowEditor e -> s;
           case WindowMessage.ToggleRight r -> s.notice(NO_RIGHT);
+          case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
+            int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
+            var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
+            yield fit.isPresent() ? s.sidebarWidth(fit.getAsInt()).sidebar(true) : s.sidebar(false);
+          }
         });
   }
 }
