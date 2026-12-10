@@ -206,6 +206,7 @@ public final class EditorRules {
               file, d.text(), d.saved(), d.eol(), d.indent(), d.charset(), d.caret(), d.onDisk());
       case Tab.Picture p -> new Tab.Picture(file, p.image(), p.size(), p.scale());
       case Tab.Other o -> new Tab.Other(file, o.why());
+      case Tab.Results r -> r;
     };
   }
 
@@ -238,6 +239,28 @@ public final class EditorRules {
    */
   public static Editors picture(Editors e, Path file, UnaryOperator<Tab.Picture> change) {
     return map(e, file, t -> t instanceof Tab.Picture p ? change.apply(p) : t);
+  }
+
+  /**
+   * {@code tab} added after the one shown, and shown; a tab of its file already open is replaced by
+   * it in its place.
+   */
+  public static Editors added(Editors e, Tab tab) {
+    if (e.tab(tab.file()).isPresent()) {
+      return show(map(e, tab.file(), t -> tab), tab.file());
+    }
+    var tabs = new ArrayList<>(e.tabs());
+    int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
+    tabs.add(at, tab);
+    return new Editors(tabs, Optional.of(tab.file()), e.asking(), e.panes(), e.saveAs());
+  }
+
+  /**
+   * {@code file}'s tab, when it is a results tab, changed by {@code change}; the others as they
+   * are.
+   */
+  public static Editors results(Editors e, Path file, UnaryOperator<Tab.Results> change) {
+    return map(e, file, t -> t instanceof Tab.Results r ? change.apply(r) : t);
   }
 
   private static Editors map(Editors e, Path file, UnaryOperator<Tab> change) {

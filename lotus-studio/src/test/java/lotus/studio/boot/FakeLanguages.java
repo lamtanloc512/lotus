@@ -39,6 +39,10 @@ class FakeLanguages implements LanguagePort {
   private volatile Optional<String> hover = Optional.empty();
   private volatile List<Lsp.Location> definitions = List.of();
   private volatile List<Lsp.Location> references = List.of();
+  private volatile List<Lsp.Call> calls = List.of();
+  private volatile Optional<Lsp.Signature> signature = Optional.empty();
+  private volatile List<Lsp.Span> highlights = List.of();
+  private volatile List<String> asked = List.of();
   private volatile List<Lsp.Edit> formats = List.of();
   private volatile Lsp.WorkspaceEdit renames = Lsp.WorkspaceEdit.EMPTY;
   private volatile List<Lsp.Action> actions = List.of();
@@ -54,6 +58,10 @@ class FakeLanguages implements LanguagePort {
     hover = Optional.empty();
     definitions = List.of();
     references = List.of();
+    calls = List.of();
+    signature = Optional.empty();
+    highlights = List.of();
+    asked = List.of();
     formats = List.of();
     renames = Lsp.WorkspaceEdit.EMPTY;
     actions = List.of();
@@ -91,6 +99,23 @@ class FakeLanguages implements LanguagePort {
 
   public void references(List<Lsp.Location> r) {
     references = List.copyOf(r);
+  }
+
+  public void signature(Lsp.Signature s) {
+    signature = Optional.of(s);
+  }
+
+  public void highlights(List<Lsp.Span> h) {
+    highlights = List.copyOf(h);
+  }
+
+  /** The range formattings asked, as {@code line:character-line:character}. */
+  public List<String> rangesFormatted() {
+    return asked;
+  }
+
+  public void calls(List<Lsp.Call> c) {
+    calls = List.copyOf(c);
   }
 
   public void formats(List<Lsp.Edit> f) {
@@ -216,6 +241,42 @@ class FakeLanguages implements LanguagePort {
   @Override
   public List<Lsp.Location> references(Path file, Lsp.Pos at) {
     return references;
+  }
+
+  @Override
+  public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) {
+    return signature;
+  }
+
+  @Override
+  public List<Lsp.Span> highlights(Path file, Lsp.Pos at) {
+    return highlights;
+  }
+
+  @Override
+  public synchronized List<Lsp.Edit> formatRange(
+      Path file, Lsp.Span range, int tabSize, boolean spaces) {
+    var all = new ArrayList<>(asked);
+    all.add(
+        range.start().line()
+            + ":"
+            + range.start().character()
+            + "-"
+            + range.end().line()
+            + ":"
+            + range.end().character());
+    asked = List.copyOf(all);
+    return formats;
+  }
+
+  @Override
+  public List<Lsp.Call> incomingCalls(Path file, Lsp.Pos at) {
+    return calls;
+  }
+
+  @Override
+  public List<Lsp.Call> outgoingCalls(Path file, Lsp.Pos at) {
+    return calls;
   }
 
   @Override

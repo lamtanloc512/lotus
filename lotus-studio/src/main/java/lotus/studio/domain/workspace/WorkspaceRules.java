@@ -42,6 +42,9 @@ public final class WorkspaceRules {
     var tabs = new ArrayList<Snapshot.FileTab>();
     var views = s.workbench().views();
     for (var t : s.editors().tabs()) {
+      if (t instanceof Tab.Results) {
+        continue;
+      }
       var caret = t instanceof Tab.Doc d ? d.caret() : Tab.Doc.START;
       tabs.add(
           new Snapshot.FileTab(

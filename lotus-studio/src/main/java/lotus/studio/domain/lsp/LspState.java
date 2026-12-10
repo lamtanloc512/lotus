@@ -18,7 +18,6 @@ import lotus.api.TextRange;
  * @param status each language's server state, as said ({@code "pyright: ready"})
  * @param seq how many document updates were sent to the servers, so a late one is dropped
  * @param told the languages whose missing server was said once
- * @param results the panel of problems and found places under the editor
  * @param reveal a place to select once its file is open (a definition, a problem)
  * @param popup the completion list, hover card, signature, action list or places shown, if any
  * @param caretAt where the shown editor's caret is drawn, which the popups hang from
@@ -39,7 +38,6 @@ public record LspState(
     Map<String, String> status,
     long seq,
     Set<String> told,
-    Results results,
     Optional<Lsp.Location> reveal,
     Optional<Popup> popup,
     Optional<Anchor> caretAt,
@@ -62,7 +60,6 @@ public record LspState(
           Map.of(),
           0,
           Set.of(),
-          Results.NONE,
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
@@ -82,7 +79,6 @@ public record LspState(
     problems = Map.copyOf(problems);
     status = Map.copyOf(status);
     told = Set.copyOf(told);
-    Objects.requireNonNull(results, "results");
     Objects.requireNonNull(reveal, "reveal");
     Objects.requireNonNull(popup, "popup");
     Objects.requireNonNull(caretAt, "caretAt");
@@ -191,7 +187,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -214,7 +209,6 @@ public record LspState(
         st,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -237,7 +231,6 @@ public record LspState(
         status,
         n,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -260,30 +253,6 @@ public record LspState(
         status,
         seq,
         t,
-        results,
-        reveal,
-        popup,
-        caretAt,
-        typed,
-        highlights,
-        back,
-        forward,
-        link,
-        renaming,
-        symbols,
-        trust,
-        outline,
-        installs,
-        menu);
-  }
-
-  public LspState results(Results r) {
-    return new LspState(
-        problems,
-        status,
-        seq,
-        told,
-        r,
         reveal,
         popup,
         caretAt,
@@ -306,7 +275,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         r,
         popup,
         caretAt,
@@ -329,7 +297,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         p,
         caretAt,
@@ -352,7 +319,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         a,
@@ -375,7 +341,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -394,7 +359,7 @@ public record LspState(
 
   public LspState highlights(Optional<Highlights> h) {
     return new LspState(
-        problems, status, seq, told, results, reveal, popup, caretAt, typed, h, back, forward, link,
+        problems, status, seq, told, reveal, popup, caretAt, typed, h, back, forward, link,
         renaming, symbols, trust, outline, installs, menu);
   }
 
@@ -404,7 +369,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -427,7 +391,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -450,7 +413,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -473,7 +435,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -496,7 +457,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -519,7 +479,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -542,7 +501,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,
@@ -565,7 +523,6 @@ public record LspState(
         status,
         seq,
         told,
-        results,
         reveal,
         popup,
         caretAt,

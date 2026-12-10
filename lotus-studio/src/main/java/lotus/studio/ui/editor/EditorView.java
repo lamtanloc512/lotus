@@ -22,6 +22,7 @@ import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.CodeView;
+import lotus.studio.ui.lsp.ReferencesView;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
 
@@ -167,6 +168,7 @@ public final class EditorView {
       case Tab.Picture p -> PictureView.view(p, k);
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
+      case Tab.Results r -> ReferencesView.view(s, r, k);
     };
   }
 

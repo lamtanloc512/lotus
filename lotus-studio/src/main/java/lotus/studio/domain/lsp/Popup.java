@@ -117,9 +117,10 @@ public sealed interface Popup {
    *
    * @param file the file
    * @param signature the active signature
+   * @param line the line of the call, from 0: the card closes when the caret leaves it
    * @param at where it hangs from: the caret
    */
-  record Signature(Path file, Lsp.Signature signature, Anchor at) implements Popup {
+  record Signature(Path file, Lsp.Signature signature, int line, Anchor at) implements Popup {
     public Signature {
       Objects.requireNonNull(file, "file");
       Objects.requireNonNull(signature, "signature");
@@ -148,25 +149,22 @@ public sealed interface Popup {
   }
 
   /**
-   * A short list of places to go to, when a question found more than one.
+   * A short choice of places at the caret (several definitions), or every use of a symbol (the
+   * usages popup), with a filter typed in it.
    *
    * @param file the file it was asked in
-   * @param title what was asked
-   * @param places where to go
-   * @param selected the row chosen
+   * @param choice the places, what is typed and the row chosen
    * @param at where it hangs from: the caret
    */
-  record Places(Path file, String title, List<Lsp.Location> places, int selected, Anchor at)
-      implements Popup {
-    public Places {
+  record Choose(Path file, References.Choice choice, Anchor at) implements Popup {
+    public Choose {
       Objects.requireNonNull(file, "file");
-      Objects.requireNonNull(title, "title");
-      places = List.copyOf(places);
+      Objects.requireNonNull(choice, "choice");
       Objects.requireNonNull(at, "at");
     }
 
-    public Places selected(int i) {
-      return new Places(file, title, places, i, at);
+    public Choose choice(References.Choice c) {
+      return new Choose(file, c, at);
     }
   }
 }

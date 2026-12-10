@@ -76,6 +76,7 @@ public final class Status {
         out.add(Fact.of("size", PictureRules.size(p.size())));
       }
       case Tab.Other o -> {}
+      case Tab.Results r -> {}
     }
     return List.copyOf(out);
   }

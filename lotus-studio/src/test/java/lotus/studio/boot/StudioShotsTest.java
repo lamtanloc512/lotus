@@ -43,6 +43,7 @@ import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.lsp.ServersMessage;
 import lotus.studio.domain.lsp.Trust;
 import lotus.studio.domain.panes.PanesMessage;
@@ -621,8 +622,25 @@ class StudioShotsTest {
               new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
       app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
       app.advance(Duration.ofSeconds(1)).settle();
-      write(out, "studio-lsp-places", app, text);
+      write(out, "studio-lsp-references", app, text);
       app.key("escape").settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.send(new ReferencesMessage.ShowUsages()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-usages", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      servers.definitions(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.DEFINITION)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-choice", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      app.send(new ReferencesMessage.ShowProblems()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems-tab", app, text);
+      app.send(new EditorMessage.Show(main)).settle();
       app.send(new FindMessage.Reveal(main, new TextRange(80, 80))).settle();
       servers.actions(
           List.of(

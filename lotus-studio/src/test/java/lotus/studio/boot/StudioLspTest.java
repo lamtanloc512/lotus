@@ -31,6 +31,7 @@ import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.infrastructure.StudioHome;
@@ -258,19 +259,123 @@ class StudioLspTest {
   }
 
   @Test
-  void severalPlacesAreListedToChooseFrom() throws Exception {
+  void referencesOpenAsAResultsTabGroupedByFile() throws Exception {
     var other = project.resolve("Other.java");
     Files.writeString(other, "class Other {\n  Main a;\n  Main b;\n}\n");
     var app = opened();
     servers.references(List.of(at(other, 1, 2, 6), at(other, 2, 2, 6)));
     app.key("alt-shift-f12").settle();
-    var list = CodeRules.places(app.state().lsp()).orElseThrow();
-    assertThat(list.places()).hasSize(2);
-    app.advance(Duration.ofSeconds(1)).settle();
+    until(app, s -> s.editors().current().filter(t -> t instanceof Tab.Results).isPresent());
+    var tab = (Tab.Results) app.state().editors().current().orElseThrow();
+    assertThat(tab.name()).startsWith("References");
+    assertThat(tab.view().size()).isEqualTo(2);
+    assertThat(app.dump()).contains("2 references in 1 file").contains("Other.java");
+    app.send(new ReferencesMessage.Move(tab.file(), 1)).settle();
+    app.send(new ReferencesMessage.Enter(tab.file())).settle();
+    until(
+        app, s -> s.editors().shown().equals(Optional.of(other)) && shown(app).caret().line() == 3);
+    assertThat(app.state().lsp().back()).hasSize(1);
+  }
+
+  @Test
+  void severalDefinitionsAreAChoiceAtTheCaret() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  Main a;\n  Main b;\n}\n");
+    var app = opened();
+    servers.definitions(List.of(at(other, 1, 2, 6), at(other, 2, 2, 6)));
+    app.key("f12").settle();
+    until(app, s -> CodeRules.choice(s.lsp()).isPresent());
+    var choice = CodeRules.choice(app.state().lsp()).orElseThrow().choice();
+    assertThat(choice.query().title()).isEqualTo("Definitions");
+    assertThat(choice.rows()).hasSize(2);
     assertThat(app.dump()).contains("Other.java:2").contains("Other.java:3");
     app.key("down").settle().key("enter").settle();
     until(
         app, s -> s.editors().shown().equals(Optional.of(other)) && shown(app).caret().line() == 3);
+  }
+
+  @Test
+  void showUsagesListsEveryUseInAPopupThatOpensTheTab() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  Main a;\n  Main b;\n}\n");
+    var app = opened();
+    servers.references(List.of(at(other, 1, 2, 6), at(other, 2, 2, 6), at(main, 0, 6, 10)));
+    app.key("mod-alt-f7").settle();
+    until(app, s -> CodeRules.choice(s.lsp()).isPresent());
+    assertThat(CodeRules.choice(app.state().lsp()).orElseThrow().choice().usages()).isTrue();
+    assertThat(app.dump()).contains("Usages of");
+    app.key("mod-alt-f7").settle();
+    assertThat(app.state().lsp().popup()).isEmpty();
+    var tab = (Tab.Results) app.state().editors().current().orElseThrow();
+    assertThat(tab.view().size()).isEqualTo(3);
+    assertThat(tab.view().groups().getFirst().file()).isEqualTo(main);
+  }
+
+  @Test
+  void callsOpenAsAResultsTabNamedByTheFunction() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  void go() {}\n}\n");
+    var app = opened();
+    servers.calls(List.of(new Lsp.Call("go", at(other, 1, 7, 9))));
+    app.send(new ReferencesMessage.ShowCalls(true)).settle();
+    until(app, s -> s.editors().current().filter(t -> t instanceof Tab.Results).isPresent());
+    var tab = (Tab.Results) app.state().editors().current().orElseThrow();
+    assertThat(tab.name()).startsWith("Incoming calls");
+    assertThat(app.dump()).contains("1 incoming call");
+  }
+
+  @Test
+  void theProblemsTabListsEveryProblemAndFollowsTheServers() throws Exception {
+    var app = opened();
+    var span = new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 5));
+    servers.report(
+        new Lsp.Diagnostics(
+            main, List.of(new Lsp.Diagnostic(span, Lsp.Severity.ERROR, "x is unused", "javac"))));
+    until(app, s -> !s.lsp().of(main).isEmpty());
+    app.key("mod-shift-m").settle();
+    until(app, s -> s.editors().current().filter(t -> t instanceof Tab.Results).isPresent());
+    assertThat(app.dump()).contains("1 error in 1 file").contains("x is unused");
+    servers.report(new Lsp.Diagnostics(main, List.of()));
+    until(app, s -> ((Tab.Results) s.editors().current().orElseThrow()).view().size() == 0);
+    assertThat(app.dump()).contains("No problems");
+  }
+
+  @Test
+  void typingAnOpeningParenthesisShowsTheSignatureUntilTheCallCloses() throws Exception {
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> !s.lsp().status().isEmpty());
+    servers.signature(new Lsp.Signature("go(int a, int b)", "Goes."));
+    app.send(new FindMessage.Reveal(main, new TextRange(21, 21))).settle();
+    app.type("(").settle();
+    until(app, s -> CodeRules.signature(s.lsp()).isPresent());
+    assertThat(app.dump()).contains("go(int a, int b)");
+    app.type(")").settle();
+    assertThat(CodeRules.signature(app.state().lsp())).isEmpty();
+  }
+
+  @Test
+  void theOtherUsesOfTheSymbolAtTheCaretAreMarkedOnceItRests() throws Exception {
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> !s.lsp().status().isEmpty());
+    servers.highlights(
+        List.of(
+            new Lsp.Span(new Lsp.Pos(0, 6), new Lsp.Pos(0, 10)),
+            new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 5))));
+    app.send(new FindMessage.Reveal(main, new TextRange(7, 7))).settle();
+    until(app, s -> s.lsp().highlights().isPresent());
+    assertThat(app.state().lsp().highlights().orElseThrow().ranges())
+        .containsExactly(new TextRange(6, 10), new TextRange(15, 18));
+  }
+
+  @Test
+  void formatSelectionAsksForTheTouchedLines() throws Exception {
+    var app = opened();
+    app.send(new FindMessage.Reveal(main, new TextRange(13, 16))).settle();
+    app.send(new LspMessage.FormatSelection()).settle();
+    until(app, s -> !servers.rangesFormatted().isEmpty());
+    assertThat(servers.rangesFormatted()).containsExactly("1:0-1:8");
   }
 
   @Test

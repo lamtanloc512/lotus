@@ -19,9 +19,11 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.lsp.References;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.lsp.ReferencesView;
 
 /**
  * The editor area as split panes: each pane a tab strip over its editor ({@link EditorView#pane})
@@ -203,7 +205,8 @@ public final class PaneView {
     var drop = e.panes().drop();
     var tabs = new ArrayList<Node.Keyed<Message>>();
     for (var file : l.tabs()) {
-      e.tab(file).ifPresent(tab -> tabs.add(pill(k, l, tab, drop.filter(d -> lands(d, l, file)))));
+      e.tab(file)
+          .ifPresent(tab -> tabs.add(pill(s, k, l, tab, drop.filter(d -> lands(d, l, file)))));
     }
     return ui.row(tabs)
         .gap(k.theme().space(1))
@@ -222,7 +225,7 @@ public final class PaneView {
    * a dot while it has unsaved edits, which closes it too.
    */
   private static Node.Keyed<Message> pill(
-      Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
+      Studio s, Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
     var t = k.theme();
     var file = tab.file();
     boolean shown = l.shown().filter(file::equals).isPresent();
@@ -231,12 +234,20 @@ public final class PaneView {
         tab.dirty()
             ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(close)
             : k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)");
+    boolean problems =
+        tab instanceof Tab.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
+    Node<Message> lead =
+        problems
+            ? ReferencesView.problemsLead(s, k)
+            : tab instanceof Tab.Results
+                ? k.tabIcon(Icons.SEARCH, shown)
+                : FileSymbols.file(k, tab.name());
     var pill =
         k.tab(
-                FileSymbols.file(k, tab.name()),
-                tab.name(),
+                lead,
+                problems ? ReferencesView.problemsTitle(s) : tab.name(),
                 shown,
-                false,
+                tab instanceof Tab.Results r && r.preview(),
                 end,
                 (Message) new PanesMessage.ShowIn(l.id(), file))
             .onMiddlePress(close)

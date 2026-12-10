@@ -75,6 +75,10 @@ public final class CodeView {
       squiggles.add(new Squiggle(new TextRange(from, to), color(p.severity(), t)));
     }
     editor = editor.squiggles(squiggles);
+    var uses = CodeRules.highlightMarks(s.lsp(), d);
+    if (!uses.isEmpty()) {
+      editor = editor.marks(uses, Style.empty().background(t.muted()));
+    }
     if (!focused) {
       return editor;
     }
@@ -133,17 +137,6 @@ public final class CodeView {
                   new LspMessage.ActionPick(Optional.empty()),
                   "tab",
                   new LspMessage.ActionPick(Optional.empty()),
-                  "escape",
-                  new LspMessage.Dismiss()));
-      case Popup.Places places ->
-          keys.putAll(
-              Map.of(
-                  "up",
-                  new LspMessage.PlaceMove(-1),
-                  "down",
-                  new LspMessage.PlaceMove(1),
-                  "enter",
-                  new LspMessage.PlacePick(Optional.empty()),
                   "escape",
                   new LspMessage.Dismiss()));
       default -> {}
@@ -271,62 +264,41 @@ public final class CodeView {
           hover.visible()
               ? Optional.of(hoverCard(hover, codeFont(t), syntax, k))
               : Optional.empty();
-      case Popup.Signature sig -> Optional.empty();
+      case Popup.Signature sig -> Optional.of(signatureCard(sig, codeFont(t), syntax, k));
       case Popup.Actions actions -> Optional.of(actionList(actions, k));
-      case Popup.Places places -> Optional.of(placeList(places, s, k));
+      case Popup.Choose choose -> Optional.of(ReferencesView.choice(s, choose, k));
     };
   }
 
-  /**
-   * The places a question found, as the completion list is built: a row each with the file's name
-   * and the line, its folder dimmed, the chosen one raised, a click goes there.
-   */
-  private static Node<Message> placeList(Popup.Places list, Studio s, Kit<Message> k) {
+  /** The signature card: its label in the code font, then its documentation. */
+  private static Node<Message> signatureCard(
+      Popup.Signature shown, Style font, SyntaxTheme syntax, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    int n = Math.min(CodeRules.SHOWN, list.places().size());
-    int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, list.places().size() - n));
-    var rows = new ArrayList<Node.Keyed<Message>>();
-    for (int i = first; i < first + n; i++) {
-      var p = list.places().get(i);
-      var name =
-          p.file().getFileName() == null ? p.file().toString() : p.file().getFileName().toString();
-      var folder =
-          s.folder()
-              .root()
-              .filter(r -> p.file().startsWith(r) && p.file().getParent() != null)
-              .map(r -> r.relativize(p.file().getParent()).toString())
-              .orElse(p.file().getParent() == null ? "" : p.file().getParent().toString());
-      var row =
-          k.item(
-                  Kit.Size.DEFAULT,
-                  i == list.selected(),
-                  List.of(
-                      k.icon(Icons.FILE_TEXT, 14).color(t.mutedForeground()),
-                      k.text(name + ":" + (p.span().start().line() + 1), Type.SM)
-                          .color(t.foreground())
-                          .maxLines(1),
-                      k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
-              .onPress(new LspMessage.PlacePick(Optional.of(i)));
-      rows.add(row.key(p.file() + "#" + i));
+    var doc = shown.signature().doc();
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    parts.add(
+        k.text(shown.signature().label(), Type.SM).style(font).color(t.foreground()).key("label"));
+    if (!doc.isEmpty()) {
+      var lines = doc.lines().toList();
+      var cut = lines.size() > 12 ? String.join("\n", lines.subList(0, 12)) + "\n\u2026" : doc;
+      parts.add(k.separator().key("sep"));
+      parts.add(markdown(cut, font, syntax, k).key("doc"));
     }
-    float width = 420;
-    float height = n * k.metrics(Kit.Size.DEFAULT).height() + 10 + 28;
+    float width = 480;
     var panel =
-        ui.column(
-                ui.row(k.text(list.title(), Type.XS).color(t.mutedForeground()))
-                    .padding(Insets.symmetric(t.space(1), t.space(2)))
-                    .key("title"),
-                ui.column(rows).key("rows"))
-            .gap(t.space(1))
+        ui.column(parts)
+            .gap(t.space(2))
             .width(width)
-            .padding(Insets.all(4))
+            .padding(Insets.all(t.space(3)))
             .radius(t.radiusMd())
             .border(1, t.border())
             .background(t.card())
             .shadow(k.shadowLg())
-            .clip();
-    return k.popover(list.at(), width, height, panel, new LspMessage.Dismiss());
+            .enter(Motion.pop())
+            .exit(Motion.leave(Motion.pop()));
+    var place = shown.at().place(width, Math.min(320, 40 + 22 * doc.lines().count()), t.space(2));
+    return ui.column(ui.row(panel)).padding(Insets.of(place[1], 0, 0, place[0])).passThrough(true);
   }
 
   /**

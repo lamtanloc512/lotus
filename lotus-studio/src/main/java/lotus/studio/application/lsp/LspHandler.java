@@ -34,6 +34,9 @@ import lotus.studio.domain.lsp.MissingServer;
 import lotus.studio.domain.lsp.Outline;
 import lotus.studio.domain.lsp.OutlineRules;
 import lotus.studio.domain.lsp.Popup;
+import lotus.studio.domain.lsp.References;
+import lotus.studio.domain.lsp.ReferencesMessage;
+import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.lsp.ServersMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -73,6 +76,10 @@ public final class LspHandler implements Handler<LspMessage> {
         RunAction.class,
         EditFiles.class,
         FormatDoc.class,
+        LoadPlaces.class,
+        AskSignature.class,
+        AskHighlights.class,
+        FormatLines.class,
         FileSymbols.class,
         ProjectSymbols.class);
   }
@@ -197,6 +204,8 @@ public final class LspHandler implements Handler<LspMessage> {
         yield Next.of(next == c ? s : s.lsp(next));
       }
       case LspMessage.OpenLink(var target) -> openLink(s, target);
+      case LspMessage.Find(var goal) when goal == Goal.REFERENCES ->
+          Next.of(s, Requests.send(new ReferencesMessage.FindReferences()));
       case LspMessage.Find(var goal) ->
           FindRules.doc(s).map(d -> find(s, d, goal, d.caret().index())).orElse(Next.of(s));
       case LspMessage.Found(var goal, var file, var index, var places) ->
@@ -219,24 +228,6 @@ public final class LspHandler implements Handler<LspMessage> {
                 .flatMap(x ->
                     Lsp.wordAt(x.text(), index).map(r -> new LspState.Link(x.file(), x.text(), r)));
         yield link.equals(c.link()) ? Next.of(s) : Next.of(s.lsp(c.link(link)));
-      }
-      case LspMessage.PlaceMove(var delta) -> {
-        var p = CodeRules.places(c);
-        if (p.isEmpty()) {
-          yield Next.of(s);
-        }
-        int n = p.get().places().size();
-        yield Next.of(
-            s.lsp(
-                c.popup(
-                    Optional.of(p.get().selected(Math.floorMod(p.get().selected() + delta, n))))));
-      }
-      case LspMessage.PlacePick(var index) -> {
-        var p = CodeRules.places(c);
-        int i = p.map(x -> index.orElse(x.selected())).orElse(-1);
-        yield p.isEmpty() || i < 0 || i >= p.get().places().size()
-            ? Next.of(s)
-            : go(s.lsp(c.popup(Optional.empty())), p.get().places().get(i));
       }
       case LspMessage.Rename() ->
           FindRules.doc(s)
@@ -376,6 +367,81 @@ public final class LspHandler implements Handler<LspMessage> {
               x -> act(s, file, x, false), why -> Next.of(s.notice("The action failed: " + why)));
       case LspMessage.ActionRan(var title, var ran) ->
           ran.fold(ok -> Next.of(s), why -> Next.of(s.notice(title + " failed: " + why)));
+      case LspMessage.AskSignature() ->
+          FindRules.doc(s).map(d -> signature(s, d, true)).orElse(Next.of(s));
+      case LspMessage.Signed(var file, var text, var caret, var byHand, var sig) -> {
+        var d =
+            FindRules.doc(s)
+                .filter(x -> x.file().equals(file) && x.text() == text)
+                .filter(x -> x.caret().index() == caret || !byHand);
+        if (d.isEmpty()
+            || c.popup()
+                .filter(p -> p instanceof Popup.Completions || p instanceof Popup.Actions)
+                .isPresent()) {
+          yield Next.of(s);
+        }
+        var closed = CodeRules.signature(c).isPresent() ? s.lsp(c.popup(Optional.empty())) : s;
+        if (!sig.isOk() && byHand) {
+          yield Notify.show(
+              closed, Kit.Tone.ERROR, "Signature help failed", sig.fold(x -> "", e -> e));
+        }
+        var found = sig.fold(x -> x, e -> Optional.<Lsp.Signature>empty());
+        if (found.isEmpty()) {
+          yield byHand ? Next.of(closed.notice("No signature here")) : Next.of(closed);
+        }
+        var at = c.caretAt().orElse(new Anchor(0, 0, 0, 0));
+        yield Next.of(
+            s.lsp(
+                c.popup(
+                    Optional.of(
+                        new Popup.Signature(file, found.get(), Lsp.pos(text, caret).line(), at)))));
+      }
+      case LspMessage.HighlightDue(var file, var caret) ->
+          FindRules.doc(s)
+              .filter(d -> d.file().equals(file) && d.caret().index() == caret)
+              .filter(d -> CodeRules.served(c, d))
+              .map(d -> {
+                var text = d.text();
+                return Next.<Studio, Message>of(
+                    s,
+                    Requests.ask(
+                        new AskHighlights(file, Lsp.pos(text, caret)),
+                        r -> new LspMessage.Highlighted(file, text, caret, r)));
+              })
+              .orElse(Next.of(s));
+      case LspMessage.Highlighted(var file, var text, var caret, var spans) -> {
+        var d =
+            FindRules.doc(s)
+                .filter(x -> x.file().equals(file) && x.text() == text)
+                .filter(x -> x.caret().index() == caret);
+        if (d.isEmpty()) {
+          yield Next.of(s);
+        }
+        var ranges = Lsp.ranges(text, spans.fold(x -> x, e -> List.<Lsp.Span>of()));
+        var h =
+            ranges.isEmpty()
+                ? Optional.<LspState.Highlights>empty()
+                : Optional.of(new LspState.Highlights(file, text, ranges));
+        yield Next.of(h.equals(c.highlights()) ? s : s.lsp(c.highlights(h)));
+      }
+      case LspMessage.FormatSelection() ->
+          FindRules.doc(s)
+              .map(d -> {
+                if (d.caret().selected() == 0) {
+                  return Next.<Studio, Message>of(
+                      s.notice("Select some lines first to format them"));
+                }
+                var file = d.file();
+                var text = d.text();
+                var indent = d.indent();
+                var range = CodeRules.touchedLines(text, d.caret().anchor(), d.caret().index());
+                return Next.<Studio, Message>of(
+                    s,
+                    Requests.ask(
+                        new FormatLines(file, range, indent.columns(), !indent.tabs()),
+                        r -> new LspMessage.Formatted(file, text, r)));
+              })
+              .orElse(Next.of(s));
       case LspMessage.Format() ->
           FindRules.doc(s)
               .map(d -> {
@@ -588,6 +654,21 @@ public final class LspHandler implements Handler<LspMessage> {
     return out;
   }
 
+  /**
+   * Asks for the signature of the call at {@code d}'s caret; {@code byHand} when the user asked, so
+   * a failure or nothing found is said.
+   */
+  static Next<Studio, Message> signature(Studio s, Tab.Doc d, boolean byHand) {
+    var file = d.file();
+    var text = d.text();
+    int caret = Math.clamp(d.caret().index(), 0, text.length());
+    return Next.of(
+        s,
+        Requests.ask(
+            new AskSignature(file, Lsp.pos(text, caret)),
+            r -> new LspMessage.Signed(file, text, caret, byHand, r)));
+  }
+
   /** Asks for the completions at {@code d}'s caret, for the word that ends there. */
   static Next<Studio, Message> complete(Studio s, Tab.Doc d) {
     var file = d.file();
@@ -698,35 +779,38 @@ public final class LspHandler implements Handler<LspMessage> {
             r -> new LspMessage.Found(goal, file, at, r)));
   }
 
-  /** What the servers found: none said, one gone to, more listed at the caret to choose from. */
+  /**
+   * What the servers found: none said, one gone to, more read and offered as a choice at the caret
+   * (a results tab when there are many).
+   */
   private static Next<Studio, Message> found(Studio s, Goal goal, List<Lsp.Location> places) {
     if (places.isEmpty()) {
       return Next.of(s.notice("No " + goal.label() + " found"));
     }
-    if (places.size() == 1 && goal != Goal.REFERENCES) {
+    if (places.size() == 1) {
       return go(s.notice(""), places.getFirst());
     }
     var d = FindRules.doc(s);
     if (d.isEmpty()) {
       return Next.of(s);
     }
-    var title =
-        (goal == Goal.REFERENCES ? "References" : "Go to " + goal.label())
-            + " ("
-            + places.size()
-            + ")";
+    var doc = d.get();
+    var file = doc.file();
+    var at = Lsp.pos(doc.text(), Math.clamp(doc.caret().index(), 0, doc.text().length()));
+    var q =
+        new References.Query(
+            References.Kind.PLACES,
+            goal.label(),
+            References.title(goal.label()),
+            ResultsTabs.symbolAt(doc),
+            file,
+            at);
     return Next.of(
-        s.notice("")
-            .lsp(
-                s.lsp()
-                    .popup(
-                        Optional.of(
-                            new Popup.Places(
-                                d.get().file(),
-                                title,
-                                places,
-                                0,
-                                s.lsp().caretAt().orElse(new Anchor(0, 0, 0, 0)))))));
+        s.notice(""),
+        Requests.ask(
+            new LoadPlaces(
+                References.hits(places), q, ResultsTabs.root(s), ResultsTabs.openTexts(s)),
+            r -> new ReferencesMessage.Found(q, Optional.of(file), References.Where.CHOICE, r)));
   }
 
   /** Goes to {@code place}, remembering the caret's place for Go Back. */

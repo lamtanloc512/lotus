@@ -6,6 +6,8 @@ import lotus.api.Image;
 import lotus.api.Indent;
 import lotus.api.Position;
 import lotus.api.Rope;
+import lotus.studio.domain.lsp.References;
+import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.syntax.Languages;
 
 /** A file open in the editor: its text, a picture, or why it cannot be shown. Value types. */
@@ -147,6 +149,42 @@ public sealed interface Tab {
     public Other {
       Objects.requireNonNull(file, "file");
       Objects.requireNonNull(why, "why");
+    }
+  }
+
+  /**
+   * A results tab: the places a language server answered with, or the problems it found, grouped by
+   * file ({@link References}). It names no file: {@code file} is its stand-in ({@link
+   * ResultsTabs}).
+   *
+   * @param file its stand-in path
+   * @param view what it shows and how
+   * @param preview whether the next search replaces it, until it is pinned or kept
+   * @param pinned whether the user pinned it
+   */
+  record Results(Path file, References.View view, boolean preview, boolean pinned) implements Tab {
+    public Results {
+      Objects.requireNonNull(file, "file");
+      Objects.requireNonNull(view, "view");
+    }
+
+    public Results view(References.View v) {
+      return new Results(file, v, preview, pinned);
+    }
+
+    /** Pinned or not; either way no longer a preview. */
+    public Results pinned(boolean on) {
+      return new Results(file, view, false, on);
+    }
+
+    /** Kept: no longer replaced by the next search. */
+    public Results kept() {
+      return new Results(file, view, false, pinned);
+    }
+
+    @Override
+    public String name() {
+      return view.query().tab();
     }
   }
 
