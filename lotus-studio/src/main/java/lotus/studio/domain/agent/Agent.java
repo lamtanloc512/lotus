@@ -26,6 +26,7 @@ import lotus.agent.scope.AgentSettings;
  * @param ready whether a model was found to run at all
  * @param made how many sessions were ever made, which names the next one
  * @param beside whether the Editor view shows the sessions in its right-hand panel
+ * @param cards what the user picked so far on each question the agent asks, by the asking call
  */
 public record Agent(
     List<Session> sessions,
@@ -36,7 +37,8 @@ public record Agent(
     AgentSettings.Effort effort,
     boolean ready,
     int made,
-    boolean beside) {
+    boolean beside,
+    Map<String, QuestionCard> cards) {
 
   public Agent {
     Objects.requireNonNull(sessions, "sessions");
@@ -44,11 +46,13 @@ public record Agent(
     Objects.requireNonNull(mode, "mode");
     Objects.requireNonNull(model, "model");
     Objects.requireNonNull(effort, "effort");
+    Objects.requireNonNull(cards, "cards");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
     sessions = List.copyOf(sessions);
     drafts = Map.copyOf(drafts);
+    cards = Map.copyOf(cards);
     current = Math.clamp(current, 0, sessions.size() - 1);
   }
 
@@ -63,7 +67,8 @@ public record Agent(
         AgentSettings.Effort.MEDIUM,
         false,
         2,
-        false);
+        false,
+        Map.of());
   }
 
   /** The session shown. */
@@ -97,7 +102,8 @@ public record Agent(
     var id = "s" + made;
     var list = new ArrayList<>(sessions);
     list.add(Session.start(id, mode));
-    return new Agent(list, list.size() - 1, drafts, mode, model, effort, ready, made + 1, beside);
+    return new Agent(
+        list, list.size() - 1, drafts, mode, model, effort, ready, made + 1, beside, cards);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -121,7 +127,7 @@ public record Agent(
     var map = new HashMap<>(drafts);
     map.remove(id);
     int now = index < current ? current - 1 : Math.min(current, list.size() - 1);
-    return new Agent(list, now, map, mode, model, effort, ready, made, beside);
+    return new Agent(list, now, map, mode, model, effort, ready, made, beside, cards);
   }
 
   /** {@code text} typed in the session shown. */
@@ -140,7 +146,7 @@ public record Agent(
     } else {
       map.put(id, text);
     }
-    return new Agent(sessions, current, map, mode, model, effort, ready, made, beside);
+    return new Agent(sessions, current, map, mode, model, effort, ready, made, beside, cards);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -149,7 +155,7 @@ public record Agent(
       return this;
     }
     return new Agent(
-        replace(session().mode(m)), current, drafts, m, model, effort, ready, made, beside);
+        replace(session().mode(m)), current, drafts, m, model, effort, ready, made, beside, cards);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -157,7 +163,7 @@ public record Agent(
     if (m.equals(model) && e == effort) {
       return this;
     }
-    return new Agent(sessions, current, drafts, mode, m, e, ready, made, beside);
+    return new Agent(sessions, current, drafts, mode, m, e, ready, made, beside, cards);
   }
 
   /** {@code s} in place of the session with its id; as is when no session has it. */
@@ -165,25 +171,44 @@ public record Agent(
     var list = replace(s);
     return list == sessions
         ? this
-        : new Agent(list, current, drafts, mode, model, effort, ready, made, beside);
+        : new Agent(list, current, drafts, mode, model, effort, ready, made, beside, cards);
   }
 
   /** Whether a model is ready to run a request at all. */
   public Agent ready(boolean r) {
     return r == ready
         ? this
-        : new Agent(sessions, current, drafts, mode, model, effort, r, made, beside);
+        : new Agent(sessions, current, drafts, mode, model, effort, r, made, beside, cards);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
   public Agent beside(boolean shown) {
     return shown == beside
         ? this
-        : new Agent(sessions, current, drafts, mode, model, effort, ready, made, shown);
+        : new Agent(sessions, current, drafts, mode, model, effort, ready, made, shown, cards);
+  }
+
+  /** What the user picked so far on the question call {@code call}. */
+  public QuestionCard card(String call) {
+    return cards.getOrDefault(call, QuestionCard.NONE);
+  }
+
+  /** {@code card} as what the user picked on the question call {@code call}. */
+  public Agent card(String call, QuestionCard card) {
+    if (card.equals(card(call))) {
+      return this;
+    }
+    var map = new HashMap<>(cards);
+    if (card.equals(QuestionCard.NONE)) {
+      map.remove(call);
+    } else {
+      map.put(call, card);
+    }
+    return new Agent(sessions, current, drafts, mode, model, effort, ready, made, beside, map);
   }
 
   private Agent withCurrent(int i) {
-    return new Agent(sessions, i, drafts, mode, model, effort, ready, made, beside);
+    return new Agent(sessions, i, drafts, mode, model, effort, ready, made, beside, cards);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */

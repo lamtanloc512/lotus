@@ -40,6 +40,7 @@ import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.extensions.ExtensionsMessage;
@@ -163,11 +164,18 @@ class StudioShotsTest {
                       "{\"questions\":[{\"header\":\"Where\",\"question\":\"Which file holds"
                           + " the tabs?\",\"options\":[{\"label\":\"Panes.java\",\"description\":\"the"
                           + " split panes\"},{\"label\":\"Editors.java\",\"description\":\"the open"
-                          + " tabs\"}]}]}",
+                          + " tabs\"}]},{\"header\":\"Also\",\"question\":\"What else"
+                          + " moves?\",\"multiSelect\":true,\"options\":[{\"label\":\"The"
+                          + " tests\",\"description\":\"\"},{\"label\":\"The"
+                          + " docs\",\"description\":\"\"}]}]}",
                       "")))
           .settle();
       app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r2", java.util.List.of("c3"))))
           .settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(0, 1))).settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(1, 0))).settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Typed(1, "the ADR"))).settle();
+      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-question", app, text);
     }
   }

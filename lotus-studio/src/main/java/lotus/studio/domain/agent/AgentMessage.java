@@ -89,6 +89,20 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
+  /** {@code step} taken on the card of question call {@code call}. */
+  record Asking(String call, QuestionCard.Step step) implements AgentMessage {
+    public Asking {
+      Objects.requireNonNull(call, "call");
+      Objects.requireNonNull(step, "step");
+    }
+  }
+
+  /**
+   * The questions the session shown asks sent with what the user picked on their cards, once every
+   * one has an answer ({@code submit}), or dismissed, which denies every call waiting.
+   */
+  record Answer(boolean submit) implements AgentMessage {}
+
   /** The code block {@code code} copied, as the editor copies a selection. */
   record CopyCode(String code) implements AgentMessage {
     public CopyCode {

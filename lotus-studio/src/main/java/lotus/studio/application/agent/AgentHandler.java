@@ -25,6 +25,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
+import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionFile;
 
 /**
@@ -83,6 +84,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
       case AgentMessage.AnswerQuestion(var call, var picks) -> answerQuestion(s, call, picks);
+      case AgentMessage.Asking(var call, var step) -> asking(s, call, step);
+      case AgentMessage.Answer(var submit) -> answer(s, submit);
       case AgentMessage.CopyCode(var code) ->
           Next.of(s, Requests.ask(new CopyText(code), AgentMessage.Copied::new));
       case AgentMessage.Copied(var outcome) ->
@@ -203,6 +206,54 @@ public final class AgentHandler implements Handler<AgentMessage> {
         Requests.ask(
             new AnswerAgent(
                 root.get(), session.id(), Map.of(call, true), Map.of(call, answered), a.mode()),
+            r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /** {@code step} taken on the card of the question call {@code call}, when it still asks. */
+  private static Next<Studio, Message> asking(Studio s, String call, QuestionCard.Step step) {
+    var a = s.agent();
+    return QuestionCard.asked(a.session()).stream()
+        .filter(x -> x.call().equals(call))
+        .findFirst()
+        .map(x ->
+            Next.<Studio, Message>of(
+                s.agent(a.card(call, QuestionCard.step(a.card(call), x.questions(), step)))))
+        .orElse(Next.of(s));
+  }
+
+  /**
+   * The session shown's questions answered with what its cards hold, once every question has an
+   * answer; or dismissed, every call waiting denied. Either way the cards are cleared and the turn
+   * goes on.
+   */
+  private static Next<Studio, Message> answer(Studio s, boolean submit) {
+    var a = s.agent();
+    var session = a.session();
+    var asked = QuestionCard.asked(session);
+    if (session.asking().isEmpty() || submit && !QuestionCard.complete(asked, a.cards())) {
+      return Next.of(s);
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    var answers = new LinkedHashMap<String, Boolean>();
+    session.asking().forEach(t -> answers.put(t.call(), submit));
+    var inputs = submit ? QuestionCard.inputs(asked, a.cards()) : Map.<String, String>of();
+    var going = session.answered();
+    for (var e : inputs.entrySet()) {
+      going =
+          Session.apply(
+              going, new AgentEvent.ToolCall(e.getKey(), Questions.TOOL, e.getValue(), ""));
+    }
+    var cleared = a;
+    for (var x : asked) {
+      cleared = cleared.card(x.call(), QuestionCard.NONE);
+    }
+    return Next.of(
+        s.agent(cleared.with(going)),
+        Requests.ask(
+            new AnswerAgent(root.get(), session.id(), answers, inputs, a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
 

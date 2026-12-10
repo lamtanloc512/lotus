@@ -3,8 +3,8 @@ package lotus.studio.ui.agent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
-import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
@@ -18,6 +18,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.markdown.Memo;
@@ -59,9 +60,11 @@ public final class AgentView {
     var parts = new ArrayList<Node.Keyed<Message>>();
     parts.add(header(s, k).key("agent-header"));
     parts.add(transcript(s, k).grow(1).key("agent-transcript"));
-    var questions = question(s);
-    if (questions.isPresent()) {
-      parts.add(card(s, k, questions.get()).key("agent-question"));
+    var asked = QuestionCard.asked(s.agent().session());
+    if (!asked.isEmpty()) {
+      parts.add(
+          QuestionCardView.view(asked, s.agent().cards(), s.agent().draft().isEmpty(), k)
+              .key("agent-question"));
     } else {
       s.agent().session().asking().stream()
           .findFirst()
@@ -154,6 +157,8 @@ public final class AgentView {
               .background(t.muted())
               .radius(t.radiusMd())
               .padding(Insets.symmetric(t.space(1), t.space(2)));
+      case Session.Tool tool when QuestionCardView.record(tool, k).isPresent() ->
+          QuestionCardView.record(tool, k).orElseThrow();
       case Session.Tool(var call, var name, var input, var path, var state, var output) ->
           ui.column(
                   ui.row(k.text(name, Type.SM), ui.spacer(), k.muted(state(state))).gap(t.space(1)),
@@ -249,74 +254,6 @@ public final class AgentView {
     };
   }
 
-  /**
-   * The question the run waits for, when the call waiting is the agent's own ({@link Questions}).
-   */
-  private static Optional<Questions> question(Studio s) {
-    return s.agent().session().asking().stream()
-        .filter(tool -> Questions.TOOL.equals(tool.name()))
-        .findFirst()
-        .flatMap(tool -> Questions.parse(tool.input()));
-  }
-
-  /**
-   * The agent's question: what it asks, then one button per answer; a press sends the answer, and
-   * the call runs with it.
-   */
-  private static Node<Message> card(Studio s, Kit<Message> k, Questions questions) {
-    var ui = k.ui();
-    var t = k.theme();
-    var call =
-        s.agent().session().asking().stream()
-            .filter(tool -> Questions.TOOL.equals(tool.name()))
-            .findFirst()
-            .map(Session.Tool::call)
-            .orElse("");
-    var rows = new ArrayList<Node.Keyed<Message>>();
-    int i = 0;
-    for (var q : questions.questions()) {
-      var buttons = new ArrayList<Node.Keyed<Message>>();
-      int index = 0;
-      for (var option : q.options()) {
-        int chosen = index;
-        var press =
-            (Message)
-                new AgentMessage.AnswerQuestion(
-                    call, List.of(new Questions.Pick(java.util.Set.of(chosen), "")));
-        buttons.add(
-            k.quiet(
-                    ui.column(
-                            k.text(option.label(), Type.SM).color(t.foreground()),
-                            k.text(option.description(), Type.XS).color(t.mutedForeground()))
-                        .gap(t.space(0.5f))
-                        .grow(1)
-                        .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
-                        .radius(t.radiusSm())
-                        .background(t.background())
-                        .border(1, t.border())
-                        .onPress(press))
-                .key(q.header() + ":" + index));
-        index++;
-      }
-      rows.add(
-          ui.column(
-                  k.text(q.header(), Type.SM),
-                  k.muted(q.text()),
-                  ui.column(buttons).gap(t.space(1)))
-              .gap(t.space(1))
-              .key(q.header() + ":" + i));
-      i++;
-    }
-    return ui.column(
-            ui.row(k.text("The agent asks", Type.SM)).align(Align.CENTER),
-            ui.column(rows).gap(t.space(2)))
-        .gap(t.space(1))
-        .background(t.muted())
-        .radius(t.radiusMd())
-        .border(1, t.border())
-        .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
-  }
-
   /** What the run waits for: the calls it asks about, and Allow or Deny for all of them. */
   private static Node<Message> asking(Studio s, Kit<Message> k) {
     var ui = k.ui();
@@ -385,6 +322,7 @@ public final class AgentView {
             ui.row(
                     ui.editor(a.draft(), x -> (Message) new AgentMessage.Draft(x))
                         .lineNumbers(false)
+                        .captures(keys(s))
                         .grow(1),
                     send)
                 .gap(t.space(1))
@@ -393,6 +331,17 @@ public final class AgentView {
         .border(1, t.border())
         .radius(t.radiusMd())
         .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+  }
+
+  /**
+   * The keys the composer hands on: while it is empty and the agent asks questions, the card's
+   * ({@link QuestionCardView#composerKeys}).
+   */
+  private static Map<String, Message> keys(Studio s) {
+    var asked = QuestionCard.asked(s.agent().session());
+    return asked.isEmpty() || !s.agent().draft().isEmpty()
+        ? Map.of()
+        : QuestionCardView.composerKeys(asked.getFirst().call());
   }
 
   /** How the effort reads in the composer. */

@@ -56,7 +56,8 @@ public final class AgentRules {
         a.effort(),
         a.ready(),
         madeAfter(list, a.made()),
-        a.beside());
+        a.beside(),
+        a.cards());
   }
 
   /**

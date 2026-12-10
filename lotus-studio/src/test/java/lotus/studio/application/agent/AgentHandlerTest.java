@@ -16,6 +16,7 @@ import lotus.api.Result;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
@@ -169,6 +170,83 @@ class AgentHandlerTest {
 
     assertThat(asked(next)).hasSize(1);
     assertThat(next.state().agent().session().asking()).isEmpty();
+  }
+
+  private static final String TWO =
+      "{\"questions\":[{\"header\":\"Which\",\"question\":\"Which one?\","
+          + "\"options\":[{\"label\":\"A\",\"description\":\"\"},"
+          + "{\"label\":\"B\",\"description\":\"\"}],\"multiSelect\":false},"
+          + "{\"header\":\"Which\",\"question\":\"Which more?\","
+          + "\"options\":[{\"label\":\"C\",\"description\":\"\"},"
+          + "{\"label\":\"D\",\"description\":\"\"}],\"multiSelect\":true}]}";
+
+  private Studio asking(String input) {
+    var start = at(true, true);
+    var called =
+        Session.apply(
+            start.agent().session(),
+            new AgentEvent.ToolCall("q1", lotus.agent.Questions.TOOL, input, ""));
+    var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("q1")));
+    return start.agent(start.agent().with(paused));
+  }
+
+  @Test
+  void submitWaitsUntilEveryQuestionHasAnAnswer() {
+    var studio = asking(TWO);
+    var one =
+        handler
+            .update(studio, new AgentMessage.Asking("q1", new QuestionCard.Toggle(0, 1)))
+            .state();
+
+    var next = handler.update(one, new AgentMessage.Answer(true));
+
+    assertThat(asked(next)).isEmpty();
+    assertThat(next.state().agent().session().asking()).hasSize(1);
+  }
+
+  @Test
+  void submitSendsTheCardsAnswersAndClearsThem() {
+    var studio = asking(TWO);
+    for (var step :
+        List.<QuestionCard.Step>of(
+            new QuestionCard.Toggle(0, 1),
+            new QuestionCard.Toggle(1, 0),
+            new QuestionCard.Typed(1, "my own"))) {
+      studio = handler.update(studio, new AgentMessage.Asking("q1", step)).state();
+    }
+
+    var next = handler.update(studio, new AgentMessage.Answer(true));
+
+    assertThat(asked(next)).hasSize(1);
+    var run = (AnswerAgent) requests(next).getFirst();
+    assertThat(run.allowed()).containsEntry("q1", true);
+    assertThat(lotus.agent.Questions.answers(run.inputs().get("q1")))
+        .containsEntry("Which one?", "B")
+        .containsEntry("Which more?", "C, my own");
+    assertThat(next.state().agent().cards()).isEmpty();
+    assertThat(next.state().agent().session().asking()).isEmpty();
+  }
+
+  @Test
+  void skipDeniesTheQuestionsWithoutAnswers() {
+    var studio =
+        handler
+            .update(asking(TWO), new AgentMessage.Asking("q1", new QuestionCard.Toggle(0, 0)))
+            .state();
+
+    var next = handler.update(studio, new AgentMessage.Answer(false));
+
+    var run = (AnswerAgent) requests(next).getFirst();
+    assertThat(run.allowed()).containsEntry("q1", false);
+    assertThat(run.inputs()).isEmpty();
+    assertThat(next.state().agent().cards()).isEmpty();
+  }
+
+  @Test
+  void aStepOnACallThatNoLongerAsksChangesNothing() {
+    var studio = at(true, true);
+    var next = handler.update(studio, new AgentMessage.Asking("gone", new QuestionCard.Move(1)));
+    assertThat(next.state()).isEqualTo(studio);
   }
 
   @Test
