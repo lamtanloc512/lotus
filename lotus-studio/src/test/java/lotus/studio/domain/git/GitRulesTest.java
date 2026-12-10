@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,12 +59,12 @@ class GitRulesTest {
     var c =
         new Git.Commit(
             "b".repeat(40), "Ada", "ada@example.com", now.minus(Duration.ofDays(3)), "Fix it");
-    assertThat(BlameRules.label(c, now)).isEqualTo("Ada, 3 days ago · Fix it");
+    var utc = ZoneOffset.UTC;
+    assertThat(BlameRules.label(c, utc)).isEqualTo("Ada, 2026-12-07 · Fix it");
     var mine = new Git.Commit("0".repeat(40), "Not Committed Yet", "", now, "");
-    assertThat(BlameRules.label(mine, now)).isEqualTo("You, not committed yet");
-    assertThat(BlameRules.ago(now, now)).isEqualTo("just now");
+    assertThat(BlameRules.label(mine, utc)).isEqualTo("You, not committed yet");
     var longOne = new Git.Commit("c".repeat(40), "A", "", now, "x".repeat(100));
-    assertThat(BlameRules.label(longOne, now)).hasSizeLessThan(80).endsWith("…");
+    assertThat(BlameRules.label(longOne, utc)).hasSizeLessThan(80).endsWith("…");
   }
 
   @Test

@@ -35,7 +35,7 @@ import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.syntax.Languages;
-import lotus.studio.ui.editor.EditorView;
+import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.markdown.MarkdownView;
 
 /**
@@ -175,7 +175,7 @@ public final class CodeView {
   static Style codeFont(Theme t) {
     return Style.empty()
         .fontFamily(t.fonts().mono())
-        .fontSize(EditorView.TEXT_SIZE)
+        .fontSize(EditorLook.TEXT_SIZE)
         .lineHeight(1.5f);
   }
 

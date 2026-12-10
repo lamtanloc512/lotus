@@ -1,9 +1,8 @@
 package lotus.studio.domain.git;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
+import java.time.ZoneId;
 import java.util.Optional;
 import lotus.git.Git;
 import lotus.studio.domain.editor.Tab;
@@ -12,7 +11,7 @@ import lotus.studio.domain.editor.Tab;
  * The caret line's blame: what it says and where it stands. Pure.
  *
  * <p>Laws ({@code BlameRulesTest}): a label is one line; the subject is cut to {@link #SUBJECT}; a
- * line not committed yet says so; time ago is in its largest whole unit.
+ * line not committed yet says so; the date is the commit's day.
  */
 public final class BlameRules {
 
@@ -22,42 +21,23 @@ public final class BlameRules {
   public static final int SUBJECT = 60;
 
   /** The spaces between a line's text and its blame. */
-  public static final int PADDING = 4;
+  public static final int PADDING = 6;
 
   /**
-   * What the line shows for {@code c}: the author, the time ago from {@code now}, and the subject
-   * cut at {@link #SUBJECT}; a line not committed yet says so. Never holds a line break.
+   * What the line shows for {@code c}: the author, the day it was made in {@code zone} ({@code
+   * 2026-11-30}), and the subject cut at {@link #SUBJECT}; a line not committed yet says so. Never
+   * holds a line break.
    */
-  public static String label(Git.Commit c, Instant now) {
+  public static String label(Git.Commit c, ZoneId zone) {
     if (c.uncommitted()) {
       return "You, not committed yet";
     }
     var subject =
         c.summary().length() > SUBJECT ? c.summary().substring(0, SUBJECT - 1) + "…" : c.summary();
-    return c.author() + ", " + ago(c.time(), now) + (subject.isEmpty() ? "" : " · " + subject);
-  }
-
-  /**
-   * How long before {@code now} {@code time} was, in its largest whole unit: "just now", "5 minutes
-   * ago", "2 years ago".
-   */
-  public static String ago(Instant time, Instant now) {
-    long s = Math.max(0, Duration.between(time, now).toSeconds());
-    record Unit(String name, long seconds) {}
-    for (var u :
-        List.of(
-            new Unit("year", 365L * 86_400),
-            new Unit("month", 30L * 86_400),
-            new Unit("week", 7L * 86_400),
-            new Unit("day", 86_400),
-            new Unit("hour", 3_600),
-            new Unit("minute", 60))) {
-      long n = s / u.seconds();
-      if (n >= 1) {
-        return n + " " + u.name() + (n == 1 ? "" : "s") + " ago";
-      }
-    }
-    return "just now";
+    return c.author()
+        + ", "
+        + GitRules.date(c.time(), zone)
+        + (subject.isEmpty() ? "" : " · " + subject);
   }
 
   /**
@@ -99,7 +79,7 @@ public final class BlameRules {
     return r.relative(d.file()).map(p -> new Place(d.file(), r.top(), p, r.head()));
   }
 
-  /** When the shown blame was read, for its time ago. */
+  /** When the shown blame was read, once it is known for the shown text. */
   public static Optional<Instant> readAt(GitState s, Tab.Doc d) {
     return s.blame().get(d.file()) instanceof Blamed.Known k
         ? Optional.of(k.at())

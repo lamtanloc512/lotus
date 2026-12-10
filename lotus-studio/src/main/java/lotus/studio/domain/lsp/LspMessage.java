@@ -179,4 +179,11 @@ public sealed interface LspMessage extends Message {
 
   /** Close the symbol picker. */
   record SymbolsClose() implements LspMessage {}
+
+  /** {@code file}'s text rested on {@code text}: ask for its outline, if nothing changed since. */
+  record OutlineDue(Path file, Rope text) implements LspMessage {}
+
+  /** The server's outline of {@code file} as its text was {@code text}. */
+  record OutlineListed(Path file, Rope text, Result<List<Lsp.Symbol>> symbols)
+      implements LspMessage {}
 }
