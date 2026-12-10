@@ -320,6 +320,45 @@ class StudioShotsTest {
   }
 
   /**
+   * What the Settings page promises: a project's settings file setting the folder panel's compact
+   * packages over the user's, the page's Panels section saying so, an untitled document typed in,
+   * and Save As's bar asking for its path.
+   */
+  @Test
+  void promisesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    var scratch = Files.createTempDirectory("studio-promises").toRealPath();
+    Files.createDirectories(scratch.resolve(".lotuspad"));
+    Files.writeString(
+        scratch.resolve(".lotuspad/settings.json"),
+        "{\"project_panel\": {\"compact_packages\": false}}\n");
+    Files.createDirectories(scratch.resolve("src/main/java/app"));
+    Files.writeString(scratch.resolve("src/main/java/app/Main.java"), "package app;\n");
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.key("mod-comma").settle();
+      app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-project", app, text);
+      app.key("escape").settle();
+      app.send(new EditorMessage.New()).settle();
+      app.type("A note not saved yet").settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-untitled", app, text);
+      app.key("mod-s").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-save-as", app, text);
+    } finally {
+      try (var walk = Files.walk(scratch)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
    * Split panes: a Java file beside itself, then a third pane below the right one, a divider
    * dragged, a tab being dragged onto a pane's edge, and the panes in a dark look.
    */

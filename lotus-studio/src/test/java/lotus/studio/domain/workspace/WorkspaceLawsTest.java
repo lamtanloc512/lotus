@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.api.Result;
@@ -19,6 +20,7 @@ import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.terminal.TerminalMessage;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -63,13 +65,128 @@ class WorkspaceLawsTest {
                 Arbitraries.floats().between(0, 2000),
                 Arbitraries.of(true, false))
             .as(Snapshot::new);
-    return plain.flatMap(w ->
-        Combinators.combine(
-                Arbitraries.of(true, false),
-                Arbitraries.of(Axis.ROW, Axis.COLUMN),
-                Arbitraries.floats().between(0.1f, 0.9f),
-                Arbitraries.integers().between(1, 2))
-            .as((split, axis, ratio, focus) -> split ? split(w, axis, ratio, focus) : w));
+    return plain
+        .flatMap(w ->
+            Combinators.combine(
+                    Arbitraries.of(true, false),
+                    Arbitraries.of(Axis.ROW, Axis.COLUMN),
+                    Arbitraries.floats().between(0.1f, 0.9f),
+                    Arbitraries.integers().between(1, 2))
+                .as((split, axis, ratio, focus) -> split ? split(w, axis, ratio, focus) : w))
+        .flatMap(w ->
+            Combinators.combine(
+                    paths().optional().list().ofMaxSize(3), Arbitraries.integers().between(-1, 3))
+                .as((shells, shell) -> shells(w, shells, shell)));
+  }
+
+  private static Snapshot shells(Snapshot w, List<Optional<Path>> shells, int shell) {
+    return new Snapshot(
+        w.tabs(),
+        w.shown(),
+        w.unfolded(),
+        w.terminal(),
+        w.height(),
+        w.search(),
+        w.panes(),
+        shells,
+        shell);
+  }
+
+  /** A workspace file of version 2, written before shells were kept, still reads, with none. */
+  @Example
+  void aFileOfVersionTwoStillReadsAndKnowsNoShells() {
+    var text =
+        Snapshot.HEADER_2
+            + "\ntab 0 3 0 - /p/a.txt\nshown /p/a.txt\nterminal true 300.0\nsearch false\n";
+    var w = Snapshot.decode(text).fold(x -> x, err -> null);
+    assertThat(w.tabs()).hasSize(1);
+    assertThat(w.shells()).isEmpty();
+    assertThat(w.terminal()).isTrue();
+    assertThat(Snapshot.decode(Snapshot.HEADER_2 + "\nshell /p\n").isOk()).isFalse();
+  }
+
+  /**
+   * Law: {@code shellsIn} keeps exactly the shells whose folder is there (and the home folder's),
+   * in order, and the one shown when it stays.
+   */
+  @Property
+  void shellsInKeepsTheFoldersThatAreThere(@ForAll("snapshots") Snapshot w) {
+    var kept = w.shellsIn(p -> p.toString().contains("a"));
+    assertThat(kept.shells())
+        .containsExactlyElementsOf(
+            w.shells().stream()
+                .filter(f -> f.isEmpty() || f.get().toString().contains("a"))
+                .toList());
+    if (!w.shells().isEmpty() && kept.shells().contains(w.shells().get(w.shell()))) {
+      assertThat(kept.shells().get(kept.shell())).isEqualTo(w.shells().get(w.shell()));
+    }
+    assertThat(w.shellsIn(p -> true)).isEqualTo(w);
+  }
+
+  /** The window's shells are started again in their folders, the one shown shown. */
+  @Example
+  void restoringAWindowStartsItsShellsAgain() {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var shells = List.of(Optional.of(Path.of("/p")), Optional.<Path>empty());
+    var w =
+        new Snapshot(
+            List.of(), Optional.empty(), Set.of(), true, 300, false, Optional.empty(), shells, 1);
+    var then = WorkspaceRules.restored(s, new Found(Optional.of(w), Map.of(), List.of())).then();
+    assertThat(then).containsExactly(new TerminalMessage.Restore(shells, 1, true));
+  }
+
+  /**
+   * Law: an untitled document kept is open again in its place among the tabs with its text, with
+   * nothing on disk behind it; one whose name is taken by a tab open now is renumbered, and that
+   * tab is left as it is.
+   */
+  @Property
+  void untitledDocumentsComeBackInTheirPlace(
+      @ForAll("texts") List<String> texts, @ForAll boolean taken) {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var e = s.editors();
+    var file = Path.of("/p/f.txt");
+    var contents = new Contents.Text(Rope.of("f"), "\n", "UTF-8");
+    e = EditorRules.opened(e, file, contents);
+    for (var t : texts) {
+      e = EditorRules.untitled(e);
+      e = EditorRules.edited(e, e.shown().orElseThrow(), Rope.of(t + "!"));
+    }
+    var left = s.editors(e);
+    var unsaved =
+        WorkspaceRules.unsaved(left).stream()
+            .map(k -> new Unsaved.KeptOnDisk(k, Optional.empty()))
+            .toList();
+    var found =
+        new Found(Optional.of(WorkspaceRules.snapshot(left)), Map.of(file, contents), unsaved);
+    var start = taken ? s.editors(EditorRules.untitled(s.editors())) : s;
+    var back = WorkspaceRules.restored(start, found).state();
+    var docs = back.editors().tabs().stream().map(Tab.Doc.class::cast).toList();
+    var untitled = docs.stream().filter(Tab::untitled).toList();
+    assertThat(untitled).hasSize(texts.size() + (taken ? 1 : 0));
+    assertThat(back.editors().tabs().stream().map(Tab::file).distinct().count())
+        .isEqualTo(back.editors().tabs().size());
+    var restored = taken ? untitled.subList(1, untitled.size()) : untitled;
+    var said = texts.stream().map(t -> t + "!").toList();
+    if (taken) {
+      assertThat(restored)
+          .extracting(d -> d.text().toString())
+          .containsExactlyInAnyOrderElementsOf(said);
+    } else {
+      assertThat(restored).extracting(d -> d.text().toString()).containsExactlyElementsOf(said);
+    }
+    for (var d : restored) {
+      assertThat(d.saved()).isEqualTo(Rope.empty());
+      assertThat(d.onDisk()).isEqualTo(OnDisk.SAME);
+      assertThat(d.dirty()).isTrue();
+    }
+    if (taken) {
+      assertThat(untitled.getFirst().text()).isEqualTo(Rope.empty());
+    } else {
+      assertThat(back.editors().tabs())
+          .extracting(Tab::file)
+          .containsExactlyElementsOf(left.editors().tabs().stream().map(Tab::file).toList());
+    }
   }
 
   /** {@code w} with its tabs in two panes: the first holds them all, the second the last. */

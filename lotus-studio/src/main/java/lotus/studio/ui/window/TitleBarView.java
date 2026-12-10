@@ -19,8 +19,8 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
-import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.panes.PanesMessage;
@@ -60,11 +60,6 @@ public final class TitleBarView {
         e.tabs().isEmpty() || e.panes().split()
             ? ui.row()
             : PaneView.titleStrip(s, k, e.panes().focusedLeaf());
-    Message newFile =
-        s.folder()
-            .root()
-            .<Message>map(PanelMessage.NewFile::new)
-            .orElseGet(FilesMessage.Choose::new);
     return ui.row(
             left.gap(t.space(0.5f)).align(Align.CENTER),
             ui.row().width(t.space(2)),
@@ -72,7 +67,7 @@ public final class TitleBarView {
             pickers(s, k),
             ui.row().width(t.space(1)),
             middle,
-            k.iconButton(Icons.PLUS, newFile, Kit.Size.SM, "New File"),
+            k.iconButton(Icons.PLUS, (Message) new EditorMessage.New(), Kit.Size.SM, "New File"),
             ui.row(),
             ui.spacer(),
             k.iconMenuButton(

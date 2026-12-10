@@ -18,7 +18,9 @@ import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
+import lotus.studio.domain.editor.SaveAs;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.editor.Untitled;
 import lotus.studio.domain.encoding.Encodings;
 import lotus.studio.domain.save.SaveRules;
 import lotus.studio.domain.workspace.WorkspaceMessage;
@@ -31,6 +33,10 @@ import lotus.studio.domain.workspace.WorkspaceMessage;
  * text and saving writes it again, or closes when Close tabs of deleted files is on and it holds no
  * edits. Closing a tab with none open quits when Closing with no tabs open says so. A file renamed
  * in the folder panel keeps its tab, which is read again at its new place.
+ *
+ * <p>New File makes an untitled document ({@link Untitled}); saving it asks for a path first in
+ * Save As's bar, as Save As does for any text tab, and the tab then names that file. Autosave
+ * leaves untitled documents alone.
  *
  * <p>A save reads the file's {@code .editorconfig}, has it formatted when Format on save is on
  * ({@link FormatText}), makes the fixes the settings and the {@code .editorconfig} ask ({@link
@@ -80,6 +86,17 @@ public final class EditorHandler implements Handler<EditorMessage> {
           Next.of(s.editors(EditorRules.caret(e, file, at)));
       case EditorMessage.Save() ->
           e.current().map(t -> save(s, t, false)).orElseGet(() -> Next.of(s));
+      case EditorMessage.New() -> Next.of(s.editors(EditorRules.untitled(e)));
+      case EditorMessage.SaveAsShow() ->
+          e.current()
+              .filter(Tab.Doc.class::isInstance)
+              .map(t -> saveAs(s, t, false))
+              .orElseGet(() -> Next.of(s));
+      case EditorMessage.SaveAsTyped(var text) ->
+          Next.of(s.editors(e.saveAs(e.saveAs().map(a -> a.text(text)))));
+      case EditorMessage.SaveAsCancel() -> Next.of(s.editors(e.saveAs(Optional.empty())));
+      case EditorMessage.SaveAsConfirm() ->
+          e.saveAs().map(a -> savedAs(s, a)).orElseGet(() -> Next.of(s));
       case EditorMessage.Written(var file, var written, var thenClose) ->
           written.fold(
               text -> {
@@ -105,7 +122,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
               contents.fold(
                   now ->
                       now.isEmpty()
-                              && s.settings().closing().closeOnDelete()
+                              && s.inUse().closing().closeOnDelete()
                               && e.tab(file).filter(t -> !t.dirty()).isPresent()
                           ? s.editors(EditorRules.close(e, file))
                           : s.editors(EditorRules.reread(e, file, now)),
@@ -156,7 +173,10 @@ public final class EditorHandler implements Handler<EditorMessage> {
                   thenClose)
               : Next.of(s);
       case EditorMessage.Autosave(var file, var text) ->
-          e.tab(file).orElse(null) instanceof Tab.Doc d && d.dirty() && d.text().equals(text)
+          e.tab(file).orElse(null) instanceof Tab.Doc d
+                  && !d.untitled()
+                  && d.dirty()
+                  && d.text().equals(text)
               ? Next.of(
                   s,
                   Requests.ask(
@@ -168,7 +188,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
           e.shown()
               .map(file -> close(s, file))
               .orElseGet(() ->
-                  e.tabs().isEmpty() && s.settings().closing().closesWindow(s.commands().platform())
+                  e.tabs().isEmpty() && s.inUse().closing().closesWindow(s.commands().platform())
                       ? Next.of(s, Requests.send(new WorkspaceMessage.Quit()))
                       : Next.of(s));
       case EditorMessage.Answer(var choice) ->
@@ -192,7 +212,59 @@ public final class EditorHandler implements Handler<EditorMessage> {
         : Next.of(s.editors(EditorRules.close(e, file)));
   }
 
+  /**
+   * Save As's bar opened for {@code tab}, offering its path under the open folder, or a name made
+   * from an untitled document's.
+   */
+  private static Next<Studio, Message> saveAs(Studio s, Tab tab, boolean thenClose) {
+    var file = tab.file();
+    var offered =
+        tab.untitled()
+            ? Untitled.suggestion(file)
+            : s.folder()
+                .root()
+                .filter(file::startsWith)
+                .map(r -> r.relativize(file))
+                .orElse(file)
+                .toString();
+    return Next.of(
+        s.editors(s.editors().saveAs(Optional.of(new SaveAs(file, offered, thenClose)))));
+  }
+
+  /**
+   * Save As confirmed: the tab takes the file typed and is saved there. A path that names no file,
+   * or a file open in another tab, is refused with a line saying why.
+   */
+  private static Next<Studio, Message> savedAs(Studio s, SaveAs a) {
+    var e = s.editors();
+    var target = EditorRules.target(s.folder().root(), a.text());
+    if (target.isEmpty()) {
+      return Next.of(
+          s.notice(
+              s.folder().root().isPresent() || a.text().isBlank()
+                  ? "Type a path to save to"
+                  : "Open a folder first, or type the whole path to save to"));
+    }
+    var to = target.get();
+    if (to.equals(a.file())) {
+      return e.tab(to)
+          .map(t -> save(s.editors(e.saveAs(Optional.empty())), t, a.thenClose()))
+          .orElseGet(() -> Next.of(s.editors(e.saveAs(Optional.empty()))));
+    }
+    if (e.tab(to).isPresent()) {
+      return Next.of(s.notice(to.getFileName() + " is open in another tab: close it first"));
+    }
+    if (e.tab(a.file()).isEmpty()) {
+      return Next.of(s.editors(e.saveAs(Optional.empty())));
+    }
+    var moved = s.editors(EditorRules.savingAs(e, a.file(), to));
+    return save(moved, moved.editors().tab(to).orElseThrow(), a.thenClose());
+  }
+
   private static Next<Studio, Message> save(Studio s, Tab tab, boolean thenClose) {
+    if (tab.untitled()) {
+      return saveAs(s, tab, thenClose);
+    }
     if (!(tab instanceof Tab.Doc d)
         || (!d.dirty() && !thenClose && !(d.onDisk() instanceof OnDisk.Gone))) {
       return Next.of(s);

@@ -33,8 +33,27 @@ public sealed interface EditorMessage extends Message {
   /** The caret or the selection in {@code file}'s editor moved to {@code at}. */
   record Caret(Path file, Position at) implements EditorMessage {}
 
-  /** Save the tab shown (⌘S). */
+  /** Save the tab shown (⌘S); an untitled document asks for a path first (Save As). */
   record Save() implements EditorMessage {}
+
+  /** A new untitled document in a tab of its own, shown (⌘N, the title bar's +). */
+  record New() implements EditorMessage {}
+
+  /** Save the tab shown at a path typed in Save As's bar (⇧⌘S). */
+  record SaveAsShow() implements EditorMessage {}
+
+  /** Save As's path is now {@code text}. */
+  record SaveAsTyped(String text) implements EditorMessage {
+    public SaveAsTyped {
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
+  /** Save at the path typed. */
+  record SaveAsConfirm() implements EditorMessage {}
+
+  /** Close Save As's bar, saving nothing. */
+  record SaveAsCancel() implements EditorMessage {}
 
   /**
    * {@code file} written: the text now on disk, or why not; its tab closes after when {@code

@@ -80,7 +80,7 @@ class SettingsHandlerTest {
   }
 
   @Example
-  void theSettingsFilesOpenInAnEditorAndAProjectsSaysItIsNotRead() {
+  void theSettingsFilesOpenInAnEditorAndAProjectsAsksForAFolderWithNoneOpen() {
     var open = handler.update(start, new SettingsMessage.Show()).state();
     var user = handler.update(open, new SettingsMessage.EditUser());
     assertThat(asked(user))
@@ -92,7 +92,7 @@ class SettingsHandlerTest {
     assertThat(ready.state().settingsPage()).isEmpty();
     assertThat(sent(ready)).containsExactly(new EditorMessage.Open(file));
     var project = handler.update(open, new SettingsMessage.EditProject());
-    assertThat(project.state().notice()).contains("does not read a project's settings");
+    assertThat(project.state().notice()).startsWith("Open a folder first");
     assertThat(asked(project)).isEmpty();
   }
 

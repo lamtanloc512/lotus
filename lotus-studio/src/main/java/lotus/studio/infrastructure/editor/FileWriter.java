@@ -34,6 +34,9 @@ public final class FileWriter implements Performer<WriteFile> {
     }
     var bytes = ((Result.Ok<byte[]>) encoded).value();
     var file = Files.exists(request.file()) ? request.file().toRealPath() : request.file();
+    if (file.getParent() != null) {
+      Files.createDirectories(file.getParent());
+    }
     var temp = file.resolveSibling("." + file.getFileName() + ".studio-save");
     Files.write(temp, bytes);
     if (Files.exists(file) && Files.getFileStore(file).supportsFileAttributeView("posix")) {

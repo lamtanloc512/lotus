@@ -2,6 +2,7 @@ package lotus.studio.domain.settings;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Result;
 import lotus.studio.domain.Message;
 
@@ -42,8 +43,23 @@ public sealed interface SettingsMessage extends Message {
   /** Open the user's {@code settings.json} in an editor, written first when there is none. */
   record EditUser() implements SettingsMessage {}
 
-  /** Open a project's settings file: Lotus Studio reads none yet, and says so. */
+  /**
+   * Open the open folder's {@code .lotuspad/settings.json} in an editor, made first when there is
+   * none.
+   */
   record EditProject() implements SettingsMessage {}
+
+  /**
+   * The settings file of the folder {@code root} holds {@code text} ({@code ""} when there is none,
+   * or no folder is open): read as the folder opened, or, when {@code edited}, after it changed on
+   * disk.
+   */
+  record ProjectRead(Optional<Path> root, String text, boolean edited) implements SettingsMessage {
+    public ProjectRead {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(text, "text");
+    }
+  }
 
   /** Open every setting at its default, written out again. */
   record ShowDefaults() implements SettingsMessage {}

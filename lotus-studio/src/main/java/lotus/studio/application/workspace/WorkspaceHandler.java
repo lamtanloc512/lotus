@@ -50,7 +50,7 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
     return switch (msg) {
       case WorkspaceMessage.Quit() -> {
         var unsaved = WorkspaceRules.unsaved(s);
-        if (!w.quitArmed() && s.settings().closing().confirmQuit() && unsaved.isEmpty()) {
+        if (!w.quitArmed() && s.inUse().closing().confirmQuit() && unsaved.isEmpty()) {
           yield Next.of(s.workbench(w.quitArmed(true)).notice("⌘Q again to quit"));
         }
         boolean keep = s.settings().saving().hotExit() && !w.quitArmed();

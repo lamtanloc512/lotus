@@ -1,5 +1,6 @@
 package lotus.studio.domain.editor;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Optional;
@@ -15,7 +16,7 @@ public final class EditorRules {
   /** {@code file}'s tab shown, if it is open. */
   public static Editors show(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes())
+        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes(), e.saveAs())
         : e;
   }
 
@@ -37,7 +38,48 @@ public final class EditorRules {
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
     tabs.add(at, tab);
-    return new Editors(tabs, Optional.of(file), e.asking(), e.panes());
+    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs());
+  }
+
+  /**
+   * A new untitled document ({@link Untitled#next}) in a tab after the one shown, and shown.
+   *
+   * <p>Laws ({@code UntitledLawsTest}): it adds one tab, empty and with nothing to save, whose path
+   * no other tab has; every other tab is as it was.
+   */
+  public static Editors untitled(Editors e) {
+    var file = Untitled.next(e.tabs());
+    var tabs = new ArrayList<>(e.tabs());
+    int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
+    tabs.add(at, Tab.Doc.untitled(file));
+    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs());
+  }
+
+  /**
+   * {@code from}'s tab now names {@code to}, which Save As is about to write: its text, edits and
+   * caret kept, and to be written even with nothing edited, as a file gone from disk is. Save As's
+   * bar closes.
+   */
+  public static Editors savingAs(Editors e, Path from, Path to) {
+    return doc(moved(e, from, to), to, d -> d.onDisk(new OnDisk.Gone())).saveAs(Optional.empty());
+  }
+
+  /**
+   * The file Save As's {@code typed} path names: a whole path as it is, else under the open folder
+   * {@code root}; empty when it is blank, names no file, or is relative with no folder open.
+   */
+  public static Optional<Path> target(Optional<Path> root, String typed) {
+    var t = typed.strip();
+    if (t.isEmpty()) {
+      return Optional.empty();
+    }
+    try {
+      var p = Path.of(t);
+      var file = p.isAbsolute() ? Optional.of(p) : root.map(r -> r.resolve(p));
+      return file.map(Path::normalize).filter(f -> f.getFileName() != null && !Untitled.is(f));
+    } catch (InvalidPathException e) {
+      return Optional.empty();
+    }
   }
 
   /** {@code file}'s text is now {@code text}. */
@@ -125,7 +167,12 @@ public final class EditorRules {
             : tabs.isEmpty()
                 ? Optional.<Path>empty()
                 : Optional.of(tabs.get(Math.min(at, tabs.size() - 1)).file());
-    return new Editors(tabs, shown, e.asking().filter(a -> !a.equals(file)), e.panes());
+    return new Editors(
+        tabs,
+        shown,
+        e.asking().filter(a -> !a.equals(file)),
+        e.panes(),
+        e.saveAs().filter(a -> !a.file().equals(file)));
   }
 
   /**
@@ -144,7 +191,8 @@ public final class EditorRules {
         tabs,
         e.shown().map(p -> moved(p, from, to)),
         e.asking().map(p -> moved(p, from, to)),
-        e.panes().moved(from, to));
+        e.panes().moved(from, to),
+        e.saveAs().map(a -> a.file(moved(a.file(), from, to))));
   }
 
   private static Path moved(Path p, Path from, Path to) {
@@ -164,13 +212,13 @@ public final class EditorRules {
   /** Ask whether to save {@code file} before it closes. */
   public static Editors ask(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes())
+        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes(), e.saveAs())
         : e;
   }
 
   /** No question asked. */
   public static Editors answered(Editors e) {
-    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes());
+    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs());
   }
 
   /** {@code file}'s caret is now {@code at}. */
@@ -197,6 +245,6 @@ public final class EditorRules {
     for (var t : e.tabs()) {
       tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
-    return new Editors(tabs, e.shown(), e.asking(), e.panes());
+    return new Editors(tabs, e.shown(), e.asking(), e.panes(), e.saveAs());
   }
 }

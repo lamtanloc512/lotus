@@ -29,7 +29,7 @@ public final class PanelFollowsSettings implements Reaction {
   public Next<Studio, Message> react(Studio before, Message msg, Next<Studio, Message> next) {
     var s = next.state();
     var panel = s.folder().panel();
-    var settings = s.settings();
+    var settings = s.inUse();
     if (msg instanceof PanelMessage.SetCompact(var on) && settings.compactPackages() != on) {
       return Next.of(
           s,

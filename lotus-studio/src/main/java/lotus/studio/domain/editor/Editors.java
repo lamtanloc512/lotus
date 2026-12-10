@@ -17,18 +17,30 @@ import java.util.Optional;
  * @param shown the file whose tab is shown, or empty when none is open: the focused pane's
  * @param asking a file with unsaved edits the user asked to close, or empty
  * @param panes how the editor area is split into panes, each showing some of the tabs
+ * @param saveAs the path being typed for Save As, while its bar is open
  */
-public record Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> asking, Panes panes) {
+public record Editors(
+    List<Tab> tabs,
+    Optional<Path> shown,
+    Optional<Path> asking,
+    Panes panes,
+    Optional<SaveAs> saveAs) {
 
   /** Nothing open. */
   public static final Editors NONE =
-      new Editors(List.of(), Optional.empty(), Optional.empty(), Panes.ONE);
+      new Editors(List.of(), Optional.empty(), Optional.empty(), Panes.ONE, Optional.empty());
 
   public Editors {
     tabs = List.copyOf(tabs);
     Objects.requireNonNull(shown, "shown");
     Objects.requireNonNull(asking, "asking");
     Objects.requireNonNull(panes, "panes");
+    Objects.requireNonNull(saveAs, "saveAs");
+  }
+
+  /** {@code tabs} split into {@code panes}, no Save As asked. */
+  public Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> asking, Panes panes) {
+    this(tabs, shown, asking, panes, Optional.empty());
   }
 
   /** {@code tabs} in one pane, which {@link Panes#sync} fills. */
@@ -37,12 +49,17 @@ public record Editors(List<Tab> tabs, Optional<Path> shown, Optional<Path> askin
   }
 
   public Editors panes(Panes p) {
-    return p == panes ? this : new Editors(tabs, shown, asking, p);
+    return p == panes ? this : new Editors(tabs, shown, asking, p, saveAs);
   }
 
   /** These tabs with {@code file} shown, as {@link Panes#sync} found it. */
   public Editors shown(Optional<Path> file) {
-    return file.equals(shown) ? this : new Editors(tabs, file, asking, panes);
+    return file.equals(shown) ? this : new Editors(tabs, file, asking, panes, saveAs);
+  }
+
+  /** These tabs with Save As asking {@code s}, or not asking. */
+  public Editors saveAs(Optional<SaveAs> s) {
+    return s.equals(saveAs) ? this : new Editors(tabs, shown, asking, panes, s);
   }
 
   /** The tab showing {@code file}, if open. */

@@ -73,6 +73,12 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
               around(textStarting("Changes"), r -> r.height() > 300),
               around(textStarting("Changes"), r -> r.height() > 300)),
           new Region(
+              "untitled-title-bar",
+              Scene.UNTITLED,
+              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
+              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
+          new Region("save-as", Scene.SAVE_AS, key("SAVE_AS"), key("save-as")),
+          new Region(
               "split-panes",
               Scene.SPLIT,
               around(keyed("pane-0"::equals), r -> r.width() >= WIDE),

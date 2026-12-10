@@ -1,6 +1,7 @@
 package lotus.studio.application.settings;
 
 import jakarta.inject.Singleton;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Next;
@@ -11,6 +12,7 @@ import lotus.studio.application.theme.ReadTheme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.settings.Layer;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsJson;
@@ -24,7 +26,10 @@ import lotus.studio.domain.theme.ThemeMessage;
  * SettingsCatalog#set}), which applies at once and is written for the next launch. A value no
  * setting allows changes nothing and writes nothing. The settings files open in an editor; the
  * user's {@code settings.json}, changed there, sets every setting ({@link SettingsJson#apply}).
- * Reset all asks first, then puts every setting back to its default, the look and folder kept.
+ * Reset all asks first, then puts every setting back to its default, the look and folder kept. The
+ * open folder's {@code .lotuspad/settings.json}, read as the folder opens and again whenever it
+ * changes, sets the settings kept per project over the user's ({@link Layer}); a file read for a
+ * folder no longer open changes nothing.
  */
 @Singleton
 public final class SettingsHandler implements Handler<SettingsMessage> {
@@ -36,7 +41,12 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(SaveSettings.class, OpenSettingsFile.class, WriteDefaults.class, ReadTheme.class);
+    return Set.of(
+        SaveSettings.class,
+        OpenSettingsFile.class,
+        OpenProjectSettings.class,
+        WriteDefaults.class,
+        ReadTheme.class);
   }
 
   @Override
@@ -64,10 +74,28 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
                   new OpenSettingsFile(SettingsJson.print(s.settings())),
                   SettingsMessage.Ready::new));
       case SettingsMessage.EditProject() ->
-          Next.of(
-              s.notice(
-                  "Lotus Studio does not read a project's settings yet: set them in your"
-                      + " settings.json"));
+          s.folder()
+              .root()
+              .map(root ->
+                  Next.<Studio, Message>of(
+                      s, Requests.ask(new OpenProjectSettings(root), SettingsMessage.Ready::new)))
+              .orElseGet(() ->
+                  Next.of(
+                      s.notice("Open a folder first: a project's settings belong to its folder")));
+      case SettingsMessage.ProjectRead(var root, var text, var edited) -> {
+        if (!s.folder().root().equals(root)) {
+          yield Next.of(s);
+        }
+        var read = SettingsJson.read(text);
+        var layered = s.project(Layer.project(read));
+        yield Next.of(
+            !edited
+                ? layered
+                : layered.notice(
+                    read.problems().isEmpty()
+                        ? "This project's settings are in use"
+                        : problems(read.problems())));
+      }
       case SettingsMessage.ShowDefaults() ->
           Next.of(
               s,
@@ -100,13 +128,17 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
                 .notice(
                     read.problems().isEmpty()
                         ? "Your settings.json is in use"
-                        : (read.problems().size() == 1
-                                ? "1 problem in the settings: "
-                                : read.problems().size() + " problems in the settings: ")
-                            + String.join(" ", read.problems())),
+                        : problems(read.problems())),
             cmd);
       }
     };
+  }
+
+  private static String problems(List<String> problems) {
+    return (problems.size() == 1
+            ? "1 problem in the settings: "
+            : problems.size() + " problems in the settings: ")
+        + String.join(" ", problems);
   }
 
   /** {@code s} with every setting of the page at its default. */

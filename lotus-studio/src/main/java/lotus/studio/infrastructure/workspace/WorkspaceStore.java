@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import lotus.api.Result;
 import lotus.studio.application.workspace.KeepWorkspace;
 import lotus.studio.domain.editor.Contents;
+import lotus.studio.domain.editor.Untitled;
 import lotus.studio.domain.encoding.Encodings;
 import lotus.studio.domain.workspace.Found;
 import lotus.studio.domain.workspace.Snapshot;
@@ -100,7 +101,8 @@ public final class WorkspaceStore {
     var files = new HashMap<Path, Contents>();
     var w = file(workspaces, root, ".workspace");
     if (snapshot && Files.isRegularFile(w)) {
-      if (Snapshot.decode(Files.readString(w)) instanceof Result.Ok<Snapshot>(var found)) {
+      if (Snapshot.decode(Files.readString(w)) instanceof Result.Ok<Snapshot>(var decoded)) {
+        var found = decoded.shellsIn(Files::isDirectory);
         window = Optional.of(found);
         for (var t : found.tabs()) {
           read(t.file(), Optional.empty()).ifPresent(c -> files.put(t.file(), c));
@@ -152,7 +154,7 @@ public final class WorkspaceStore {
   }
 
   private static Optional<Contents> read(Path file, Optional<String> charset) {
-    if (!Files.isRegularFile(file)) {
+    if (Untitled.is(file) || !Files.isRegularFile(file)) {
       return Optional.empty();
     }
     try {

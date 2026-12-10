@@ -64,6 +64,15 @@ public sealed interface Tab {
           file, text, text, eol, Indent.detect(text, DEFAULT_INDENT), charset, START, OnDisk.SAME);
     }
 
+    /**
+     * A new untitled document standing for no file yet ({@link Untitled}): empty, nothing to save,
+     * {@code \n} line breaks, UTF-8, indented by default.
+     */
+    public static Doc untitled(Path file) {
+      var empty = Rope.empty();
+      return new Doc(file, empty, empty, "\n", DEFAULT_INDENT, "UTF-8", START, OnDisk.SAME);
+    }
+
     /** Whether the text differs from what is on disk. */
     public boolean dirty() {
       return !text.equals(saved);
@@ -153,6 +162,11 @@ public sealed interface Tab {
    */
   default Languages.Language language() {
     return Languages.of(name());
+  }
+
+  /** Whether it is an untitled document, naming no file yet ({@link Untitled}). */
+  default boolean untitled() {
+    return Untitled.is(file());
   }
 
   /** Whether it has edits not saved. */

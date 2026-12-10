@@ -10,6 +10,7 @@ import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.extensions.ExtensionsMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.PanelMessage;
@@ -52,6 +53,7 @@ public final class StudioCommands {
   /** Every command Lotus Studio has, in the order the palette lists them. */
   public static final CommandRegistry<Studio, Message> REGISTRY =
       CommandRegistry.of(
+          Command.<Studio, Message>send("file.new", "New File", "File", new EditorMessage.New()),
           Command.<Studio, Message>send(
               "file.open-folder", "Open Folder…", "File", new FilesMessage.Choose()),
           Command.<Studio, Message>when(
@@ -65,6 +67,15 @@ public final class StudioCommands {
               "File",
               s -> s.editors().current().map(t -> new EditorMessage.Save())),
           Command.<Studio, Message>when(
+              "file.save-as",
+              "Save As…",
+              "File",
+              s ->
+                  s.editors()
+                      .current()
+                      .filter(t -> t instanceof Tab.Doc)
+                      .map(t -> new EditorMessage.SaveAsShow())),
+          Command.<Studio, Message>when(
               "file.close-tab",
               "Close Tab",
               "File",
@@ -73,12 +84,20 @@ public final class StudioCommands {
               "file.rename",
               "Rename…",
               "File",
-              s -> s.editors().current().map(t -> new PanelMessage.Rename(t.file()))),
+              s ->
+                  s.editors()
+                      .current()
+                      .filter(t -> !t.untitled())
+                      .map(t -> new PanelMessage.Rename(t.file()))),
           Command.<Studio, Message>when(
               "file.reveal",
               PanelRules.finder(Platform.current()),
               "File",
-              s -> s.editors().current().map(t -> new PanelMessage.Reveal(t.file()))),
+              s ->
+                  s.editors()
+                      .current()
+                      .filter(t -> !t.untitled())
+                      .map(t -> new PanelMessage.Reveal(t.file()))),
           Command.<Studio, Message>when(
               "file.reveal-in-project",
               "Reveal Active File in Project Panel",
@@ -310,9 +329,11 @@ public final class StudioCommands {
    */
   private static final List<List<String>> ROWS =
       List.of(
+          List.of("file.new", "mod-n", "mod-n"),
           List.of("file.open-folder", "mod-o", "mod-k mod-o"),
           List.of("file.go-to-file", "mod-p", "mod-p"),
           List.of("file.save", "mod-s", "mod-s"),
+          List.of("file.save-as", "mod-shift-s", "mod-shift-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
           List.of("file.rename", "shift-f2", "shift-f2"),
           List.of("file.reveal", "mod-k r", "mod-k r"),

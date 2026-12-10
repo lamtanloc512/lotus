@@ -74,6 +74,8 @@ abstract class ParityTest {
     SETTINGS,
     TERMINAL,
     GIT,
+    UNTITLED,
+    SAVE_AS,
     SPLIT
   }
 
@@ -203,6 +205,8 @@ abstract class ParityTest {
         case SETTINGS -> key("mod-comma");
         case TERMINAL -> runTask("parity", Fixture.TASK);
         case GIT -> key("ctrl-shift-g");
+        case UNTITLED -> key("mod-n");
+        case SAVE_AS -> key("mod-s");
         case SPLIT -> {
           key("mod-up");
           key("mod-backslash");
@@ -213,7 +217,11 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT -> {}
+        case BASE, SPLIT, UNTITLED -> {}
+        case SAVE_AS -> {
+          key("escape");
+          key("mod-w");
+        }
         case FIND, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");

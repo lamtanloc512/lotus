@@ -2,6 +2,7 @@ package lotus.studio.domain.workspace;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -16,6 +17,7 @@ import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.editor.Untitled;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -26,7 +28,10 @@ import lotus.studio.domain.terminal.TerminalMessage;
  * <p>Laws ({@code WorkspaceRulesTest}): restoring the snapshot of a window with its files as they
  * are opens the same tabs in the same order, with the same carets, the same file shown and the same
  * split panes; an unsaved file kept is open again with its text, still unsaved against the disk;
- * restoring never closes or changes a tab already open, except to put a kept unsaved text in it.
+ * the terminal panel's shells start again in their folders, the one shown shown, when the panel has
+ * none; restoring never closes or changes a tab already open, except to put a kept unsaved text in
+ * it; an untitled document kept is open again in its place among the tabs, renumbered when its name
+ * is taken by one open now, never with a file on disk behind it.
  */
 public final class WorkspaceRules {
 
@@ -47,6 +52,16 @@ public final class WorkspaceRules {
     }
     var root = s.folder().root();
     var unfolded = s.folder().open().stream().filter(p -> root.filter(p::startsWith).isPresent());
+    var shells = new ArrayList<Optional<Path>>();
+    int shell = -1;
+    for (var t : s.terminals().tabs()) {
+      if (t.shell()) {
+        if (t.id() == s.terminals().active()) {
+          shell = shells.size();
+        }
+        shells.add(t.folder());
+      }
+    }
     return new Snapshot(
         tabs,
         s.editors().shown(),
@@ -54,7 +69,9 @@ public final class WorkspaceRules {
         s.terminals().open(),
         s.terminals().height(),
         s.find().project().shown(),
-        Optional.of(s.editors().panes()).filter(Panes::split));
+        Optional.of(s.editors().panes()).filter(Panes::split),
+        shells,
+        Math.max(shell, 0));
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
@@ -79,11 +96,23 @@ public final class WorkspaceRules {
     var then = new ArrayList<Message>();
     Optional<Path> shown = e.shown();
     var panes = e.panes();
+    var keptUntitled = new HashSet<Path>();
+    for (var k : found.unsaved()) {
+      if (Untitled.is(k.kept().file()) && open(tabs, k.kept().file()) < 0) {
+        keptUntitled.add(k.kept().file());
+      }
+    }
+    var placed = new HashSet<Path>();
     for (var snap : found.snapshot().stream().toList()) {
       if (e.tabs().isEmpty() && !panes.split() && snap.panes().isPresent()) {
         panes = snap.panes().get();
       }
       for (var ft : snap.tabs()) {
+        if (keptUntitled.contains(ft.file()) && open(tabs, ft.file()) < 0) {
+          tabs.add(Tab.Doc.untitled(ft.file()));
+          placed.add(ft.file());
+          continue;
+        }
         if (open(tabs, ft.file()) >= 0 || !found.files().containsKey(ft.file())) {
           continue;
         }
@@ -111,7 +140,9 @@ public final class WorkspaceRules {
           then.add(new FilesMessage.Toggle(dir));
         }
       }
-      if (snap.terminal() && !s.terminals().open()) {
+      if (!snap.shells().isEmpty() && s.terminals().tabs().isEmpty()) {
+        then.add(new TerminalMessage.Restore(snap.shells(), snap.shell(), snap.terminal()));
+      } else if (snap.terminal() && !s.terminals().open()) {
         then.add(new TerminalMessage.Toggle());
       }
       if (snap.search() && !s.find().project().shown()) {
@@ -120,6 +151,14 @@ public final class WorkspaceRules {
     }
     for (var k : found.unsaved()) {
       var kept = k.kept();
+      if (Untitled.is(kept.file()) && !placed.contains(kept.file())) {
+        kept =
+            open(tabs, kept.file()) < 0
+                ? kept
+                : new Unsaved.Kept(
+                    Untitled.next(tabs), kept.text(), kept.eol(), kept.caret(), kept.charset());
+        tabs.add(Tab.Doc.untitled(kept.file()));
+      }
       var text = kept.text();
       var caret = at(text, kept.caret(), kept.caret());
       int i = open(tabs, kept.file());
@@ -147,7 +186,7 @@ public final class WorkspaceRules {
     if (shown.isEmpty() && !tabs.isEmpty()) {
       shown = Optional.of(tabs.getFirst().file());
     }
-    var editors = new Editors(tabs, shown, e.asking(), panes);
+    var editors = new Editors(tabs, shown, e.asking(), panes, e.saveAs());
     var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
     var terminals =
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());

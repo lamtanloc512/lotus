@@ -1,6 +1,9 @@
 package lotus.studio.domain.terminal;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Cells;
 import lotus.api.Drag;
 import lotus.api.Result;
@@ -19,6 +22,17 @@ public sealed interface TerminalMessage extends Message {
 
   /** A new shell in the open folder. */
   record NewShell() implements TerminalMessage {}
+
+  /**
+   * Start a shell in each of {@code folders} (empty: the home folder), as the window left them,
+   * showing the one at place {@code shown}, the panel open when {@code open}; only while the panel
+   * has no tab.
+   */
+  record Restore(List<Optional<Path>> folders, int shown, boolean open) implements TerminalMessage {
+    public Restore {
+      folders = List.copyOf(folders);
+    }
+  }
 
   /** Run {@code line} through the user's login shell in a new tab named {@code title}. */
   record Run(String title, String line) implements TerminalMessage {
