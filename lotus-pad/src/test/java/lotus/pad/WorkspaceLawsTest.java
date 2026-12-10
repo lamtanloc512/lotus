@@ -185,7 +185,36 @@ class WorkspaceLawsTest {
                             w.dockShown(),
                             w.otherRight(),
                             terms,
-                            terms.size() * 160.25f)));
+                            terms.size() * 160.25f)))
+        .flatMap(w ->
+            Combinators.combine(asked(), asked(), asked())
+                .as((q, in, out) ->
+                    new Workspace(
+                        w.agent(),
+                        w.sidebar(),
+                        w.page(),
+                        w.right(),
+                        w.sessions(),
+                        w.session(),
+                        w.files(),
+                        w.active(),
+                        w.panes(),
+                        w.terminal(),
+                        w.shells(),
+                        w.shell(),
+                        w.git(),
+                        w.docked(),
+                        w.dockShown(),
+                        w.otherRight(),
+                        w.terms(),
+                        w.terminalHeight(),
+                        new Workspace.Searched(q, in, out))));
+  }
+
+  /** What a search field may hold: globs, spaces at either end, backslashes, line breaks. */
+  private static Arbitrary<String> asked() {
+    return Arbitraries.of(
+        "", "alpha", " src/**/*.java, *.md ", "{a,b}/**", "a\\b", "two\nlines", "ünï");
   }
 
   /** Law: decoding a workspace gives back what was encoded. */

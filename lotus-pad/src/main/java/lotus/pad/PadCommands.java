@@ -11,6 +11,7 @@ import java.util.Optional;
 import lotus.agent.Session;
 import lotus.api.Axis;
 import lotus.api.Platform;
+import lotus.git.Conflicts;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
 import lotus.pad.commands.Command;
@@ -695,6 +696,32 @@ final class PadCommands {
                     "Restore Change at Caret",
                     "Git",
                     m -> Hunks.command(m, new Hunks.RestoreAtCaret(), true)),
+                Command.when(
+                    "git.next-conflict",
+                    "Go to Next Conflict",
+                    "Git",
+                    m -> Merges.command(m, new Merges.Go(true), false)),
+                Command.when(
+                    "git.previous-conflict",
+                    "Go to Previous Conflict",
+                    "Git",
+                    m -> Merges.command(m, new Merges.Go(false), false)),
+                Command.when(
+                    "git.accept-current",
+                    "Accept Current Change",
+                    "Git",
+                    m -> Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.OURS), true)),
+                Command.when(
+                    "git.accept-incoming",
+                    "Accept Incoming Change",
+                    "Git",
+                    m ->
+                        Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.THEIRS), true)),
+                Command.when(
+                    "git.accept-both",
+                    "Accept Both Changes",
+                    "Git",
+                    m -> Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.BOTH), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
                 Command.when(
                     "review.open",

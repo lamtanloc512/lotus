@@ -2527,6 +2527,7 @@ final class HarnessView {
 
   /** The code font's size in the conversation, and its line height. */
   private static final float CODE = 13, CODE_LINE = 1.5f;
+
   private static final float TOOL_CODE_SCALE = 0.9f;
 
   /**
@@ -4274,6 +4275,41 @@ final class HarnessView {
                             .grow(1)
                             .scrollY()
                             .key("dialog-head-" + change.path()))
+                .grow(1);
+      }
+      case Harness.ConflictView(var change, var ours, var theirs) -> {
+        path = change.path();
+        var n = Diffs.counts(change);
+        badge =
+            ui.row(
+                    k.text("+" + n[0], Type.SM).color(t.success()),
+                    k.text("−" + n[1], Type.SM).color(t.destructive()))
+                .gap(t.space(1.5f));
+        var summary =
+            ui.row(
+                    k.text("Current", Type.XS).color(t.success()),
+                    k.text(ours, Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()),
+                    k.text("against", Type.XS).color(t.mutedForeground()),
+                    k.text("Incoming", Type.XS).color(t.info()),
+                    k.text(theirs, Type.XS)
+                        .fontFamily(t.fonts().mono())
+                        .color(t.mutedForeground())
+                        .maxLines(1)
+                        .grow(1))
+                .gap(t.space(2))
+                .align(Align.CENTER)
+                .height(t.space(8))
+                .padding(Insets.symmetric(0, t.space(4)));
+        body =
+            ui.column(
+                    summary,
+                    k.separator(),
+                    change.before().equals(change.after())
+                        ? k.muted("Both sides are the same.")
+                        : diffView(change, Optional.empty(), m.colours(t), Style.empty(), k)
+                            .grow(1)
+                            .scrollY()
+                            .key("dialog-conflict-" + change.path()))
                 .grow(1);
       }
       case Harness.CommitView(var commit, var change) -> {
