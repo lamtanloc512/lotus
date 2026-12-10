@@ -17,9 +17,10 @@ import lotus.studio.domain.editor.Panes;
 
 /**
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
- * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes and the
- * terminals' shells, and the sessions with the agent in order, the one shown and what is typed in
- * each. Written as text ({@link #encode}, {@link #decode}).
+ * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
+ * terminals' shells, and the agent's side: whether its panel sat beside the editor, its sessions in
+ * order, the one shown and what is typed in each. Written as text ({@link #encode}, {@link
+ * #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
