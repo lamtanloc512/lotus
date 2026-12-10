@@ -121,11 +121,7 @@ public final class SearchView {
             .windowed()
             .access(Access.of(Role.TREE).label("Search results"));
     return Optional.of(
-        ui.row(
-            ui.column(header, head, k.separator(), ui.column(list).grow(1).scrollY())
-                .width(WIDTH)
-                .background(t.card()),
-            ui.column().width(1).background(t.border())));
+        ui.column(header, head, k.separator(), ui.column(list).grow(1).scrollY()).width(WIDTH));
   }
 
   private record Made(

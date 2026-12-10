@@ -26,6 +26,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.StudioCommands;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
@@ -36,16 +37,18 @@ import lotus.studio.domain.files.Shape;
 import lotus.studio.domain.files.Shelf;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.ui.common.Picking;
+import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.git.GitMarks;
 
 /**
- * The folder panel on the left, read as a project (ADR 0091, 0098): a header with Collapse All and
- * an options menu, the name field while a name is typed, then the project's own row (its build's
- * name and its path after its name), its folders and files with their pictures (modules, source,
- * test and resources roots, packages compacted into one row), and External Libraries at the bottom;
- * an Open Folder button when none is open. A right click on a row opens its menu, which is a layer
- * over the window ({@link #menu}), as is the alert asking before the Trash or a delete ({@link
- * #alert}). Pure view.
+ * The folder panel, read as a project (ADR 0091, 0098): a header with Reveal Active File, Expand
+ * Selected, Collapse All and an options menu, the name field while a name is typed, then the
+ * project's own row (its name in the accent colour, its build's name and its path after it), its
+ * folders and files with their pictures (modules, source, test and resources roots, packages
+ * compacted into one row) over indent guides, and External Libraries at the bottom; an Open Folder
+ * button when none is open. A right click on a row opens its menu, which is a layer over the window
+ * ({@link #menu}), as is the alert asking before the Trash or a delete ({@link #alert}). Pure view;
+ * the window draws it as a card.
  *
  * <p>Cost: the tree is windowed, so only the rows near the view are placed, and each row's node is
  * kept by what it shows, so a frame that changed nothing in the panel builds no row again.
@@ -58,16 +61,26 @@ public final class FolderView {
   static final float WIDTH = 260;
 
   /** How far each level of the tree is indented. */
-  static final float INDENT = 12;
+  static final float INDENT = 14;
+
+  /** The size of the tree's text: one step above the code's, so names read at a glance. */
+  static final float TEXT = EditorView.TEXT_SIZE + 1;
+
+  /** The height of a row: its text's size with a little air. */
+  static final float TALL = Math.round(TEXT * 1.7f);
 
   /** The rows kept by what they show; enough for a panel of many open folders. */
   private static final int KEPT = 16_384;
 
+  /** The user's home folder, under which a project's path is shown with a tilde. */
+  private static final Path HOME = Path.of(System.getProperty("user.home", "/"));
+
   /**
    * What a row is drawn from: the same values draw the same node. {@code tint} is git's for the
-   * row's path, {@code null} when clean or outside a repository.
+   * row's path, {@code null} when clean or outside a repository; {@code where} is the project's
+   * path shown after its name.
    */
-  private record RowKey(Folder.Row row, boolean picked, String build, Git.Tint tint) {}
+  private record RowKey(Folder.Row row, boolean lit, String build, Git.Tint tint, String where) {}
 
   /** The status the kept tints were read from; another one drops them. */
   private static Optional<Repo> tintedBy = Optional.empty();
@@ -91,59 +104,85 @@ public final class FolderView {
     var ui = k.ui();
     var t = k.theme();
     var f = s.folder();
-    var title = f.root().isPresent() ? "PROJECT" : "NO FOLDER";
-    var actions = new ArrayList<Node<Message>>();
-    if (f.root().isPresent()) {
-      actions.add(
-          k.iconButton(
-              Icons.CHEVRONS_DOWN_UP,
-              (Message) new PanelMessage.CollapseAll(),
-              Kit.Size.XS,
-              "Collapse All"));
-      actions.add(
-          k.iconMenuButton(
-              Icons.ELLIPSIS,
-              at -> (Message) new PanelMessage.ShowMenu(new Panel.Options(), at),
-              Kit.Size.XS,
-              "Options"));
+    if (f.root().isEmpty()) {
+      return ui.column(
+              header(
+                  k,
+                  "No Folder",
+                  ui.row(
+                      k.iconButton(
+                          Icons.FOLDER_OPEN,
+                          (Message) new FilesMessage.Choose(),
+                          Kit.Size.XS,
+                          "Open Folder… (⌘O)"))),
+              ui.column(
+                      k.muted("Open a folder to see its files."),
+                      ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose())))
+                  .gap(t.space(2))
+                  .padding(Insets.all(t.space(2))))
+          .width(WIDTH);
     }
-    actions.add(
-        k.iconButton(
-            Icons.FOLDER_OPEN,
-            (Message) new FilesMessage.Choose(),
-            Kit.Size.XS,
-            "Open Folder… (⌘O)"));
-    var head = new ArrayList<Node<Message>>();
-    head.add(
-        k.text(title, Type.XS)
+    var root = f.root().get();
+    var shown = s.editors().current().map(Tab::file).filter(p -> inProject(root, p));
+    Node<Message> locate =
+        shown
+            .<Node<Message>>map(p ->
+                k.iconButton(
+                    Icons.CROSSHAIR, (Message) new PanelMessage.RevealInPanel(p), Kit.Size.XS))
+            .orElseGet(() -> ui.row());
+    var actions =
+        ui.row(
+                locate,
+                k.iconButton(
+                    Icons.CHEVRONS_UP_DOWN,
+                    (Message) new PanelMessage.ExpandSelected(),
+                    Kit.Size.XS,
+                    "Expand Selected"),
+                k.iconButton(
+                    Icons.CHEVRONS_DOWN_UP,
+                    (Message) new PanelMessage.CollapseAll(),
+                    Kit.Size.XS,
+                    "Collapse All"),
+                k.iconMenuButton(
+                    Icons.ELLIPSIS,
+                    at -> (Message) new PanelMessage.ShowMenu(new Panel.Options(), at),
+                    Kit.Size.XS,
+                    "Options"))
+            .align(Align.CENTER);
+    var parts = new ArrayList<Node<Message>>();
+    parts.add(header(k, "Project", actions));
+    f.panel().naming().ifPresent(n -> parts.add(naming(f, n, k)));
+    parts.add(tree(f, s.git().repo(), f.selected().or(() -> shown), k));
+    @SuppressWarnings("unchecked")
+    Node<Message>[] column = parts.toArray(Node[]::new);
+    return ui.column(column)
+        .width(WIDTH)
+        .onContextMenu(a -> new PanelMessage.ShowMenu(new Panel.OnFolder(root, true), a));
+  }
+
+  /** Whether {@code path} lies inside the project {@code root}, the root left out. */
+  private static boolean inProject(Path root, Path path) {
+    return path.startsWith(root) && !path.equals(root);
+  }
+
+  /**
+   * The panel's title row: what it is, in small capitals, as high as the tabs beside it, with
+   * {@code actions} at its right.
+   */
+  private static Node.Box<Message> header(Kit<Message> k, String title, Node.Box<Message> actions) {
+    var t = k.theme();
+    var label =
+        k.text(title.toUpperCase(Locale.ROOT), Type.XS)
             .fontWeight(FontWeight.SEMI_BOLD)
             .color(t.mutedForeground())
             .maxLines(1)
-            .grow(1));
-    head.addAll(actions);
-    @SuppressWarnings("unchecked")
-    Node<Message>[] heads = head.toArray(Node[]::new);
-    var header =
-        ui.row(heads)
-            .gap(t.space(0.5f))
-            .align(Align.CENTER)
-            .padding(Insets.symmetric(t.space(1), t.space(2)));
-    var parts = new ArrayList<Node<Message>>();
-    parts.add(header);
-    f.panel().naming().ifPresent(n -> parts.add(naming(f, n, k)));
-    parts.add(
-        f.root().isEmpty()
-            ? ui.column(
-                    k.muted("Open a folder to see its files."),
-                    ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose())))
-                .gap(t.space(2))
-                .padding(Insets.all(t.space(2)))
-            : tree(f, s.git().repo(), k));
-    @SuppressWarnings("unchecked")
-    Node<Message>[] column = parts.toArray(Node[]::new);
-    return ui.row(
-        ui.column(column).width(WIDTH).background(t.card()),
-        ui.column().width(1).background(t.border()));
+            .grow(1);
+    return k.ui()
+        .row(k.ui().row(label).clip().grow(1).giveUp(1), actions)
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .height(t.space(9))
+        .padding(Insets.symmetric(0, t.space(3)));
   }
 
   private static Node<Message> naming(Folder f, Panel.Naming n, Kit<Message> k) {
@@ -171,7 +210,8 @@ public final class FolderView {
         .padding(Insets.symmetric(t.space(1), t.space(2)));
   }
 
-  private static Node<Message> tree(Folder f, Optional<Repo> repo, Kit<Message> k) {
+  private static Node<Message> tree(
+      Folder f, Optional<Repo> repo, Optional<Path> selected, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Message>>();
@@ -185,29 +225,55 @@ public final class FolderView {
         tintedBy = repo;
       }
       for (var r : f.rows()) {
-        boolean picked =
-            !r.shelfOnly() && f.selected().filter(r.entry().path()::equals).isPresent();
-        var build = r.project() ? f.facts().names().getOrDefault(r.entry().path(), "") : "";
+        boolean lit = !r.shelfOnly() && selected.filter(r.entry().path()::equals).isPresent();
+        var path = r.entry().path();
+        var build = r.project() ? f.facts().names().getOrDefault(path, "") : "";
         var tint =
-            r.held() || r.shelfOnly() || repo.isEmpty()
+            r.held() || r.shelfOnly() || r.project() || repo.isEmpty()
                 ? null
                 : TINTS
-                    .computeIfAbsent(
-                        r.entry().path(), path -> GitMarks.tint(repo, path, r.entry().folder()))
+                    .computeIfAbsent(path, p -> GitMarks.tint(repo, p, r.entry().folder()))
                     .orElse(null);
         if (TINTS.size() > KEPT) {
           TINTS.clear();
         }
-        rows.add(ROWS.computeIfAbsent(new RowKey(r, picked, build, tint), key -> row(key, k)));
+        var where = r.project() && path.getParent() != null ? shown(HOME, path) : "";
+        rows.add(ROWS.computeIfAbsent(new RowKey(r, lit, build, tint, where), key -> row(key, k)));
       }
     }
+    var name = f.root().map(p -> new Entry(p, true).name()).orElse("Files");
     return ui.column(
             ui.column(rows)
-                .padding(Insets.symmetric(t.space(1), t.space(1)))
+                .padding(Insets.symmetric(t.space(1), t.space(2)))
                 .windowed()
-                .access(Access.of(Role.TREE).label("Files")))
+                .access(Access.of(Role.TREE).label(name)))
         .grow(1)
-        .scrollY();
+        .scrollY()
+        .scrollX();
+  }
+
+  /** {@code path} as a project's row shows it: under {@code home} with a tilde, else whole. */
+  static String shown(Path home, Path path) {
+    return path.startsWith(home) && !path.equals(home)
+        ? "~/" + home.relativize(path).toString().replace('\\', '/')
+        : path.equals(home) ? "~" : path.toString();
+  }
+
+  /**
+   * The indent of a row {@code depth} levels in, {@link #INDENT} a level, with a hairline under
+   * each level's chevron. Law: a hairline starts 7 pixels into its level, so it covers the middle
+   * of a 14-pixel chevron put right after the indent, and the lines under a row run down from its
+   * chevron.
+   */
+  private static Node.Box<Message> guides(Kit<Message> k, int depth) {
+    var ui = k.ui();
+    var t = k.theme();
+    var out = new ArrayList<Node.Keyed<Message>>();
+    for (int level = 0; level < depth; level++) {
+      var line = ui.row().width(1).height(TALL).background(t.border());
+      out.add(ui.row(line).width(INDENT).padding(Insets.of(0, 0, 0, 7)).key(level));
+    }
+    return ui.row(out);
   }
 
   private static Node.Keyed<Message> row(RowKey key, Kit<Message> k) {
@@ -215,19 +281,26 @@ public final class FolderView {
     var t = k.theme();
     var r = key.row();
     var e = r.entry();
-    var indent = ui.row().width(r.depth() * INDENT);
+    var indent = guides(k, r.depth());
     if (r.hidden() > 0) {
       return ui.row(
               indent,
-              k.text(String.format(Locale.ROOT, "%,d more", r.hidden()), Type.XS)
+              k.text(
+                      String.format(
+                          Locale.ROOT,
+                          r.shelfOnly() ? "%,d more" : "%,d more, find them with Go to File",
+                          r.hidden()),
+                      Type.XS)
                   .color(t.mutedForeground())
                   .maxLines(1))
+          .gap(t.space(1.5f))
           .align(Align.CENTER)
-          .padding(Insets.symmetric(t.space(1), t.space(2)))
+          .height(TALL)
+          .padding(Insets.symmetric(0, k.metrics(Kit.Size.DEFAULT).padding()))
           .key(prefix(r) + e.path() + "…");
     }
     if (r.shelfOnly() || r.shelf() instanceof Shelf.Held h && h.top()) {
-      return shelfRow(r, key.picked(), k, indent);
+      return shelfRow(r, key.lit(), k, indent);
     }
     Node<Message> mark =
         e.folder()
@@ -235,9 +308,7 @@ public final class FolderView {
             : ui.row().width(14);
     var label = r.label();
     Node<Message> kind =
-        r.project()
-            ? FileSymbols.folder(k, label, true)
-            : e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
+        e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
     Message press =
         r.project()
             ? new PanelMessage.CloseMenu()
@@ -246,10 +317,18 @@ public final class FolderView {
                 : r.chain().isEmpty()
                     ? new FilesMessage.Toggle(e.path())
                     : new PanelMessage.ToggleChain(r.chain());
-    var lead = ui.row(indent, mark, kind).gap(t.space(1)).align(Align.CENTER);
-    var item = tinted(k.sidebarItem(lead, label, "", key.picked(), press), key.tint(), k);
+    var lead =
+        ui.row(indent, ui.row(mark, kind).gap(t.space(1.5f)).align(Align.CENTER))
+            .align(Align.CENTER);
+    var item = k.sidebarItem(lead, label, "", key.lit(), press).height(TALL);
+    item = named(item, Style.empty().fontSize(TEXT));
+    if (r.project() && !key.lit() && r.shape() != Shape.MODULE) {
+      item = named(item, Style.empty().color(t.info()));
+    }
     if (r.project()) {
-      item = described(k, item, key.build().equals(label) ? "" : key.build(), e.path());
+      item = described(k, item, key.build().equals(label) ? "" : key.build(), key.where());
+    } else if (key.tint() != null) {
+      item = named(item, Style.empty().color(GitMarks.color(key.tint(), t)));
     }
     var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1);
     item = item.access(e.folder() ? said.expanded(r.open()) : said);
@@ -261,17 +340,13 @@ public final class FolderView {
     return item.key(prefix(r) + e.path());
   }
 
-  /** {@code item} with its name in git's colour for {@code tint}, unless clean. */
-  private static Node.Box<Message> tinted(Node.Box<Message> item, Git.Tint tint, Kit<Message> k) {
-    if (tint == null) {
-      return item;
-    }
-    var color = GitMarks.color(tint, k.theme());
+  /** {@code item} with {@code style} on its name: its first text, the icons being boxes. */
+  private static Node.Box<Message> named(Node.Box<Message> item, Style style) {
     var children = new ArrayList<Node<Message>>();
     boolean named = false;
     for (var c : item.children()) {
       if (!named && c instanceof Node.Text<Message> name) {
-        children.add(name.color(color));
+        children.add(name.style(style));
         named = true;
       } else {
         children.add(c);
@@ -287,27 +362,28 @@ public final class FolderView {
 
   /**
    * The project's row {@code item} with the build's name in brackets when it differs from the
-   * folder's, then the folder's path, muted, giving way first when the panel is narrow.
+   * folder's, then the project's path, muted, giving way first when the panel is narrow.
    */
   private static Node.Box<Message> described(
-      Kit<Message> k, Node.Box<Message> item, String build, Path where) {
+      Kit<Message> k, Node.Box<Message> item, String build, String where) {
     var t = k.theme();
     var children = new ArrayList<Node<Message>>();
     boolean named = false;
     for (var c : item.children()) {
       if (!named && c instanceof Node.Text<Message> name) {
-        children.add(name.style(Style.empty().grow(0)));
+        children.add(name.style(Style.empty().grow(0).noWrap(true)));
         if (!build.isEmpty()) {
-          children.add(k.text("[" + build + "]", Type.SM).noWrap());
+          children.add(k.text("[" + build + "]", Type.SM).fontSize(TEXT).noWrap());
         }
-        var parent = where.getParent();
-        children.add(
-            k.text(parent == null ? "" : parent.toString(), Type.XS)
-                .color(t.mutedForeground())
-                .maxLines(1)
-                .keepEnd()
-                .width(0)
-                .grow(1));
+        if (!where.isEmpty()) {
+          children.add(
+              k.text(where, Type.XS)
+                  .color(t.mutedForeground())
+                  .maxLines(1)
+                  .keepEnd()
+                  .width(0)
+                  .grow(1));
+        }
         named = true;
       } else {
         children.add(c);
@@ -341,7 +417,7 @@ public final class FolderView {
    * is not installed.
    */
   private static Node.Keyed<Message> shelfRow(
-      Folder.Row r, boolean picked, Kit<Message> k, Node.Box<Message> indent) {
+      Folder.Row r, boolean lit, Kit<Message> k, Node.Box<Message> indent) {
     var ui = k.ui();
     var t = k.theme();
     var shelf = r.shelf();
@@ -391,9 +467,12 @@ public final class FolderView {
       case Shelf.Plain plain -> throw new IllegalArgumentException("not a shelf row");
     }
     var children = new ArrayList<Node<Message>>();
-    children.add(ui.row(indent, mark, glyph).gap(t.space(1)).align(Align.CENTER));
+    children.add(
+        ui.row(indent, ui.row(mark, glyph).gap(t.space(1.5f)).align(Align.CENTER))
+            .align(Align.CENTER));
     children.add(
         k.text(label, Type.SM)
+            .fontSize(TEXT)
             .color(installed ? t.foreground() : t.mutedForeground())
             .maxLines(1)
             .noWrap());
@@ -407,14 +486,15 @@ public final class FolderView {
     var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1).label(label);
     @SuppressWarnings("unchecked")
     Node<Message>[] parts = children.toArray(Node[]::new);
+    var metrics = k.metrics(Kit.Size.DEFAULT);
     var row =
         ui.row(parts)
-            .gap(t.space(1))
+            .gap(t.space(1.5f))
             .align(Align.CENTER)
-            .height(k.metrics(Kit.Size.SM).height())
-            .padding(Insets.symmetric(0, k.metrics(Kit.Size.SM).padding()))
-            .radius(k.metrics(Kit.Size.SM).radius())
-            .background(picked ? t.selected() : Color.TRANSPARENT)
+            .height(TALL)
+            .padding(Insets.symmetric(0, metrics.padding()))
+            .radius(metrics.radius())
+            .background(lit ? t.selected() : Color.TRANSPARENT)
             .hover(Style.empty().background(k.hover()))
             .onPress(press)
             .access(installed ? said.expanded(open) : said);

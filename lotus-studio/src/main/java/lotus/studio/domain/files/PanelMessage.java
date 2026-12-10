@@ -99,6 +99,12 @@ public sealed interface PanelMessage extends Message {
   /** Fold every folder and every External Libraries row. */
   record CollapseAll() implements PanelMessage {}
 
+  /**
+   * Unfold the picked folder, else the folder of the picked row or of the shown file, the folders
+   * above it, and the folders listed under it.
+   */
+  record ExpandSelected() implements PanelMessage {}
+
   /** Show chains of single folders as one package row, or not. */
   record SetCompact(boolean on) implements PanelMessage {}
 

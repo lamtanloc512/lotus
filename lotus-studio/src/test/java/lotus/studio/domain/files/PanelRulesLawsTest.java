@@ -97,6 +97,23 @@ class PanelRulesLawsTest {
   }
 
   @Property
+  void expandingOnlyUnfoldsAndTwiceIsOnce(
+      @ForAll("paths") Path folder, @ForAll("paths") Path open, @ForAll("paths") Path listed) {
+    var f =
+        FolderRules.listed(
+            FolderRules.opened(ROOT).open(Set.of(open)),
+            listed,
+            List.of(new Entry(listed.resolve("d"), true), new Entry(listed.resolve("f"), false)));
+    var once = PanelRules.expanded(f, folder);
+    assertThat(once.open()).containsAll(f.open()).contains(folder);
+    assertThat(PanelRules.expanded(once, folder)).isEqualTo(once);
+    if (listed.startsWith(folder) && once.open().contains(listed)) {
+      assertThat(once.open()).contains(listed.resolve("d")).doesNotContain(listed.resolve("f"));
+    }
+    assertThat(PanelRules.expanded(f, Path.of("/elsewhere").toAbsolutePath())).isSameAs(f);
+  }
+
+  @Property
   void peekingTwiceIsPeekingOnce(@ForAll boolean build, @ForAll("paths") Path chain) {
     var peek =
         new Peek(

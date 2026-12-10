@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.api.Align;
 import lotus.api.Axis;
+import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.desktop.WindowOptions.Titlebar;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -35,13 +37,14 @@ import lotus.studio.ui.terminal.TerminalView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
- * Lotus Studio's window: the folder panel beside the editor's panes (the page while no file is
- * open) and the Markdown preview beside the panes when open, the terminal panel under them when
- * open, and the status bar at the bottom, in the worn look; over it the Settings page, the theme
- * picker, the extensions picker, the encoding picker, the command palette, Go to File or Run Task
- * when open. The root is always a stack, so a layer opening never moves the page in the tree, and
- * holds the key map's bindings ({@link StudioCommands}), so they work with nothing focused. Pure
- * view.
+ * Lotus Studio's window, on the window's own colour: the title bar's place at the top, then the
+ * activity bar, the sidebar's page as a card, and the content card: the editor's panes (the page
+ * while no file is open) with the Markdown preview beside them when open, the terminal panel under
+ * them when open, and the status bar at its bottom, in the worn look; over it the Settings page,
+ * the theme picker, the extensions picker, the encoding picker, the command palette, Go to File or
+ * Run Task when open. The root is always a stack, so a layer opening never moves the page in the
+ * tree, and holds the key map's bindings ({@link StudioCommands}), so they work with nothing
+ * focused. Pure view.
  */
 public final class StudioView {
 
@@ -65,10 +68,18 @@ public final class StudioView {
     var layers = new ArrayList<Node.Keyed<Message>>();
     var area = PaneView.area(s, k, page);
     var main =
-        PreviewView.side(s, k)
-            .map(preview -> ui.row(sidebar(s, k), area, preview))
-            .orElseGet(() -> ui.row(sidebar(s, k), area));
-    layers.add(withPanel(s, k, main));
+        PreviewView.side(s, k).map(preview -> ui.row(area, preview)).orElseGet(() -> ui.row(area));
+    var below =
+        ui.row(
+                ActivityBar.view(s, k).key("activity"),
+                card(sidebar(s, k), k).key("sidebar"),
+                ui.row().width(SPLITTER).key("splitter"),
+                content(s, k, main).key("content"))
+            .padding(Insets.of(0, t.space(2), t.space(2), 0));
+    layers.add(
+        ui.column(titleBar(k).key("title"), below.grow(1).key("below"))
+            .background(t.muted())
+            .key("window"));
     CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
@@ -86,31 +97,57 @@ public final class StudioView {
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 
+  /** The room between the sidebar's card and the content's. */
+  static final float SPLITTER = 8;
+
   /**
-   * The sidebar: the activity bar, then the page it chose: the Git page or the Search page while
-   * shown, else the folder panel.
+   * The width the content card starts from before it grows into the room the sidebar leaves, so a
+   * long line in it never pushes the sidebar.
    */
+  static final float CONTENT_BASIS = 360;
+
+  /**
+   * The title bar's place: as high as a drawn title bar, on the window's own colour, dragging the
+   * window. It holds nothing yet; on macOS the window buttons sit over its left end.
+   */
+  private static Node.Box<Message> titleBar(Kit<Message> k) {
+    return k.ui().row().height(Titlebar.HEIGHT).dragWindow();
+  }
+
+  /** The page the sidebar shows: the Git page or the Search page while shown, else the files. */
   private static Node<Message> sidebar(Studio s, Kit<Message> k) {
-    var page =
-        GitPageView.panel(s, k)
-            .or(() -> SearchView.panel(s, k))
-            .orElseGet(() -> FolderView.panel(s, k));
-    return k.ui().row(ActivityBar.view(s, k), page);
+    return GitPageView.panel(s, k)
+        .or(() -> SearchView.panel(s, k))
+        .orElseGet(() -> FolderView.panel(s, k));
   }
 
   /**
-   * The window's page: {@code main}, the terminal panel under it when open, and the status bar at
+   * {@code panel} drawn as a card on the window's colour: on the background, rounded, with a border
+   * and a faint shadow.
+   */
+  private static Node.Box<Message> card(Node<Message> panel, Kit<Message> k) {
+    var t = k.theme();
+    var box = panel instanceof Node.Box<Message> b ? b : k.ui().column(panel);
+    return box.radius(t.radiusXl())
+        .border(1, t.border())
+        .background(t.background())
+        .shadow(k.shadowXs())
+        .clip();
+  }
+
+  /**
+   * The content card: {@code main}, the terminal panel under it when open, and the status bar at
    * the bottom. Always a column, so the panel opening never moves the editor in the tree.
    */
-  private static Node.Keyed<Message> withPanel(Studio s, Kit<Message> k, Node.Box<Message> main) {
+  private static Node.Box<Message> content(Studio s, Kit<Message> k, Node.Box<Message> main) {
     var ui = k.ui();
     var panel = TerminalView.panel(s, k);
     var status = StatusBarView.view(s, k).key("status");
-    return (panel.isPresent()
+    var column =
+        panel.isPresent()
             ? ui.column(main.grow(1).key("main"), panel.get().key("terminal"), status)
-            : ui.column(main.grow(1).key("main"), status))
-        .grow(1)
-        .key("window");
+            : ui.column(main.grow(1).key("main"), status);
+    return card(column.grow(1).width(CONTENT_BASIS), k);
   }
 
   /**
