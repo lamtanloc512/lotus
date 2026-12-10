@@ -30,6 +30,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.editor.text.Occurrences;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
@@ -103,8 +104,10 @@ public final class CodeView {
   private static final int DOC_LINES = 400;
 
   /**
-   * {@code editor} of {@code d} with its problems underlined; in the focused pane also the hooks
-   * for completion and hover, the hovered name tinted, and the keys a popup takes from it.
+   * {@code editor} of {@code d} with its problems underlined, the selection's text marked where
+   * else it stands ({@code selection_highlight}) or else the caret symbol's other uses; in the
+   * focused pane also the hooks for completion and hover, the hovered name tinted, and the keys a
+   * popup takes from it.
    */
   public static Node.Editor<Message> decorate(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t, boolean focused) {
@@ -120,8 +123,16 @@ public final class CodeView {
     if (o.bool("diagnostics.inline.enabled")) {
       editor = editor.notes(notes(shown, d.text(), t));
     }
+    var same =
+        o.bool("selection_highlight")
+            ? Occurrences.cached(d.text(), d.caret().start(), d.caret().end())
+            : List.<TextRange>of();
     var uses = CodeRules.highlightMarks(s.lsp(), d);
-    if (!uses.isEmpty()) {
+    if (!same.isEmpty()) {
+      editor =
+          editor.marks(
+              same, Style.empty().background(t.info().withAlpha(t.darkMode() ? 0.22 : 0.16)));
+    } else if (!uses.isEmpty()) {
       editor = editor.marks(uses, Style.empty().background(t.muted()));
     }
     if (!focused) {

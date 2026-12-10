@@ -29,6 +29,8 @@ import lotus.studio.domain.editor.Untitled;
 import lotus.studio.domain.editor.text.CopyTrim;
 import lotus.studio.domain.editor.text.SelectedLines;
 import lotus.studio.domain.encoding.Encodings;
+import lotus.studio.domain.markdown.PreviewMessage;
+import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.save.SaveRules;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.workspace.WorkspaceMessage;
@@ -100,7 +102,13 @@ public final class EditorHandler implements Handler<EditorMessage> {
                       ? refuse(s, t)
                       : save(s, t, false))
               .orElseGet(() -> Next.of(s));
-      case EditorMessage.New() -> Next.of(s.editors(EditorRules.untitled(e, s.inUse().indent())));
+      case EditorMessage.New() ->
+          Next.of(
+              s.editors(
+                  EditorRules.untitled(
+                      e,
+                      s.inUse().indent(),
+                      SaveRules.newEol(s.inUse().options().text("line_ending")))));
       case EditorMessage.SaveAsShow() ->
           e.current()
               .filter(Tab.Doc.class::isInstance)
@@ -363,7 +371,9 @@ public final class EditorHandler implements Handler<EditorMessage> {
    */
   private static Next<Studio, Message> write(
       Studio s, Tab.Doc d, Map<String, String> config, boolean thenClose) {
-    var ready = SaveRules.prepared(d, s.settings().saving(), config);
+    var ready =
+        SaveRules.prepared(
+            d, s.settings().saving(), s.inUse().options().text("line_ending"), config);
     var file = ready.file();
     var shown = ready == d ? s : s.editors(EditorRules.doc(s.editors(), file, x -> ready));
     return Next.of(
@@ -376,7 +386,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
   /**
    * {@code file} read as {@code contents}: opened in a tab, as the preview tab when {@code
    * preview}, no more tabs kept than {@code max_tabs} says; a text file's {@code .editorconfig} is
-   * asked for.
+   * asked for, and a Markdown file is previewed with {@code
+   * markdown_preview.open_markdown_files_in_preview} on.
    */
   private static Next<Studio, Message> read(
       Studio s, Path file, Result<Contents> contents, boolean preview) {
@@ -390,11 +401,16 @@ public final class EditorHandler implements Handler<EditorMessage> {
                   ? EditorRules.limited(opened, s.inUse().options().integer("max_tabs"))
                   : opened;
           var shown = s.editors(limited);
-          return c instanceof Contents.Text && added
-              ? Next.of(
-                  shown,
-                  Requests.ask(new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r)))
-              : Next.of(shown);
+          if (!(c instanceof Contents.Text) || !added) {
+            return Next.of(shown);
+          }
+          var asked =
+              Requests.ask(new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r));
+          boolean previewed =
+              s.inUse().options().bool("markdown_preview.open_markdown_files_in_preview")
+                  && shown.editors().tab(file).filter(PreviewRules::markdown).isPresent();
+          return Next.of(
+              shown, previewed ? asked.combine(Requests.send(new PreviewMessage.Open())) : asked);
         },
         err -> Next.of(s.notice("Could not open " + file.getFileName() + ": " + err)));
   }

@@ -83,7 +83,8 @@ public final class GitMarks {
 
   /**
    * {@code editor} with the caret line's blame after its text, once known for this very text and
-   * when nothing is selected: "Author, 2026-11-30 · subject".
+   * when nothing is selected and the caret rested on its line for the blame's delay: "Author,
+   * 2026-11-30 · subject".
    */
   public static Node.Editor<Message> blame(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
@@ -91,7 +92,8 @@ public final class GitMarks {
     if (!s.inUse().viewing().blame()
         || o.bool("git.disable_git")
         || d.caret().selected() != 0
-        || editor.assist().ghost().isPresent()) {
+        || editor.assist().ghost().isPresent()
+        || !BlameRules.rested(s.git(), d, o.integer("git.inline_blame.delay_ms"))) {
       return editor;
     }
     var commit = BlameRules.lineCommit(s.git(), d);
@@ -145,9 +147,10 @@ public final class GitMarks {
 
   /**
    * {@code editor} showing {@code d}'s open changes: their removed lines above them on a red veil,
-   * their own lines on a green one, and on their first row a small bar of buttons (Stage, Restore,
-   * the change before or after, close) shown while the pointer is on the change or the caret in it;
-   * a press on a gutter bar opens or closes its change, and Escape closes the one at the caret.
+   * their own lines on a green one, and on their first row a small bar of buttons (Stage and
+   * Restore with {@code git.show_stage_restore_buttons} on, the change before or after, close)
+   * shown while the pointer is on the change or the caret in it; a press on a gutter bar opens or
+   * closes its change, and Escape closes the one at the caret.
    */
   public static Node.Editor<Message> hunks(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
@@ -185,6 +188,7 @@ public final class GitMarks {
             .fontSize(Type.XS.size() * t.textScale())
             .hover(Style.empty().background(Kit.<Message>of(t).hover()));
     int line = Math.max(0, d.caret().line() - 1);
+    boolean stageRestore = s.inUse().options().bool("git.show_stage_restore_buttons");
     var blocks = new ArrayList<InlineBlock<Message>>();
     var tints = new ArrayList<LineTint>();
     for (var mark : marks) {
@@ -192,8 +196,10 @@ public final class GitMarks {
         continue;
       }
       var actions = new ArrayList<InlineBlock.Action<Message>>();
-      actions.add(InlineBlock.Action.of("Stage", new HunkMessage.Stage(file, mark.baseFrom())));
-      if (based.isPresent()) {
+      if (stageRestore) {
+        actions.add(InlineBlock.Action.of("Stage", new HunkMessage.Stage(file, mark.baseFrom())));
+      }
+      if (stageRestore && based.isPresent()) {
         actions.add(
             InlineBlock.Action.of("Restore", new HunkMessage.Restore(file, mark.baseFrom())));
       }

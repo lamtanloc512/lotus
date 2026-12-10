@@ -84,8 +84,13 @@ public sealed interface Tab {
 
     /** As {@link #untitled(Path)}, indented by {@code indent}. */
     public static Doc untitled(Path file, Indent indent) {
+      return untitled(file, indent, "\n");
+    }
+
+    /** As {@link #untitled(Path)}, indented by {@code indent}, its lines broken by {@code eol}. */
+    public static Doc untitled(Path file, Indent indent, String eol) {
       var empty = Rope.empty();
-      return new Doc(file, empty, empty, "\n", indent, "UTF-8", START, OnDisk.SAME);
+      return new Doc(file, empty, empty, eol, indent, "UTF-8", START, OnDisk.SAME);
     }
 
     /** Whether the text differs from what is on disk. */

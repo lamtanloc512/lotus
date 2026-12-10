@@ -144,10 +144,18 @@ public final class EditorRules {
 
   /** As {@link #untitled(Editors)}, the new document indenting by {@code indent}. */
   public static Editors untitled(Editors e, Indent indent) {
+    return untitled(e, indent, "\n");
+  }
+
+  /**
+   * As {@link #untitled(Editors)}, the new document indenting by {@code indent} and breaking its
+   * lines with {@code eol}.
+   */
+  public static Editors untitled(Editors e, Indent indent, String eol) {
     var file = Untitled.next(e.tabs());
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
-    tabs.add(at, Tab.Doc.untitled(file, indent));
+    tabs.add(at, Tab.Doc.untitled(file, indent, eol));
     return new Editors(
         tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting(), e.preview());
   }

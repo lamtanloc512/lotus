@@ -19,6 +19,8 @@ import java.util.Set;
  * @param page the sidebar's Git page
  * @param diff the diff dialog, while open
  * @param open the changes shown inline in each open file, each known by its first base line
+ * @param pause where the caret rests for the blame's delay, while one is set
+ * @param fetch the fetch that runs by itself
  */
 public record GitState(
     Optional<Repo> repo,
@@ -27,7 +29,9 @@ public record GitState(
     Map<Path, Blamed> blame,
     GitPage page,
     Optional<DiffView> diff,
-    Map<Path, Set<Integer>> open) {
+    Map<Path, Set<Integer>> open,
+    Optional<Pause> pause,
+    AutoFetch fetch) {
 
   /**
    * Whether a status is being read, and whether another is wanted. A burst of changes on disk costs
@@ -47,7 +51,15 @@ public record GitState(
   /** Nothing known, nothing asked. */
   public static final GitState NONE =
       new GitState(
-          Optional.empty(), Run.IDLE, Map.of(), Map.of(), GitPage.NONE, Optional.empty(), Map.of());
+          Optional.empty(),
+          Run.IDLE,
+          Map.of(),
+          Map.of(),
+          GitPage.NONE,
+          Optional.empty(),
+          Map.of(),
+          Optional.empty(),
+          AutoFetch.NONE);
 
   public GitState {
     Objects.requireNonNull(repo, "repo");
@@ -57,34 +69,44 @@ public record GitState(
     Objects.requireNonNull(page, "page");
     Objects.requireNonNull(diff, "diff");
     open = Map.copyOf(open);
+    Objects.requireNonNull(pause, "pause");
+    Objects.requireNonNull(fetch, "fetch");
   }
 
   public GitState repo(Optional<Repo> r) {
-    return new GitState(r, run, files, blame, page, diff, open);
+    return new GitState(r, run, files, blame, page, diff, open, pause, fetch);
   }
 
   public GitState run(Run r) {
-    return new GitState(repo, r, files, blame, page, diff, open);
+    return new GitState(repo, r, files, blame, page, diff, open, pause, fetch);
   }
 
   public GitState files(Map<Path, Base> f) {
-    return new GitState(repo, run, f, blame, page, diff, open);
+    return new GitState(repo, run, f, blame, page, diff, open, pause, fetch);
   }
 
   public GitState blame(Map<Path, Blamed> b) {
-    return new GitState(repo, run, files, b, page, diff, open);
+    return new GitState(repo, run, files, b, page, diff, open, pause, fetch);
   }
 
   public GitState page(GitPage p) {
-    return new GitState(repo, run, files, blame, p, diff, open);
+    return new GitState(repo, run, files, blame, p, diff, open, pause, fetch);
   }
 
   public GitState diff(Optional<DiffView> d) {
-    return new GitState(repo, run, files, blame, page, d, open);
+    return new GitState(repo, run, files, blame, page, d, open, pause, fetch);
   }
 
   public GitState open(Map<Path, Set<Integer>> o) {
-    return new GitState(repo, run, files, blame, page, diff, o);
+    return new GitState(repo, run, files, blame, page, diff, o, pause, fetch);
+  }
+
+  public GitState pause(Optional<Pause> p) {
+    return new GitState(repo, run, files, blame, page, diff, open, p, fetch);
+  }
+
+  public GitState fetch(AutoFetch f) {
+    return new GitState(repo, run, files, blame, page, diff, open, pause, f);
   }
 
   /** The changes of {@code file} shown inline, by their first base line. */
