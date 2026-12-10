@@ -10,6 +10,8 @@ import static lotus.parity.Finder.text;
 import static lotus.parity.Finder.textStarting;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
 import lotus.core.Rect;
 import lotus.parity.ParityTest.Scene;
 
@@ -27,63 +29,114 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
   private static final float WIDE = 600;
 
   static final List<Region> ALL =
-      List.of(
-          new Region(
-              "title-bar",
-              Scene.BASE,
-              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
-              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
-          new Region(
-              "activity-bar",
-              Scene.BASE,
-              key("activity"),
-              around(keyed("files"::equals), r -> r.height() > 300)),
-          new Region(
-              "folder-panel",
-              Scene.BASE,
-              around(text("PROJECT"), r -> r.height() > 300),
-              around(text("PROJECT"), r -> r.height() > 300)),
-          new Region("tab-strip", Scene.BASE, keyStarting("tab-"), keyStarting("TabKey[")),
-          new Region("code-area", Scene.BASE, keyStarting("doc-"), keyStarting("doc:")),
-          new Region(
-              "status-bar",
-              Scene.BASE,
-              around(keyed("caret"::equals), r -> r.width() >= WIDE),
-              around(keyed("caret"::equals), r -> r.width() >= WIDE)),
-          new Region("find-bar", Scene.FIND, key("FIND"), key("find-bar")),
-          new Region("go-to-line", Scene.GO_TO_LINE, key("GO_TO_LINE"), key("go-to-line")),
-          new Region(
-              "command-palette",
-              Scene.PALETTE,
-              inside(keyed("palette"::equals), shaped(Region::card)),
-              inside(keyed("palette"::equals), shaped(Region::card))),
-          new Region("go-to-file", Scene.GO_TO_FILE, key("QUICK_OPEN"), key("go-to-file")),
-          new Region(
-              "settings",
-              Scene.SETTINGS,
-              inside(keyed("dialog"::equals), keyed("panel"::equals)),
-              inside(keyed("settings"::equals), keyed("panel"::equals))),
-          new Region(
-              "terminal-panel",
-              Scene.TERMINAL,
-              around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200),
-              around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200)),
-          new Region(
-              "git-page",
-              Scene.GIT,
-              around(textStarting("Changes"), r -> r.height() > 300),
-              around(textStarting("Changes"), r -> r.height() > 300)),
-          new Region(
-              "untitled-title-bar",
-              Scene.UNTITLED,
-              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
-              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
-          new Region("save-as", Scene.SAVE_AS, key("SAVE_AS"), key("save-as")),
-          new Region(
-              "split-panes",
-              Scene.SPLIT,
-              around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
-              around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE)));
+      Stream.concat(
+              Stream.of(
+                  new Region(
+                      "title-bar",
+                      Scene.BASE,
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
+                  new Region(
+                      "activity-bar",
+                      Scene.BASE,
+                      key("activity"),
+                      around(keyed("files"::equals), r -> r.height() > 300)),
+                  new Region(
+                      "folder-panel",
+                      Scene.BASE,
+                      around(text("PROJECT"), r -> r.height() > 300),
+                      around(text("PROJECT"), r -> r.height() > 300)),
+                  new Region("tab-strip", Scene.BASE, keyStarting("tab-"), keyStarting("TabKey[")),
+                  new Region("code-area", Scene.BASE, keyStarting("doc-"), keyStarting("doc:")),
+                  new Region(
+                      "status-bar",
+                      Scene.BASE,
+                      around(keyed("caret"::equals), r -> r.width() >= WIDE),
+                      around(keyed("caret"::equals), r -> r.width() >= WIDE)),
+                  new Region("find-bar", Scene.FIND, key("FIND"), key("find-bar")),
+                  new Region("go-to-line", Scene.GO_TO_LINE, key("GO_TO_LINE"), key("go-to-line")),
+                  new Region(
+                      "command-palette",
+                      Scene.PALETTE,
+                      inside(keyed("palette"::equals), shaped(Region::card)),
+                      inside(keyed("palette"::equals), shaped(Region::card))),
+                  new Region("go-to-file", Scene.GO_TO_FILE, key("QUICK_OPEN"), key("go-to-file")),
+                  new Region(
+                      "settings",
+                      Scene.SETTINGS,
+                      inside(keyed("dialog"::equals), keyed("panel"::equals)),
+                      inside(keyed("settings"::equals), keyed("panel"::equals))),
+                  new Region(
+                      "terminal-panel",
+                      Scene.TERMINAL,
+                      around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200),
+                      around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200)),
+                  new Region(
+                      "git-page",
+                      Scene.GIT,
+                      around(textStarting("Changes"), r -> r.height() > 300),
+                      around(textStarting("Changes"), r -> r.height() > 300)),
+                  new Region(
+                      "untitled-title-bar",
+                      Scene.UNTITLED,
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
+                      around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
+                  new Region("save-as", Scene.SAVE_AS, key("SAVE_AS"), key("save-as")),
+                  new Region(
+                      "split-panes",
+                      Scene.SPLIT,
+                      around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
+                      around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
+              sections().stream())
+          .toList();
+
+  /**
+   * The commands both apps have that the Keymap section lists first; the rest of its list differs
+   * until Studio has the agent's commands.
+   */
+  private static List<String> sharedCommands() {
+    return List.of(
+        "file.new",
+        "file.open-folder",
+        "file.go-to-file",
+        "file.save",
+        "file.reopen-encoding",
+        "file.save-encoding",
+        "file.save-as",
+        "file.close-tab",
+        "file.rename",
+        "file.reveal",
+        "file.reveal-in-project",
+        "file.open-terminal");
+  }
+
+  /**
+   * The settings dialog's panel in every scene that shows a section of it; for the Keymap section,
+   * the key map row and the row of each command both apps have.
+   */
+  private static List<Region> sections() {
+    var keymap =
+        Stream.concat(
+            Stream.of(
+                new Region(
+                    "settings-keymap",
+                    Scene.SETTINGS_KEYMAP,
+                    around(text("Key map"), r -> r.width() >= WIDE),
+                    around(text("Key map"), r -> r.width() >= WIDE))),
+            sharedCommands().stream()
+                .map(id ->
+                    new Region("settings-keymap-" + id, Scene.SETTINGS_KEYMAP, key(id), key(id))));
+    var panels =
+        Stream.of(Scene.values())
+            .filter(s -> s.section != null && s != Scene.SETTINGS_KEYMAP)
+            .map(s ->
+                new Region(
+                    "settings-" + s.section.toLowerCase(Locale.ROOT),
+                    s,
+                    inside(keyed("dialog"::equals), keyed("panel"::equals)),
+                    inside(keyed("settings"::equals), keyed("panel"::equals))));
+    return Stream.concat(panels, keymap).toList();
+  }
 
   /** A box smaller than the window and tall enough to be a dialog's card. */
   private static boolean card(Rect r) {
