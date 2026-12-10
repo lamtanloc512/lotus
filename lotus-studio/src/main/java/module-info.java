@@ -11,6 +11,7 @@ open module lotus.studio {
   requires lotus.process;
   requires lotus.git;
   requires lotus.core;
+  requires lotus.agent;
   requires org.eclipse.lsp4j;
   requires org.eclipse.lsp4j.jsonrpc;
   requires com.google.gson;
