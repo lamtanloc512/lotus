@@ -81,4 +81,32 @@ public sealed interface LspMessage extends Message {
    * Go to the next problem after the caret in the shown file ({@code forward}), or the one before.
    */
   record NextProblem(boolean forward) implements LspMessage {}
+
+  /** Ask the servers where {@code goal} goes from the caret: F12 and its kin. */
+  record Find(Goal goal) implements LspMessage {}
+
+  /** The places the servers found for {@code goal} from {@code index} of {@code file}. */
+  record Found(Goal goal, Path file, int index, Result<List<Lsp.Location>> places)
+      implements LspMessage {}
+
+  /** Go to {@code place}, remembering where the caret was (Go Back comes back to it). */
+  record GoTo(Lsp.Location place) implements LspMessage {}
+
+  /** Go back to where the caret was before the last jump (⌃-). */
+  record Back() implements LspMessage {}
+
+  /** Go forward to where Go Back came from (⌃⇧-). */
+  record Forward() implements LspMessage {}
+
+  /** The command key was held and the text pressed at {@code index}: Go to Definition there. */
+  record CommandClicked(int index, Anchor at) implements LspMessage {}
+
+  /** The command key is held over {@code index} of the shown text, or left it ({@code -1}). */
+  record LinkOver(int index, Anchor at) implements LspMessage {}
+
+  /** Choose the place {@code delta} rows on in the list of places. */
+  record PlaceMove(int delta) implements LspMessage {}
+
+  /** Go to the place chosen in the list of places, or the one of row {@code index} when given. */
+  record PlacePick(Optional<Integer> index) implements LspMessage {}
 }

@@ -249,4 +249,56 @@ public final class CodeRules {
         .findFirst()
         .or(() -> Optional.of(spans.getLast()));
   }
+
+  /** How many places Go Back remembers. */
+  public static final int HISTORY = 50;
+
+  /** Where the caret of {@code d} is, as a place to come back to. */
+  public static Lsp.Location here(Tab.Doc d) {
+    int caret = Math.clamp(d.caret().index(), 0, d.text().length());
+    var pos = Lsp.pos(d.text(), caret);
+    return new Lsp.Location(d.file(), new Lsp.Span(pos, pos));
+  }
+
+  /**
+   * {@code s} after a jump from {@code from}: it is remembered last for Go Back (the oldest
+   * forgotten past {@link #HISTORY}), and nothing is left to go forward to.
+   */
+  public static LspState jumped(LspState s, Optional<Lsp.Location> from) {
+    var back = new ArrayList<>(s.back());
+    from.ifPresent(back::add);
+    while (back.size() > HISTORY) {
+      back.removeFirst();
+    }
+    return s.history(back, List.of());
+  }
+
+  /**
+   * {@code s} going back ({@code forward} false) or forward from {@code here}, and the place to go
+   * to; none when there is nowhere to go.
+   */
+  public static Optional<Map.Entry<LspState, Lsp.Location>> step(
+      LspState s, Lsp.Location here, boolean forward) {
+    var from = new ArrayList<>(forward ? s.forward() : s.back());
+    if (from.isEmpty()) {
+      return Optional.empty();
+    }
+    var to = from.removeLast();
+    var other = new ArrayList<>(forward ? s.back() : s.forward());
+    other.add(here);
+    var next = forward ? s.history(other, from) : s.history(from, other);
+    return Optional.of(Map.entry(next, to));
+  }
+
+  /** The text range of {@code place} in {@code text}. */
+  public static TextRange range(CharSequence text, Lsp.Span span) {
+    int from = Lsp.index(text, span.start());
+    int to = Math.max(from, Lsp.index(text, span.end()));
+    return new TextRange(from, to);
+  }
+
+  /** The list of places shown, if one is. */
+  public static Optional<Popup.Places> places(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Places).map(p -> (Popup.Places) p);
+  }
 }

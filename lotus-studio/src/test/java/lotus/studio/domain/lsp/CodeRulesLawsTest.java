@@ -145,4 +145,30 @@ class CodeRulesLawsTest {
     assertThat(next).isIn(new TextRange(1, 3), new TextRange(10, 12));
     assertThat(CodeRules.nextProblem(LspState.NONE, d, forward)).isEmpty();
   }
+
+  private static Lsp.Location place(int line) {
+    return new Lsp.Location(FILE, new Lsp.Span(new Lsp.Pos(line, 0), new Lsp.Pos(line, 0)));
+  }
+
+  /**
+   * Law: going back from {@code here} and then forward from where that went comes to {@code here}
+   * again, with the history as it was.
+   */
+  @Property
+  void backThenForwardComesBack(
+      @ForAll @IntRange(min = 1, max = 60) int jumps, @ForAll @IntRange(max = 99) int here) {
+    var s = LspState.NONE;
+    for (int i = 0; i < jumps; i++) {
+      s = CodeRules.jumped(s, Optional.of(place(i)));
+    }
+    assertThat(s.back()).hasSize(Math.min(jumps, CodeRules.HISTORY));
+    assertThat(s.forward()).isEmpty();
+    var back = CodeRules.step(s, place(100 + here), false).orElseThrow();
+    assertThat(back.getValue()).isEqualTo(place(jumps - 1));
+    var forth = CodeRules.step(back.getKey(), back.getValue(), true).orElseThrow();
+    assertThat(forth.getValue()).isEqualTo(place(100 + here));
+    assertThat(forth.getKey().back()).isEqualTo(s.back());
+    assertThat(forth.getKey().forward()).isEmpty();
+    assertThat(CodeRules.step(LspState.NONE, place(0), false)).isEmpty();
+  }
 }

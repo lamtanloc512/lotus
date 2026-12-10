@@ -29,6 +29,7 @@ import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.search.FindRules;
@@ -81,6 +82,14 @@ public final class CodeView {
             .onCaretAt(LspMessage.CaretAt::new)
             .onHover(LspMessage.Hovered::new)
             .onHoverMove(LspMessage.HoverMoved::new)
+            .onCommandClick(LspMessage.CommandClicked::new)
+            .onCommandOver(LspMessage.LinkOver::new)
+            .link(
+                s.lsp()
+                    .link()
+                    .filter(l -> l.file().equals(d.file()) && l.text() == d.text())
+                    .map(LspState.Link::range),
+                Style.empty().color(t.info()))
             .tint(
                 CodeRules.hover(s.lsp())
                     .filter(h -> h.file().equals(d.file()))
@@ -112,6 +121,17 @@ public final class CodeView {
                   new LspMessage.Dismiss()));
       case Popup.Hover h when h.visible() -> keys.put("escape", new LspMessage.Dismiss());
       case Popup.Signature sig -> keys.put("escape", new LspMessage.Dismiss());
+      case Popup.Places places ->
+          keys.putAll(
+              Map.of(
+                  "up",
+                  new LspMessage.PlaceMove(-1),
+                  "down",
+                  new LspMessage.PlaceMove(1),
+                  "enter",
+                  new LspMessage.PlacePick(Optional.empty()),
+                  "escape",
+                  new LspMessage.Dismiss()));
       default -> {}
     }
     return Map.copyOf(keys);
@@ -239,8 +259,60 @@ public final class CodeView {
               : Optional.empty();
       case Popup.Signature sig -> Optional.empty();
       case Popup.Actions actions -> Optional.empty();
-      case Popup.Places places -> Optional.empty();
+      case Popup.Places places -> Optional.of(placeList(places, s, k));
     };
+  }
+
+  /**
+   * The places a question found, as the completion list is built: a row each with the file's name
+   * and the line, its folder dimmed, the chosen one raised, a click goes there.
+   */
+  private static Node<Message> placeList(Popup.Places list, Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    int n = Math.min(CodeRules.SHOWN, list.places().size());
+    int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, list.places().size() - n));
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (int i = first; i < first + n; i++) {
+      var p = list.places().get(i);
+      var name =
+          p.file().getFileName() == null ? p.file().toString() : p.file().getFileName().toString();
+      var folder =
+          s.folder()
+              .root()
+              .filter(r -> p.file().startsWith(r) && p.file().getParent() != null)
+              .map(r -> r.relativize(p.file().getParent()).toString())
+              .orElse(p.file().getParent() == null ? "" : p.file().getParent().toString());
+      var row =
+          k.item(
+                  Kit.Size.DEFAULT,
+                  i == list.selected(),
+                  List.of(
+                      k.icon(Icons.FILE_TEXT, 14).color(t.mutedForeground()),
+                      k.text(name + ":" + (p.span().start().line() + 1), Type.SM)
+                          .color(t.foreground())
+                          .maxLines(1),
+                      k.text(folder, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1)))
+              .onPress(new LspMessage.PlacePick(Optional.of(i)));
+      rows.add(row.key(p.file() + "#" + i));
+    }
+    float width = 420;
+    float height = n * k.metrics(Kit.Size.DEFAULT).height() + 10 + 28;
+    var panel =
+        ui.column(
+                ui.row(k.text(list.title(), Type.XS).color(t.mutedForeground()))
+                    .padding(Insets.symmetric(t.space(1), t.space(2)))
+                    .key("title"),
+                ui.column(rows).key("rows"))
+            .gap(t.space(1))
+            .width(width)
+            .padding(Insets.all(4))
+            .radius(t.radiusMd())
+            .border(1, t.border())
+            .background(t.card())
+            .shadow(k.shadowLg())
+            .clip();
+    return k.popover(list.at(), width, height, panel, new LspMessage.Dismiss());
   }
 
   /**

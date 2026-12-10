@@ -22,9 +22,11 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.CodeRules;
+import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
+import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.lsp.MissingServer;
 import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.search.FindMessage;
@@ -52,7 +54,8 @@ public final class LspHandler implements Handler<LspMessage> {
         RestartServers.class,
         Complete.class,
         ResolveCompletion.class,
-        AskHover.class);
+        AskHover.class,
+        FindPlaces.class);
   }
 
   @Override
@@ -147,6 +150,47 @@ public final class LspHandler implements Handler<LspMessage> {
         yield Next.of(next == c ? s : s.lsp(next));
       }
       case LspMessage.OpenLink(var target) -> openLink(s, target);
+      case LspMessage.Find(var goal) ->
+          FindRules.doc(s).map(d -> find(s, d, goal, d.caret().index())).orElse(Next.of(s));
+      case LspMessage.Found(var goal, var file, var index, var places) ->
+          places.fold(
+              list -> found(s, goal, list.stream().distinct().toList()),
+              why -> Next.of(s.notice("Go to " + goal.label() + " failed: " + why)));
+      case LspMessage.GoTo(var place) -> go(s, place);
+      case LspMessage.Back() -> step(s, false);
+      case LspMessage.Forward() -> step(s, true);
+      case LspMessage.CommandClicked(var index, var at) ->
+          FindRules.doc(s)
+              .filter(d -> index >= 0)
+              .map(d -> find(s, d, Goal.DEFINITION, index))
+              .orElse(Next.of(s));
+      case LspMessage.LinkOver(var index, var at) -> {
+        var d = FindRules.doc(s);
+        var link =
+            d.filter(x -> index >= 0 && CodeRules.served(c, x))
+                .filter(x -> Languages.names(x.language(), x.text(), index))
+                .flatMap(x ->
+                    Lsp.wordAt(x.text(), index).map(r -> new LspState.Link(x.file(), x.text(), r)));
+        yield link.equals(c.link()) ? Next.of(s) : Next.of(s.lsp(c.link(link)));
+      }
+      case LspMessage.PlaceMove(var delta) -> {
+        var p = CodeRules.places(c);
+        if (p.isEmpty()) {
+          yield Next.of(s);
+        }
+        int n = p.get().places().size();
+        yield Next.of(
+            s.lsp(
+                c.popup(
+                    Optional.of(p.get().selected(Math.floorMod(p.get().selected() + delta, n))))));
+      }
+      case LspMessage.PlacePick(var index) -> {
+        var p = CodeRules.places(c);
+        int i = p.map(x -> index.orElse(x.selected())).orElse(-1);
+        yield p.isEmpty() || i < 0 || i >= p.get().places().size()
+            ? Next.of(s)
+            : go(s.lsp(c.popup(Optional.empty())), p.get().places().get(i));
+      }
       case LspMessage.NextProblem(var forward) ->
           FindRules.doc(s)
               .flatMap(d -> CodeRules.nextProblem(c, d, forward).map(r -> Map.entry(d.file(), r)))
@@ -270,6 +314,71 @@ public final class LspHandler implements Handler<LspMessage> {
         Requests.ask(
             new AskHover(file, Lsp.pos(text, index)),
             r -> new LspMessage.HoverShown(file, text, over, index, r)));
+  }
+
+  /** Asks the servers where {@code goal} goes from {@code index} of {@code d}. */
+  private static Next<Studio, Message> find(Studio s, Tab.Doc d, Goal goal, int index) {
+    var file = d.file();
+    int at = Math.clamp(index, 0, d.text().length());
+    return Next.of(
+        s.notice("Looking for the " + goal.label() + "…"),
+        Requests.ask(
+            new FindPlaces(file, Lsp.pos(d.text(), at), goal),
+            r -> new LspMessage.Found(goal, file, at, r)));
+  }
+
+  /** What the servers found: none said, one gone to, more listed at the caret to choose from. */
+  private static Next<Studio, Message> found(Studio s, Goal goal, List<Lsp.Location> places) {
+    if (places.isEmpty()) {
+      return Next.of(s.notice("No " + goal.label() + " found"));
+    }
+    if (places.size() == 1 && goal != Goal.REFERENCES) {
+      return go(s.notice(""), places.getFirst());
+    }
+    var d = FindRules.doc(s);
+    if (d.isEmpty()) {
+      return Next.of(s);
+    }
+    var title =
+        (goal == Goal.REFERENCES ? "References" : "Go to " + goal.label())
+            + " ("
+            + places.size()
+            + ")";
+    return Next.of(
+        s.notice("")
+            .lsp(
+                s.lsp()
+                    .popup(
+                        Optional.of(
+                            new Popup.Places(
+                                d.get().file(),
+                                title,
+                                places,
+                                0,
+                                s.lsp().caretAt().orElse(new Anchor(0, 0, 0, 0)))))));
+  }
+
+  /** Goes to {@code place}, remembering the caret's place for Go Back. */
+  private static Next<Studio, Message> go(Studio s, Lsp.Location place) {
+    var from = FindRules.doc(s).map(CodeRules::here);
+    return show(s.lsp(CodeRules.jumped(s.lsp(), from)), place);
+  }
+
+  private static Next<Studio, Message> step(Studio s, boolean forward) {
+    var d = FindRules.doc(s);
+    if (d.isEmpty()) {
+      return Next.of(s);
+    }
+    return CodeRules.step(s.lsp(), CodeRules.here(d.get()), forward)
+        .map(e -> show(s.lsp(e.getKey()), e.getValue()))
+        .orElse(Next.of(s));
+  }
+
+  /** Opens {@code place}'s file, then selects it there once its text is in ({@code LspFollows}). */
+  private static Next<Studio, Message> show(Studio s, Lsp.Location place) {
+    return Next.of(
+        s.lsp(s.lsp().reveal(Optional.of(place)).popup(Optional.empty())),
+        Requests.send(new EditorMessage.Open(place.file())));
   }
 
   /** A link in a card: a {@code file:} one opens the file; any other is left alone. */

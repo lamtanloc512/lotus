@@ -36,6 +36,7 @@ import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.panes.PanesMessage;
@@ -462,6 +463,14 @@ class StudioShotsTest {
       app.send(new LspMessage.Hovered(111, new Anchor(420, 190, 1100, 700, 8, 18))).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-lsp-hover", app, text);
+      app.send(new LspMessage.Hovered(-2, new Anchor(0, 0, 1100, 700))).settle();
+      servers.references(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-places", app, text);
     }
     servers.reset();
   }

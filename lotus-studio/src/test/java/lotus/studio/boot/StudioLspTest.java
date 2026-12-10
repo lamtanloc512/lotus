@@ -221,4 +221,55 @@ class StudioLspTest {
     app.advance(Duration.ofMillis(400)).settle();
     assertThat(app.state().lsp().popup()).isEmpty();
   }
+
+  private static Lsp.Location at(Path file, int line, int from, int to) {
+    return new Lsp.Location(file, new Lsp.Span(new Lsp.Pos(line, from), new Lsp.Pos(line, to)));
+  }
+
+  private static Tab.Doc shown(Headless<Studio, Message> app) {
+    return (Tab.Doc) app.state().editors().current().orElseThrow();
+  }
+
+  @Test
+  void goToDefinitionOpensItsFileAndGoBackReturns() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  void run() {}\n}\n");
+    var app = opened();
+    servers.definitions(List.of(at(other, 1, 7, 10)));
+    app.key("f12").settle();
+    until(
+        app, s -> s.editors().shown().equals(Optional.of(other)) && shown(app).caret().line() == 2);
+    assertThat(shown(app).caret().column()).isEqualTo(11);
+    assertThat(shown(app).caret().selected()).isEqualTo(3);
+    assertThat(app.state().lsp().back()).hasSize(1);
+    app.key("ctrl-minus").settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(main)));
+    assertThat(app.state().lsp().forward()).hasSize(1);
+    app.key("ctrl-shift-minus").settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(other)));
+  }
+
+  @Test
+  void severalPlacesAreListedToChooseFrom() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  Main a;\n  Main b;\n}\n");
+    var app = opened();
+    servers.references(List.of(at(other, 1, 2, 6), at(other, 2, 2, 6)));
+    app.key("alt-shift-f12").settle();
+    var list = CodeRules.places(app.state().lsp()).orElseThrow();
+    assertThat(list.places()).hasSize(2);
+    app.advance(Duration.ofSeconds(1)).settle();
+    assertThat(app.dump()).contains("Other.java:2").contains("Other.java:3");
+    app.key("down").settle().key("enter").settle();
+    until(
+        app, s -> s.editors().shown().equals(Optional.of(other)) && shown(app).caret().line() == 3);
+  }
+
+  @Test
+  void nothingFoundIsSaid() throws Exception {
+    var app = opened();
+    app.key("f12").settle();
+    assertThat(app.state().notice()).isEqualTo("No definition found");
+    assertThat(app.state().editors().shown()).contains(main);
+  }
 }

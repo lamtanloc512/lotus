@@ -17,6 +17,7 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
@@ -199,15 +200,57 @@ public final class StudioCommands {
               "Go to Previous Problem",
               "Code",
               s -> doc(s, new LspMessage.NextProblem(false))),
-          Command.<Studio, Message>send(
+          Command.<Studio, Message>when(
+              "code.definition",
+              "Go to Definition",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.DEFINITION))),
+          Command.<Studio, Message>when(
+              "code.declaration",
+              "Go to Declaration",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.DECLARATION))),
+          Command.<Studio, Message>when(
+              "code.type-definition",
+              "Go to Type Definition",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.TYPE_DEFINITION))),
+          Command.<Studio, Message>when(
+              "code.implementation",
+              "Go to Implementation",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.IMPLEMENTATION))),
+          Command.<Studio, Message>when(
+              "code.references",
+              "Find References",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.REFERENCES))),
+          Command.<Studio, Message>when(
+              "code.back",
+              "Go Back",
+              "Code",
+              s -> s.lsp().back().isEmpty() ? Optional.empty() : doc(s, new LspMessage.Back())),
+          Command.<Studio, Message>when(
+              "code.forward",
+              "Go Forward",
+              "Code",
+              s ->
+                  s.lsp().forward().isEmpty()
+                      ? Optional.empty()
+                      : doc(s, new LspMessage.Forward())),
+          Command.<Studio, Message>when(
               "code.restart-servers",
               "Restart Language Servers",
               "Code",
-              new LspMessage.Restart()));
+              s ->
+                  s.lsp().status().isEmpty()
+                      ? Optional.empty()
+                      : Optional.of(new LspMessage.Restart())));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
-   * by {@code |}, the first the one the palette shows; a sequence is strokes split by spaces.
+   * by {@code |}, the first the one the palette shows; a sequence is strokes split by spaces; empty
+   * for none.
    */
   private static final List<List<String>> ROWS =
       List.of(
@@ -243,6 +286,13 @@ public final class StudioCommands {
           List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"),
           List.of("code.complete", "ctrl-space", "ctrl-space"),
           List.of("code.next-problem", "f8", "f8"),
+          List.of("code.definition", "f12", "f12"),
+          List.of("code.declaration", "ctrl-f12", ""),
+          List.of("code.type-definition", "mod-f12", "mod-f12"),
+          List.of("code.implementation", "shift-f12", "shift-f12"),
+          List.of("code.references", "alt-shift-f12", "alt-shift-f12"),
+          List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),
+          List.of("code.forward", "ctrl-shift-minus", "ctrl-alt-shift-minus"),
           List.of("code.previous-problem", "shift-f8", "shift-f8"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
@@ -291,6 +341,9 @@ public final class StudioCommands {
       for (var row : ROWS) {
         var keys = row.get(platform == Platform.MAC ? 1 : 2);
         for (var one : keys.split("\\|")) {
+          if (one.isEmpty()) {
+            continue;
+          }
           rules.add(Keymap.bind(Keymap.Context.APP, one, row.getFirst()));
         }
       }
