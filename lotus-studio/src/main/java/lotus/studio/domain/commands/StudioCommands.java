@@ -10,6 +10,7 @@ import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -58,7 +59,7 @@ import lotus.studio.domain.workspace.WorkspaceMessage;
 /**
  * Lotus Studio's commands and its default key map, as data: the one place keys are bound. Each
  * command sends its feature's own message. The commands Lotuspad's palette lists in its Editor view
- * keep Lotuspad's ids, titles, categories, keys and order; the agent's are not here yet.
+ * keep Lotuspad's ids, titles, categories, keys and order, the agent's among them.
  *
  * <p>Laws ({@code StudioCommandsTest}): on every platform the defaults have no conflicts (no two
  * commands share keys, no binding is the start of another) and bind only registered commands.
@@ -150,6 +151,59 @@ public final class StudioCommands {
                             .filter(d -> !d.untitled())
                             .map(d -> d.file().getParent())
                             .map(PanelMessage.OpenTerminal::new)),
+                Command.send(
+                    "agent.new-session", "New Session", "Agent", new AgentMessage.NewSession()),
+                Command.when(
+                    "agent.send",
+                    "Send",
+                    "Agent",
+                    s ->
+                        s.agent().draft().isBlank() || s.agent().session().busy()
+                            ? Optional.empty()
+                            : Optional.of(new AgentMessage.Send())),
+                Command.when(
+                    "agent.stop",
+                    "Stop",
+                    "Agent",
+                    s ->
+                        s.agent().session().busy()
+                            ? Optional.of(new AgentMessage.Stop())
+                            : Optional.empty()),
+                Command.when(
+                    "agent.allow",
+                    "Allow",
+                    "Agent",
+                    s -> asking(s) ? Optional.of(new AgentMessage.Allow(true)) : Optional.empty()),
+                Command.when(
+                    "agent.reject",
+                    "Deny",
+                    "Agent",
+                    s -> asking(s) ? Optional.of(new AgentMessage.Allow(false)) : Optional.empty()),
+                Command.send("agent.show", "Show Agent", "Agent", new WindowMessage.ShowAgent()),
+                Command.send(
+                    "agent.show-editor", "Show Editor", "Agent", new WindowMessage.ShowEditor()),
+                Command.when(
+                    "agent.toggle",
+                    "Toggle Agent and Editor",
+                    "Agent",
+                    s ->
+                        Optional.of(
+                            s.agent().beside()
+                                ? new WindowMessage.ShowEditor()
+                                : new WindowMessage.ShowAgent())),
+                Command.when(
+                    "agent.close-session",
+                    "Close Session",
+                    "Agent",
+                    s ->
+                        s.agent().sessions().size() > 1
+                            ? Optional.of(new AgentMessage.Close(s.agent().session().id()))
+                            : Optional.empty()),
+                Command.when(
+                    "agent.model",
+                    "Model and Thinking…",
+                    "Agent",
+                    s -> Optional.of(new SettingsMessage.ShowAt(Setting.Section.MODEL))),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
                 Command.send(
                     "app.language-servers",
@@ -936,6 +990,11 @@ public final class StudioCommands {
       return Optional.of(new FileGitMessage.CloseHistory());
     }
     return s.find().bar().open() ? Optional.of(new FindMessage.Close()) : Optional.empty();
+  }
+
+  /** Whether the session shown waits for the calls it asked about. */
+  private static boolean asking(Studio s) {
+    return !s.agent().session().asking().isEmpty();
   }
 
   /** The picture shown, for the zoom commands, which zoom it in place of the code. */
