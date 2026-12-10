@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.lamtanloc512.lotus</groupId>
+        <artifactId>lotus-parent</artifactId>
+        <version>0.1.7-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>lotus-parity</artifactId>
+    <name>lotus.parity</name>
+    <description>Test-only: Lotus Studio drawn beside Lotuspad in the same state, compared pixel by pixel, region by region</description>
+
+    <properties>
+        <quarkus.version>4.0.1</quarkus.version>
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-pad</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-studio</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- @QuarkusTest: Studio's program made by its container, as the app makes it -->
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-junit</artifactId>
+            <version>${quarkus.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- Skija's classes carry these annotations -->
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <version>20.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <!-- MicroProfile Config's packages carry these annotations -->
+            <groupId>org.osgi</groupId>
+            <artifactId>osgi.annotation</artifactId>
+            <version>8.1.0</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>--enable-native-access=ALL-UNNAMED -Dlotus.platform=mac</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

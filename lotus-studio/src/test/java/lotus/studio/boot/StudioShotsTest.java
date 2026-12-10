@@ -19,6 +19,7 @@ import lotus.api.Anchor;
 import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -31,6 +32,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
+import lotus.studio.domain.extensions.ExtensionsMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
@@ -510,6 +512,111 @@ class StudioShotsTest {
       write(out, "studio-lsp-symbols", app, text);
     }
     servers.reset();
+  }
+
+  /**
+   * The Markdown preview beside a README with headings, a list, a table, a quote, code and links,
+   * in a light and a dark look; then an extension installed from a folder: Select Color Theme
+   * offering and wearing its theme, the installed list, and Open VSX's themes when the network
+   * answers.
+   */
+  @Test
+  void markdownShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var scratch = Files.createTempDirectory("studio-md").toRealPath();
+    var readme = scratch.resolve("README.md");
+    Files.writeString(
+        readme,
+        """
+        # Lotus Studio
+
+        A declarative UI framework for **Java 25**: the UI is a *pure function* of state, drawn \
+        on the GPU. See the [guide](docs/guide.md) or [the website](https://lotus.auvyx.org/).
+
+        ## Build
+
+        - Install a JDK 25
+        - Run `mvn -q verify`
+          - then open a window
+
+        | Module | Role |
+        |---|---|
+        | `lotus.api` | Public types |
+        | `lotus.core` | Layout and runtime |
+
+        > Cost stays flat with the session's length.
+
+        ```java
+        record Counter(int count) {
+          Counter next() { return new Counter(count + 1); }
+        }
+        ```
+        """);
+    var ext = Files.createDirectories(scratch.resolve("midnight/themes"));
+    Files.writeString(
+        ext.getParent().resolve("package.json"),
+        """
+        {"name": "midnight", "publisher": "acme", "displayName": "Acme Midnight",
+         "version": "1.2.0", "contributes": {"themes": [
+           {"label": "Midnight Blue", "uiTheme": "vs-dark", "path": "./themes/blue.json"}]}}
+        """);
+    Files.writeString(
+        ext.resolve("blue.json"),
+        """
+        {"name": "Midnight Blue", "type": "dark",
+         "colors": {"editor.background": "#0b1a33", "editor.foreground": "#d6deeb",
+                    "sideBar.background": "#08142a", "activityBar.background": "#08142a"},
+         "tokenColors": [
+           {"scope": "comment", "settings": {"foreground": "#637777"}},
+           {"scope": "keyword", "settings": {"foreground": "#c792ea"}},
+           {"scope": "string", "settings": {"foreground": "#ecc48d"}}]}
+        """);
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1400, 860), text, Platform.MAC).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle();
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.send(new EditorMessage.Open(readme)).settle();
+      app.key("mod-k").key("v").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-markdown-preview", app, text);
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern")))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-markdown-preview-dark", app, text);
+      app.send(new ExtensionsMessage.Chosen(Result.ok(Optional.of(ext.getParent())))).settle();
+      app.send(new ThemeMessage.Typed("Midnight")).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extension-theme", app, text);
+      app.key("enter").settle();
+      app.send(new ExtensionsMessage.Manage()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extensions-installed", app, text);
+      app.key("escape").settle();
+      app.send(new ExtensionsMessage.Browse()).settle();
+      var asked = Instant.now().plus(Duration.ofSeconds(20));
+      while (app.state().extensions().flatMap(p -> p.found()).isEmpty()
+          && Instant.now().isBefore(asked)) {
+        app.settle();
+        Thread.sleep(100);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-extensions-browse", app, text);
+    }
+    try (var walk = Files.walk(scratch)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
   }
 
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)

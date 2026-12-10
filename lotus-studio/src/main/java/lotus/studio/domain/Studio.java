@@ -7,9 +7,11 @@ import lotus.kit.Look;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
+import lotus.studio.domain.extensions.ExtensionsPanel;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.git.GitState;
 import lotus.studio.domain.lsp.LspState;
+import lotus.studio.domain.markdown.Preview;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Settings;
@@ -41,6 +43,8 @@ import lotus.studio.domain.workspace.Workbench;
  * @param workbench what is kept to leave the window and find it again
  * @param git what git says of the open folder and files, and the Git page
  * @param lsp what the language servers give: problems, popups, places visited
+ * @param preview the Markdown preview beside the editor
+ * @param extensions the extensions picker (Open VSX or the installed ones), while open
  */
 public record Studio(
     Settings settings,
@@ -59,7 +63,9 @@ public record Studio(
     Optional<SettingsPage> settingsPage,
     Workbench workbench,
     GitState git,
-    LspState lsp) {
+    LspState lsp,
+    Preview preview,
+    Optional<ExtensionsPanel> extensions) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -78,6 +84,8 @@ public record Studio(
     Objects.requireNonNull(workbench, "workbench");
     Objects.requireNonNull(git, "git");
     Objects.requireNonNull(lsp, "lsp");
+    Objects.requireNonNull(preview, "preview");
+    Objects.requireNonNull(extensions, "extensions");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -99,7 +107,9 @@ public record Studio(
         Optional.empty(),
         Workbench.NONE,
         GitState.NONE,
-        LspState.NONE);
+        LspState.NONE,
+        Preview.NONE,
+        Optional.empty());
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -130,7 +140,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -151,7 +163,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -172,7 +186,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio notice(String n) {
@@ -193,7 +209,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio editors(Editors e) {
@@ -214,7 +232,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio folder(Folder f) {
@@ -235,7 +255,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio commands(Commands c) {
@@ -256,7 +278,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -277,7 +301,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -298,7 +324,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio terminals(Terminals t) {
@@ -319,7 +347,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio tasks(Tasks t) {
@@ -340,7 +370,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio find(Finding f) {
@@ -361,7 +393,9 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -382,7 +416,9 @@ public record Studio(
         p,
         workbench,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio workbench(Workbench w) {
@@ -403,7 +439,9 @@ public record Studio(
         settingsPage,
         w,
         git,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio git(GitState g) {
@@ -424,7 +462,9 @@ public record Studio(
         settingsPage,
         workbench,
         g,
-        lsp);
+        lsp,
+        preview,
+        extensions);
   }
 
   public Studio lsp(LspState l) {
@@ -445,6 +485,54 @@ public record Studio(
         settingsPage,
         workbench,
         git,
-        l);
+        l,
+        preview,
+        extensions);
+  }
+
+  public Studio preview(Preview p) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        p,
+        extensions);
+  }
+
+  public Studio extensions(Optional<ExtensionsPanel> x) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        x);
   }
 }
