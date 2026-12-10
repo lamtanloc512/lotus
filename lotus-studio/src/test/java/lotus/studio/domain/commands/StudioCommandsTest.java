@@ -85,14 +85,14 @@ class StudioCommandsTest {
   }
 
   @Example
-  void selectColorThemeIsTheChordAndCommandTIsFree() {
+  void selectColorThemeIsTheChordAndCommandTGoesToASymbol() {
     var theme = Command.Id.of("view.theme-selector");
     var mac = StudioCommands.keys(Platform.MAC);
     assertThat(StudioCommands.label(mac, theme, Platform.MAC)).contains("⌘K ⌘T");
     assertThat(StudioCommands.label(StudioCommands.keys(Platform.LINUX), theme, Platform.LINUX))
         .contains("Ctrl+K Ctrl+T");
     assertThat(mac.match(Platform.MAC, List.of(Context.APP), List.of(stroke("mod-t"))))
-        .isEqualTo(new Keymap.None());
+        .isEqualTo(new Keymap.Run(Command.Id.of("go.symbol-in-project")));
     assertThat(mac.match(Platform.MAC, List.of(Context.APP), List.of(stroke("mod-k"))))
         .isEqualTo(new Keymap.Pending());
   }

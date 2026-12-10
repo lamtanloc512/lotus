@@ -230,6 +230,18 @@ public final class StudioCommands {
           Command.<Studio, Message>when(
               "code.quick-fix", "Quick Fix…", "Code", s -> doc(s, new LspMessage.QuickFix())),
           Command.<Studio, Message>when(
+              "code.format", "Format Document", "Code", s -> doc(s, new LspMessage.Format())),
+          Command.<Studio, Message>when(
+              "go.symbol-in-file",
+              "Go to Symbol in File…",
+              "Go",
+              s -> doc(s, new LspMessage.Symbols(false))),
+          Command.<Studio, Message>when(
+              "go.symbol-in-project",
+              "Go to Symbol in Project…",
+              "Go",
+              s -> s.folder().root().map(r -> new LspMessage.Symbols(true))),
+          Command.<Studio, Message>when(
               "code.back",
               "Go Back",
               "Code",
@@ -297,6 +309,9 @@ public final class StudioCommands {
           List.of("code.references", "alt-shift-f12", "alt-shift-f12"),
           List.of("code.rename-symbol", "f2", "f2"),
           List.of("code.quick-fix", "mod-period", "mod-period"),
+          List.of("code.format", "mod-shift-i", "shift-alt-f"),
+          List.of("go.symbol-in-file", "mod-shift-o", "mod-shift-o"),
+          List.of("go.symbol-in-project", "mod-t", "mod-t"),
           List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),
           List.of("code.forward", "ctrl-shift-minus", "ctrl-alt-shift-minus"),
           List.of("code.previous-problem", "shift-f8", "shift-f8"));

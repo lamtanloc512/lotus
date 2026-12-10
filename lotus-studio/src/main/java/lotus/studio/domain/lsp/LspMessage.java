@@ -152,4 +152,31 @@ public sealed interface LspMessage extends Message {
 
   /** The server ran an action's command. */
   record ActionRan(String title, Result<Boolean> ran) implements LspMessage {}
+
+  /** Format the shown file with its server (⇧⌘I). */
+  record Format() implements LspMessage {}
+
+  /** The edits that format {@code file}, asked while it held {@code before}. */
+  record Formatted(Path file, Rope before, Result<List<Lsp.Edit>> edits) implements LspMessage {}
+
+  /** Open the symbol picker: the shown file's symbols (⇧⌘O), or the project's (⌘T). */
+  record Symbols(boolean project) implements LspMessage {}
+
+  /** What was typed in the symbol picker. */
+  record SymbolTyped(String query) implements LspMessage {}
+
+  /** Typing rested in the project's picker: ask for query {@code generation}. */
+  record SymbolsDue(long generation) implements LspMessage {}
+
+  /** The symbols the servers found for query {@code generation}. */
+  record SymbolsFound(long generation, Result<List<Lsp.Symbol>> found) implements LspMessage {}
+
+  /** Choose the row {@code delta} rows on in the symbol picker. */
+  record SymbolMove(int delta) implements LspMessage {}
+
+  /** Go to the chosen symbol, or the one of row {@code index} when given. */
+  record SymbolPick(Optional<Integer> index) implements LspMessage {}
+
+  /** Close the symbol picker. */
+  record SymbolsClose() implements LspMessage {}
 }

@@ -32,6 +32,7 @@ import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.search.FindMessage;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -337,5 +338,61 @@ class StudioLspTest {
     assertThat(list.all().getFirst().title()).isEqualTo("Add a comment");
     app.key("down").settle().key("up").settle().key("enter").settle();
     assertThat(shown(app).text().toString()).startsWith("// fixed\nclass Main");
+  }
+
+  private static Lsp.Symbol symbol(
+      String name, Lsp.SymbolKind kind, Path file, int line, int depth) {
+    return new Lsp.Symbol(name, kind, "", at(file, line, 2, 2 + name.length()), depth);
+  }
+
+  @Test
+  void goToSymbolInTheFileAndInTheProject() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  void run() {}\n}\n");
+    var app = opened();
+    servers.symbols(
+        List.of(
+            symbol("Main", Lsp.SymbolKind.CLASS, main, 0, 0),
+            symbol("x", Lsp.SymbolKind.FIELD, main, 1, 1),
+            symbol("run", Lsp.SymbolKind.FUNCTION, other, 1, 1)));
+    app.key("mod-shift-o").settle();
+    assertThat(app.state().lsp().symbols().orElseThrow().all()).hasSize(2);
+    app.type("x").settle();
+    assertThat(app.state().lsp().symbols().orElseThrow().shown())
+        .extracting(Lsp.Symbol::name)
+        .containsExactly("x");
+    app.key("enter").settle();
+    until(app, s -> shown(app).caret().line() == 2 && s.lsp().symbols().isEmpty());
+    app.key("mod-t").settle().type("ru").settle();
+    app.advance(Duration.ofMillis(300)).settle();
+    assertThat(app.state().lsp().symbols().orElseThrow().shown())
+        .extracting(Lsp.Symbol::name)
+        .containsExactly("run");
+    assertThat(app.dump()).contains("Other.java:2");
+    app.key("enter").settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(other)));
+  }
+
+  @Test
+  void formatDocumentAndFormatOnSaveUseTheServer() throws Exception {
+    var app = opened();
+    servers.formats(
+        List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(1, 0), new Lsp.Pos(1, 2)), "    ")));
+    app.key("mod-shift-i").settle();
+    assertThat(shown(app).text().toString()).isEqualTo("class Main {\n    int x;\n}\n");
+    assertThat(app.state().notice()).isEqualTo("Formatted");
+    app.send(new SettingsMessage.Set("format_on_save", "on")).settle();
+    servers.formats(
+        List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "final ")));
+    app.key("mod-s").settle();
+    until(
+        app,
+        s -> {
+          try {
+            return Files.readString(main).startsWith("final class Main");
+          } catch (IOException e) {
+            return false;
+          }
+        });
   }
 }

@@ -485,6 +485,29 @@ class StudioShotsTest {
       app.key("escape").settle();
       app.key("f2").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-lsp-rename", app, text);
+      app.send(new LspMessage.RenameCancel()).settle();
+      servers.symbols(
+          List.of(
+              new Lsp.Symbol(
+                  "Main",
+                  Lsp.SymbolKind.CLASS,
+                  "app",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(2, 6), new Lsp.Pos(2, 10))),
+                  0),
+              new Lsp.Symbol(
+                  "main(String[])",
+                  Lsp.SymbolKind.FUNCTION,
+                  "Main",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(3, 21), new Lsp.Pos(3, 25))),
+                  1),
+              new Lsp.Symbol(
+                  "count",
+                  Lsp.SymbolKind.VARIABLE,
+                  "main(String[])",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+                  2)));
+      app.send(new LspMessage.Symbols(false)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-symbols", app, text);
     }
     servers.reset();
   }

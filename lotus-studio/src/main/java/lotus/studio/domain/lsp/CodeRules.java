@@ -30,6 +30,9 @@ public final class CodeRules {
 
   private CodeRules() {}
 
+  /** How long typing rests in the project's symbol picker before the servers are asked. */
+  public static final Duration SYMBOLS_REST = Duration.ofMillis(200);
+
   /** How many completions the list shows at once. */
   public static final int SHOWN = 10;
 

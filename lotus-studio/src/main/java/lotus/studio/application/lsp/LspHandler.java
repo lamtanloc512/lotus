@@ -61,7 +61,10 @@ public final class LspHandler implements Handler<LspMessage> {
         FindActions.class,
         ResolveAction.class,
         RunAction.class,
-        EditFiles.class);
+        EditFiles.class,
+        FormatDoc.class,
+        FileSymbols.class,
+        ProjectSymbols.class);
   }
 
   @Override
@@ -336,6 +339,126 @@ public final class LspHandler implements Handler<LspMessage> {
               x -> act(s, file, x, false), why -> Next.of(s.notice("The action failed: " + why)));
       case LspMessage.ActionRan(var title, var ran) ->
           ran.fold(ok -> Next.of(s), why -> Next.of(s.notice(title + " failed: " + why)));
+      case LspMessage.Format() ->
+          FindRules.doc(s)
+              .map(d -> {
+                var file = d.file();
+                var text = d.text();
+                var indent = d.indent();
+                return Next.<Studio, Message>of(
+                    s,
+                    Requests.ask(
+                        new FormatDoc(file, indent.columns(), !indent.tabs()),
+                        r -> new LspMessage.Formatted(file, text, r)));
+              })
+              .orElse(Next.of(s));
+      case LspMessage.Formatted(var file, var before, var edits) ->
+          edits.fold(
+              list -> {
+                var d = FindRules.doc(s).filter(x -> x.file().equals(file) && x.text() == before);
+                if (d.isEmpty() || list.isEmpty()) {
+                  return Next.<Studio, Message>of(
+                      s.notice(list.isEmpty() ? "Already formatted" : ""));
+                }
+                var text = before.toString();
+                var forDoc = Lsp.forDocument(list);
+                int caret = Lsp.mapIndex(text, forDoc, d.get().caret().index());
+                return Next.<Studio, Message>of(
+                    s.editors(
+                            EditorRules.edited(s.editors(), file, Rope.of(Lsp.apply(text, forDoc))))
+                        .notice("Formatted"),
+                    Requests.send(new FindMessage.Reveal(file, new TextRange(caret, caret))));
+              },
+              why -> Next.of(s.notice("Could not format: " + why)));
+      case LspMessage.Symbols(var project) -> {
+        long g = c.symbols().map(p -> p.generation() + 1).orElse(1L);
+        if (project) {
+          yield Next.of(
+              s.lsp(
+                  c.symbols(
+                      Optional.of(new LspState.SymbolPicker(true, "", List.of(), 0, g, false)))));
+        }
+        var d = FindRules.doc(s);
+        if (d.isEmpty()) {
+          yield Next.of(s);
+        }
+        yield Next.of(
+            s.lsp(
+                c.symbols(
+                    Optional.of(new LspState.SymbolPicker(false, "", List.of(), 0, g, true)))),
+            Requests.ask(new FileSymbols(d.get().file()), r -> new LspMessage.SymbolsFound(g, r)));
+      }
+      case LspMessage.SymbolTyped(var query) -> {
+        var p = c.symbols();
+        if (p.isEmpty()) {
+          yield Next.of(s);
+        }
+        var x = p.get();
+        if (!x.project()) {
+          yield Next.of(
+              s.lsp(
+                  c.symbols(
+                      Optional.of(
+                          new LspState.SymbolPicker(
+                              false, query, x.all(), 0, x.generation(), x.waiting())))));
+        }
+        long g = x.generation() + 1;
+        yield Next.of(
+            s.lsp(
+                c.symbols(
+                    Optional.of(
+                        new LspState.SymbolPicker(true, query, x.all(), 0, g, !query.isBlank())))),
+            query.isBlank()
+                ? Cmd.none()
+                : Cmd.after(CodeRules.SYMBOLS_REST, new LspMessage.SymbolsDue(g)));
+      }
+      case LspMessage.SymbolsDue(var g) ->
+          c.symbols()
+              .filter(p -> p.project() && p.generation() == g)
+              .map(p ->
+                  Next.<Studio, Message>of(
+                      s,
+                      Requests.ask(
+                          new ProjectSymbols(p.query()), r -> new LspMessage.SymbolsFound(g, r))))
+              .orElse(Next.of(s));
+      case LspMessage.SymbolsFound(var g, var found) ->
+          c.symbols()
+              .filter(p -> p.generation() == g)
+              .map(p ->
+                  found.fold(
+                      list ->
+                          Next.<Studio, Message>of(
+                              s.lsp(
+                                  c.symbols(
+                                      Optional.of(
+                                          new LspState.SymbolPicker(
+                                              p.project(), p.query(), list, 0, g, false))))),
+                      why ->
+                          Next.<Studio, Message>of(
+                              s.lsp(c.symbols(Optional.empty()))
+                                  .notice("Could not search the symbols: " + why))))
+              .orElse(Next.of(s));
+      case LspMessage.SymbolMove(var delta) ->
+          c.symbols()
+              .map(p -> {
+                int n = Math.min(p.shown().size(), LspState.SymbolPicker.LIMIT);
+                return Next.<Studio, Message>of(
+                    s.lsp(
+                        c.symbols(
+                            Optional.of(
+                                p.selected(n == 0 ? 0 : Math.floorMod(p.selected() + delta, n))))));
+              })
+              .orElse(Next.of(s));
+      case LspMessage.SymbolPick(var index) -> {
+        var p = c.symbols();
+        var rows = p.map(LspState.SymbolPicker::shown).orElse(List.of());
+        int i = p.map(x -> index.orElse(x.selected())).orElse(-1);
+        yield i < 0 || i >= rows.size()
+            ? Next.of(s)
+            : go(s.lsp(c.symbols(Optional.empty())), rows.get(i).at());
+      }
+      case LspMessage.SymbolsClose() ->
+          Next.of(c.symbols().isEmpty() ? s : s.lsp(c.symbols(Optional.empty())));
       case LspMessage.NextProblem(var forward) ->
           FindRules.doc(s)
               .flatMap(d -> CodeRules.nextProblem(c, d, forward).map(r -> Map.entry(d.file(), r)))

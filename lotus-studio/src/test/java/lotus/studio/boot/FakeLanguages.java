@@ -37,6 +37,7 @@ class FakeLanguages implements LanguagePort {
   private volatile List<Lsp.Edit> formats = List.of();
   private volatile Lsp.WorkspaceEdit renames = Lsp.WorkspaceEdit.EMPTY;
   private volatile List<Lsp.Action> actions = List.of();
+  private volatile List<Lsp.Symbol> symbols = List.of();
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -49,6 +50,11 @@ class FakeLanguages implements LanguagePort {
     formats = List.of();
     renames = Lsp.WorkspaceEdit.EMPTY;
     actions = List.of();
+    symbols = List.of();
+  }
+
+  public void symbols(List<Lsp.Symbol> s) {
+    symbols = List.copyOf(s);
   }
 
   public void renames(Lsp.WorkspaceEdit e) {
@@ -162,6 +168,18 @@ class FakeLanguages implements LanguagePort {
   @Override
   public List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) {
     return actions;
+  }
+
+  @Override
+  public List<Lsp.Symbol> documentSymbols(Path file) {
+    return symbols.stream().filter(x -> x.at().file().equals(file)).toList();
+  }
+
+  @Override
+  public List<Lsp.Symbol> workspaceSymbols(String query) {
+    return symbols.stream()
+        .filter(x -> x.name().toLowerCase().contains(query.toLowerCase()))
+        .toList();
   }
 
   @Override
