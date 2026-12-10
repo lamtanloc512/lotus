@@ -58,7 +58,14 @@ abstract class ParityTest {
   /** {@code light} or {@code dark}. */
   abstract String look();
 
-  /** The scenes, each reached from the one before by the same steps in both apps. */
+  /**
+   * The scenes, each reached from the one before by the same steps in both apps.
+   *
+   * <p>{@link #SPLIT} compares how split panes are drawn, so it splits from the same neutral state
+   * in both: ⌘↑ first puts the caret at line 1 with nothing selected. Studio keeps each editor's
+   * caret and selection across a split, which Lotuspad does not; that is a deliberate behaviour,
+   * covered by {@code StudioPanesTest.splittingKeepsTheFirstPanesEditorAndShowsTheFileBesideIt}.
+   */
   enum Scene {
     BASE,
     FIND,
@@ -196,7 +203,10 @@ abstract class ParityTest {
         case SETTINGS -> key("mod-comma");
         case TERMINAL -> runTask("parity", Fixture.TASK);
         case GIT -> key("ctrl-shift-g");
-        case SPLIT -> key("mod-backslash");
+        case SPLIT -> {
+          key("mod-up");
+          key("mod-backslash");
+        }
       }
       quiet();
     }

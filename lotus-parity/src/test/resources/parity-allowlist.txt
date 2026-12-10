@@ -1,9 +1,7 @@
 # Known differences between Lotuspad and Lotus Studio, one per line: <region> <look>: <reason>.
 # The list only shrinks: a listed region that matches fails the test until its line is removed.
-# title-bar, tab-strip, code-area, git-page, status-bar, terminal-panel and settings match in both looks and are not listed.
+# Every region but command-palette matches in both looks and is not listed.
 
 command-palette light: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
-split-panes light: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it
 
 command-palette dark: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
-split-panes dark: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it
