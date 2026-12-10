@@ -1,6 +1,7 @@
 package lotus.studio.ui.agent;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.Questions;
@@ -9,12 +10,17 @@ import lotus.api.Align;
 import lotus.api.Cursor;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.markdown.Markdown;
+import lotus.studio.domain.markdown.Memo;
+import lotus.studio.ui.markdown.MarkdownView;
 
 /**
  * The sessions with the coding agent, in a panel beside the editor: whose session it is and the
@@ -28,6 +34,18 @@ public final class AgentView {
 
   /** How wide the panel is, before a splitter sizes it. */
   public static final float WIDTH = 420;
+
+  /** The size a fenced code block is drawn at, and the line height over it. */
+  private static final float CODE = 13;
+
+  private static final float CODE_LINE = 1.5f;
+
+  /**
+   * What each reply reads as, kept by its text: a reply that grows is read again, the others keep
+   * their blocks, so a frame costs what the reach of the view holds.
+   */
+  private static final Memo<String, List<Markdown.Block>> BLOCKS =
+      new Memo<>(64, 200_000, String::length);
 
   /** The agent's panel while it sits beside the editor, or empty. */
   public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
@@ -119,7 +137,7 @@ public final class AgentView {
               .selectable();
       case Session.Steer(var id, var text, var delivered) ->
           ui.column(k.muted((delivered ? "Sent: " : "Waiting to be read: ") + text)).selectable();
-      case Session.Reply(var block, var text) -> ui.column(k.text(text, Type.SM)).selectable();
+      case Session.Reply(var block, var text) -> reply(text, k);
       case Session.Thought(var block, var text) ->
           ui.column(k.muted(text))
               .background(t.muted())
@@ -151,6 +169,63 @@ public final class AgentView {
               .radius(t.radiusMd())
               .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
     };
+  }
+
+  /**
+   * What the agent said, read as Markdown: prose that wraps, headings, lists, quotes, code and
+   * links, a link opening as the editor's own do.
+   */
+  private static Node<Message> reply(String text, Kit<Message> k) {
+    var ui = k.ui();
+    if (text.isBlank()) {
+      return ui.column();
+    }
+    var blocks = BLOCKS.get(text, Markdown::read);
+    if (blocks.isEmpty()) {
+      return ui.column(k.text(text, Type.SM)).selectable();
+    }
+    var look =
+        new MarkdownView.Look(
+            Type.SM,
+            (f, i) -> code(f, k),
+            target -> (Message) new LspMessage.OpenLink(target),
+            Style.empty());
+    return ui.column(MarkdownView.blocks(blocks, look, k)).selectable();
+  }
+
+  /**
+   * A fenced block of a reply, in the code font on a ground of its own; pressing it copies it, as a
+   * copy button would.
+   */
+  private static Node<Message> code(Markdown.Fence f, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    int lines = Math.max(1, f.text().split("\n", -1).length);
+    var editor =
+        ui.editor(f.text(), x -> (Message) new AgentMessage.CopyCode(f.text()))
+            .label(
+                f.language().isBlank() ? "Code, press to copy" : f.language() + ", press to copy")
+            .readOnly(true)
+            .lineNumbers(false)
+            .style(
+                Style.empty()
+                    .fontFamily(t.fonts().mono())
+                    .fontSize(CODE)
+                    .lineHeight(CODE_LINE)
+                    .height(lines * CODE * CODE_LINE + 2));
+    var head =
+        f.language().isBlank()
+            ? ui.column()
+            : ui.row(k.text(f.language(), Type.XS).color(t.mutedForeground()))
+                .align(Align.CENTER)
+                .padding(Insets.of(t.space(1.5f), t.space(3), 0, t.space(3)));
+    return ui.column(
+            head,
+            ui.column(editor).padding(Insets.of(t.space(1), t.space(2), t.space(1), t.space(2))))
+        .radius(t.radiusMd())
+        .border(1, t.border())
+        .background(t.muted().withAlpha(0.45f))
+        .clip();
   }
 
   private static String state(Session.ToolState state) {

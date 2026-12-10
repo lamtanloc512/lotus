@@ -84,6 +84,20 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
+  /** The code block {@code code} copied, as the editor copies a selection. */
+  record CopyCode(String code) implements AgentMessage {
+    public CopyCode {
+      Objects.requireNonNull(code, "code");
+    }
+  }
+
+  /** Whether the copy {@link CopyCode} asked for was made. */
+  record Copied(Result<Boolean> outcome) implements AgentMessage {
+    public Copied {
+      Objects.requireNonNull(outcome, "outcome");
+    }
+  }
+
   /** A run of session {@code session} that started, or the error that kept it from starting. */
   record Started(String session, Result<Void> outcome) implements AgentMessage {
     public Started {

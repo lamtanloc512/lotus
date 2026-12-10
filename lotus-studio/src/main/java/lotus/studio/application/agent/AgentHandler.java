@@ -14,6 +14,7 @@ import lotus.api.Result;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
@@ -40,7 +41,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(RunAgent.class, StopAgent.class, AnswerAgent.class);
+    return Set.of(RunAgent.class, StopAgent.class, AnswerAgent.class, CopyText.class);
   }
 
   @Override
@@ -59,6 +60,10 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
       case AgentMessage.AnswerQuestion(var call, var picks) -> answerQuestion(s, call, picks);
+      case AgentMessage.CopyCode(var code) ->
+          Next.of(s, Requests.ask(new CopyText(code), AgentMessage.Copied::new));
+      case AgentMessage.Copied(var outcome) ->
+          Next.of(outcome.fold(copied -> s, error -> s.notice(error)));
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
       case AgentMessage.Event(var id, var event) ->
