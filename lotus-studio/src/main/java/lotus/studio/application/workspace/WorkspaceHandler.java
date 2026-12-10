@@ -101,7 +101,7 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
         yield found.fold(
             f -> {
               var state = s;
-              var then = sessions(root, f);
+              var then = sessions(s, root, f);
               if (f.empty()) {
                 if (s.terminals().tabs().isEmpty()
                     && s.inUse().options().bool("terminal.starts_open")) {
@@ -168,9 +168,13 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
 
   /**
    * The message that has the agent bring back the sessions {@code found} kept for {@code root}: the
-   * panel's tabs, the one shown and what is typed in each, from their own files.
+   * panel's tabs, the one shown and what is typed in each, from their own files. Nothing when
+   * Restore on startup is off, which brings no window back.
    */
-  private static Cmd<Message> sessions(Optional<Path> root, Found found) {
+  private static Cmd<Message> sessions(Studio s, Optional<Path> root, Found found) {
+    if (!s.settings().saving().restore()) {
+      return Cmd.none();
+    }
     var kept = found.snapshot();
     return Requests.send(
         new AgentMessage.Restore(
