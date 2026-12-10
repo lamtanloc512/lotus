@@ -19,11 +19,11 @@ import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.pickers.TitlePickerView;
 
 /**
- * The bar at the window's top, in the Editor view: room for the window buttons on macOS, the
- * sidebar toggle, open folder and settings, the Agent and Editor switch with Editor chosen, the
- * project and its branch, the open files as tab pills (none while the editor is split: each pane
- * has its own strip), new file, and at the right the editor layout and the right-hand panel's
- * buttons. The whole bar drags the window. Pure view.
+ * The bar at the window's top: room for the window buttons on macOS, the sidebar toggle, open
+ * folder and settings, the Agent and Editor switch with the view shown chosen, the project and its
+ * branch, the open files as tab pills (none while the editor is split: each pane has its own
+ * strip), new file, and at the right the editor layout and the right-hand panel's buttons. The
+ * whole bar drags the window. Pure view.
  */
 public final class TitleBarView {
 
@@ -43,8 +43,8 @@ public final class TitleBarView {
             k.iconButton(Icons.SETTINGS, new SettingsMessage.Show(), Kit.Size.SM, "Settings…"));
     var views =
         k.segmented(
-            k.segment("Agent", s.agent().beside(), (Message) new WindowMessage.ShowAgent()),
-            k.segment("Editor", !s.agent().beside(), (Message) new WindowMessage.ShowEditor()));
+            k.segment("Agent", s.agent().view(), (Message) new WindowMessage.ShowAgent()),
+            k.segment("Editor", !s.agent().view(), (Message) new WindowMessage.ShowEditor()));
     var e = s.editors();
     Node<Message> middle =
         e.tabs().isEmpty() || e.panes().split() || !s.inUse().options().bool("tab_bar.show")

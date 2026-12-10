@@ -12,8 +12,9 @@ import lotus.studio.domain.window.WindowMessage;
 
 /**
  * The title bar's own buttons and the sidebar's splitter: the sidebar shown, hidden or resized
- * (closed when dragged well below its least width), and the agent's panel beside the editor, which
- * the view switch and the right-hand panel's button open and close.
+ * (closed when dragged well below its least width; the Agent view's sidebar has a width of its
+ * own), the view switch, whose Agent side shows the Agent view with the agent's panel and whose
+ * Editor side closes both, and the right-hand panel's button, which opens and closes the panel.
  */
 @Singleton
 public final class WindowHandler implements Handler<WindowMessage> {
@@ -33,13 +34,18 @@ public final class WindowHandler implements Handler<WindowMessage> {
     return Next.of(
         switch (msg) {
           case WindowMessage.ToggleSidebar t -> s.sidebar(!s.sidebar());
-          case WindowMessage.ShowAgent a -> s.agent(s.agent().beside(true));
-          case WindowMessage.ShowEditor e -> s.agent(s.agent().beside(false));
+          case WindowMessage.ShowAgent a -> s.agent(s.agent().view(true).beside(true));
+          case WindowMessage.ShowEditor e -> s.agent(s.agent().view(false).beside(false));
           case WindowMessage.ToggleRight r -> s.agent(s.agent().beside(!s.agent().beside()));
           case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
             int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
             var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
-            yield fit.isPresent() ? s.sidebarWidth(fit.getAsInt()).sidebar(true) : s.sidebar(false);
+            if (fit.isEmpty()) {
+              yield s.sidebar(false);
+            }
+            yield s.agent().view()
+                ? s.agent(s.agent().sidebar(fit.getAsInt())).sidebar(true)
+                : s.sidebarWidth(fit.getAsInt()).sidebar(true);
           }
         });
   }

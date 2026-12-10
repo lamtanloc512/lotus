@@ -208,11 +208,37 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
-  /** Session {@code id}'s transcript written, or why not. */
-  record Saved(String id, Result<Boolean> written) implements AgentMessage {
+  /**
+   * Session {@code id}'s transcript written, at the time it says (milliseconds since 1970), or why
+   * not.
+   */
+  record Saved(String id, Result<Long> written) implements AgentMessage {
     public Saved {
       Objects.requireNonNull(id, "id");
       Objects.requireNonNull(written, "written");
+    }
+  }
+
+  /**
+   * Session {@code id} of the Agent view's sidebar pressed while it is kept on disk and not open:
+   * it opens, shown, and its file is read; one already open is shown.
+   */
+  record Reopen(String id) implements AgentMessage {
+    public Reopen {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** A minute passed: the clock is read again, so the sidebar's ages move on. */
+  record Tick() implements AgentMessage {}
+
+  /**
+   * The clock read {@code now} (milliseconds since 1970), or why it could not be; {@code ticking}
+   * when a {@link Tick} asked, so the next is set then.
+   */
+  record Clock(Result<Long> now, boolean ticking) implements AgentMessage {
+    public Clock {
+      Objects.requireNonNull(now, "now");
     }
   }
 

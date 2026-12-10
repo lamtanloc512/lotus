@@ -189,7 +189,7 @@ public final class StudioCommands {
                     "Agent",
                     s ->
                         Optional.of(
-                            s.agent().beside()
+                            s.agent().view()
                                 ? new WindowMessage.ShowEditor()
                                 : new WindowMessage.ShowAgent())),
                 Command.when(

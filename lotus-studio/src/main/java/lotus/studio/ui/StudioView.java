@@ -10,6 +10,7 @@ import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.kit.ChatLook;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -20,6 +21,7 @@ import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.ui.agent.AgentSidebarView;
 import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
@@ -51,7 +53,8 @@ import lotus.studio.ui.window.TitleBarView;
 
 /**
  * Lotus Studio's window, on the window's own colour: the title bar at the top ({@link
- * TitleBarView}), then the activity bar, the sidebar's page as a card while shown, and the content
+ * TitleBarView}), then the activity bar, the sidebar's page as a card while shown (in the Agent
+ * view no activity bar, and the sessions as the sidebar, {@link AgentSidebarView}), and the content
  * card: Go to File or the find bar across its top when open ({@link EditorBars}), the editor's
  * panes (the page while no file is open) with the Markdown preview beside them when open, the
  * terminal panel under them when open, and the status bar at its bottom, in the worn look; over it
@@ -127,12 +130,21 @@ public final class StudioView {
     AgentView.panel(s, k).ifPresent(n -> beside.add(n.key("agent-beside")));
     var main = ui.row(beside);
     var parts = new ArrayList<Node.Keyed<Message>>();
-    parts.add(ActivityBar.view(s, k).key("activity"));
+    boolean agent = s.agent().view();
+    if (!agent) {
+      parts.add(ActivityBar.view(s, k).key("activity"));
+    }
     if (s.sidebar()) {
-      parts.add(
-          card(sidebar(s, k), k).width(s.sidebarWidth()).shrinkTo(Sidebars.MIN).key("sidebar"));
-      float lead = ActivityBar.WIDTH + SPLITTER / 2;
-      float others = ActivityBar.WIDTH + CONTENT_BASIS + SPLITTER;
+      var side =
+          agent
+              ? card(AgentSidebarView.view(s, k), k)
+                  .background(ChatLook.of(t).sidebar())
+                  .width(s.agent().sidebar())
+              : card(sidebar(s, k), k).width(s.sidebarWidth());
+      parts.add(side.shrinkTo(Sidebars.MIN).key("sidebar"));
+      float edge = agent ? t.space(2) : ActivityBar.WIDTH;
+      float lead = edge + SPLITTER / 2;
+      float others = edge + CONTENT_BASIS + SPLITTER;
       parts.add(
           ui.row()
               .width(SPLITTER)
@@ -140,7 +152,7 @@ public final class StudioView {
               .key("splitter"));
     }
     parts.add(content(s, k, main).key("content"));
-    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), 0));
+    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), agent ? t.space(2) : 0));
     layers.add(
         ui.column(TitleBarView.view(s, k).key("title"), below.grow(1).key("below"))
             .background(t.muted())

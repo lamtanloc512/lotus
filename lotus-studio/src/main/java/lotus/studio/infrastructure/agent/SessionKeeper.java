@@ -27,8 +27,7 @@ public final class SessionKeeper implements Performer<SaveSession> {
   }
 
   @Override
-  public Boolean perform(SaveSession request) throws IOException {
-    store.save(request.root(), request.id(), request.session());
-    return true;
+  public Long perform(SaveSession request) throws IOException {
+    return store.save(request.root(), request.id(), request.session());
   }
 }

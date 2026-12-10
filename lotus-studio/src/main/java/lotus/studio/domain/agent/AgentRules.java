@@ -58,7 +58,10 @@ public final class AgentRules {
         madeAfter(list, a.made()),
         a.beside(),
         a.cards(),
-        a.flipped());
+        a.flipped(),
+        a.library(),
+        a.view(),
+        a.sidebar());
   }
 
   /**
@@ -78,9 +81,20 @@ public final class AgentRules {
    * agent names its own ({@code s} and a number), and never below {@code made}.
    */
   static int madeAfter(List<Session> kept, int made) {
-    int next = made;
+    var ids = new ArrayList<String>(kept.size());
     for (var session : kept) {
-      var id = session.id();
+      ids.add(session.id());
+    }
+    return madePast(ids, made);
+  }
+
+  /**
+   * The number that names the next session, past every id of {@code ids} that is named as the agent
+   * names its own ({@code s} and a number), and never below {@code made}.
+   */
+  static int madePast(List<String> ids, int made) {
+    int next = made;
+    for (var id : ids) {
       if (id.length() > 1 && id.charAt(0) == 's') {
         try {
           next = Math.max(next, Integer.parseInt(id.substring(1)) + 1);

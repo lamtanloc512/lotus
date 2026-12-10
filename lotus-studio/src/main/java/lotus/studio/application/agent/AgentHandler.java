@@ -2,6 +2,7 @@ package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.SessionFile;
+import lotus.studio.domain.agent.SessionLibrary;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -69,7 +71,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         LoadSession.class,
         SaveSession.class,
         DeleteSession.class,
-        RewindSession.class);
+        RewindSession.class,
+        ReadClock.class);
   }
 
   @Override
@@ -107,10 +110,52 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Listed(var root, var ids, var files) -> listed(s, root, ids, files);
       case AgentMessage.Loaded(var root, var id, var saved) -> loaded(s, root, id, saved);
       case AgentMessage.Saved(var id, var written) ->
-          Next.of(written.fold(ok -> s, error -> s.notice("Could not keep the session: " + error)));
+          Next.of(
+              written.fold(
+                  at -> s.agent(a.library(a.library().written(id, at))),
+                  error -> s.notice("Could not keep the session: " + error)));
       case AgentMessage.Forgotten(var id, var done) ->
-          Next.of(done.fold(ok -> s, error -> s.notice("Could not forget the session: " + error)));
+          Next.of(
+              done.fold(
+                  ok -> s.agent(a.library(a.library().forgotten(id))),
+                  error -> s.notice("Could not forget the session: " + error)));
+      case AgentMessage.Reopen(var id) -> reopen(s, id);
+      case AgentMessage.Tick() ->
+          Next.of(s, Requests.ask(new ReadClock(), r -> new AgentMessage.Clock(r, true)));
+      case AgentMessage.Clock(var now, var ticking) -> clock(s, now, ticking);
     };
+  }
+
+  /** How often the clock is read for the ages the Agent view's sidebar shows. */
+  public static final Duration MINUTE = Duration.ofMinutes(1);
+
+  /**
+   * The clock read: the sidebar's ages count from it. When a {@link AgentMessage.Tick} asked, or at
+   * the first reading, the next tick is set a {@link #MINUTE} on, so one tick runs at a time.
+   */
+  private static Next<Studio, Message> clock(Studio s, Result<Long> now, boolean ticking) {
+    var a = s.agent();
+    var read = now.fold(t -> a.library().now(t), why -> a.library());
+    var state = read == a.library() ? s : s.agent(a.library(read));
+    return ticking ? Next.of(state, Cmd.after(MINUTE, new AgentMessage.Tick())) : Next.of(state);
+  }
+
+  /**
+   * Session {@code id} of the sidebar pressed: one open is shown; one kept on disk opens after the
+   * others, shown, and its file is read into it. Nothing opens with no folder open.
+   */
+  private static Next<Studio, Message> reopen(Studio s, String id) {
+    var a = s.agent();
+    if (a.find(id).isPresent()) {
+      return Next.of(s.agent(a.select(id)));
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.agent(a.reopened(id)),
+        Requests.ask(new LoadSession(root, id), r -> new AgentMessage.Loaded(root, id, r)));
   }
 
   /**
@@ -385,6 +430,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       return Next.of(s);
     }
     var a = s.agent();
+    a = a.library(SessionLibrary.EMPTY.now(a.library().now()));
     var restored =
         ids.isEmpty()
             ? AgentRules.restored(a, List.of(Session.start("s1", a.mode())), 0, Map.of())
@@ -415,9 +461,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
               damaged++;
             }
           }
-          var state = ids.isEmpty() ? restoreFromDisk(s, list, readable) : s;
+          var listedState = s.agent(s.agent().library(s.agent().library().listed(list)));
+          var state = ids.isEmpty() ? restoreFromDisk(listedState, list, readable) : listedState;
           var a = state.agent();
-          Cmd<Message> cmd = Cmd.none();
+          boolean first = a.library().now() == 0;
+          Cmd<Message> cmd = Requests.ask(new ReadClock(), r -> new AgentMessage.Clock(r, first));
           for (var session : a.sessions()) {
             if (readable.contains(session.id())) {
               var id = session.id();

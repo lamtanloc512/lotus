@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -43,10 +44,18 @@ public final class SessionStore {
   private static final int TAIL = 8 * 1024;
 
   private final Path sessions;
+  private final InstantSource clock;
 
+  /** The sessions under {@code home}, written at the times {@code clock} reads. */
   @Inject
-  public SessionStore(StudioHome home) {
+  public SessionStore(StudioHome home, InstantSource clock) {
     this.sessions = home.sessions();
+    this.clock = clock;
+  }
+
+  /** The sessions under {@code home}, written at the system's time. */
+  public SessionStore(StudioHome home) {
+    this(home, InstantSource.system());
   }
 
   /**
@@ -90,13 +99,16 @@ public final class SessionStore {
 
   /**
    * Writes session {@code session} for {@code root}: all of it or, when the disk fails, none of it.
+   * Answers when its file says it was written (milliseconds since 1970).
    */
-  public synchronized void save(Optional<Path> root, String id, Session session)
+  public synchronized long save(Optional<Path> root, String id, Session session)
       throws IOException {
     var file = file(root, id);
+    long at = now();
     AtomicFile.privateFolders(file.getParent());
     AtomicFile.writePrivateString(
-        file, SessionCodec.encode(new SavedSession(session, rootText(root), now())));
+        file, SessionCodec.encode(new SavedSession(session, rootText(root), at)));
+    return at;
   }
 
   /** Forgets session {@code id}'s file for {@code root}; nothing happens when it is not there. */
@@ -106,7 +118,7 @@ public final class SessionStore {
 
   /** When a session written now says it was saved, in milliseconds since 1970. */
   long now() {
-    return System.currentTimeMillis();
+    return clock.millis();
   }
 
   /** The file session {@code id} is kept in, for a session working in {@code root}. */

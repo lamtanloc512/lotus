@@ -7,6 +7,7 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cmd;
@@ -53,6 +54,13 @@ final class StudioBeans {
   @Singleton
   StudioHome home(StudioConfig config) {
     return new StudioHome(config.home());
+  }
+
+  /** The clock the sessions are kept by and the sidebar's ages count from. A test gives its own. */
+  @Produces
+  @Singleton
+  InstantSource clock() {
+    return InstantSource.system();
   }
 
   /**

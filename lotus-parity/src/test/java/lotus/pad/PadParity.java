@@ -1,5 +1,6 @@
 package lotus.pad;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -18,19 +19,21 @@ import lotus.process.ProcessPort;
 
 /**
  * Lotuspad as the parity test starts it: on a folder, in the light or dark system theme, with its
- * macOS title bar drawn, the real git and processes, and nothing kept between runs (no agent, no
- * language servers, no watcher, no hot exit). Lives in {@code lotus.pad} only to reach the
- * package's {@link Lotuspad#program} with an {@link Pad.Env}; it changes nothing in Lotuspad.
+ * macOS title bar drawn, the real git and processes, its sessions kept where the test says by a
+ * clock that stands still, and nothing else kept between runs (no agent, no language servers, no
+ * watcher, no hot exit). Lives in {@code lotus.pad} only to reach the package's {@link
+ * Lotuspad#program} with an {@link Pad.Env}; it changes nothing in Lotuspad.
  */
 public final class PadParity {
 
   private PadParity() {}
 
   /**
-   * Lotuspad on {@code root} in the editor view, starting fresh, its key map file {@code keymap}.
+   * Lotuspad on {@code root} in the editor view, starting fresh, its key map file {@code keymap},
+   * its sessions kept in {@code sessions}.
    */
   public static Program<Pad.Model, Pad.Msg> program(
-      Path root, boolean dark, ProcessPort processes, Path keymap) {
+      Path root, boolean dark, ProcessPort processes, Path keymap, SessionStore sessions) {
     var git = GitCli.onPath();
     var env =
         new Pad.Env(
@@ -43,7 +46,7 @@ public final class PadParity {
             Pad.Shell.NONE,
             List::of,
             LanguagePort.NONE,
-            SessionStore.NONE,
+            sessions,
             git.available() ? git : GitPort.NONE,
             processes,
             HotExit.Backups.NONE,
@@ -130,5 +133,15 @@ public final class PadParity {
   /** The id of the session shown. */
   public static String session(Pad.Model m) {
     return m.harness().session().id();
+  }
+
+  /** Shows the Agent view, whose sidebar lists the projects and their sessions. */
+  public static Pad.Msg showAgent() {
+    return new Harness.ShowView(Harness.View.AGENT);
+  }
+
+  /** What {@code store} keeps, listed as at launch, at the time its clock reads. */
+  public static Pad.Msg listed(SessionStore store) throws IOException {
+    return new Harness.StoredListed(Result.ok(new Harness.Stored(store.list(), store.now())));
   }
 }

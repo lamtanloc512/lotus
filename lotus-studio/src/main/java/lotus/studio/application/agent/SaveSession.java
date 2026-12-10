@@ -8,10 +8,11 @@ import lotus.studio.application.Request;
 
 /**
  * Write session {@code id}'s transcript as it is now, for {@code root}, in a file of its own: all
- * of it, atomically, or none of it. Answers {@code true} once it is on the disk. Value type.
+ * of it, atomically, or none of it. Answers when it was written (milliseconds since 1970), the time
+ * its file says, once it is on the disk. Value type.
  */
 public record SaveSession(Optional<Path> root, String id, Session session)
-    implements Request<Boolean> {
+    implements Request<Long> {
 
   public SaveSession {
     Objects.requireNonNull(root, "root");

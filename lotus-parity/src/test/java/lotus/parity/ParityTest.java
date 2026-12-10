@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -16,6 +19,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.SavedSession;
+import lotus.agent.Session;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
@@ -24,6 +28,7 @@ import lotus.core.Size;
 import lotus.kit.Look;
 import lotus.pad.Pad;
 import lotus.pad.PadParity;
+import lotus.pad.agent.SessionFiles;
 import lotus.process.ProcessPort;
 import lotus.process.Processes;
 import lotus.render.RenderOptions;
@@ -39,7 +44,9 @@ import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.agent.SessionStore;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -76,6 +83,10 @@ abstract class ParityTest {
    * <p>{@link #AGENT_CHAT} reads the same finished turn ({@link Fixture#session}) back into both
    * apps and shows it beside the editor; {@link #AGENT_CHAT_OPEN} opens its group of steps and its
    * thinking, and {@link #AGENT_CHAT_FOLDED} closes the turn, folding its process away.
+   *
+   * <p>{@link #AGENT_SIDEBAR} keeps {@link Fixture#KEPT} on disk in each app's store, lists them
+   * again in both and shows the Agent view, whose sidebar lists them under the project with their
+   * ages; both apps' clocks stand at {@link Fixture#NOW}.
    */
   enum Scene {
     BASE,
@@ -103,7 +114,8 @@ abstract class ParityTest {
     SETTINGS_GIT("GIT"),
     AGENT_CHAT,
     AGENT_CHAT_OPEN,
-    AGENT_CHAT_FOLDED;
+    AGENT_CHAT_FOLDED,
+    AGENT_SIDEBAR;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -235,6 +247,9 @@ abstract class ParityTest {
     /** Turns {@code fold} of the session shown the other way. */
     abstract void flip(Fold fold);
 
+    /** Keeps {@link Fixture#KEPT} on disk, lists them again and shows the Agent view. */
+    abstract void sidebar();
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -292,6 +307,7 @@ abstract class ParityTest {
           flip(Fold.THOUGHT);
         }
         case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
+        case AGENT_SIDEBAR -> sidebar();
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -302,7 +318,7 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED, AGENT_CHAT -> {}
+        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR -> {}
         case AGENT_CHAT_OPEN -> {
           flip(Fold.STEPS);
           flip(Fold.THOUGHT);
@@ -327,6 +343,8 @@ abstract class ParityTest {
 
     private final Headless<Pad.Model, Pad.Msg> app;
     private final Path root;
+    private final Path sessions;
+    private final SessionFiles store;
 
     PadDriver(
         Path root,
@@ -337,9 +355,15 @@ abstract class ParityTest {
         Path keymap) {
       super(text, o);
       this.root = root;
+      this.sessions = root.resolveSibling("pad-sessions");
+      this.store = new SessionFiles(sessions, Fixture.NOW, () -> Fixture.NOW);
       this.app =
           Headless.start(
-              PadParity.program(root, dark, processes, keymap), WINDOW, text, Platform.MAC, true);
+              PadParity.program(root, dark, processes, keymap, store),
+              WINDOW,
+              text,
+              Platform.MAC,
+              true);
       app.settle().send(PadParity.showEditor()).settle();
       app.send(PadParity.toggle(root.resolve("src"))).settle();
       app.send(PadParity.open(root.resolve(Fixture.FILE))).settle();
@@ -386,6 +410,20 @@ abstract class ParityTest {
                 case THOUGHT -> PadParity.flipThought(m, 1);
               })
           .settle();
+    }
+
+    @Override
+    void sidebar() {
+      try {
+        for (var k : Fixture.KEPT) {
+          long at = Fixture.NOW - k.ago();
+          new SessionFiles(sessions, at, () -> at).save(k.id(), Fixture.kept(k), root);
+        }
+        app.send(PadParity.listed(store)).settle();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      app.send(PadParity.showAgent()).settle();
     }
 
     @Override
@@ -465,6 +503,23 @@ abstract class ParityTest {
                     case THOUGHT -> Agent.thought(id, 1);
                   }))
           .settle();
+    }
+
+    @Override
+    void sidebar() {
+      var folder = Optional.of(root);
+      try {
+        for (var k : Fixture.KEPT) {
+          var at = InstantSource.fixed(Instant.ofEpochMilli(Fixture.NOW - k.ago()));
+          new SessionStore(home, at).save(folder, k.id(), Fixture.kept(k));
+        }
+        var open = app.state().agent().sessions().stream().map(Session::id).toList();
+        var files = new SessionStore(home).list(folder);
+        app.send(new AgentMessage.Listed(folder, open, Result.ok(files))).settle();
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      app.send(new WindowMessage.ShowAgent()).settle();
     }
 
     @Override

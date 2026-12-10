@@ -5,10 +5,12 @@ import static lotus.parity.Finder.inside;
 import static lotus.parity.Finder.key;
 import static lotus.parity.Finder.keyStarting;
 import static lotus.parity.Finder.keyed;
+import static lotus.parity.Finder.keyedHolding;
 import static lotus.parity.Finder.shaped;
 import static lotus.parity.Finder.text;
 import static lotus.parity.Finder.textStarting;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -105,7 +107,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.concat(sections().stream(), chat().stream()))
+              Stream.of(sections(), chat(), sidebar()).flatMap(List::stream))
           .toList();
 
   /**
@@ -176,6 +178,31 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
         part(Scene.AGENT_CHAT_OPEN, "agent-open-answer", "4"),
         part(Scene.AGENT_CHAT_FOLDED, "agent-folded-request", "0"),
         part(Scene.AGENT_CHAT_FOLDED, "agent-folded-answer", "4"));
+  }
+
+  /**
+   * The Agent view's sidebar: its New Session button, the row of the session shown (selected, never
+   * written, so with no age), the rows of the sessions kept on disk that both apps show (each keyed
+   * {@code session:<project>:<id>}, its id the same in both), and Show more.
+   */
+  private static List<Region> sidebar() {
+    var out = new ArrayList<Region>();
+    out.add(
+        new Region(
+            "agent-new-session",
+            Scene.AGENT_SIDEBAR,
+            around(text("New Session"), r -> r.height() == 36),
+            around(text("New Session"), r -> r.height() == 36)));
+    Finder shown = keyedHolding(k -> k.startsWith("session:"), "Build check");
+    out.add(new Region("agent-sidebar-shown", Scene.AGENT_SIDEBAR, shown, shown));
+    for (var kept : Fixture.KEPT.subList(0, 6)) {
+      Finder row = key(k -> k.startsWith("session:") && k.endsWith(":" + kept.id()));
+      out.add(new Region("agent-sidebar-" + kept.id(), Scene.AGENT_SIDEBAR, row, row));
+    }
+    out.add(
+        new Region(
+            "agent-sidebar-more", Scene.AGENT_SIDEBAR, keyStarting("more:"), keyStarting("more:")));
+    return out;
   }
 
   /**

@@ -26,6 +26,48 @@ final class Fixture {
 
   private Fixture() {}
 
+  /** When both apps' clocks stand (milliseconds since 1970). */
+  static final long NOW = 1_764_759_071_000L;
+
+  /**
+   * A session kept on disk before the Agent view opens, with how long before {@link #NOW} it was
+   * written.
+   *
+   * @param id its id, which names its file in both apps
+   * @param request what was asked in it, which is its title
+   * @param ago how long before {@link #NOW} it was written, in milliseconds
+   */
+  record Kept(String id, String request, long ago) {}
+
+  /** The sessions kept for the folder: one of each age's unit, and more than a project shows. */
+  static final List<Kept> KEPT =
+      List.of(
+          new Kept("s21", "Fix the flaky test", 30_000L),
+          new Kept("s22", "Rename the config keys", 5 * 60_000L),
+          new Kept("s23", "Add a section to the README", 3 * 3_600_000L),
+          new Kept("s24", "Upgrade the build plugin", 2 * 86_400_000L),
+          new Kept("s25", "Why is the sidebar too narrow?", 15 * 86_400_000L),
+          new Kept("s26", "Split the parser in two", 120 * 86_400_000L),
+          new Kept("s27", "Draft the release notes", 800 * 86_400_000L),
+          new Kept("s28", "Tidy the imports", 900 * 86_400_000L));
+
+  /** Session {@code k} as its file keeps it: its request, answered, the turn over. */
+  static Session kept(Kept k) {
+    var items =
+        List.<Session.Item>of(
+            new Session.User(k.request()), new Session.Reply("r1", "Done: " + k.request()));
+    return new Session(
+        k.id(),
+        k.request(),
+        items,
+        Session.Phase.IDLE,
+        "",
+        Map.of(),
+        Session.Mode.ASK,
+        Session.Usage.NONE,
+        Session.Backend.NONE);
+  }
+
   /**
    * A finished turn of session {@code id}, as both apps read it back from disk: a request, the
    * model's thinking, a read and a command, and the answer, with the context it used.

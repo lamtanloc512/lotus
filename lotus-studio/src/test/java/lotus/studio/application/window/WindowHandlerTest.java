@@ -6,6 +6,7 @@ import lotus.api.Cmd;
 import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
@@ -14,8 +15,9 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 
 /**
- * The title bar's own buttons: the sidebar toggles and toggling twice gives it back; the Agent view
- * and the right-hand panel say they are not here yet; Editor changes nothing; none asks for I/O.
+ * The title bar's own buttons: the sidebar toggles and toggling twice gives it back; Agent shows
+ * the Agent view with the agent's panel and Editor gives back what was; the Agent view's sidebar
+ * has a width of its own; none asks for I/O.
  */
 class WindowHandlerTest {
 
@@ -46,6 +48,7 @@ class WindowHandlerTest {
     assertThat(s.agent().beside()).isFalse();
     var opened = handler.update(s, new WindowMessage.ShowAgent());
     assertThat(opened.state().agent().beside()).isTrue();
+    assertThat(opened.state().agent().view()).isTrue();
     assertThat(opened.cmd()).isInstanceOf(Cmd.None.class);
     assertThat(handler.update(opened.state(), new WindowMessage.ShowEditor()).state().agent())
         .isEqualTo(s.agent());
@@ -84,5 +87,21 @@ class WindowHandlerTest {
     var open = handler.update(closed, dragTo(298)).state();
     assertThat(open.sidebar()).isTrue();
     assertThat(open.sidebarWidth()).isEqualTo(250);
+  }
+
+  /**
+   * In the Agent view the splitter sizes the Agent view's own sidebar, which starts at {@link
+   * Agent#SIDEBAR}, and leaves the Editor view's as it was.
+   */
+  @Example
+  void theAgentViewsSidebarHasAWidthOfItsOwn() {
+    var agent = handler.update(start(), new WindowMessage.ShowAgent()).state();
+    assertThat(agent.agent().sidebar()).isEqualTo(Agent.SIDEBAR);
+    var wider = handler.update(agent, dragTo(348)).state();
+    assertThat(wider.agent().sidebar()).isEqualTo(300);
+    assertThat(wider.sidebarWidth()).isEqualTo(start().sidebarWidth());
+    var editor = handler.update(wider, new WindowMessage.ShowEditor()).state();
+    assertThat(editor.agent().view()).isFalse();
+    assertThat(handler.update(editor, dragTo(348)).state().agent().sidebar()).isEqualTo(300);
   }
 }

@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +81,7 @@ import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.agent.SessionStore;
 import lotus.studio.infrastructure.lsp.FakeDownloads;
@@ -305,6 +307,68 @@ class StudioShotsTest {
           "studio-agent-restored",
           Headless.start(programs.get(), WIDE, text, Platform.MAC).settle(),
           text);
+    }
+  }
+
+  /**
+   * The Agent view's sidebar (ADR 0114): the New Session button, the folder's sessions under its
+   * project with their ages, the one shown selected, the latest eight and Show more; then with more
+   * shown.
+   */
+  @Test
+  void agentSidebar() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var project = Files.createTempDirectory("studio-sidebar").toRealPath();
+    long now = System.currentTimeMillis();
+    var asks =
+        List.of(
+            "Tidy the imports",
+            "Draft the release notes",
+            "Split the parser in two",
+            "Why is the sidebar too narrow?",
+            "Upgrade the build plugin",
+            "Add a section to the README",
+            "Rename the config keys",
+            "Fix the flaky test",
+            "Make the composer wrap long lines",
+            "Rename the tab's text field");
+    long[] ago = {
+      900 * 86_400_000L,
+      800 * 86_400_000L,
+      120 * 86_400_000L,
+      15 * 86_400_000L,
+      2 * 86_400_000L,
+      3 * 3_600_000L,
+      40 * 60_000L,
+      5 * 60_000L,
+      2 * 60_000L,
+      30_000L
+    };
+    for (int i = 0; i < asks.size(); i++) {
+      var id = "s" + (11 + i);
+      var clock = InstantSource.fixed(Instant.ofEpochMilli(now - ago[i]));
+      new SessionStore(folder, clock)
+          .save(Optional.of(project), id, session(id, asks.get(i), "Done."));
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app =
+          Headless.start(program, WIDE, text, Platform.MAC)
+              .settle()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new AgentMessage.Restore(Optional.of(project), List.of("s20"), 0, Map.of()))
+              .settle()
+              .send(new WindowMessage.ShowAgent())
+              .settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-sidebar", app, text);
+      app.send(new AgentMessage.Flip(Agent.sessions(project))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-sidebar-more", app, text);
     }
   }
 
