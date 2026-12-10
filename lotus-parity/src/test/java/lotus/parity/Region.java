@@ -32,7 +32,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
               "title-bar",
               Scene.BASE,
               around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE),
-              Finder.NONE),
+              around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
           new Region(
               "activity-bar",
               Scene.BASE,

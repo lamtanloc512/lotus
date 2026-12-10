@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Role;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.Icons;
@@ -22,9 +24,10 @@ import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
 
 /**
- * The editor area as split panes: each pane a tab strip over its editor ({@link EditorView#pane}),
- * a divider between two panes that drags, and, while a tab is dragged, the zones of each pane it
- * can be dropped on, the one it would land on tinted.
+ * The editor area as split panes: each pane a tab strip over its editor ({@link EditorView#pane})
+ * while the area is split (one pane's pills are in the title bar, {@link #titleStrip}), a divider
+ * between two panes that drags, and, while a tab is dragged, the zones of each pane it can be
+ * dropped on, the one it would land on tinted.
  *
  * <p>Every pane is a layer of one stack, keyed by its id and placed at its room ({@link
  * Panes#rooms}) by spacers that grow by the room's fractions, so a pane's place in the tree does
@@ -37,8 +40,8 @@ public final class PaneView {
 
   private PaneView() {}
 
-  /** How wide a divider's grip is, in spacing units. */
-  private static final float GRIP = 1.5f;
+  /** How wide a divider is, in points: the room between two panes, which its grip covers. */
+  private static final float DIVIDER = 8;
 
   /** A pane's layer's key. */
   public record PaneKey(int leaf) {}
@@ -58,7 +61,8 @@ public final class PaneView {
     var layers = new ArrayList<Node.Keyed<Message>>();
     for (var leaf : p.leaves()) {
       var inside = leaf(s, k, leaf, leaf.id() == p.focusedLeaf().id());
-      layers.add(placed(ui, rooms.get(leaf.id()), inside).key(new PaneKey(leaf.id())));
+      var room = rooms.get(leaf.id());
+      layers.add(placed(ui, room, apart(ui, room, inside)).key(new PaneKey(leaf.id())));
     }
     for (var split : p.splits()) {
       layers.add(
@@ -67,6 +71,20 @@ public final class PaneView {
               .key(new DividerKey(split.id())));
     }
     return new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()).grow(1);
+  }
+
+  /**
+   * {@code inside} with half a divider's room left on each side of {@code room} that meets another
+   * pane, so two panes stand a divider apart with its line in the middle.
+   */
+  private static Node.Box<Message> apart(
+      Ui<Message> ui, Panes.Room room, Node.Box<Message> inside) {
+    float half = DIVIDER / 2;
+    float top = room.y() > 0 ? half : 0;
+    float left = room.x() > 0 ? half : 0;
+    float right = room.x() + room.width() < 1 ? half : 0;
+    float bottom = room.y() + room.height() < 1 ? half : 0;
+    return ui.column(inside.grow(1)).padding(Insets.of(top, right, bottom, left)).passThrough(true);
   }
 
   /**
@@ -100,8 +118,8 @@ public final class PaneView {
     var line = (row ? ui.row().width(1) : ui.row().height(1)).background(t.border());
     var grip =
         (row
-                ? ui.row(ui.spacer(), line, ui.spacer()).width(t.space(GRIP))
-                : ui.column(ui.spacer(), line, ui.spacer()).height(t.space(GRIP)))
+                ? ui.row(ui.spacer(), line, ui.spacer()).width(DIVIDER)
+                : ui.column(ui.spacer(), line, ui.spacer()).height(DIVIDER))
             .passThrough(false)
             .onDrag(split.axis(), d -> new PanesMessage.Resize(split.id(), split.axis(), d));
     var first = ui.column().grow(split.ratio());
@@ -131,39 +149,66 @@ public final class PaneView {
   }
 
   /**
-   * Pane {@code l}'s tab strip: a pill per file it holds, each pressed to show it, closed in this
-   * pane, or dragged; and, when the area is split, a button that closes the pane.
+   * Pane {@code l}'s tab strip while the area is split: its pills, then a button that closes the
+   * pane, on the page's colour in the focused pane and faded in the others, a line under it; an
+   * empty row while the area is one pane, whose pills are in the title bar ({@link #titleStrip}).
    */
   private static Node<Message> strip(Studio s, Kit<Message> k, Panes.Leaf l, boolean focused) {
     var ui = k.ui();
     var t = k.theme();
+    var e = s.editors();
+    if (!e.panes().split()) {
+      return ui.row();
+    }
+    var row =
+        ui.row(
+                pills(s, k, l),
+                ui.spacer(),
+                k.iconButton(
+                    Icons.X, new PanesMessage.ClosePane(l.id()), Kit.Size.XS, "Close Pane"))
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .padding(Insets.symmetric(t.space(1), t.space(2)))
+            .background(focused ? t.background() : t.muted().withAlpha(0.5));
+    return ui.column(landing(s, k, l, row), k.separator()).key(new Panes.StripKey(l.id()));
+  }
+
+  /**
+   * The pills of pane {@code l} as the title bar shows them while the area is one pane: a row the
+   * tabs dragged in it land on.
+   */
+  public static Node<Message> titleStrip(Studio s, Kit<Message> k, Panes.Leaf l) {
+    return landing(s, k, l, pills(s, k, l)).key(new Panes.StripKey(l.id()));
+  }
+
+  /** {@code row}, outlined while a dragged tab would land after the last of pane {@code l}'s. */
+  private static Node.Box<Message> landing(
+      Studio s, Kit<Message> k, Panes.Leaf l, Node.Box<Message> row) {
+    var landing =
+        s.editors()
+            .panes()
+            .drop()
+            .flatMap(Panes.Drop::strip)
+            .filter(x -> x.leaf() == l.id() && x.onto().isEmpty())
+            .isPresent();
+    return landing ? row.border(1, k.theme().primary()) : row;
+  }
+
+  /**
+   * A pill per file pane {@code l} holds, each pressed to show it, closed in this pane, or dragged.
+   */
+  private static Node.Box<Message> pills(Studio s, Kit<Message> k, Panes.Leaf l) {
+    var ui = k.ui();
     var e = s.editors();
     var drop = e.panes().drop();
     var tabs = new ArrayList<Node.Keyed<Message>>();
     for (var file : l.tabs()) {
       e.tab(file).ifPresent(tab -> tabs.add(pill(k, l, tab, drop.filter(d -> lands(d, l, file)))));
     }
-    var pills = ui.row(tabs).gap(t.space(0.5f)).align(Align.CENTER).grow(1).scrollX();
-    var row =
-        (e.panes().split()
-                ? ui.row(
-                    pills,
-                    k.iconButton(
-                        Icons.X, new PanesMessage.ClosePane(l.id()), Kit.Size.XS, "Close Pane"))
-                : ui.row(pills))
-            .gap(t.space(1))
-            .align(Align.CENTER);
-    var landing =
-        drop.flatMap(Panes.Drop::strip)
-            .filter(x -> x.leaf() == l.id() && x.onto().isEmpty())
-            .isPresent();
-    var box =
-        row.padding(Insets.symmetric(t.space(1), t.space(1)))
-            .background(focused ? t.card() : t.muted().withAlpha(0.5));
-    if (landing) {
-      box = box.border(1, t.primary());
-    }
-    return box.key(new Panes.StripKey(l.id()));
+    return ui.row(tabs)
+        .gap(k.theme().space(1))
+        .align(Align.CENTER)
+        .access(Access.of(Role.TAB_LIST).label("Open files"));
   }
 
   private static boolean lands(Panes.Drop d, Panes.Leaf l, Path file) {
@@ -172,6 +217,10 @@ public final class PaneView {
         .isPresent();
   }
 
+  /**
+   * Tab {@code tab}'s pill in pane {@code l}: its file's picture, its name, and a close button, or
+   * a dot while it has unsaved edits, which closes it too.
+   */
   private static Node.Keyed<Message> pill(
       Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
     var t = k.theme();
@@ -180,7 +229,7 @@ public final class PaneView {
     Message close = new PanesMessage.CloseIn(l.id(), file);
     Node<Message> end =
         tab.dirty()
-            ? k.icon(Icons.DOT, 16)
+            ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(close)
             : k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)");
     var pill =
         k.tab(
@@ -190,6 +239,7 @@ public final class PaneView {
                 false,
                 end,
                 (Message) new PanesMessage.ShowIn(l.id(), file))
+            .onMiddlePress(close)
             .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d));
     if (landing.isPresent()) {
       pill = pill.border(1, t.primary());

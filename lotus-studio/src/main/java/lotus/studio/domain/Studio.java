@@ -45,6 +45,7 @@ import lotus.studio.domain.workspace.Workbench;
  * @param lsp what the language servers give: problems, popups, places visited
  * @param preview the Markdown preview beside the editor
  * @param extensions the extensions picker (Open VSX or the installed ones), while open
+ * @param sidebar whether the sidebar (the folder panel, the Git or the Search page) is shown
  */
 public record Studio(
     Settings settings,
@@ -65,7 +66,8 @@ public record Studio(
     GitState git,
     LspState lsp,
     Preview preview,
-    Optional<ExtensionsPanel> extensions) {
+    Optional<ExtensionsPanel> extensions,
+    boolean sidebar) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -109,7 +111,8 @@ public record Studio(
         GitState.NONE,
         LspState.NONE,
         Preview.NONE,
-        Optional.empty());
+        Optional.empty(),
+        true);
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -142,7 +145,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -165,7 +169,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -188,7 +193,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio notice(String n) {
@@ -211,7 +217,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio editors(Editors e) {
@@ -234,7 +241,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio folder(Folder f) {
@@ -257,7 +265,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio commands(Commands c) {
@@ -280,7 +289,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -303,7 +313,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -326,7 +337,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio terminals(Terminals t) {
@@ -349,7 +361,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio tasks(Tasks t) {
@@ -372,7 +385,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio find(Finding f) {
@@ -395,7 +409,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -418,7 +433,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio workbench(Workbench w) {
@@ -441,7 +457,8 @@ public record Studio(
         git,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio git(GitState g) {
@@ -464,7 +481,8 @@ public record Studio(
         g,
         lsp,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio lsp(LspState l) {
@@ -487,7 +505,8 @@ public record Studio(
         git,
         l,
         preview,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio preview(Preview p) {
@@ -510,7 +529,8 @@ public record Studio(
         git,
         lsp,
         p,
-        extensions);
+        extensions,
+        sidebar);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -533,6 +553,31 @@ public record Studio(
         git,
         lsp,
         preview,
-        x);
+        x,
+        sidebar);
+  }
+
+  public Studio sidebar(boolean shown) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        extensions,
+        shown);
   }
 }

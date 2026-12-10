@@ -8,7 +8,6 @@ import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
-import lotus.desktop.WindowOptions.Titlebar;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -35,16 +34,17 @@ import lotus.studio.ui.status.StatusBarView;
 import lotus.studio.ui.tasks.TasksView;
 import lotus.studio.ui.terminal.TerminalView;
 import lotus.studio.ui.theme.PickerView;
+import lotus.studio.ui.window.TitleBarView;
 
 /**
- * Lotus Studio's window, on the window's own colour: the title bar's place at the top, then the
- * activity bar, the sidebar's page as a card, and the content card: the editor's panes (the page
- * while no file is open) with the Markdown preview beside them when open, the terminal panel under
- * them when open, and the status bar at its bottom, in the worn look; over it the Settings page,
- * the theme picker, the extensions picker, the encoding picker, the command palette, Go to File or
- * Run Task when open. The root is always a stack, so a layer opening never moves the page in the
- * tree, and holds the key map's bindings ({@link StudioCommands}), so they work with nothing
- * focused. Pure view.
+ * Lotus Studio's window, on the window's own colour: the title bar at the top ({@link
+ * TitleBarView}), then the activity bar, the sidebar's page as a card while shown, and the content
+ * card: the editor's panes (the page while no file is open) with the Markdown preview beside them
+ * when open, the terminal panel under them when open, and the status bar at its bottom, in the worn
+ * look; over it the Settings page, the theme picker, the extensions picker, the encoding picker,
+ * the command palette, Go to File or Run Task when open. The root is always a stack, so a layer
+ * opening never moves the page in the tree, and holds the key map's bindings ({@link
+ * StudioCommands}), so they work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -69,15 +69,16 @@ public final class StudioView {
     var area = PaneView.area(s, k, page);
     var main =
         PreviewView.side(s, k).map(preview -> ui.row(area, preview)).orElseGet(() -> ui.row(area));
-    var below =
-        ui.row(
-                ActivityBar.view(s, k).key("activity"),
-                card(sidebar(s, k), k).key("sidebar"),
-                ui.row().width(SPLITTER).key("splitter"),
-                content(s, k, main).key("content"))
-            .padding(Insets.of(0, t.space(2), t.space(2), 0));
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    parts.add(ActivityBar.view(s, k).key("activity"));
+    if (s.sidebar()) {
+      parts.add(card(sidebar(s, k), k).key("sidebar"));
+      parts.add(ui.row().width(SPLITTER).key("splitter"));
+    }
+    parts.add(content(s, k, main).key("content"));
+    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), 0));
     layers.add(
-        ui.column(titleBar(k).key("title"), below.grow(1).key("below"))
+        ui.column(TitleBarView.view(s, k).key("title"), below.grow(1).key("below"))
             .background(t.muted())
             .key("window"));
     CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
@@ -105,14 +106,6 @@ public final class StudioView {
    * long line in it never pushes the sidebar.
    */
   static final float CONTENT_BASIS = 360;
-
-  /**
-   * The title bar's place: as high as a drawn title bar, on the window's own colour, dragging the
-   * window. It holds nothing yet; on macOS the window buttons sit over its left end.
-   */
-  private static Node.Box<Message> titleBar(Kit<Message> k) {
-    return k.ui().row().height(Titlebar.HEIGHT).dragWindow();
-  }
 
   /** The page the sidebar shows: the Git page or the Search page while shown, else the files. */
   private static Node<Message> sidebar(Studio s, Kit<Message> k) {

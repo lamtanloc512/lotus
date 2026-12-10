@@ -10,11 +10,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.Optional;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Rect;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.desktop.WindowOptions.Titlebar;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -75,6 +80,31 @@ class StudioTreeTest {
     }
   }
 
+  /**
+   * Right-clicks the folder panel's row named {@code name}: the first text showing it below the
+   * title bar, whose tab pills show the open files' names too.
+   */
+  private static Headless<Studio, Message> rightClickRow(
+      Headless<Studio, Message> app, String name) {
+    var row = below(app.laidOut().root(), name).orElseThrow();
+    return app.rightClick(row.center().x(), row.center().y()).settle();
+  }
+
+  private static Optional<Rect> below(LayoutBox<?> box, String name) {
+    if (box.content() instanceof Node.Text<?> t
+        && t.content().equals(name)
+        && box.bounds().y() >= Titlebar.HEIGHT) {
+      return Optional.of(box.bounds());
+    }
+    for (var c : box.children()) {
+      var found = below(c, name);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return Optional.empty();
+  }
+
   private Headless<Studio, Message> open() {
     var app =
         Headless.start(programs.get(), Size.of(1000, 700), TextMeasurer.monospace(), Platform.MAC)
@@ -117,7 +147,7 @@ class StudioTreeTest {
     var app = open();
     var notes = project.resolve("notes.txt");
     app.send(new EditorMessage.Open(notes)).settle();
-    app.rightClick("notes.txt").settle().clickOn("Rename…").settle();
+    rightClickRow(app, "notes.txt").clickOn("Rename…").settle();
     app.send(new PanelMessage.Typed("ideas.txt")).settle().key("enter").settle();
     var ideas = project.resolve("ideas.txt");
     assertThat(ideas).exists();
@@ -132,12 +162,12 @@ class StudioTreeTest {
     var app = open();
     var notes = project.resolve("notes.txt");
     app.send(new EditorMessage.Open(notes)).settle();
-    app.rightClick("notes.txt").settle().clickOn("Delete…").settle();
+    rightClickRow(app, "notes.txt").clickOn("Delete…").settle();
     assertThat(app.dump()).contains("text \"Delete notes.txt?\"");
     assertThat(notes).exists();
     app.clickOn("Cancel").settle().advance(Duration.ofSeconds(1)).settle();
     assertThat(notes).exists();
-    app.rightClick("notes.txt").settle().clickOn("Delete…").settle();
+    rightClickRow(app, "notes.txt").clickOn("Delete…").settle();
     app.press("Delete").settle();
     assertThat(notes).doesNotExist();
     assertThat(app.state().editors().tab(notes))

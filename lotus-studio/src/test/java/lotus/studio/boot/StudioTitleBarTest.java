@@ -1,0 +1,136 @@
+package lotus.studio.boot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import lotus.api.Node;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.core.Headless;
+import lotus.core.LayoutBox;
+import lotus.core.Rect;
+import lotus.core.Size;
+import lotus.core.TextMeasurer;
+import lotus.desktop.WindowOptions.Titlebar;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Panes;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.workspace.WorkspaceStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The title bar end to end, headless: the open files' pills sit in it while the editor is one pane,
+ * and move to each pane's own strip when it splits; a pill pressed there shows its file and its
+ * close button closes it; the sidebar toggle hides and shows the sidebar; the Agent side of the
+ * switch says it is not here yet.
+ */
+@QuarkusTest
+class StudioTitleBarTest {
+
+  @Inject StudioHome folder;
+  @Inject Instance<Program<Studio, Message>> programs;
+  @Inject WorkspaceStore store;
+
+  private Path project;
+  private Path a;
+  private Path b;
+
+  @BeforeEach
+  void make() throws IOException {
+    store.flush();
+    delete(folder.root());
+    project = Files.createTempDirectory("studio-title").toRealPath();
+    a = project.resolve("a.txt");
+    b = project.resolve("b.txt");
+    Files.writeString(a, "one\n");
+    Files.writeString(b, "bee\n");
+  }
+
+  @AfterEach
+  void clean() throws IOException {
+    store.flush();
+    delete(project);
+    delete(folder.root());
+  }
+
+  private static void delete(Path dir) throws IOException {
+    if (Files.exists(dir)) {
+      try (var walk = Files.walk(dir)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  private Headless<Studio, Message> opened() {
+    return Headless.start(
+            programs.get(), Size.of(1000, 700), TextMeasurer.monospace(), Platform.MAC)
+        .settle()
+        .send(new FilesMessage.Open(project))
+        .settle()
+        .send(new FilesMessage.Select(a))
+        .settle()
+        .send(new FilesMessage.Select(b))
+        .settle();
+  }
+
+  /** The bounds of every box keyed with a tab's pill, in tree order. */
+  private static List<Rect> pills(Headless<Studio, Message> app) {
+    var out = new ArrayList<Rect>();
+    collect(app.laidOut().root(), out);
+    return out;
+  }
+
+  private static void collect(LayoutBox<?> box, List<Rect> out) {
+    if (box.node() instanceof Node.Keyed<?> k && k.key().value() instanceof Panes.TabKey) {
+      out.add(box.bounds());
+    }
+    for (var c : box.children()) {
+      collect(c, out);
+    }
+  }
+
+  @Test
+  void thePillsSitInTheTitleBarUntilTheEditorSplits() {
+    var app = opened();
+    var one = pills(app);
+    assertThat(one).hasSize(2).allMatch(r -> r.y() + r.height() <= Titlebar.HEIGHT);
+    app.key("mod-backslash").settle();
+    var split = pills(app);
+    assertThat(split).hasSize(3).allMatch(r -> r.y() >= Titlebar.HEIGHT);
+  }
+
+  @Test
+  void aPillInTheTitleBarShowsItsFileAndClosesIt() {
+    var app = opened();
+    app.clickOn("a.txt").settle();
+    assertThat(app.state().editors().current().orElseThrow().file()).isEqualTo(a);
+    var pill = pills(app).getFirst();
+    app.click(pill.x() + pill.width() - 12, pill.y() + pill.height() / 2).settle();
+    assertThat(app.state().editors().tabs()).hasSize(1);
+  }
+
+  @Test
+  void theSidebarTogglesAndTheAgentViewIsNotHereYet() {
+    var app = opened();
+    assertThat(app.dump()).contains("PROJECT");
+    app.key("mod-b").settle();
+    assertThat(app.state().sidebar()).isFalse();
+    assertThat(app.dump()).doesNotContain("PROJECT");
+    app.key("mod-b").settle();
+    assertThat(app.dump()).contains("PROJECT");
+    app.clickOn("Agent").settle();
+    assertThat(app.state().notice()).contains("Agent view");
+  }
+}
