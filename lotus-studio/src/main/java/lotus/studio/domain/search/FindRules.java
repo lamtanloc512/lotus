@@ -16,7 +16,8 @@ import lotus.studio.domain.editor.Tab;
  *
  * <p>Laws ({@code FindRulesTest}): next from a match selects the following match, wrapping round;
  * previous undoes next; replace all leaves no match of a find whose replacement holds none and
- * counts what it replaced; closing keeps the find text for the next opening.
+ * counts what it replaced; closing keeps the find text for the next opening; searching in the
+ * selection twice searches the whole file again, and while on every match lies in the selection.
  */
 public final class FindRules {
 
@@ -68,6 +69,37 @@ public final class FindRules {
     return search(
         s.find(f.bar(f.bar().open(true).find(find.options(find.options().flip(option)))))
             .notice(""));
+  }
+
+  /**
+   * Searching only the selection switched: on, the shown file's selection, unless it is only the
+   * match the bar selected, becomes the span searched; off, the whole file is. With nothing
+   * selected it stays off and says to select first. The bar opens if it was closed.
+   */
+  public static Studio inSelection(Studio s) {
+    var f = s.find();
+    var find = f.bar().find();
+    var o = find.options();
+    var opened = s.find(f.bar(f.bar().open(true)));
+    var span =
+        o.within().isPresent() ? Optional.<TextRange>empty() : doc(s).flatMap(d -> selection(s, d));
+    if (o.within().isEmpty() && span.isEmpty()) {
+      return opened.notice("Select some text first to search in it");
+    }
+    var bar = opened.find().bar();
+    return search(opened.find(opened.find().bar(bar.find(find.options(o.within(span))))))
+        .notice("");
+  }
+
+  /** The selection of {@code d}, unless it is only the match the bar selected. */
+  private static Optional<TextRange> selection(Studio s, Tab.Doc d) {
+    var c = d.caret();
+    if (c.selected() == 0) {
+      return Optional.empty();
+    }
+    var r = new TextRange(c.start(), c.end());
+    var found = s.find().reveal().filter(v -> v.file().equals(d.file())).map(Reveal::range);
+    return found.filter(r::equals).isPresent() ? Optional.empty() : Optional.of(r);
   }
 
   /** The replacement became {@code text}. */
@@ -138,9 +170,10 @@ public final class FindRules {
             replaced ->
                 replaced
                     .map(text -> {
-                      int after = at.end() + text.length() - d.text().length();
-                      var edited = edited(s, d, text);
-                      return Search.next(text, bar.find(), after)
+                      int delta = text.length() - d.text().length();
+                      int after = at.end() + delta;
+                      var edited = shifted(edited(s, d, text), delta);
+                      return Search.next(text, edited.find().bar().find(), after)
                           .fold(r -> found(edited, d, r, false), err -> edited);
                     })
                     .orElseGet(() -> next(s)),
@@ -158,10 +191,21 @@ public final class FindRules {
     return Search.replaceAll(d.text().toString(), bar.find(), bar.replace())
         .fold(
             done ->
-                (done.count() == 0 ? s : edited(s, d, done.text()))
+                (done.count() == 0
+                        ? s
+                        : shifted(
+                            edited(s, d, done.text()), done.text().length() - d.text().length()))
                     .notice(
                         "Replaced " + done.count() + (done.count() == 1 ? " match" : " matches")),
             err -> s.notice("Cannot replace: " + err));
+  }
+
+  /**
+   * {@code s} with the span searched grown by {@code delta}, the text having grown so inside it.
+   */
+  private static Studio shifted(Studio s, int delta) {
+    var bar = s.find().bar();
+    return s.find(s.find().bar(bar.find(bar.find().options(bar.find().options().shift(delta)))));
   }
 
   private static Studio edited(Studio s, Tab.Doc d, String text) {

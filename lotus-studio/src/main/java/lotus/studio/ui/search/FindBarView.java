@@ -4,13 +4,11 @@ import java.util.List;
 import java.util.Optional;
 import lotus.api.Access;
 import lotus.api.Align;
-import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Result;
 import lotus.api.Role;
 import lotus.api.Style;
 import lotus.api.TextRange;
-import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -21,11 +19,12 @@ import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.search.Search;
 
 /**
- * The find bar over the shown file while it is open: the find field with the count of matches, the
- * match case, whole word and regular expression switches, previous and next, and, for Replace, the
- * replace field with Replace and All. Enter finds the next match, Shift-Enter the previous, Escape
- * closes it. The editor under it marks the matches (at most {@link FindRules#MARKED}) and selects
- * the one found. Pure view; the matches are worked out once per text and find ({@link FindMarks}).
+ * The find bar over the shown file while it is open: the find and replace fields, then the match
+ * case, whole word, regular expression and in-selection switches, Previous, Next, Replace and All,
+ * the count of matches (or why the find is not one) and the close button. Enter finds the next
+ * match, Shift-Enter the previous, Escape closes it. The editor under it marks the matches (at most
+ * {@link FindRules#MARKED}) and selects the one found. Pure view; the matches are worked out once
+ * per text and find ({@link FindMarks}).
  */
 public final class FindBarView {
 
@@ -41,97 +40,69 @@ public final class FindBarView {
     var ui = k.ui();
     var t = k.theme();
     var find = bar.find();
+    var o = find.options();
     var found = FindMarks.of(shown.get().text(), find);
     var error = found instanceof Result.Err<List<TextRange>>(var why) ? why : null;
     int count = found instanceof Result.Ok<List<TextRange>>(var list) ? list.size() : 0;
     var counted =
-        find.isEmpty()
+        find.isEmpty() || error != null
             ? ""
-            : error != null
-                ? error
-                : count == 0
-                    ? "No results"
-                    : count >= FindRules.COUNTED
-                        ? FindRules.COUNTED + "+ matches"
-                        : count + (count == 1 ? " match" : " matches");
+            : count == 0
+                ? "No matches"
+                : count >= FindRules.COUNTED
+                    ? FindRules.COUNTED + "+ matches"
+                    : count + (count == 1 ? " match" : " matches");
     var input =
-        k.input(find.text(), "Find", FindMessage.Typed::new, true, Kit.Size.SM, "Find")
-            .width(0)
-            .grow(1);
+        k.input(find.text(), "Find", FindMessage.Typed::new, true, Kit.Size.SM).width(0).grow(1);
     if (error != null) {
       input = input.border(1, t.destructive());
     }
-    var o = find.options();
     var options =
         k.segmented(
             k.segment(
-                "Aa",
-                o.matchCase(),
-                (Message) new FindMessage.Toggle(Search.Option.MATCH_CASE),
-                Kit.Size.SM),
+                "Aa", o.matchCase(), (Message) new FindMessage.Toggle(Search.Option.MATCH_CASE)),
             k.segment(
-                "ab",
-                o.wholeWord(),
-                (Message) new FindMessage.Toggle(Search.Option.WHOLE_WORD),
-                Kit.Size.SM),
+                "Word", o.wholeWord(), (Message) new FindMessage.Toggle(Search.Option.WHOLE_WORD)),
+            k.segment(".*", o.regex(), (Message) new FindMessage.Toggle(Search.Option.REGEX)),
             k.segment(
-                ".*",
-                o.regex(),
-                (Message) new FindMessage.Toggle(Search.Option.REGEX),
-                Kit.Size.SM));
-    var findRow =
+                "Selection", o.within().isPresent(), (Message) new FindMessage.InSelection()));
+    var inputs =
         ui.row(
                 input,
-                k.text(counted, Type.XS)
-                    .color(error != null ? t.destructive() : t.mutedForeground())
-                    .maxLines(1)
-                    .width(110),
-                options,
-                k.iconButton(
-                    Icons.ARROW_UP,
-                    (Message) new FindMessage.Previous(),
-                    Kit.Size.SM,
-                    "Previous Match (⇧⌘G)"),
-                k.iconButton(
-                    Icons.ARROW_DOWN,
-                    (Message) new FindMessage.Next(),
-                    Kit.Size.SM,
-                    "Next Match (⌘G)"),
-                k.iconButton(Icons.X, (Message) new FindMessage.Close(), Kit.Size.SM, "Close"))
-            .gap(t.space(1))
+                k.input(bar.replace(), "Replace with", FindMessage.ReplaceTyped::new, Kit.Size.SM)
+                    .width(0)
+                    .grow(1))
+            .gap(t.space(2))
             .align(Align.CENTER);
-    var rows = ui.column(findRow).gap(t.space(1));
-    if (bar.replacing()) {
-      rows =
-          ui.column(
-                  findRow,
-                  ui.row(
-                          k.input(
-                                  bar.replace(),
-                                  "Replace",
-                                  FindMessage.ReplaceTyped::new,
-                                  Kit.Size.SM,
-                                  "Replace")
-                              .width(0)
-                              .grow(1),
-                          k.button(
-                              "Replace",
-                              (Message) new FindMessage.ReplaceOne(),
-                              Kit.Variant.SECONDARY,
-                              Kit.Size.SM),
-                          k.button(
-                              "All",
-                              (Message) new FindMessage.ReplaceAll(),
-                              Kit.Variant.SECONDARY,
-                              Kit.Size.SM))
-                      .gap(t.space(1))
-                      .align(Align.CENTER))
-              .gap(t.space(1));
-    }
+    var actions =
+        ui.row(
+                options,
+                k.button(
+                    "Previous",
+                    (Message) new FindMessage.Previous(),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.SM),
+                k.button(
+                    "Next", (Message) new FindMessage.Next(), Kit.Variant.SECONDARY, Kit.Size.SM),
+                k.button(
+                    "Replace",
+                    (Message) new FindMessage.ReplaceOne(),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.SM),
+                k.button(
+                    "All",
+                    (Message) new FindMessage.ReplaceAll(),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.SM),
+                error != null
+                    ? k.text(error, Type.XS).color(t.destructive()).maxLines(1).grow(1)
+                    : k.text(counted, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1),
+                k.button("×", (Message) new FindMessage.Close(), Kit.Variant.GHOST, Kit.Size.SM))
+            .gap(t.space(2))
+            .align(Align.CENTER);
     return Optional.of(
-        rows.padding(Insets.symmetric(t.space(1), t.space(2)))
-            .background(t.card())
-            .border(1, t.border())
+        ui.column(inputs, actions)
+            .gap(t.space(2))
             .onKey("enter", (Message) new FindMessage.Next())
             .onKey("shift-enter", (Message) new FindMessage.Previous())
             .onKey("escape", (Message) new FindMessage.Close())

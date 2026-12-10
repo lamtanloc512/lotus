@@ -65,6 +65,14 @@ class FindHandlerTest {
     assertThat(s.find().bar().open()).isFalse();
   }
 
+  @Example
+  void inSelectionOpensTheBarAndAsksNothing() {
+    var next = handler.update(withFile("x"), new FindMessage.InSelection());
+    assertThat(next.cmd().leaves()).isEmpty();
+    assertThat(next.state().find().bar().open()).isTrue();
+    assertThat(next.state().notice()).isEqualTo("Select some text first to search in it");
+  }
+
   /** Law: each reveal has a token greater than every one before, so it selects again. */
   @Property
   void eachRevealHasANewToken(@ForAll @IntRange(min = 1, max = 20) int times) {

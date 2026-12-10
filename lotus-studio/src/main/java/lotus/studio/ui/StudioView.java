@@ -19,6 +19,7 @@ import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
+import lotus.studio.ui.editor.EditorBars;
 import lotus.studio.ui.encoding.EncodingPickerView;
 import lotus.studio.ui.extensions.ExtensionsView;
 import lotus.studio.ui.files.FolderView;
@@ -28,7 +29,6 @@ import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.SymbolsView;
 import lotus.studio.ui.markdown.PreviewView;
 import lotus.studio.ui.panes.PaneView;
-import lotus.studio.ui.quickopen.QuickOpenView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
 import lotus.studio.ui.status.StatusBarView;
@@ -38,13 +38,13 @@ import lotus.studio.ui.theme.PickerView;
 
 /**
  * Lotus Studio's window, on the window's own colour: the title bar's place at the top, then the
- * activity bar, the sidebar's page as a card, and the content card: the editor's panes (the page
- * while no file is open) with the Markdown preview beside them when open, the terminal panel under
- * them when open, and the status bar at its bottom, in the worn look; over it the Settings page,
- * the theme picker, the extensions picker, the encoding picker, the command palette, Go to File or
- * Run Task when open. The root is always a stack, so a layer opening never moves the page in the
- * tree, and holds the key map's bindings ({@link StudioCommands}), so they work with nothing
- * focused. Pure view.
+ * activity bar, the sidebar's page as a card, and the content card: Go to File or the find bar
+ * across its top when open ({@link EditorBars}), the editor's panes (the page while no file is
+ * open) with the Markdown preview beside them when open, the terminal panel under them when open,
+ * and the status bar at its bottom, in the worn look; over it the Settings page, the theme picker,
+ * the extensions picker, the encoding picker, the command palette or Run Task when open. The root
+ * is always a stack, so a layer opening never moves the page in the tree, and holds the key map's
+ * bindings ({@link StudioCommands}), so they work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -86,7 +86,6 @@ public final class StudioView {
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
     EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
-    QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
     TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
     SymbolsView.layer(s, k).ifPresent(l -> layers.add(l.key("symbols")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
@@ -136,17 +135,20 @@ public final class StudioView {
   }
 
   /**
-   * The content card: {@code main}, the terminal panel under it when open, and the status bar at
-   * the bottom. Always a column, so the panel opening never moves the editor in the tree.
+   * The content card: the editor's bar, {@code main}, the terminal panel under it when open, and
+   * the status bar at the bottom. Always a column, so the panel opening never moves the editor in
+   * the tree.
    */
   private static Node.Box<Message> content(Studio s, Kit<Message> k, Node.Box<Message> main) {
     var ui = k.ui();
     var panel = TerminalView.panel(s, k);
     var status = StatusBarView.view(s, k).key("status");
+    var bar = EditorBars.view(s, k);
     var column =
         panel.isPresent()
-            ? ui.column(main.grow(1).key("main"), panel.get().key("terminal"), status)
-            : ui.column(main.grow(1).key("main"), status);
+            ? ui.column(
+                bar.key("bar"), main.grow(1).key("main"), panel.get().key("terminal"), status)
+            : ui.column(bar.key("bar"), main.grow(1).key("main"), status);
     return card(column.grow(1).width(CONTENT_BASIS), k);
   }
 

@@ -28,6 +28,9 @@ public sealed interface FindMessage extends Message {
   /** Switch {@code option}; the bar opens if it was closed. */
   record Toggle(Search.Option option) implements FindMessage {}
 
+  /** Search only the selection, or the whole file again; the bar opens if it was closed. */
+  record InSelection() implements FindMessage {}
+
   /** Select the next match (⌘G, Enter). */
   record Next() implements FindMessage {}
 

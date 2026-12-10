@@ -50,18 +50,13 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
               Scene.BASE,
               around(keyed("caret"::equals), r -> r.width() >= WIDE),
               around(keyed("caret"::equals), r -> r.width() >= WIDE)),
-          new Region(
-              "find-bar", Scene.FIND, key("FIND"), around(text("Aa"), r -> r.width() >= WIDE)),
+          new Region("find-bar", Scene.FIND, key("FIND"), key("find-bar")),
           new Region(
               "command-palette",
               Scene.PALETTE,
               inside(keyed("palette"::equals), shaped(Region::card)),
               inside(keyed("palette"::equals), shaped(Region::card))),
-          new Region(
-              "go-to-file",
-              Scene.GO_TO_FILE,
-              key("QUICK_OPEN"),
-              inside(keyed("quick-open"::equals), shaped(Region::card))),
+          new Region("go-to-file", Scene.GO_TO_FILE, key("QUICK_OPEN"), key("go-to-file")),
           new Region(
               "settings",
               Scene.SETTINGS,

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Optional;
 import lotus.api.Result;
 import lotus.api.TextRange;
 import net.jqwik.api.Arbitraries;
@@ -52,6 +53,32 @@ class SearchLawsTest {
       assertThat(r.end()).isGreaterThan(r.start()).isLessThanOrEqualTo(text.length());
       end = r.end();
     }
+  }
+
+  /**
+   * Law: the matches of a plain find within a span are the matches in the span's own text, moved to
+   * where the span starts.
+   */
+  @Property
+  void matchesWithinASpanAreTheSpansOwn(
+      @ForAll("texts") String text, @ForAll("words") String word, @ForAll int a, @ForAll int b) {
+    int from = Math.floorMod(a, text.length() + 1);
+    int to = from + Math.floorMod(b, text.length() - from + 1);
+    var span = new TextRange(from, to);
+    var within =
+        ok(
+            Search.all(
+                text,
+                new Search.Find(word, Search.Options.DEFAULT.within(Optional.of(span))),
+                1000));
+    var own =
+        ok(
+                Search.all(
+                    text.substring(from, to), new Search.Find(word, Search.Options.DEFAULT), 1000))
+            .stream()
+            .map(r -> new TextRange(r.start() + from, r.end() + from))
+            .toList();
+    assertThat(within).isEqualTo(own);
   }
 
   /** Law: with no option on, matches are exactly where the text holds the word, ignoring case. */
