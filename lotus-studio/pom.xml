@@ -51,6 +51,12 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <!-- the terminal panel's programs on pseudo-terminals -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-process</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <!-- the layers' rules (ADR 0110) as ArchUnit rules over the compiled classes -->
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit-junit5</artifactId>

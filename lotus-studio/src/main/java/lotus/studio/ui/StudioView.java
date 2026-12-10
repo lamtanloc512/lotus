@@ -19,13 +19,16 @@ import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.quickopen.QuickOpenView;
+import lotus.studio.ui.tasks.TasksView;
+import lotus.studio.ui.terminal.TerminalView;
 import lotus.studio.ui.theme.PickerView;
 
 /**
- * Lotus Studio's window: the folder panel beside the editor (the page while no file is open), in
- * the worn look, and over it the theme picker, the command palette or Go to File when open. The
- * root is always a stack, so a layer opening never moves the page in the tree, and holds the key
- * map's bindings ({@link StudioCommands}), so they work with nothing focused. Pure view.
+ * Lotus Studio's window: the folder panel beside the editor (the page while no file is open), the
+ * terminal panel under them when open, in the worn look, and over it the theme picker, the command
+ * palette, Go to File or Run Task when open. The root is always a stack, so a layer opening never
+ * moves the page in the tree, and holds the key map's bindings ({@link StudioCommands}), so they
+ * work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -48,12 +51,27 @@ public final class StudioView {
             .grow(1)
             .background(t.background());
     var layers = new ArrayList<Node.Keyed<Message>>();
-    layers.add(ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page)).grow(1).key("window"));
+    layers.add(withPanel(s, k, ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page))));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
     QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
+    TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
+  }
+
+  /**
+   * The window's page: {@code main} over the terminal panel when it is open. Always a column, so
+   * the panel opening never moves the editor in the tree.
+   */
+  private static Node.Keyed<Message> withPanel(Studio s, Kit<Message> k, Node.Box<Message> main) {
+    var ui = k.ui();
+    var panel = TerminalView.panel(s, k);
+    return (panel.isPresent()
+            ? ui.column(main.grow(1).key("main"), panel.get().key("terminal"))
+            : ui.column(main.grow(1).key("main")))
+        .grow(1)
+        .key("window");
   }
 
   /**
