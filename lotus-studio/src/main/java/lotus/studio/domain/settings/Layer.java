@@ -10,10 +10,10 @@ import java.util.TreeMap;
  * over the user's. Only the settings kept per project ({@link #PER_PROJECT}) are held, each at a
  * value its setting allows. Value type.
  *
- * <p>A monoid ({@code LayerLawsTest}): {@link #EMPTY} is the identity of {@link #combine}, which
- * is associative; in {@code a.combine(b)} a key {@code b} sets wins. {@link #over} puts a layer's
- * values over some settings: every key it sets reads as it sets it, every other key as the
- * settings had it, and {@code a.combine(b).over(s)} is {@code b.over(a.over(s))}.
+ * <p>A monoid ({@code LayerLawsTest}): {@link #EMPTY} is the identity of {@link #combine}, which is
+ * associative; in {@code a.combine(b)} a key {@code b} sets wins. {@link #over} puts a layer's
+ * values over some settings: every key it sets reads as it sets it, every other key as the settings
+ * had it, and {@code a.combine(b).over(s)} is {@code b.over(a.over(s))}.
  *
  * @param values the value of each setting it sets, by key
  */

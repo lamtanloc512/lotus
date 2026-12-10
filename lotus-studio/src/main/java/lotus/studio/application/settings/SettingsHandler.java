@@ -26,8 +26,8 @@ import lotus.studio.domain.theme.ThemeMessage;
  * SettingsCatalog#set}), which applies at once and is written for the next launch. A value no
  * setting allows changes nothing and writes nothing. The settings files open in an editor; the
  * user's {@code settings.json}, changed there, sets every setting ({@link SettingsJson#apply}).
- * Reset all asks first, then puts every setting back to its default, the look and folder kept.
- * The open folder's {@code .lotuspad/settings.json}, read as the folder opens and again whenever it
+ * Reset all asks first, then puts every setting back to its default, the look and folder kept. The
+ * open folder's {@code .lotuspad/settings.json}, read as the folder opens and again whenever it
  * changes, sets the settings kept per project over the user's ({@link Layer}); a file read for a
  * folder no longer open changes nothing.
  */
@@ -81,8 +81,7 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
                       s, Requests.ask(new OpenProjectSettings(root), SettingsMessage.Ready::new)))
               .orElseGet(() ->
                   Next.of(
-                      s.notice(
-                          "Open a folder first: a project's settings belong to its folder")));
+                      s.notice("Open a folder first: a project's settings belong to its folder")));
       case SettingsMessage.ProjectRead(var root, var text, var edited) -> {
         if (!s.folder().root().equals(root)) {
           yield Next.of(s);

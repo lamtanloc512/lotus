@@ -50,6 +50,22 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                   ? start(s, "Terminal", Optional.empty())
                   : Next.of(s.terminals(TerminalRules.picked(p, p.active())));
       case TerminalMessage.NewShell() -> start(s, "Terminal", Optional.empty());
+      case TerminalMessage.Restore(var folders, var shown, var open) -> {
+        if (!p.tabs().isEmpty() || folders.isEmpty()) {
+          yield Next.of(s);
+        }
+        var next = s;
+        Cmd<Message> cmd = Cmd.none();
+        int first = p.nextId();
+        for (var folder : folders) {
+          var started = start(next, "Terminal", Optional.empty(), folder);
+          next = started.state();
+          cmd = cmd.combine(started.cmd());
+        }
+        var t = next.terminals();
+        var picked = TerminalRules.picked(t, first + Math.clamp(shown, 0, folders.size() - 1));
+        yield Next.of(next.terminals(picked.open(open)), cmd);
+      }
       case TerminalMessage.Run(var title, var line) -> start(s, title, Optional.of(line));
       case TerminalMessage.Pick(var id) -> Next.of(s.terminals(TerminalRules.picked(p, id)));
       case TerminalMessage.Close(var id) ->
@@ -163,9 +179,13 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
 
   /** A new tab running {@code line} (a shell when empty) in the open folder, shown. */
   private static Next<Studio, Message> start(Studio s, String title, Optional<String> line) {
+    return start(s, title, line, s.folder().root());
+  }
+
+  private static Next<Studio, Message> start(
+      Studio s, String title, Optional<String> line, Optional<Path> folder) {
     var p = s.terminals();
     int id = p.nextId();
-    Optional<Path> folder = s.folder().root();
     var size = TermSize.FIRST;
     return Next.of(
         s.terminals(TerminalRules.started(p, title, folder, line)),

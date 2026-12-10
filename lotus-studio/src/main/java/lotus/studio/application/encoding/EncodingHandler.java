@@ -87,6 +87,9 @@ public final class EncodingHandler implements Handler<EncodingMessage> {
     }
     var file = d.file();
     var charset = encoding.charset();
+    if (d.untitled()) {
+      return Next.of(closed.editors(EditorRules.doc(s.editors(), file, x -> x.charset(charset))));
+    }
     if (picker.get().mode() == EncodingPicker.Mode.SAVE) {
       return Next.of(
           closed,

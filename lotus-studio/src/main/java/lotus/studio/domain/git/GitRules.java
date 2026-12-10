@@ -155,7 +155,7 @@ public final class GitRules {
     var ask = new ArrayList<Tab.Doc>();
     var settle = new ArrayList<Tab.Doc>();
     for (var t : after) {
-      if (!(t instanceof Tab.Doc d)) {
+      if (!(t instanceof Tab.Doc d) || d.untitled()) {
         continue;
       }
       var path = d.file();
@@ -187,7 +187,7 @@ public final class GitRules {
   private static int docs(List<Tab> tabs) {
     int n = 0;
     for (var t : tabs) {
-      if (t instanceof Tab.Doc) {
+      if (t instanceof Tab.Doc && !t.untitled()) {
         n++;
       }
     }

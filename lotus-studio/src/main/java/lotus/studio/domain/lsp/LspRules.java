@@ -78,7 +78,7 @@ public final class LspRules {
   private static Map<Path, Tab.Doc> docs(List<Tab> tabs) {
     var out = new LinkedHashMap<Path, Tab.Doc>();
     for (var t : tabs) {
-      if (t instanceof Tab.Doc d) {
+      if (t instanceof Tab.Doc d && !d.untitled()) {
         out.put(d.file(), d);
       }
     }

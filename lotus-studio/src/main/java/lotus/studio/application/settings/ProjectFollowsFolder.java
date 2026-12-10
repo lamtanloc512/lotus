@@ -10,9 +10,9 @@ import lotus.studio.domain.settings.Layer;
 import lotus.studio.domain.settings.SettingsMessage;
 
 /**
- * A project's settings follow the open folder: when another folder opens, the settings the last
- * one set are dropped at once, and the new one's {@code .lotuspad/settings.json} is read and
- * followed ({@link FollowProject}); with no folder, none is followed.
+ * A project's settings follow the open folder: when another folder opens, the settings the last one
+ * set are dropped at once, and the new one's {@code .lotuspad/settings.json} is read and followed
+ * ({@link FollowProject}); with no folder, none is followed.
  *
  * <p>Law: a message that leaves the folder as it was leaves the answer as it was.
  */
