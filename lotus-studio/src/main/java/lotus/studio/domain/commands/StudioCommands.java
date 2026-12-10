@@ -53,6 +53,29 @@ public final class StudioCommands {
               "Close Tab",
               "File",
               s -> s.editors().current().map(t -> new EditorMessage.CloseShown())),
+          Command.<Studio, Message>send(
+              PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
+          Command.<Studio, Message>send(
+              "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
+          Command.<Studio, Message>send(
+              "view.terminal", "Toggle Terminal", "View", new TerminalMessage.Toggle()),
+          Command.<Studio, Message>send(
+              "terminal.new", "New Terminal", "Terminal", new TerminalMessage.NewShell()),
+          Command.<Studio, Message>when(
+              "task.run",
+              "Run Task…",
+              "Terminal",
+              s -> s.folder().root().map(r -> new TasksMessage.Show())),
+          Command.<Studio, Message>when(
+              "task.tests",
+              "Run Tests",
+              "Terminal",
+              s -> s.folder().root().map(r -> new TasksMessage.RunTests())),
+          Command.<Studio, Message>when(
+              "task.rerun",
+              "Rerun Last Task",
+              "Terminal",
+              s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())),
           Command.<Studio, Message>when(
               "find.show", "Find", "Find", s -> doc(s, new FindMessage.Show(false))),
           Command.<Studio, Message>when(
@@ -80,30 +103,7 @@ public final class StudioCommands {
               "find.in-files",
               "Find in Files…",
               "Find",
-              s -> s.folder().root().map(r -> new ProjectSearchMessage.Show())),
-          Command.<Studio, Message>send(
-              PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
-          Command.<Studio, Message>send(
-              "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
-          Command.<Studio, Message>send(
-              "view.terminal", "Toggle Terminal", "View", new TerminalMessage.Toggle()),
-          Command.<Studio, Message>send(
-              "terminal.new", "New Terminal", "Terminal", new TerminalMessage.NewShell()),
-          Command.<Studio, Message>when(
-              "task.run",
-              "Run Task…",
-              "Terminal",
-              s -> s.folder().root().map(r -> new TasksMessage.Show())),
-          Command.<Studio, Message>when(
-              "task.tests",
-              "Run Tests",
-              "Terminal",
-              s -> s.folder().root().map(r -> new TasksMessage.RunTests())),
-          Command.<Studio, Message>when(
-              "task.rerun",
-              "Rerun Last Task",
-              "Terminal",
-              s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())));
+              s -> s.folder().root().map(r -> new ProjectSearchMessage.Show())));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
@@ -115,6 +115,11 @@ public final class StudioCommands {
           List.of("file.go-to-file", "mod-p", "mod-p"),
           List.of("file.save", "mod-s", "mod-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
+          List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
+          List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
+          List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
+          List.of("terminal.new", "ctrl-shift-backquote", "ctrl-shift-backquote"),
+          List.of("task.run", "mod-shift-r", "mod-shift-r"),
           List.of("find.show", "mod-f", "mod-f"),
           List.of("find.replace", "mod-alt-f", "mod-h"),
           List.of("find.next", "mod-g|f3", "f3"),
@@ -122,12 +127,7 @@ public final class StudioCommands {
           List.of("find.match-case", "mod-alt-c", "alt-c"),
           List.of("find.whole-word", "mod-alt-w", "alt-w"),
           List.of("find.regex", "mod-alt-r", "alt-r"),
-          List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
-          List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
-          List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
-          List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
-          List.of("terminal.new", "ctrl-shift-backquote", "ctrl-shift-backquote"),
-          List.of("task.run", "mod-shift-r", "mod-shift-r"));
+          List.of("find.in-files", "mod-shift-f", "mod-shift-f"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
 

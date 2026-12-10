@@ -27,7 +27,7 @@ import lotus.studio.ui.search.FindBarView;
  * The editor beside the folder panel: a strip of tabs over the file shown, a bar asking whether to
  * save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer from
  * the editor too, and a bar when the shown file changed on disk while edited (Reload or Keep Mine)
- * or is gone from the disk. Each file is coloured by its language in the worn look's syntax
+ * or is gone from the disk, and the find bar while open ({@link FindBarView}). Each file is coloured by its language in the worn look's syntax
  * colours, so wearing another theme recolours the open files. Each file's editor is keyed by its
  * path, so a file opens at its top and keeps its caret, scroll and undo while another tab is shown;
  * the caret is sent to the state for the status bar. A picture shows in its own tab. Pure view.
