@@ -173,6 +173,7 @@ public final class SettingsView {
             switch (page.section()) {
               case GENERAL -> general(k);
               case APPEARANCE -> appearance(s, k);
+              case SERVERS -> ServersPage.section(s, k);
               default -> List.<Node<Message>>of();
             });
     out.addAll(grouped(s, SettingsCatalog.on(page.section()), k, false));
@@ -300,8 +301,7 @@ public final class SettingsView {
    * A labelled setting: the name and a line of explanation on the left, its control on the right;
    * the words give way when the row is short, the control keeping its width.
    */
-  private static Node<Message> row(
-      Kit<Message> k, String name, String about, Node<Message> control) {
+  static Node<Message> row(Kit<Message> k, String name, String about, Node<Message> control) {
     var ui = k.ui();
     var t = k.theme();
     var label =

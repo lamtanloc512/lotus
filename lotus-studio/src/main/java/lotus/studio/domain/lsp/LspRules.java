@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -103,7 +103,7 @@ public final class LspRules {
         yield s.status(status);
       }
       case Lsp.Notice n -> s;
-      case Lsp.Untrusted u -> s.untrusted(Optional.of(u.question()));
+      case Lsp.Untrusted u -> s;
       case Lsp.ApplyEdit a -> s;
     };
   }
@@ -125,17 +125,32 @@ public final class LspRules {
     return told.size() == s.told().size() ? s : s.told(told).status(status);
   }
 
-  /** What the status bar says of {@code missing} the first time: how to get a server. */
-  public static String notice(MissingServer missing) {
-    return missing
-        .install()
-        .map(line -> "No language server for " + missing.language() + ": install it with " + line)
-        .orElse(
-            "No language server for "
-                + missing.language()
-                + ": install "
-                + missing.server()
-                + " and it starts for these files");
+  /**
+   * The languages {@code s} waits on a server for: said missing, or being installed. A command that
+   * ends well looks for their servers again ({@link LspMessage.Recheck}).
+   */
+  public static Set<String> waiting(LspState s) {
+    var out = new HashSet<String>();
+    s.status()
+        .forEach((language, text) -> {
+          if (Lsp.Status.stateOf(text) == Lsp.ServerState.MISSING
+              || text.startsWith("Installing ")) {
+            out.add(language);
+          }
+        });
+    return Set.copyOf(out);
+  }
+
+  /** {@code s} no longer waiting on {@code languages}: neither said missing nor told. */
+  public static LspState unwait(LspState s, Set<String> languages) {
+    if (languages.isEmpty()) {
+      return s;
+    }
+    var status = new HashMap<>(s.status());
+    status.keySet().removeAll(languages);
+    var told = new HashSet<>(s.told());
+    told.removeAll(languages);
+    return s.status(status).told(told);
   }
 
   /** Problems counted by how serious they are. */

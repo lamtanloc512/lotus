@@ -118,7 +118,7 @@ class StudioCommandsTest {
             "File: Reveal Active File in Project Panel",
             "File: Open in Terminal",
             "App: Settings…",
-            "App: Open Settings File");
+            "App: Language Servers…");
   }
 
   @Example

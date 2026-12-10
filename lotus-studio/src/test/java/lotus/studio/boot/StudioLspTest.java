@@ -140,14 +140,19 @@ class StudioLspTest {
     var other = project.resolve("Other.kt");
     Files.writeString(other, "val x = 1\n");
     var app = opened().send(new FilesMessage.Select(kt)).settle();
-    assertThat(app.state().notice()).contains("kotlin").contains("brew install kotlin-lsp");
+    assertThat(app.state().toasts().shown())
+        .singleElement()
+        .satisfies(t -> {
+          assertThat(t.title()).isEqualTo("No language server for kotlin");
+          assertThat(t.message()).contains("brew install kotlin-lsp");
+        });
     assertThat(app.state().lsp().told()).containsExactly("kotlin");
     assertThat(Lsp.Status.stateOf(app.state().lsp().status().get("kotlin")))
         .isEqualTo(Lsp.ServerState.MISSING);
-    var said = app.state().notice();
+    var said = app.state().toasts();
     app.send(new FilesMessage.Select(other)).settle();
     assertThat(app.state().lsp().told()).containsExactly("kotlin");
-    assertThat(app.state().notice()).isEqualTo(said);
+    assertThat(app.state().toasts()).isEqualTo(said);
   }
 
   private static Lsp.Diagnostic error(int line, int from, int to, String message) {

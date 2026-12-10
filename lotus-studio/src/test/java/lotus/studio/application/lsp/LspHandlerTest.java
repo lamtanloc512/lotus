@@ -92,9 +92,11 @@ class LspHandlerTest {
     var missing =
         List.of(new MissingServer("kotlin", "kotlin-lsp", Optional.empty(), false, false));
     var once = handler.update(start(), new LspMessage.Synced(Result.ok(missing))).state();
-    assertThat(once.notice()).contains("kotlin");
-    var twice = handler.update(once.notice(""), new LspMessage.Synced(Result.ok(missing))).state();
-    assertThat(twice.notice()).isEmpty();
+    assertThat(once.toasts().shown())
+        .singleElement()
+        .satisfies(t -> assertThat(t.title()).isEqualTo("No language server for kotlin"));
+    var twice = handler.update(once, new LspMessage.Synced(Result.ok(missing))).state();
+    assertThat(twice.toasts()).isEqualTo(once.toasts());
   }
 
   @Example

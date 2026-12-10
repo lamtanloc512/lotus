@@ -137,6 +137,11 @@ public final class StudioCommands {
                             .map(PanelMessage.OpenTerminal::new)),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
                 Command.send(
+                    "app.language-servers",
+                    "Language Servers…",
+                    "App",
+                    new LspMessage.ShowServers()),
+                Command.send(
                     "app.settings-file",
                     "Open Settings File",
                     "App",

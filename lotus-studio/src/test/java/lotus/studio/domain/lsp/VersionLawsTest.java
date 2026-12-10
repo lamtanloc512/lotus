@@ -1,4 +1,4 @@
-package lotus.studio.infrastructure.lsp;
+package lotus.studio.domain.lsp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
