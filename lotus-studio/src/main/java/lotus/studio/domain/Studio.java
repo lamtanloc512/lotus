@@ -1,10 +1,13 @@
 package lotus.studio.domain;
 
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.api.Platform;
+import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
+import lotus.kit.Theme;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
@@ -159,13 +162,37 @@ public record Studio(
     return tabSyntax.orElseGet(() -> look().syntax());
   }
 
-  /** The look worn: what the settings name, Modern while a theme file is not read. */
+  /**
+   * The look worn: what the settings name, Modern while a theme file is not read, in the UI font
+   * and at the UI font size the settings in use name ({@link #uiFonts}, {@code ui_font_size}).
+   */
   public Look look() {
     var modern = Look.modern(systemDark);
-    return switch (settings.theme()) {
-      case ThemeChoice.Auto a -> modern;
-      case ThemeChoice.Bundled(var id) -> Look.bundled(id).orElse(modern);
-      case ThemeChoice.Imported i -> imported.orElse(modern);
+    var base =
+        switch (settings.theme()) {
+          case ThemeChoice.Auto a -> modern;
+          case ThemeChoice.Bundled(var id) -> Look.bundled(id).orElse(modern);
+          case ThemeChoice.Imported i -> imported.orElse(modern);
+        };
+    var o = inUse().options();
+    return base.with(uiFonts(o.text("ui_font_family")), o.integer("ui_font_size") / 14f);
+  }
+
+  /**
+   * The workbench's fonts for {@code ui_font_family} {@code family}: the system's for an empty one
+   * or {@code system}, the bundled Auvyx faces for {@code auvyx}, else that family with the
+   * system's monospaced font for code. Code keeps its own font ({@code buffer_font_family}).
+   */
+  public static Fonts uiFonts(String family) {
+    var system = Theme.light().fonts();
+    var f = family.strip();
+    if (f.isEmpty()) {
+      return system;
+    }
+    return switch (f.toLowerCase(Locale.ROOT)) {
+      case "auvyx" -> Fonts.auvyx();
+      case "system" -> system;
+      default -> new Fonts(f, system.mono(), f);
     };
   }
 

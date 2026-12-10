@@ -82,10 +82,10 @@ public final class EditorHandler implements Handler<EditorMessage> {
               c ->
                   c instanceof Contents.Text && e.tab(file).isEmpty()
                       ? Next.of(
-                          s.editors(EditorRules.opened(e, file, c)),
+                          s.editors(EditorRules.opened(e, file, c, s.inUse().indent())),
                           Requests.ask(
                               new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r)))
-                      : Next.of(s.editors(EditorRules.opened(e, file, c))),
+                      : Next.of(s.editors(EditorRules.opened(e, file, c, s.inUse().indent()))),
               err -> Next.of(s.notice("Could not open " + file.getFileName() + ": " + err)));
       case EditorMessage.Show(var file) -> Next.of(s.editors(EditorRules.show(e, file)));
       case EditorMessage.Edit(var file, var change) ->
@@ -99,7 +99,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
                       ? refuse(s, t)
                       : save(s, t, false))
               .orElseGet(() -> Next.of(s));
-      case EditorMessage.New() -> Next.of(s.editors(EditorRules.untitled(e)));
+      case EditorMessage.New() -> Next.of(s.editors(EditorRules.untitled(e, s.inUse().indent())));
       case EditorMessage.SaveAsShow() ->
           e.current()
               .filter(Tab.Doc.class::isInstance)

@@ -166,6 +166,7 @@ public final class TerminalView {
     int id = tab.id();
     var platform = s.commands().platform();
     var keymap = s.commands().keymap();
+    boolean meta = s.inUse().options().bool("terminal.option_as_meta");
     return ui.grid(cells)
         .style(
             Style.empty()
@@ -174,7 +175,7 @@ public final class TerminalView {
                 .lineHeight(LINE_HEIGHT)
                 .background(colours.background())
                 .padding(Insets.symmetric(t.space(1), t.space(3))))
-        .onKey(key -> TerminalRules.key(tab, key, platform, keymap).map(m -> (Message) m))
+        .onKey(key -> TerminalRules.key(tab, key, platform, keymap, meta).map(m -> (Message) m))
         .onText(text -> new TerminalMessage.Typed(id, text))
         .onPaste(text -> new TerminalMessage.Pasted(id, text))
         .onResize((columns, rows) -> new TerminalMessage.Sized(id, columns, rows))

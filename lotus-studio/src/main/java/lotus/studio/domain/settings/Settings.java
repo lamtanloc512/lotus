@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import lotus.api.Indent;
 import lotus.studio.domain.theme.ThemeChoice;
 
 /**
@@ -119,6 +120,14 @@ public record Settings(
 
   public Settings options(Options o) {
     return new Settings(theme, folder, saving, compactPackages, nodeModules, closing, viewing, o);
+  }
+
+  /**
+   * The indent new files get, and files whose lines say nothing: a tab with {@code hard_tabs}, else
+   * {@code tab_size} spaces.
+   */
+  public Indent indent() {
+    return options.bool("hard_tabs") ? Indent.TABS : Indent.spaces(options.integer("tab_size"));
   }
 
   /** These settings with the setting {@code key}, kept in {@link #options}, at {@code value}. */

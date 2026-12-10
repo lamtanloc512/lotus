@@ -14,6 +14,7 @@ import lotus.process.Exit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.terminal.TermSize;
@@ -43,7 +44,8 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         WriteTerminal.class,
         ResizeTerminal.class,
         StopTerminal.class,
-        ClearTerminal.class);
+        ClearTerminal.class,
+        CopyText.class);
   }
 
   @Override
@@ -113,9 +115,21 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
               .map(t -> {
                 boolean seen = p.open() && p.active() == id;
                 var shown = s.terminals(p.with(TerminalRules.shown(t, term, seen)));
-                return replies.isEmpty()
-                    ? Next.<Studio, Message>of(shown)
-                    : send(shown, id, replies, false);
+                var next =
+                    replies.isEmpty()
+                        ? Next.<Studio, Message>of(shown)
+                        : send(shown, id, replies, false);
+                if (s.inUse().options().bool("terminal.osc52_clipboard")
+                    && term.screen().clipboardWrites() > t.term().screen().clipboardWrites()) {
+                  return Next.of(
+                      next.state(),
+                      next.cmd()
+                          .combine(
+                              Requests.ask(
+                                  new CopyText(term.screen().clipboard()),
+                                  TerminalMessage.Done::new)));
+                }
+                return next;
               })
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Ended(var id, var result) ->
@@ -212,7 +226,12 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         s.terminals(TerminalRules.started(p, title, folder, line)),
         Requests.ask(
             new RunTerminal(
-                id, folder, line, size.columns(), size.rows(), TerminalRules.SCROLLBACK),
+                id,
+                folder,
+                line,
+                size.columns(),
+                size.rows(),
+                s.inUse().options().integer("terminal.max_scroll_history_lines")),
             r -> new TerminalMessage.Ended(id, r)));
   }
 

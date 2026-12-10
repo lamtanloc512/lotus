@@ -62,8 +62,16 @@ public sealed interface Tab {
      * lines say, the caret at its start.
      */
     public static Doc read(Path file, Rope text, String eol, String charset) {
+      return read(file, text, eol, charset, DEFAULT_INDENT);
+    }
+
+    /**
+     * As {@link #read(Path, Rope, String, String)}, lines that say nothing indenting by {@code
+     * fallback}.
+     */
+    public static Doc read(Path file, Rope text, String eol, String charset, Indent fallback) {
       return new Doc(
-          file, text, text, eol, Indent.detect(text, DEFAULT_INDENT), charset, START, OnDisk.SAME);
+          file, text, text, eol, Indent.detect(text, fallback), charset, START, OnDisk.SAME);
     }
 
     /**
@@ -71,8 +79,13 @@ public sealed interface Tab {
      * {@code \n} line breaks, UTF-8, indented by default.
      */
     public static Doc untitled(Path file) {
+      return untitled(file, DEFAULT_INDENT);
+    }
+
+    /** As {@link #untitled(Path)}, indented by {@code indent}. */
+    public static Doc untitled(Path file, Indent indent) {
       var empty = Rope.empty();
-      return new Doc(file, empty, empty, "\n", DEFAULT_INDENT, "UTF-8", START, OnDisk.SAME);
+      return new Doc(file, empty, empty, "\n", indent, "UTF-8", START, OnDisk.SAME);
     }
 
     /** Whether the text differs from what is on disk. */

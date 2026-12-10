@@ -188,8 +188,9 @@ public final class EditorView {
     var syntax = s.syntax();
     var language = d.language();
     var ink = syntax.foreground().orElse(t.foreground());
-    var viewing = s.inUse().viewing();
-    var style = EditorLook.font(t, viewing.codeSize()).color(ink);
+    var prefs = s.inUse();
+    var viewing = prefs.viewing();
+    var style = EditorLook.font(prefs, t).color(ink);
     var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
     var page = syntax.background();
     if (page.isPresent()) {
@@ -197,7 +198,12 @@ public final class EditorView {
       gutter =
           gutter.background(page.get()).color(syntax.lineNumbers().orElse(ink.withAlpha(0.45)));
     }
-    var guides = syntax.guides().orElse(page.isPresent() ? ink.withAlpha(0.15) : t.border());
+    var indent = d.indent().opens(language.opens());
+    if (prefs.options().bool("indent_guides.enabled")) {
+      indent =
+          indent.guides(
+              syntax.guides().orElse(page.isPresent() ? ink.withAlpha(0.15) : t.border()));
+    }
     var file = d.file();
     var editor =
         k.ui()
@@ -206,11 +212,13 @@ public final class EditorView {
             .label(d.name())
             .style(style)
             .gutter(gutter)
-            .lineNumbers(true)
+            .lineNumbers(prefs.options().bool("gutter.line_numbers"))
             .readOnly(!d.untitled() && EditorRules.readOnly(file, s.folder().facts()))
-            .highlight(Languages.highlighter(language, syntax))
-            .indent(d.indent().opens(language.opens()).guides(guides))
-            .syntax(language.syntax(true))
+            .highlight(
+                EditorLook.highlighter(
+                    Languages.highlighter(language, syntax), language.syntax(true), prefs, t))
+            .indent(indent)
+            .syntax(language.syntax(prefs.options().bool("use_autoclose")))
             .lists(language.name().equals("Markdown"))
             .matchStyle(
                 Style.empty()
@@ -254,8 +262,8 @@ public final class EditorView {
             .minimap(viewing.minimap())
             .wrap(viewing.wrap())
             .folding(true)
-            .gutterMarks(GitMarks.bars(s, d, t))
-            .options(EditorLook.options(t, syntax, ink));
+            .gutterMarks(GitMarks.bars(s, d, t));
+    editor = EditorLook.apply(editor, prefs, t, syntax, ink);
     return k.ui()
         .column(
             Toolbar.view(s, d, focused, via, k),
