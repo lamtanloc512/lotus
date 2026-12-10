@@ -1,0 +1,151 @@
+package lotus.studio.boot;
+
+import jakarta.annotation.Priority;
+import jakarta.enterprise.inject.Alternative;
+import jakarta.inject.Singleton;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Consumer;
+import lotus.api.Rope;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.infrastructure.lsp.LanguagePort;
+
+/**
+ * A language server for the end-to-end tests, in place of the real ones: it serves {@code .java}
+ * files, keeps each document's text as it was told, answers what the test set, and reports what the
+ * test pushes. Says {@code kotlin} files have a server missing.
+ *
+ * <p>Engine (OOP shell): thread-safe.
+ */
+@Alternative
+@Priority(1)
+@Singleton
+class FakeLanguages implements LanguagePort {
+
+  private final Map<Path, String> texts = new HashMap<>();
+  private final List<String> told = new ArrayList<>();
+  private final LinkedBlockingQueue<Lsp.Event> reports = new LinkedBlockingQueue<>();
+  private volatile List<Lsp.Completion> completions = List.of();
+  private volatile Optional<String> hover = Optional.empty();
+  private volatile List<Lsp.Location> definitions = List.of();
+  private volatile List<Lsp.Location> references = List.of();
+  private volatile List<Lsp.Edit> formats = List.of();
+
+  /** Forgets what the last test set and was told. */
+  public synchronized void reset() {
+    texts.clear();
+    told.clear();
+    completions = List.of();
+    hover = Optional.empty();
+    definitions = List.of();
+    references = List.of();
+    formats = List.of();
+  }
+
+  /** Sends {@code e} as the server's own report. */
+  public void report(Lsp.Event e) {
+    reports.add(e);
+  }
+
+  public void completions(List<Lsp.Completion> c) {
+    completions = List.copyOf(c);
+  }
+
+  public void hover(String text) {
+    hover = Optional.of(text);
+  }
+
+  public void definitions(List<Lsp.Location> d) {
+    definitions = List.copyOf(d);
+  }
+
+  public void references(List<Lsp.Location> r) {
+    references = List.copyOf(r);
+  }
+
+  public void formats(List<Lsp.Edit> f) {
+    formats = List.copyOf(f);
+  }
+
+  /** The text the server holds for {@code file}, if open. */
+  public synchronized Optional<String> text(Path file) {
+    return Optional.ofNullable(texts.get(file));
+  }
+
+  /** What it was told, in order: {@code open a.java}, {@code save a.java}, … */
+  public synchronized List<String> told() {
+    return List.copyOf(told);
+  }
+
+  @Override
+  public Optional<String> language(Path file) {
+    return file.toString().endsWith(".java") ? Optional.of("java") : Optional.empty();
+  }
+
+  @Override
+  public Optional<Missing> missing(Path file) {
+    return file.toString().endsWith(".kt")
+        ? Optional.of(new Missing("kotlin", "kotlin-lsp", Optional.of("brew install kotlin-lsp")))
+        : Optional.empty();
+  }
+
+  @Override
+  public synchronized void open(Path root, Path file, String text, long seq) {
+    texts.put(file, text);
+    told.add("open " + file.getFileName());
+  }
+
+  @Override
+  public synchronized void change(Path root, Path file, Rope text, long seq) {
+    texts.put(file, text.toString());
+    told.add("change " + file.getFileName());
+  }
+
+  @Override
+  public synchronized void save(Path file, long seq) {
+    told.add("save " + file.getFileName());
+  }
+
+  @Override
+  public synchronized void close(Path file, long seq) {
+    texts.remove(file);
+    told.add("close " + file.getFileName());
+  }
+
+  @Override
+  public List<Lsp.Completion> complete(Path file, Lsp.Pos at) {
+    return completions;
+  }
+
+  @Override
+  public Optional<String> hover(Path file, Lsp.Pos at) {
+    return hover;
+  }
+
+  @Override
+  public List<Lsp.Location> definition(Path file, Lsp.Pos at) {
+    return definitions;
+  }
+
+  @Override
+  public List<Lsp.Location> references(Path file, Lsp.Pos at) {
+    return references;
+  }
+
+  @Override
+  public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
+    return formats;
+  }
+
+  @Override
+  public void events(Consumer<Lsp.Event> emit) throws InterruptedException {
+    while (true) {
+      emit.accept(reports.take());
+    }
+  }
+}

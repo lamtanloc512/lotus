@@ -2,8 +2,11 @@ package lotus.studio.boot;
 
 import io.quarkus.arc.All;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Cmd;
@@ -25,6 +28,9 @@ import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.lsp.LanguagePort;
+import lotus.studio.infrastructure.lsp.LspClients;
+import lotus.studio.infrastructure.lsp.SearchPath;
 import lotus.studio.infrastructure.settings.SettingsFile;
 import lotus.studio.ui.StudioView;
 
@@ -42,6 +48,29 @@ final class StudioBeans {
   @Singleton
   StudioHome home(StudioConfig config) {
     return new StudioHome(config.home());
+  }
+
+  /**
+   * The language servers: those found on the login shell's search path (waiting three seconds at
+   * most for the shell, then the path kept last time), set up by {@code servers.json} in the
+   * studio's folder and in each project. A test gives its own port instead.
+   */
+  @Produces
+  @Singleton
+  LanguagePort languages(StudioHome home) {
+    var path =
+        SearchPath.startup(
+            home.root().resolve("search-path"),
+            SearchPath::printedByLoginShell,
+            Duration.ofSeconds(3));
+    return new LspClients(path, Path.of(System.getProperty("user.home")), home.root());
+  }
+
+  /** Stops the servers when the container closes. */
+  void close(@Disposes LanguagePort port) throws Exception {
+    if (port instanceof AutoCloseable c) {
+      c.close();
+    }
   }
 
   @Produces
