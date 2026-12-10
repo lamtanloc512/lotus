@@ -253,6 +253,18 @@ public final class ZedKeys {
     text(out, "edit.select-all-matches", "editor::SelectAllMatches", "mod-shift-l");
     text(
         out,
+        "edit.expand-selection",
+        "editor::SelectLargerSyntaxNode",
+        "mod-ctrl-shift-right",
+        "alt-shift-right");
+    text(
+        out,
+        "edit.shrink-selection",
+        "editor::SelectSmallerSyntaxNode",
+        "mod-ctrl-shift-left",
+        "alt-shift-left");
+    text(
+        out,
         "edit.add-caret-above",
         "editor::AddSelectionAbove",
         "mod-alt-up",

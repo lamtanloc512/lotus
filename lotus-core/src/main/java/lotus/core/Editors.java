@@ -963,6 +963,7 @@ final class Editors {
     var colours = Highlights.rows(id, ed.highlighter(), lines, firstLine, map.row(last).line());
     var closed = new HashSet<Integer>();
     map.folds().forEach(f -> closed.add(f.header()));
+    var given = ed.assist().structure().folds();
     var ellipses = new ArrayList<Rect>();
     var pills = new ArrayList<Interaction.Band>();
     var paints = ed.assist().inline().paints();
@@ -980,7 +981,7 @@ final class Editors {
               ? Interaction.FoldMark.NONE
               : closed.contains(r.line())
                   ? Interaction.FoldMark.FOLDED
-                  : Folds.foldable(lines, r.line())
+                  : Folds.foldable(given, lines, r.line())
                       ? Interaction.FoldMark.OPEN
                       : Interaction.FoldMark.NONE;
       float y = b.y() + top(map, i, m) - area.scrollY();

@@ -47,7 +47,7 @@ bảng theo tệp của Zed cho nền tảng đó.
 Lệnh của Zed mà Lotuspad không có tương đương hoặc không rẻ: Save All (⌘⌥S), Reopen Closed Tab (⇧⌘T: cần danh sách tab
 đã đóng trong model), Split Left và Up, ô theo hướng trong một cây (Phải và Xuống sang ô kế, Trái và Lên sang ô trước),
 Swap Pane, Pin Tab (⌘K ⇧↩), bộ chọn model (⌘⌥/: menu mở từ bàn phím cần một vị trí), Hover (⌘K ⌘I), gập theo cấp, gập đệ
-quy, Toggle Block Comments, Select Larger Syntax Node, Undo Selection, Organize Imports, Rewrap, các phím push và pull
+quy, Toggle Block Comments, Undo Selection, Organize Imports, Rewrap, các phím push và pull
 của khung git, debugger, cộng tác, tiện ích mở rộng và mọi giao diện riêng của Zed. Chuỗi phím nhấn một phím soạn thảo
 (⌘K ⌘0 của Zed, gập tất cả) chưa được hỗ trợ: một chuỗi chạy một lệnh.
 
@@ -183,6 +183,8 @@ giữ nguyên tiếng Anh vì là chú thích kỹ thuật ngắn.
 | `edit.select-line` | Select Line | `editor::SelectLine` | ⌘L | Ctrl+L | Ctrl+L | - | New in the editor. |
 | `edit.add-next-match` | Add Next Occurrence | `editor::SelectNext` | ⌘D | Ctrl+D | Ctrl+D | ⌘D |  |
 | `edit.select-all-matches` | Select All Occurrences | `editor::SelectAllMatches` | ⇧⌘L | Ctrl+Shift+L | Ctrl+Shift+L | ⇧⌘L |  |
+| `edit.expand-selection` | Expand Selection | `editor::SelectLargerSyntaxNode` | ⌃⇧⌘→ | Alt+Shift+→ | Alt+Shift+→ | - | Mới trong trình soạn thảo, phím của VS Code (ADR 0120). Theo `textDocument/selectionRange` của language server, không có thì theo hình dạng văn bản. |
+| `edit.shrink-selection` | Shrink Selection | `editor::SelectSmallerSyntaxNode` | ⌃⇧⌘← | Alt+Shift+← | Alt+Shift+← | - | Mới trong trình soạn thảo (ADR 0120). Trả lại vùng chọn trước lần mở rộng cuối. |
 | `edit.add-caret-above` | Add Caret Above | `editor::AddSelectionAbove` | ⌥⌘↑ | Alt+Shift+↑ | Ctrl+Alt+↑ | ⌥⌘↑ | Zed also binds ⌃⌘P. |
 | `edit.add-caret-below` | Add Caret Below | `editor::AddSelectionBelow` | ⌥⌘↓ | Alt+Shift+↓ | Ctrl+Alt+↓ | ⌥⌘↓ | Zed also binds ⌃⌘N. |
 | `edit.move-line-up` | Move Line Up | `editor::MoveLineUp` | ⌥↑ | Alt+↑ | Alt+↑ | - |  |
