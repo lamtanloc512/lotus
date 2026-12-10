@@ -23,6 +23,7 @@ import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
 
@@ -267,6 +268,7 @@ public final class EditorView {
               restore.view(),
               "restore:" + restore.token());
     }
-    return FindBarView.decorate(editor, s, d, k).key("doc:" + file);
+    editor = editor.gutterMarks(GitMarks.bars(s, d, t));
+    return FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k).key("doc:" + file);
   }
 }

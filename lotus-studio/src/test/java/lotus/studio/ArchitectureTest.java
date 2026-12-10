@@ -75,6 +75,19 @@ class ArchitectureTest {
           .because("I/O belongs to infrastructure's performers (ADR 0110)");
 
   @ArchTest
+  static final ArchRule ONLY_INFRASTRUCTURE_RUNS_GIT =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("lotus.studio.infrastructure..")
+          .should()
+          .dependOnClassesThat()
+          .haveFullyQualifiedName("lotus.git.GitCli")
+          .orShould()
+          .dependOnClassesThat()
+          .haveFullyQualifiedName("lotus.git.GitPort")
+          .because("git runs as a process, inside infrastructure's performers (ADR 0110)");
+
+  @ArchTest
   static final ArchRule PERFORMERS_ARE_INFRASTRUCTURE =
       classes()
           .that()

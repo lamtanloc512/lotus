@@ -11,7 +11,7 @@ package lotus.studio.application;
  */
 public interface Performer<R extends Request<?>> {
 
-  /** The request it does. */
+  /** The request it does: one record, or a sealed family of them, which it then does all of. */
   Class<R> performs();
 
   /** Does {@code request}; what it returns is what the request's type says it answers. */

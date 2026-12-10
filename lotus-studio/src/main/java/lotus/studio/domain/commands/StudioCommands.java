@@ -12,6 +12,10 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
+import lotus.studio.domain.git.ChangesMessage;
+import lotus.studio.domain.git.GitPage;
+import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -130,7 +134,32 @@ public final class StudioCommands {
               "find.in-files",
               "Find in Files…",
               "Find",
-              s -> s.folder().root().map(r -> new ProjectSearchMessage.Show())));
+              s -> s.folder().root().map(r -> new ProjectSearchMessage.Show())),
+          Command.<Studio, Message>send(
+              "view.explorer", "Show Files", "View", new GitPageMessage.Show(false)),
+          Command.<Studio, Message>send(
+              "view.git", "Show Git", "View", new GitPageMessage.Show(true)),
+          Command.<Studio, Message>when(
+              "git.compare-head",
+              "Compare with HEAD",
+              "Git",
+              s ->
+                  FindRules.doc(s)
+                      .flatMap(d -> s.git().repo())
+                      .map(r -> new ChangesMessage.CompareWithHead())),
+          Command.<Studio, Message>when(
+              "git.commit",
+              "Commit",
+              "Git",
+              s ->
+                  GitRules.canCommit(s.git().page(), s.git().repo())
+                      ? Optional.of(new GitPageMessage.Commit())
+                      : Optional.empty()),
+          Command.<Studio, Message>when(
+              "git.fetch", "Fetch", "Git", s -> sync(s, GitPage.Sync.FETCH)),
+          Command.<Studio, Message>when("git.pull", "Pull", "Git", s -> sync(s, GitPage.Sync.PULL)),
+          Command.<Studio, Message>when(
+              "git.push", "Push", "Git", s -> sync(s, GitPage.Sync.PUSH)));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
@@ -158,7 +187,9 @@ public final class StudioCommands {
           List.of("find.match-case", "mod-alt-c", "alt-c"),
           List.of("find.whole-word", "mod-alt-w", "alt-w"),
           List.of("find.regex", "mod-alt-r", "alt-r"),
-          List.of("find.in-files", "mod-shift-f", "mod-shift-f"));
+          List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
+          List.of("view.explorer", "mod-shift-e", "mod-shift-e"),
+          List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
 
@@ -173,6 +204,20 @@ public final class StudioCommands {
    */
   public static Optional<String> label(Keymap keymap, Command.Id command, Platform platform) {
     return keymap.shownAnywhere(command).map(k -> k.label(platform));
+  }
+
+  /**
+   * Talk to the remote as {@code sync} says, when the repository has a branch with somewhere to
+   * send it or take from.
+   */
+  private static Optional<Message> sync(Studio s, GitPage.Sync sync) {
+    return s.git()
+        .repo()
+        .filter(r -> !r.status().head().branch().isEmpty())
+        .filter(r ->
+            sync == GitPage.Sync.FETCH
+                || GitRules.remoteOf(r.status().head(), r.origin()).isPresent())
+        .map(r -> new GitPageMessage.SyncNow(sync));
   }
 
   /** {@code msg} when a text file is shown, for the find bar's commands. */
