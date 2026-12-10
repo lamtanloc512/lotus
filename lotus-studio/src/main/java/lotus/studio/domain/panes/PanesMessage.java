@@ -22,6 +22,12 @@ public sealed interface PanesMessage extends Message {
   /** Focus pane {@code leaf}. */
   record Focus(int leaf) implements PanesMessage {}
 
+  /**
+   * {@code count} panes of equal size in place of every pane, side by side ({@link Axis#ROW}) or
+   * stacked ({@link Axis#COLUMN}); a count of one is a single pane.
+   */
+  record Layout(int count, Axis axis) implements PanesMessage {}
+
   /** Focus the next pane ({@code delta} 1) or the one before (-1). */
   record FocusNext(int delta) implements PanesMessage {}
 

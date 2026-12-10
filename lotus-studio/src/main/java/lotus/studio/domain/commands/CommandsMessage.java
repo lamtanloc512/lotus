@@ -53,4 +53,13 @@ public sealed interface CommandsMessage extends Message {
 
   /** Close the palette and change nothing (Escape, a click outside). */
   record Close() implements CommandsMessage {}
+
+  /** Open the user's key map file in an editor, made from a template first when there is none. */
+  record EditKeys() implements CommandsMessage {}
+
+  /** Open the default key bindings, written out again, in an editor. */
+  record ShowDefaultKeys() implements CommandsMessage {}
+
+  /** A key map file is ready to open, or could not be made. */
+  record KeysFile(Result<Path> file) implements CommandsMessage {}
 }

@@ -67,6 +67,36 @@ public sealed interface EditorMessage extends Message {
   /** Close the tab shown (⌘W). */
   record CloseShown() implements EditorMessage {}
 
+  /** Close every tab but {@code keep}'s, asking about those with unsaved edits. */
+  record CloseOthers(Path keep) implements EditorMessage {}
+
+  /**
+   * Close the tabs left of {@code file}'s ({@code left}) or right of it, asking about those with
+   * unsaved edits.
+   */
+  record CloseBeside(Path file, boolean left) implements EditorMessage {}
+
+  /** Close every tab without unsaved edits. */
+  record CloseSaved() implements EditorMessage {}
+
+  /** Close every tab, asking about those with unsaved edits. */
+  record CloseAll() implements EditorMessage {}
+
+  /**
+   * Copy the lines the shown editor's selection touches, without their common indentation and the
+   * white space at their ends (Copy and Trim).
+   */
+  record CopyTrimmed() implements EditorMessage {}
+
+  /** {@code lines} lines were put on the clipboard, or not. */
+  record Copied(Result<Boolean> copied, long lines) implements EditorMessage {}
+
+  /**
+   * Wear the shown file, read as a TextMate or VS Code theme, as the syntax colours of every editor
+   * (Use Tab's Theme for Syntax Colours); a file that is not one puts the look's colours back.
+   */
+  record UseSyntax() implements EditorMessage {}
+
   /** The answer to "save before closing?". */
   record Answer(Choice choice) implements EditorMessage {}
 

@@ -153,6 +153,7 @@ public final class SettingsJson {
     return switch (s.control()) {
       case Setting.Toggle t -> value;
       case Setting.Choice c -> quote(value);
+      case Setting.Number n -> value;
     };
   }
 

@@ -73,6 +73,12 @@ public sealed interface GitPageMessage extends Message {
   /** Open the menu of how the changes are shown, at {@code at}. */
   record ShowOptions(Anchor at) implements GitPageMessage {}
 
+  /** Open {@code menu}, a right click's menu on a row of the page. */
+  record ShowMenu(GitPage.Menu menu) implements GitPageMessage {}
+
+  /** A row of the menu open over the page was picked: the menu closes and {@code then} is sent. */
+  record Pick(Message then) implements GitPageMessage {}
+
   /** Close the menu open over the page. */
   record CloseMenu() implements GitPageMessage {}
 
@@ -103,6 +109,12 @@ public sealed interface GitPageMessage extends Message {
 
   /** Open {@code path}, relative to the repository's top folder, in the editor. */
   record OpenFile(String path) implements GitPageMessage {}
+
+  /** Ask before taking hunk {@code index} of the diff dialog's file out of the file on disk. */
+  record DiscardHunkAsk(int index) implements GitPageMessage {}
+
+  /** Take hunk {@code index} of the diff dialog's file out of the file on disk: the answer. */
+  record DiscardHunk(int index) implements GitPageMessage {}
 
   /** List the changes as {@code listing} says. */
   record SetListing(GitPage.Listing listing) implements GitPageMessage {}

@@ -138,6 +138,49 @@ public record GitPage(
     }
   }
 
+  /**
+   * A changed file's row: by its path in the repository, the side its row is on, whether git does
+   * not follow it yet or it is in conflict, and whether it has changes staged and not staged.
+   */
+  public record OnFile(
+      Anchor at,
+      String path,
+      boolean staged,
+      boolean untracked,
+      boolean conflict,
+      boolean hasStaged,
+      boolean hasUnstaged)
+      implements Menu {
+    public OnFile {
+      Objects.requireNonNull(at, "at");
+      Objects.requireNonNull(path, "path");
+    }
+  }
+
+  /**
+   * A folder of the tree, by its path in the repository, with the changes below it not staged and
+   * staged (by their paths), and whether its row is on the staged side.
+   */
+  public record OnFolder(
+      Anchor at, String path, List<String> unstaged, List<String> staged, boolean stagedSide)
+      implements Menu {
+    public OnFolder {
+      Objects.requireNonNull(at, "at");
+      Objects.requireNonNull(path, "path");
+      unstaged = List.copyOf(unstaged);
+      staged = List.copyOf(staged);
+    }
+  }
+
+  /** The row over every change, with the paths not staged and staged. */
+  public record OnBulk(Anchor at, List<String> unstaged, List<String> staged) implements Menu {
+    public OnBulk {
+      Objects.requireNonNull(at, "at");
+      unstaged = List.copyOf(unstaged);
+      staged = List.copyOf(staged);
+    }
+  }
+
   /** Hidden, nothing typed, the changes as a list grouped staged and unstaged. */
   public static final GitPage NONE =
       new GitPage(

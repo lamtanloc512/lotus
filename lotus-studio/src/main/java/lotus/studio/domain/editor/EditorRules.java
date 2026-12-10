@@ -3,7 +3,9 @@ package lotus.studio.domain.editor;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import lotus.api.Position;
 import lotus.api.Rope;
@@ -28,7 +30,7 @@ public final class EditorRules {
   /** {@code file}'s tab shown, if it is open. */
   public static Editors show(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes(), e.saveAs())
+        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting())
         : e;
   }
 
@@ -50,7 +52,7 @@ public final class EditorRules {
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
     tabs.add(at, tab);
-    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs());
+    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting());
   }
 
   /**
@@ -64,7 +66,7 @@ public final class EditorRules {
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
     tabs.add(at, Tab.Doc.untitled(file));
-    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs());
+    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting());
   }
 
   /**
@@ -184,7 +186,8 @@ public final class EditorRules {
         shown,
         e.asking().filter(a -> !a.equals(file)),
         e.panes(),
-        e.saveAs().filter(a -> !a.file().equals(file)));
+        e.saveAs().filter(a -> !a.file().equals(file)),
+        e.waiting().stream().filter(w -> !w.equals(file)).toList());
   }
 
   /**
@@ -204,7 +207,8 @@ public final class EditorRules {
         e.shown().map(p -> moved(p, from, to)),
         e.asking().map(p -> moved(p, from, to)),
         e.panes().moved(from, to),
-        e.saveAs().map(a -> a.file(moved(a.file(), from, to))));
+        e.saveAs().map(a -> a.file(moved(a.file(), from, to))),
+        e.waiting().stream().map(p -> moved(p, from, to)).toList());
   }
 
   private static Path moved(Path p, Path from, Path to) {
@@ -225,13 +229,99 @@ public final class EditorRules {
   /** Ask whether to save {@code file} before it closes. */
   public static Editors ask(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes(), e.saveAs())
+        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes(), e.saveAs(), e.waiting())
         : e;
   }
 
-  /** No question asked. */
+  /**
+   * The question answered: the next file waiting to be asked about that is still open with unsaved
+   * edits is asked about, else none.
+   */
   public static Editors answered(Editors e) {
-    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs());
+    var rest = e.waiting().stream().filter(f -> e.tab(f).filter(Tab::dirty).isPresent()).toList();
+    return rest.isEmpty()
+        ? new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of())
+        : new Editors(
+            e.tabs(),
+            e.shown(),
+            Optional.of(rest.getFirst()),
+            e.panes(),
+            e.saveAs(),
+            rest.subList(1, rest.size()));
+  }
+
+  /** Every question about closing dropped: the files asked and waiting stay open, edits kept. */
+  public static Editors cancelled(Editors e) {
+    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of());
+  }
+
+  /**
+   * The tabs {@code which} picks closed, but for those with unsaved edits, which are asked about
+   * one after the other: the first now, the rest as each question is answered. The tab shown stays
+   * shown if it stays open, else the last tab left.
+   *
+   * <p>Laws ({@code ClosingLawsTest}): no tab is added; every tab {@code which} does not pick
+   * stays, in order; every tab it picks with no unsaved edits goes; every one with edits stays and
+   * is asked about.
+   */
+  public static Editors closeWhere(Editors e, Predicate<Path> which) {
+    var tabs = new ArrayList<Tab>();
+    var dirty = new ArrayList<Path>();
+    for (var t : e.tabs()) {
+      if (!which.test(t.file())) {
+        tabs.add(t);
+      } else if (t.dirty()) {
+        tabs.add(t);
+        dirty.add(t.file());
+      }
+    }
+    var shown =
+        e.shown().filter(f -> tabs.stream().anyMatch(t -> t.file().equals(f))).isPresent()
+            ? e.shown()
+            : tabs.isEmpty() ? Optional.<Path>empty() : Optional.of(tabs.getLast().file());
+    var kept =
+        new Editors(
+            tabs,
+            shown,
+            e.asking(),
+            e.panes(),
+            e.saveAs().filter(a -> tabs.stream().anyMatch(t -> t.file().equals(a.file()))),
+            e.waiting());
+    if (dirty.isEmpty()) {
+      return kept;
+    }
+    var queue = new ArrayList<>(kept.waiting());
+    kept.asking().ifPresent(queue::add);
+    for (var f : dirty) {
+      if (!queue.contains(f)) {
+        queue.add(f);
+      }
+    }
+    return new Editors(
+        tabs,
+        shown,
+        Optional.of(queue.getFirst()),
+        kept.panes(),
+        kept.saveAs(),
+        queue.subList(1, queue.size()));
+  }
+
+  /**
+   * The files of the tabs left of {@code file}'s ({@code before}) or right of it, in tab order;
+   * none when it is not open.
+   */
+  public static List<Path> beside(Editors e, Path file, boolean before) {
+    int at = -1;
+    for (int i = 0; i < e.tabs().size(); i++) {
+      if (e.tabs().get(i).file().equals(file)) {
+        at = i;
+      }
+    }
+    if (at < 0) {
+      return List.of();
+    }
+    var side = before ? e.tabs().subList(0, at) : e.tabs().subList(at + 1, e.tabs().size());
+    return side.stream().map(Tab::file).toList();
   }
 
   /** {@code file}'s caret is now {@code at}. */
@@ -280,6 +370,6 @@ public final class EditorRules {
     for (var t : e.tabs()) {
       tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
-    return new Editors(tabs, e.shown(), e.asking(), e.panes(), e.saveAs());
+    return new Editors(tabs, e.shown(), e.asking(), e.panes(), e.saveAs(), e.waiting());
   }
 }

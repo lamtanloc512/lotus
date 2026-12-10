@@ -79,6 +79,18 @@ class TerminalHandlerTest {
   }
 
   @Example
+  void clearEmptiesTheScreenAndClearsWhereARunningProgramsOutputIsParsed() {
+    var started = handler.update(opened(), new TerminalMessage.Toggle()).state();
+    int id = started.terminals().shown().orElseThrow().id();
+    var running = handler.update(started, new TerminalMessage.Started(id, "zsh")).state();
+    var next = handler.update(running, new TerminalMessage.Clear(id));
+    var tab = next.state().terminals().shown().orElseThrow();
+    assertThat(tab.term().screen()).isEqualTo(tab.term().screen().cleared());
+    assertThat(asked(next)).containsExactly(new ClearTerminal(id));
+    assertThat(handler.update(running, new TerminalMessage.Clear(99)).state()).isSameAs(running);
+  }
+
+  @Example
   void toggleWithNoTabStartsAShellInTheOpenFolder() {
     var next = handler.update(opened(), new TerminalMessage.Toggle());
     var p = next.state().terminals();

@@ -204,6 +204,47 @@ public record Panes(Pane root, int focused, Optional<Drop> drop) {
     return with(replace(root, at.id(), l -> new Split(split, axis, 0.5f, l, fresh)), fresh.id());
   }
 
+  /**
+   * {@code count} panes of equal size side by side ({@link Axis#ROW}) or stacked ({@link
+   * Axis#COLUMN}), in place of every pane: each other pane holds and shows one of the open files
+   * ({@code open}) after {@code shown}, or {@code shown} again when there are no more, and the
+   * first holds the rest and shows {@code shown}, so a file is in one pane while there are enough.
+   * The first is focused. With no file open, or a count of one, a single pane.
+   *
+   * <p>Laws ({@code PanesLayoutLawsTest}): it has {@code count} leaves when a file is open, else
+   * one; every open file is in a leaf; the focused leaf shows {@code shown}.
+   */
+  public static Panes layout(int count, Axis axis, List<Path> open, Optional<Path> shown) {
+    var first = shown.filter(open::contains).or(() -> open.stream().findFirst());
+    if (first.isEmpty() || count <= 1) {
+      return new Panes(new Leaf(0, open, first), 0);
+    }
+    var main = first.get();
+    var others = new ArrayList<Path>();
+    int from = Math.max(0, open.indexOf(main));
+    for (int i = 1; i < open.size() && others.size() < count - 1; i++) {
+      others.add(open.get((from + i) % open.size()));
+    }
+    while (others.size() < count - 1) {
+      others.add(main);
+    }
+    int id = 0;
+    var leaves = new ArrayList<Pane>();
+    leaves.add(
+        new Leaf(
+            id++,
+            open.stream().filter(t -> t.equals(main) || !others.contains(t)).toList(),
+            first));
+    for (var file : others) {
+      leaves.add(new Leaf(id++, List.of(file), Optional.of(file)));
+    }
+    Pane tree = leaves.getLast();
+    for (int i = leaves.size() - 2; i >= 0; i--) {
+      tree = new Split(id++, axis, 1f / (leaves.size() - i), leaves.get(i), tree);
+    }
+    return new Panes(tree, 0);
+  }
+
   /** The focus on leaf {@code id}, if there is one. */
   public Panes focus(int id) {
     return id != focused && leaf(id).isPresent() ? with(root, id, drop) : this;

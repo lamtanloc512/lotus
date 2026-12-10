@@ -17,6 +17,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.DiffView;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.git.GitRules;
 import lotus.studio.ui.files.FileSymbols;
 
 /**
@@ -62,6 +63,8 @@ public final class GitDiffView {
           case STAGED -> "Staged";
           case UNSTAGED -> "Not staged";
           case HEAD -> "Against HEAD";
+          case COMMIT ->
+              d.commit().map(c -> "Commit " + GitRules.shortId(c.oid())).orElse("Commit");
         };
     Node<Message> whole =
         switch (d.side()) {
@@ -72,12 +75,19 @@ public final class GitDiffView {
                   Kit.Variant.SECONDARY,
                   Kit.Size.SM);
           case UNSTAGED ->
-              k.button(
-                  "Stage File",
-                  (Message) new GitPageMessage.Stage(List.of(path)),
-                  Kit.Variant.SECONDARY,
-                  Kit.Size.SM);
-          case HEAD -> ui.row();
+              ui.row(
+                      k.button(
+                          "Discard File…",
+                          (Message) new GitPageMessage.DiscardAsk(List.of(path)),
+                          Kit.Variant.GHOST,
+                          Kit.Size.SM),
+                      k.button(
+                          "Stage File",
+                          (Message) new GitPageMessage.Stage(List.of(path)),
+                          Kit.Variant.SECONDARY,
+                          Kit.Size.SM))
+                  .gap(t.space(1));
+          case HEAD, COMMIT -> ui.row();
         };
     var header =
         ui.row(
@@ -144,12 +154,19 @@ public final class GitDiffView {
                     Kit.Variant.SECONDARY,
                     Kit.Size.XS);
             case UNSTAGED ->
-                k.button(
-                    "Stage Hunk",
-                    (Message) new GitPageMessage.Hunk(i),
-                    Kit.Variant.SECONDARY,
-                    Kit.Size.XS);
-            case HEAD -> ui.row();
+                ui.row(
+                        k.button(
+                            "Discard",
+                            (Message) new GitPageMessage.DiscardHunkAsk(i),
+                            Kit.Variant.GHOST,
+                            Kit.Size.XS),
+                        k.button(
+                            "Stage Hunk",
+                            (Message) new GitPageMessage.Hunk(i),
+                            Kit.Variant.SECONDARY,
+                            Kit.Size.XS))
+                    .gap(t.space(1));
+            case HEAD, COMMIT -> ui.row();
           };
       rows.add(
           ui.row(title, ui.spacer(), button)

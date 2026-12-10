@@ -20,6 +20,8 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.References;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
@@ -251,7 +253,9 @@ public final class PaneView {
                 end,
                 (Message) new PanesMessage.ShowIn(l.id(), file))
             .onMiddlePress(close)
-            .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d));
+            .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d))
+            .onContextMenu(a ->
+                new PanesMessage.In(l.id(), new MenuMessage.Show(new ContextMenu.OnTab(file), a)));
     if (landing.isPresent()) {
       pill = pill.border(1, t.primary());
     }

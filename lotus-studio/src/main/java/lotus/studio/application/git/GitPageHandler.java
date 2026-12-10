@@ -151,6 +151,9 @@ public final class GitPageHandler implements Handler<GitPageMessage> {
       case GitPageMessage.ShowOptions(var at) ->
           Next.of(page(s, p.menu(Optional.of(new GitPage.Options(at)))));
       case GitPageMessage.CloseMenu() -> Next.of(page(s, p.menu(Optional.empty())));
+      case GitPageMessage.ShowMenu(var menu) -> Next.of(page(s, p.menu(Optional.of(menu))));
+      case GitPageMessage.Pick(var then) ->
+          Next.of(page(s, p.menu(Optional.empty())), Requests.send(then));
       case GitPageMessage.SwitchTo(var branch, var create) when top.isPresent() ->
           write(
               page(s, p.menu(Optional.empty()).draft(Optional.empty())),
@@ -190,6 +193,7 @@ public final class GitPageHandler implements Handler<GitPageMessage> {
         if (open.isEmpty()
             || top.isEmpty()
             || open.get().side() == DiffView.Side.HEAD
+            || open.get().side() == DiffView.Side.COMMIT
             || index < 0
             || index >= open.get().patch().hunks().size()) {
           yield Next.of(s);
@@ -200,6 +204,37 @@ public final class GitPageHandler implements Handler<GitPageMessage> {
             s,
             back ? "Could not unstage the hunk" : "Could not stage the hunk",
             new WriteGit.Apply(top.get(), d.path(), GitRules.hunk(d.patch(), index), back),
+            Optional.of(d));
+      }
+      case GitPageMessage.DiscardHunkAsk(var index) ->
+          g.diff()
+                  .filter(d -> d.side() == DiffView.Side.UNSTAGED)
+                  .filter(d -> index >= 0 && index < d.patch().hunks().size())
+                  .isEmpty()
+              ? Next.of(s)
+              : Next.of(
+                  s,
+                  Requests.send(
+                      new PanelMessage.Ask(
+                          new Panel.Alert(
+                              "Discard this hunk?",
+                              "Its lines go back to what the index has; the change is not kept"
+                                  + " anywhere.",
+                              "Discard",
+                              new GitPageMessage.DiscardHunk(index)))));
+      case GitPageMessage.DiscardHunk(var index) -> {
+        var open = g.diff().filter(d -> d.side() == DiffView.Side.UNSTAGED);
+        if (open.isEmpty()
+            || top.isEmpty()
+            || index < 0
+            || index >= open.get().patch().hunks().size()) {
+          yield Next.of(s);
+        }
+        var d = open.get();
+        yield write(
+            s,
+            "Could not discard the hunk",
+            new WriteGit.DiscardHunk(top.get(), d.path(), GitRules.hunk(d.patch(), index)),
             Optional.of(d));
       }
       case GitPageMessage.OpenFile(var path) when top.isPresent() ->

@@ -160,6 +160,14 @@ public final class Consoles {
     }
   }
 
+  /** Clears tab {@code id}'s screen and scrollback; nothing if it does not run. */
+  void clear(int id) {
+    var feed = feeds.get(id);
+    if (feed != null) {
+      feed.change(Screen::cleared);
+    }
+  }
+
   /** Hangs up tab {@code id}'s program; its run then ends. */
   void stop(int id) {
     port().stop(pid(id));

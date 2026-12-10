@@ -44,6 +44,12 @@ public sealed interface SettingsMessage extends Message {
     }
   }
 
+  /**
+   * Make code one point larger ({@code 1}), smaller ({@code -1}) or its default size ({@code 0});
+   * saved at once.
+   */
+  record Zoom(int step) implements SettingsMessage {}
+
   /** The settings, written; or why not. */
   record Saved(Result<Settings> settings) implements SettingsMessage {}
 

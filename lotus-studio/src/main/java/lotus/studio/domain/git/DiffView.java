@@ -1,6 +1,8 @@
 package lotus.studio.domain.git;
 
 import java.util.Objects;
+import java.util.Optional;
+import lotus.git.Git;
 import lotus.git.Patch;
 
 /**
@@ -10,8 +12,9 @@ import lotus.git.Patch;
  * @param path the file, relative to the repository's top folder
  * @param side which two versions it compares
  * @param patch its hunks, read when the dialog opened or after the last change to them
+ * @param commit the commit whose change it shows, for {@link Side#COMMIT}
  */
-public record DiffView(String path, Side side, Patch patch) {
+public record DiffView(String path, Side side, Patch patch, Optional<Git.Commit> commit) {
 
   /** Which two versions a diff compares. */
   public enum Side {
@@ -20,13 +23,21 @@ public record DiffView(String path, Side side, Patch patch) {
     /** The index against HEAD: hunks unstage. */
     STAGED,
     /** The buffer against HEAD (Compare with HEAD): nothing to apply. */
-    HEAD
+    HEAD,
+    /** What one commit did to the file (its history, a line's commit): nothing to apply. */
+    COMMIT
   }
 
   public DiffView {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(side, "side");
     Objects.requireNonNull(patch, "patch");
+    Objects.requireNonNull(commit, "commit");
+  }
+
+  /** {@code path}'s diff on {@code side}, of no one commit. */
+  public DiffView(String path, Side side, Patch patch) {
+    this(path, side, patch, Optional.empty());
   }
 
   /** How many lines it adds and how many it removes, as {@code {added, removed}}. */

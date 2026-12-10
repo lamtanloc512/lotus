@@ -13,8 +13,10 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 
 /**
- * Copy Diagnostics: asks for the diagnostics on the clipboard ({@link CopyDiagnostics}) and says
- * how it went in a notification.
+ * Lotus Studio's own log and diagnostics: Open Log opens the file the container writes ({@code
+ * studio.log} in Lotus Studio's folder) in the system's app for it ({@link OpenLog}); Copy
+ * Diagnostics asks for the diagnostics, the log's path among them, on the clipboard ({@link
+ * CopyDiagnostics}). A failure is said in a notification.
  */
 @Singleton
 public final class DiagnosticsHandler implements Handler<DiagnosticsMessage> {
@@ -26,12 +28,18 @@ public final class DiagnosticsHandler implements Handler<DiagnosticsMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(CopyDiagnostics.class);
+    return Set.of(OpenLog.class, CopyDiagnostics.class);
   }
 
   @Override
   public Next<Studio, Message> update(Studio s, DiagnosticsMessage msg) {
     return switch (msg) {
+      case DiagnosticsMessage.OpenLog() ->
+          Next.of(s, Requests.ask(new OpenLog(), DiagnosticsMessage.Opened::new));
+      case DiagnosticsMessage.Opened(var opened) ->
+          opened.fold(
+              ok -> Next.of(s),
+              err -> Notify.show(s, Kit.Tone.ERROR, "Could not open the log", err));
       case DiagnosticsMessage.CopyAll() ->
           Next.of(s, Requests.ask(new CopyDiagnostics(), DiagnosticsMessage.Copied::new));
       case DiagnosticsMessage.Copied(var outcome) ->
