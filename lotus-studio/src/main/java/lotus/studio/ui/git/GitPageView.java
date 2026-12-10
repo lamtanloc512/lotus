@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.FontWeight;
@@ -22,6 +23,8 @@ import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.files.PanelMessage;
+import lotus.studio.domain.files.PanelRules;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
@@ -231,7 +234,12 @@ public final class GitPageView {
                 (Message) new GitPageMessage.DiscardAsk(unstaged),
                 Kit.Variant.GHOST,
                 Kit.Size.XS);
-    return Optional.of(ui.row(count, discard, button).gap(t.space(1)).align(Align.CENTER));
+    return Optional.of(
+        ui.row(count, discard, button)
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .onContextMenu(
+                a -> new GitPageMessage.ShowMenu(new GitPage.OnBulk(a, unstaged, staged))));
   }
 
   /** The branch and its menu, and the button that talks to the remote. */
@@ -463,7 +471,15 @@ public final class GitPageView {
                     .grow(1)
                     .giveUp(1),
                 actions(k, section.side(), f.items())))
-        .onPress(new GitPageMessage.Fold(GitRules.foldKey(section.key(), f.path())));
+        .onPress(new GitPageMessage.Fold(GitRules.foldKey(section.key(), f.path())))
+        .onContextMenu(a ->
+            new GitPageMessage.ShowMenu(
+                new GitPage.OnFolder(
+                    a,
+                    f.path(),
+                    GitRules.paths(f.items().stream().filter(Git.Entry::unstaged).toList()),
+                    GitRules.paths(f.items().stream().filter(Git.Entry::staged).toList()),
+                    section.side() == GitRules.Side.STAGED)));
   }
 
   /**
@@ -513,7 +529,19 @@ public final class GitPageView {
             .color(tint)
             .width(10));
     content.add(actions(k, side, List.of(e)));
-    return k.item(Kit.Size.SM, false, content).onPress(open);
+    boolean conflict = side == GitRules.Side.CONFLICT;
+    return k.item(Kit.Size.SM, false, content)
+        .onPress(open)
+        .onContextMenu(a ->
+            new GitPageMessage.ShowMenu(
+                new GitPage.OnFile(
+                    a,
+                    path,
+                    staged,
+                    e instanceof Git.Untracked,
+                    conflict,
+                    e.staged(),
+                    e.unstaged())));
   }
 
   /** The History page: the commits of HEAD, newest first; a commit opens to its files. */
@@ -653,7 +681,98 @@ public final class GitPageView {
                   .checked(p.grouping() == grouping));
         }
       }
+      case GitPage.OnFile f -> file(s, f, out);
+      case GitPage.OnFolder f -> folder(s, f, out);
+      case GitPage.OnBulk(var at, var unstaged, var staged) -> {
+        out.add(
+            pick("Stage All", new GitPageMessage.Stage(unstaged))
+                .icon(Icons.PLUS)
+                .enabled(!unstaged.isEmpty()));
+        out.add(
+            pick("Unstage All", new GitPageMessage.Unstage(staged))
+                .icon(Icons.MINUS)
+                .enabled(!staged.isEmpty()));
+        out.add(MenuEntry.separator());
+        out.add(
+            pick("Discard All…", new GitPageMessage.DiscardAsk(unstaged))
+                .icon(Icons.UNDO)
+                .destructive()
+                .enabled(!unstaged.isEmpty()));
+      }
     }
     return out;
+  }
+
+  private static MenuEntry.Item<Message> pick(String label, Message then) {
+    return MenuEntry.item(label, (Message) new GitPageMessage.Pick(then));
+  }
+
+  /** A changed file's menu: stage or unstage it, discard or trash it, its diff, where it is. */
+  private static void file(Studio s, GitPage.OnFile f, List<MenuEntry<Message>> out) {
+    var top = s.git().top().orElseThrow();
+    var file = top.resolve(f.path()).normalize();
+    var path = f.path();
+    if (f.staged()) {
+      out.add(pick("Unstage File", new GitPageMessage.Unstage(List.of(path))).icon(Icons.MINUS));
+    } else {
+      out.add(
+          pick(
+                  f.conflict() ? "Mark as Resolved" : "Stage File",
+                  new GitPageMessage.Stage(List.of(path)))
+              .icon(Icons.PLUS));
+    }
+    if (!f.staged() && !f.conflict()) {
+      out.add(
+          pick(
+                  f.untracked() ? "Delete File…" : "Discard Changes…",
+                  new GitPageMessage.DiscardAsk(List.of(path)))
+              .icon(Icons.UNDO)
+              .destructive());
+    }
+    out.add(
+        pick("Trash File", new PanelMessage.Trash(file)).icon(Icons.TRASH).enabled(!f.conflict()));
+    out.add(MenuEntry.separator());
+    out.add(
+        pick(PanelRules.finder(s.commands().platform()), new PanelMessage.Reveal(file))
+            .icon(Icons.FOLDER_OPEN));
+    out.add(pick("Copy Path", new PanelMessage.Copy(file.toString())));
+    out.add(pick("Copy Relative Path", new PanelMessage.Copy(path)));
+    out.add(MenuEntry.separator());
+    out.add(
+        pick("Open File Diff", new GitPageMessage.OpenDiff(path, f.staged()))
+            .icon(Icons.FILE_CODE)
+            .enabled(!f.untracked() && !f.conflict()));
+    out.add(pick("View File", new GitPageMessage.OpenFile(path)));
+  }
+
+  /** A folder's menu: stage, unstage or discard what is below it, trash it, where it is. */
+  private static void folder(Studio s, GitPage.OnFolder f, List<MenuEntry<Message>> out) {
+    var top = s.git().top().orElseThrow();
+    var folder = top.resolve(f.path()).normalize();
+    var all = Stream.concat(f.unstaged().stream(), f.staged().stream()).distinct().toList();
+    if (!f.unstaged().isEmpty() && !f.stagedSide()) {
+      out.add(pick("Stage Folder", new GitPageMessage.Stage(f.unstaged())).icon(Icons.PLUS));
+    }
+    if (!f.staged().isEmpty()) {
+      out.add(pick("Unstage Folder", new GitPageMessage.Unstage(f.staged())).icon(Icons.MINUS));
+    }
+    if (!f.unstaged().isEmpty() && !f.stagedSide()) {
+      out.add(
+          pick("Discard Folder…", new GitPageMessage.DiscardAsk(f.unstaged()))
+              .icon(Icons.UNDO)
+              .destructive());
+    }
+    out.add(pick("Trash Folder", new PanelMessage.Trash(folder)).icon(Icons.TRASH));
+    out.add(MenuEntry.separator());
+    out.add(
+        pick(PanelRules.finder(s.commands().platform()), new PanelMessage.Reveal(folder))
+            .icon(Icons.FOLDER_OPEN));
+    out.add(
+        pick(
+            "Copy Paths",
+            new PanelMessage.Copy(
+                String.join(
+                    "\n", all.stream().map(p -> top.resolve(p).normalize().toString()).toList()))));
+    out.add(pick("Copy Relative Paths", new PanelMessage.Copy(String.join("\n", all))));
   }
 }

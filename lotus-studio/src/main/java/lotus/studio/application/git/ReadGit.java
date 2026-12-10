@@ -46,4 +46,21 @@ public sealed interface ReadGit<T> extends Request<T> {
       Objects.requireNonNull(path, "path");
     }
   }
+
+  /** The commits that changed {@code path}, newest first (at most a hundred). */
+  record History(Path top, String path) implements ReadGit<List<Git.Commit>> {
+    public History {
+      Objects.requireNonNull(top, "top");
+      Objects.requireNonNull(path, "path");
+    }
+  }
+
+  /** What commit {@code oid} did to {@code path}: its text before against after. */
+  record Change(Path top, String oid, String path) implements ReadGit<Patch> {
+    public Change {
+      Objects.requireNonNull(top, "top");
+      Objects.requireNonNull(oid, "oid");
+      Objects.requireNonNull(path, "path");
+    }
+  }
 }

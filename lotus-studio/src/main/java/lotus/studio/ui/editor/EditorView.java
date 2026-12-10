@@ -242,7 +242,8 @@ public final class EditorView {
     }
     editor = CodeView.decorate(editor, s, d, t, focused);
     if (focused) {
-      editor = FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k);
+      editor =
+          FindBarView.decorate(GitMarks.hunks(GitMarks.blame(editor, s, d, t), s, d, t), s, d, k);
     }
     editor =
         editor

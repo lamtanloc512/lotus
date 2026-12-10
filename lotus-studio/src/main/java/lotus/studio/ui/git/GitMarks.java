@@ -3,21 +3,34 @@ package lotus.studio.ui.git;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Border;
 import lotus.api.Color;
 import lotus.api.Ghost;
 import lotus.api.GutterMark;
+import lotus.api.InlineBlock;
+import lotus.api.LineTint;
 import lotus.api.Node;
+import lotus.api.Rope;
+import lotus.api.Style;
 import lotus.git.Git;
 import lotus.git.Gutter;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
+import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.git.Base;
 import lotus.studio.domain.git.BlameRules;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.git.HunkMessage;
+import lotus.studio.domain.git.Hunks;
 import lotus.studio.domain.git.Repo;
+import lotus.studio.domain.menus.MenuMessage;
 
 /**
  * What git adds to the editor and the folder panel: the diff marks in the gutter, the caret line's
@@ -106,5 +119,96 @@ public final class GitMarks {
       case DELETED, CONFLICTED -> t.destructive();
       case MODIFIED -> t.warning();
     };
+  }
+
+  /** How strong the red and green veils behind an open change's lines are. */
+  static final double VEIL = 0.16;
+
+  /**
+   * {@code editor} showing {@code d}'s open changes: their removed lines above them on a red veil,
+   * their own lines on a green one, and on their first row a small bar of buttons (Stage, Restore,
+   * the change before or after, close) shown while the pointer is on the change or the caret in it;
+   * a press on a gutter bar opens or closes its change, and Escape closes the one at the caret.
+   */
+  public static Node.Editor<Message> hunks(
+      Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
+    if (d.untitled()) {
+      return editor;
+    }
+    var file = d.file();
+    var g = s.git();
+    var marks = GitRules.marks(g, d);
+    if (marks.isEmpty()) {
+      return editor;
+    }
+    editor =
+        editor.onGutterMark(m ->
+            marks.stream()
+                .filter(k -> k.from() == m.from() && k.to() == m.to())
+                .findFirst()
+                .<Message>map(k -> new HunkMessage.Toggle(file, k.baseFrom()))
+                .orElse(new MenuMessage.Close()));
+    var keys = g.open(file);
+    if (keys.isEmpty()) {
+      return editor;
+    }
+    var based =
+        g.files().get(file) instanceof Base.Based b
+            ? Optional.of(b.base())
+            : Optional.<Rope>empty();
+    var removedLook = Style.empty().background(t.destructive().withAlpha(VEIL));
+    var buttons =
+        Style.empty()
+            .background(t.card())
+            .border(Border.of(1, t.border()))
+            .color(t.cardForeground())
+            .fontFamily(t.fonts().sans())
+            .fontSize(Type.XS.size() * t.textScale())
+            .hover(Style.empty().background(Kit.<Message>of(t).hover()));
+    int line = Math.max(0, d.caret().line() - 1);
+    var blocks = new ArrayList<InlineBlock<Message>>();
+    var tints = new ArrayList<LineTint>();
+    for (var mark : marks) {
+      if (!keys.contains(mark.baseFrom())) {
+        continue;
+      }
+      var actions = new ArrayList<InlineBlock.Action<Message>>();
+      actions.add(InlineBlock.Action.of("Stage", new HunkMessage.Stage(file, mark.baseFrom())));
+      if (based.isPresent()) {
+        actions.add(
+            InlineBlock.Action.of("Restore", new HunkMessage.Restore(file, mark.baseFrom())));
+      }
+      if (marks.size() > 1) {
+        actions.add(
+            InlineBlock.Action.icon(
+                Icons.ARROW_UP,
+                "Previous change",
+                new HunkMessage.Step(file, mark.baseFrom(), false)));
+        actions.add(
+            InlineBlock.Action.icon(
+                Icons.ARROW_DOWN,
+                "Next change",
+                new HunkMessage.Step(file, mark.baseFrom(), true)));
+      }
+      actions.add(
+          InlineBlock.Action.icon(Icons.X, "Close", new HunkMessage.Toggle(file, mark.baseFrom())));
+      var removed = based.map(b -> Hunks.removed(b, mark)).orElse(List.of());
+      boolean caretIn = Hunks.at(marks, line).filter(mark::equals).isPresent();
+      blocks.add(
+          InlineBlock.<Message>of(mark.from(), removed, removedLook)
+              .actions(actions, buttons)
+              .onHover(mark.to() - mark.from(), caretIn));
+      if (mark.to() > mark.from()) {
+        tints.add(new LineTint(mark.from(), mark.to(), t.success().withAlpha(VEIL)));
+      }
+    }
+    editor = editor.blocks(blocks).lineTints(tints);
+    var here = Hunks.at(marks, line).filter(k -> keys.contains(k.baseFrom()));
+    if (here.isPresent() && !editor.assist().captures().containsKey("escape")) {
+      var keysNow = new HashMap<>(editor.assist().captures());
+      keysNow.put("escape", new HunkMessage.Toggle(file, here.get().baseFrom()));
+      editor = editor.captures(keysNow);
+    }
+    return editor;
   }
 }

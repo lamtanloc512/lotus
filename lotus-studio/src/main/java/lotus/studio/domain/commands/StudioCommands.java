@@ -17,6 +17,8 @@ import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.extensions.ExtensionsMessage;
+import lotus.studio.domain.filegit.FileGitMessage;
+import lotus.studio.domain.filegit.FileGitRules;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
@@ -24,6 +26,8 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.git.HunkMessage;
+import lotus.studio.domain.git.Hunks;
 import lotus.studio.domain.goline.GoLineMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.LspMessage;
@@ -472,6 +476,13 @@ public final class StudioCommands {
                     "Code",
                     s -> doc(s, new LspMessage.NextProblem(false))),
                 Command.when(
+                    "code.next-change", "Go to Next Change", "Code", s -> Hunks.change(s, true)),
+                Command.when(
+                    "code.previous-change",
+                    "Go to Previous Change",
+                    "Code",
+                    s -> Hunks.change(s, false)),
+                Command.when(
                     "code.complete",
                     "Show Completions",
                     "Code",
@@ -505,6 +516,30 @@ public final class StudioCommands {
                 Command.when(
                     "code.format", "Format Document", "Code", s -> doc(s, new LspMessage.Format())),
                 Command.when(
+                    "git.permalink",
+                    "Copy Permalink to Line",
+                    "Git",
+                    s ->
+                        FileGitRules.hasRemote(s)
+                            ? Optional.of(new FileGitMessage.CopyPermalink())
+                            : Optional.empty()),
+                Command.when(
+                    "git.file-history",
+                    "View File History",
+                    "Git",
+                    s ->
+                        FileGitRules.inRepository(s)
+                            ? Optional.of(new FileGitMessage.ShowHistory())
+                            : Optional.empty()),
+                Command.when(
+                    "git.line-commit",
+                    "Show Commit for Line",
+                    "Git",
+                    s ->
+                        FileGitRules.hasLineCommit(s)
+                            ? Optional.of(new FileGitMessage.ShowLineCommit())
+                            : Optional.empty()),
+                Command.when(
                     "git.compare-head",
                     "Compare with HEAD",
                     "Git",
@@ -512,6 +547,40 @@ public final class StudioCommands {
                         FindRules.doc(s)
                             .flatMap(d -> s.git().repo())
                             .map(r -> new ChangesMessage.CompareWithHead())),
+                Command.when(
+                    "git.toggle-blame",
+                    "Toggle Line Blame",
+                    "Git",
+                    s ->
+                        Optional.of(
+                            new SettingsMessage.Set(
+                                "git.inline_blame.enabled",
+                                String.valueOf(!s.inUse().viewing().blame())))),
+                Command.when(
+                    "git.toggle-change",
+                    "Show or Hide Change at Caret",
+                    "Git",
+                    s -> Hunks.command(s, new HunkMessage.ToggleAtCaret(), true)),
+                Command.when(
+                    "git.expand-changes",
+                    "Expand All Changes",
+                    "Git",
+                    s -> Hunks.command(s, new HunkMessage.ExpandAll(), false)),
+                Command.when(
+                    "git.collapse-changes",
+                    "Collapse All Changes",
+                    "Git",
+                    s -> Hunks.command(s, new HunkMessage.CollapseAll(), false)),
+                Command.when(
+                    "git.stage-change",
+                    "Stage Change at Caret",
+                    "Git",
+                    s -> Hunks.command(s, new HunkMessage.StageAtCaret(), true)),
+                Command.when(
+                    "git.restore-change",
+                    "Restore Change at Caret",
+                    "Git",
+                    s -> Hunks.command(s, new HunkMessage.RestoreAtCaret(), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPageMessage.Show(true)),
                 Command.send(
                     "git.files", "Show Folder Panel", "Git", new GitPageMessage.Show(false)),
@@ -684,6 +753,13 @@ public final class StudioCommands {
                 List.of("view.close-panel", "escape", "escape"),
                 List.of("view.outline", "mod-shift-b", "mod-shift-b"),
                 List.of("app.keymap", "mod-k mod-s", "mod-k mod-s"),
+                List.of("code.next-change", "mod-f8", "alt-period"),
+                List.of("code.previous-change", "mod-shift-f8", "alt-comma"),
+                List.of("git.toggle-blame", "mod-alt-g b", "alt-g b"),
+                List.of("git.toggle-change", "mod-quote", "mod-quote"),
+                List.of("git.expand-changes", "mod-shift-quote", "mod-shift-quote"),
+                List.of("git.stage-change", "mod-alt-y", "ctrl-alt-y"),
+                List.of("git.restore-change", "mod-alt-z", "ctrl-alt-z"),
                 List.of("view.zoom-in", "mod-equal|mod-shift-equal", "mod-equal|mod-shift-equal"),
                 List.of("view.zoom-out", "mod-minus", "mod-minus"),
                 List.of("view.zoom-reset", "mod-0", "mod-0"),
@@ -747,8 +823,8 @@ public final class StudioCommands {
   }
 
   /**
-   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line or the
-   * find bar, the one shown first; nothing when none is open.
+   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line, a
+   * file's history or the find bar, the one shown first; nothing when none is open.
    */
   private static Optional<Message> panel(Studio s) {
     if (s.editors().saveAs().isPresent()) {
@@ -759,6 +835,9 @@ public final class StudioCommands {
     }
     if (s.goToLine().isPresent()) {
       return Optional.of(new GoLineMessage.Close());
+    }
+    if (s.history().isPresent()) {
+      return Optional.of(new FileGitMessage.CloseHistory());
     }
     return s.find().bar().open() ? Optional.of(new FindMessage.Close()) : Optional.empty();
   }

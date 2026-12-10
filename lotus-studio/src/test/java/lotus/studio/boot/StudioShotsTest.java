@@ -34,11 +34,13 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.extensions.ExtensionsMessage;
+import lotus.studio.domain.filegit.FileGitMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
@@ -833,6 +835,43 @@ class StudioShotsTest {
           .advance(Duration.ofSeconds(1))
           .settle();
       write(out, "studio-git-history", app, text);
+      app.send(new GitPageMessage.ShowTab(GitPage.Tab.CHANGES)).settle();
+      app.send(
+              new GitPageMessage.ShowMenu(
+                  new GitPage.OnFile(
+                      new Anchor(120, 220, 1100, 700),
+                      "src/app/Main.java",
+                      false,
+                      false,
+                      false,
+                      false,
+                      true)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-file-menu", app, text);
+      app.send(new GitPageMessage.CloseMenu()).settle();
+      app.send(new HunkMessage.ExpandAll()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-inline-change", app, text);
+      app.send(new HunkMessage.CollapseAll()).settle();
+      app.send(new FileGitMessage.ShowHistory()).settle();
+      for (int i = 0; i < 50 && app.state().history().isEmpty(); i++) {
+        Thread.sleep(40);
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-git-file-history", app, text);
+      var first = app.state().history().orElseThrow();
+      app.send(new FileGitMessage.OpenCommit(first.top(), first.path(), first.commits().getFirst()))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-git-commit", app, text);
+      app.send(new ChangesMessage.CloseDiff()).settle();
+      app.send(new FileGitMessage.CloseHistory()).settle();
       app.send(new ThemeMessage.Show())
           .settle()
           .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern")))
