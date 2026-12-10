@@ -190,6 +190,62 @@ class StudioShotsTest {
     }
   }
 
+  /**
+   * The folder panel read as a project: this module's tree with its source roots and a compacted
+   * package, a file's menu, the name field, the alert before a delete, and a Node project's
+   * External Libraries open.
+   */
+  @Test
+  void treeShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      for (var d : List.of("src", "src/main", "src/main/java", "src/test", "src/test/java")) {
+        app.send(new FilesMessage.Toggle(here.resolve(d))).settle();
+      }
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree", app, text);
+      app.rightClick("pom.xml").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-menu", app, text);
+      app.clickOn("Rename…").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-rename", app, text);
+      app.key("escape").settle();
+      app.rightClick("pom.xml").settle().clickOn("Delete…").settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-delete", app, text);
+      app.clickOn("Cancel").settle().advance(Duration.ofSeconds(1)).settle();
+      var node = Files.createTempDirectory("studio-node").toRealPath();
+      Files.writeString(
+          node.resolve("package.json"),
+          "{\"dependencies\":{\"react\":\"^18.0.0\",\"@types/node\":\"^20.0.0\"},"
+              + "\"devDependencies\":{\"vitest\":\"^1.0.0\"}}");
+      for (var p : List.of("react", "@types/node")) {
+        var lib = Files.createDirectories(node.resolve("node_modules").resolve(p));
+        Files.writeString(lib.resolve("package.json"), "{\"version\":\"18.3.1\"}");
+        Files.writeString(lib.resolve("index.js"), "module.exports = {};\n");
+      }
+      Files.createDirectories(node.resolve("src"));
+      Files.writeString(node.resolve("src/main.ts"), "export {};\n");
+      app.send(new FilesMessage.Open(node)).settle();
+      app.clickOn("External Libraries").settle();
+      app.clickOn("dependencies").settle();
+      app.clickOn("devDependencies").settle();
+      app.clickOn("@types").settle();
+      app.clickOn("react").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-libraries", app, text);
+      try (var walk = Files.walk(node)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)
       throws IOException {
     var t = app.state().look().theme();

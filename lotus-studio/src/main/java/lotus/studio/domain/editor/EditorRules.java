@@ -126,6 +126,36 @@ public final class EditorRules {
     return new Editors(tabs, shown, e.asking().filter(a -> !a.equals(file)));
   }
 
+  /**
+   * The tabs after {@code from} was renamed {@code to}: a tab of {@code from}, or of a file under
+   * it, shows the same file at its new place, with its text, edits and caret; so do the tab shown
+   * and the one asked about.
+   *
+   * <p>Laws: no other tab changes; renaming there and back gives the tabs again.
+   */
+  public static Editors moved(Editors e, Path from, Path to) {
+    var tabs = new ArrayList<Tab>();
+    for (var t : e.tabs()) {
+      tabs.add(t.file().startsWith(from) ? at(t, moved(t.file(), from, to)) : t);
+    }
+    return new Editors(
+        tabs, e.shown().map(p -> moved(p, from, to)), e.asking().map(p -> moved(p, from, to)));
+  }
+
+  private static Path moved(Path p, Path from, Path to) {
+    return p.startsWith(from) ? to.resolve(from.relativize(p).toString()).normalize() : p;
+  }
+
+  private static Tab at(Tab t, Path file) {
+    return switch (t) {
+      case Tab.Doc d ->
+          new Tab.Doc(
+              file, d.text(), d.saved(), d.eol(), d.indent(), d.charset(), d.caret(), d.onDisk());
+      case Tab.Picture p -> new Tab.Picture(file, p.image(), p.size(), p.scale());
+      case Tab.Other o -> new Tab.Other(file, o.why());
+    };
+  }
+
   /** Ask whether to save {@code file} before it closes. */
   public static Editors ask(Editors e, Path file) {
     return e.tab(file).isPresent() ? new Editors(e.tabs(), e.shown(), Optional.of(file)) : e;
