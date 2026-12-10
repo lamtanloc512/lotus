@@ -2,12 +2,14 @@ package lotus.studio.application.terminal;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.core.vt.Mode;
 import lotus.core.vt.TermKeys;
+import lotus.core.vt.Terminal;
 import lotus.process.Exit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
@@ -36,7 +38,12 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(RunTerminal.class, WriteTerminal.class, ResizeTerminal.class, StopTerminal.class);
+    return Set.of(
+        RunTerminal.class,
+        WriteTerminal.class,
+        ResizeTerminal.class,
+        StopTerminal.class,
+        ClearTerminal.class);
   }
 
   @Override
@@ -79,6 +86,20 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
           p.tab(id)
               .filter(TermTab::running)
               .map(t -> Next.of(s, stop(id)))
+              .orElseGet(() -> Next.of(s));
+      case TerminalMessage.Clear(var id) ->
+          p.tab(id)
+              .map(t -> {
+                var cleared =
+                    t.term(
+                            new Terminal(
+                                t.term().parser(), t.term().screen().cleared(), "", List.of()))
+                        .scrolled(0, 0);
+                var next = s.terminals(p.with(cleared));
+                return t.running()
+                    ? Next.of(next, Requests.ask(new ClearTerminal(id), TerminalMessage.Done::new))
+                    : Next.<Studio, Message>of(next);
+              })
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Started(var id, var program) ->
           p.tab(id)

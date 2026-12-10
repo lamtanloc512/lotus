@@ -11,6 +11,8 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.CommandsRules;
+import lotus.studio.domain.commands.UserKeys;
+import lotus.studio.domain.editor.EditorMessage;
 
 /**
  * The key map and the command palette: the strokes of a sequence waiting, the user's keys read, and
@@ -27,7 +29,7 @@ public final class CommandsHandler implements Handler<CommandsMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of();
+    return Set.of(OpenKeymap.class, WriteDefaultKeys.class);
   }
 
   @Override
@@ -48,6 +50,19 @@ public final class CommandsHandler implements Handler<CommandsMessage> {
       case CommandsMessage.Confirm() ->
           CommandsRules.chosen(s).map(id -> run(s, id)).orElseGet(() -> Next.of(s));
       case CommandsMessage.Close() -> Next.of(CommandsRules.close(s));
+      case CommandsMessage.EditKeys() ->
+          Next.of(
+              s, Requests.ask(new OpenKeymap(UserKeys.TEMPLATE), CommandsMessage.KeysFile::new));
+      case CommandsMessage.ShowDefaultKeys() ->
+          Next.of(
+              s,
+              Requests.ask(
+                  new WriteDefaultKeys(UserKeys.defaults(s.commands().platform())),
+                  CommandsMessage.KeysFile::new));
+      case CommandsMessage.KeysFile(var file) ->
+          file.fold(
+              f -> Next.of(s, Requests.send(new EditorMessage.Open(f))),
+              err -> Next.of(s.notice("Could not make the key map file: " + err)));
     };
   }
 

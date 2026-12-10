@@ -1,0 +1,217 @@
+package lotus.studio.ui.menus;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Axis;
+import lotus.api.Node;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
+import lotus.kit.MenuEntry;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.commands.Command;
+import lotus.studio.domain.commands.Keymap;
+import lotus.studio.domain.commands.StudioCommands;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.PanelMessage;
+import lotus.studio.domain.files.PanelRules;
+import lotus.studio.domain.lsp.CodeRules;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.search.FindRules;
+
+/**
+ * The right-click menu open over the window, as a layer: the editor's text menu (four groups in a
+ * fixed order: going to code, changing it, the clipboard, the file and git), a tab's menu, or the
+ * title bar's Editor Layout menu. A row that needs what is missing (a language server, a selection,
+ * a repository, a command not built yet) stays, disabled, so each menu keeps its shape. Each row
+ * shows the keys the key map binds its command to. Picking a row closes the menu ({@link
+ * MenuMessage.Pick}). Pure view.
+ */
+public final class MenuView {
+
+  private MenuView() {}
+
+  /** The open menu as a layer over everything, if one is open. */
+  public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
+    return s.menu()
+        .map(m -> k.contextMenu(m.at(), (Message) new MenuMessage.Close(), entries(s, m.target())));
+  }
+
+  /** The rows of the menu about {@code target}. */
+  public static List<MenuEntry<Message>> entries(Studio s, ContextMenu.Target target) {
+    return switch (target) {
+      case ContextMenu.Text t -> text(s);
+      case ContextMenu.OnTab(var file) -> tab(s, file);
+      case ContextMenu.Layout l -> layout(s);
+    };
+  }
+
+  private static List<MenuEntry<Message>> text(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    var doc = FindRules.doc(s);
+    boolean served = doc.filter(d -> CodeRules.served(s.lsp(), d)).isPresent();
+    boolean selected = doc.filter(d -> d.caret().selected() > 0).isPresent();
+    out.add(registered(s, "code.definition", "Go to Definition", served));
+    out.add(registered(s, "code.declaration", "Go to Declaration", served));
+    out.add(registered(s, "code.type-definition", "Go to Type Definition", served));
+    out.add(registered(s, "code.implementation", "Go to Implementation", served));
+    out.add(registered(s, "code.references", "Find References", served));
+    out.add(registered(s, "code.usages", "Show Usages", served));
+    out.add(registered(s, "code.incoming-calls", "Show Incoming Calls", served));
+    out.add(registered(s, "code.outgoing-calls", "Show Outgoing Calls", served));
+    out.add(registered(s, "go.symbol-in-file", "Go to Symbol in File…", served));
+    out.add(registered(s, "go.symbol-in-project", "Go to Symbol in Project…", served));
+    out.add(registered(s, "code.back", "Go Back", true));
+    out.add(registered(s, "code.forward", "Go Forward", true));
+    out.add(registered(s, "code.problems", "Show Problems", true));
+    out.add(MenuEntry.separator());
+    out.add(registered(s, "code.rename-symbol", "Rename Symbol…", served));
+    out.add(registered(s, "code.format", "Format Document", served));
+    out.add(registered(s, "code.format-selection", "Format Selection", served && selected));
+    out.add(registered(s, "code.quick-fix", "Quick Fix…", served));
+    out.add(MenuEntry.separator());
+    out.add(press(s, "Cut", "mod-x").enabled(selected));
+    out.add(press(s, "Copy", "mod-c").enabled(selected));
+    out.add(registered(s, "edit.copy-trimmed", "Copy and Trim", selected));
+    out.add(press(s, "Paste", "mod-v"));
+    out.add(press(s, "Select All", "mod-a"));
+    out.add(registered(s, "find.show", "Find and Replace…", true));
+    out.add(MenuEntry.separator());
+    out.add(registered(s, "file.reveal", PanelRules.finder(s.commands().platform()), true));
+    out.add(registered(s, "file.open-terminal", "Open in Terminal", true));
+    out.add(registered(s, "git.permalink", "Copy Permalink to Line", true));
+    out.add(registered(s, "git.file-history", "View File History", true));
+    out.add(registered(s, "git.line-commit", "Show Commit for Line", true));
+    out.add(registered(s, "git.compare-head", "Compare with HEAD", true));
+    return out;
+  }
+
+  private static List<MenuEntry<Message>> tab(Studio s, Path file) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    var e = s.editors();
+    var tabs = e.tabs();
+    int i = 0;
+    while (i < tabs.size() && !tabs.get(i).file().equals(file)) {
+      i++;
+    }
+    int n = tabs.size();
+    out.add(command(s, "file.close-tab", "Close", new EditorMessage.Close(file)));
+    out.add(
+        command(s, "tab.close-others", "Close Others", new EditorMessage.CloseOthers(file))
+            .enabled(n > 1));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "tab.close-left", "Close Left", new EditorMessage.CloseBeside(file, true))
+            .enabled(i > 0));
+    out.add(
+        command(s, "tab.close-right", "Close Right", new EditorMessage.CloseBeside(file, false))
+            .enabled(i < n - 1));
+    out.add(MenuEntry.separator());
+    out.add(command(s, "tab.close-clean", "Close Clean", new EditorMessage.CloseSaved()));
+    out.add(command(s, "tab.close-all", "Close All", new EditorMessage.CloseAll()));
+    out.add(MenuEntry.separator());
+    var real = e.tab(file).filter(t -> !t.untitled());
+    if (real.isPresent()) {
+      out.add(item("Copy Path", new PanelMessage.Copy(file.toString())).icon(Icons.COPY));
+      out.add(
+          item(
+              "Copy Relative Path",
+              new PanelMessage.Copy(
+                  s.folder()
+                      .root()
+                      .filter(file::startsWith)
+                      .map(r -> r.relativize(file))
+                      .orElse(file)
+                      .toString())));
+      out.add(MenuEntry.separator());
+      out.add(
+          item(PanelRules.finder(s.commands().platform()), new PanelMessage.Reveal(file))
+              .icon(Icons.FOLDER_OPEN));
+      if (s.folder().root().filter(file::startsWith).isPresent()) {
+        out.add(
+            item("Reveal in Project Panel", new PanelMessage.RevealInPanel(file))
+                .icon(Icons.CROSSHAIR));
+      }
+      out.add(
+          item("Open in Terminal", new PanelMessage.OpenTerminal(file.getParent()))
+              .icon(Icons.TERMINAL));
+    }
+    return out;
+  }
+
+  private static List<MenuEntry<Message>> layout(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    boolean open = s.editors().current().isPresent();
+    out.add(
+        command(s, "view.split-right", "Split Right", new PanesMessage.SplitPane(Axis.ROW))
+            .icon(Icons.COLUMNS_2)
+            .enabled(open));
+    out.add(
+        command(s, "view.split-down", "Split Down", new PanesMessage.SplitPane(Axis.COLUMN))
+            .icon(Icons.ROWS_2)
+            .enabled(open));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "view.layout-single", "Single Pane", new PanesMessage.Layout(1, Axis.ROW))
+            .icon(Icons.SQUARE));
+    out.add(
+        command(s, "view.layout-two-columns", "Two Columns", new PanesMessage.Layout(2, Axis.ROW))
+            .icon(Icons.COLUMNS_2)
+            .enabled(open));
+    out.add(
+        command(
+                s,
+                "view.layout-three-columns",
+                "Three Columns",
+                new PanesMessage.Layout(3, Axis.ROW))
+            .icon(Icons.COLUMNS_3)
+            .enabled(open));
+    out.add(
+        command(s, "view.layout-two-rows", "Two Rows", new PanesMessage.Layout(2, Axis.COLUMN))
+            .icon(Icons.ROWS_2)
+            .enabled(open));
+    return out;
+  }
+
+  private static MenuEntry.Item<Message> item(String label, Message message) {
+    return MenuEntry.item(label, (Message) new MenuMessage.Pick(message));
+  }
+
+  /**
+   * A command's row: its label and message, with the keys the key map binds command {@code id} to,
+   * written for the platform.
+   */
+  private static MenuEntry.Item<Message> command(
+      Studio s, String id, String label, Message message) {
+    var row = item(label, message);
+    return StudioCommands.label(s.commands().keymap(), Command.Id.of(id), s.commands().platform())
+        .map(row::shortcut)
+        .orElse(row);
+  }
+
+  /**
+   * Registered command {@code id}'s row, called {@code label}: what it sends now, disabled when it
+   * sends nothing, when {@code allowed} is false, or when there is no such command yet.
+   */
+  private static MenuEntry.Item<Message> registered(
+      Studio s, String id, String label, boolean allowed) {
+    var message =
+        StudioCommands.REGISTRY
+            .find(Command.Id.of(id))
+            .flatMap(c -> c.message(s))
+            .filter(m -> allowed);
+    return command(s, id, label, message.orElse(new MenuMessage.Close()))
+        .enabled(message.isPresent());
+  }
+
+  /** A row that presses the editor's own {@code keystroke}, shown with it. */
+  private static MenuEntry.Item<Message> press(Studio s, String label, String keystroke) {
+    return item(label, new MenuMessage.Close())
+        .shortcut(Keymap.Keys.parse(keystroke).label(s.commands().platform()))
+        .presses(keystroke);
+  }
+}

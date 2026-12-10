@@ -32,6 +32,7 @@ import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.git.BlameRules;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
@@ -154,6 +155,33 @@ class StudioGitTest {
     until(app, s -> BlameRules.lineCommit(s.git(), d).isPresent());
     assertThat(BlameRules.lineCommit(app.state().git(), d).orElseThrow().summary())
         .isEqualTo("First");
+  }
+
+  @Test
+  void restoringAChangeActsAtOnceAndOneUndoBringsItBack() throws Exception {
+    var changed = "one\nTWO\nthree\nfour\n";
+    var file = project.resolve("a.txt");
+    Files.writeString(file, changed);
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new EditorMessage.Open(file)).settle();
+    until(
+        app,
+        s ->
+            s.editors().current().orElseThrow() instanceof Tab.Doc d
+                && GitRules.marks(s.git(), d).size() == 2);
+    var d = (Tab.Doc) app.state().editors().current().orElseThrow();
+    var first = GitRules.marks(app.state().git(), d).getFirst();
+    app.send(new HunkMessage.Restore(file, first.baseFrom())).settle();
+    assertThat(text(app, file)).isEqualTo("one\ntwo\nthree\nfour\n");
+    assertThat(app.state().folder().panel().alert()).isEmpty();
+    assertThat(app.state().notice()).isEqualTo("Restored line 2");
+    app.key("mod-z").settle();
+    assertThat(text(app, file)).isEqualTo(changed);
+  }
+
+  private static String text(Headless<Studio, Message> app, Path file) {
+    return ((Tab.Doc) app.state().editors().tab(file).orElseThrow()).text().toString();
   }
 
   @Test

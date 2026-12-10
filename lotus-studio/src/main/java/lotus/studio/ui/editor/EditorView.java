@@ -17,6 +17,8 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
@@ -180,10 +182,11 @@ public final class EditorView {
   private static Node<Message> code(
       Tab.Doc d, Studio s, Kit<Message> k, boolean focused, UnaryOperator<Message> via) {
     var t = k.theme();
-    var syntax = s.look().syntax();
+    var syntax = s.syntax();
     var language = d.language();
     var ink = syntax.foreground().orElse(t.foreground());
-    var style = EditorLook.font(t).color(ink);
+    var viewing = s.inUse().viewing();
+    var style = EditorLook.font(t, viewing.codeSize()).color(ink);
     var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
     var page = syntax.background();
     if (page.isPresent()) {
@@ -239,18 +242,23 @@ public final class EditorView {
     }
     editor = CodeView.decorate(editor, s, d, t, focused);
     if (focused) {
-      editor = FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k);
+      editor =
+          FindBarView.decorate(GitMarks.hunks(GitMarks.blame(editor, s, d, t), s, d, t), s, d, k);
     }
     editor =
         editor
-            .minimap(true)
-            .wrap(false)
+            .minimap(viewing.minimap())
+            .wrap(viewing.wrap())
             .folding(true)
             .gutterMarks(GitMarks.bars(s, d, t))
             .options(EditorLook.options(t, syntax, ink));
     return k.ui()
         .column(
-            Toolbar.view(s, d, focused, via, k), k.ui().column(editor.key("doc:" + file)).grow(1))
+            Toolbar.view(s, d, focused, via, k),
+            k.ui()
+                .column(editor.key("doc:" + file))
+                .grow(1)
+                .onContextMenu(a -> via.apply(new MenuMessage.Show(new ContextMenu.Text(), a))))
         .grow(1);
   }
 }

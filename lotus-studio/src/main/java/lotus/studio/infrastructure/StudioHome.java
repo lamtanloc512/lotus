@@ -41,6 +41,14 @@ public record StudioHome(Path root) {
     return root.resolve("keymap");
   }
 
+  /**
+   * Lotus Studio's log, which the container writes ({@code quarkus.log.file.path} in {@code
+   * application.properties}).
+   */
+  public Path log() {
+    return root.resolve("studio.log");
+  }
+
   /** The folder of the windows kept per folder. */
   public Path workspaces() {
     return root.resolve("workspaces");

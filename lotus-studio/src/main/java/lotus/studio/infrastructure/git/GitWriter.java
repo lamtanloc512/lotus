@@ -37,6 +37,8 @@ public final class GitWriter implements Performer<WriteGit> {
       case WriteGit.Unstage(var top, var paths) -> git.unstage(top, paths);
       case WriteGit.Apply(var top, var path, var patch, var back) ->
           git.apply(top, path, patch, back ? GitPort.Apply.UNSTAGE : GitPort.Apply.STAGE);
+      case WriteGit.DiscardHunk(var top, var path, var patch) ->
+          git.apply(top, path, patch, GitPort.Apply.DISCARD);
       case WriteGit.Discard(var top, var tracked, var untracked) ->
           git.discard(top, tracked, untracked);
       case WriteGit.SwitchTo(var top, var branch, var create) -> git.switchTo(top, branch, create);

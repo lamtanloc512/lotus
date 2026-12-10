@@ -28,15 +28,22 @@ public final class EditorLook {
 
   /** The code's family, weight and size, without a line height: for cards that set their own. */
   public static Style face(Theme t) {
-    return Style.empty()
-        .fontFamily(t.fonts().mono())
-        .fontWeight(FontWeight.REGULAR)
-        .fontSize(TEXT_SIZE);
+    return face(t, TEXT_SIZE);
+  }
+
+  /** The code's family and weight at {@code size} points, without a line height. */
+  public static Style face(Theme t, float size) {
+    return Style.empty().fontFamily(t.fonts().mono()).fontWeight(FontWeight.REGULAR).fontSize(size);
   }
 
   /** The code's family, weight, size and line height, as editors draw it. */
   public static Style font(Theme t) {
-    return face(t).lineHeight(LINE_HEIGHT);
+    return font(t, TEXT_SIZE);
+  }
+
+  /** The code's family, weight and line height at {@code size} points, as editors draw it. */
+  public static Style font(Theme t, float size) {
+    return face(t, size).lineHeight(LINE_HEIGHT);
   }
 
   /**

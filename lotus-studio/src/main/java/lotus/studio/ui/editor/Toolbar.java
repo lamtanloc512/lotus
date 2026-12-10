@@ -88,7 +88,7 @@ public final class Toolbar {
                 Kit.Size.XS,
                 "Editor Controls")
             .key("controls"));
-    var page = s.look().syntax().background().orElse(t.background());
+    var page = s.syntax().background().orElse(t.background());
     return ui.row(parts)
         .gap(t.space(1))
         .align(Align.CENTER)

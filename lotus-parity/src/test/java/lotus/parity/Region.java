@@ -51,6 +51,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
               around(keyed("caret"::equals), r -> r.width() >= WIDE),
               around(keyed("caret"::equals), r -> r.width() >= WIDE)),
           new Region("find-bar", Scene.FIND, key("FIND"), key("find-bar")),
+          new Region("go-to-line", Scene.GO_TO_LINE, key("GO_TO_LINE"), key("go-to-line")),
           new Region(
               "command-palette",
               Scene.PALETTE,

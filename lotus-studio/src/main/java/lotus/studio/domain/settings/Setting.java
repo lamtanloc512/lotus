@@ -114,6 +114,28 @@ public record Setting(
     }
   }
 
+  /** A whole number from {@code min} to {@code max}, a press stepping by {@code step}. */
+  public record Number(int min, int max, int step) implements Control {
+    public Number {
+      if (min > max || step < 1) {
+        throw new IllegalArgumentException("bad range " + min + ".." + max + " by " + step);
+      }
+    }
+
+    @Override
+    public String normal(String value, String fallback) {
+      try {
+        var d = Double.parseDouble(value == null ? "" : value.strip());
+        if (!Double.isFinite(d)) {
+          return fallback;
+        }
+        return String.valueOf(Math.clamp(Math.round(d), min, max));
+      } catch (NumberFormatException e) {
+        return fallback;
+      }
+    }
+  }
+
   /** A value of a choice and its label. */
   public record Option(String value, String label) {
     public Option {

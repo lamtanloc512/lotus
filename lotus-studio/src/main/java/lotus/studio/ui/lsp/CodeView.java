@@ -189,7 +189,7 @@ public final class CodeView {
       return Optional.empty();
     }
     var d = doc.get();
-    var syntax = s.look().syntax();
+    var syntax = s.syntax();
     return switch (popup.get()) {
       case Popup.Completions list -> {
         var shown = CodeRules.shown(list, d);

@@ -17,6 +17,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  *     package row
  * @param nodeModules the folder panel shows {@code node_modules} among the project's folders
  * @param closing what quitting and closing tabs do
+ * @param viewing how code editors show a file
  */
 public record Settings(
     ThemeChoice theme,
@@ -24,18 +25,37 @@ public record Settings(
     Saving saving,
     boolean compactPackages,
     boolean nodeModules,
-    Closing closing) {
+    Closing closing,
+    Viewing viewing) {
 
   /** Nothing set yet. */
   public static final Settings DEFAULT =
       new Settings(
-          ThemeChoice.AUTO, Optional.empty(), Saving.DEFAULT, true, false, Closing.DEFAULT);
+          ThemeChoice.AUTO,
+          Optional.empty(),
+          Saving.DEFAULT,
+          true,
+          false,
+          Closing.DEFAULT,
+          Viewing.DEFAULT);
 
   public Settings {
     Objects.requireNonNull(theme, "theme");
     Objects.requireNonNull(folder, "folder");
     Objects.requireNonNull(saving, "saving");
     Objects.requireNonNull(closing, "closing");
+    Objects.requireNonNull(viewing, "viewing");
+  }
+
+  /** These settings, viewing as by default. */
+  public Settings(
+      ThemeChoice theme,
+      Optional<Path> folder,
+      Saving saving,
+      boolean compactPackages,
+      boolean nodeModules,
+      Closing closing) {
+    this(theme, folder, saving, compactPackages, nodeModules, closing, Viewing.DEFAULT);
   }
 
   /** These settings, closing as by default. */
@@ -54,27 +74,31 @@ public record Settings(
   }
 
   public Settings theme(ThemeChoice t) {
-    return new Settings(t, folder, saving, compactPackages, nodeModules, closing);
+    return new Settings(t, folder, saving, compactPackages, nodeModules, closing, viewing);
   }
 
   public Settings folder(Optional<Path> f) {
-    return new Settings(theme, f, saving, compactPackages, nodeModules, closing);
+    return new Settings(theme, f, saving, compactPackages, nodeModules, closing, viewing);
   }
 
   public Settings saving(Saving s) {
-    return new Settings(theme, folder, s, compactPackages, nodeModules, closing);
+    return new Settings(theme, folder, s, compactPackages, nodeModules, closing, viewing);
   }
 
   public Settings compactPackages(boolean on) {
-    return new Settings(theme, folder, saving, on, nodeModules, closing);
+    return new Settings(theme, folder, saving, on, nodeModules, closing, viewing);
   }
 
   public Settings nodeModules(boolean on) {
-    return new Settings(theme, folder, saving, compactPackages, on, closing);
+    return new Settings(theme, folder, saving, compactPackages, on, closing, viewing);
   }
 
   public Settings closing(Closing c) {
-    return new Settings(theme, folder, saving, compactPackages, nodeModules, c);
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, c, viewing);
+  }
+
+  public Settings viewing(Viewing v) {
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, closing, v);
   }
 
   /**

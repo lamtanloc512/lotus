@@ -146,7 +146,7 @@ public final class SymbolsView {
   }
 
   /** The icon of a kind: the symbol icons editors use. */
-  static Icon icon(Lsp.SymbolKind kind) {
+  public static Icon icon(Lsp.SymbolKind kind) {
     return switch (kind) {
       case MODULE -> SymbolIcons.NAMESPACE;
       case CLASS -> SymbolIcons.CLASS;

@@ -69,6 +69,7 @@ abstract class ParityTest {
   enum Scene {
     BASE,
     FIND,
+    GO_TO_LINE,
     PALETTE,
     GO_TO_FILE,
     SETTINGS,
@@ -200,6 +201,10 @@ abstract class ParityTest {
           key("mod-f");
           app().type("run");
         }
+        case GO_TO_LINE -> {
+          key("ctrl-g");
+          app().type("3:5");
+        }
         case PALETTE -> key("mod-shift-p");
         case GO_TO_FILE -> key("mod-p");
         case SETTINGS -> key("mod-comma");
@@ -222,7 +227,7 @@ abstract class ParityTest {
           key("escape");
           key("mod-w");
         }
-        case FIND, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
+        case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");
       }

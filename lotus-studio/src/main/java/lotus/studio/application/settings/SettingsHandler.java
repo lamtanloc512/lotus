@@ -67,6 +67,11 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
                   : s.settingsPage(Optional.of(new SettingsPage(page.get().section(), query))));
       case SettingsMessage.Set(var key, var value) ->
           keep(s, SettingsCatalog.set(s.settings(), key, value));
+      case SettingsMessage.Zoom(var step) -> {
+        var viewing = s.settings().viewing().zoomed(step);
+        var kept = keep(s, s.settings().viewing(viewing));
+        yield Next.of(kept.state().notice("Code size " + viewing.codeSize()), kept.cmd());
+      }
       case SettingsMessage.Saved(var saved) ->
           Next.of(saved.fold(ok -> s, e -> s.notice("Could not save the settings: " + e)));
       case SettingsMessage.EditUser() ->

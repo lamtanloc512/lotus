@@ -31,6 +31,15 @@ public sealed interface WriteGit extends Request<Boolean> {
     }
   }
 
+  /** Take {@code patch}, one hunk of {@code path} not staged, out of the file on disk. */
+  record DiscardHunk(Path top, String path, Patch patch) implements WriteGit {
+    public DiscardHunk {
+      Objects.requireNonNull(top, "top");
+      Objects.requireNonNull(path, "path");
+      Objects.requireNonNull(patch, "patch");
+    }
+  }
+
   /**
    * Add {@code patch}, one hunk of {@code path}, to the index, or take it out with {@code back}.
    */
