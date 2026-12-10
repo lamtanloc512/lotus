@@ -17,6 +17,7 @@ import lotus.git.Git;
 import lotus.git.Gutter;
 import lotus.git.Patch;
 import lotus.studio.application.Requests;
+import lotus.studio.application.files.PanelHandler;
 import lotus.studio.application.search.ProjectSearchHandler;
 import lotus.studio.application.search.SearchFiles;
 import lotus.studio.domain.Message;
@@ -26,6 +27,7 @@ import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.FolderRules;
+import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.git.Base;
 import lotus.studio.domain.git.BlameRules;
 import lotus.studio.domain.git.Blamed;
@@ -338,5 +340,68 @@ class GitHandlersTest {
     var shown = s.git(s.git().page(s.git().page().shown(true)));
     var next = follows.react(shown, new ProjectSearchMessage.Show(), Next.of(shown));
     assertThat(next.state().git().page().shown()).isFalse();
+  }
+
+  // ---- discard ------------------------------------------------------------------------------
+
+  @Test
+  void discardAsksTheAlertFirstAndDoesNothingYet() {
+    var s =
+        withRepo(
+            opened(),
+            repo(
+                new Git.Changed("a.txt", Git.Change.UNMODIFIED, Git.Change.MODIFIED),
+                new Git.Untracked("n.md")));
+    var ask = page.update(s, new GitPageMessage.DiscardAsk(List.of("a.txt", "n.md")));
+    assertThat(asked(ask)).isEmpty();
+    var alert = (PanelMessage.Ask) sent(ask).getFirst();
+    assertThat(alert.alert().title()).isEqualTo("Discard changes to 2 files?");
+    assertThat(alert.alert().confirm()).isEqualTo("Discard");
+    assertThat(alert.alert().action())
+        .isEqualTo(new GitPageMessage.Discard(List.of("a.txt", "n.md")));
+  }
+
+  @Test
+  void theAlertsButtonSendsTheDiscard() {
+    var s = withRepo(opened(), repo(new Git.Untracked("n.md")));
+    var ask = page.update(s, new GitPageMessage.DiscardAsk(List.of("n.md")));
+    var alert = (PanelMessage.Ask) sent(ask).getFirst();
+    assertThat(alert.alert().title()).isEqualTo("Delete n.md?");
+    var panel = new PanelHandler();
+    var shown = panel.update(ask.state(), alert);
+    assertThat(shown.state().folder().panel().alert()).contains(alert.alert());
+    var confirmed = panel.update(shown.state(), new PanelMessage.AlertConfirm());
+    assertThat(sent(confirmed)).containsExactly(new GitPageMessage.Discard(List.of("n.md")));
+    assertThat(confirmed.state().folder().panel().alert()).isEmpty();
+  }
+
+  @Test
+  void aConfirmedDiscardDropsOnlyWhatIsNotStaged() {
+    var s =
+        withRepo(
+            opened(),
+            repo(
+                new Git.Changed("a.txt", Git.Change.MODIFIED, Git.Change.MODIFIED),
+                new Git.Changed("b.txt", Git.Change.MODIFIED, Git.Change.UNMODIFIED),
+                new Git.Untracked("n.md")));
+    var next = page.update(s, new GitPageMessage.Discard(List.of("a.txt", "b.txt", "n.md")));
+    assertThat(asked(next))
+        .containsExactly(new WriteGit.Discard(ROOT, List.of("a.txt"), List.of("n.md")));
+    var done =
+        page.update(
+            next.state(),
+            new GitPageMessage.Wrote(
+                "Could not discard the changes", Result.ok(true), Optional.empty()));
+    assertThat(asked(done)).contains(new ReadStatus(ROOT));
+  }
+
+  @Test
+  void nothingToDiscardAsksNothing() {
+    var s =
+        withRepo(
+            opened(), repo(new Git.Changed("b.txt", Git.Change.MODIFIED, Git.Change.UNMODIFIED)));
+    var ask = page.update(s, new GitPageMessage.DiscardAsk(List.of("b.txt")));
+    assertThat(sent(ask)).isEmpty();
+    assertThat(asked(page.update(s, new GitPageMessage.Discard(List.of("b.txt"))))).isEmpty();
   }
 }

@@ -15,6 +15,8 @@ import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.Panel;
+import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.git.DiffView;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
@@ -23,10 +25,11 @@ import lotus.studio.domain.search.ProjectSearchMessage;
 
 /**
  * The sidebar's Git page: it stages and unstages files ({@link WriteGit}) and hunks from the diff
- * dialog, commits what is staged ({@link CommitStaged}), switches and makes branches, fetches,
- * pulls, pushes and publishes, and reads the history and each commit's files ({@link ReadGit}).
- * Every change to the repository asks for the status again at once, so the page, the folder tints
- * and the gutter agree; a failure is said with git's own message.
+ * dialog, discards changes not staged once the folder panel's alert is confirmed, commits what is
+ * staged ({@link CommitStaged}), switches and makes branches, fetches, pulls, pushes and publishes,
+ * and reads the history and each commit's files ({@link ReadGit}). Every change to the repository
+ * asks for the status again at once, so the page, the folder tints and the gutter agree; a failure
+ * is said with git's own message.
  */
 @Singleton
 public final class GitPageHandler implements Handler<GitPageMessage> {
@@ -69,6 +72,34 @@ public final class GitPageHandler implements Handler<GitPageMessage> {
           write(s, "Could not stage", new WriteGit.Stage(top.get(), paths), Optional.empty());
       case GitPageMessage.Unstage(var paths) when top.isPresent() && !paths.isEmpty() ->
           write(s, "Could not unstage", new WriteGit.Unstage(top.get(), paths), Optional.empty());
+      case GitPageMessage.DiscardAsk(var paths) -> {
+        var closed = page(s, p.menu(Optional.empty()));
+        var plan = g.repo().map(r -> GitRules.discarding(r.status(), paths));
+        if (plan.isEmpty() || plan.get().isEmpty()) {
+          yield Next.of(closed);
+        }
+        var alert =
+            new Panel.Alert(
+                GitRules.askTitle(plan.get()),
+                GitRules.askDetail(plan.get()),
+                "Discard",
+                new GitPageMessage.Discard(paths));
+        yield Next.of(closed, Requests.send(new PanelMessage.Ask(alert)));
+      }
+      case GitPageMessage.Discard(var paths) when top.isPresent() -> {
+        var plan = GitRules.discarding(g.repo().orElseThrow().status(), paths);
+        if (plan.isEmpty()) {
+          yield Next.of(s);
+        }
+        var reopen =
+            g.diff().filter(d -> d.side() == DiffView.Side.UNSTAGED && paths.contains(d.path()));
+        yield write(
+            s,
+            "Could not discard the changes",
+            new WriteGit.Discard(top.get(), plan.tracked(), plan.untracked()),
+            reopen);
+      }
+      case GitPageMessage.Discard d -> Next.of(s);
       case GitPageMessage.Stage st -> Next.of(s);
       case GitPageMessage.Unstage un -> Next.of(s);
       case GitPageMessage.Commit() -> {

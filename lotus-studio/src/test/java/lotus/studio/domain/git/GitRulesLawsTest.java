@@ -278,6 +278,49 @@ class GitRulesLawsTest {
     }
   }
 
+  /**
+   * Law: a discard names only paths asked for and listed, each once; it never names a conflict, an
+   * ignored file or a path whose only change is staged; asked for every path, it names every
+   * untracked one and every tracked one with a change not staged.
+   */
+  @Property
+  void aDiscardNeverTouchesWhatIsStagedOrInConflict(
+      @ForAll("status") Git.Status status, @ForAll List<Boolean> picks) {
+    var all = status.entries().stream().map(GitRules::pathOf).distinct().toList();
+    var asked = new ArrayList<String>();
+    for (int i = 0; i < all.size(); i++) {
+      if (i >= picks.size() || picks.get(i)) {
+        asked.add(all.get(i));
+      }
+    }
+    var plan = GitRules.discarding(status, asked);
+    var named = new ArrayList<String>(plan.tracked());
+    named.addAll(plan.untracked());
+    assertThat(named).doesNotHaveDuplicates();
+    assertThat(asked).containsAll(named);
+    assertThat(plan.size()).isEqualTo(named.size());
+    assertThat(plan.isEmpty()).isEqualTo(named.isEmpty());
+    for (var e : status.entries()) {
+      var path = GitRules.pathOf(e);
+      boolean first =
+          status.entries().stream()
+                  .filter(x -> GitRules.pathOf(x).equals(path))
+                  .findFirst()
+                  .orElseThrow()
+              == e;
+      if (!first) {
+        continue;
+      }
+      boolean drops =
+          e instanceof Git.Untracked
+              || (e instanceof Git.Changed || e instanceof Git.Renamed) && e.unstaged();
+      assertThat(named.contains(path)).isEqualTo(drops && asked.contains(path));
+      if (e instanceof Git.Untracked) {
+        assertThat(plan.tracked()).doesNotContain(path);
+      }
+    }
+  }
+
   /** Law: a name with a space, a {@code ..} or a leading dash is never a branch. */
   @Property
   void badBranchNamesAreRefused(@ForAll("names") String name) {

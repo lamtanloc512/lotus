@@ -34,6 +34,23 @@ public sealed interface GitPageMessage extends Message {
     }
   }
 
+  /** Ask before discarding the changes of {@code paths} that are not staged. */
+  record DiscardAsk(List<String> paths) implements GitPageMessage {
+    public DiscardAsk {
+      paths = List.copyOf(paths);
+    }
+  }
+
+  /**
+   * Discard the changes of {@code paths} that are not staged, as {@link GitRules#discarding} says:
+   * the alert was confirmed.
+   */
+  record Discard(List<String> paths) implements GitPageMessage {
+    public Discard {
+      paths = List.copyOf(paths);
+    }
+  }
+
   /** Commit what is staged (⌘Enter in the message). */
   record Commit() implements GitPageMessage {}
 

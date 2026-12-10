@@ -42,6 +42,18 @@ public sealed interface WriteGit extends Request<Boolean> {
     }
   }
 
+  /**
+   * Drop the changes not staged of {@code tracked}, back to the index, and delete {@code
+   * untracked}: what {@code GitRules.discarding} planned.
+   */
+  record Discard(Path top, List<String> tracked, List<String> untracked) implements WriteGit {
+    public Discard {
+      Objects.requireNonNull(top, "top");
+      tracked = List.copyOf(tracked);
+      untracked = List.copyOf(untracked);
+    }
+  }
+
   /** Check out {@code branch}, first making it at HEAD with {@code create}. */
   record SwitchTo(Path top, String branch, boolean create) implements WriteGit {
     public SwitchTo {

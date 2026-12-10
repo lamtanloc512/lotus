@@ -104,6 +104,7 @@ public final class PanelHandler implements Handler<PanelMessage> {
                   "It is deleted for good, not moved to the Trash.",
                   "Delete",
                   new PanelMessage.Delete(path)));
+      case PanelMessage.Ask(var alert) -> ask(s, p, alert);
       case PanelMessage.AlertConfirm() -> {
         var answer = PanelRules.confirm(p);
         yield Next.of(
