@@ -4,6 +4,7 @@ import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import lotus.studio.application.Performer;
 import lotus.studio.application.tasks.ReadBuildFiles;
@@ -26,10 +27,14 @@ public final class BuildFiles implements Performer<ReadBuildFiles> {
 
   @Override
   public Map<String, String> perform(ReadBuildFiles request) throws IOException {
+    var present = new HashSet<String>();
+    try (var entries = Files.list(request.root())) {
+      entries.forEach(e -> present.add(e.getFileName().toString()));
+    }
     var out = new HashMap<String, String>();
     for (var name : TaskRules.FILES) {
       var p = request.root().resolve(name);
-      if (Files.isRegularFile(p)) {
+      if (present.contains(name) && Files.isRegularFile(p)) {
         out.put(name, TaskRules.read(name) && Files.size(p) < MOST ? Files.readString(p) : "");
       }
     }
