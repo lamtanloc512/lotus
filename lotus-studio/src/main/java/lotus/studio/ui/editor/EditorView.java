@@ -219,7 +219,9 @@ public final class EditorView {
                     Languages.highlighter(language, syntax), language.syntax(true), prefs, t))
             .indent(indent)
             .syntax(language.syntax(prefs.options().bool("use_autoclose")))
-            .lists(language.name().equals("Markdown"))
+            .lists(
+                language.name().equals("Markdown")
+                    && prefs.options().bool("extend_list_on_newline"))
             .matchStyle(
                 Style.empty()
                     .background(
