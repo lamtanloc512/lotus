@@ -24,12 +24,12 @@ agent with it.
 | 5 | Status bar (caret, selection, language, encoding, line breaks, indent, the notice); a file opens at its top; files read in UTF-16 by its mark, UTF-8, else Windows 1252, saved in the charset they were read in (refused, naming the character, when one does not fit); Reopen and Save with Encoding from the bar; pictures in a tab of their own that zooms | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, in `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | Open files follow the disk: a tab without edits takes the new text, a tab with edits asks Reload or Keep Mine, a deleted file's tab keeps its text and saving writes it again; the watcher follows the folders of open files too | `Pad` (reload), `Unsaved` |
 | 14 | Terminal panel under the editor (`` ⌃` `` toggles, `` ⌃⇧` `` a new shell; tabs, scrollback, a drag to resize), Run Task ⇧⌘R over the project's package.json scripts, Maven, Gradle, make, Cargo, Go and Python tasks, Run Tests, Rerun Last Task; a task runs in the login shell's environment; output parsed off the UI thread, at most one screen per frame | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
+| 9 | Find and replace: the find bar over the shown file (⌘F, ⌥⌘F with replace; ⌘G and ⇧⌘G round the file; match case, whole word, regular expression; matches marked and counted; Replace and Replace All in the tab, undoable), and the sidebar's Search page (⇧⌘F): the open folder's files as Go to File indexes them, searched off the UI thread once typing rests, bounded in files, file size and matches, stopped when the query changes; results grouped by file open at the match; Replace All changes open tabs in memory and rewrites the other files in their own charset and line break | `FindBar`, `ProjectSearch`, `text/Search` | search results |
 
 ## Next, in order
 
 | Step | What | From `lotus-pad` | From outside |
 |---|---|---|---|
-| 9 | Find and replace in a file, then in the project | `FindBar`, `ProjectSearch` | search results |
 | 10 | Folder panel menus: new, rename, delete, reveal; the project tree (modules, libraries) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Settings page; format, trim and final newline on save; `.editorconfig`; autosave; hot exit; workspace restore | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Split panes | `Panes` | |
