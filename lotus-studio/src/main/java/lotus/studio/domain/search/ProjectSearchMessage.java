@@ -66,8 +66,12 @@ public sealed interface ProjectSearchMessage extends Message {
   /** Replace every match in every file found. */
   record ReplaceAll() implements ProjectSearchMessage {}
 
-  /** The files not open were rewritten: how many and with how many matches, or why not. */
-  record Replaced(int inMemory, Result<ReplaceSummary> written) implements ProjectSearchMessage {}
+  /**
+   * Replace All ended: {@code files} open files changed in memory with {@code matches} matches, and
+   * what was written on disk, or why not.
+   */
+  record Replaced(int files, int matches, Result<ReplaceSummary> written)
+      implements ProjectSearchMessage {}
 
   /**
    * What Replace All did on disk.
