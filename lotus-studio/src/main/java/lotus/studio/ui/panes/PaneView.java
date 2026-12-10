@@ -17,6 +17,7 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.References;
@@ -25,6 +26,7 @@ import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.files.FileSymbols;
+import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.ReferencesView;
 
 /**
@@ -166,7 +168,7 @@ public final class PaneView {
     }
     var row =
         ui.row(
-                pills(s, k, l),
+                s.inUse().options().bool("tab_bar.show") ? pills(s, k, l) : ui.row(),
                 ui.spacer(),
                 k.iconButton(
                     Icons.X, new PanesMessage.ClosePane(l.id()), Kit.Size.XS, "Close Pane"))
@@ -224,18 +226,25 @@ public final class PaneView {
 
   /**
    * Tab {@code tab}'s pill in pane {@code l}: its file's picture, its name, and a close button, or
-   * a dot while it has unsaved edits, which closes it too.
+   * a dot while it has unsaved edits, which closes it too; as the settings say, without the
+   * picture, without the close button or with it on the left, and its name in its file's git
+   * colour. The preview tab's name is in italics; a double click keeps it.
    */
   private static Node.Keyed<Message> pill(
       Studio s, Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
+    var ui = k.ui();
     var t = k.theme();
+    var o = s.inUse().options();
+    boolean icons = o.bool("tabs.file_icons");
+    boolean closeButtons = o.text("tabs.show_close_button").equals("always");
+    boolean closeLeft = o.text("tabs.close_position").equals("left");
     var file = tab.file();
     boolean shown = l.shown().filter(file::equals).isPresent();
     Message close = new PanesMessage.CloseIn(l.id(), file);
     Node<Message> end =
         tab.dirty()
             ? k.slot(k.tabDot(t.foreground().withAlpha(0.6))).onPress(close)
-            : k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)");
+            : closeButtons ? k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)") : ui.row();
     boolean problems =
         tab instanceof Tab.Results r && r.view().query().kind() == References.Kind.PROBLEMS;
     Node<Message> lead =
@@ -243,16 +252,29 @@ public final class PaneView {
             ? ReferencesView.problemsLead(s, k)
             : tab instanceof Tab.Results
                 ? k.tabIcon(Icons.SEARCH, shown)
-                : FileSymbols.file(k, tab.name());
+                : icons ? FileSymbols.file(k, tab.name()) : ui.row();
+    boolean preview = tab instanceof Tab.Results r ? r.preview() : s.editors().previewing(file);
+    var title = problems ? ReferencesView.problemsTitle(s) : tab.name();
+    Message show = new PanesMessage.ShowIn(l.id(), file);
     var pill =
-        k.tab(
-                lead,
-                problems ? ReferencesView.problemsTitle(s) : tab.name(),
+        closeLeft
+            ? k.tab(
+                ui.row(end, lead).gap(t.space(1)).align(Align.CENTER),
+                title,
                 shown,
-                tab instanceof Tab.Results r && r.preview(),
-                end,
-                (Message) new PanesMessage.ShowIn(l.id(), file))
-            .onMiddlePress(close)
+                preview,
+                ui.row(),
+                show)
+            : k.tab(lead, title, shown, preview, end, show);
+    if (o.bool("tabs.git_status") && !o.bool("git.disable_git") && !tab.untitled()) {
+      var tint = GitMarks.tint(s.git().repo(), file, false);
+      if (tint.isPresent()) {
+        pill = named(pill, Style.empty().color(GitMarks.color(tint.get(), t)));
+      }
+    }
+    pill =
+        pill.onMiddlePress(close)
+            .onDoublePress(new PanesMessage.In(l.id(), new EditorMessage.Keep(file)))
             .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d))
             .onContextMenu(a ->
                 new PanesMessage.In(l.id(), new MenuMessage.Show(new ContextMenu.OnTab(file), a)));
@@ -260,6 +282,21 @@ public final class PaneView {
       pill = pill.border(1, t.primary());
     }
     return pill.key(new Panes.TabKey(l.id(), file));
+  }
+
+  /** {@code item} with {@code style} on its name: its first text, the icons being boxes. */
+  private static Node.Box<Message> named(Node.Box<Message> item, Style style) {
+    var children = new ArrayList<Node<Message>>();
+    boolean named = false;
+    for (var c : item.children()) {
+      if (!named && c instanceof Node.Text<Message> name) {
+        children.add(name.style(style));
+        named = true;
+      } else {
+        children.add(c);
+      }
+    }
+    return new Node.Box<>(item.axis(), children, item.style(), item.handlers());
   }
 
   /**

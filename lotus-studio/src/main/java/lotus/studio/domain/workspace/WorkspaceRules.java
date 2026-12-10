@@ -189,7 +189,7 @@ public final class WorkspaceRules {
     if (shown.isEmpty() && !tabs.isEmpty()) {
       shown = Optional.of(tabs.getFirst().file());
     }
-    var editors = new Editors(tabs, shown, e.asking(), panes, e.saveAs(), e.waiting());
+    var editors = new Editors(tabs, shown, e.asking(), panes, e.saveAs(), e.waiting(), e.preview());
     var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
     var terminals =
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());

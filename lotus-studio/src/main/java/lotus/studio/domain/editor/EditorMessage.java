@@ -24,6 +24,22 @@ public sealed interface EditorMessage extends Message {
   /** {@code file}, read. */
   record Read(Path file, Result<Contents> contents) implements EditorMessage {}
 
+  /**
+   * Show {@code file} in the preview tab, reading it first when it is not open; with {@code
+   * preview_tabs.enabled} off it opens as {@link Open} does.
+   */
+  record Preview(Path file) implements EditorMessage {
+    public Preview {
+      Objects.requireNonNull(file, "file");
+    }
+  }
+
+  /** {@code file}, read for the preview tab. */
+  record Previewed(Path file, Result<Contents> contents) implements EditorMessage {}
+
+  /** Keep {@code file}'s tab: it is no longer the preview tab (a double click on it). */
+  record Keep(Path file) implements EditorMessage {}
+
   /** Show the tab of {@code file}. */
   record Show(Path file) implements EditorMessage {}
 

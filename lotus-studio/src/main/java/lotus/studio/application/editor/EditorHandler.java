@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
@@ -75,18 +76,18 @@ public final class EditorHandler implements Handler<EditorMessage> {
     return switch (msg) {
       case EditorMessage.Open(var file) ->
           e.tab(file).isPresent()
-              ? Next.of(s.editors(EditorRules.show(e, file)))
+              ? Next.of(s.editors(EditorRules.kept(EditorRules.show(e, file), file)))
               : Next.of(s, Requests.ask(new ReadFile(file), r -> new EditorMessage.Read(file, r)));
-      case EditorMessage.Read(var file, var contents) ->
-          contents.fold(
-              c ->
-                  c instanceof Contents.Text && e.tab(file).isEmpty()
-                      ? Next.of(
-                          s.editors(EditorRules.opened(e, file, c, s.inUse().indent())),
-                          Requests.ask(
-                              new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r)))
-                      : Next.of(s.editors(EditorRules.opened(e, file, c, s.inUse().indent()))),
-              err -> Next.of(s.notice("Could not open " + file.getFileName() + ": " + err)));
+      case EditorMessage.Read(var file, var contents) -> read(s, file, contents, false);
+      case EditorMessage.Preview(var file) when !s.inUse().options().bool("preview_tabs.enabled") ->
+          update(s, new EditorMessage.Open(file));
+      case EditorMessage.Preview(var file) ->
+          e.tab(file).isPresent()
+              ? Next.of(s.editors(EditorRules.show(e, file)))
+              : Next.of(
+                  s, Requests.ask(new ReadFile(file), r -> new EditorMessage.Previewed(file, r)));
+      case EditorMessage.Previewed(var file, var contents) -> read(s, file, contents, true);
+      case EditorMessage.Keep(var file) -> Next.of(s.editors(EditorRules.kept(e, file)));
       case EditorMessage.Show(var file) -> Next.of(s.editors(EditorRules.show(e, file)));
       case EditorMessage.Edit(var file, var change) ->
           Next.of(s.editors(EditorRules.edited(e, file, change.after())));
@@ -114,7 +115,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
           written.fold(
               text -> {
                 var saved = EditorRules.saved(e, file, text);
-                return Next.of(s.editors(thenClose ? EditorRules.close(saved, file) : saved));
+                return Next.of(
+                    s.editors(thenClose ? EditorRules.close(saved, file, left(s)) : saved));
               },
               err -> Next.of(s.notice("Could not save " + file.getFileName() + ": " + err)));
       case EditorMessage.DiskChanged(var files) -> {
@@ -137,7 +139,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
                       now.isEmpty()
                               && s.inUse().closing().closeOnDelete()
                               && e.tab(file).filter(t -> !t.dirty()).isPresent()
-                          ? s.editors(EditorRules.close(e, file))
+                          ? s.editors(EditorRules.close(e, file, left(s)))
                           : s.editors(EditorRules.reread(e, file, now)),
                   err -> s));
       case EditorMessage.Resolve(var file, var choice) ->
@@ -260,7 +262,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
                     case SAVE -> save(s.editors(EditorRules.answered(e)), t, true);
                     case DISCARD ->
                         Next.<Studio, Message>of(
-                            s.editors(EditorRules.answered(EditorRules.close(e, t.file()))));
+                            s.editors(
+                                EditorRules.answered(EditorRules.close(e, t.file(), left(s)))));
                     case CANCEL -> Next.<Studio, Message>of(s.editors(EditorRules.cancelled(e)));
                   })
               .orElseGet(() -> Next.of(s));
@@ -277,7 +280,7 @@ public final class EditorHandler implements Handler<EditorMessage> {
     var e = s.editors();
     return e.tab(file).map(Tab::dirty).orElse(false)
         ? Next.of(s.editors(EditorRules.ask(e, file)))
-        : Next.of(s.editors(EditorRules.close(e, file)));
+        : Next.of(s.editors(EditorRules.close(e, file, left(s))));
   }
 
   /**
@@ -368,5 +371,38 @@ public final class EditorHandler implements Handler<EditorMessage> {
         Requests.ask(
             new WriteFile(file, ready.text(), ready.eol(), ready.charset()),
             r -> new EditorMessage.Written(file, r, thenClose)));
+  }
+
+  /**
+   * {@code file} read as {@code contents}: opened in a tab, as the preview tab when {@code
+   * preview}, no more tabs kept than {@code max_tabs} says; a text file's {@code .editorconfig} is
+   * asked for.
+   */
+  private static Next<Studio, Message> read(
+      Studio s, Path file, Result<Contents> contents, boolean preview) {
+    var e = s.editors();
+    return contents.fold(
+        c -> {
+          boolean added = e.tab(file).isEmpty();
+          var opened = EditorRules.opened(e, file, c, s.inUse().indent(), preview);
+          var limited =
+              added && opened.tabs().size() > e.tabs().size()
+                  ? EditorRules.limited(opened, s.inUse().options().integer("max_tabs"))
+                  : opened;
+          var shown = s.editors(limited);
+          return c instanceof Contents.Text && added
+              ? Next.of(
+                  shown,
+                  Requests.ask(new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r)))
+              : Next.of(shown);
+        },
+        err -> Next.of(s.notice("Could not open " + file.getFileName() + ": " + err)));
+  }
+
+  /**
+   * Whether the tab to the left shows after the shown one closes ({@code tabs.activate_on_close}).
+   */
+  private static boolean left(Studio s) {
+    return s.inUse().options().text("tabs.activate_on_close").equals("left_neighbour");
   }
 }

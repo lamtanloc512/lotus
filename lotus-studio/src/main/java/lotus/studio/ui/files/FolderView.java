@@ -26,6 +26,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.StudioCommands;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.Archives;
 import lotus.studio.domain.files.Entry;
@@ -388,6 +389,9 @@ public final class FolderView {
       Panel.Target target =
           e.folder() ? new Panel.OnFolder(e.path(), r.project()) : new Panel.OnFile(e.path());
       item = item.onContextMenu(a -> new PanelMessage.ShowMenu(target, a));
+    }
+    if (!e.folder() && !r.held() && !library) {
+      item = item.onDoublePress(new EditorMessage.Open(e.path()));
     }
     return item.key(library && !r.held() ? "jdk:" + e.path() : prefix(r) + e.path());
   }

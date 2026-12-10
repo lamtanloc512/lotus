@@ -58,7 +58,12 @@ public final class QuickOpenHandler implements Handler<QuickOpenMessage> {
   private static Next<Studio, Message> open(Studio s, Path file) {
     return s.quickOpen().finder().isEmpty()
         ? Next.of(s)
-        : Next.of(QuickOpenRules.close(s), Requests.send(new EditorMessage.Open(file)));
+        : Next.of(
+            QuickOpenRules.close(s),
+            Requests.send(
+                s.inUse().options().bool("preview_tabs.enable_preview_from_file_finder")
+                    ? new EditorMessage.Preview(file)
+                    : new EditorMessage.Open(file)));
   }
 
   private static Cmd<Message> index(Studio s) {
