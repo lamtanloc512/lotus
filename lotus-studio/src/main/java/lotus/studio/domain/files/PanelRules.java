@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lotus.api.Platform;
 import lotus.studio.domain.Message;
 
 /** What the panel's menus, name field, alert and project tree do to a {@link Folder}. Pure. */
@@ -158,6 +159,11 @@ public final class PanelRules {
           }
         });
     return f.listed(listed).facts(f.facts().peeked(folder, p));
+  }
+
+  /** What showing a file in the file manager is called on {@code platform}. */
+  public static String finder(Platform platform) {
+    return platform == Platform.MAC ? "Reveal in Finder" : "Show in Folder";
   }
 
   /** {@code path} as the root writes it: {@code .} for the root, else relative to it. */

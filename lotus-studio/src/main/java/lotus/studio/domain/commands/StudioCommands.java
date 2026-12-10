@@ -10,6 +10,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.files.PanelMessage;
+import lotus.studio.domain.files.PanelRules;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.tasks.TasksMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -49,6 +51,26 @@ public final class StudioCommands {
               "Close Tab",
               "File",
               s -> s.editors().current().map(t -> new EditorMessage.CloseShown())),
+          Command.<Studio, Message>when(
+              "file.rename",
+              "Rename…",
+              "File",
+              s -> s.editors().current().map(t -> new PanelMessage.Rename(t.file()))),
+          Command.<Studio, Message>when(
+              "file.reveal",
+              PanelRules.finder(Platform.current()),
+              "File",
+              s -> s.editors().current().map(t -> new PanelMessage.Reveal(t.file()))),
+          Command.<Studio, Message>when(
+              "file.reveal-in-project",
+              "Reveal Active File in Project Panel",
+              "File",
+              s ->
+                  s.editors()
+                      .current()
+                      .map(t -> t.file())
+                      .filter(f -> s.folder().root().filter(f::startsWith).isPresent())
+                      .map(PanelMessage.RevealInPanel::new)),
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
@@ -83,6 +105,8 @@ public final class StudioCommands {
           List.of("file.go-to-file", "mod-p", "mod-p"),
           List.of("file.save", "mod-s", "mod-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
+          List.of("file.rename", "shift-f2", "shift-f2"),
+          List.of("file.reveal", "mod-k r", "mod-k r"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
           List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
           List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),

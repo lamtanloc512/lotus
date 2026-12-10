@@ -59,6 +59,8 @@ public final class StudioView {
     QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
     TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
+    FolderView.menu(s, k).ifPresent(l -> layers.add(l.key("panel-menu")));
+    FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 

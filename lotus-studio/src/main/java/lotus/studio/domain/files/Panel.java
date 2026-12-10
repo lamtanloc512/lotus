@@ -45,13 +45,13 @@ public record Panel(
   public sealed interface Target {}
 
   /** A file's row. */
-  record OnFile(Path path) implements Target {}
+  public record OnFile(Path path) implements Target {}
 
   /** A folder's row; {@code project} when it is the project's own. */
-  record OnFolder(Path path, boolean project) implements Target {}
+  public record OnFolder(Path path, boolean project) implements Target {}
 
   /** The panel's ⋯ button: its options. */
-  record Options() implements Target {}
+  public record Options() implements Target {}
 
   /** What a name is typed for. */
   public enum Kind {

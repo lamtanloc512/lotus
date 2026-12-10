@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import lotus.studio.domain.files.Builds.Root;
 import lotus.studio.domain.files.Libraries.Lib;
@@ -126,8 +127,8 @@ public final class ProjectTree {
       return;
     }
     var heading = new Shelf.Heading(project);
-    out.add(shelfRow(project, 1, heading));
     var open = facts.shelves();
+    out.add(shelfRow(project, 1, heading, open));
     if (!open.contains(heading.id())) {
       return;
     }
@@ -148,7 +149,7 @@ public final class ProjectTree {
         hidden = 0;
         if (group != null) {
           var g = new Shelf.Group(project, group);
-          out.add(shelfRow(project, 2, g));
+          out.add(shelfRow(project, 2, g, open));
           groupOpen = open.contains(g.id());
         }
       }
@@ -169,7 +170,7 @@ public final class ProjectTree {
         var sh = new Shelf.Scope(under, sc.get());
         if (!sc.get().equals(scope)) {
           scope = sc.get();
-          out.add(shelfRow(project, depth, sh));
+          out.add(shelfRow(project, depth, sh, open));
           scopeOpen = open.contains(sh.id());
         }
         if (!scopeOpen) {
@@ -203,9 +204,16 @@ public final class ProjectTree {
     }
   }
 
-  private static Folder.Row shelfRow(Path project, int depth, Shelf shelf) {
+  private static Folder.Row shelfRow(Path project, int depth, Shelf shelf, Set<String> open) {
     return new Folder.Row(
-        new Entry(project, true), depth, false, Shape.PLAIN, List.of(), shelf, 0, false);
+        new Entry(project, true),
+        depth,
+        open.contains(shelf.id()),
+        Shape.PLAIN,
+        List.of(),
+        shelf,
+        0,
+        false);
   }
 
   private static void more(Path project, String group, int hidden, List<Folder.Row> out) {
