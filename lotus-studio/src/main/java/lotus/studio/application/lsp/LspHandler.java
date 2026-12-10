@@ -2,6 +2,7 @@ package lotus.studio.application.lsp;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,9 +14,11 @@ import lotus.api.Node;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
+import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
@@ -31,9 +34,13 @@ import lotus.studio.domain.lsp.MissingServer;
 import lotus.studio.domain.lsp.Outline;
 import lotus.studio.domain.lsp.OutlineRules;
 import lotus.studio.domain.lsp.Popup;
+import lotus.studio.domain.lsp.ServersMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.syntax.Languages;
+import lotus.studio.domain.toasts.Toasts;
 
 /**
  * The language servers' reports and lifecycle, and what they give the editor: problems and states
@@ -54,6 +61,7 @@ public final class LspHandler implements Handler<LspMessage> {
     return Set.of(
         SyncDocs.class,
         RestartServers.class,
+        RecheckServers.class,
         Complete.class,
         ResolveCompletion.class,
         AskHover.class,
@@ -74,17 +82,44 @@ public final class LspHandler implements Handler<LspMessage> {
     var c = s.lsp();
     return switch (msg) {
       case LspMessage.Event(Lsp.Notice(var title, var text)) ->
-          Next.of(s.notice(title + ": " + text));
-      case LspMessage.Event(Lsp.Status(var language, var text))
-          when Lsp.Status.stateOf(text) == Lsp.ServerState.FAILED ->
-          Next.of(s.lsp(LspRules.event(c, new Lsp.Status(language, text))).notice(text));
+          Notify.show(s, Kit.Tone.WARNING, title, text);
+      case LspMessage.Event(Lsp.Status(var language, var text)) -> {
+        var next = s.lsp(LspRules.event(c, new Lsp.Status(language, text)));
+        if (text.startsWith("No ")) {
+          yield Notify.show(
+              next,
+              Kit.Tone.INFO,
+              "No language server for " + language,
+              text.substring(text.indexOf('(') + 1).replace(")", ""));
+        }
+        yield text.contains("failed")
+            ? Notify.show(next, Kit.Tone.ERROR, "Language server failed", text)
+            : Next.of(next);
+      }
+      case LspMessage.Event(Lsp.Untrusted(var question)) -> TrustHandler.ask(s, question, false);
       case LspMessage.Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> edit(s, label, edit);
       case LspMessage.Event(var e) -> Next.of(s.lsp(LspRules.event(c, e)));
       case LspMessage.Synced(var missing) -> told(s, missing);
+      case LspMessage.Recheck() -> {
+        var waiting = LspRules.waiting(c);
+        var reopen = LspRules.reopen(waiting.isEmpty() ? List.of() : s.editors().tabs(), c.seq());
+        yield Next.of(
+            s.lsp(LspRules.unwait(c, waiting).seq(reopen.seq())),
+            Requests.ask(
+                new RecheckServers(s.folder().root(), reopen.updates(), waiting),
+                LspMessage.Rechecked::new));
+      }
+      case LspMessage.Rechecked(var missing) -> told(s, missing);
+      case LspMessage.ServerMenu(var at) -> Next.of(s.lsp(c.menu(Optional.of(at))));
+      case LspMessage.CloseServerMenu() -> Next.of(s.lsp(c.menu(Optional.empty())));
+      case LspMessage.ShowServers() ->
+          Next.of(
+              s.lsp(c.menu(Optional.empty()))
+                  .settingsPage(Optional.of(new SettingsPage(Setting.Section.SERVERS, ""))));
       case LspMessage.Restart() -> {
         var reopen = LspRules.reopen(s.editors().tabs(), c.seq());
         yield Next.of(
-            s.lsp(c.problems(Map.of()).status(Map.of()).seq(reopen.seq()))
+            s.lsp(c.problems(Map.of()).status(Map.of()).seq(reopen.seq()).menu(Optional.empty()))
                 .notice("Restarting the language servers…"),
             Requests.ask(
                 new RestartServers(s.folder().root(), reopen.updates()),
@@ -501,21 +536,56 @@ public final class LspHandler implements Handler<LspMessage> {
   }
 
   private static Next<Studio, Message> told(Studio s, Result<List<MissingServer>> missing) {
-    return missing.fold(
-        found -> {
-          var noted = LspRules.missing(s.lsp(), found);
-          if (noted == s.lsp()) {
-            return Next.of(s);
-          }
-          var first =
-              found.stream()
-                  .filter(m -> !s.lsp().told().contains(m.language()))
-                  .findFirst()
-                  .map(LspRules::notice)
-                  .orElse(s.notice());
-          return Next.of(s.lsp(noted).notice(first));
-        },
-        why -> Next.of(s));
+    return missing.fold(found -> told(s, found), why -> Next.of(s));
+  }
+
+  /**
+   * Says, once per language, that no server serves a file just opened: a built-in one is fetched by
+   * itself; one Lotus Studio can fetch is offered with an Install button; else the line that
+   * installs it, with a button that runs it in a terminal, where there is one for this platform.
+   */
+  static Next<Studio, Message> told(Studio s, List<MissingServer> missing) {
+    Next<Studio, Message> out = Next.of(s);
+    for (var x : missing) {
+      var now = out.state();
+      var language = x.language();
+      if (now.lsp().told().contains(language)) {
+        continue;
+      }
+      if (x.auto()) {
+        var told = new HashSet<>(now.lsp().told());
+        told.add(language);
+        out =
+            Next.of(
+                now.lsp(now.lsp().told(told)),
+                out.cmd().combine(Requests.send(new ServersMessage.Install(language))));
+        continue;
+      }
+      var noted = now.lsp(LspRules.missing(now.lsp(), List.of(x)));
+      var title = "No language server for " + language;
+      var toast =
+          x.managed()
+              ? Notify.show(
+                  noted,
+                  Kit.Tone.INFO,
+                  title,
+                  "Lotus Studio can download " + x.server() + " and keep it up to date.",
+                  Optional.of(new Toasts.Action("Install", new ServersMessage.Install(language))))
+              : Notify.show(
+                  noted,
+                  Kit.Tone.INFO,
+                  title,
+                  x.install()
+                      .map(line -> "Lotus Studio can install " + x.server() + " with: " + line)
+                      .orElse(
+                          "Install " + x.server() + " and Lotus Studio starts it for these files."),
+                  x.install()
+                      .map(line ->
+                          new Toasts.Action(
+                              "Install", new ServersMessage.InstallByHand(language, line))));
+      out = Next.of(toast.state(), out.cmd().combine(toast.cmd()));
+    }
+    return out;
   }
 
   /** Asks for the completions at {@code d}'s caret, for the word that ends there. */

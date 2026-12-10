@@ -25,6 +25,7 @@ import lotus.studio.domain.tasks.Tasks;
 import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.toasts.Toasts;
 import lotus.studio.domain.workspace.Workbench;
 
 /**
@@ -59,6 +60,7 @@ import lotus.studio.domain.workspace.Workbench;
  *     Colours), worn over the look's
  * @param outlinePage the sidebar's Outline page
  * @param history the commits of a file listed over the editor (View File History), while open
+ * @param toasts the notifications in the corner of the window
  */
 public record Studio(
     Settings settings,
@@ -86,7 +88,8 @@ public record Studio(
     Optional<String> goToLine,
     Optional<SyntaxTheme> tabSyntax,
     OutlinePage outlinePage,
-    Optional<FileHistory> history) {
+    Optional<FileHistory> history,
+    Toasts toasts) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -113,6 +116,7 @@ public record Studio(
     Objects.requireNonNull(tabSyntax, "tabSyntax");
     Objects.requireNonNull(outlinePage, "outlinePage");
     Objects.requireNonNull(history, "history");
+    Objects.requireNonNull(toasts, "toasts");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -143,7 +147,8 @@ public record Studio(
         Optional.empty(),
         Optional.empty(),
         OutlinePage.NONE,
-        Optional.empty());
+        Optional.empty(),
+        Toasts.NONE);
   }
 
   /**
@@ -191,7 +196,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -221,7 +227,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -251,7 +258,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio notice(String n) {
@@ -281,7 +289,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio editors(Editors e) {
@@ -311,7 +320,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio folder(Folder f) {
@@ -341,7 +351,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio commands(Commands c) {
@@ -371,7 +382,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -401,7 +413,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -431,7 +444,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio terminals(Terminals t) {
@@ -461,7 +475,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio tasks(Tasks t) {
@@ -491,7 +506,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio find(Finding f) {
@@ -521,7 +537,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -551,7 +568,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio workbench(Workbench w) {
@@ -581,7 +599,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio git(GitState g) {
@@ -611,7 +630,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio lsp(LspState l) {
@@ -641,7 +661,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio preview(Preview p) {
@@ -671,7 +692,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio extensions(Optional<ExtensionsPanel> x) {
@@ -701,7 +723,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio sidebar(boolean shown) {
@@ -731,7 +754,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio project(Layer p) {
@@ -763,7 +787,8 @@ public record Studio(
             goToLine,
             tabSyntax,
             outlinePage,
-            history);
+            history,
+            toasts);
   }
 
   public Studio menu(Optional<ContextMenu> x) {
@@ -793,7 +818,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio goToLine(Optional<String> x) {
@@ -823,7 +849,8 @@ public record Studio(
         x,
         tabSyntax,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio tabSyntax(Optional<SyntaxTheme> x) {
@@ -853,7 +880,8 @@ public record Studio(
         goToLine,
         x,
         outlinePage,
-        history);
+        history,
+        toasts);
   }
 
   public Studio outlinePage(OutlinePage x) {
@@ -883,7 +911,8 @@ public record Studio(
         goToLine,
         tabSyntax,
         x,
-        history);
+        history,
+        toasts);
   }
 
   public Studio history(Optional<FileHistory> x) {
@@ -913,7 +942,39 @@ public record Studio(
         goToLine,
         tabSyntax,
         outlinePage,
-        x);
+        x,
+        toasts);
+  }
+
+  public Studio toasts(Toasts t) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        lsp,
+        preview,
+        extensions,
+        sidebar,
+        project,
+        menu,
+        goToLine,
+        tabSyntax,
+        outlinePage,
+        history,
+        t);
   }
 
   /**

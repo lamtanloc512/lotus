@@ -18,6 +18,7 @@ import java.util.Set;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
@@ -44,6 +45,9 @@ import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.ServersMessage;
+import lotus.studio.domain.lsp.Trust;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.outline.OutlineMessage;
@@ -57,6 +61,7 @@ import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.lsp.FakeDownloads;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -490,6 +495,108 @@ class StudioShotsTest {
   }
 
   @Inject FakeLanguages servers;
+
+  /**
+   * The servers Lotus Studio fetches itself, with {@link FakeLanguages} and the network faked: a
+   * fetch under way in a pinned notification and the status bar, the server ready, the Language
+   * servers page, a language with none installed offered with its install line and named in the
+   * status bar, the servers' menu, and the question before a project's settings run a program.
+   * Skipped without the property.
+   */
+  @Test
+  void serversShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    servers.reset();
+    servers.javaFetchedThrough(FakeDownloads.jdtls(folder.root(), "1.64.0-202612022318"));
+    var project = Files.createTempDirectory("studio-servers-shots").toRealPath();
+    var main = project.resolve("Main.java");
+    Files.writeString(main, "package app;\n\nclass Main {}\n");
+    var kt = project.resolve("Main.kt");
+    Files.writeString(kt, "fun main() {}\n");
+    inbox.drain();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var held =
+          new Program<Studio, Message>(
+              program.init(),
+              program.initCmd(),
+              program.view(),
+              (s, m) -> {
+                var next = program.update().apply(s, m);
+                return m instanceof ServersMessage.Install ? Next.of(next.state()) : next;
+              },
+              program.faults(),
+              program.joins());
+      var fetching = Headless.start(held, Size.of(1100, 700), text, Platform.MAC).settle();
+      fetching.send(new FilesMessage.Open(project)).settle();
+      fetching.send(new ServersMessage.Install("scala")).settle();
+      fetching
+          .send(
+              new ServersMessage.Advanced(
+                  "scala", "Metals", new Managed.Progress(Managed.Phase.DOWNLOADING, 42, 100)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-servers-installing", fetching, text);
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new EditorMessage.Open(main)).settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (!(app.state().lsp().installs().of("java") instanceof Managed.Installed)
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(20);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-ready", app, text);
+      app.send(new LspMessage.ShowServers()).settle();
+      deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (app.state().lsp().installs().inventory().entries().isEmpty()
+          && Instant.now().isBefore(deadline)) {
+        Thread.sleep(20);
+        app.settle();
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-servers", app, text);
+      app.key("escape").settle();
+      app.advance(Duration.ofSeconds(10)).settle();
+      app.send(new EditorMessage.Open(kt)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-missing", app, text);
+      app.clickOn("Kotlin server").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-servers-menu", app, text);
+      app.send(new LspMessage.CloseServerMenu()).settle().advance(Duration.ofSeconds(10)).settle();
+      var file = project.resolve(".lotuspad/servers.json");
+      var says = "{\"java\": {\"command\": [\"./tools/jdtls\", \"--serve\"]}}";
+      app.send(
+              new LspMessage.Event(
+                  new Lsp.Untrusted(
+                      new Trust.Question(
+                          Trust.Source.of(file, says),
+                          List.of(new Trust.Program("java", "./tools/jdtls --serve"))))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-trust", app, text);
+    }
+    servers.reset();
+    try (var walk = Files.walk(project)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
+  }
 
   /**
    * Language servers, with {@link FakeLanguages}: a Java file with an error underlined and counted

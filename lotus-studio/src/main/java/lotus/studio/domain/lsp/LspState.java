@@ -29,7 +29,10 @@ import lotus.api.TextRange;
  * @param link the name underlined while the command key is held over it
  * @param renaming what the rename bar renames, while it is open
  * @param symbols the symbol picker, while it is open
- * @param untrusted a project's server settings that name programs, while the user is asked
+ * @param trust the question asked when a project's server settings name programs to run
+ * @param outline the shown file's symbols, as its server last gave them
+ * @param installs the servers Lotus Studio fetches itself and the Language servers page
+ * @param menu where the status bar's menu of the language servers hangs, while it is open
  */
 public record LspState(
     Map<Path, List<Lsp.Diagnostic>> problems,
@@ -47,8 +50,10 @@ public record LspState(
     Optional<Link> link,
     Optional<Renaming> renaming,
     Optional<SymbolPicker> symbols,
-    Optional<Trust.Question> untrusted,
-    Outline outline) {
+    Trusting trust,
+    Outline outline,
+    Installs installs,
+    Optional<Anchor> menu) {
 
   /** Nothing known yet. */
   public static final LspState NONE =
@@ -68,8 +73,10 @@ public record LspState(
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
-          Optional.empty(),
-          Outline.NONE);
+          Trusting.NONE,
+          Outline.NONE,
+          Installs.NONE,
+          Optional.empty());
 
   public LspState {
     problems = Map.copyOf(problems);
@@ -85,8 +92,10 @@ public record LspState(
     Objects.requireNonNull(link, "link");
     Objects.requireNonNull(renaming, "renaming");
     Objects.requireNonNull(symbols, "symbols");
-    Objects.requireNonNull(untrusted, "untrusted");
+    Objects.requireNonNull(trust, "trust");
     Objects.requireNonNull(outline, "outline");
+    Objects.requireNonNull(installs, "installs");
+    Objects.requireNonNull(menu, "menu");
   }
 
   /**
@@ -193,8 +202,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState status(Map<String, String> st) {
@@ -214,8 +225,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState seq(long n) {
@@ -235,8 +248,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState told(Set<String> t) {
@@ -256,8 +271,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState results(Results r) {
@@ -277,8 +294,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState reveal(Optional<Lsp.Location> r) {
@@ -298,8 +317,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState popup(Optional<Popup> p) {
@@ -319,8 +340,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState caretAt(Optional<Anchor> a) {
@@ -340,8 +363,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState typed(boolean t) {
@@ -361,14 +386,16 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState highlights(Optional<Highlights> h) {
     return new LspState(
         problems, status, seq, told, results, reveal, popup, caretAt, typed, h, back, forward, link,
-        renaming, symbols, untrusted, outline);
+        renaming, symbols, trust, outline, installs, menu);
   }
 
   public LspState history(List<Lsp.Location> b, List<Lsp.Location> f) {
@@ -388,8 +415,10 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState link(Optional<Link> l) {
@@ -409,8 +438,10 @@ public record LspState(
         l,
         renaming,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState renaming(Optional<Renaming> r) {
@@ -430,8 +461,10 @@ public record LspState(
         link,
         r,
         symbols,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
   public LspState symbols(Optional<SymbolPicker> p) {
@@ -451,11 +484,13 @@ public record LspState(
         link,
         renaming,
         p,
-        untrusted,
-        outline);
+        trust,
+        outline,
+        installs,
+        menu);
   }
 
-  public LspState untrusted(Optional<Trust.Question> q) {
+  public LspState trust(Trusting q) {
     return new LspState(
         problems,
         status,
@@ -473,7 +508,9 @@ public record LspState(
         renaming,
         symbols,
         q,
-        outline);
+        outline,
+        installs,
+        menu);
   }
 
   public LspState outline(Outline o) {
@@ -493,8 +530,56 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted,
-        o);
+        trust,
+        o,
+        installs,
+        menu);
+  }
+
+  public LspState installs(Installs i) {
+    return new LspState(
+        problems,
+        status,
+        seq,
+        told,
+        results,
+        reveal,
+        popup,
+        caretAt,
+        typed,
+        highlights,
+        back,
+        forward,
+        link,
+        renaming,
+        symbols,
+        trust,
+        outline,
+        i,
+        menu);
+  }
+
+  public LspState menu(Optional<Anchor> at) {
+    return new LspState(
+        problems,
+        status,
+        seq,
+        told,
+        results,
+        reveal,
+        popup,
+        caretAt,
+        typed,
+        highlights,
+        back,
+        forward,
+        link,
+        renaming,
+        symbols,
+        trust,
+        outline,
+        installs,
+        at);
   }
 
   /** The problems the servers found in {@code file}; none when they said none. */

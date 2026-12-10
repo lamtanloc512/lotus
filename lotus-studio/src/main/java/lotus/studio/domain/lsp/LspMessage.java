@@ -27,6 +27,24 @@ public sealed interface LspMessage extends Message {
   /** The servers stopped, and the open documents were given to them again. */
   record Restarted(Result<List<MissingServer>> missing) implements LspMessage {}
 
+  /**
+   * A command ended well (an install, say): look on the disk again and open the files of languages
+   * that had no server where one is found now.
+   */
+  record Recheck() implements LspMessage {}
+
+  /** The files waiting for a server were given to those found; answers what is still missing. */
+  record Rechecked(Result<List<MissingServer>> missing) implements LspMessage {}
+
+  /** Open the status bar's menu of the language servers, hung from {@code at}. */
+  record ServerMenu(Anchor at) implements LspMessage {}
+
+  /** Close the servers' menu. */
+  record CloseServerMenu() implements LspMessage {}
+
+  /** Show the Language servers page of Settings. */
+  record ShowServers() implements LspMessage {}
+
   /** Where the shown editor's caret is drawn, which the popups hang from. */
   record CaretAt(Anchor at) implements LspMessage {}
 

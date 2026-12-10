@@ -3,6 +3,7 @@ package lotus.studio.boot;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Singleton;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -13,7 +14,11 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
 import lotus.api.Rope;
 import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.ServerConfig;
 import lotus.studio.infrastructure.lsp.LanguagePort;
+import lotus.studio.infrastructure.lsp.ManagedServers;
+import lotus.studio.infrastructure.lsp.ServerManager;
 
 /**
  * A language server for the end-to-end tests, in place of the real ones: it serves {@code .java}
@@ -38,9 +43,11 @@ class FakeLanguages implements LanguagePort {
   private volatile Lsp.WorkspaceEdit renames = Lsp.WorkspaceEdit.EMPTY;
   private volatile List<Lsp.Action> actions = List.of();
   private volatile List<Lsp.Symbol> symbols = List.of();
+  private volatile ManagedServers managed;
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
+    managed = null;
     texts.clear();
     told.clear();
     completions = List.of();
@@ -100,16 +107,72 @@ class FakeLanguages implements LanguagePort {
     return List.copyOf(told);
   }
 
+  /**
+   * From now on Java has no server until one is fetched through {@code managed}, which then serves
+   * {@code .java} files again.
+   */
+  public void javaFetchedThrough(ManagedServers managed) {
+    this.managed = managed;
+  }
+
   @Override
   public Optional<String> language(Path file) {
-    return file.toString().endsWith(".java") ? Optional.of("java") : Optional.empty();
+    if (!file.toString().endsWith(".java")) {
+      return Optional.empty();
+    }
+    var m = managed;
+    return m == null || m.installed("java").isPresent() ? Optional.of("java") : Optional.empty();
   }
 
   @Override
   public Optional<Missing> missing(Path file) {
+    if (file.toString().endsWith(".java") && language(file).isEmpty()) {
+      return Optional.of(new Missing("java", "jdtls", Optional.empty(), true, true));
+    }
     return file.toString().endsWith(".kt")
         ? Optional.of(new Missing("kotlin", "kotlin-lsp", Optional.of("brew install kotlin-lsp")))
         : Optional.empty();
+  }
+
+  @Override
+  public ServerManager servers() {
+    var m = managed;
+    if (m == null) {
+      return ServerManager.NONE;
+    }
+    return new ServerManager() {
+      @Override
+      public Inventory scan() {
+        return new Inventory(
+            Map.of(
+                "java",
+                new Entry(
+                    Optional.empty(), m.installed("java"), ServerConfig.Source.AUTO, true, true)),
+            true);
+      }
+
+      @Override
+      public String latest(String language) throws IOException {
+        return m.latest(language);
+      }
+
+      @Override
+      public String install(String language, Consumer<Managed.Progress> progress)
+          throws IOException {
+        return m.install(language, progress);
+      }
+
+      @Override
+      public void remove(String language) throws IOException {
+        m.remove(language);
+      }
+
+      @Override
+      public void choose(String language, ServerConfig.Source source) {}
+
+      @Override
+      public void autoInstall(boolean on) {}
+    };
   }
 
   @Override

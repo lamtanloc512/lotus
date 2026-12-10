@@ -26,16 +26,19 @@ import lotus.studio.ui.git.GitDiffView;
 import lotus.studio.ui.git.GitPageView;
 import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.SymbolsView;
+import lotus.studio.ui.lsp.TrustView;
 import lotus.studio.ui.markdown.PreviewView;
 import lotus.studio.ui.menus.MenuView;
 import lotus.studio.ui.outline.OutlineView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
+import lotus.studio.ui.status.ServersBar;
 import lotus.studio.ui.status.StatusBarView;
 import lotus.studio.ui.tasks.TasksView;
 import lotus.studio.ui.terminal.TerminalView;
 import lotus.studio.ui.theme.PickerView;
+import lotus.studio.ui.toasts.ToastsView;
 import lotus.studio.ui.window.TitleBarView;
 
 /**
@@ -97,7 +100,10 @@ public final class StudioView {
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
     GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
     GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
+    TrustView.layer(s, k).ifPresent(l -> layers.add(l.key("trust")));
+    ToastsView.layer(s, k).ifPresent(l -> layers.add(l.key("toasts")));
     MenuView.layer(s, k).ifPresent(l -> layers.add(l.key("menu")));
+    ServersBar.menu(s, k).ifPresent(l -> layers.add(l.key("servers-menu")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 

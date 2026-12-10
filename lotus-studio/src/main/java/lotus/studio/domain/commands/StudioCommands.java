@@ -148,6 +148,11 @@ public final class StudioCommands {
                             .map(d -> d.file().getParent())
                             .map(PanelMessage.OpenTerminal::new)),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
+                Command.send(
+                    "app.language-servers",
+                    "Language Servers…",
+                    "App",
+                    new LspMessage.ShowServers()),
                 Command.send("app.keymap", "Open Key Map", "App", new CommandsMessage.EditKeys()),
                 Command.send(
                     "app.settings-file",
