@@ -56,6 +56,16 @@ public sealed interface PanelMessage extends Message {
   /** Ask before deleting {@code path} for good. */
   record AskDelete(Path path) implements PanelMessage {}
 
+  /**
+   * Ask {@code alert} before an action another feature wants to take: the same alert, its button
+   * sending the action.
+   */
+  record Ask(Panel.Alert alert) implements PanelMessage {
+    public Ask {
+      Objects.requireNonNull(alert, "alert");
+    }
+  }
+
   /** The alert's button: it closes and its action is sent. */
   record AlertConfirm() implements PanelMessage {}
 

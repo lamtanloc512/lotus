@@ -34,9 +34,10 @@ import lotus.studio.ui.files.FileSymbols;
  * The sidebar's Git page, in the folder panel's place while shown: Changes and History tabs with
  * the options menu, the branch (a menu to switch or make one) and the button that fetches, pulls,
  * pushes or publishes; on Changes the commit message with Commit and Amend, then the changes in
- * groups, as a list or a tree of their folders, each file with its letter and the button or box
- * that stages or unstages it, a press opening its diff; on History the commits of HEAD, each
- * opening to the files it changed. Pure view.
+ * groups under a row that stages, unstages or discards them all, as a list or a tree of their
+ * folders, each file with its letter, the button that discards its changes not staged and the
+ * button or box that stages or unstages it, a press opening its diff; on History the commits of
+ * HEAD, each opening to the files it changed. Pure view.
  *
  * <p>Cost: the page is drawn once per status, page state and theme ({@link #panel} keeps the last
  * one by identity), so a frame that changed neither builds nothing.
@@ -76,30 +77,34 @@ public final class GitPageView {
   private static Node<Message> draw(GitState g, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
-    var p = g.page();
-    var header =
-        ui.row(
-                k.text("GIT", Type.XS)
-                    .fontWeight(FontWeight.SEMI_BOLD)
-                    .color(t.mutedForeground())
-                    .maxLines(1)
-                    .grow(1),
-                k.iconButton(
-                    Icons.X,
-                    (Message) new GitPageMessage.Show(false),
-                    Kit.Size.XS,
-                    "Back to the files"))
-            .align(Align.CENTER)
-            .padding(Insets.symmetric(t.space(1), t.space(2)));
-    Node.Box<Message> body;
     if (g.repo().isEmpty()) {
       var why =
           g.run() == GitState.Run.IDLE ? "This folder is not in a git repository." : "Reading git…";
-      body = ui.column(k.muted(why)).padding(Insets.all(t.space(3)));
-    } else {
-      body = page(g.repo().get(), p, k);
+      var empty =
+          ui.column(
+                  header(k, "Git"),
+                  ui.column(k.text(why, Type.SM).color(t.mutedForeground()))
+                      .padding(Insets.all(t.space(4))))
+              .grow(1);
+      return ui.column(empty).width(WIDTH);
     }
-    return ui.column(header, body.grow(1)).width(WIDTH);
+    return ui.column(page(g.repo().get(), g.page(), k).grow(1)).width(WIDTH);
+  }
+
+  /** A sidebar page's title row: what the page is, in small capitals, as high as the tabs. */
+  private static Node.Box<Message> header(Kit<Message> k, String title) {
+    var t = k.theme();
+    return k.ui()
+        .row(
+            k.text(title.toUpperCase(Locale.ROOT), Type.XS)
+                .fontWeight(FontWeight.SEMI_BOLD)
+                .color(t.mutedForeground())
+                .maxLines(1)
+                .grow(1))
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .height(t.space(9))
+        .padding(Insets.symmetric(0, t.space(3)));
   }
 
   private static Node.Box<Message> page(Repo repo, GitPage p, Kit<Message> k) {
@@ -128,6 +133,7 @@ public final class GitPageView {
                     "View options"))
             .gap(t.space(0.5f))
             .align(Align.CENTER)
+            .height(t.space(9))
             .padding(Insets.symmetric(0, t.space(2)));
     var parts = new ArrayList<Node.Keyed<Message>>();
     parts.add(branchRow(repo, p, k).key("branch"));
@@ -155,30 +161,77 @@ public final class GitPageView {
                     .gap(t.space(1))
                     .align(Align.CENTER)
                     .key("new-branch")));
-    var pad = Insets.of(t.space(1), t.space(2), t.space(2), t.space(2));
+    var pad = Insets.of(0, t.space(3), t.space(2), t.space(3));
     if (p.tab() == GitPage.Tab.HISTORY) {
       return ui.column(tabs, ui.column(parts).gap(t.space(2)).padding(pad), history(p, k).grow(1));
     }
     parts.add(message(repo, p, k).key("message"));
     var rows = new ArrayList<Node.Keyed<Message>>();
+    bulk(sections, k).ifPresent(b -> rows.add(b.key("bulk")));
     for (var section : sections) {
       rows.add(group(k, p, section).key(section.key()));
     }
     if (sections.isEmpty()) {
       rows.add(
-          k.muted(
+          k.text(
                   "Nothing to commit: the working tree matches "
                       + (status.head().oid().isEmpty() ? "the empty repository" : "HEAD")
-                      + ".")
+                      + ".",
+                  Type.SM)
+              .color(t.mutedForeground())
               .key("clean"));
     }
     var list =
         ui.column(rows)
             .gap(t.space(3))
-            .padding(Insets.of(t.space(1), t.space(2), t.space(4), t.space(2)))
+            .padding(Insets.of(t.space(1), t.space(3), t.space(4), t.space(3)))
             .grow(1)
             .scrollY();
     return ui.column(tabs, ui.column(parts).gap(t.space(2)).padding(pad), list);
+  }
+
+  /** Stage All or Unstage All over the groups, and Discard All for what is not staged. */
+  private static Optional<Node<Message>> bulk(List<GitRules.Section> sections, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var entries =
+        sections.stream()
+            .filter(x -> x.side() != GitRules.Side.CONFLICT)
+            .flatMap(x -> x.entries().stream())
+            .distinct()
+            .toList();
+    if (entries.isEmpty()) {
+      return Optional.empty();
+    }
+    var unstaged = GitRules.paths(entries.stream().filter(Git.Entry::unstaged).toList());
+    var staged = GitRules.paths(entries.stream().filter(Git.Entry::staged).toList());
+    var count =
+        k.text(entries.size() == 1 ? "1 change" : entries.size() + " changes", Type.XS)
+            .color(t.mutedForeground())
+            .maxLines(1)
+            .grow(1)
+            .giveUp(1);
+    Node<Message> button =
+        unstaged.isEmpty()
+            ? k.button(
+                "Unstage All",
+                (Message) new GitPageMessage.Unstage(staged),
+                Kit.Variant.GHOST,
+                Kit.Size.XS)
+            : k.button(
+                "Stage All",
+                (Message) new GitPageMessage.Stage(unstaged),
+                Kit.Variant.GHOST,
+                Kit.Size.XS);
+    Node<Message> discard =
+        unstaged.isEmpty()
+            ? ui.row()
+            : k.button(
+                "Discard All…",
+                (Message) new GitPageMessage.DiscardAsk(unstaged),
+                Kit.Variant.GHOST,
+                Kit.Size.XS);
+    return Optional.of(ui.row(count, discard, button).gap(t.space(1)).align(Align.CENTER));
   }
 
   /** The branch and its menu, and the button that talks to the remote. */
@@ -248,6 +301,7 @@ public final class GitPageView {
         ui.editor(p.message(), text -> (Message) new GitPageMessage.Typed(text))
             .label("Commit message")
             .lineNumbers(false)
+            .autofocus(true)
             .style(
                 Style.empty()
                     .fontFamily(t.fonts().sans())
@@ -263,10 +317,9 @@ public final class GitPageView {
             : p.amend() ? "Message (empty keeps the last commit's)" : "Message (⌘↩ to commit)";
     var placeholder =
         ui.column(k.text(hint, Type.SM).color(t.mutedForeground()).maxLines(1))
-            .padding(Insets.of(0, 0, 0, size))
-            .passThrough(true);
+            .padding(Insets.of(0, 0, 0, size));
     var box =
-        ui.column(ui.stack(editor, placeholder))
+        ui.column(ui.stack(placeholder, editor))
             .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
             .radius(t.radiusMd())
             .border(1, t.fieldBorder())
@@ -285,7 +338,8 @@ public final class GitPageView {
                 k.toggle(p.amend(), (Message) new GitPageMessage.Amend(), "Amend"),
                 k.text("Amend", Type.XS).color(t.mutedForeground()))
             .gap(t.space(1))
-            .align(Align.CENTER);
+            .align(Align.CENTER)
+            .onPress(new GitPageMessage.Amend());
     return ui.column(box, ui.row(commit, amend).gap(t.space(2)).align(Align.CENTER))
         .gap(t.space(1.5f));
   }
@@ -302,7 +356,7 @@ public final class GitPageView {
                     .color(t.mutedForeground())
                     .grow(1),
                 k.badge(String.valueOf(entries.size()), Kit.Variant.SECONDARY),
-                move(k, section.side(), entries))
+                actions(k, section.side(), entries))
             .gap(t.space(1))
             .align(Align.CENTER)
             .height(t.space(7));
@@ -329,6 +383,29 @@ public final class GitPageView {
       }
     }
     return ui.column(head, ui.column(rows));
+  }
+
+  /**
+   * The buttons that act on {@code entries} at once: discard what is not staged, and stage or
+   * unstage. Where there is nothing to discard an empty place keeps the rows' letters and boxes in
+   * line.
+   */
+  private static Node<Message> actions(
+      Kit<Message> k, GitRules.Side side, List<Git.Entry> entries) {
+    var ui = k.ui();
+    var t = k.theme();
+    var unstaged = entries.stream().filter(Git.Entry::unstaged).map(GitRules::pathOf).toList();
+    Node<Message> discard =
+        side == GitRules.Side.STAGED || side == GitRules.Side.CONFLICT
+            ? ui.row()
+            : unstaged.isEmpty()
+                ? ui.row().width(k.metrics(Kit.Size.XS).height())
+                : k.iconButton(
+                    Icons.UNDO,
+                    (Message) new GitPageMessage.DiscardAsk(unstaged),
+                    Kit.Size.XS,
+                    "Discard");
+    return ui.row(discard, move(k, side, entries)).gap(t.space(1)).align(Align.CENTER);
   }
 
   /** The button or box that moves {@code entries} across the index. */
@@ -378,14 +455,14 @@ public final class GitPageView {
                 k.ui().row().width(f.depth() * t.space(4)),
                 k.icon(f.open() ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
                     .color(t.mutedForeground()),
-                FileSymbols.folder(k, f.name(), f.open()),
+                k.icon(f.open() ? Icons.FOLDER_OPEN : Icons.FOLDER, 14).color(t.mutedForeground()),
                 k.text(f.name(), Type.SM)
                     .color(t.foreground())
                     .maxLines(1)
                     .keepEnd()
                     .grow(1)
                     .giveUp(1),
-                move(k, section.side(), f.items())))
+                actions(k, section.side(), f.items())))
         .onPress(new GitPageMessage.Fold(GitRules.foldKey(section.key(), f.path())));
   }
 
@@ -435,7 +512,7 @@ public final class GitPageView {
             .fontFamily(t.fonts().mono())
             .color(tint)
             .width(10));
-    content.add(move(k, side, List.of(e)));
+    content.add(actions(k, side, List.of(e)));
     return k.item(Kit.Size.SM, false, content).onPress(open);
   }
 
@@ -445,9 +522,9 @@ public final class GitPageView {
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Message>>();
     if (p.log().isEmpty()) {
-      rows.add(k.muted("Reading the history…").key("reading"));
+      rows.add(k.text("Reading the history…", Type.SM).color(t.mutedForeground()).key("reading"));
     } else if (p.log().get().isEmpty()) {
-      rows.add(k.muted("No commits yet.").key("none"));
+      rows.add(k.text("No commits yet.", Type.SM).color(t.mutedForeground()).key("none"));
     }
     var zone = ZoneId.systemDefault();
     for (var c : p.log().orElse(List.of())) {
@@ -493,7 +570,7 @@ public final class GitPageView {
       }
     }
     return ui.column(rows)
-        .padding(Insets.of(t.space(1), t.space(2), t.space(4), t.space(2)))
+        .padding(Insets.of(t.space(1), t.space(3), t.space(4), t.space(3)))
         .windowed()
         .scrollY();
   }

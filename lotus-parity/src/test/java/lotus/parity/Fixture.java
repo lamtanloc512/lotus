@@ -22,13 +22,13 @@ final class Fixture {
   private Fixture() {}
 
   /**
-   * A new repository at {@code <tmp>/lotus-parity/parity-demo}, made afresh: the same path every
-   * run, since both apps show parts of it.
+   * A new repository named {@code parity-demo} in a folder of its own under {@code <tmp>}: a run's
+   * own, so two runs at once (two worktrees, two looks) never make, change or delete each other's
+   * repository while either app reads it. Both apps of one run open the same path.
    */
   static Path repository() throws IOException, InterruptedException {
-    var parent = Path.of(System.getProperty("java.io.tmpdir"), "lotus-parity");
-    ParityTest.wipe(parent);
-    var root = Files.createDirectories(parent).toRealPath().resolve("parity-demo");
+    var parent = Files.createTempDirectory("lotus-parity-");
+    var root = parent.toRealPath().resolve("parity-demo");
     Files.createDirectories(root.resolve("src/demo"));
     Files.writeString(
         root.resolve(FILE),

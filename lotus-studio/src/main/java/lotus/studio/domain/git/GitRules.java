@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,7 +26,8 @@ import lotus.studio.domain.editor.Tab;
  * at once and never forgets a change that came while one ran; following the open files keeps the
  * marks of a file whose text did not change, and following an edit then comparing gives the marks a
  * fresh diff gives; every entry but the ignored ones is in a group; a file changed on both sides of
- * the index is in both groups when they are split by side.
+ * the index is in both groups when they are split by side; a discard never names a staged change, a
+ * conflict or an ignored file.
  */
 public final class GitRules {
 
@@ -441,6 +443,82 @@ public final class GitRules {
       return false;
     }
     return name.chars().noneMatch(c -> c <= 0x20 || c == 0x7f || "~^:?*[\\".indexOf(c) >= 0);
+  }
+
+  /**
+   * What discarding the changes of some paths that are not staged does: the tracked files go back
+   * to the index, the untracked ones are deleted. Value type.
+   *
+   * @param tracked the tracked paths whose changes not staged are dropped
+   * @param untracked the untracked paths deleted
+   */
+  public record Discarding(List<String> tracked, List<String> untracked) {
+    public Discarding {
+      tracked = List.copyOf(tracked);
+      untracked = List.copyOf(untracked);
+    }
+
+    /** Whether it does nothing. */
+    public boolean isEmpty() {
+      return tracked.isEmpty() && untracked.isEmpty();
+    }
+
+    /** How many paths it touches. */
+    public int size() {
+      return tracked.size() + untracked.size();
+    }
+  }
+
+  /**
+   * What discarding {@code paths} (as {@link #pathOf} writes them) would do in {@code status}.
+   *
+   * <p>Laws: it names only paths asked for and listed, each once; never a conflict, an ignored file
+   * or a path with nothing but a staged change, so a discard never touches a staged change or a
+   * conflict.
+   */
+  public static Discarding discarding(Git.Status status, List<String> paths) {
+    var wanted = new HashSet<>(paths);
+    var tracked = new ArrayList<String>();
+    var untracked = new ArrayList<String>();
+    for (var e : status.entries()) {
+      var path = pathOf(e);
+      if (!wanted.remove(path)) {
+        continue;
+      }
+      switch (e) {
+        case Git.Untracked u -> untracked.add(path);
+        case Git.Changed c when c.unstaged() -> tracked.add(path);
+        case Git.Renamed r when r.unstaged() -> tracked.add(path);
+        default -> {}
+      }
+    }
+    return new Discarding(tracked, untracked);
+  }
+
+  /** The confirmation's title: what is about to be lost. */
+  public static String askTitle(Discarding plan) {
+    if (plan.size() == 1) {
+      var path = plan.tracked().isEmpty() ? plan.untracked().getFirst() : plan.tracked().getFirst();
+      var name = path.substring(path.lastIndexOf('/') + 1);
+      return plan.tracked().isEmpty() ? "Delete " + name + "?" : "Discard changes to " + name + "?";
+    }
+    return "Discard changes to " + plan.size() + " files?";
+  }
+
+  /** The confirmation's text: what happens, and that it cannot be undone. */
+  public static String askDetail(Discarding plan) {
+    if (plan.tracked().isEmpty()) {
+      return (plan.size() == 1 ? "It is untracked, so it is" : "They are untracked, so they are")
+          + " deleted for good.";
+    }
+    var untracked = plan.untracked().size();
+    return "Changes that are not staged are lost for good"
+        + (untracked == 0
+            ? ""
+            : untracked == 1
+                ? "; 1 untracked file is deleted"
+                : "; " + untracked + " untracked files are deleted")
+        + ". Staged changes stay.";
   }
 
   /** Hunk {@code i} of {@code patch} alone, as {@code git apply} takes it. */
