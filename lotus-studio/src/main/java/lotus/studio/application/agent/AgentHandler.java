@@ -2,7 +2,12 @@ package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.api.Next;
 import lotus.api.Result;
@@ -53,6 +58,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
+      case AgentMessage.AnswerQuestion(var call, var picks) -> answerQuestion(s, call, picks);
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
       case AgentMessage.Event(var id, var event) ->
@@ -127,6 +133,40 @@ public final class AgentHandler implements Handler<AgentMessage> {
         s.agent(a.with(going)),
         Requests.ask(
             new AnswerAgent(root.get(), session.id(), answers, a.mode()),
+            r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /**
+   * The agent's question answered: the call runs with the input the answers make ({@link
+   * Questions#answered}), the transcript is told what it now runs with, and the turn goes on.
+   */
+  private static Next<Studio, Message> answerQuestion(
+      Studio s, String call, List<Questions.Pick> picks) {
+    var a = s.agent();
+    var session = a.session();
+    Optional<Session.Tool> asked =
+        session.asking().stream().filter(t -> t.call().equals(call)).findFirst();
+    if (asked.isEmpty()) {
+      return Next.of(s);
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    var tool = asked.get();
+    var answered =
+        Questions.parse(tool.input()).map(q -> q.answered(tool.input(), picks)).orElse("");
+    if (answered.isEmpty()) {
+      return Next.of(s);
+    }
+    var going =
+        Session.apply(
+            session.answered(), new AgentEvent.ToolCall(call, Questions.TOOL, answered, ""));
+    return Next.of(
+        s.agent(a.with(going)),
+        Requests.ask(
+            new AnswerAgent(
+                root.get(), session.id(), Map.of(call, true), Map.of(call, answered), a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
 

@@ -3,6 +3,7 @@ package lotus.studio.ui.agent;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Optional;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Cursor;
@@ -36,9 +37,14 @@ public final class AgentView {
     var parts = new ArrayList<Node.Keyed<Message>>();
     parts.add(header(s, k).key("agent-header"));
     parts.add(transcript(s, k).grow(1).key("agent-transcript"));
-    s.agent().session().asking().stream()
-        .findFirst()
-        .ifPresent(call -> parts.add(asking(s, k).key("agent-asking")));
+    var questions = question(s);
+    if (questions.isPresent()) {
+      parts.add(card(s, k, questions.get()).key("agent-question"));
+    } else {
+      s.agent().session().asking().stream()
+          .findFirst()
+          .ifPresent(call -> parts.add(asking(s, k).key("agent-asking")));
+    }
     parts.add(composer(s, k).key("agent-composer"));
     var panel =
         k.ui()
@@ -155,6 +161,62 @@ public final class AgentView {
       case FAILED -> "failed";
       case DENIED -> "not allowed";
     };
+  }
+
+  /**
+   * The question the run waits for, when the call waiting is the agent's own ({@link Questions}).
+   */
+  private static Optional<Questions> question(Studio s) {
+    return s.agent().session().asking().stream()
+        .filter(tool -> Questions.TOOL.equals(tool.name()))
+        .findFirst()
+        .flatMap(tool -> Questions.parse(tool.input()));
+  }
+
+  /**
+   * The agent's question: what it asks, then one button per answer; a press sends the answer, and
+   * the call runs with it.
+   */
+  private static Node<Message> card(Studio s, Kit<Message> k, Questions questions) {
+    var ui = k.ui();
+    var t = k.theme();
+    var call =
+        s.agent().session().asking().stream()
+            .filter(tool -> Questions.TOOL.equals(tool.name()))
+            .findFirst()
+            .map(Session.Tool::call)
+            .orElse("");
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    int i = 0;
+    for (var q : questions.questions()) {
+      var buttons = new ArrayList<Node.Keyed<Message>>();
+      int index = 0;
+      for (var option : q.options()) {
+        int chosen = index;
+        buttons.add(
+            k.button(
+                    option.label(),
+                    (Message)
+                        new AgentMessage.AnswerQuestion(
+                            call,
+                            java.util.List.of(new Questions.Pick(java.util.Set.of(chosen), ""))))
+                .key(q.header() + ":" + index));
+        index++;
+      }
+      rows.add(
+          ui.column(k.text(q.header(), Type.SM), k.muted(q.text()), ui.row(buttons).gap(t.space(1)))
+              .gap(t.space(1))
+              .key(q.header() + ":" + i));
+      i++;
+    }
+    return ui.column(
+            ui.row(k.text("The agent asks", Type.SM)).align(Align.CENTER),
+            ui.column(rows).gap(t.space(2)))
+        .gap(t.space(1))
+        .background(t.muted())
+        .radius(t.radiusMd())
+        .border(1, t.border())
+        .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
   }
 
   /** What the run waits for: the calls it asks about, and Allow or Deny for all of them. */

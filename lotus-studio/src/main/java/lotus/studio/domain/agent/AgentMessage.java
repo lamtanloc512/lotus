@@ -2,6 +2,7 @@ package lotus.studio.domain.agent;
 
 import java.util.Objects;
 import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Result;
@@ -72,6 +73,16 @@ public sealed interface AgentMessage extends Message {
    * key is here. Sent when a run is asked, so the composer learns it changed without asking again.
    */
   record Readiness(boolean ready) implements AgentMessage {}
+
+  /**
+   * The agent's question {@code call} answered with {@code picks}: the input the call runs with.
+   */
+  record AnswerQuestion(String call, java.util.List<Questions.Pick> picks) implements AgentMessage {
+    public AnswerQuestion {
+      Objects.requireNonNull(call, "call");
+      picks = java.util.List.copyOf(picks);
+    }
+  }
 
   /** A run of session {@code session} that started, or the error that kept it from starting. */
   record Started(String session, Result<Void> outcome) implements AgentMessage {

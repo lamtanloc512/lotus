@@ -137,6 +137,27 @@ class AgentHandlerTest {
   }
 
   @Test
+  void answeringAQuestionRunsTheCallWithTheAnswersAndTellsTheTranscript() {
+    var input =
+        "{\"questions\":[{\"header\":\"Which\",\"question\":\"Which one?\","
+            + "\"options\":[{\"label\":\"A\",\"description\":\"\"},"
+            + "{\"label\":\"B\",\"description\":\"\"}],\"multi\":false}]}";
+    var start = at(true, true);
+    var called =
+        Session.apply(
+            start.agent().session(),
+            new AgentEvent.ToolCall("q1", lotus.agent.Questions.TOOL, input, ""));
+    var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("q1")));
+    var studio = start.agent(start.agent().with(paused));
+
+    var picks = List.of(new lotus.agent.Questions.Pick(java.util.Set.of(1), ""));
+    var next = handler.update(studio, new AgentMessage.AnswerQuestion("q1", picks));
+
+    assertThat(asked(next)).hasSize(1);
+    assertThat(next.state().agent().session().asking()).isEmpty();
+  }
+
+  @Test
   void allowingWithNothingWaitingAsksNothing() {
     assertThat(asked(handler.update(at(true, true), new AgentMessage.Allow(true)))).isEmpty();
   }
