@@ -36,7 +36,7 @@ public final class TextFiles implements Performer<ReadFile> {
   /**
    * {@code file} read as the editor shows it, its text in {@code charset} or told from its bytes.
    */
-  static Contents read(Path file, Optional<String> charset) throws IOException {
+  public static Contents read(Path file, Optional<String> charset) throws IOException {
     long size = Files.size(file);
     if (size > LIMIT) {
       return new Contents.Unreadable(

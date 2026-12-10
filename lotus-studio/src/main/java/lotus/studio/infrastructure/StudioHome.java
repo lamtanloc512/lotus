@@ -25,6 +25,16 @@ public record StudioHome(Path root) {
     return root.resolve("keymap");
   }
 
+  /** The folder of the windows kept per folder. */
+  public Path workspaces() {
+    return root.resolve("workspaces");
+  }
+
+  /** The folder of the unsaved files kept per folder at quit. */
+  public Path unsaved() {
+    return root.resolve("unsaved");
+  }
+
   /** The folder of imported theme files. */
   public Path themes() {
     return root.resolve("themes");
