@@ -250,7 +250,7 @@ public final class FolderView {
     boolean named = false;
     for (var c : item.children()) {
       if (!named && c instanceof Node.Text<Message> name) {
-        children.add(name.style(Style.empty().grow(0).noWrap(true)));
+        children.add(name.style(Style.empty().grow(0)));
         if (!build.isEmpty()) {
           children.add(k.text("[" + build + "]", Type.SM).noWrap());
         }
@@ -398,7 +398,9 @@ public final class FolderView {
         out.add(item("New File…", new PanelMessage.NewFile(folder)).icon(Icons.FILE_PLUS));
         out.add(item("New Folder…", new PanelMessage.NewFolder(folder)).icon(Icons.FOLDER));
         out.add(MenuEntry.separator());
-        out.add(keyed(s, "file.reveal", item(finder, new PanelMessage.Reveal(path))));
+        out.add(
+            keyed(s, "file.reveal", item(finder, new PanelMessage.Reveal(path)))
+                .icon(Icons.FOLDER_OPEN));
         out.add(item("Copy Path", new PanelMessage.Copy(path.toString())).icon(Icons.COPY));
         out.add(item("Copy Relative Path", new PanelMessage.Copy(PanelRules.relative(f, path))));
         out.add(MenuEntry.separator());
