@@ -107,13 +107,21 @@ final class StudioBeans {
         start.state(), dispatcher.bind(start.cmd()), StudioView::view, dispatcher::run);
   }
 
+  /**
+   * The window's title, size and colours; on macOS the view draws the title bar, the window buttons
+   * sitting over its left end.
+   */
   @Produces
   @Dependent
   WindowOptions window(StudioConfig config, Program<Studio, Message> program) {
     var w = config.window();
     var theme = program.init().look().theme();
-    return WindowOptions.of(w.title(), Size.of(w.width(), w.height()))
-        .colors(theme.background(), theme.foreground(), theme.ring());
+    var options =
+        WindowOptions.of(w.title(), Size.of(w.width(), w.height()))
+            .colors(theme.background(), theme.foreground(), theme.ring());
+    return Platform.current() == Platform.MAC
+        ? options.titlebar(WindowOptions.Titlebar.DRAWN)
+        : options;
   }
 
   private static Cmd<Message> theme(Studio start) {

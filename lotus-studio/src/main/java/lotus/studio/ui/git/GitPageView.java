@@ -99,9 +99,7 @@ public final class GitPageView {
     } else {
       body = page(g.repo().get(), p, k);
     }
-    return ui.row(
-        ui.column(header, body.grow(1)).width(WIDTH).background(t.card()),
-        ui.column().width(1).background(t.border()));
+    return ui.column(header, body.grow(1)).width(WIDTH);
   }
 
   private static Node.Box<Message> page(Repo repo, GitPage p, Kit<Message> k) {

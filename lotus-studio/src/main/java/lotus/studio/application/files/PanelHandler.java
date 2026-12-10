@@ -14,6 +14,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
@@ -159,6 +160,22 @@ public final class PanelHandler implements Handler<PanelMessage> {
       case PanelMessage.ToggleShelf(var id) ->
           Next.of(closed.folder(closed.folder().facts(f.facts().toggled(id))));
       case PanelMessage.CollapseAll() -> Next.of(closed.folder(PanelRules.collapsed(f.panel(p))));
+      case PanelMessage.ExpandSelected() -> {
+        var target = f.selected().or(() -> s.editors().current().map(Tab::file));
+        if (target.isEmpty()) {
+          yield Next.of(closed);
+        }
+        var t = target.get();
+        var folder = f.listed().containsKey(t) || f.open().contains(t) ? t : t.getParent();
+        var after = PanelRules.expanded(closed.folder(), folder);
+        Cmd<Message> lists = Cmd.none();
+        for (var dir : after.open()) {
+          if (!f.open().contains(dir) && !after.listed().containsKey(dir)) {
+            lists = lists.combine(list(dir));
+          }
+        }
+        yield Next.of(closed.folder(after), lists);
+      }
       case PanelMessage.SetCompact(var on) -> Next.of(s.folder(f.panel(p.compact(on))));
       case PanelMessage.SetNodeModules(var on) -> Next.of(s.folder(f.panel(p.nodeModules(on))));
       case PanelMessage.Listed(var dir, var entries) -> listed(s, dir, entries);

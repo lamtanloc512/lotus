@@ -111,6 +111,37 @@ public final class PanelRules {
     return f.open(Set.of()).facts(f.facts().shut());
   }
 
+  /** The most folders one Expand Selected unfolds. */
+  public static final int EXPAND = 200;
+
+  /**
+   * {@code f} with {@code folder}, the folders between the root and it, and the folders already
+   * listed under it unfolded, at most {@link #EXPAND} of these; {@code f} itself when {@code
+   * folder} is not inside the root. Laws: only unfolds, never folds; twice is once.
+   */
+  public static Folder expanded(Folder f, Path folder) {
+    if (f.root().isEmpty() || !folder.startsWith(f.root().get())) {
+      return f;
+    }
+    var open = new HashSet<>(f.open());
+    for (var p = folder; p != null && !p.equals(f.root().get()); p = p.getParent()) {
+      open.add(p);
+    }
+    var todo = new ArrayList<Path>(List.of(folder));
+    int left = EXPAND;
+    while (!todo.isEmpty() && left > 0) {
+      var dir = todo.removeLast();
+      for (var e : f.listed().getOrDefault(dir, List.of())) {
+        if (e.folder() && left > 0) {
+          open.add(e.path());
+          todo.add(e.path());
+          left--;
+        }
+      }
+    }
+    return open.equals(f.open()) ? f : f.open(open);
+  }
+
   /**
    * {@code f} with {@code path}'s row picked and the folders between the root and it unfolded;
    * {@code f} itself when {@code path} is not inside the root.

@@ -228,4 +228,17 @@ class PanelHandlerTest {
         .containsExactlyInAnyOrder(
             new ListFolder(ROOT), new ListFolder(SRC), new ListFolder(SRC.resolve("a")));
   }
+
+  @Example
+  void expandSelectedUnfoldsTheShownFilesFolderAndListsIt() {
+    var s =
+        send(Studio.initial(Settings.DEFAULT, false, Platform.MAC), new FilesMessage.Open(ROOT))
+            .state();
+    var file = SRC.resolve("a/B.java");
+    s = s.folder(s.folder().selected(Optional.of(file)));
+    var next = send(s, new PanelMessage.ExpandSelected());
+    assertThat(next.state().folder().open()).contains(SRC, SRC.resolve("a"));
+    assertThat(asked(next))
+        .containsExactlyInAnyOrder(new ListFolder(SRC), new ListFolder(SRC.resolve("a")));
+  }
 }
