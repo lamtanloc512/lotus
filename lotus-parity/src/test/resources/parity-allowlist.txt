@@ -1,21 +1,17 @@
 # Known differences between Lotuspad and Lotus Studio, one per line: <region> <look>: <reason>.
 # The list only shrinks: a listed region that matches fails the test until its line is removed.
-# tab-strip (the open file's tab pill) matches in both looks and is not listed.
+# title-bar, tab-strip and code-area match in both looks and are not listed.
 
-title-bar light: Studio keeps the title bar's room empty (no Agent/Editor switch, project and branch pickers, tab pills, new-tab, split and panel buttons) and has no menu bar
-code-area light: size only (Lotuspad 881x696, Studio 894x711): the window around the editor differs: Lotuspad's tab pills sit in its 40pt title bar and its editor is a card inset 7pt from the window's right and bottom with the status bar inside, Studio's tab strip is 32pt in the pane and its editor runs to the window's edge; the code, gutter, caret line, blame, breadcrumbs and minimap draw the same, but the minimap stands at the right edge, so the width moves it
 status-bar light: Studio shows its notice ('No language server for java...') at the left and adds UTF-8 and LF; it lacks the terminal and right-panel buttons; the caret position is not a button
 command-palette light: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
 settings light: dialog size (Lotuspad 1157x757 up to 1240 wide, Studio 986x600); section list 210pt wide with thirteen sections against 200pt with three; the General page holds other settings (Settings files, Reset all, Closing against Color theme); no Edit in settings.json
 terminal-panel light: Lotuspad's panel has a drag handle, so its tabs sit lower in Studio; Studio's screen keeps 80 columns, so a long line wraps early; the + button stands on the right instead of after the tabs; the command echoed differs
 git-page light: Studio lacks the '2 changes / Discard All... / Stage All' row and the per-file discard buttons; its header row sits higher and tighter
-split-panes light: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so the match the find selected stays selected in both panes and the blame is not shown; size (no title bar, the editor card's margins), as in code-area
+split-panes light: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it
 
-title-bar dark: Studio keeps the title bar's room empty (no Agent/Editor switch, project and branch pickers, tab pills, new-tab, split and panel buttons) and has no menu bar
-code-area dark: size only (Lotuspad 881x696, Studio 894x711): the window around the editor differs: Lotuspad's tab pills sit in its 40pt title bar and its editor is a card inset 7pt from the window's right and bottom with the status bar inside, Studio's tab strip is 32pt in the pane and its editor runs to the window's edge; the code, gutter, caret line, blame, breadcrumbs and minimap draw the same, but the minimap stands at the right edge, so the width moves it
 status-bar dark: Studio shows its notice ('No language server for java...') at the left and adds UTF-8 and LF; it lacks the terminal and right-panel buttons; the caret position is not a button
 command-palette dark: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
 settings dark: dialog size (Lotuspad 1157x757 up to 1240 wide, Studio 986x600); section list 210pt wide with thirteen sections against 200pt with three; the General page holds other settings (Settings files, Reset all, Closing against Color theme); no Edit in settings.json
 terminal-panel dark: Lotuspad's panel has a drag handle, so its tabs sit lower in Studio; Studio's screen keeps 80 columns, so a long line wraps early; the + button stands on the right instead of after the tabs; the command echoed differs
 git-page dark: Studio lacks the '2 changes / Discard All... / Stage All' row and the per-file discard buttons; its header row sits higher and tighter
-split-panes dark: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so the match the find selected stays selected in both panes and the blame is not shown; size (no title bar, the editor card's margins), as in code-area
+split-panes dark: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it

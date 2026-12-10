@@ -32,6 +32,7 @@ import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.tasks.TasksMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 
 /**
@@ -95,6 +96,8 @@ public final class StudioCommands {
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
               "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
+          Command.<Studio, Message>send(
+              "view.folder-panel", "Folder Panel", "View", new WindowMessage.ToggleSidebar()),
           Command.<Studio, Message>when(
               "view.split-right",
               "Split Right",
@@ -317,6 +320,7 @@ public final class StudioCommands {
           List.of("app.quit", "mod-q", "mod-q"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
           List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
+          List.of("view.folder-panel", "mod-b", "mod-b"),
           List.of("view.split-right", "mod-backslash|mod-k right", "mod-backslash|mod-k right"),
           List.of("view.split-down", "mod-k down", "mod-k down"),
           List.of(
