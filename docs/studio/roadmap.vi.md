@@ -23,12 +23,12 @@ viện là kéo theo cả agent.
 | 7 | Bảng phím có tổ hợp hai bước (⌘K ⌘T) và file `keymap` của người dùng, command palette ⇧⌘P | `commands/`, `PadCommands`, `UserKeys`, `Palette` |
 | 8 | Go to File ⌘P: tìm file trong thư mục đang mở theo kiểu fuzzy, kết quả tốt nhất lên đầu, tô các chữ khớp, file mở gần đây đứng trước; danh sách file chỉ quét lại mỗi khi đĩa thay đổi (tối đa 20.000 file, bỏ qua thư mục build và file ẩn), gõ thêm chữ thì chỉ lọc tiếp trong kết quả trước | `QuickOpen`, `files/Globs`, `Disk.index`, `Search.files` |
 | 5 | Thanh trạng thái (vị trí con trỏ, vùng chọn, ngôn ngữ, bảng mã, kiểu xuống dòng, thụt lề, thông báo); file mở ra ở đầu file; đọc file theo UTF-16 khi có dấu BOM, rồi UTF-8, không được thì Windows 1252, lưu lại đúng bảng mã đã đọc (từ chối và nêu tên ký tự khi có ký tự không mã hoá được); Reopen và Save with Encoding từ thanh trạng thái; ảnh mở trong tab riêng, phóng to thu nhỏ được | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, đặt trong `domain.encoding`), `Pictures`, `PadView.picture` |
+| 6 | File đang mở tự cập nhật theo đĩa: tab chưa sửa nhận nội dung mới, tab đang sửa hỏi Reload hay Keep Mine, file bị xoá thì tab giữ nguyên nội dung và lưu sẽ ghi lại file; watcher theo dõi cả thư mục của các file đang mở | `Pad` (phần nạp lại), `Unsaved` |
 
 ## Tiếp theo, theo thứ tự
 
 | Bước | Nội dung | Lấy từ `lotus-pad` | Từ bên ngoài |
 |---|---|---|---|
-| 6 | File đang mở tự cập nhật theo đĩa (nạp lại, hoặc hỏi nếu đang sửa) | `Pad` (phần nạp lại), `Unsaved` | watcher |
 | 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
 | 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |

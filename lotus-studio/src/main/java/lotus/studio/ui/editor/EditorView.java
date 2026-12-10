@@ -16,17 +16,19 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Editors;
+import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.ui.picture.PictureView;
 
 /**
- * The editor beside the folder panel: a strip of tabs over the file shown, and a bar asking whether
- * to save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer
- * from the editor too. Each file is coloured by its language in the worn look's syntax colours, so
- * wearing another theme recolours the open files. Each file's editor is keyed by its path, so a
- * file opens at its top and keeps its caret, scroll and undo while another tab is shown; the caret
- * is sent to the state for the status bar. A picture shows in its own tab. Pure view.
+ * The editor beside the folder panel: a strip of tabs over the file shown, a bar asking whether to
+ * save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer from
+ * the editor too, and a bar when the shown file changed on disk while edited (Reload or Keep Mine)
+ * or is gone from the disk. Each file is coloured by its language in the worn look's syntax
+ * colours, so wearing another theme recolours the open files. Each file's editor is keyed by its
+ * path, so a file opens at its top and keeps its caret, scroll and undo while another tab is shown;
+ * the caret is sent to the state for the status bar. A picture shows in its own tab. Pure view.
  */
 public final class EditorView {
 
@@ -43,13 +45,17 @@ public final class EditorView {
     }
     var ui = k.ui();
     var t = k.theme();
-    var question = e.asking().flatMap(e::tab).<Node<Message>>map(tab -> asking(tab, k));
-    var body = body(e.current().get(), s, k);
-    return (question.isPresent()
-            ? ui.column(strip(e, k), question.get(), body)
-            : ui.column(strip(e, k), body))
-        .grow(1)
-        .background(t.background());
+    var shown = e.current().get();
+    var rows = new ArrayList<Node<Message>>();
+    rows.add(strip(e, k));
+    e.asking().flatMap(e::tab).ifPresent(tab -> rows.add(asking(tab, k)));
+    if (shown instanceof Tab.Doc d) {
+      disk(d, k).ifPresent(rows::add);
+    }
+    rows.add(body(shown, s, k));
+    @SuppressWarnings("unchecked")
+    Node<Message>[] children = rows.toArray(Node[]::new);
+    return ui.column(children).grow(1).background(t.background());
   }
 
   private static Node<Message> strip(Editors e, Kit<Message> k) {
@@ -116,6 +122,62 @@ public final class EditorView {
         .padding(Insets.symmetric(t.space(1), t.space(2)))
         .background(t.muted())
         .onKey("escape", (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL));
+  }
+
+  /**
+   * The bar over a text file whose file changed on disk while it had edits (Reload or Keep Mine),
+   * or is gone from the disk (saving writes it again); empty while the disk holds what it saved.
+   */
+  private static Optional<Node<Message>> disk(Tab.Doc d, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var file = d.file();
+    return switch (d.onDisk()) {
+      case OnDisk.Same same -> Optional.empty();
+      case OnDisk.Changed changed ->
+          Optional.of(
+              bar(
+                  k,
+                  ui.row(
+                      k.icon(Icons.WARNING, 16),
+                      k.text(
+                              d.name()
+                                  + " changed on disk. Reload it, or keep your edits and save them"
+                                  + " over it?",
+                              Type.SM)
+                          .grow(1),
+                      k.button(
+                          "Reload",
+                          (Message)
+                              new EditorMessage.Resolve(file, EditorMessage.DiskChoice.RELOAD),
+                          Kit.Variant.PRIMARY,
+                          Kit.Size.SM),
+                      k.button(
+                          "Keep Mine",
+                          (Message) new EditorMessage.Resolve(file, EditorMessage.DiskChoice.KEEP),
+                          Kit.Variant.OUTLINE,
+                          Kit.Size.SM))));
+      case OnDisk.Gone gone ->
+          Optional.of(
+              bar(
+                  k,
+                  ui.row(
+                      k.icon(Icons.WARNING, 16),
+                      k.text(
+                              d.name()
+                                  + " is no longer on disk. Its text is kept here; saving writes it"
+                                  + " again.",
+                              Type.SM)
+                          .grow(1))));
+    };
+  }
+
+  private static Node<Message> bar(Kit<Message> k, Node.Box<Message> row) {
+    var t = k.theme();
+    return row.gap(t.space(1))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(1), t.space(2)))
+        .background(t.muted());
   }
 
   private static Node<Message> body(Tab tab, Studio s, Kit<Message> k) {

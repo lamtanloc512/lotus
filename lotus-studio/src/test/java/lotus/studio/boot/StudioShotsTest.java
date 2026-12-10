@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -115,6 +116,16 @@ class StudioShotsTest {
       write(out, "studio-picture", app, text);
       app.clickOn("100%").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-picture-100", app, text);
+      var notes = scratch.resolve("notes.txt");
+      Files.writeString(notes, "first line\nsecond line\n");
+      app.send(new EditorMessage.Open(notes)).settle().type("mine: ").settle();
+      Files.writeString(notes, "first line\nchanged by someone else\n");
+      app.send(new FilesMessage.Changed(Set.of(scratch))).settle();
+      write(out, "studio-changed-on-disk", app, text);
+      app.clickOn("Keep Mine").settle();
+      Files.delete(notes);
+      app.send(new FilesMessage.Changed(Set.of(scratch))).settle();
+      write(out, "studio-gone", app, text);
       try (var walk = Files.walk(scratch)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
