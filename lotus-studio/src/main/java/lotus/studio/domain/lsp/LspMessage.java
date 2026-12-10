@@ -109,4 +109,47 @@ public sealed interface LspMessage extends Message {
 
   /** Go to the place chosen in the list of places, or the one of row {@code index} when given. */
   record PlacePick(Optional<Integer> index) implements LspMessage {}
+
+  /** Rename the symbol at the caret (F2): asks the server whether it can, then opens the bar. */
+  record Rename() implements LspMessage {}
+
+  /** The server's answer whether the symbol at {@code at} of {@code file} can be renamed. */
+  record RenamePrepared(Path file, Rope text, int at, Result<Lsp.Preparation> answer)
+      implements LspMessage {}
+
+  /** The new name, as typed in the rename bar. */
+  record RenameText(String name) implements LspMessage {}
+
+  /** Rename with the name typed. */
+  record RenameConfirm() implements LspMessage {}
+
+  /** Close the rename bar. */
+  record RenameCancel() implements LspMessage {}
+
+  /** The edit of a rename, or of a code action ({@code what} names it). */
+  record Edit(String what, Result<Lsp.WorkspaceEdit> edit) implements LspMessage {}
+
+  /**
+   * Files no tab holds were changed on disk for {@code what}; those that could not be are named.
+   */
+  record EditWritten(String what, Result<List<String>> failed) implements LspMessage {}
+
+  /** Show what the server offers to do at the caret (⌘.). */
+  record QuickFix() implements LspMessage {}
+
+  /** What the server offers to do in {@code file}, asked while it held {@code text}. */
+  record ActionsFound(Path file, Rope text, Result<List<Lsp.Action>> actions)
+      implements LspMessage {}
+
+  /** Choose the action {@code delta} rows on. */
+  record ActionMove(int delta) implements LspMessage {}
+
+  /** Do the chosen action, or the one of row {@code index} when given. */
+  record ActionPick(Optional<Integer> index) implements LspMessage {}
+
+  /** The action chosen, filled in by the server. */
+  record ActionResolved(Path file, Result<Lsp.Action> action) implements LspMessage {}
+
+  /** The server ran an action's command. */
+  record ActionRan(String title, Result<Boolean> ran) implements LspMessage {}
 }

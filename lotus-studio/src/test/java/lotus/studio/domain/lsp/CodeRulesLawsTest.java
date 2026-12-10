@@ -5,13 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Anchor;
+import lotus.api.Platform;
 import lotus.api.Position;
 import lotus.api.Rope;
 import lotus.api.Syntax;
 import lotus.api.TextRange;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Contents;
+import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -170,5 +177,29 @@ class CodeRulesLawsTest {
     assertThat(forth.getKey().back()).isEqualTo(s.back());
     assertThat(forth.getKey().forward()).isEmpty();
     assertThat(CodeRules.step(LspState.NONE, place(0), false)).isEmpty();
+  }
+
+  /**
+   * Law: an edit across files changes each open text file to {@link Lsp#apply} of its edits and
+   * leaves the edits of the files no tab holds for the disk, untouched.
+   */
+  @Property
+  void anEditChangesOpenFilesAndLeavesTheOthersForTheDisk(
+      @ForAll("texts") String text, @ForAll @IntRange(max = 20) int at) {
+    int i = Math.clamp(at, 0, text.length());
+    var closed = Path.of("/p/Closed.java");
+    var opened =
+        Studio.initial(Settings.DEFAULT, false, Platform.MAC)
+            .editors(
+                EditorRules.opened(
+                    Editors.NONE, FILE, new Contents.Text(Rope.of(text), "\n", "UTF-8")));
+    var here = List.of(new Lsp.Edit(new Lsp.Span(Lsp.pos(text, i), Lsp.pos(text, i)), "zz"));
+    var there = List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)), "y"));
+    var applied =
+        CodeRules.apply(
+            opened, new Lsp.WorkspaceEdit(Map.of(FILE, here, closed, there), List.of()));
+    var d = (Tab.Doc) applied.studio().editors().tab(FILE).orElseThrow();
+    assertThat(d.text().toString()).isEqualTo(Lsp.apply(text, here));
+    assertThat(applied.disk()).containsOnlyKeys(closed).containsEntry(closed, there);
   }
 }

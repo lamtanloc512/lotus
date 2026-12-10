@@ -72,6 +72,7 @@ public final class EditorView {
       disk(d, k).ifPresent(rows::add);
       if (focused) {
         FindBarView.bar(s, k).ifPresent(rows::add);
+        CodeView.renameBar(s, k).ifPresent(rows::add);
       }
     }
     rows.add(frame.apply(body(shown, s, k, focused, via)));

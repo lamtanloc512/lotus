@@ -8,10 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import lotus.api.Anchor;
 import lotus.api.Rope;
 import lotus.api.Syntax;
 import lotus.api.TextRange;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -300,5 +303,50 @@ public final class CodeRules {
   /** The list of places shown, if one is. */
   public static Optional<Popup.Places> places(LspState s) {
     return s.popup().filter(p -> p instanceof Popup.Places).map(p -> (Popup.Places) p);
+  }
+
+  /**
+   * An edit across files applied: the window with the open text files changed in memory, the edits
+   * of the files no tab holds, to make on disk, and where the shown file's caret goes.
+   *
+   * @param studio the window after it
+   * @param disk the edits of the files no text tab holds
+   * @param caret the shown file's caret, moved by the edits before it, if they changed that file
+   */
+  public record Applied(
+      Studio studio, Map<Path, List<Lsp.Edit>> disk, Optional<Map.Entry<Path, Integer>> caret) {
+    public Applied {
+      disk = Map.copyOf(disk);
+    }
+  }
+
+  /**
+   * {@code edit} applied to {@code s}: each open text file's edits made to its text (undoable, as
+   * typing is), the others' kept for the disk. Law: an open file's text is {@link Lsp#apply} of its
+   * edits.
+   */
+  public static Applied apply(Studio s, Lsp.WorkspaceEdit edit) {
+    var editors = s.editors();
+    var disk = new TreeMap<Path, List<Lsp.Edit>>();
+    Optional<Map.Entry<Path, Integer>> caret = Optional.empty();
+    var shown = editors.shown();
+    for (var e : edit.files().entrySet()) {
+      var file = e.getKey();
+      if (editors.tab(file).orElse(null) instanceof Tab.Doc d) {
+        var text = d.text().toString();
+        editors = EditorRules.edited(editors, file, Rope.of(Lsp.apply(text, e.getValue())));
+        if (shown.equals(Optional.of(file))) {
+          caret = Optional.of(Map.entry(file, Lsp.mapIndex(text, e.getValue(), d.caret().index())));
+        }
+      } else {
+        disk.put(file, e.getValue());
+      }
+    }
+    return new Applied(s.editors(editors), disk, caret);
+  }
+
+  /** The list of actions shown, if one is. */
+  public static Optional<Popup.Actions> actions(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Actions).map(p -> (Popup.Actions) p);
   }
 }

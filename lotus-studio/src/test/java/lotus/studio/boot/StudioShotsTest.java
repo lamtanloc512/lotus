@@ -471,6 +471,20 @@ class StudioShotsTest {
       app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-lsp-places", app, text);
+      app.key("escape").settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(80, 80))).settle();
+      servers.actions(
+          List.of(
+              new Lsp.Action(
+                  "Change type of 'count' to 'String'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action("Remove 'count'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action(
+                  "Extract to constant", "refactor.extract", Optional.empty(), false, 0)));
+      app.key("mod-period").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-actions", app, text);
+      app.key("escape").settle();
+      app.key("f2").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-rename", app, text);
     }
     servers.reset();
   }

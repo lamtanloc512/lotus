@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import lotus.api.Anchor;
@@ -30,6 +31,7 @@ import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.search.FindMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -271,5 +273,69 @@ class StudioLspTest {
     app.key("f12").settle();
     assertThat(app.state().notice()).isEqualTo("No definition found");
     assertThat(app.state().editors().shown()).contains(main);
+  }
+
+  @Test
+  void renamingChangesOpenFilesInMemoryAndTheOthersOnDisk() throws Exception {
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "class Other {\n  Main m;\n}\n");
+    var app = opened();
+    servers.renames(
+        new Lsp.WorkspaceEdit(
+            Map.of(
+                main,
+                List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(0, 6), new Lsp.Pos(0, 10)), "App")),
+                other,
+                List.of(new Lsp.Edit(new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 6)), "App"))),
+            List.of()));
+    app.send(new FindMessage.Reveal(main, new TextRange(7, 7))).settle();
+    app.key("f2").settle();
+    assertThat(app.state().lsp().renaming()).isPresent();
+    assertThat(app.state().lsp().renaming().get().name()).isEqualTo("Main");
+    assertThat(app.dump()).contains("Rename Main to");
+    app.send(new LspMessage.RenameText("App"))
+        .settle()
+        .send(new LspMessage.RenameConfirm())
+        .settle();
+    assertThat(shown(app).text().toString()).startsWith("class App {");
+    assertThat(shown(app).dirty()).isTrue();
+    until(
+        app,
+        s -> {
+          try {
+            return Files.readString(other).contains("App m;");
+          } catch (IOException e) {
+            return false;
+          }
+        });
+    assertThat(app.state().notice()).contains("2 changes");
+  }
+
+  @Test
+  void aQuickFixIsListedAndPickedMakesItsEdit() throws Exception {
+    var app = opened();
+    servers.actions(
+        List.of(
+            new Lsp.Action("Extract method", "refactor.extract", Optional.empty(), false, 0),
+            new Lsp.Action(
+                "Add a comment",
+                "quickfix",
+                Optional.of(
+                    Lsp.WorkspaceEdit.of(
+                        main,
+                        List.of(
+                            new Lsp.Edit(
+                                new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 0)),
+                                "// fixed\n")))),
+                false,
+                0)));
+    app.key("mod-period").settle();
+    var list = CodeRules.actions(app.state().lsp()).orElseThrow();
+    assertThat(list.all()).hasSize(2);
+    app.advance(Duration.ofSeconds(1)).settle();
+    assertThat(app.dump()).contains("Extract method").contains("Add a comment");
+    assertThat(list.all().getFirst().title()).isEqualTo("Add a comment");
+    app.key("down").settle().key("up").settle().key("enter").settle();
+    assertThat(shown(app).text().toString()).startsWith("// fixed\nclass Main");
   }
 }

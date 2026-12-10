@@ -226,6 +226,10 @@ public final class StudioCommands {
               "Code",
               s -> doc(s, new LspMessage.Find(Goal.REFERENCES))),
           Command.<Studio, Message>when(
+              "code.rename-symbol", "Rename Symbol…", "Code", s -> doc(s, new LspMessage.Rename())),
+          Command.<Studio, Message>when(
+              "code.quick-fix", "Quick Fix…", "Code", s -> doc(s, new LspMessage.QuickFix())),
+          Command.<Studio, Message>when(
               "code.back",
               "Go Back",
               "Code",
@@ -291,6 +295,8 @@ public final class StudioCommands {
           List.of("code.type-definition", "mod-f12", "mod-f12"),
           List.of("code.implementation", "shift-f12", "shift-f12"),
           List.of("code.references", "alt-shift-f12", "alt-shift-f12"),
+          List.of("code.rename-symbol", "f2", "f2"),
+          List.of("code.quick-fix", "mod-period", "mod-period"),
           List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),
           List.of("code.forward", "ctrl-shift-minus", "ctrl-alt-shift-minus"),
           List.of("code.previous-problem", "shift-f8", "shift-f8"));

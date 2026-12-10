@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Color;
+import lotus.api.FontWeight;
 import lotus.api.Highlighter;
 import lotus.api.Icon;
 import lotus.api.Insets;
@@ -121,6 +122,19 @@ public final class CodeView {
                   new LspMessage.Dismiss()));
       case Popup.Hover h when h.visible() -> keys.put("escape", new LspMessage.Dismiss());
       case Popup.Signature sig -> keys.put("escape", new LspMessage.Dismiss());
+      case Popup.Actions actions ->
+          keys.putAll(
+              Map.of(
+                  "up",
+                  new LspMessage.ActionMove(-1),
+                  "down",
+                  new LspMessage.ActionMove(1),
+                  "enter",
+                  new LspMessage.ActionPick(Optional.empty()),
+                  "tab",
+                  new LspMessage.ActionPick(Optional.empty()),
+                  "escape",
+                  new LspMessage.Dismiss()));
       case Popup.Places places ->
           keys.putAll(
               Map.of(
@@ -258,7 +272,7 @@ public final class CodeView {
               ? Optional.of(hoverCard(hover, codeFont(t), syntax, k))
               : Optional.empty();
       case Popup.Signature sig -> Optional.empty();
-      case Popup.Actions actions -> Optional.empty();
+      case Popup.Actions actions -> Optional.of(actionList(actions, k));
       case Popup.Places places -> Optional.of(placeList(places, s, k));
     };
   }
@@ -313,6 +327,99 @@ public final class CodeView {
             .shadow(k.shadowLg())
             .clip();
     return k.popover(list.at(), width, height, panel, new LspMessage.Dismiss());
+  }
+
+  /**
+   * The code action list, built as the completion list is: a row each, the chosen one raised, a
+   * click picks.
+   */
+  private static Node<Message> actionList(Popup.Actions list, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    int n = Math.min(CodeRules.SHOWN, list.all().size());
+    int first = Math.clamp(list.selected() - n + 1, 0, Math.max(0, list.all().size() - n));
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (int i = first; i < first + n; i++) {
+      var a = list.all().get(i);
+      var row =
+          k.item(
+                  Kit.Size.DEFAULT,
+                  i == list.selected(),
+                  List.of(
+                      k.icon(a.quickFix() ? Icons.ZAP : Icons.SPARKLES, 14)
+                          .color(a.quickFix() ? t.warning() : t.mutedForeground()),
+                      k.text(a.title(), Type.SM).color(t.foreground()).maxLines(1).grow(1)))
+              .onPress(new LspMessage.ActionPick(Optional.of(i)));
+      rows.add(row.key(a.title() + "#" + i));
+    }
+    float width = 420;
+    float height = n * k.metrics(Kit.Size.DEFAULT).height() + 10;
+    var panel =
+        ui.column(rows)
+            .width(width)
+            .padding(Insets.all(4))
+            .radius(t.radiusMd())
+            .border(1, t.border())
+            .background(t.card())
+            .shadow(k.shadowLg())
+            .clip();
+    return k.popover(list.at(), width, height, panel, new LspMessage.Dismiss());
+  }
+
+  /**
+   * The rename bar over the editor while a rename is asked: the name now, a field for the new one
+   * opened with it selected, Enter renames and Escape closes; drawn as the editor's other bars are.
+   */
+  public static Optional<Node<Message>> renameBar(Studio s, Kit<Message> k) {
+    var r = s.lsp().renaming();
+    if (r.isEmpty()) {
+      return Optional.empty();
+    }
+    var ui = k.ui();
+    var t = k.theme();
+    var text = r.get().text();
+    var was =
+        Lsp.wordAt(text, Lsp.index(text, r.get().at()))
+            .map(w -> text.slice(w.start(), w.end()).toString())
+            .orElse(r.get().name());
+    var editor =
+        ui.editor(r.get().name(), n -> (Message) new LspMessage.RenameText(n))
+            .label("New name")
+            .lineNumbers(false)
+            .autofocus(true)
+            .captures(
+                Map.<String, Message>of(
+                    "enter",
+                    new LspMessage.RenameConfirm(),
+                    "escape",
+                    new LspMessage.RenameCancel()))
+            .select(new TextRange(0, r.get().name().length()), r.get().at());
+    var field = k.framed(k.lineEditor(editor, Kit.Size.SM).key("rename-text"), Kit.Size.SM);
+    var bar =
+        ui.row(
+                k.text("Rename " + was + " to", Type.SM).fontWeight(FontWeight.MEDIUM).maxLines(1),
+                field.grow(1),
+                k.button(
+                    "Rename",
+                    (Message) new LspMessage.RenameConfirm(),
+                    Kit.Variant.PRIMARY,
+                    Kit.Size.SM),
+                k.button(
+                    "Cancel",
+                    (Message) new LspMessage.RenameCancel(),
+                    Kit.Variant.GHOST,
+                    Kit.Size.SM))
+            .gap(t.space(2))
+            .align(Align.CENTER)
+            .onKey("enter", new LspMessage.RenameConfirm());
+    return Optional.of(
+        ui.column(
+                ui.column(bar)
+                    .padding(Insets.symmetric(t.space(2), t.space(3)))
+                    .background(t.card()),
+                k.separator())
+            .enter(Motion.drop())
+            .key("rename"));
   }
 
   /**

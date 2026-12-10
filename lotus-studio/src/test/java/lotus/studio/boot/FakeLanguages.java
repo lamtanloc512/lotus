@@ -35,6 +35,8 @@ class FakeLanguages implements LanguagePort {
   private volatile List<Lsp.Location> definitions = List.of();
   private volatile List<Lsp.Location> references = List.of();
   private volatile List<Lsp.Edit> formats = List.of();
+  private volatile Lsp.WorkspaceEdit renames = Lsp.WorkspaceEdit.EMPTY;
+  private volatile List<Lsp.Action> actions = List.of();
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -45,6 +47,16 @@ class FakeLanguages implements LanguagePort {
     definitions = List.of();
     references = List.of();
     formats = List.of();
+    renames = Lsp.WorkspaceEdit.EMPTY;
+    actions = List.of();
+  }
+
+  public void renames(Lsp.WorkspaceEdit e) {
+    renames = e;
+  }
+
+  public void actions(List<Lsp.Action> a) {
+    actions = List.copyOf(a);
   }
 
   /** Sends {@code e} as the server's own report. */
@@ -140,6 +152,16 @@ class FakeLanguages implements LanguagePort {
   @Override
   public List<Lsp.Edit> format(Path file, int tabSize, boolean spaces) {
     return formats;
+  }
+
+  @Override
+  public Lsp.WorkspaceEdit rename(Path file, Lsp.Pos at, String newName) {
+    return renames;
+  }
+
+  @Override
+  public List<Lsp.Action> codeActions(Path file, Lsp.Span range, List<Lsp.Diagnostic> problems) {
+    return actions;
   }
 
   @Override

@@ -55,7 +55,13 @@ public final class LspHandler implements Handler<LspMessage> {
         Complete.class,
         ResolveCompletion.class,
         AskHover.class,
-        FindPlaces.class);
+        FindPlaces.class,
+        PrepareRename.class,
+        RenameSymbol.class,
+        FindActions.class,
+        ResolveAction.class,
+        RunAction.class,
+        EditFiles.class);
   }
 
   @Override
@@ -67,6 +73,7 @@ public final class LspHandler implements Handler<LspMessage> {
       case LspMessage.Event(Lsp.Status(var language, var text))
           when Lsp.Status.stateOf(text) == Lsp.ServerState.FAILED ->
           Next.of(s.lsp(LspRules.event(c, new Lsp.Status(language, text))).notice(text));
+      case LspMessage.Event(Lsp.ApplyEdit(var label, var edit, var sent)) -> edit(s, label, edit);
       case LspMessage.Event(var e) -> Next.of(s.lsp(LspRules.event(c, e)));
       case LspMessage.Synced(var missing) -> told(s, missing);
       case LspMessage.Restart() -> {
@@ -191,6 +198,144 @@ public final class LspHandler implements Handler<LspMessage> {
             ? Next.of(s)
             : go(s.lsp(c.popup(Optional.empty())), p.get().places().get(i));
       }
+      case LspMessage.Rename() ->
+          FindRules.doc(s)
+              .map(d -> {
+                var file = d.file();
+                var text = d.text();
+                int at = Math.clamp(d.caret().index(), 0, text.length());
+                return Next.<Studio, Message>of(
+                    s,
+                    Requests.ask(
+                        new PrepareRename(file, Lsp.pos(text, at)),
+                        r -> new LspMessage.RenamePrepared(file, text, at, r)));
+              })
+              .orElse(Next.of(s));
+      case LspMessage.RenamePrepared(var file, var text, var at, var answer) -> {
+        var d = FindRules.doc(s).filter(x -> x.file().equals(file) && x.text() == text);
+        if (d.isEmpty()) {
+          yield Next.of(s);
+        }
+        yield answer.fold(
+            a ->
+                switch (a) {
+                  case Lsp.Unrenamable u -> Next.of(s.notice("This cannot be renamed"));
+                  case Lsp.Renamable(var span, var name) ->
+                      Next.of(
+                          s.lsp(
+                              c.renaming(
+                                  Optional.of(
+                                      new LspState.Renaming(file, text, span.start(), name)))));
+                  case Lsp.Unprepared u ->
+                      Lsp.wordAt(text, Math.max(0, at - (CodeRules.onWord(text, at) ? 0 : 1)))
+                          .map(r ->
+                              Next.<Studio, Message>of(
+                                  s.lsp(
+                                      c.renaming(
+                                          Optional.of(
+                                              new LspState.Renaming(
+                                                  file,
+                                                  text,
+                                                  Lsp.pos(text, r.start()),
+                                                  text.slice(r.start(), r.end()).toString()))))))
+                          .orElse(Next.of(s.notice("Nothing to rename here")));
+                },
+            why -> Next.of(s.notice("Rename failed: " + why)));
+      }
+      case LspMessage.RenameText(var name) ->
+          Next.of(c.renaming().map(r -> s.lsp(c.renaming(Optional.of(r.name(name))))).orElse(s));
+      case LspMessage.RenameCancel() ->
+          Next.of(c.renaming().isEmpty() ? s : s.lsp(c.renaming(Optional.empty())));
+      case LspMessage.RenameConfirm() -> {
+        var r = c.renaming();
+        if (r.isEmpty() || r.get().name().isBlank()) {
+          yield Next.of(s);
+        }
+        var d = FindRules.doc(s).filter(x -> x.file().equals(r.get().file()));
+        if (d.isEmpty() || d.get().text() != r.get().text()) {
+          yield Next.of(
+              s.lsp(c.renaming(Optional.empty())).notice("The file changed; rename again"));
+        }
+        var name = r.get().name().strip();
+        yield Next.of(
+            s.lsp(c.renaming(Optional.empty())).notice("Renaming to " + name + "…"),
+            Requests.ask(
+                new RenameSymbol(r.get().file(), r.get().at(), name),
+                e -> new LspMessage.Edit("Rename to " + name, e)));
+      }
+      case LspMessage.Edit(var what, var edit) ->
+          edit.fold(
+              e -> edit(s.notice(""), what, e), why -> Next.of(s.notice(what + " failed: " + why)));
+      case LspMessage.EditWritten(var what, var failed) ->
+          failed.fold(
+              list ->
+                  Next.of(
+                      list.isEmpty()
+                          ? s
+                          : s.notice(what + ": could not change " + String.join(", ", list))),
+              why -> Next.of(s.notice(what + " failed: " + why)));
+      case LspMessage.QuickFix() ->
+          FindRules.doc(s)
+              .map(d -> {
+                var file = d.file();
+                var text = d.text();
+                int a = Math.clamp(d.caret().anchor(), 0, text.length());
+                int b = Math.clamp(d.caret().index(), 0, text.length());
+                var span =
+                    new Lsp.Span(Lsp.pos(text, Math.min(a, b)), Lsp.pos(text, Math.max(a, b)));
+                var problems = Lsp.touching(c.of(file), span);
+                return Next.<Studio, Message>of(
+                    s,
+                    Requests.ask(
+                        new FindActions(file, span, problems),
+                        r -> new LspMessage.ActionsFound(file, text, r)));
+              })
+              .orElse(Next.of(s));
+      case LspMessage.ActionsFound(var file, var text, var actions) -> {
+        var d = FindRules.doc(s).filter(x -> x.file().equals(file) && x.text() == text);
+        if (d.isEmpty()) {
+          yield Next.of(s);
+        }
+        yield actions.fold(
+            list ->
+                list.isEmpty()
+                    ? Next.of(s.notice("No actions here"))
+                    : Next.of(
+                        s.lsp(
+                            c.popup(
+                                Optional.of(
+                                    new Popup.Actions(
+                                        file,
+                                        list,
+                                        0,
+                                        c.caretAt().orElse(new Anchor(0, 0, 0, 0))))))),
+            why -> Next.of(s.notice("Quick fix failed: " + why)));
+      }
+      case LspMessage.ActionMove(var delta) -> {
+        var a = CodeRules.actions(c);
+        if (a.isEmpty()) {
+          yield Next.of(s);
+        }
+        int n = a.get().all().size();
+        yield Next.of(
+            s.lsp(
+                c.popup(
+                    Optional.of(a.get().selected(Math.floorMod(a.get().selected() + delta, n))))));
+      }
+      case LspMessage.ActionPick(var index) -> {
+        var a = CodeRules.actions(c);
+        int i = a.map(x -> index.orElse(x.selected())).orElse(-1);
+        if (a.isEmpty() || i < 0 || i >= a.get().all().size()) {
+          yield Next.of(s);
+        }
+        var closed = s.lsp(c.popup(Optional.empty()));
+        yield act(closed, a.get().file(), a.get().all().get(i), true);
+      }
+      case LspMessage.ActionResolved(var file, var action) ->
+          action.fold(
+              x -> act(s, file, x, false), why -> Next.of(s.notice("The action failed: " + why)));
+      case LspMessage.ActionRan(var title, var ran) ->
+          ran.fold(ok -> Next.of(s), why -> Next.of(s.notice(title + " failed: " + why)));
       case LspMessage.NextProblem(var forward) ->
           FindRules.doc(s)
               .flatMap(d -> CodeRules.nextProblem(c, d, forward).map(r -> Map.entry(d.file(), r)))
@@ -379,6 +524,60 @@ public final class LspHandler implements Handler<LspMessage> {
     return Next.of(
         s.lsp(s.lsp().reveal(Optional.of(place)).popup(Optional.empty())),
         Requests.send(new EditorMessage.Open(place.file())));
+  }
+
+  /**
+   * Applies {@code edit}, named {@code what}: refused whole when it asks for what cannot be done;
+   * open files changed in memory, the others on disk; the shown file's caret moved with its text.
+   */
+  private static Next<Studio, Message> edit(Studio s, String what, Lsp.WorkspaceEdit edit) {
+    var refused = Lsp.refusal(edit);
+    if (refused.isPresent()) {
+      return Next.of(s.notice(refused.get()));
+    }
+    if (edit.isEmpty()) {
+      return Next.of(s.notice(what + ": nothing to change"));
+    }
+    var applied = CodeRules.apply(s, edit);
+    Cmd<Message> cmd = Cmd.none();
+    if (!applied.disk().isEmpty()) {
+      cmd = Requests.ask(new EditFiles(applied.disk()), r -> new LspMessage.EditWritten(what, r));
+    }
+    for (var at : applied.caret().stream().toList()) {
+      cmd =
+          cmd.combine(
+              Requests.send(
+                  new FindMessage.Reveal(
+                      at.getKey(), new TextRange(at.getValue(), at.getValue()))));
+    }
+    int places = edit.places();
+    return Next.of(
+        applied.studio().notice(what + ": " + places + (places == 1 ? " change" : " changes")),
+        cmd);
+  }
+
+  /**
+   * Does {@code action}: its edit when it has one; else, the first time ({@code resolve}), asks the
+   * server to fill it in; then runs its command.
+   */
+  private static Next<Studio, Message> act(
+      Studio s, Path file, Lsp.Action action, boolean resolve) {
+    if (action.edit().isEmpty() && resolve) {
+      return Next.of(
+          s,
+          Requests.ask(
+              new ResolveAction(file, action), r -> new LspMessage.ActionResolved(file, r)));
+    }
+    var done = action.edit().map(e -> edit(s, action.title(), e)).orElse(Next.of(s));
+    return action.command()
+        ? Next.of(
+            done.state(),
+            done.cmd()
+                .combine(
+                    Requests.ask(
+                        new RunAction(file, action),
+                        r -> new LspMessage.ActionRan(action.title(), r))))
+        : done;
   }
 
   /** A link in a card: a {@code file:} one opens the file; any other is left alone. */
