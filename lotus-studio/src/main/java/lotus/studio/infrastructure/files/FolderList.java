@@ -39,9 +39,12 @@ public final class FolderList implements Performer<ListFolder> {
     return list(request.folder());
   }
 
-  /** What {@code folder} holds, folders first, as the panel shows it. */
+  /**
+   * What {@code folder} holds, folders first, as the panel shows it. A jar or zip on the disk lists
+   * what it holds at its root, as a read-only folder ({@link OpenArchives}).
+   */
   static List<Entry> list(Path folder) throws IOException {
-    try (var files = Files.list(folder)) {
+    try (var files = Files.list(OpenArchives.listed(folder))) {
       return files
           .map(p -> new Entry(p.toAbsolutePath().normalize(), Files.isDirectory(p)))
           .filter(e -> !HIDDEN.contains(e.name()))

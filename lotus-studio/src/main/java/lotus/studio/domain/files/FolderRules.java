@@ -23,8 +23,8 @@ public final class FolderRules {
 
   /**
    * {@code dir} listed as holding {@code entries}; a folder that was listed or unfolded under it
-   * and is gone is forgotten with everything under it. A folder outside the root and the project's
-   * libraries is left alone.
+   * and is gone is forgotten with everything under it. A folder outside the root, the project's
+   * libraries and the archives read as folders is left alone.
    */
   public static Folder listed(Folder f, Path dir, List<Entry> entries) {
     if (!inside(f, dir)) {
@@ -81,7 +81,9 @@ public final class FolderRules {
   }
 
   private static boolean inside(Folder f, Path dir) {
-    return f.root().map(dir::startsWith).orElse(false) || f.facts().shelved(dir);
+    return f.root().map(dir::startsWith).orElse(false)
+        || f.facts().shelved(dir)
+        || Archives.holds(dir);
   }
 
   private static Set<Path> known(Folder f) {

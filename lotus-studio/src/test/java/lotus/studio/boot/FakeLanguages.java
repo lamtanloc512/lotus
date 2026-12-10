@@ -4,6 +4,7 @@ import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Singleton;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -49,6 +50,9 @@ class FakeLanguages implements LanguagePort {
   private volatile List<Lsp.Action> actions = List.of();
   private volatile List<Lsp.Symbol> symbols = List.of();
   private volatile ManagedServers managed;
+  private volatile List<String> classpath = List.of();
+  private volatile Map<String, Path> types = Map.of();
+  private volatile Path kept;
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -68,6 +72,39 @@ class FakeLanguages implements LanguagePort {
     renames = Lsp.WorkspaceEdit.EMPTY;
     actions = List.of();
     symbols = List.of();
+    classpath = List.of();
+    types = Map.of();
+    kept = null;
+  }
+
+  /**
+   * The Java server's class path is {@code entries}, the source it gives of each type is in {@code
+   * sources}, and the entries of archives it is asked to keep are copied into {@code keptIn}.
+   */
+  public void java(List<String> entries, Map<String, Path> sources, Path keptIn) {
+    classpath = List.copyOf(entries);
+    types = Map.copyOf(sources);
+    kept = keptIn;
+  }
+
+  @Override
+  public List<String> classpath(Path folder) {
+    return classpath;
+  }
+
+  @Override
+  public Optional<Path> typeSource(Path root, String qualified) {
+    return Optional.ofNullable(types.get(qualified));
+  }
+
+  @Override
+  public Path keepEntry(Path entry) throws IOException {
+    if (kept == null) {
+      throw new IOException("No copy of " + entry.getFileName() + " can be kept");
+    }
+    var copy = Files.createDirectories(kept).resolve(entry.getFileName().toString());
+    Files.write(copy, Files.readAllBytes(entry));
+    return copy;
   }
 
   public void symbols(List<Lsp.Symbol> s) {

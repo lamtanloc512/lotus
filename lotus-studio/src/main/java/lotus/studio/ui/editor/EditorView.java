@@ -15,6 +15,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.search.FindMessage;
@@ -203,6 +204,7 @@ public final class EditorView {
             .style(style)
             .gutter(gutter)
             .lineNumbers(true)
+            .readOnly(!d.untitled() && EditorRules.readOnly(file, s.folder().facts()))
             .highlight(Languages.highlighter(language, syntax))
             .indent(d.indent().opens(language.opens()).guides(guides))
             .syntax(language.syntax(true))

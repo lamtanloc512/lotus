@@ -117,13 +117,15 @@ public final class ProjectTree {
 
   /**
    * The External Libraries rows of {@code project}, at the bottom of its entries: the heading, then
-   * while it is open each library at the top or in its group (and a package in its scope), and the
-   * folders of each open library, listed as they are opened.
+   * while it is open the JDK's sources when the Java server named them (ADR 0100), each library at
+   * the top or in its group (and a package in its scope), and the folders of each open library and
+   * of the JDK, listed as they are opened.
    */
   private static void shelf(Folder f, Path project, List<Folder.Row> out) {
     var facts = f.facts();
     var libs = facts.libraries().getOrDefault(project, List.of());
-    if (libs.isEmpty()) {
+    var jdk = facts.jdk().found();
+    if (libs.isEmpty() && jdk.isEmpty()) {
       return;
     }
     var heading = new Shelf.Heading(project);
@@ -132,6 +134,13 @@ public final class ProjectTree {
     if (!open.contains(heading.id())) {
       return;
     }
+    jdk.ifPresent(j -> {
+      boolean shown = f.open().contains(j.zip());
+      out.add(new Folder.Row(new Entry(j.zip(), true), 2, shown, Shape.PLAIN, List.of()));
+      if (shown) {
+        walk(f, j.zip(), 3, Optional.empty(), Shelf.PLAIN, out);
+      }
+    });
     String group = null;
     boolean groupOpen = true;
     String scope = null;
@@ -311,6 +320,8 @@ public final class ProjectTree {
    * source root of the project, not in a library.
    */
   public static boolean compacts(Folder f, Path folder) {
-    return !f.facts().shelved(folder) && within(f.facts(), folder).isPresent();
+    return !f.facts().shelved(folder)
+        && !Archives.holds(folder)
+        && within(f.facts(), folder).isPresent();
   }
 }

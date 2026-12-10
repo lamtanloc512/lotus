@@ -9,6 +9,7 @@ import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
@@ -174,6 +175,11 @@ public final class StudioCommands {
                     "Select Theme…",
                     "App",
                     new SettingsMessage.ShowAt(Setting.Section.APPEARANCE)),
+                Command.send(
+                    "app.copy-diagnostics",
+                    "Copy Diagnostics",
+                    "App",
+                    new DiagnosticsMessage.CopyAll()),
                 Command.send("app.quit", "Quit", "App", new WorkspaceMessage.Quit()),
                 Command.when(
                     "find.show",

@@ -270,6 +270,56 @@ class StudioShotsTest {
   }
 
   /**
+   * A Java project's External Libraries (ADR 0100), with {@link FakeLanguages} as its Java server:
+   * the JDK and a Maven jar opened down to a type, which is open read-only beside.
+   */
+  @Test
+  void jvmLibrariesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    servers.reset();
+    var project = Files.createTempDirectory("studio-jvm-shots").toRealPath();
+    Files.writeString(
+        project.resolve("pom.xml"), "<project><artifactId>app</artifactId></project>");
+    Files.createDirectories(project.resolve("src/main/java"));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var jvm = new JvmProject();
+        var text = SkiaText.of(theme.fonts().sans())) {
+      jvm.serve(servers, project);
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "jdtls"))).settle();
+      clickWhenShown(app, "External Libraries");
+      clickWhenShown(app, "JDK 25.0.1");
+      clickWhenShown(app, "Maven");
+      clickWhenShown(app, JvmProject.GSON);
+      clickWhenShown(app, "com");
+      clickWhenShown(app, "google");
+      clickWhenShown(app, "gson");
+      clickWhenShown(app, "Gson.java");
+      var deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (app.state().editors().shown().isEmpty() && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(100)).settle();
+        Thread.sleep(20);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm", app, text);
+      app.send(new EditorMessage.Save()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm-readonly", app, text);
+    } finally {
+      servers.reset();
+      try (var walk = Files.walk(project)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
    * The Settings page: General, Editor with trimming on, Panels in a dark look, and a search; then
    * the window as a quit left it, brought back at the next launch with its unsaved file.
    */
@@ -788,6 +838,19 @@ class StudioShotsTest {
     try (var walk = Files.walk(scratch)) {
       walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
+  }
+
+  /** Clicks the row named {@code text} once the program, its commands and the clock show it. */
+  private void clickWhenShown(Headless<Studio, Message> app, String text) throws Exception {
+    var deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (!app.dump().contains("text \"" + text + "\"") && Instant.now().isBefore(deadline)) {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofMillis(100)).settle();
+      Thread.sleep(20);
+    }
+    app.advance(Duration.ofSeconds(1)).settle().press(text).settle();
   }
 
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)

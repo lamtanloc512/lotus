@@ -98,6 +98,23 @@ class EditorHandlerTest {
   }
 
   @Example
+  void aLibrarysSourceIsReadOnlyAndSavingItIsRefused() {
+    var kept = Path.of("/home/me/.lotus-studio/sources/jdt/gson-2.0.jar/ab12/Gson.java");
+    var s =
+        send(
+                Studio.initial(Settings.DEFAULT, false, Platform.MAC),
+                new EditorMessage.Read(
+                    kept, Result.ok(new Contents.Text(Rope.of("class Gson {}"), "\n", "UTF-8"))))
+            .state();
+    assertThat(EditorRules.readOnly(kept, s.folder().facts())).isTrue();
+    assertThat(EditorRules.readOnly(FILE, s.folder().facts())).isFalse();
+    var refused = send(s, new EditorMessage.Save());
+    assertThat(asked(refused)).isEmpty();
+    assertThat(refused.state().toasts().shown().getLast().title())
+        .isEqualTo("Gson.java is read-only");
+  }
+
+  @Example
   void closingUnsavedEditsAsksAndEachAnswerDoesWhatItSays() {
     var asking = send(edited(), new EditorMessage.CloseShown()).state();
     assertThat(asking.editors().asking()).contains(FILE);

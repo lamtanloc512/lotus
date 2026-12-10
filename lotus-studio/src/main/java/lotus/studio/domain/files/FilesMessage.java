@@ -56,4 +56,15 @@ public sealed interface FilesMessage extends Message {
 
   /** The settings, written with the folder open. */
   record Saved(Result<Settings> settings) implements FilesMessage {}
+
+  /**
+   * The file of an archive read as a folder, {@code entry}, picked, was kept on the disk as {@code
+   * copy}: the source the Java server gave for its type, else the entry as it is (ADR 0100).
+   */
+  record EntryKept(Path entry, Result<Path> copy) implements FilesMessage {
+    public EntryKept {
+      Objects.requireNonNull(entry, "entry");
+      Objects.requireNonNull(copy, "copy");
+    }
+  }
 }
