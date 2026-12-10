@@ -67,7 +67,10 @@ public final class FindRules {
     return s.inUse().options().bool("search.search_on_type") ? search(typed) : typed;
   }
 
-  /** The options find starts with: {@code search.regex}, {@code search.case_sensitive}, {@code search.whole_word}. */
+  /**
+   * The options find starts with: {@code search.regex}, {@code search.case_sensitive}, {@code
+   * search.whole_word}.
+   */
   public static Search.Options defaults(Studio s) {
     var o = s.inUse().options();
     return new Search.Options(
@@ -158,7 +161,9 @@ public final class FindRules {
         .orElse(s);
   }
 
-  /** The next match after the selection; past the last, the first unless {@code search_wrap} is off. */
+  /**
+   * The next match after the selection; past the last, the first unless {@code search_wrap} is off.
+   */
   public static Studio next(Studio s) {
     boolean wrap = s.inUse().options().bool("search_wrap");
     return doc(s)

@@ -101,6 +101,7 @@ public final class CodeFollows implements Reaction {
             && at.selected() == 0
             && index > 0
             && index <= doc.text().length()
+            && s.inUse().options().bool("show_completions_on_input")
             && Lsp.triggers(doc.text().charAt(index - 1))) {
           var list = CodeRules.completions(c).filter(l -> CodeRules.fits(l, doc));
           var asked = LspHandler.complete(s.lsp(m.popup(list.map(l -> (Popup) l))), doc);
@@ -127,6 +128,7 @@ public final class CodeFollows implements Reaction {
         if (c.typed()
             && (prev == '(' || prev == ',')
             && CodeRules.served(c, doc)
+            && s.inUse().options().bool("auto_signature_help")
             && !(m.popup().orElse(null) instanceof Popup.Completions)) {
           var asked = LspHandler.signature(s.lsp(m), doc, false);
           yield Next.of(asked.state(), cmd.combine(asked.cmd()));

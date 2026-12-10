@@ -160,8 +160,7 @@ public final class FolderView {
         o.bool("git.enable_status")
             && o.bool("project_panel.git_status")
             && !o.bool("git.disable_git");
-    parts.add(
-        tree(f, tints ? s.git().repo() : Optional.empty(), f.selected().or(() -> shown), k));
+    parts.add(tree(f, tints ? s.git().repo() : Optional.empty(), f.selected().or(() -> shown), k));
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
     return ui.column(column)
@@ -239,11 +238,7 @@ public final class FolderView {
         var path = r.entry().path();
         var build = r.project() ? f.facts().names().getOrDefault(path, "") : "";
         var tint =
-            r.held()
-                    || r.shelfOnly()
-                    || r.project()
-                    || repo.isEmpty()
-                    || Archives.holds(path)
+            r.held() || r.shelfOnly() || r.project() || repo.isEmpty() || Archives.holds(path)
                 ? null
                 : TINTS
                     .computeIfAbsent(path, p -> GitMarks.tint(repo, p, r.entry().folder()))

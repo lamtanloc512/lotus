@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
+import lotus.api.Cells;
+import lotus.api.FontWeight;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
@@ -13,6 +15,7 @@ import lotus.core.vt.TermCells;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.TermColors;
+import lotus.kit.Theme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -151,16 +154,46 @@ public final class TerminalView {
         .onPress(press);
   }
 
+  /**
+   * The font terminals are drawn in as the settings say: their family or the theme's monospace
+   * face, their size or the code size, their weight to the nearest hundred, their line height.
+   */
+  static Style font(Studio s, Theme t) {
+    var p = s.inUse();
+    var o = p.options();
+    var family = o.text("terminal.font_family");
+    int size = o.integer("terminal.font_size");
+    var weights = FontWeight.values();
+    var weight =
+        weights[
+            Math.clamp(
+                Math.round(o.integer("terminal.font_weight") / 100f) - 1, 0, weights.length - 1)];
+    return Style.empty()
+        .fontFamily(family.isBlank() ? t.fonts().mono() : family)
+        .fontSize(size > 0 ? size : p.viewing().codeSize())
+        .fontWeight(weight)
+        .lineHeight(o.text("terminal.line_height").equals("comfortable") ? 1.618f : LINE_HEIGHT);
+  }
+
   /** The tab's screen as a grid in the worn look's terminal colours, taking what the user does. */
   private static Node<Message> grid(Studio s, Kit<Message> k, TermTab tab) {
     var ui = k.ui();
     var t = k.theme();
     var colours = s.look().terminal();
-    var palette = palette(colours).contrast(MINIMUM_CONTRAST, TermCells.Measure.APCA);
+    var o = s.inUse().options();
+    var palette =
+        palette(colours).contrast(o.integer("terminal.minimum_contrast"), TermCells.Measure.APCA);
+    var shape =
+        switch (o.text("terminal.cursor_shape")) {
+          case "bar" -> Cells.Cursor.Shape.BAR;
+          case "underline" -> Cells.Cursor.Shape.UNDERLINE;
+          case "hollow" -> Cells.Cursor.Shape.HOLLOW;
+          default -> Cells.Cursor.Shape.BLOCK;
+        };
     var cells =
         TermCells.composing(
             TermCells.of(
-                tab.term().screen(), palette, tab.scroll(), Optional.empty(), tab.focused()),
+                tab.term().screen(), palette, tab.scroll(), Optional.empty(), tab.focused(), shape),
             tab.preedit(),
             palette);
     int id = tab.id();
@@ -169,10 +202,7 @@ public final class TerminalView {
     boolean meta = s.inUse().options().bool("terminal.option_as_meta");
     return ui.grid(cells)
         .style(
-            Style.empty()
-                .fontFamily(t.fonts().mono())
-                .fontSize(TEXT_SIZE)
-                .lineHeight(LINE_HEIGHT)
+            font(s, t)
                 .background(colours.background())
                 .padding(Insets.symmetric(t.space(1), t.space(3))))
         .onKey(key -> TerminalRules.key(tab, key, platform, keymap, meta).map(m -> (Message) m))

@@ -1,10 +1,10 @@
 package lotus.studio.domain.git;
 
 import java.nio.file.Path;
-import java.time.Instant;
-import java.util.List;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import lotus.git.Git;
 import lotus.studio.domain.editor.Tab;
@@ -39,8 +39,7 @@ public final class BlameRules {
    * there is one, else as a day in {@code zone}, then the subject cut at {@link #SUBJECT} when
    * {@code summary}. Never holds a line break.
    */
-  public static String label(
-      Git.Commit c, ZoneId zone, boolean summary, Optional<Instant> now) {
+  public static String label(Git.Commit c, ZoneId zone, boolean summary, Optional<Instant> now) {
     if (c.uncommitted()) {
       return "You, not committed yet";
     }

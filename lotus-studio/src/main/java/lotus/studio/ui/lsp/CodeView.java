@@ -1,17 +1,21 @@
 package lotus.studio.ui.lsp;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.FontWeight;
+import lotus.api.Ghost;
 import lotus.api.Highlighter;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Rope;
 import lotus.api.Squiggle;
 import lotus.api.Style;
 import lotus.api.TextRange;
@@ -59,6 +63,42 @@ public final class CodeView {
   /** The hover card's height, at most: a taller one scrolls. */
   private static final float CARD_HEIGHT = 360;
 
+  /** The longest note written after a line, in characters. */
+  private static final int NOTE_LENGTH = 120;
+
+  /**
+   * The problems the editor shows: those at least as serious as {@code most} ({@code
+   * diagnostics_max_severity}): {@code all}, {@code off}, or a severity's name.
+   */
+  static List<Lsp.Diagnostic> shownProblems(List<Lsp.Diagnostic> all, String most) {
+    if (most.equals("all")) {
+      return all;
+    }
+    if (most.equals("off")) {
+      return List.of();
+    }
+    var least = Lsp.Severity.valueOf(most.toUpperCase(Locale.ROOT));
+    return all.stream().filter(x -> x.severity().ordinal() <= least.ordinal()).toList();
+  }
+
+  /** Each line's most serious problem, its message's first line, to write after the line. */
+  static List<Ghost> notes(List<Lsp.Diagnostic> problems, Rope text, Theme t) {
+    return problems.stream()
+        .sorted(Comparator.comparingInt(x -> x.severity().ordinal()))
+        .map(x -> {
+          var message = x.message().strip().lines().findFirst().orElse("");
+          if (message.length() > NOTE_LENGTH) {
+            message = message.substring(0, NOTE_LENGTH - 1) + "\u2026";
+          }
+          return new Ghost(
+              Math.min(Lsp.index(text, x.span().start()), text.length()),
+              message,
+              color(x.severity(), t).withAlpha(0.8));
+        })
+        .filter(g -> !g.text().isEmpty())
+        .toList();
+  }
+
   /** The most lines of a card's text drawn. */
   private static final int DOC_LINES = 400;
 
@@ -69,12 +109,17 @@ public final class CodeView {
   public static Node.Editor<Message> decorate(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t, boolean focused) {
     var squiggles = new ArrayList<Squiggle>();
-    for (var p : s.lsp().of(d.file())) {
+    var o = s.inUse().options();
+    var shown = shownProblems(s.lsp().of(d.file()), o.text("diagnostics_max_severity"));
+    for (var p : shown) {
       int from = Lsp.index(d.text(), p.span().start());
       int to = Math.max(from, Lsp.index(d.text(), p.span().end()));
       squiggles.add(new Squiggle(new TextRange(from, to), color(p.severity(), t)));
     }
     editor = editor.squiggles(squiggles);
+    if (o.bool("diagnostics.inline.enabled")) {
+      editor = editor.notes(notes(shown, d.text(), t));
+    }
     var uses = CodeRules.highlightMarks(s.lsp(), d);
     if (!uses.isEmpty()) {
       editor = editor.marks(uses, Style.empty().background(t.muted()));
@@ -82,11 +127,12 @@ public final class CodeView {
     if (!focused) {
       return editor;
     }
+    if (o.bool("hover_popover_enabled")) {
+      editor = editor.onHover(LspMessage.Hovered::new).onHoverMove(LspMessage.HoverMoved::new);
+    }
     editor =
         editor
             .onCaretAt(LspMessage.CaretAt::new)
-            .onHover(LspMessage.Hovered::new)
-            .onHoverMove(LspMessage.HoverMoved::new)
             .onCommandClick(LspMessage.CommandClicked::new)
             .onCommandOver(LspMessage.LinkOver::new)
             .link(
