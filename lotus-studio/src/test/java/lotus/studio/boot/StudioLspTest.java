@@ -379,6 +379,54 @@ class StudioLspTest {
   }
 
   @Test
+  void openLanguageServerSettingsMakesTheProjectsFileAndOpensIt() throws Exception {
+    var app = opened();
+    var file = project.resolve(".lotuspad/servers.json");
+    app.send(new LspMessage.EditServerSettings()).settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(file)));
+    assertThat(Files.readString(file)).contains("\"languageServers\"");
+    Files.writeString(file, "{ \"languageServers\": { \"java\": {} } }");
+    app.send(new LspMessage.EditServerSettings()).settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(file)));
+    assertThat(Files.readString(file)).contains("\"java\"");
+  }
+
+  @Test
+  void aCommandClickOnAnImportPathUnderlinesItWholeAndFollowsIt() throws Exception {
+    Files.writeString(main, "import app.Other;\nclass Main {}\n");
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "package app;\nclass Other {}\n");
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> !s.lsp().status().isEmpty());
+    app.send(new LspMessage.LinkOver(9, new Anchor(0, 0, 1000, 700))).settle();
+    assertThat(app.state().lsp().link())
+        .get()
+        .satisfies(l -> {
+          assertThat(l.range()).isEqualTo(new TextRange(7, 16));
+        });
+    servers.definitions(List.of(at(other, 1, 6, 11)));
+    app.send(new LspMessage.CommandClicked(9, new Anchor(0, 0, 1000, 700))).settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(other)));
+  }
+
+  @Test
+  void anImportPathWithNoDefinitionFollowsTheServersDocumentLink() throws Exception {
+    Files.writeString(main, "import app.Other;\nclass Main {}\n");
+    var other = project.resolve("Other.java");
+    Files.writeString(other, "package app;\nclass Other {}\n");
+    var app = opened();
+    servers.report(Lsp.Status.ready("java", "JDT LS"));
+    until(app, s -> !s.lsp().status().isEmpty());
+    servers.links(
+        List.of(
+            new Lsp.DocLink(
+                new Lsp.Span(new Lsp.Pos(0, 7), new Lsp.Pos(0, 16)), other.toUri().toString())));
+    app.send(new LspMessage.CommandClicked(9, new Anchor(0, 0, 1000, 700))).settle();
+    until(app, s -> s.editors().shown().equals(Optional.of(other)));
+  }
+
+  @Test
   void nothingFoundIsSaid() throws Exception {
     var app = opened();
     app.key("f12").settle();

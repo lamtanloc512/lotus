@@ -40,6 +40,7 @@ class FakeLanguages implements LanguagePort {
   private volatile List<Lsp.Location> definitions = List.of();
   private volatile List<Lsp.Location> references = List.of();
   private volatile List<Lsp.Call> calls = List.of();
+  private volatile List<Lsp.DocLink> links = List.of();
   private volatile Optional<Lsp.Signature> signature = Optional.empty();
   private volatile List<Lsp.Span> highlights = List.of();
   private volatile List<String> asked = List.of();
@@ -59,6 +60,7 @@ class FakeLanguages implements LanguagePort {
     definitions = List.of();
     references = List.of();
     calls = List.of();
+    links = List.of();
     signature = Optional.empty();
     highlights = List.of();
     asked = List.of();
@@ -112,6 +114,10 @@ class FakeLanguages implements LanguagePort {
   /** The range formattings asked, as {@code line:character-line:character}. */
   public List<String> rangesFormatted() {
     return asked;
+  }
+
+  public void links(List<Lsp.DocLink> l) {
+    links = List.copyOf(l);
   }
 
   public void calls(List<Lsp.Call> c) {
@@ -267,6 +273,11 @@ class FakeLanguages implements LanguagePort {
             + range.end().character());
     asked = List.copyOf(all);
     return formats;
+  }
+
+  @Override
+  public List<Lsp.DocLink> links(Path file) {
+    return links;
   }
 
   @Override

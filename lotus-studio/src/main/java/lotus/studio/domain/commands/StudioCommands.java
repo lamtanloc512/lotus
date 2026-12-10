@@ -459,6 +459,11 @@ public final class StudioCommands {
                             ? Optional.empty()
                             : Optional.of(new LspMessage.Restart())),
                 Command.when(
+                    "code.server-settings",
+                    "Open Language Server Settings",
+                    "Code",
+                    s -> s.folder().root().map(r -> new LspMessage.EditServerSettings())),
+                Command.when(
                     "code.declaration",
                     "Go to Declaration",
                     "Code",

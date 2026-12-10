@@ -18,6 +18,7 @@ import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.markdown.Browse;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -26,6 +27,7 @@ import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Goal;
+import lotus.studio.domain.lsp.ImportPaths;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
@@ -37,6 +39,7 @@ import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.lsp.References;
 import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.lsp.ResultsTabs;
+import lotus.studio.domain.lsp.ServerConfig;
 import lotus.studio.domain.lsp.ServersMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -80,6 +83,9 @@ public final class LspHandler implements Handler<LspMessage> {
         AskSignature.class,
         AskHighlights.class,
         FormatLines.class,
+        MakeServerSettings.class,
+        FollowImport.class,
+        Browse.class,
         FileSymbols.class,
         ProjectSymbols.class);
   }
@@ -218,15 +224,53 @@ public final class LspHandler implements Handler<LspMessage> {
       case LspMessage.CommandClicked(var index, var at) ->
           FindRules.doc(s)
               .filter(d -> index >= 0)
-              .map(d -> find(s, d, Goal.DEFINITION, index))
+              .map(d ->
+                  importAt(c, d, index)
+                      .map(r -> {
+                        var file = d.file();
+                        var pos = Lsp.pos(d.text(), index);
+                        var path = d.text().slice(r.start(), r.end()).toString();
+                        return Next.<Studio, Message>of(
+                            s.notice("Looking for the definition\u2026"),
+                            Requests.ask(
+                                new FollowImport(file, pos, path),
+                                f -> new LspMessage.ImportFollowed(file, pos, path, f)));
+                      })
+                      .orElseGet(() -> find(s, d, Goal.DEFINITION, index)))
               .orElse(Next.of(s));
+      case LspMessage.ImportFollowed(var file, var at, var path, var found) ->
+          found.fold(
+              f -> {
+                if (f.missing().isPresent()) {
+                  var root = s.folder().root();
+                  var missing = f.missing().get();
+                  return Notify.show(
+                      s.notice(""),
+                      Kit.Tone.INFO,
+                      "Nothing at "
+                          + root.filter(missing::startsWith)
+                              .map(x -> x.relativize(missing).toString())
+                              .orElse(missing.toString()),
+                      "The import names a file that is not on the disk, such as built output not"
+                          + " built yet.");
+                }
+                if (!f.places().isEmpty() || f.link().isEmpty()) {
+                  return found(s, Goal.DEFINITION, f.places());
+                }
+                return openLink(s.notice(""), f.link().get());
+              },
+              why -> Next.of(s.notice("Go to definition failed: " + why)));
       case LspMessage.LinkOver(var index, var at) -> {
         var d = FindRules.doc(s);
         var link =
             d.filter(x -> index >= 0 && CodeRules.served(c, x))
-                .filter(x -> Languages.names(x.language(), x.text(), index))
                 .flatMap(x ->
-                    Lsp.wordAt(x.text(), index).map(r -> new LspState.Link(x.file(), x.text(), r)));
+                    importAt(c, x, index)
+                        .or(() ->
+                            Languages.names(x.language(), x.text(), index)
+                                ? Lsp.wordAt(x.text(), index)
+                                : Optional.empty())
+                        .map(r -> new LspState.Link(x.file(), x.text(), r)));
         yield link.equals(c.link()) ? Next.of(s) : Next.of(s.lsp(c.link(link)));
       }
       case LspMessage.Rename() ->
@@ -424,6 +468,21 @@ public final class LspHandler implements Handler<LspMessage> {
                 : Optional.of(new LspState.Highlights(file, text, ranges));
         yield Next.of(h.equals(c.highlights()) ? s : s.lsp(c.highlights(h)));
       }
+      case LspMessage.EditServerSettings() ->
+          s.folder()
+              .root()
+              .map(r ->
+                  Next.<Studio, Message>of(
+                      s,
+                      Requests.ask(
+                          new MakeServerSettings(r.resolve(".lotuspad").resolve(ServerConfig.FILE)),
+                          LspMessage.ServerSettingsReady::new)))
+              .orElse(Next.of(s));
+      case LspMessage.ServerSettingsReady(var file) ->
+          file.fold(
+              f -> Next.<Studio, Message>of(s, Requests.send(new EditorMessage.Open(f))),
+              why ->
+                  Notify.show(s, Kit.Tone.ERROR, "Could not make the server settings file", why));
       case LspMessage.FormatSelection() ->
           FindRules.doc(s)
               .map(d -> {
@@ -890,9 +949,20 @@ public final class LspHandler implements Handler<LspMessage> {
         : done;
   }
 
-  /** A link in a card: a {@code file:} one opens the file; any other is left alone. */
+  /** The whole import path at {@code index} of {@code d}, in a file a server serves. */
+  private static Optional<TextRange> importAt(LspState c, Tab.Doc d, int index) {
+    return CodeRules.served(c, d) ? ImportPaths.at(d.name(), d.text(), index) : Optional.empty();
+  }
+
+  /**
+   * A link in a card or an import's document link: a {@code file:} one opens the file; a web one
+   * opens in the browser; any other is left alone.
+   */
   private static Next<Studio, Message> openLink(Studio s, String target) {
     var t = target.strip();
+    if (t.startsWith("http://") || t.startsWith("https://")) {
+      return Next.of(s, Requests.ask(new Browse(t), ok -> new LspMessage.Dismiss()));
+    }
     if (!t.startsWith("file:")) {
       return Next.of(s);
     }
