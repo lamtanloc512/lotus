@@ -1,0 +1,43 @@
+# 111. Lotus Studio's agent: the engine's session as a value, a run through a performer
+
+> Vietnamese reader copy: [0111-studio-agent-bridge.vi.md](0111-studio-agent-bridge.vi.md). Keep both in sync in the same commit.
+
+- **Date:** 2026-12-10
+- **Status:** Proposed (step 17 of ADR 0110's roadmap, partly built)
+- **Context:** Lotuspad's agent is one class, `Harness`, of 5,472 lines, and `HarnessView`
+  beside it of 4,797: state, rules, commands and drawing together, with the agent reached through
+  `AgentPort` and every message a subtype of one sealed `Pad.Msg`. Lotus Studio's layers (ADR 0110)
+  separate those, and the agent is the largest feature to move, so its shape is decided once here.
+
+## Decision
+
+**The transcript is the engine's own value.** `lotus.agent.Session` already holds the items, the
+phase and the usage, and `Session.apply(session, AgentEvent)` already folds an event into it, purely.
+Lotus Studio keeps a list of those sessions and never copies their rules: a message carries the
+event, the handler calls `apply`, and a tool card, a reply in progress or a stop are the engine's
+doing. Copying them would have created a second set of laws to keep in step.
+
+**A run is a request; its events come back through the inbox.** `RunAgent`, `AnswerAgent` and
+`StopAgent` are values in `application.agent`, done by performers in `infrastructure.agent` on
+`lotus.agent.scope.Agents` — one `Agents` per folder, closed when the container closes. A run
+blocks until its turn ends or pauses, so it never runs on the UI thread; each `AgentEvent` it
+reports is fired as an `AgentMessage.Event` through the CDI event bus, which `Inbox` queues and the
+loop folds in order. Readiness is a message too (`AgentMessage.Readiness`), because a run is the
+only place that can know it: a model named while the app runs must reach the composer without the
+domain asking a port.
+
+**What the user says and what the agent says are one stream.** The composer sends what is typed
+(`Session.ask`, or `steer` while a turn runs); the approval card answers every waiting call at once
+(`Session.answered`, then `AnswerAgent`); both write into the same session. The panel is the
+editor's right-hand side, opened by the title bar's Agent/Editor switch and the status bar's
+right-panel button, which until now said the view was not here.
+
+## Consequences
+
+- The domain stays pure and its laws are the engine's plus a few about sessions and drafts
+  (`AgentLawsTest`, `ModelFieldsLawsTest`); the handler's laws are about what it asks and refuses
+  (`AgentHandlerTest`).
+- Writing the model's law showed the settings offer `xhigh` as the value of the extra-high effort,
+  not `extra`: a setting that read back as medium. Both directions now name the offered value.
+- The agent's own questions (`AskUserQuestion`), review, setup and MCP, restoring sessions and
+  parity scenes remain, in that order, in the roadmap.
