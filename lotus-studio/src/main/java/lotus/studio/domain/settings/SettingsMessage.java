@@ -12,6 +12,13 @@ public sealed interface SettingsMessage extends Message {
   /** Open the page (⌘,). */
   record Show() implements SettingsMessage {}
 
+  /** Open the page at {@code section}, the search cleared, or show that section if it is open. */
+  record ShowAt(Setting.Section section) implements SettingsMessage {
+    public ShowAt {
+      Objects.requireNonNull(section, "section");
+    }
+  }
+
   /** Close it. */
   record Close() implements SettingsMessage {}
 

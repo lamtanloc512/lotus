@@ -96,7 +96,7 @@ class StudioKeysTest {
     assertThat(app.state().editors().current().orElseThrow().dirty()).isTrue();
     app.key("mod-shift-p").settle();
     assertThat(app.state().commands().palette()).isPresent();
-    assertThat(app.dump()).contains("Select Color Theme…", "⌘K ⌘T", "Save");
+    assertThat(app.dump()).contains("Open Folder…", "⌘O", "Save", "Open in Terminal", "⌘K R");
     app.type("save").settle().key("enter").settle();
     assertThat(app.state().commands().palette()).isEmpty();
     assertThat(Files.readString(notes)).isEqualTo("Hi hello\n");

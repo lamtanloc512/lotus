@@ -84,6 +84,9 @@ public sealed interface PanelMessage extends Message {
   /** Show {@code path} in the system's file manager. */
   record Reveal(Path path) implements PanelMessage {}
 
+  /** Open the system's terminal in {@code folder}. */
+  record OpenTerminal(Path folder) implements PanelMessage {}
+
   /** Put {@code text} on the clipboard. */
   record Copy(String text) implements PanelMessage {}
 

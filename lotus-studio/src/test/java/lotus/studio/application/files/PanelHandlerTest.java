@@ -134,6 +134,17 @@ class PanelHandlerTest {
   }
 
   @Example
+  void openInTerminalClosesTheMenuAndAsksForATerminalInTheFolder() {
+    var menu = send(opened(), new PanelMessage.ShowMenu(new Panel.OnFile(NOTES), AT)).state();
+    var next = send(menu, new PanelMessage.OpenTerminal(NOTES.getParent()));
+    assertThat(next.state().folder().panel().menu()).isEmpty();
+    assertThat(asked(next)).containsExactly(new OpenTerminal(NOTES.getParent()));
+    var failed =
+        send(next.state(), new PanelMessage.Done("Open a terminal", Result.err("no terminal")));
+    assertThat(failed.state().notice()).isEqualTo("Open a terminal failed: no terminal");
+  }
+
+  @Example
   void aNewFileIsNamedMadeListedAndOpened() {
     var s = send(opened(), new PanelMessage.NewFile(SRC)).state();
     s = send(s, new PanelMessage.Typed("todo.md")).state();

@@ -44,6 +44,39 @@ public final class PanesRules {
   }
 
   /**
+   * The tab {@code delta} places from the one the focused pane shows, wrapping round its strip
+   * (Next Tab, Previous Tab). Laws: it is one of the focused pane's tabs; going {@code delta} then
+   * {@code -delta} comes back; going one place as many times as the strip has tabs comes back.
+   * Empty when the pane shows nothing.
+   */
+  public static Optional<Path> cycled(Editors e, int delta) {
+    var leaf = e.panes().focusedLeaf();
+    var tabs = leaf.tabs();
+    return leaf.shown()
+        .map(tabs::indexOf)
+        .filter(i -> i >= 0)
+        .map(i -> tabs.get(Math.floorMod(i + delta, tabs.size())));
+  }
+
+  /**
+   * The focused pane's tab at {@code index}, counting from 0; a negative index counts from the end
+   * ({@code -1} the last). Empty when the strip has no tab there.
+   */
+  public static Optional<Path> nth(Editors e, int index) {
+    var tabs = e.panes().focusedLeaf().tabs();
+    int at = index < 0 ? tabs.size() + index : index;
+    return at >= 0 && at < tabs.size() ? Optional.of(tabs.get(at)) : Optional.empty();
+  }
+
+  /** The id of the {@code index}th pane, counting from 0, left to right and top to bottom. */
+  public static Optional<Integer> pane(Editors e, int index) {
+    var leaves = e.panes().leaves();
+    return index >= 0 && index < leaves.size()
+        ? Optional.of(leaves.get(index).id())
+        : Optional.empty();
+  }
+
+  /**
    * {@code file}'s tab closed in pane {@code leaf} when another pane shows it too: it leaves this
    * pane alone and stays open. Empty when the close is the editor's to make.
    */
