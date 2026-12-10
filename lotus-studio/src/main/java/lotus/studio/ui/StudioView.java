@@ -98,9 +98,9 @@ public final class StudioView {
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
     GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
     GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
-    ServersBar.menu(s, k).ifPresent(l -> layers.add(l.key("servers-menu")));
     TrustView.layer(s, k).ifPresent(l -> layers.add(l.key("trust")));
     ToastsView.layer(s, k).ifPresent(l -> layers.add(l.key("toasts")));
+    ServersBar.menu(s, k).ifPresent(l -> layers.add(l.key("servers-menu")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 

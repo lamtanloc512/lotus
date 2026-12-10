@@ -133,9 +133,14 @@ class ServersHandlerTest {
           assertThat(t.title()).isEqualTo("Kotlin server ready");
           assertThat(t.message()).isEqualTo("kotlin-lsp 262.1");
         });
-    assertThat(after.lsp().status()).doesNotContainKey("kotlin");
     assertThat(sent(done)).containsExactly(new LspMessage.Recheck());
     assertThat(asked(done)).containsExactly(new ScanServers());
+    var rechecked = lsp.update(after, new LspMessage.Recheck());
+    assertThat(asked(rechecked))
+        .singleElement()
+        .isInstanceOfSatisfying(
+            RecheckServers.class, r -> assertThat(r.waiting()).containsExactly("kotlin"));
+    assertThat(rechecked.state().lsp().status()).doesNotContainKey("kotlin");
   }
 
   @Example

@@ -29,8 +29,9 @@ import lotus.studio.domain.toasts.Toasts;
  * file opens that no server serves and its language is built in (Java, Scala, Kotlin), and the
  * fetch starts by itself; or the user presses Install or Update on the page or on a notification.
  * Either way a pinned notification and the status bar show how far it is, and the files that waited
- * open with the server once it is ready ({@link LspMessage.Recheck}); an update starts the servers
- * again from the new files.
+ * open with the server once it is ready ({@link LspMessage.Recheck}, which finds the language still
+ * said Installing, opens its files and clears that); an update starts the servers again from the
+ * new files.
  *
  * <p>Laws ({@code ServersHandlerTest}): one fetch per language at a time; a failure keeps the
  * usable version and offers to try again; progress after the fetch ended changes nothing.
@@ -233,11 +234,7 @@ public final class ServersHandler implements Handler<ServersMessage> {
     var id = i.toasts().get(language);
     var done =
         i.step(language, new Managed.Finished(made.version())).toast(language, Optional.empty());
-    var status = new HashMap<>(s.lsp().status());
-    if (status.getOrDefault(language, "").startsWith("Installing ")) {
-      status.remove(language);
-    }
-    var next = s.lsp(s.lsp().installs(done).status(status));
+    var next = s.lsp(s.lsp().installs(done));
     var title = ServerRows.title(language) + " server ready";
     var text = made.server() + " " + made.version();
     var told =
