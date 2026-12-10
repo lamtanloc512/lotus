@@ -124,7 +124,9 @@ public final class AgentView {
     for (int i = 0; i < items.size(); i++) {
       rows.add(item(items.get(i), k).key(session.id() + ":" + i));
     }
-    return ui.column(ui.column(rows).gap(t.space(2)).windowed()).scrollY();
+    return ui.column(
+            ui.column(rows).gap(t.space(2)).padding(Insets.of(0, t.space(2), 0, 0)).windowed())
+        .scrollY();
   }
 
   /** One line of the transcript, drawn by what it is. */
