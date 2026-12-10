@@ -38,6 +38,8 @@ import lotus.studio.domain.files.PanelRules;
 import lotus.studio.domain.files.Shape;
 import lotus.studio.domain.files.Shelf;
 import lotus.studio.domain.git.Repo;
+import lotus.studio.domain.settings.Options;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.ui.common.Picking;
 import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.git.GitMarks;
@@ -62,9 +64,6 @@ public final class FolderView {
   /** How wide the panel is. */
   static final float WIDTH = 260;
 
-  /** How far each level of the tree is indented. */
-  static final float INDENT = 14;
-
   /** The size of the tree's text: one step above the code's, so names read at a glance. */
   static final float TEXT = EditorLook.TEXT_SIZE + 1;
 
@@ -83,7 +82,31 @@ public final class FolderView {
    * path shown after its name.
    */
   private record RowKey(
-      Folder.Row row, boolean lit, String build, Git.Tint tint, String where, String name) {}
+      Folder.Row row,
+      boolean lit,
+      String build,
+      Git.Tint tint,
+      String where,
+      String name,
+      RowLook look) {}
+
+  /**
+   * What every row of the panel is drawn with from the settings: each level's indent, whether its
+   * guides show, whether folders and files show their icons, and folders' names in bold.
+   */
+  record RowLook(
+      int indent, boolean guides, boolean folderIcons, boolean fileIcons, boolean boldFolders) {
+
+    /** The look the settings in {@code o} ask for. */
+    static RowLook of(Options o) {
+      return new RowLook(
+          o.integer("project_panel.indent_size"),
+          o.text("project_panel.indent_guides.show").equals("always"),
+          o.bool("project_panel.folder_icons"),
+          o.bool("project_panel.file_icons"),
+          o.bool("project_panel.bold_folder_labels"));
+    }
+  }
 
   /** The status the kept tints were read from; another one drops them. */
   private static Optional<Repo> tintedBy = Optional.empty();
@@ -160,7 +183,13 @@ public final class FolderView {
         o.bool("git.enable_status")
             && o.bool("project_panel.git_status")
             && !o.bool("git.disable_git");
-    parts.add(tree(f, tints ? s.git().repo() : Optional.empty(), f.selected().or(() -> shown), k));
+    parts.add(
+        tree(
+            f,
+            tints ? s.git().repo() : Optional.empty(),
+            f.selected().or(() -> shown),
+            RowLook.of(o),
+            k));
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
     return ui.column(column)
@@ -219,7 +248,7 @@ public final class FolderView {
   }
 
   private static Node<Message> tree(
-      Folder f, Optional<Repo> repo, Optional<Path> selected, Kit<Message> k) {
+      Folder f, Optional<Repo> repo, Optional<Path> selected, RowLook look, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var rows = new ArrayList<Node.Keyed<Message>>();
@@ -249,7 +278,8 @@ public final class FolderView {
         var where = r.project() && path.getParent() != null ? shown(HOME, path) : "";
         var name = jdk.filter(j -> path.equals(j.zip())).map(Jdk::label).orElse("");
         rows.add(
-            ROWS.computeIfAbsent(new RowKey(r, lit, build, tint, where, name), key -> row(key, k)));
+            ROWS.computeIfAbsent(
+                new RowKey(r, lit, build, tint, where, name, look), key -> row(key, k)));
       }
     }
     var name = f.root().map(p -> new Entry(p, true).name()).orElse("Files");
@@ -271,18 +301,19 @@ public final class FolderView {
   }
 
   /**
-   * The indent of a row {@code depth} levels in, {@link #INDENT} a level, with a hairline under
-   * each level's chevron. Law: a hairline starts 7 pixels into its level, so it covers the middle
-   * of a 14-pixel chevron put right after the indent, and the lines under a row run down from its
-   * chevron.
+   * The indent of a row {@code depth} levels in, {@code step} a level, with a hairline under each
+   * level's chevron when {@code lines}. Law: a hairline starts 7 pixels into its level, so it
+   * covers the middle of a 14-pixel chevron put right after the indent, and the lines under a row
+   * run down from its chevron.
    */
-  private static Node.Box<Message> guides(Kit<Message> k, int depth) {
+  public static Node.Box<Message> guides(
+      Kit<Message> k, int depth, float step, boolean lines, float height) {
     var ui = k.ui();
     var t = k.theme();
     var out = new ArrayList<Node.Keyed<Message>>();
     for (int level = 0; level < depth; level++) {
-      var line = ui.row().width(1).height(TALL).background(t.border());
-      out.add(ui.row(line).width(INDENT).padding(Insets.of(0, 0, 0, 7)).key(level));
+      var line = lines ? ui.row().width(1).height(height).background(t.border()) : ui.row();
+      out.add(ui.row(line).width(step).padding(Insets.of(0, 0, 0, 7)).key(level));
     }
     return ui.row(out);
   }
@@ -292,7 +323,8 @@ public final class FolderView {
     var t = k.theme();
     var r = key.row();
     var e = r.entry();
-    var indent = guides(k, r.depth());
+    var look = key.look();
+    var indent = guides(k, r.depth(), look.indent(), look.guides(), TALL);
     if (r.hidden() > 0) {
       return ui.row(
               indent,
@@ -319,10 +351,13 @@ public final class FolderView {
             : ui.row().width(14);
     var label = key.name().isEmpty() ? r.label() : key.name();
     boolean library = Archives.holds(e.path());
+    boolean pictured = e.folder() ? look.folderIcons() : look.fileIcons();
     Node<Message> kind =
         !key.name().isEmpty()
             ? k.icon(Icons.PACKAGE, FileSymbols.GLYPH)
-            : e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
+            : !pictured
+                ? ui.row().width(0)
+                : e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
     Message press =
         r.project()
             ? new PanelMessage.CloseMenu()
@@ -332,10 +367,13 @@ public final class FolderView {
                     ? new FilesMessage.Toggle(e.path())
                     : new PanelMessage.ToggleChain(r.chain());
     var lead =
-        ui.row(indent, ui.row(mark, kind).gap(t.space(1.5f)).align(Align.CENTER))
+        ui.row(indent, ui.row(mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER))
             .align(Align.CENTER);
     var item = k.sidebarItem(lead, label, "", key.lit(), press).height(TALL);
     item = named(item, Style.empty().fontSize(TEXT));
+    if (e.folder() && look.boldFolders() && !r.project()) {
+      item = named(item, Style.empty().fontWeight(FontWeight.BOLD));
+    }
     if (r.project() && !key.lit() && r.shape() != Shape.MODULE) {
       item = named(item, Style.empty().color(t.info()));
     }
@@ -578,6 +616,12 @@ public final class FolderView {
       }
       case Panel.Options() -> {
         var p = f.panel();
+        boolean hiding = p.display().hideHidden();
+        out.add(
+            item(
+                    "Show Hidden Files",
+                    new SettingsMessage.Set("project_panel.hide_hidden", hiding ? "false" : "true"))
+                .checked(!hiding));
         out.add(
             item("Compact Packages", new PanelMessage.SetCompact(!p.compact()))
                 .checked(p.compact()));
