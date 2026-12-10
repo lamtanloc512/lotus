@@ -59,7 +59,7 @@ class StudioAppTest {
     assertThat(Files.exists(folder.settings())).isFalse();
     app.key("enter").settle();
     assertThat(app.state().picker()).isEmpty();
-    assertThat(Files.readString(folder.settings())).startsWith("theme=" + worn.print() + "\n");
+    assertThat(Files.readString(folder.settings())).contains("\"theme\": \"" + worn.print() + "\"");
     assertThat(programs.get().init().settings().theme()).isEqualTo(worn);
   }
 
@@ -86,5 +86,17 @@ class StudioAppTest {
     assertThat(app.state().look().name()).isEqualTo("Night Owl Test");
     assertThat(app.state().settings().theme())
         .isEqualTo(new ThemeChoice.Imported(themes.resolve("night.json").toAbsolutePath()));
+  }
+
+  @Test
+  void theSettingsFileOpensInATabAndTheDefaultsBesideIt() throws IOException {
+    var app = start().key("mod-comma").settle();
+    app.clickOn("Edit in settings.json").settle();
+    assertThat(app.state().settingsPage()).isEmpty();
+    assertThat(app.state().editors().shown()).contains(folder.settings());
+    assertThat(Files.readString(folder.settings())).contains("{}");
+    app.key("mod-comma").settle().clickOn("Defaults").settle();
+    assertThat(app.state().editors().shown()).contains(folder.defaults());
+    assertThat(Files.readString(folder.defaults())).contains("\"confirm_quit\": false");
   }
 }

@@ -2,6 +2,7 @@ package lotus.studio.infrastructure;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import lotus.studio.domain.settings.SettingsJson;
 
 /**
  * Lotus Studio's folder ({@code lotus.studio.home}, {@code ~/.lotus-studio} by default): where its
@@ -15,9 +16,24 @@ public record StudioHome(Path root) {
     root = Objects.requireNonNull(root, "root").toAbsolutePath().normalize();
   }
 
-  /** The settings file. */
+  /** The settings file, {@code settings.json}. */
   public Path settings() {
+    return root.resolve(SettingsJson.NAME);
+  }
+
+  /** The settings file of earlier versions, read once when there is no {@link #settings}. */
+  public Path oldSettings() {
     return root.resolve("settings.properties");
+  }
+
+  /** Every setting at its default, written out to read. */
+  public Path defaults() {
+    return root.resolve(SettingsJson.DEFAULTS);
+  }
+
+  /** The folder open last, as one line. */
+  public Path lastFolder() {
+    return root.resolve("last-folder");
   }
 
   /** The user's key map file. */

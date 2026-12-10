@@ -2,11 +2,9 @@ package lotus.studio.application.theme;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -18,6 +16,7 @@ import lotus.studio.application.settings.SaveSettings;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.settings.SettingsJson;
 import lotus.studio.domain.theme.Shelf;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
@@ -177,9 +176,8 @@ class ThemeHandlerTest {
   @Property
   void settingsReadBackWhatTheyPrint(@ForAll("worn") ThemeChoice theme) throws Exception {
     var s = Settings.DEFAULT.theme(theme);
-    var p = new Properties();
-    p.load(new StringReader(s.print()));
-    assertThat(Settings.parse(p)).isEqualTo(s);
+    assertThat(SettingsJson.apply(Settings.DEFAULT, SettingsJson.read(SettingsJson.print(s))))
+        .isEqualTo(s);
     assertThat(ThemeChoice.parse(theme.print())).isEqualTo(theme);
   }
 }

@@ -286,6 +286,9 @@ class StudioShotsTest {
       app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
       app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings", app, text);
+      app.clickOn("Reset").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-reset", app, text);
+      app.send(new SettingsMessage.Reset(false)).settle();
       app.clickOn("Editor").settle();
       app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
       app.advance(Duration.ofSeconds(1)).settle();
@@ -294,7 +297,7 @@ class StudioShotsTest {
       app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
       app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-panels-dark", app, text);
-      app.type("save").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new SettingsMessage.Search("save")).settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-search", app, text);
       app.key("escape").settle();
       var scratch = Files.createTempDirectory("studio-left").toRealPath();

@@ -7,10 +7,8 @@ import java.util.Properties;
 import lotus.studio.domain.theme.ThemeChoice;
 
 /**
- * What the user set, kept between launches. Written as {@code key=value} lines ({@link #print},
- * {@link #parse}), each value escaped as {@link Properties} reads it.
- *
- * <p>Law: {@code parse(s.print())} is {@code s}. Value type.
+ * What the user set, kept between launches: the settings in {@code settings.json} ({@link
+ * SettingsJson}) and the folder open last. Value type.
  *
  * @param theme the look chosen
  * @param folder the folder open last, opened again at launch
@@ -18,22 +16,36 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param compactPackages the folder panel shows chains of single folders in a source root as one
  *     package row
  * @param nodeModules the folder panel shows {@code node_modules} among the project's folders
+ * @param closing what quitting and closing tabs do
  */
 public record Settings(
     ThemeChoice theme,
     Optional<Path> folder,
     Saving saving,
     boolean compactPackages,
-    boolean nodeModules) {
+    boolean nodeModules,
+    Closing closing) {
 
   /** Nothing set yet. */
   public static final Settings DEFAULT =
-      new Settings(ThemeChoice.AUTO, Optional.empty(), Saving.DEFAULT, true, false);
+      new Settings(
+          ThemeChoice.AUTO, Optional.empty(), Saving.DEFAULT, true, false, Closing.DEFAULT);
 
   public Settings {
     Objects.requireNonNull(theme, "theme");
     Objects.requireNonNull(folder, "folder");
     Objects.requireNonNull(saving, "saving");
+    Objects.requireNonNull(closing, "closing");
+  }
+
+  /** These settings, closing as by default. */
+  public Settings(
+      ThemeChoice theme,
+      Optional<Path> folder,
+      Saving saving,
+      boolean compactPackages,
+      boolean nodeModules) {
+    this(theme, folder, saving, compactPackages, nodeModules, Closing.DEFAULT);
   }
 
   /** {@code theme} and {@code folder}, the rest as by default. */
@@ -42,42 +54,34 @@ public record Settings(
   }
 
   public Settings theme(ThemeChoice t) {
-    return new Settings(t, folder, saving, compactPackages, nodeModules);
+    return new Settings(t, folder, saving, compactPackages, nodeModules, closing);
   }
 
   public Settings folder(Optional<Path> f) {
-    return new Settings(theme, f, saving, compactPackages, nodeModules);
+    return new Settings(theme, f, saving, compactPackages, nodeModules, closing);
   }
 
   public Settings saving(Saving s) {
-    return new Settings(theme, folder, s, compactPackages, nodeModules);
+    return new Settings(theme, folder, s, compactPackages, nodeModules, closing);
   }
 
   public Settings compactPackages(boolean on) {
-    return new Settings(theme, folder, saving, on, nodeModules);
+    return new Settings(theme, folder, saving, on, nodeModules, closing);
   }
 
   public Settings nodeModules(boolean on) {
-    return new Settings(theme, folder, saving, compactPackages, on);
+    return new Settings(theme, folder, saving, compactPackages, on, closing);
   }
 
-  /** The settings file's text. */
-  public String print() {
-    var out = new StringBuilder("theme=").append(escaped(theme.print())).append('\n');
-    folder.ifPresent(f -> out.append("folder=").append(escaped(f.toString())).append('\n'));
-    flag(out, "save.trim", saving.trim());
-    flag(out, "save.finalNewline", saving.finalNewline());
-    flag(out, "save.format", saving.format());
-    flag(out, "save.autosave", saving.autosave());
-    flag(out, "save.hotExit", saving.hotExit());
-    flag(out, "restore", saving.restore());
-    flag(out, "panel.compactPackages", compactPackages);
-    flag(out, "panel.nodeModules", nodeModules);
-    return out.toString();
+  public Settings closing(Closing c) {
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, c);
   }
 
-  /** The settings {@code text} holds; a key missing or unreadable keeps its default. */
-  public static Settings parse(Properties text) {
+  /**
+   * The settings the old {@code settings.properties} held, read once when there is no {@code
+   * settings.json} yet; a key missing or unreadable keeps its default.
+   */
+  public static Settings fromProperties(Properties text) {
     var folder = text.getProperty("folder", "").strip();
     var d = DEFAULT.saving();
     var saving =
@@ -96,33 +100,8 @@ public record Settings(
         flag(text, "panel.nodeModules", DEFAULT.nodeModules()));
   }
 
-  private static void flag(StringBuilder out, String key, boolean on) {
-    out.append(key).append('=').append(on).append('\n');
-  }
-
   private static boolean flag(Properties text, String key, boolean fallback) {
     var v = text.getProperty(key, "").strip();
     return v.equalsIgnoreCase("true") || (!v.equalsIgnoreCase("false") && fallback);
-  }
-
-  private static String escaped(String value) {
-    var out = new StringBuilder();
-    for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      switch (c) {
-        case '\\' -> out.append("\\\\");
-        case '\n' -> out.append("\\n");
-        case '\r' -> out.append("\\r");
-        case '\t' -> out.append("\\t");
-        case '\f' -> out.append("\\f");
-        default -> {
-          if (i == 0 && (c == ' ' || c == '#' || c == '!')) {
-            out.append('\\');
-          }
-          out.append(c);
-        }
-      }
-    }
-    return out.toString();
   }
 }

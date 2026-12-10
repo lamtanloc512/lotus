@@ -21,7 +21,8 @@ import lotus.studio.domain.workspace.WorkspaceRules;
  * Restore on startup is on) and, when Keep unsaved files on quit is on, the files with unsaved
  * edits, then closes the window; only once both are on disk. With unsaved files not kept, the first
  * quit says so and the second quits without them; when keeping them fails, nothing quits and the
- * second quit goes without them. A folder opened brings back what was kept for it. Typing that
+ * second quit goes without them. With Confirm before quitting on and nothing unsaved, the first
+ * quit only asks to be pressed again. A folder opened brings back what was kept for it. Typing that
  * rests autosaves the file when Auto save is on, and has the unsaved files remembered in case the
  * app ends without quitting.
  */
@@ -49,6 +50,9 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
     return switch (msg) {
       case WorkspaceMessage.Quit() -> {
         var unsaved = WorkspaceRules.unsaved(s);
+        if (!w.quitArmed() && s.settings().closing().confirmQuit() && unsaved.isEmpty()) {
+          yield Next.of(s.workbench(w.quitArmed(true)).notice("⌘Q again to quit"));
+        }
         boolean keep = s.settings().saving().hotExit() && !w.quitArmed();
         if (!unsaved.isEmpty() && !keep && !w.quitArmed()) {
           int n = unsaved.size();

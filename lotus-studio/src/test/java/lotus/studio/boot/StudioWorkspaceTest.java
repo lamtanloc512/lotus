@@ -140,7 +140,7 @@ class StudioWorkspaceTest {
     app.send(new SettingsMessage.Set("session.restore_unsaved_buffers", "false")).settle();
     app.key("escape").settle();
     assertThat(app.state().settingsPage()).isEmpty();
-    assertThat(Files.readString(folder.settings())).contains("save.hotExit=false");
+    assertThat(Files.readString(folder.settings())).contains("\"restore_unsaved_buffers\": false");
 
     app.send(new FilesMessage.Open(project)).settle().send(new FilesMessage.Select(b)).settle();
     app.type("X").settle();

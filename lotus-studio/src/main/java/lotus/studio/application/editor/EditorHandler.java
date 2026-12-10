@@ -21,14 +21,16 @@ import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.Encodings;
 import lotus.studio.domain.save.SaveRules;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 
 /**
  * The editor: tabs opened, shown, edited, saved and closed ({@link EditorRules}), and the I/O it
  * asks: a file read when it is opened, written when it is saved. Closing a file with unsaved edits
  * asks first. A file changed on disk is read again ({@link EditorRules#reread}): a tab without
  * edits takes it, a tab with edits asks whether to reload or keep them, a gone file's tab keeps its
- * text and saving writes it again. A file renamed in the folder panel keeps its tab, which is read
- * again at its new place.
+ * text and saving writes it again, or closes when Close tabs of deleted files is on and it holds no
+ * edits. Closing a tab with none open quits when Closing with no tabs open says so. A file renamed
+ * in the folder panel keeps its tab, which is read again at its new place.
  *
  * <p>A save reads the file's {@code .editorconfig}, has it formatted when Format on save is on
  * ({@link FormatText}), makes the fixes the settings and the {@code .editorconfig} ask ({@link
@@ -99,7 +101,15 @@ public final class EditorHandler implements Handler<EditorMessage> {
         yield Next.of(s, reads);
       }
       case EditorMessage.Reread(var file, var contents) ->
-          Next.of(contents.fold(now -> s.editors(EditorRules.reread(e, file, now)), err -> s));
+          Next.of(
+              contents.fold(
+                  now ->
+                      now.isEmpty()
+                              && s.settings().closing().closeOnDelete()
+                              && e.tab(file).filter(t -> !t.dirty()).isPresent()
+                          ? s.editors(EditorRules.close(e, file))
+                          : s.editors(EditorRules.reread(e, file, now)),
+                  err -> s));
       case EditorMessage.Resolve(var file, var choice) ->
           Next.of(s.editors(EditorRules.resolve(e, file, choice)));
       case EditorMessage.Moved(var from, var to) -> {
@@ -155,7 +165,12 @@ public final class EditorHandler implements Handler<EditorMessage> {
               : Next.of(s);
       case EditorMessage.Close(var file) -> close(s, file);
       case EditorMessage.CloseShown() ->
-          e.shown().map(file -> close(s, file)).orElseGet(() -> Next.of(s));
+          e.shown()
+              .map(file -> close(s, file))
+              .orElseGet(() ->
+                  e.tabs().isEmpty() && s.settings().closing().closesWindow(s.commands().platform())
+                      ? Next.of(s, Requests.send(new WorkspaceMessage.Quit()))
+                      : Next.of(s));
       case EditorMessage.Answer(var choice) ->
           e.asking()
               .flatMap(e::tab)
