@@ -236,7 +236,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
    * Whether {@code event} only adds to what is being streamed, so the transcript it lands in is not
    * worth writing yet: more of a reply's or of the model's reasoning's text, a sub-agent's too.
    */
-  static boolean streams(AgentEvent event) {
+  private static boolean streams(AgentEvent event) {
     return switch (event) {
       case AgentEvent.Text(var block, var delta) -> true;
       case AgentEvent.Thinking(var block, var delta) -> true;
