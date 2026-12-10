@@ -35,7 +35,7 @@ final class ProblemsBar {
   private ProblemsBar() {}
 
   /** The ranks at which they give up their width: the highest first. */
-  static final int ACTIVITY = 23, MESSAGE = 22, IN_FILE = 19;
+  static final int ACTIVITY = 14, MESSAGE = 13, IN_FILE = 11;
 
   private record Tally(Map<Path, List<Lsp.Diagnostic>> of, LspRules.Counts project) {}
 

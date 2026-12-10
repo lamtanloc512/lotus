@@ -82,9 +82,15 @@ public final class TerminalRules {
   /**
    * {@code tab} with the program's screen now: a shell takes the title its program sets, and a view
    * scrolled back stays on the rows it shows while output goes on below (until the scrollback drops
-   * them). Unseen when not {@code seen}.
+   * them). Unseen when not {@code seen}. A screen that comes after its program ended, at another
+   * size than the grid asked for, takes the grid's size, as the program can no longer be told it.
    */
   public static TermTab shown(TermTab tab, Terminal term, boolean seen) {
+    var asked = tab.asked();
+    if (!tab.running()
+        && (term.screen().cols() != asked.columns() || term.screen().rows() != asked.rows())) {
+      term = term.resize(asked.columns(), asked.rows());
+    }
     long pushed = term.screen().scrolledOff() - tab.term().screen().scrolledOff();
     var next = tab.term(term).unseen(tab.unseen() || !seen);
     if (tab.shell() && !term.screen().title().isBlank()) {

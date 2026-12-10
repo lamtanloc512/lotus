@@ -170,6 +170,25 @@ class TerminalRulesTest {
   }
 
   @Property
+  void aScreenAfterTheEndTakesTheSizeTheGridAskedFor(
+      @ForAll @IntRange(min = 2, max = 200) int columns,
+      @ForAll @IntRange(min = 2, max = 60) int rows,
+      @ForAll @IntRange(min = 0, max = 50) int lines) {
+    var blank = Terminal.of(Screen.blank(80, 24, 1000));
+    var ended =
+        TermTab.started(1, "t", Optional.empty(), Optional.of("make"), blank)
+            .asked(new TermSize(columns, rows))
+            .status(new TermStatus.Ended(new Exit.Exited(0)));
+    var after = TerminalRules.shown(ended, printed(blank, lines), true);
+    assertThat(after.term().screen().cols()).isEqualTo(columns);
+    assertThat(after.term().screen().rows()).isEqualTo(rows);
+
+    var running = ended.status(new TermStatus.Running());
+    assertThat(TerminalRules.shown(running, printed(blank, lines), true).term().screen().cols())
+        .isEqualTo(80);
+  }
+
+  @Property
   void theScrollbackStaysBoundedAndScrollWithinIt(
       @ForAll @IntRange(min = 0, max = 3000) int lines, @ForAll int scroll) {
     var blank = Terminal.of(Screen.blank(20, 5, 100));

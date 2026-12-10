@@ -3,6 +3,7 @@ package lotus.pad;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.git.GitCli;
 import lotus.git.GitPort;
@@ -71,9 +72,13 @@ public final class PadParity {
     return new Pad.Toggle(folder);
   }
 
-  /** Runs {@code line} in a shell in a terminal tab titled {@code title}, in {@code folder}. */
+  /**
+   * Runs {@code line} as Lotuspad runs a task: by the user's login shell, in a terminal tab titled
+   * {@code title}, in {@code folder}.
+   */
   public static Pad.Msg run(String title, Path folder, String line) {
-    return new Terminals.Run(title, folder, List.of("/bin/sh", "-c", line), false);
+    return new Terminals.Run(
+        title, folder, Tasks.command(line, System.getenv(), Platform.current()), false);
   }
 
   /** Whether the shown terminal's program still runs. */

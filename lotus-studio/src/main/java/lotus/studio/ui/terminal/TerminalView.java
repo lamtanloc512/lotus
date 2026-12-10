@@ -1,9 +1,11 @@
 package lotus.studio.ui.terminal;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
+import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
@@ -23,9 +25,9 @@ import lotus.studio.domain.terminal.Terminals;
 /**
  * The terminal panel under the editor, while it is open: an edge that drags its height, a bar of
  * tab pills (a spinner while a task runs, a dot for how it ended or for output not seen), New
- * Terminal and Close, and the shown terminal's screen as a grid that takes keys, typed text,
- * pastes, the mouse and its size. Only the rows in view are drawn, so a frame costs the same
- * however long the scrollback is. Pure view.
+ * Terminal after them, a running task's Stop or how it ended, Close, and the shown terminal's
+ * screen as a grid that takes keys, typed text, pastes, the mouse and its size. Only the rows in
+ * view are drawn, so a frame costs the same however long the scrollback is. Pure view.
  */
 public final class TerminalView {
 
@@ -33,6 +35,12 @@ public final class TerminalView {
 
   /** The size of a terminal's text. */
   static final float TEXT_SIZE = 13;
+
+  /** A terminal line's height, as a multiple of the text's size. */
+  static final float LINE_HEIGHT = 1.3f;
+
+  /** The least APCA contrast a cell's text keeps on its background. */
+  static final int MINIMUM_CONTRAST = 45;
 
   /** The panel, when it is open and has a tab to show. */
   public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
@@ -49,12 +57,14 @@ public final class TerminalView {
     }
     var bar =
         ui.row(
-                ui.row(pills).gap(t.space(1)).align(Align.CENTER).grow(1).scrollX(),
+                ui.row(pills).gap(t.space(1)).align(Align.CENTER),
                 k.iconButton(
                     Icons.PLUS,
                     (Message) new TerminalMessage.NewShell(),
                     Kit.Size.XS,
                     "New Terminal"),
+                ui.row(),
+                ui.spacer(),
                 note(k, shown.get()),
                 k.iconButton(
                     Icons.X, (Message) new TerminalMessage.Toggle(), Kit.Size.XS, "Hide (⌃`)"))
@@ -63,7 +73,7 @@ public final class TerminalView {
             .padding(Insets.symmetric(t.space(1), t.space(2)));
     var edge = ui.row().height(t.space(1)).onDrag(Axis.COLUMN, d -> new TerminalMessage.Resize(d));
     return Optional.of(
-        ui.column(edge, k.separator(), bar, grid(s, k, shown.get()))
+        ui.column(edge, k.separator(), ui.column(bar, grid(s, k, shown.get())).grow(1))
             .height(p.height())
             .shrinkTo(Terminals.MIN)
             .background(t.background()));
@@ -103,21 +113,22 @@ public final class TerminalView {
         var parts = new ArrayList<Node.Keyed<Message>>();
         if (tab.scroll() > 0) {
           parts.add(
-              k.button(
+              quiet(
+                      k,
+                      Icons.ARROW_DOWN,
                       tab.scroll() + " lines back",
-                      (Message) new TerminalMessage.Scroll(tab.id(), -tab.scroll()),
-                      Kit.Variant.GHOST,
-                      Kit.Size.XS)
+                      new TerminalMessage.Scroll(tab.id(), -tab.scroll()))
                   .key("back"));
         }
         if (!tab.shell()) {
           parts.add(
-              k.button(
-                      "Stop",
-                      (Message) new TerminalMessage.Stop(tab.id()),
-                      Kit.Variant.GHOST,
-                      Kit.Size.XS)
-                  .key("stop"));
+              ui.row(
+                      k.spinner(12, t.info()),
+                      k.text("Running", Type.XS).color(t.mutedForeground()).noWrap())
+                  .gap(t.space(1))
+                  .align(Align.CENTER)
+                  .key("running"));
+          parts.add(quiet(k, Icons.SQUARE, "Stop", new TerminalMessage.Stop(tab.id())).key("stop"));
         }
         yield ui.row(parts).gap(t.space(2)).align(Align.CENTER);
       }
@@ -128,12 +139,24 @@ public final class TerminalView {
     };
   }
 
+  /** A quiet button of the bar: a small icon and a muted label. */
+  private static Node.Box<Message> quiet(Kit<Message> k, Icon icon, String label, Message press) {
+    var t = k.theme();
+    return k.item(
+            Kit.Size.XS,
+            false,
+            List.<Node<Message>>of(
+                k.icon(icon, 12).color(t.mutedForeground()),
+                k.text(label, Type.XS).color(t.mutedForeground()).noWrap()))
+        .onPress(press);
+  }
+
   /** The tab's screen as a grid in the worn look's terminal colours, taking what the user does. */
   private static Node<Message> grid(Studio s, Kit<Message> k, TermTab tab) {
     var ui = k.ui();
     var t = k.theme();
     var colours = s.look().terminal();
-    var palette = palette(colours);
+    var palette = palette(colours).contrast(MINIMUM_CONTRAST, TermCells.Measure.APCA);
     var cells =
         TermCells.composing(
             TermCells.of(
@@ -148,6 +171,7 @@ public final class TerminalView {
             Style.empty()
                 .fontFamily(t.fonts().mono())
                 .fontSize(TEXT_SIZE)
+                .lineHeight(LINE_HEIGHT)
                 .background(colours.background())
                 .padding(Insets.symmetric(t.space(1), t.space(3))))
         .onKey(key -> TerminalRules.key(tab, key, platform, keymap).map(m -> (Message) m))
