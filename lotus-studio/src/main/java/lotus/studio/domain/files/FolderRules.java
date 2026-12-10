@@ -1,6 +1,7 @@
 package lotus.studio.domain.files;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -57,6 +58,23 @@ public final class FolderRules {
   public static Set<Path> stale(Folder f, Set<Path> changed) {
     var out = new HashSet<>(changed);
     out.retainAll(f.watched());
+    return Set.copyOf(out);
+  }
+
+  /**
+   * The folders to follow on disk: those the panel shows ({@link Folder#watched}) and the folder of
+   * each of {@code files}, the files open in the editor.
+   *
+   * <p>Law: holds {@code f.watched()} and every open file's folder, and nothing else.
+   */
+  public static Set<Path> followed(Folder f, Collection<Path> files) {
+    var out = new HashSet<>(f.watched());
+    for (var file : files) {
+      var parent = file.getParent();
+      if (parent != null) {
+        out.add(parent);
+      }
+    }
     return Set.copyOf(out);
   }
 

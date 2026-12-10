@@ -40,12 +40,65 @@ public final class EditorRules {
 
   /** {@code file}'s text is now {@code text}. */
   public static Editors edited(Editors e, Path file, Rope text) {
-    return replace(e, file, text, false);
+    return doc(e, file, d -> d.text(text));
   }
 
   /** {@code file} was written as {@code text}: that is what is on disk now. */
   public static Editors saved(Editors e, Path file, Rope text) {
-    return replace(e, file, text, true);
+    return doc(e, file, d -> d.saved(text).onDisk(OnDisk.SAME));
+  }
+
+  /**
+   * {@code file}'s text tab after its file was read again following a change on disk: {@code now}
+   * is what it holds, empty when it is gone.
+   *
+   * <p>Laws: a tab without edits takes the disk's text; a tab with edits keeps them, and when the
+   * disk holds neither its saved text nor its edited one, it waits for the user's {@link #resolve}
+   * ({@link OnDisk.Changed}); a gone file's tab keeps its text ({@link OnDisk.Gone}); a disk that
+   * holds what the tab last read or wrote (its own save) changes nothing; a file that no longer
+   * reads as text leaves the tab as it was.
+   */
+  public static Editors reread(Editors e, Path file, Optional<Contents> now) {
+    return doc(e, file, d -> reread(d, now));
+  }
+
+  /** {@link #reread(Editors, Path, Optional)} of one tab. */
+  public static Tab.Doc reread(Tab.Doc d, Optional<Contents> now) {
+    if (now.isEmpty()) {
+      return d.onDisk() instanceof OnDisk.Gone ? d : d.onDisk(new OnDisk.Gone());
+    }
+    if (!(now.get() instanceof Contents.Text(var text, var eol, var charset))) {
+      return d;
+    }
+    if (text.equals(d.saved())) {
+      return d.onDisk() instanceof OnDisk.Same ? d : d.onDisk(OnDisk.SAME);
+    }
+    if (!d.dirty()) {
+      return d.reread(text, eol, charset);
+    }
+    if (text.equals(d.text())) {
+      return d.saved(text).onDisk(OnDisk.SAME);
+    }
+    return d.onDisk(new OnDisk.Changed(text, eol));
+  }
+
+  /**
+   * {@code file}'s answer to "changed on disk": {@link EditorMessage.DiskChoice#RELOAD} takes the
+   * disk's text, its edits dropped; {@link EditorMessage.DiskChoice#KEEP} keeps the edits, now
+   * measured against the disk's text, so saving writes them over it. A tab not asking is left as it
+   * is.
+   */
+  public static Editors resolve(Editors e, Path file, EditorMessage.DiskChoice choice) {
+    return doc(
+        e,
+        file,
+        d ->
+            d.onDisk() instanceof OnDisk.Changed(var text, var eol)
+                ? switch (choice) {
+                  case RELOAD -> d.reread(text, eol, d.charset());
+                  case KEEP -> d.saved(text).onDisk(OnDisk.SAME);
+                }
+                : d);
   }
 
   /**
@@ -108,9 +161,5 @@ public final class EditorRules {
       tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
     return new Editors(tabs, e.shown(), e.asking());
-  }
-
-  private static Editors replace(Editors e, Path file, Rope text, boolean onDisk) {
-    return doc(e, file, d -> onDisk ? d.saved(text) : d.text(text));
   }
 }

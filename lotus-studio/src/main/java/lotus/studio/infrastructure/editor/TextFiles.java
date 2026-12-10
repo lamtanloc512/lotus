@@ -3,6 +3,8 @@ package lotus.studio.infrastructure.editor;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
 import lotus.studio.application.Performer;
 import lotus.studio.application.editor.ReadFile;
 import lotus.studio.domain.editor.Contents;
@@ -28,16 +30,19 @@ public final class TextFiles implements Performer<ReadFile> {
 
   @Override
   public Contents perform(ReadFile request) throws IOException {
-    var file = request.file();
+    return read(request.file(), request.charset());
+  }
+
+  /**
+   * {@code file} read as the editor shows it, its text in {@code charset} or told from its bytes.
+   */
+  static Contents read(Path file, Optional<String> charset) throws IOException {
     long size = Files.size(file);
     if (size > LIMIT) {
       return new Contents.Unreadable(
           "This file is too large to open (" + size / 1024 / 1024 + " MB).");
     }
     var bytes = Files.readAllBytes(file);
-    return request
-        .charset()
-        .map(c -> Encodings.decoded(bytes, c))
-        .orElseGet(() -> Encodings.decode(bytes));
+    return charset.map(c -> Encodings.decoded(bytes, c)).orElseGet(() -> Encodings.decode(bytes));
   }
 }

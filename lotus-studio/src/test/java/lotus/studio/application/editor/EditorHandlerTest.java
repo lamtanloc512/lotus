@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import lotus.api.Change;
 import lotus.api.Cmd;
 import lotus.api.Delta;
@@ -20,13 +22,15 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
 
 /**
  * The editor's handler: opening reads the file once, saving writes only edits, and closing a file
- * with unsaved edits asks, then saves, discards or keeps it as answered.
+ * with unsaved edits asks, then saves, discards or keeps it as answered; a change on disk is read
+ * again, taken by a tab without edits and asked about by one with edits.
  */
 class EditorHandlerTest {
 
@@ -129,5 +133,75 @@ class EditorHandlerTest {
     var s = send(edited(), new EditorMessage.Written(FILE, Result.err("disk full"), true)).state();
     assertThat(s.editors().tab(FILE).orElseThrow().dirty()).isTrue();
     assertThat(s.notice()).contains("disk full");
+  }
+
+  private static Tab.Doc doc(Studio s) {
+    return (Tab.Doc) s.editors().tab(FILE).orElseThrow();
+  }
+
+  private Studio reread(Studio s, Optional<Contents> now) {
+    return send(s, new EditorMessage.Reread(FILE, Result.ok(now))).state();
+  }
+
+  private static Optional<Contents> disk(String text) {
+    return Optional.of(new Contents.Text(Rope.of(text), "\n", "UTF-8"));
+  }
+
+  @Example
+  void aChangeOnDiskReadsOpenTextFilesAgainInTheirCharset() {
+    var other = Path.of("/p/closed.txt");
+    assertThat(asked(send(open(), new EditorMessage.DiskChanged(Set.of(FILE, other)))))
+        .containsExactly(new RereadFile(FILE, Optional.empty()));
+    var latin =
+        send(
+                Studio.initial(Settings.DEFAULT, false, Platform.MAC),
+                new EditorMessage.Read(
+                    FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\n", "ISO-8859-15"))))
+            .state();
+    assertThat(asked(send(latin, new EditorMessage.DiskChanged(Set.of(FILE)))))
+        .containsExactly(new RereadFile(FILE, Optional.of("ISO-8859-15")));
+  }
+
+  @Example
+  void anUneditedTabTakesTheDisksTextAndAnEditedOneAsks() {
+    assertThat(doc(reread(open(), disk("new"))).text()).isEqualTo(Rope.of("new"));
+
+    var asking = reread(edited(), disk("theirs"));
+    assertThat(doc(asking).text()).isEqualTo(Rope.of("abc"));
+    assertThat(doc(asking).onDisk()).isEqualTo(new OnDisk.Changed(Rope.of("theirs"), "\n"));
+
+    var reloaded =
+        send(asking, new EditorMessage.Resolve(FILE, EditorMessage.DiskChoice.RELOAD)).state();
+    assertThat(doc(reloaded).text()).isEqualTo(Rope.of("theirs"));
+    assertThat(doc(reloaded).dirty()).isFalse();
+
+    var kept = send(asking, new EditorMessage.Resolve(FILE, EditorMessage.DiskChoice.KEEP)).state();
+    assertThat(doc(kept).text()).isEqualTo(Rope.of("abc"));
+    assertThat(doc(kept).onDisk()).isEqualTo(OnDisk.SAME);
+    assertThat(asked(send(kept, new EditorMessage.Save())))
+        .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
+  }
+
+  @Example
+  void theTabsOwnSaveSeenOnDiskAsksNothing() {
+    var saved =
+        send(edited(), new EditorMessage.Written(FILE, Result.ok(Rope.of("abc")), false)).state();
+    var after = reread(saved, disk("abc"));
+    assertThat(after).isEqualTo(saved);
+  }
+
+  @Example
+  void aGoneFileKeepsItsTextAndSavingWritesItAgain() {
+    var gone = reread(open(), Optional.empty());
+    assertThat(doc(gone).onDisk()).isInstanceOf(OnDisk.Gone.class);
+    assertThat(doc(gone).text()).isEqualTo(Rope.of("ab"));
+    assertThat(asked(send(gone, new EditorMessage.Save())))
+        .containsExactly(new WriteFile(FILE, Rope.of("ab"), "\r\n", "UTF-8"));
+  }
+
+  @Example
+  void aFailedRereadLeavesTheTab() {
+    var s = edited();
+    assertThat(send(s, new EditorMessage.Reread(FILE, Result.err("denied"))).state()).isEqualTo(s);
   }
 }

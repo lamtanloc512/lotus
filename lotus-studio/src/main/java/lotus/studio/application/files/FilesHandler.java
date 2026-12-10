@@ -14,14 +14,14 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
-import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.files.FolderRules;
 
 /**
  * The folder panel: what each of its messages does to the state ({@link FolderRules}), and the I/O
  * it asks: a folder listed when it is opened, unfolded or changed on disk, the watcher told which
- * folders to follow, the folder remembered in the settings, the folder dialog. A file picked is
- * opened by sending the editor {@link EditorMessage.Open}.
+ * folders to follow when {@code WatchFollowsTabs} says the set changed, the folder remembered in
+ * the settings, the folder dialog. A file picked is opened by sending the editor {@link
+ * EditorMessage.Open}.
  */
 @Singleton
 public final class FilesHandler implements Handler<FilesMessage> {
@@ -51,14 +51,13 @@ public final class FilesHandler implements Handler<FilesMessage> {
           entries.fold(
               list -> Next.of(s.folder(FolderRules.listed(f, dir, list))),
               e -> {
-                var after = FolderRules.gone(f, dir);
-                return Next.of(s.folder(after), watch(after));
+                return Next.of(s.folder(FolderRules.gone(f, dir)));
               });
       case FilesMessage.Toggle(var dir) -> {
         var after = FolderRules.toggle(f, dir);
-        yield Next.of(
-            s.folder(after),
-            after.open().contains(dir) ? list(dir).combine(watch(after)) : watch(after));
+        yield after.open().contains(dir)
+            ? Next.of(s.folder(after), list(dir))
+            : Next.of(s.folder(after));
       }
       case FilesMessage.Select(var file) ->
           Next.of(
@@ -70,6 +69,8 @@ public final class FilesHandler implements Handler<FilesMessage> {
         }
         yield Next.of(s, relist);
       }
+      case FilesMessage.Follow(var folders) ->
+          Next.of(s, Requests.ask(new WatchFolders(folders), FilesMessage.Watched::new));
       case FilesMessage.Watched(var watched) ->
           Next.of(watched.fold(ok -> s, e -> s.notice("Could not follow changes on disk: " + e)));
       case FilesMessage.Saved(var saved) ->
@@ -84,16 +85,10 @@ public final class FilesHandler implements Handler<FilesMessage> {
     var next = s.folder(opened).settings(settings);
     return Next.of(
         next,
-        list(folder)
-            .combine(watch(opened))
-            .combine(Requests.ask(new SaveSettings(settings), FilesMessage.Saved::new)));
+        list(folder).combine(Requests.ask(new SaveSettings(settings), FilesMessage.Saved::new)));
   }
 
   private static Cmd<Message> list(Path dir) {
     return Requests.ask(new ListFolder(dir), r -> new FilesMessage.Listed(dir, r));
-  }
-
-  private static Cmd<Message> watch(Folder f) {
-    return Requests.ask(new WatchFolders(f.watched()), FilesMessage.Watched::new);
   }
 }

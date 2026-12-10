@@ -41,6 +41,16 @@ public sealed interface FilesMessage extends Message {
     }
   }
 
+  /**
+   * Follow exactly {@code folders} on disk from now on: the panel's and those of the open files;
+   * sent when that set changes.
+   */
+  record Follow(Set<Path> folders) implements FilesMessage {
+    public Follow {
+      folders = Set.copyOf(folders);
+    }
+  }
+
   /** The watcher follows the folders it answered with. */
   record Watched(Result<Set<Path>> folders) implements FilesMessage {}
 

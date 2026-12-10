@@ -24,9 +24,18 @@ public sealed interface Tab {
    * @param indent how its lines indent, as read from them when it opened
    * @param charset the Java name of the character set it was read in and is written in
    * @param caret where the caret stands, as the editor last said
+   * @param onDisk what is known of the file on disk besides {@code saved}: changed while edited, or
+   *     gone
    */
   record Doc(
-      Path file, Rope text, Rope saved, String eol, Indent indent, String charset, Position caret)
+      Path file,
+      Rope text,
+      Rope saved,
+      String eol,
+      Indent indent,
+      String charset,
+      Position caret,
+      OnDisk onDisk)
       implements Tab {
 
     /** New files, and files whose lines say nothing, indent with four spaces. */
@@ -43,6 +52,7 @@ public sealed interface Tab {
       Objects.requireNonNull(indent, "indent");
       Objects.requireNonNull(charset, "charset");
       Objects.requireNonNull(caret, "caret");
+      Objects.requireNonNull(onDisk, "onDisk");
     }
 
     /**
@@ -50,7 +60,8 @@ public sealed interface Tab {
      * lines say, the caret at its start.
      */
     public static Doc read(Path file, Rope text, String eol, String charset) {
-      return new Doc(file, text, text, eol, Indent.detect(text, DEFAULT_INDENT), charset, START);
+      return new Doc(
+          file, text, text, eol, Indent.detect(text, DEFAULT_INDENT), charset, START, OnDisk.SAME);
     }
 
     /** Whether the text differs from what is on disk. */
@@ -59,30 +70,34 @@ public sealed interface Tab {
     }
 
     public Doc text(Rope t) {
-      return new Doc(file, t, saved, eol, indent, charset, caret);
+      return new Doc(file, t, saved, eol, indent, charset, caret, onDisk);
     }
 
     public Doc saved(Rope s) {
-      return new Doc(file, text, s, eol, indent, charset, caret);
+      return new Doc(file, text, s, eol, indent, charset, caret, onDisk);
     }
 
     public Doc charset(String c) {
-      return new Doc(file, text, saved, eol, indent, c, caret);
+      return new Doc(file, text, saved, eol, indent, c, caret, onDisk);
     }
 
     public Doc caret(Position c) {
-      return new Doc(file, text, saved, eol, indent, charset, c);
+      return new Doc(file, text, saved, eol, indent, charset, c, onDisk);
+    }
+
+    public Doc onDisk(OnDisk o) {
+      return new Doc(file, text, saved, eol, indent, charset, caret, o);
     }
 
     /**
      * The file read again as {@code t} with line break {@code e} in charset {@code c}: nothing
-     * edited, the caret kept as near as the text allows.
+     * edited, the disk as the tab holds it, the caret kept as near as the text allows.
      */
     public Doc reread(Rope t, String e, String c) {
       int at = Math.min(caret.index(), t.length());
       int line = t.lineOf(at);
       var kept = new Position(line + 1, at - t.lineStart(line) + 1, at, 0);
-      return new Doc(file, t, t, e, indent, c, kept);
+      return new Doc(file, t, t, e, indent, c, kept, OnDisk.SAME);
     }
   }
 

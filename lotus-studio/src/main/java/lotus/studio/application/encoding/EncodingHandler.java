@@ -13,6 +13,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
@@ -69,7 +70,9 @@ public final class EncodingHandler implements Handler<EncodingMessage> {
                   text ->
                       s.editors(
                               EditorRules.doc(
-                                  s.editors(), file, d -> d.charset(charset).saved(text)))
+                                  s.editors(),
+                                  file,
+                                  d -> d.charset(charset).saved(text).onDisk(OnDisk.SAME)))
                           .notice("Saved in " + Encodings.shortLabel(charset)),
                   err -> s.notice("Could not save " + file.getFileName() + ": " + err)));
     };

@@ -2,6 +2,8 @@ package lotus.studio.domain.editor;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import lotus.api.Change;
 import lotus.api.Position;
 import lotus.api.Result;
@@ -47,6 +49,27 @@ public sealed interface EditorMessage extends Message {
 
   /** The answer to "save before closing?". */
   record Answer(Choice choice) implements EditorMessage {}
+
+  /** {@code files}, open in text tabs, may have changed on disk: read them again. */
+  record DiskChanged(Set<Path> files) implements EditorMessage {
+    public DiskChanged {
+      files = Set.copyOf(files);
+    }
+  }
+
+  /** {@code file} read again after a change on disk: what it holds, empty when it is gone. */
+  record Reread(Path file, Result<Optional<Contents>> contents) implements EditorMessage {}
+
+  /** The answer to "{@code file} changed on disk while edited". */
+  record Resolve(Path file, DiskChoice choice) implements EditorMessage {}
+
+  /** What the user may answer when a file with edits changed on disk. */
+  enum DiskChoice {
+    /** Take the disk's text; the edits are dropped. */
+    RELOAD,
+    /** Keep the edits; saving writes them over the disk's text. */
+    KEEP
+  }
 
   /** What the user may answer when closing a file with unsaved edits. */
   enum Choice {
