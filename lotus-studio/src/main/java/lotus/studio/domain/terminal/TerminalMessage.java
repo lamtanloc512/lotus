@@ -1,0 +1,99 @@
+package lotus.studio.domain.terminal;
+
+import java.util.Objects;
+import lotus.api.Cells;
+import lotus.api.Drag;
+import lotus.api.Result;
+import lotus.core.vt.Terminal;
+import lotus.process.Exit;
+import lotus.studio.domain.Message;
+
+/**
+ * What happens in the terminal panel. {@link Started} and {@link Shown} come from the processes,
+ * not the user, through the {@code Inbox}. Value types.
+ */
+public sealed interface TerminalMessage extends Message {
+
+  /** Show or hide the panel (⌃`); shown with no tab, it starts a shell. */
+  record Toggle() implements TerminalMessage {}
+
+  /** A new shell in the open folder. */
+  record NewShell() implements TerminalMessage {}
+
+  /** Run {@code line} through the user's login shell in a new tab named {@code title}. */
+  record Run(String title, String line) implements TerminalMessage {
+    public Run {
+      Objects.requireNonNull(title, "title");
+      Objects.requireNonNull(line, "line");
+    }
+  }
+
+  /** Show tab {@code id}. */
+  record Pick(int id) implements TerminalMessage {}
+
+  /** Close tab {@code id}, ending its program. */
+  record Close(int id) implements TerminalMessage {}
+
+  /** End tab {@code id}'s program, keeping its tab. */
+  record Stop(int id) implements TerminalMessage {}
+
+  /** Tab {@code id}'s program started, as {@code program} (its file's name). */
+  record Started(int id, String program) implements TerminalMessage {
+    public Started {
+      Objects.requireNonNull(program, "program");
+    }
+  }
+
+  /**
+   * Tab {@code id}'s screen now, parsed off the UI thread, and the {@code replies} the terminal
+   * owes its program (answers to DA, DSR).
+   */
+  record Shown(int id, Terminal terminal, String replies) implements TerminalMessage {
+    public Shown {
+      Objects.requireNonNull(terminal, "terminal");
+      Objects.requireNonNull(replies, "replies");
+    }
+  }
+
+  /** Tab {@code id}'s program ended, or could not be run. */
+  record Ended(int id, Result<Exit> exit) implements TerminalMessage {}
+
+  /** Bytes for tab {@code id}'s program, as text: a key's sequence. */
+  record Input(int id, String text) implements TerminalMessage {}
+
+  /** Text typed into tab {@code id}. */
+  record Typed(int id, String text) implements TerminalMessage {}
+
+  /** Text pasted into tab {@code id}. */
+  record Pasted(int id, String text) implements TerminalMessage {}
+
+  /** An input method composes {@code text} in tab {@code id} ({@code ""}: it stopped). */
+  record Composed(int id, String text) implements TerminalMessage {}
+
+  /** Tab {@code id}'s grid took the keyboard, or lost it. */
+  record Focused(int id, boolean focused) implements TerminalMessage {}
+
+  /** Tab {@code id}'s grid holds {@code columns} by {@code rows}. */
+  record Sized(int id, int columns, int rows) implements TerminalMessage {}
+
+  /**
+   * Tab {@code id}'s grid kept the size it asked for a moment: only now is its program told, so a
+   * panel dragged taller resizes a full-screen program once, not at every frame of the drag.
+   */
+  record SizeRested(int id, int columns, int rows) implements TerminalMessage {}
+
+  /** The mouse on tab {@code id}'s grid. */
+  record Mouse(int id, Cells.Mouse mouse) implements TerminalMessage {}
+
+  /** Scroll tab {@code id} {@code rows} back (negative: forward). */
+  record Scroll(int id, int rows) implements TerminalMessage {}
+
+  /** A write to tab {@code id} finished. */
+  record Wrote(int id, Result<Boolean> result) implements TerminalMessage {}
+
+  /** A resize or a stop was done, or failed. */
+  record Done(Result<Boolean> result) implements TerminalMessage {}
+
+  /** The panel's top edge was dragged. */
+  record Resize(Drag drag) implements TerminalMessage {}
+}

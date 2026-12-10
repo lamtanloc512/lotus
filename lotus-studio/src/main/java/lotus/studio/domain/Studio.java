@@ -10,6 +10,8 @@ import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.tasks.Tasks;
+import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
 
@@ -26,6 +28,8 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param commands the key map and the command palette
  * @param quickOpen Go to File: the folder's index and the finder
  * @param encoding Reopen or Save with Encoding, while it is open
+ * @param terminals the terminal panel under the editor
+ * @param tasks the task runner
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -38,6 +42,8 @@ public record Studio(
     Commands commands,
     QuickOpen quickOpen,
     Optional<EncodingPicker> encoding,
+    Terminals terminals,
+    Tasks tasks,
     String notice) {
 
   public Studio {
@@ -49,6 +55,8 @@ public record Studio(
     Objects.requireNonNull(commands, "commands");
     Objects.requireNonNull(quickOpen, "quickOpen");
     Objects.requireNonNull(encoding, "encoding");
+    Objects.requireNonNull(terminals, "terminals");
+    Objects.requireNonNull(tasks, "tasks");
     Objects.requireNonNull(notice, "notice");
   }
 
@@ -64,6 +72,8 @@ public record Studio(
         Commands.initial(platform),
         QuickOpen.NONE,
         Optional.empty(),
+        Terminals.NONE,
+        Tasks.NONE,
         "");
   }
 
@@ -79,46 +89,177 @@ public record Studio(
 
   public Studio settings(Settings s) {
     return new Studio(
-        s, systemDark, imported, picker, folder, editors, commands, quickOpen, encoding, notice);
+        s,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio imported(Optional<Look> l) {
     return new Studio(
-        settings, systemDark, l, picker, folder, editors, commands, quickOpen, encoding, notice);
+        settings,
+        systemDark,
+        l,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio picker(Optional<Picker> p) {
     return new Studio(
-        settings, systemDark, imported, p, folder, editors, commands, quickOpen, encoding, notice);
+        settings,
+        systemDark,
+        imported,
+        p,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio notice(String n) {
     return new Studio(
-        settings, systemDark, imported, picker, folder, editors, commands, quickOpen, encoding, n);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        n);
   }
 
   public Studio editors(Editors e) {
     return new Studio(
-        settings, systemDark, imported, picker, folder, e, commands, quickOpen, encoding, notice);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        e,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio folder(Folder f) {
     return new Studio(
-        settings, systemDark, imported, picker, f, editors, commands, quickOpen, encoding, notice);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        f,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio commands(Commands c) {
     return new Studio(
-        settings, systemDark, imported, picker, folder, editors, c, quickOpen, encoding, notice);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        c,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio quickOpen(QuickOpen q) {
     return new Studio(
-        settings, systemDark, imported, picker, folder, editors, commands, q, encoding, notice);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        q,
+        encoding,
+        terminals,
+        tasks,
+        notice);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
     return new Studio(
-        settings, systemDark, imported, picker, folder, editors, commands, quickOpen, p, notice);
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        p,
+        terminals,
+        tasks,
+        notice);
+  }
+
+  public Studio terminals(Terminals t) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        t,
+        tasks,
+        notice);
+  }
+
+  public Studio tasks(Tasks t) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        t,
+        notice);
   }
 }

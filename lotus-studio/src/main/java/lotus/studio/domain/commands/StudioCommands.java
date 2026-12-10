@@ -11,6 +11,8 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
+import lotus.studio.domain.tasks.TasksMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeMessage;
 
 /**
@@ -50,7 +52,26 @@ public final class StudioCommands {
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
-              "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()));
+              "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
+          Command.<Studio, Message>send(
+              "view.terminal", "Toggle Terminal", "View", new TerminalMessage.Toggle()),
+          Command.<Studio, Message>send(
+              "terminal.new", "New Terminal", "Terminal", new TerminalMessage.NewShell()),
+          Command.<Studio, Message>when(
+              "task.run",
+              "Run Task…",
+              "Terminal",
+              s -> s.folder().root().map(r -> new TasksMessage.Show())),
+          Command.<Studio, Message>when(
+              "task.tests",
+              "Run Tests",
+              "Terminal",
+              s -> s.folder().root().map(r -> new TasksMessage.RunTests())),
+          Command.<Studio, Message>when(
+              "task.rerun",
+              "Rerun Last Task",
+              "Terminal",
+              s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
@@ -63,7 +84,10 @@ public final class StudioCommands {
           List.of("file.save", "mod-s", "mod-s"),
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
-          List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"));
+          List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
+          List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
+          List.of("terminal.new", "ctrl-shift-backquote", "ctrl-shift-backquote"),
+          List.of("task.run", "mod-shift-r", "mod-shift-r"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
 

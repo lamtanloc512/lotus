@@ -8,6 +8,7 @@ open module lotus.studio {
   requires lotus.kit;
   requires lotus.desktop;
   requires lotus.render;
+  requires lotus.process;
   requires jakarta.inject;
   requires jakarta.cdi;
   requires io.quarkus.arc;
