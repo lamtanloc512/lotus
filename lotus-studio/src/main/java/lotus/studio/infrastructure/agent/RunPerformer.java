@@ -30,6 +30,7 @@ public final class RunPerformer implements Performer<RunAgent> {
 
   @Override
   public Object perform(RunAgent request) {
+    events.fire(new AgentMessage.Readiness(port.ready()));
     port.run(
         request.root(),
         request.session(),

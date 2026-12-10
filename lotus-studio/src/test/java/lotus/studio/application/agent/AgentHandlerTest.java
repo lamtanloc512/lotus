@@ -56,12 +56,20 @@ class AgentHandlerTest {
   }
 
   @Test
-  void nothingIsAskedWhileNoModelIsReady() {
+  void aModelThatIsNotReadyIsTheEnginesToReportSoTheRequestIsStillAsked() {
     var next = handler.update(at(false, false), new AgentMessage.Send());
 
-    assertThat(next.state().notice()).isEqualTo(AgentHandler.NO_MODEL);
-    assertThat(next.state().agent().draft()).isEqualTo("do it");
-    assertThat(asked(next)).isEmpty();
+    assertThat(asked(next)).hasSize(1);
+    assertThat(next.state().agent().draft()).isEmpty();
+    assertThat(next.state().agent().session().busy()).isTrue();
+  }
+
+  @Test
+  void readinessComesInAsAMessageSoItCanFollowASettingsChange() {
+    var studio = at(false, false);
+    var next = handler.update(studio, new AgentMessage.Readiness(true));
+
+    assertThat(next.state().agent().ready()).isTrue();
   }
 
   @Test

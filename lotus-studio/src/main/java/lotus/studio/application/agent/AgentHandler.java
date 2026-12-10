@@ -53,6 +53,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
+      case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
       case AgentMessage.Event(var id, var event) ->
           Next.of(
@@ -62,17 +63,15 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   /**
    * The request typed in the session shown sent: it is added to the transcript and the engine is
-   * asked to run it. Nothing is sent with no model chosen, with no folder open, or while the
-   * session still works; the draft is only taken out when the request is.
+   * asked to run it. Nothing is sent with no folder open or while the session still works; the
+   * draft is only taken out when the request is. A model that is not ready yet is the engine's to
+   * report, so the request is always tried and its answer is what the user reads.
    */
   private static Next<Studio, Message> send(Studio s) {
     var a = s.agent();
     var text = a.draft().strip();
     if (text.isEmpty()) {
       return Next.of(s);
-    }
-    if (!a.ready()) {
-      return Next.of(s.notice(NO_MODEL));
     }
     var root = s.folder().root();
     if (root.isEmpty()) {

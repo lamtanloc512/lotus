@@ -67,6 +67,12 @@ public sealed interface AgentMessage extends Message {
    */
   record Allow(boolean allowed) implements AgentMessage {}
 
+  /**
+   * Whether a request can run at all, as the engine last said: the settings named a model and its
+   * key is here. Sent when a run is asked, so the composer learns it changed without asking again.
+   */
+  record Readiness(boolean ready) implements AgentMessage {}
+
   /** A run of session {@code session} that started, or the error that kept it from starting. */
   record Started(String session, Result<Void> outcome) implements AgentMessage {
     public Started {

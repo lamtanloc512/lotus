@@ -51,7 +51,7 @@ class StudioAgentTest {
   }
 
   @Test
-  void theComposerSaysAModelIsNeededBeforeAnythingIsSent() {
+  void theComposerSendsButAFolderIsNeededFirst() {
     var app = start();
     assertThat(app.dump()).contains("Agent").contains("Choose a model in Settings to start.");
 
@@ -59,7 +59,7 @@ class StudioAgentTest {
         app.send(new AgentMessage.Draft("rename the field")).send(new AgentMessage.Send()).settle();
 
     assertThat(app.state().notice())
-        .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_MODEL);
+        .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_FOLDER);
     assertThat(app.state().agent().draft()).isEqualTo("rename the field");
     assertThat(app.state().agent().session().items()).isEmpty();
   }
