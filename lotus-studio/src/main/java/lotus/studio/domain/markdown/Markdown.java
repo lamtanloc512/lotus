@@ -6,8 +6,9 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Reads Markdown into blocks of styled runs: what a Markdown file's preview draws. Pure: text in, a
- * small value out. It reads what people and tools really write, not all of CommonMark.
+ * Reads the Markdown language servers send in hover cards and signature help into blocks of styled
+ * runs. Pure: text in, a small value out; {@code Code} draws it. It reads what servers really
+ * write, not all of CommonMark.
  *
  * <ul>
  *   <li>Blocks: paragraphs (a newline inside one is a space, two spaces or a backslash before it a
@@ -160,6 +161,18 @@ public final class Markdown {
 
   /** Quotes inside quotes inside quotes stop being read as quotes at this depth. */
   private static final int QUOTES = 8;
+
+  /** Texts read lately and their blocks: at most 512 texts and 4 million characters. */
+  private static final Memo<String, List<Block>> READ =
+      new Memo<>(8192, 32_000_000, String::length);
+
+  /**
+   * {@link #read}, remembered for the texts read lately: a conversation draws every reply each
+   * frame, and a reply that does not change is not read again. The same answer as {@link #read}.
+   */
+  public static List<Block> cached(String text) {
+    return READ.get(text, Markdown::read);
+  }
 
   /**
    * Whether {@code text} ends inside a fence it opened at its top level and has not closed: a reply

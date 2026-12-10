@@ -22,6 +22,8 @@ import lotus.studio.ui.extensions.ExtensionsView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.git.GitDiffView;
 import lotus.studio.ui.git.GitPageView;
+import lotus.studio.ui.lsp.CodeView;
+import lotus.studio.ui.lsp.SymbolsView;
 import lotus.studio.ui.markdown.PreviewView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.quickopen.QuickOpenView;
@@ -67,6 +69,7 @@ public final class StudioView {
             .map(preview -> ui.row(sidebar(s, k), area, preview))
             .orElseGet(() -> ui.row(sidebar(s, k), area));
     layers.add(withPanel(s, k, main));
+    CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
@@ -74,6 +77,7 @@ public final class StudioView {
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
     QuickOpenView.layer(s, k).ifPresent(l -> layers.add(l.key("quick-open")));
     TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
+    SymbolsView.layer(s, k).ifPresent(l -> layers.add(l.key("symbols")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
     FolderView.menu(s, k).ifPresent(l -> layers.add(l.key("panel-menu")));
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));

@@ -20,6 +20,7 @@ import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
+import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
@@ -37,7 +38,11 @@ import lotus.studio.domain.git.Blamed;
 import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
+import lotus.studio.domain.lsp.Goal;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -376,6 +381,137 @@ class StudioShotsTest {
       app.key("escape").settle();
       write(out, "studio-panes-dark", app, text);
     }
+  }
+
+  @Inject FakeLanguages servers;
+
+  /**
+   * Language servers, with {@link FakeLanguages}: a Java file with an error underlined and counted
+   * in the status bar with its message, the completion list with the chosen row's documentation,
+   * and a hover card. Skipped without the property.
+   */
+  @Test
+  void lspShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    servers.reset();
+    var project = Files.createTempDirectory("studio-lsp-shots").toRealPath();
+    var main = project.resolve("Main.java");
+    Files.writeString(
+        main,
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    int count = \"three\";\n    System.out.println(count);\n  }\n}\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new EditorMessage.Open(main)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "JDT LS"))).settle();
+      app.send(
+              new LspMessage.Event(
+                  new Lsp.Diagnostics(
+                      main,
+                      List.of(
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 16), new Lsp.Pos(4, 23)),
+                              Lsp.Severity.ERROR,
+                              "Type mismatch: cannot convert from String to int",
+                              "Java"),
+                          new Lsp.Diagnostic(
+                              new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13)),
+                              Lsp.Severity.WARNING,
+                              "The value of the local variable count is not used",
+                              "Java")))))
+          .settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems", app, text);
+      servers.completions(
+          List.of(
+              new Lsp.Completion(
+                  "println(String x)",
+                  "void",
+                  "println",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "a",
+                  List.of(),
+                  "Prints a String and then terminates the line.",
+                  0),
+              new Lsp.Completion(
+                  "print(String s)", "void", "print", Lsp.Kind.METHOD, Optional.empty(), "b"),
+              new Lsp.Completion(
+                  "printf(String format, Object... args)",
+                  "PrintStream",
+                  "printf",
+                  Lsp.Kind.METHOD,
+                  Optional.empty(),
+                  "c")));
+      app.send(new LspMessage.CaretAt(new Anchor(380, 180, 1100, 700, 8, 18))).settle();
+      app.send(new LspMessage.Complete()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-completions", app, text);
+      app.key("escape").settle();
+      servers.hover(
+          "```java\nvoid java.io.PrintStream.println(String x)\n```\n"
+              + "Prints a String and then terminates the line. See `print(String)`.");
+      app.send(new LspMessage.Hovered(111, new Anchor(420, 190, 1100, 700, 8, 18))).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-hover", app, text);
+      app.send(new LspMessage.Hovered(-2, new Anchor(0, 0, 1100, 700))).settle();
+      servers.references(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-places", app, text);
+      app.key("escape").settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(80, 80))).settle();
+      servers.actions(
+          List.of(
+              new Lsp.Action(
+                  "Change type of 'count' to 'String'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action("Remove 'count'", "quickfix", Optional.empty(), false, 0),
+              new Lsp.Action(
+                  "Extract to constant", "refactor.extract", Optional.empty(), false, 0)));
+      app.key("mod-period").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-actions", app, text);
+      app.key("escape").settle();
+      app.key("f2").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-rename", app, text);
+      app.send(new LspMessage.RenameCancel()).settle();
+      servers.symbols(
+          List.of(
+              new Lsp.Symbol(
+                  "Main",
+                  Lsp.SymbolKind.CLASS,
+                  "app",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(2, 6), new Lsp.Pos(2, 10))),
+                  0),
+              new Lsp.Symbol(
+                  "main(String[])",
+                  Lsp.SymbolKind.FUNCTION,
+                  "Main",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(3, 21), new Lsp.Pos(3, 25))),
+                  1),
+              new Lsp.Symbol(
+                  "count",
+                  Lsp.SymbolKind.VARIABLE,
+                  "main(String[])",
+                  new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+                  2)));
+      app.send(new LspMessage.Symbols(false)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-symbols", app, text);
+    }
+    servers.reset();
   }
 
   /**

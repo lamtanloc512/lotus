@@ -18,6 +18,8 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.lsp.Goal;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.panes.PanesMessage;
@@ -222,12 +224,86 @@ public final class StudioCommands {
           Command.<Studio, Message>when(
               "git.fetch", "Fetch", "Git", s -> sync(s, GitPage.Sync.FETCH)),
           Command.<Studio, Message>when("git.pull", "Pull", "Git", s -> sync(s, GitPage.Sync.PULL)),
+          Command.<Studio, Message>when("git.push", "Push", "Git", s -> sync(s, GitPage.Sync.PUSH)),
           Command.<Studio, Message>when(
-              "git.push", "Push", "Git", s -> sync(s, GitPage.Sync.PUSH)));
+              "code.complete", "Show Completions", "Code", s -> doc(s, new LspMessage.Complete())),
+          Command.<Studio, Message>when(
+              "code.next-problem",
+              "Go to Next Problem",
+              "Code",
+              s -> doc(s, new LspMessage.NextProblem(true))),
+          Command.<Studio, Message>when(
+              "code.previous-problem",
+              "Go to Previous Problem",
+              "Code",
+              s -> doc(s, new LspMessage.NextProblem(false))),
+          Command.<Studio, Message>when(
+              "code.definition",
+              "Go to Definition",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.DEFINITION))),
+          Command.<Studio, Message>when(
+              "code.declaration",
+              "Go to Declaration",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.DECLARATION))),
+          Command.<Studio, Message>when(
+              "code.type-definition",
+              "Go to Type Definition",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.TYPE_DEFINITION))),
+          Command.<Studio, Message>when(
+              "code.implementation",
+              "Go to Implementation",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.IMPLEMENTATION))),
+          Command.<Studio, Message>when(
+              "code.references",
+              "Find References",
+              "Code",
+              s -> doc(s, new LspMessage.Find(Goal.REFERENCES))),
+          Command.<Studio, Message>when(
+              "code.rename-symbol", "Rename Symbol…", "Code", s -> doc(s, new LspMessage.Rename())),
+          Command.<Studio, Message>when(
+              "code.quick-fix", "Quick Fix…", "Code", s -> doc(s, new LspMessage.QuickFix())),
+          Command.<Studio, Message>when(
+              "code.format", "Format Document", "Code", s -> doc(s, new LspMessage.Format())),
+          Command.<Studio, Message>when(
+              "go.symbol-in-file",
+              "Go to Symbol in File…",
+              "Go",
+              s -> doc(s, new LspMessage.Symbols(false))),
+          Command.<Studio, Message>when(
+              "go.symbol-in-project",
+              "Go to Symbol in Project…",
+              "Go",
+              s -> s.folder().root().map(r -> new LspMessage.Symbols(true))),
+          Command.<Studio, Message>when(
+              "code.back",
+              "Go Back",
+              "Code",
+              s -> s.lsp().back().isEmpty() ? Optional.empty() : doc(s, new LspMessage.Back())),
+          Command.<Studio, Message>when(
+              "code.forward",
+              "Go Forward",
+              "Code",
+              s ->
+                  s.lsp().forward().isEmpty()
+                      ? Optional.empty()
+                      : doc(s, new LspMessage.Forward())),
+          Command.<Studio, Message>when(
+              "code.restart-servers",
+              "Restart Language Servers",
+              "Code",
+              s ->
+                  s.lsp().status().isEmpty()
+                      ? Optional.empty()
+                      : Optional.of(new LspMessage.Restart())));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
-   * by {@code |}, the first the one the palette shows; a sequence is strokes split by spaces.
+   * by {@code |}, the first the one the palette shows; a sequence is strokes split by spaces; empty
+   * for none.
    */
   private static final List<List<String>> ROWS =
       List.of(
@@ -261,7 +337,22 @@ public final class StudioCommands {
           List.of("find.regex", "mod-alt-r", "alt-r"),
           List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
           List.of("view.explorer", "mod-shift-e", "mod-shift-e"),
-          List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"));
+          List.of("view.git", "ctrl-shift-g", "ctrl-shift-g"),
+          List.of("code.complete", "ctrl-space", "ctrl-space"),
+          List.of("code.next-problem", "f8", "f8"),
+          List.of("code.definition", "f12", "f12"),
+          List.of("code.declaration", "ctrl-f12", ""),
+          List.of("code.type-definition", "mod-f12", "mod-f12"),
+          List.of("code.implementation", "shift-f12", "shift-f12"),
+          List.of("code.references", "alt-shift-f12", "alt-shift-f12"),
+          List.of("code.rename-symbol", "f2", "f2"),
+          List.of("code.quick-fix", "mod-period", "mod-period"),
+          List.of("code.format", "mod-shift-i", "shift-alt-f"),
+          List.of("go.symbol-in-file", "mod-shift-o", "mod-shift-o"),
+          List.of("go.symbol-in-project", "mod-t", "mod-t"),
+          List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),
+          List.of("code.forward", "ctrl-shift-minus", "ctrl-alt-shift-minus"),
+          List.of("code.previous-problem", "shift-f8", "shift-f8"));
 
   private static final Map<Platform, Keymap> DEFAULTS = defaults();
 
@@ -309,6 +400,9 @@ public final class StudioCommands {
       for (var row : ROWS) {
         var keys = row.get(platform == Platform.MAC ? 1 : 2);
         for (var one : keys.split("\\|")) {
+          if (one.isEmpty()) {
+            continue;
+          }
           rules.add(Keymap.bind(Keymap.Context.APP, one, row.getFirst()));
         }
       }

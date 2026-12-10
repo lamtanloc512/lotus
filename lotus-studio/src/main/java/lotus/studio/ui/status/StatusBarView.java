@@ -26,7 +26,21 @@ public final class StatusBarView {
     var ui = k.ui();
     var t = k.theme();
     var row = new ArrayList<Node.Keyed<Message>>();
-    if (!s.notice().isEmpty()) {
+    ProblemsBar.items(s, k, row);
+    var busy = ProblemsBar.activity(s);
+    if (busy.isPresent()) {
+      row.add(
+          item(
+                  k,
+                  ui.row(
+                          k.spinner(k.metrics(Kit.Size.XS).icon(), t.mutedForeground()),
+                          k.text(busy.get(), Type.XS).color(t.mutedForeground()).maxLines(1))
+                      .gap(t.space(1.5f))
+                      .align(Align.CENTER))
+              .giveUp(23)
+              .clip()
+              .key("activity"));
+    } else if (!s.notice().isEmpty()) {
       row.add(
           item(k, k.text(s.notice(), Type.XS).color(t.foreground()).maxLines(1))
               .giveUp(20)
@@ -52,14 +66,14 @@ public final class StatusBarView {
             .access(Access.of(Role.REGION).label("Status bar")));
   }
 
-  private static Node.Box<Message> item(Kit<Message> k, Node<Message> content) {
+  static Node.Box<Message> item(Kit<Message> k, Node<Message> content) {
     return k.ui()
         .row(content)
         .align(Align.CENTER)
         .padding(Insets.symmetric(0, k.theme().space(1.5f)));
   }
 
-  private static Node.Box<Message> quiet(Kit<Message> k, Node<Message> content) {
+  static Node.Box<Message> quiet(Kit<Message> k, Node<Message> content) {
     var t = k.theme();
     return k.quiet(
         k.ui()

@@ -77,8 +77,8 @@ public final class SettingsCatalog {
             e,
             "Formatting",
             "Format on save",
-            "The file's language server formats it as it is saved. No language server runs yet,"
-                + " so a save goes on without it.",
+            "The file's language server formats it as it is saved. A file no server serves is"
+                + " saved as it is.",
             List.of(new Setting.Option("on", "On"), new Setting.Option("off", "Off")),
             s -> s.saving().format() ? "on" : "off",
             (s, x) -> s.saving(s.saving().format(x.equals("on")))));

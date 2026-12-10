@@ -10,6 +10,10 @@ open module lotus.studio {
   requires lotus.render;
   requires lotus.process;
   requires lotus.git;
+  requires lotus.core;
+  requires org.eclipse.lsp4j;
+  requires org.eclipse.lsp4j.jsonrpc;
+  requires com.google.gson;
   requires java.net.http;
   requires jakarta.inject;
   requires jakarta.cdi;

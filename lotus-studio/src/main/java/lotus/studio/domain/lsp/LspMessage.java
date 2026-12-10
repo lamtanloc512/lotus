@@ -1,0 +1,182 @@
+package lotus.studio.domain.lsp;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import lotus.api.Anchor;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.TextRange;
+import lotus.studio.domain.Message;
+
+/** What happens with the language servers and the features they give the editor. Value types. */
+public sealed interface LspMessage extends Message {
+
+  /** A server reported something on its own: problems, its state, a notice. */
+  record Event(Lsp.Event event) implements LspMessage {}
+
+  /**
+   * The servers were told of the documents that opened, changed, were saved or closed; answers the
+   * languages of those just opened that no installed server serves.
+   */
+  record Synced(Result<List<MissingServer>> missing) implements LspMessage {}
+
+  /** Stop every server and start them again with their settings read anew. */
+  record Restart() implements LspMessage {}
+
+  /** The servers stopped, and the open documents were given to them again. */
+  record Restarted(Result<List<MissingServer>> missing) implements LspMessage {}
+
+  /** Where the shown editor's caret is drawn, which the popups hang from. */
+  record CaretAt(Anchor at) implements LspMessage {}
+
+  /** Show the completions at the caret (⌃Space). */
+  record Complete() implements LspMessage {}
+
+  /**
+   * The server's completions for {@code file} at {@code from}, asked while it held {@code text}.
+   */
+  record Completed(Path file, int from, Result<List<Lsp.Completion>> items) implements LspMessage {}
+
+  /** The item numbered {@code ref} of {@code file}'s list, filled in by the server. */
+  record Resolved(Path file, long ref, Result<Lsp.Completion> item) implements LspMessage {}
+
+  /** Choose the row {@code delta} rows on in the completion list. */
+  record Move(int delta) implements LspMessage {}
+
+  /** Type the chosen completion. */
+  record Accept() implements LspMessage {}
+
+  /** Type the completion of row {@code index}, pressed. */
+  record AcceptAt(int index) implements LspMessage {}
+
+  /** Close the popup over the editor. */
+  record Dismiss() implements LspMessage {}
+
+  /**
+   * The pointer rested on {@code index} of the shown text, or left it ({@code -1}), or a press or
+   * the wheel ended the hover ({@code -2}).
+   */
+  record Hovered(int index, Anchor at) implements LspMessage {}
+
+  /** While a card is open, the pointer reached {@code index} along the text. */
+  record HoverMoved(int index, Anchor at) implements LspMessage {}
+
+  /** The pointer came onto the hover card or left it. */
+  record CardOver(boolean over) implements LspMessage {}
+
+  /** The grace after the pointer left for the {@code leaves}th time ended. */
+  record HoverGrace(Path file, int leaves) implements LspMessage {}
+
+  /**
+   * What the server said of {@code over} of {@code file}, asked for the pointer at {@code index}.
+   */
+  record HoverShown(Path file, Rope text, TextRange over, int index, Result<Optional<String>> said)
+      implements LspMessage {}
+
+  /** A link in a card was pressed. */
+  record OpenLink(String target) implements LspMessage {}
+
+  /**
+   * Go to the next problem after the caret in the shown file ({@code forward}), or the one before.
+   */
+  record NextProblem(boolean forward) implements LspMessage {}
+
+  /** Ask the servers where {@code goal} goes from the caret: F12 and its kin. */
+  record Find(Goal goal) implements LspMessage {}
+
+  /** The places the servers found for {@code goal} from {@code index} of {@code file}. */
+  record Found(Goal goal, Path file, int index, Result<List<Lsp.Location>> places)
+      implements LspMessage {}
+
+  /** Go to {@code place}, remembering where the caret was (Go Back comes back to it). */
+  record GoTo(Lsp.Location place) implements LspMessage {}
+
+  /** Go back to where the caret was before the last jump (⌃-). */
+  record Back() implements LspMessage {}
+
+  /** Go forward to where Go Back came from (⌃⇧-). */
+  record Forward() implements LspMessage {}
+
+  /** The command key was held and the text pressed at {@code index}: Go to Definition there. */
+  record CommandClicked(int index, Anchor at) implements LspMessage {}
+
+  /** The command key is held over {@code index} of the shown text, or left it ({@code -1}). */
+  record LinkOver(int index, Anchor at) implements LspMessage {}
+
+  /** Choose the place {@code delta} rows on in the list of places. */
+  record PlaceMove(int delta) implements LspMessage {}
+
+  /** Go to the place chosen in the list of places, or the one of row {@code index} when given. */
+  record PlacePick(Optional<Integer> index) implements LspMessage {}
+
+  /** Rename the symbol at the caret (F2): asks the server whether it can, then opens the bar. */
+  record Rename() implements LspMessage {}
+
+  /** The server's answer whether the symbol at {@code at} of {@code file} can be renamed. */
+  record RenamePrepared(Path file, Rope text, int at, Result<Lsp.Preparation> answer)
+      implements LspMessage {}
+
+  /** The new name, as typed in the rename bar. */
+  record RenameText(String name) implements LspMessage {}
+
+  /** Rename with the name typed. */
+  record RenameConfirm() implements LspMessage {}
+
+  /** Close the rename bar. */
+  record RenameCancel() implements LspMessage {}
+
+  /** The edit of a rename, or of a code action ({@code what} names it). */
+  record Edit(String what, Result<Lsp.WorkspaceEdit> edit) implements LspMessage {}
+
+  /**
+   * Files no tab holds were changed on disk for {@code what}; those that could not be are named.
+   */
+  record EditWritten(String what, Result<List<String>> failed) implements LspMessage {}
+
+  /** Show what the server offers to do at the caret (⌘.). */
+  record QuickFix() implements LspMessage {}
+
+  /** What the server offers to do in {@code file}, asked while it held {@code text}. */
+  record ActionsFound(Path file, Rope text, Result<List<Lsp.Action>> actions)
+      implements LspMessage {}
+
+  /** Choose the action {@code delta} rows on. */
+  record ActionMove(int delta) implements LspMessage {}
+
+  /** Do the chosen action, or the one of row {@code index} when given. */
+  record ActionPick(Optional<Integer> index) implements LspMessage {}
+
+  /** The action chosen, filled in by the server. */
+  record ActionResolved(Path file, Result<Lsp.Action> action) implements LspMessage {}
+
+  /** The server ran an action's command. */
+  record ActionRan(String title, Result<Boolean> ran) implements LspMessage {}
+
+  /** Format the shown file with its server (⇧⌘I). */
+  record Format() implements LspMessage {}
+
+  /** The edits that format {@code file}, asked while it held {@code before}. */
+  record Formatted(Path file, Rope before, Result<List<Lsp.Edit>> edits) implements LspMessage {}
+
+  /** Open the symbol picker: the shown file's symbols (⇧⌘O), or the project's (⌘T). */
+  record Symbols(boolean project) implements LspMessage {}
+
+  /** What was typed in the symbol picker. */
+  record SymbolTyped(String query) implements LspMessage {}
+
+  /** Typing rested in the project's picker: ask for query {@code generation}. */
+  record SymbolsDue(long generation) implements LspMessage {}
+
+  /** The symbols the servers found for query {@code generation}. */
+  record SymbolsFound(long generation, Result<List<Lsp.Symbol>> found) implements LspMessage {}
+
+  /** Choose the row {@code delta} rows on in the symbol picker. */
+  record SymbolMove(int delta) implements LspMessage {}
+
+  /** Go to the chosen symbol, or the one of row {@code index} when given. */
+  record SymbolPick(Optional<Integer> index) implements LspMessage {}
+
+  /** Close the symbol picker. */
+  record SymbolsClose() implements LspMessage {}
+}

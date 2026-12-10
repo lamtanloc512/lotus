@@ -4,14 +4,18 @@ import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lotus.api.Align;
 import lotus.api.Color;
 import lotus.api.Cursor;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -21,16 +25,17 @@ import lotus.studio.domain.markdown.Markdown;
 /**
  * Draws what {@link Markdown#read} reads: paragraphs as runs that wrap, headings, list items with a
  * hanging indent, quotes with a bar beside them, tables, rules, and fenced code as the caller draws
- * it. Pure: blocks in, nodes out.
+ * it (plain in a hover card, coloured with a copy button in the conversation). Pure: blocks in,
+ * nodes out.
  *
  * <p>A paragraph of plain text is one text that wraps by itself. One with styled runs is a wrapping
  * row of words, each word a row of its pieces (so a link or a code span stays joined to the
  * punctuation beside it), each word's text carrying the space after it, so a selection over them
  * copies the words with their spaces. A word longer than {@link #LONG_WORD} is cut into fragments
  * ({@link #cut}), so one longer than its column breaks where the line ends instead of drawing past
- * it. Blocks are keyed by their place, so an edit keeps the nodes of the blocks before it.
+ * it. Blocks are keyed by their place: a reply that grows keeps the nodes it had.
  */
-final class MarkdownView {
+public final class MarkdownView {
 
   private MarkdownView() {}
 
@@ -40,34 +45,64 @@ final class MarkdownView {
    * @param size the size of running text
    * @param fence how a code block is drawn, given its place among the blocks
    * @param link what pressing a link sends, given its address
+   * @param font laid over every text after its size: a family and a size of its own (the code's, in
+   *     a hover card), or nothing for the type scale's
+   * @param held what pressing a link with the command key held sends, given its address and the
+   *     word pressed; none for the plain press's message
    */
-  record Look(
+  public record Look(
       Type size,
       BiFunction<Markdown.Fence, Integer, Node<Message>> fence,
-      Function<String, Message> link) {
-    Look {
-      Objects.requireNonNull(size, "size");
-      Objects.requireNonNull(fence, "fence");
-      Objects.requireNonNull(link, "link");
+      Function<String, Message> link,
+      Style font,
+      Optional<BiFunction<String, String, Message>> held) {
+    public Look {
+      Objects.requireNonNull(font, "font");
+      Objects.requireNonNull(held, "held");
+    }
+
+    /** In {@code font}, a command-press the same as a press. */
+    public Look(
+        Type size,
+        BiFunction<Markdown.Fence, Integer, Node<Message>> fence,
+        Function<String, Message> link,
+        Style font) {
+      this(size, fence, link, font, Optional.empty());
+    }
+
+    /**
+     * This look, a command-press on a link sending {@code onHeld} of its address and the word
+     * pressed.
+     */
+    public Look held(BiFunction<String, String, Message> onHeld) {
+      return new Look(size, fence, link, font, Optional.of(onHeld));
+    }
+
+    /** In the type scale's font at {@code size}. */
+    public Look(
+        Type size,
+        BiFunction<Markdown.Fence, Integer, Node<Message>> fence,
+        Function<String, Message> link) {
+      this(size, fence, link, Style.empty());
     }
   }
 
   /** {@code content} at {@code size}, then in the look's own font, if it has one. */
   private static Node.Text<Message> text(String content, Type size, Look look, Kit<Message> k) {
-    return k.text(content, size);
+    return k.text(content, size).style(look.font());
   }
 
   /** {@code blocks} as a column, in {@code look}. */
-  static Node.Box<Message> blocks(List<Markdown.Block> blocks, Look look, Kit<Message> k) {
+  public static Node.Box<Message> blocks(List<Markdown.Block> blocks, Look look, Kit<Message> k) {
     return blocks(blocks, look, k, (i, b) -> block(b, i, look, k));
   }
 
   /**
    * {@code blocks} as a column, each drawn by {@code drawn} from its place and itself: a caller
    * that hands back the node it drew before for an equal block at the same place keeps that node,
-   * so a file being edited draws only the blocks that change.
+   * so a reply being written draws only the block that grows.
    */
-  static Node.Box<Message> blocks(
+  public static Node.Box<Message> blocks(
       List<Markdown.Block> blocks,
       Look look,
       Kit<Message> k,
@@ -78,7 +113,7 @@ final class MarkdownView {
     for (int i = 0; i < blocks.size(); i++) {
       var node = drawn.apply(i, blocks.get(i));
       if (blocks.get(i) instanceof Markdown.Item) {
-        list.add(node.key(i));
+        list.add(node.key(i)); // a list's items sit closer together than paragraphs
         continue;
       }
       if (!list.isEmpty()) {
@@ -101,7 +136,7 @@ final class MarkdownView {
     return k.ui().column(keyed).gap(t.space(2.5f));
   }
 
-  static Node<Message> block(Markdown.Block block, int index, Look look, Kit<Message> k) {
+  public static Node<Message> block(Markdown.Block block, int index, Look look, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     return switch (block) {
@@ -179,7 +214,7 @@ final class MarkdownView {
    * Runs as lines (a line break starts another), in {@code size}, all in {@code weight} if it is
    * set.
    */
-  static Node.Box<Message> flow(
+  public static Node.Box<Message> flow(
       List<Markdown.Span> spans, Type size, FontWeight weight, Look look, Kit<Message> k) {
     var lines = new ArrayList<Node.Keyed<Message>>();
     var line = new ArrayList<Markdown.Span>();
@@ -253,7 +288,7 @@ final class MarkdownView {
     var scope = Integer.toHexString(System.identityHashCode(spans));
     for (var span : spans) {
       if (span instanceof Markdown.Text run && run.code() && run.text().length() <= CODE_WORD) {
-        word.add(new Piece(run.text(), run));
+        word.add(new Piece(run.text(), run)); // a short code span stays whole: `mvn -q test`
       } else if (span instanceof Markdown.Text run) {
         var text = run.text();
         int i = 0;
@@ -384,11 +419,16 @@ final class MarkdownView {
     var parts = new ArrayList<Node.Keyed<Message>>();
     for (var piece : fragment) {
       var style = piece.style();
-      boolean linked = style.link().isPresent();
+      boolean pathLink =
+          style.code()
+              && style.link().isEmpty()
+              && look.held().isPresent()
+              && pathLike(piece.span().strip());
+      boolean linked = style.link().isPresent() || pathLink;
       var text =
           text(piece.text(), size, look, k).noWrap().color(linked ? t.info() : t.foreground());
       if (style.code()) {
-        text = text.fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f);
+        text = text.fontFamily(t.fonts().mono()).fontSize(t.size(size) * 0.9f).style(look.font());
       }
       if (style.strong()) {
         text = text.fontWeight(FontWeight.BOLD);
@@ -399,7 +439,8 @@ final class MarkdownView {
         text = text.style(Style.empty().italic(true));
       }
       Node<Message> node = text;
-      if (style.code()) {
+      if (style.code() && !pathLink) {
+        // the space after a code span lies outside its tint
         var body = piece.text().stripTrailing();
         var tinted =
             ui.row(
@@ -409,6 +450,7 @@ final class MarkdownView {
                             .noWrap()
                             .fontFamily(t.fonts().mono())
                             .fontSize(t.size(size) * 0.9f)
+                            .style(look.font())
                             .color(text.style().color().orElse(t.foreground())))
                 .background(t.muted())
                 .radius(piece.head() && piece.tail() ? t.radiusSm() : 0)
@@ -420,19 +462,62 @@ final class MarkdownView {
                         tinted, text(piece.text().substring(body.length()), size, look, k).noWrap())
                     .align(Align.CENTER);
       }
-      if (linked) {
+      if (pathLink
+          && !piece
+              .text()
+              .equals(piece.text().stripTrailing())) { // the space after a path is not its own
+        var body =
+            text(piece.text().stripTrailing(), size, look, k)
+                .noWrap()
+                .color(t.info())
+                .fontFamily(t.fonts().mono())
+                .fontSize(t.size(size) * 0.9f)
+                .style(look.font());
+        node =
+            ui.row(
+                    underlined(body, t.info(), k),
+                    text(
+                            piece.text().substring(piece.text().stripTrailing().length()),
+                            size,
+                            look,
+                            k)
+                        .noWrap())
+                .align(Align.CENTER);
+      } else if (linked) {
         node = underlined(node, t.info(), k);
+      }
+      if (pathLink) { // a path in a code span opens as a link to it does
+        var path = piece.span().strip();
+        node =
+            ui.row(node)
+                .onPress(look.link().apply(path))
+                .onPressHeld("mod", look.held().get().apply(path, ""))
+                .cursor(Cursor.HAND)
+                .hover(LINK_HOVER)
+                .hoverGroup(scope + " " + path)
+                .tooltip(
+                    "Show beside \u00b7 "
+                        + (Platform.current() == Platform.MAC ? "\u2318" : "Ctrl")
+                        + "-click to open in the editor");
       }
       if (style.link().isPresent()) {
         var address = style.link().get();
-        Node<Message> box =
+        var box =
             ui.row(node)
                 .onPress(look.link().apply(address))
                 .cursor(Cursor.HAND)
                 .hover(LINK_HOVER)
                 .hoverGroup(scope + " " + address)
                 .tooltip(address);
-        node = box;
+        // the whole word pressed, as the element it names: "Pad.update" though its pieces differ in
+        // style
+        var pressed =
+            word.stream()
+                .filter(p -> p.style().link().equals(style.link()))
+                .map(Piece::text)
+                .collect(Collectors.joining())
+                .strip();
+        node = look.held().map(f -> box.onPressHeld("mod", f.apply(address, pressed))).orElse(box);
       }
       parts.add(node.key(parts.size()));
     }
@@ -446,5 +531,24 @@ final class MarkdownView {
    */
   private static Node<Message> underlined(Node<Message> node, Color color, Kit<Message> k) {
     return k.ui().column(node, k.ui().row().height(1).background(color.withAlpha(0.7)));
+  }
+
+  private static final Pattern BARE =
+      Pattern.compile(
+          "[\\w.-]*\\.[A-Za-z0-9]{1,10}(?::\\d+(?::\\d+)?(?:-\\d+)?|#L\\d+(?:-L?\\d+)?)?");
+
+  /** Whether {@code text}, a code span, reads as a path to a file. */
+  static boolean pathLike(String text) {
+    if (text.isEmpty()
+        || text.length() > 260
+        || text.startsWith("-")
+        || text.chars()
+            .anyMatch(c -> Character.isWhitespace(c) || "()[]{}<>|;$*?\"'`=,&!".indexOf(c) >= 0)) {
+      return false;
+    }
+    if (text.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) {
+      return false;
+    }
+    return text.contains("/") || text.startsWith("~") || BARE.matcher(text).matches();
   }
 }
