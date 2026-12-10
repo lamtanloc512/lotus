@@ -2,17 +2,23 @@ package lotus.studio.application.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
+import lotus.api.Result;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.settings.SettingsCatalog;
+import lotus.studio.domain.settings.SettingsJson;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 import net.jqwik.api.Example;
@@ -70,6 +76,54 @@ class SettingsHandlerTest {
     assertThat(asked(set)).containsExactly(new SaveSettings(set.state().settings()));
     var bad = handler.update(start, new SettingsMessage.Set("autosave", "sometimes"));
     assertThat(bad.state()).isEqualTo(start);
+    assertThat(asked(bad)).isEmpty();
+  }
+
+  @Example
+  void theSettingsFilesOpenInAnEditorAndAProjectsSaysItIsNotRead() {
+    var open = handler.update(start, new SettingsMessage.Show()).state();
+    var user = handler.update(open, new SettingsMessage.EditUser());
+    assertThat(asked(user))
+        .containsExactly(new OpenSettingsFile(SettingsJson.print(start.settings())));
+    assertThat(asked(handler.update(open, new SettingsMessage.ShowDefaults())))
+        .containsExactly(new WriteDefaults(SettingsJson.defaults()));
+    var file = Path.of("/home/me/.lotus-studio/settings.json");
+    var ready = handler.update(open, new SettingsMessage.Ready(Result.ok(file)));
+    assertThat(ready.state().settingsPage()).isEmpty();
+    assertThat(sent(ready)).containsExactly(new EditorMessage.Open(file));
+    var project = handler.update(open, new SettingsMessage.EditProject());
+    assertThat(project.state().notice()).contains("does not read a project's settings");
+    assertThat(asked(project)).isEmpty();
+  }
+
+  @Example
+  void resetAsksFirstThenPutsEverySettingBackButTheLookAndFolder() {
+    var changed =
+        start.settings(
+            SettingsCatalog.set(
+                start.settings().folder(Optional.of(Path.of("/p"))), "confirm_quit", "true"));
+    var open = handler.update(changed, new SettingsMessage.Show()).state();
+    var asking = handler.update(open, new SettingsMessage.AskReset()).state();
+    assertThat(asking.settingsPage().orElseThrow().resetting()).isTrue();
+    var kept = handler.update(asking, new SettingsMessage.Reset(false));
+    assertThat(kept.state().settings()).isEqualTo(changed.settings());
+    assertThat(kept.state().settingsPage().orElseThrow().resetting()).isFalse();
+    var reset = handler.update(asking, new SettingsMessage.Reset(true));
+    assertThat(reset.state().settings())
+        .isEqualTo(Settings.DEFAULT.folder(Optional.of(Path.of("/p"))));
+    assertThat(asked(reset)).containsExactly(new SaveSettings(reset.state().settings()));
+  }
+
+  @Example
+  void theFileEditedSetsEverySettingAndNamesItsProblems() {
+    var on = start.settings(SettingsCatalog.set(start.settings(), "autosave", "after_delay"));
+    var edited = handler.update(on, new SettingsMessage.Edited("{\"confirm_quit\": true}"));
+    assertThat(edited.state().settings().closing().confirmQuit()).isTrue();
+    assertThat(edited.state().settings().saving().autosave()).isFalse();
+    assertThat(edited.state().notice()).isEqualTo("Your settings.json is in use");
+    var bad = handler.update(start, new SettingsMessage.Edited("{\"nope\": 1}"));
+    assertThat(bad.state().settings()).isEqualTo(start.settings());
+    assertThat(bad.state().notice()).contains("Unknown setting nope.");
     assertThat(asked(bad)).isEmpty();
   }
 

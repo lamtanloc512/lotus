@@ -117,6 +117,19 @@ class WorkspaceHandlerTest {
   }
 
   @Example
+  void confirmBeforeQuittingAsksOnceWhenNothingIsUnsaved() {
+    var settings = Settings.DEFAULT.closing(Settings.DEFAULT.closing().confirmQuit(true));
+    var first = handler.update(opened(settings), new WorkspaceMessage.Quit());
+    assertThat(asked(first)).isEmpty();
+    assertThat(first.state().notice()).isEqualTo("⌘Q again to quit");
+    var second = handler.update(first.state(), new WorkspaceMessage.Quit());
+    assertThat(asked(second).getFirst()).isInstanceOf(KeepWorkspace.class);
+    assertThat(asked(handler.update(opened(Settings.DEFAULT), new WorkspaceMessage.Quit())))
+        .first()
+        .isInstanceOf(KeepWorkspace.class);
+  }
+
+  @Example
   void withoutRestoringTheWindowIsNotKept() {
     var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().restore(false));
     var keep =

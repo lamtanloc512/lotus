@@ -2,14 +2,15 @@ package lotus.studio.ui.settings;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import lotus.api.Align;
+import lotus.api.Axis;
 import lotus.api.Color;
 import lotus.api.FontWeight;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -20,28 +21,45 @@ import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.theme.ThemeMessage;
-import lotus.studio.ui.common.Picking;
 
 /**
- * The Settings page drawn over the window while it is open: the sections and a search on the left,
- * the section's settings (or what the search finds) by group on the right, each a row with its
- * name, a line on what it does and its control: a switch, or segments for a few choices. A setting
- * applies as it is set. General also shows the colour theme worn, with Select Color Theme. The
- * search takes focus when the page opens; Escape or a press beside it closes the page. Pure view.
+ * The Settings dialog drawn over the window while it is open, as macOS lays settings out: the
+ * sections and a search on the left, the section's settings (or what the search finds) by group on
+ * the right, each a row with its name, a line on what it does and its control: a switch, or
+ * segments for a few choices. A setting applies as it is set. General opens the settings files and
+ * resets every setting (asking first); Appearance shows the colour theme worn, with Select Color
+ * Theme; a section with nothing Lotus Studio can set yet says so. The search takes focus when the
+ * dialog opens; Escape or a press beside it closes it. Pure view.
  */
 public final class SettingsView {
 
   private SettingsView() {}
 
-  /** The page's largest size; a smaller window gives it all its room but the margins. */
-  static final float WIDTH = 900, HEIGHT = 600;
+  /** The dialog's largest size; a smaller window gives it all its room but the margins. */
+  static final float WIDTH = 1240, HEIGHT = 880;
 
-  /** The layer over the window, while the page is open. */
+  /** The layer over the window, while the dialog is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
-    if (s.settingsPage().isEmpty()) {
-      return Optional.empty();
-    }
-    var page = s.settingsPage().get();
+    return s.settingsPage().map(page -> page.resetting() ? asking(s, page, k) : dialog(s, page, k));
+  }
+
+  private static Node<Message> asking(Studio s, SettingsPage page, Kit<Message> k) {
+    var alert =
+        k.alert(
+            "Reset all settings?",
+            RESET_ABOUT,
+            "Reset",
+            Kit.Variant.DESTRUCTIVE,
+            (Message) new SettingsMessage.Reset(true),
+            new SettingsMessage.Reset(false));
+    return new Node.Box<>(
+        Axis.STACK,
+        List.of(dialog(s, page, k).key("dialog"), alert.key("alert")),
+        Style.empty(),
+        List.of());
+  }
+
+  private static Node<Message> dialog(Studio s, SettingsPage page, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var nav = new ArrayList<Node.Keyed<Message>>();
@@ -56,13 +74,8 @@ public final class SettingsView {
               .key(section.name()));
     }
     var search =
-        Picking.<Message>field(
-            k,
-            page.query(),
-            "Search settings…",
-            SettingsMessage.Search::new,
-            Map.of("escape", new SettingsMessage.Close()),
-            "settings-search");
+        k.input(page.query(), "Search settings…", SettingsMessage.Search::new, true, Kit.Size.SM)
+            .onKey("escape", (Message) new SettingsMessage.Close());
     var side =
         ui.column(
                 ui.row(
@@ -73,8 +86,13 @@ public final class SettingsView {
                     .align(Align.CENTER)
                     .padding(Insets.symmetric(0, t.space(3))),
                 ui.column(search).padding(Insets.of(0, t.space(2), t.space(2), t.space(2))),
-                ui.column(nav).gap(t.space(0.5f)).padding(Insets.symmetric(0, t.space(2))).grow(1))
-            .width(200)
+                ui.column(nav)
+                    .gap(t.space(0.5f))
+                    .padding(Insets.symmetric(0, t.space(2)))
+                    .grow(1)
+                    .height(0)
+                    .scrollY())
+            .width(210)
             .background(t.muted().withAlpha(0.5));
     var content = page.searching() ? found(s, page, k) : section(s, page, k);
     var header =
@@ -83,6 +101,11 @@ public final class SettingsView {
                     .fontWeight(FontWeight.SEMI_BOLD)
                     .color(t.foreground())
                     .grow(1),
+                k.button(
+                    "Edit in settings.json",
+                    (Message) new SettingsMessage.EditUser(),
+                    Kit.Variant.GHOST,
+                    Kit.Size.SM),
                 k.iconButton(Icons.X, (Message) new SettingsMessage.Close(), Kit.Size.SM)
                     .label("Close Settings"))
             .gap(t.space(1))
@@ -103,7 +126,7 @@ public final class SettingsView {
     var panel =
         ui.row(side, k.separatorVertical(), ui.column(header, body).grow(1))
             .height(HEIGHT)
-            .shrinkTo(320)
+            .shrinkTo(360)
             .radius(t.radiusLg())
             .border(1, t.border())
             .background(t.background())
@@ -120,30 +143,86 @@ public final class SettingsView {
             .maxWidth(WIDTH)
             .grow(1)
             .align(Align.STRETCH);
-    return Optional.of(
-        k.modal(
-            scrim,
-            ui.row(ui.spacer().key("left"), middle.key("middle"), ui.spacer().key("right")),
-            Align.STRETCH));
+    return k.modal(
+        scrim,
+        ui.row(ui.spacer().key("left"), middle.key("middle"), ui.spacer().key("right")),
+        Align.STRETCH);
   }
 
+  /** What resetting does, as the row and the question say it. */
+  private static final String RESET_ABOUT =
+      "Every setting here goes back to its default. Your models, keys and project list stay.";
+
+  /**
+   * A section: what is set some other way (the settings files, the theme) first, then its settings
+   * by group, or a line saying there is nothing to set.
+   */
   private static List<Node<Message>> section(Studio s, SettingsPage page, Kit<Message> k) {
-    var out = new ArrayList<Node<Message>>();
-    if (page.section() == Setting.Section.GENERAL) {
-      out.add(heading(k, "Appearance", true));
-      out.add(
-          row(
-              k,
-              "Color theme",
-              "Wearing " + s.look().name() + ".",
-              k.button(
-                  "Select Color Theme…",
-                  (Message) new ThemeMessage.Show(),
-                  Kit.Variant.OUTLINE,
-                  Kit.Size.SM)));
+    var out =
+        new ArrayList<Node<Message>>(
+            switch (page.section()) {
+              case GENERAL -> general(k);
+              case APPEARANCE -> appearance(s, k);
+              default -> List.<Node<Message>>of();
+            });
+    out.addAll(grouped(s, SettingsCatalog.on(page.section()), k, false));
+    if (out.isEmpty()) {
+      out.add(k.text("Nothing to set here yet.", Type.SM).color(k.theme().mutedForeground()));
     }
-    out.addAll(grouped(s, SettingsCatalog.on(page.section()), k, false, out.isEmpty()));
     return out;
+  }
+
+  /** The General section's own rows: the settings files and resetting everything. */
+  private static List<Node<Message>> general(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return List.of(
+        row(
+            k,
+            "Settings files",
+            "Your settings.json holds what differs from the defaults; a project's"
+                + " .lotuspad/settings.json sets its own over yours. Saving either in an editor"
+                + " applies it.",
+            ui.row(
+                    k.button(
+                        "Open",
+                        (Message) new SettingsMessage.EditUser(),
+                        Kit.Variant.SECONDARY,
+                        Kit.Size.SM),
+                    k.button(
+                        "Project",
+                        (Message) new SettingsMessage.EditProject(),
+                        Kit.Variant.GHOST,
+                        Kit.Size.SM),
+                    k.button(
+                        "Defaults",
+                        (Message) new SettingsMessage.ShowDefaults(),
+                        Kit.Variant.GHOST,
+                        Kit.Size.SM))
+                .gap(t.space(1))),
+        row(
+            k,
+            "Reset all settings",
+            RESET_ABOUT,
+            k.button(
+                "Reset",
+                (Message) new SettingsMessage.AskReset(),
+                Kit.Variant.OUTLINE,
+                Kit.Size.SM)));
+  }
+
+  /** The Appearance section's own row: the colour theme worn, and Select Color Theme. */
+  private static List<Node<Message>> appearance(Studio s, Kit<Message> k) {
+    return List.of(
+        row(
+            k,
+            "Color theme",
+            "Wearing " + s.look().name() + ".",
+            k.button(
+                "Select Color Theme…",
+                (Message) new ThemeMessage.Show(),
+                Kit.Variant.OUTLINE,
+                Kit.Size.SM)));
   }
 
   private static List<Node<Message>> found(Studio s, SettingsPage page, Kit<Message> k) {
@@ -153,30 +232,33 @@ public final class SettingsView {
           k.text("No setting matches “" + page.query().strip() + "”.", Type.SM)
               .color(k.theme().mutedForeground()));
     }
-    return grouped(s, list, k, true, true);
+    return grouped(s, list, k, true);
   }
 
-  /** {@code settings} under a heading for each group (with its section, when {@code sections}). */
+  /**
+   * {@code settings} under a heading for each group (with its section, when {@code sections}), in
+   * their order.
+   */
   private static List<Node<Message>> grouped(
-      Studio s, List<Setting> settings, Kit<Message> k, boolean sections, boolean first) {
+      Studio s, List<Setting> settings, Kit<Message> k, boolean sections) {
+    var t = k.theme();
     var out = new ArrayList<Node<Message>>();
     String last = null;
     for (var x : settings) {
       var heading = (sections ? x.section().title() + " › " : "") + x.group();
       if (!heading.equals(last)) {
-        out.add(heading(k, heading, first && last == null));
+        out.add(
+            k.ui()
+                .column(
+                    k.text(heading, Type.XS)
+                        .fontWeight(FontWeight.SEMI_BOLD)
+                        .color(t.mutedForeground()))
+                .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
         last = heading;
       }
       out.add(row(k, x.title(), x.about(), control(x, x.value(s.settings()), k)));
     }
     return out;
-  }
-
-  private static Node<Message> heading(Kit<Message> k, String text, boolean first) {
-    var t = k.theme();
-    return k.ui()
-        .column(k.text(text, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()))
-        .padding(Insets.of(first ? t.space(1) : t.space(5), 0, t.space(1), 0));
   }
 
   /** The control for {@code x} showing {@code value}: a switch, or segments. */
@@ -202,6 +284,10 @@ public final class SettingsView {
     };
   }
 
+  /**
+   * A labelled setting: the name and a line of explanation on the left, its control on the right;
+   * the words give way when the row is short, the control keeping its width.
+   */
   private static Node<Message> row(
       Kit<Message> k, String name, String about, Node<Message> control) {
     var ui = k.ui();
@@ -222,8 +308,18 @@ public final class SettingsView {
   private static Icon icon(Setting.Section s) {
     return switch (s) {
       case GENERAL -> Icons.SETTINGS;
-      case EDITOR -> Icons.PENCIL;
+      case APPEARANCE -> Icons.SUN;
+      case KEYMAP -> Icons.TYPE;
+      case EDITOR -> Icons.FILE_CODE;
+      case SERVERS -> Icons.SERVER;
+      case SEARCH -> Icons.SEARCH;
+      case WINDOW -> Icons.COLUMNS_2;
       case PANELS -> Icons.PANEL_LEFT;
+      case TERMINAL -> Icons.TERMINAL;
+      case GIT -> Icons.GIT_BRANCH;
+      case MODEL -> Icons.SPARKLES;
+      case AGENT -> Icons.BOT;
+      case SETUP -> Icons.PACKAGE;
     };
   }
 }

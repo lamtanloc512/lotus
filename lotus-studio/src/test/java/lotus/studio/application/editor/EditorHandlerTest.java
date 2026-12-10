@@ -27,6 +27,8 @@ import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.settings.SettingsCatalog;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 import net.jqwik.api.Example;
 
 /**
@@ -153,6 +155,34 @@ class EditorHandlerTest {
 
   private Studio reread(Studio s, Optional<Contents> now) {
     return send(s, new EditorMessage.Reread(FILE, Result.ok(now))).state();
+  }
+
+  private static Studio closing(Studio s, String key, String value) {
+    return s.settings(SettingsCatalog.set(s.settings(), key, value));
+  }
+
+  @Example
+  void aDeletedFilesTabClosesWhenTheSettingSaysSoAndItHoldsNoEdits() {
+    assertThat(reread(open(), Optional.empty()).editors().tab(FILE)).isPresent();
+    var on = closing(open(), "close_on_file_delete", "true");
+    assertThat(reread(on, Optional.empty()).editors().tab(FILE)).isEmpty();
+    var dirty = closing(edited(), "close_on_file_delete", "true");
+    assertThat(reread(dirty, Optional.empty()).editors().tab(FILE)).isPresent();
+  }
+
+  @Example
+  void closingWithNoTabsOpenQuitsOnlyWhenTheSettingSaysSo() {
+    var none = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    assertThat(send(none, new EditorMessage.CloseShown()).cmd().leaves()).isEmpty();
+    var close = closing(none, "when_closing_with_no_tabs", "close_window");
+    var quit = send(close, new EditorMessage.CloseShown()).cmd().leaves();
+    assertThat(quit)
+        .singleElement()
+        .satisfies(leaf ->
+            assertThat(((Cmd.Perform<?, Message>) leaf).work())
+                .isEqualTo(new Requests.Send(new WorkspaceMessage.Quit())));
+    var linux = Studio.initial(Settings.DEFAULT, false, Platform.LINUX);
+    assertThat(send(linux, new EditorMessage.CloseShown()).cmd().leaves()).hasSize(1);
   }
 
   private static Optional<Contents> disk(String text) {

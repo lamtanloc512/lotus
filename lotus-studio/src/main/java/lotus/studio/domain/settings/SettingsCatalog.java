@@ -3,6 +3,7 @@ package lotus.studio.domain.settings;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -55,7 +56,8 @@ public final class SettingsCatalog {
             g,
             "Workspace restoration",
             "Keep unsaved files on quit",
-            "Quitting keeps them and opens them again next time, instead of asking first.",
+            "Quitting keeps them, untitled ones too, and opens them again next time instead of"
+                + " asking first.",
             s -> s.saving().hotExit(),
             (s, x) -> s.saving(s.saving().hotExit(x))));
     out.add(
@@ -64,13 +66,45 @@ public final class SettingsCatalog {
             g,
             "Workspace restoration",
             "Restore on startup",
-            "Opening a folder brings back its open files with their carets and scroll, and the"
-                + " panels as you left them.",
+            "Opening a folder brings back its session tabs, open files with their carets and"
+                + " scroll, split panes, panels and terminals as you left them.",
             List.of(
                 new Setting.Option("last_session", "Last session"),
                 new Setting.Option("none", "Nothing")),
             s -> s.saving().restore() ? "last_session" : "none",
             (s, x) -> s.saving(s.saving().restore(x.equals("last_session")))));
+    out.add(
+        flag(
+            "confirm_quit",
+            g,
+            "Closing",
+            "Confirm before quitting",
+            "⌘Q asks to be pressed again, even with every file saved.",
+            s -> s.closing().confirmQuit(),
+            (s, x) -> s.closing(s.closing().confirmQuit(x))));
+    out.add(
+        choice(
+            "when_closing_with_no_tabs",
+            g,
+            "Closing",
+            "Closing with no tabs open",
+            "What closing a tab does when none is open: keep the window, or close it (and quit).",
+            List.of(
+                new Setting.Option("platform_default", "Platform default"),
+                new Setting.Option("close_window", "Close the window"),
+                new Setting.Option("keep_window_open", "Keep the window open")),
+            s -> s.closing().noTabs().name().toLowerCase(Locale.ROOT),
+            (s, x) ->
+                s.closing(s.closing().noTabs(Closing.NoTabs.valueOf(x.toUpperCase(Locale.ROOT))))));
+    out.add(
+        flag(
+            "close_on_file_delete",
+            g,
+            "Closing",
+            "Close tabs of deleted files",
+            "A file deleted on disk closes its tab, unless it holds unsaved changes.",
+            s -> s.closing().closeOnDelete(),
+            (s, x) -> s.closing(s.closing().closeOnDelete(x))));
     out.add(
         choice(
             "format_on_save",

@@ -286,6 +286,9 @@ class StudioShotsTest {
       app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
       app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings", app, text);
+      app.clickOn("Reset").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-reset", app, text);
+      app.send(new SettingsMessage.Reset(false)).settle();
       app.clickOn("Editor").settle();
       app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
       app.advance(Duration.ofSeconds(1)).settle();

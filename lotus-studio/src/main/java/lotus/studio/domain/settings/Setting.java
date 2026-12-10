@@ -46,11 +46,24 @@ public record Setting(
     fallback = control.normal(fallback, fallback);
   }
 
-  /** The page's sections, in the order its side lists them. */
+  /**
+   * The page's sections, in the order its side lists them. Some hold nothing Lotus Studio can set
+   * yet; they are listed all the same, so the page reads as it will.
+   */
   public enum Section {
     GENERAL("General"),
+    APPEARANCE("Appearance"),
+    KEYMAP("Keymap"),
     EDITOR("Editor"),
-    PANELS("Panels");
+    SERVERS("Languages & Tools"),
+    SEARCH("Search & Files"),
+    WINDOW("Window & Layout"),
+    PANELS("Panels"),
+    TERMINAL("Terminal"),
+    GIT("Version Control"),
+    MODEL("AI"),
+    AGENT("Agent"),
+    SETUP("Skills & MCP");
 
     private final String title;
 

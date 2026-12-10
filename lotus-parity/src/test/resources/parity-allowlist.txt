@@ -4,14 +4,12 @@
 
 status-bar light: Studio shows its notice ('No language server for java...') at the left and adds UTF-8 and LF; it lacks the terminal and right-panel buttons; the caret position is not a button
 command-palette light: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
-settings light: dialog size (Lotuspad 1157x757 up to 1240 wide, Studio 986x600); section list 210pt wide with thirteen sections against 200pt with three; the General page holds other settings (Settings files, Reset all, Closing against Color theme); no Edit in settings.json
 terminal-panel light: Lotuspad's panel has a drag handle, so its tabs sit lower in Studio; Studio's screen keeps 80 columns, so a long line wraps early; the + button stands on the right instead of after the tabs; the command echoed differs
 git-page light: Studio lacks the '2 changes / Discard All... / Stage All' row and the per-file discard buttons; its header row sits higher and tighter
 split-panes light: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it
 
 status-bar dark: Studio shows its notice ('No language server for java...') at the left and adds UTF-8 and LF; it lacks the terminal and right-panel buttons; the caret position is not a button
 command-palette dark: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
-settings dark: dialog size (Lotuspad 1157x757 up to 1240 wide, Studio 986x600); section list 210pt wide with thirteen sections against 200pt with three; the General page holds other settings (Settings files, Reset all, Closing against Color theme); no Edit in settings.json
 terminal-panel dark: Lotuspad's panel has a drag handle, so its tabs sit lower in Studio; Studio's screen keeps 80 columns, so a long line wraps early; the + button stands on the right instead of after the tabs; the command echoed differs
 git-page dark: Studio lacks the '2 changes / Discard All... / Stage All' row and the per-file discard buttons; its header row sits higher and tighter
 split-panes dark: Lotuspad's editors start again at the top when the area splits (their keys change), Studio's keep their caret and selection, so in Studio the match the find selected ('run', line 5) stays selected in both panes and the caret line is 5, in Lotuspad line 1 with the blame after it

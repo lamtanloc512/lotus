@@ -1,5 +1,6 @@
 package lotus.studio.domain.settings;
 
+import java.nio.file.Path;
 import java.util.Objects;
 import lotus.api.Result;
 import lotus.studio.domain.Message;
@@ -37,4 +38,33 @@ public sealed interface SettingsMessage extends Message {
 
   /** The settings, written; or why not. */
   record Saved(Result<Settings> settings) implements SettingsMessage {}
+
+  /** Open the user's {@code settings.json} in an editor, written first when there is none. */
+  record EditUser() implements SettingsMessage {}
+
+  /** Open a project's settings file: Lotus Studio reads none yet, and says so. */
+  record EditProject() implements SettingsMessage {}
+
+  /** Open every setting at its default, written out again. */
+  record ShowDefaults() implements SettingsMessage {}
+
+  /** A settings file is ready to open, or could not be written. */
+  record Ready(Result<Path> file) implements SettingsMessage {}
+
+  /** Ask before every setting goes back to its default. */
+  record AskReset() implements SettingsMessage {}
+
+  /** The answer to "Reset all settings?": {@code reset} or not. */
+  record Reset(boolean reset) implements SettingsMessage {}
+
+  /**
+   * The user's {@code settings.json} was changed by someone other than Lotus Studio (saved in an
+   * editor) and now holds {@code text}; it sets every setting, one it leaves out going back to its
+   * default.
+   */
+  record Edited(String text) implements SettingsMessage {
+    public Edited {
+      Objects.requireNonNull(text, "text");
+    }
+  }
 }
