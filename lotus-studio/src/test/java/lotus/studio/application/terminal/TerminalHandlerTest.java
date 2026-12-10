@@ -18,6 +18,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.files.FolderRules;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.terminal.TermStatus;
+import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.terminal.TerminalRules;
 import net.jqwik.api.Example;
@@ -56,6 +57,25 @@ class TerminalHandlerTest {
           }
         })
         .toList();
+  }
+
+  @Example
+  void restoreStartsAShellInEachFolderShowingTheOneLeftShown() {
+    var home = Optional.<Path>empty();
+    var sub = Optional.of(ROOT.resolve("sub"));
+    var next = handler.update(opened(), new TerminalMessage.Restore(List.of(sub, home), 1, false));
+    var p = next.state().terminals();
+    assertThat(p.tabs()).extracting(TermTab::folder).containsExactly(sub, home);
+    assertThat(p.tabs()).allMatch(TermTab::shell);
+    assertThat(p.active()).isEqualTo(p.tabs().get(1).id());
+    assertThat(p.open()).isFalse();
+    assertThat(asked(next))
+        .containsExactly(
+            new RunTerminal(1, sub, Optional.empty(), 80, 24, TerminalRules.SCROLLBACK),
+            new RunTerminal(2, home, Optional.empty(), 80, 24, TerminalRules.SCROLLBACK));
+    var again = handler.update(next.state(), new TerminalMessage.Restore(List.of(sub), 0, true));
+    assertThat(again.state()).isEqualTo(next.state());
+    assertThat(asked(again)).isEmpty();
   }
 
   @Example
