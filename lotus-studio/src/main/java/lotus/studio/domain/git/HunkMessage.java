@@ -27,7 +27,7 @@ public sealed interface HunkMessage extends Message {
   /** Close every change of the file shown. */
   record CollapseAll() implements HunkMessage {}
 
-  /** Ask before putting the base lines of the change back in the text. */
+  /** Put the base lines of the change back in the text, an edit one undo takes back. */
   record Restore(Path file, int base) implements HunkMessage {
     public Restore {
       Objects.requireNonNull(file, "file");
@@ -36,13 +36,6 @@ public sealed interface HunkMessage extends Message {
 
   /** {@link Restore} for the change at the caret. */
   record RestoreAtCaret() implements HunkMessage {}
-
-  /** Put the base lines of the change back in the text: the answer to {@link Restore}. */
-  record Restored(Path file, int base) implements HunkMessage {
-    public Restored {
-      Objects.requireNonNull(file, "file");
-    }
-  }
 
   /** Stage the change alone. */
   record Stage(Path file, int base) implements HunkMessage {

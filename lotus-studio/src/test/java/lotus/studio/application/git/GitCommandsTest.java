@@ -136,12 +136,11 @@ class GitCommandsTest {
   }
 
   @Example
-  void restoringAsksFirstThenPutsTheBaseLinesBack() {
+  void restoringPutsTheBaseLinesBackAtOnce() {
     var s = changed(2, Optional.empty());
-    var asked = hunks.update(s, new HunkMessage.RestoreAtCaret());
-    assertThat(asked.state()).isSameAs(s);
-    assertThat(sent(asked)).hasSize(1).first().isInstanceOf(PanelMessage.Ask.class);
-    var restored = hunks.update(s, new HunkMessage.Restored(A, 1)).state();
+    var next = hunks.update(s, new HunkMessage.RestoreAtCaret());
+    assertThat(sent(next)).isEmpty();
+    var restored = next.state();
     var d = (Tab.Doc) restored.editors().tab(A).orElseThrow();
     assertThat(d.text().toString()).isEqualTo("one\ntwo\nthree\nfour\nFIVE\n");
     assertThat(restored.notice()).isEqualTo("Restored line 2");

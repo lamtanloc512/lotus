@@ -17,8 +17,6 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
-import lotus.studio.domain.files.Panel;
-import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.git.Base;
 import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.git.HunkMessage;
@@ -29,9 +27,9 @@ import lotus.studio.domain.lsp.LspMessage;
 /**
  * Changes shown where they are: a press on a gutter bar, or Show or Hide Change at Caret, opens the
  * change inline with its removed lines above it; Expand and Collapse All open and close every
- * change of the file shown. Restoring a change asks first, then puts its base lines back in the
- * text, an edit like any other; staging applies a patch of that change alone to the index ({@link
- * Hunks#stagePatch}), or stages a file new to git whole, then reads the status again.
+ * change of the file shown. Restoring a change puts its base lines back in the text at once, an
+ * edit like any other that one undo takes back; staging applies a patch of that change alone to the
+ * index ({@link Hunks#stagePatch}), or stages a file new to git whole, then reads the status again.
  */
 @Singleton
 public final class HunksHandler implements Handler<HunkMessage> {
@@ -72,12 +70,11 @@ public final class HunksHandler implements Handler<HunkMessage> {
           Hunks.shown(s)
               .map(d -> Next.<Studio, Message>of(withOpen(s, d.file(), Set.of())))
               .orElseGet(() -> Next.of(s));
-      case HunkMessage.Restore(var file, var base) -> ask(s, file, base);
+      case HunkMessage.Restore(var file, var base) -> restore(s, file, base);
       case HunkMessage.RestoreAtCaret() ->
           Hunks.atCaret(s)
-              .map(h -> ask(s, h.file(), h.mark().baseFrom()))
+              .map(h -> restore(s, h.file(), h.mark().baseFrom()))
               .orElseGet(() -> Next.of(s.notice("No change at the caret")));
-      case HunkMessage.Restored(var file, var base) -> restore(s, file, base);
       case HunkMessage.Stage(var file, var base) -> stage(s, file, base);
       case HunkMessage.StageAtCaret() ->
           Hunks.atCaret(s)
@@ -120,33 +117,13 @@ public final class HunksHandler implements Handler<HunkMessage> {
     return out;
   }
 
-  private static Next<Studio, Message> ask(Studio s, Path file, int base) {
+  private static Next<Studio, Message> restore(Studio s, Path file, int base) {
     var d = doc(s, file);
     if (d.isEmpty()) {
       return Next.of(s);
     }
-    if (!(s.git().files().get(file) instanceof Base.Based)) {
+    if (!(s.git().files().get(file) instanceof Base.Based based)) {
       return Next.of(s.notice("Only a change to a file git knows can be restored"));
-    }
-    return mark(s, d.get(), base)
-        .map(m ->
-            Next.<Studio, Message>of(
-                s,
-                Requests.send(
-                    new PanelMessage.Ask(
-                        new Panel.Alert(
-                            "Restore " + Hunks.lines(m) + "?",
-                            "The text goes back to what HEAD holds there. Undo brings the change"
-                                + " back.",
-                            "Restore",
-                            new HunkMessage.Restored(file, base))))))
-        .orElseGet(() -> Next.of(s));
-  }
-
-  private static Next<Studio, Message> restore(Studio s, Path file, int base) {
-    var d = doc(s, file);
-    if (d.isEmpty() || !(s.git().files().get(file) instanceof Base.Based based)) {
-      return Next.of(s);
     }
     var found = mark(s, d.get(), base);
     if (found.isEmpty()) {
