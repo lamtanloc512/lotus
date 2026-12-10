@@ -1,0 +1,77 @@
+# 0124. Điều hướng trong Agent view: một danh sách phiên, một header để chuyển, ba cách đọc một phiên
+
+- Trạng thái: Đề xuất
+- Ngày: 2026-12-11
+- Phạm vi: Agent view của Lotuspad (thanh tiêu đề của `PadView`, `HarnessView`, sidebar, panel phải), sau đó Agent view của Lotus Studio (`ui.agent`, giữ giống nhau bằng test so điểm ảnh)
+
+## Bối cảnh
+
+Sau ADR 0114, Agent view ghi tên phiên đang mở ba lần: một tab trên thanh tiêu đề, một dòng trong sidebar và header trên khung chat. Tab và sidebar là hai danh sách của cùng các phiên, với hai cách mở, sắp xếp và nhóm. Việc của một sub-agent chỉ đọc được bên trong transcript của phiên cha. Các con số của một phiên (token, cache, thời gian từng bước) và toàn bộ quá trình chạy (từng lời gọi theo thứ tự, kèm thời gian) không có trang riêng. Dự án, nhánh và thay đổi cục bộ nằm ở ba chỗ (bộ chọn trên thanh tiêu đề, Overview, trang Git).
+
+## Quyết định
+
+Một danh sách phiên, nằm ở sidebar. Header trên cuộc trò chuyện cho biết đang ở đâu và chuyển giữa một phiên với các sub-agent của nó. Một phiên đọc được theo ba cách, là ba tab dưới header. Mọi tính năng đều giữ.
+
+### Thanh tiêu đề trong Agent view
+
+- Nút bật tắt sidebar, công tắc Agent/Editor, và bên phải nút bật tắt panel phải. Không có tab phiên, không có nút History, không có bộ chọn dự án hay nhánh trong view này; Editor view giữ nguyên thanh tiêu đề.
+- ⌃Tab và ⌃⇧Tab chuyển sang phiên kế tiếp và phiên trước theo thứ tự trong sidebar; ⌘1 đến ⌘9 mở chín phiên đầu đang hiện.
+
+### Sidebar
+
+Từ trên xuống:
+
+1. New Session (⌘N), rộng hết sidebar.
+2. Một danh sách ngắn các nơi, mỗi nơi một biểu tượng và một tên: Review changes (thay đổi của dự án, phần review của ADR 0112), Skills & MCP (`SetupView`), Bots, Settings. Nơi đang mở được chọn.
+3. **Needs you**: chỉ hiện khi có phiên ở bất kỳ dự án nào đang chờ duyệt hoặc chờ trả lời; các dòng là những phiên đó, mới nhất trước. Nhấn vào một dòng mở phiên đó ngay tại thẻ đang chờ.
+4. **Projects**, có nút tìm (lọc phiên của mọi dự án theo tên khi gõ), menu lọc (All, Running, Needs me, Pinned) và nút thêm (mở một thư mục). Mỗi dự án là một dòng với biểu tượng thư mục và nhánh; dưới nó là các phiên, phiên ghim trước, rồi mới nhất, 8 phiên gần nhất rồi Show more (ADR 0114).
+5. Dưới cùng là provider đã đăng nhập của phiên đang mở (tên và tài khoản hoặc host); nhấn vào mở phần cài đặt của provider đó.
+
+Một dòng phiên có, từ trái sang phải: dấu trạng thái (vòng quay khi đang chạy, chấm hổ phách khi chờ người dùng, chấm màu nhấn khi có trả lời chưa xem, không có gì khi rảnh), tên, và bên phải là tuổi phiên; khi rê chuột có nút ghim và một menu (Rename, Pin, Copy id, Delete kèm hộp hỏi, ADR 0085). Phiên do phiên khác khởi tạo (ADR 0076) là một dòng thụt vào dưới phiên cha, sau một chevron để gập; dòng của phiên cha cho biết bao nhiêu phiên con đang chạy. Sidebar thay cho nhóm tab của ADR 0087 trong view này.
+
+### Header
+
+- Một breadcrumb: tên phiên gốc; khi đang xem một sub-agent thì thêm " / ", tên sub-agent và một chevron lên xuống. Chevron mở danh sách sub-agent của phiên gốc: dấu trạng thái, tên, tên agent, token và thời gian, dấu tích ở cái đang xem. Nhấn tên phiên gốc để quay về.
+- Sau tên là chế độ của phiên dưới dạng một chip nhạt (chế độ của ô nhập, cùng menu).
+- Bên phải có nút Environment và menu "…" (Rename, Copy session id, Delete).
+- Nút Environment mở một popover: dự án (tên, rồi đường dẫn màu nhạt), nhánh hoặc worktree (và phiên ghi vào đâu), thay đổi cục bộ (`n files +a −b`, nhấn vào mở Review changes), và các sub-agent đang chạy (mỗi cái một dòng để mở).
+- Xem một sub-agent thì hiện transcript riêng của nó trong cùng cột (yêu cầu, các bước, câu trả lời, như phiên cha), chỉ đọc, trừ thẻ duyệt và thẻ câu hỏi của nó.
+
+### Ba tab dưới header
+
+**Chat** là cuộc trò chuyện của ADR 0114.
+
+**Trajectory** là toàn bộ quá trình chạy dưới dạng các dòng, mỗi mục đã ghi một dòng, cũ nhất trước:
+
+- Một dải ở trên với ba làn Input, Model và Tools theo thời gian của phiên; một vạch cho mỗi yêu cầu, mỗi lần gọi mô hình (theo độ dài) và mỗi lần gọi công cụ. Nhấn một vạch thì cuộn tới dòng của nó.
+- Chip lọc Turns, Calls, Sub-calls (lời gọi của sub-agent) và ô tìm trên chữ của các dòng.
+- Mỗi dòng: một nhãn (USER, ASSISTANT, THINKING, TOOL, SYSTEM) và một dòng chữ: nội dung, hoặc tên công cụ, đầu vào và `→` dòng đầu của kết quả, cắt theo độ rộng. Mỗi lượt bắt đầu bằng dấu "Turn n". Nhấn một dòng thì mở nó trong Chat đúng tại bước đó.
+
+**Statistics** là một thẻ cho mỗi lượt, mới nhất ở cuối:
+
+- Dòng đầu của yêu cầu, rồi các chip: số lời gọi lỗi (màu cảnh báo), mỗi công cụ kèm số lần (`bash ×39`), "n more", và số ký tự công cụ trả về (`→ 131.2K chars`).
+- Một thanh chia thời gian của lượt theo loại (mô hình, từng loại công cụ).
+- Một lưới: Context, Output, Cache hit, First token; Model time, Output speed, Tool time; rồi Total time dạng thanh.
+- Gập bên dưới là cùng loại thẻ cho từng bước, có đánh dấu "cache miss" ở chỗ phần trúng cache bị tụt.
+- Con số nào phiên không ghi thì hiện "—", không bao giờ ước lượng (ADR 0031).
+
+Mỗi tab giữ vị trí cuộn của nó; đổi phiên vẫn giữ tab đang mở.
+
+### Panel phải
+
+Overview (ADR 0029) vẫn giữ, và có thêm tab Timeline: plan của phiên dưới dạng cây việc.
+
+- Một thẻ Progress: thanh tiến độ, phần trăm đã xong, "n/m tasks done", thời gian từ lúc lập plan, và Active hoặc Done.
+- Mỗi việc: dấu trạng thái, tên, một chip trạng thái (Done, Active, Pending), ghi chú, và thanh riêng; việc có bước con thì gập được.
+
+Trên ô nhập, khi plan còn việc chưa xong, có một viên thuốc một dòng: tên plan, thanh tiến độ và phần trăm; nhấn vào mở Timeline.
+
+### Chi phí
+
+Mọi danh sách là một `ui.split` theo khóa của từng mục (ADR 0078), nên một từ được stream chỉ vẽ lại dòng của nó; Trajectory và Statistics được suy ra từ phiên một lần mỗi khi phiên đổi và giữ theo identity, không tính lại mỗi khung hình. Một phiên dài gấp mười vẫn tốn như nhau cho mỗi bước (quy tắc 7).
+
+## Hệ quả
+
+- Tab phiên, nút History và chip nhóm tab rời khỏi Agent view; Editor view giữ thanh tiêu đề và các tab trong panel chat của nó.
+- Làm ở Lotuspad trước, rồi Studio, với các cảnh so điểm ảnh cho sidebar, header cùng bộ chuyển và popover, và từng tab.
+- Những gì phiên không ghi (thời gian token đầu tiên của từng bước với backend không báo) hiện "—" cho tới khi backend đó báo.

@@ -1,0 +1,77 @@
+# 0124. The Agent view's navigation: one list of sessions, a header that switches, three ways to read a session
+
+- Status: Proposed
+- Date: 2026-12-11
+- Area: Lotuspad's Agent view (`PadView`'s title bar, `HarnessView`, the sidebar, the right panel), then Lotus Studio's (`ui.agent`, kept equal by the parity test)
+
+## Context
+
+After ADR 0114 the Agent view names the shown session three times: a tab in the title bar, a row in the sidebar and the header over the chat. The tabs and the sidebar are two lists of the same sessions, with two ways to open, order and group them. A sub-agent's work can only be read inside its parent's transcript. A session's numbers (tokens, cache, time per step) and its whole run (each call in order, with its timing) have no page of their own. The project, branch and local changes sit in three places (title bar pickers, Overview, the Git page).
+
+## Decision
+
+One list of sessions, in the sidebar. The header over the conversation says where one is and switches between a session and its sub-agents. A session reads three ways, as tabs under the header. Every feature stays.
+
+### Title bar in the Agent view
+
+- The sidebar toggle, the Agent/Editor switch, and on the right the right panel's toggle. No session tabs, no History button, no project or branch picker in this view; the Editor view keeps its title bar as it is.
+- ⌃Tab and ⌃⇧Tab go to the next and previous session in the sidebar's order; ⌘1 to ⌘9 to the first nine shown.
+
+### Sidebar
+
+From the top:
+
+1. New Session (⌘N), full width.
+2. A short list of places, each an icon and a name: Review changes (the project's changes, ADR 0112's review), Skills & MCP (`SetupView`), Bots, Settings. The shown one is selected.
+3. **Needs you**: shown only when a session in any project waits for an approval or an answer; its rows are those sessions, newest first. Pressing one opens it at the card that waits.
+4. **Projects**, with a search button (filters every project's sessions by title as one types), a filter menu (All, Running, Needs me, Pinned) and an add button (open a folder). Each project is a row with its folder icon and branch; under it its sessions, pinned first, then newest, the latest 8 and Show more (ADR 0114).
+5. At the bottom, the signed-in provider of the shown session (its name and account or host), pressing it opens that provider's settings.
+
+A session row has, left to right: a status mark (a spinner while it runs, an amber dot while it waits for the user, an accent dot when it has a reply not yet seen, nothing when idle), the title, and on the right its age; on hover a pin and a menu (Rename, Pin, Copy id, Delete with an alert, ADR 0085). A session another session started (ADR 0076) is a row under its parent, indented, behind a chevron that folds them; the parent's row shows how many run. The sidebar replaces the tab groups of ADR 0087 in this view.
+
+### Header
+
+- A breadcrumb: the root session's title; when a sub-agent is shown, " / " then the sub-agent's title and an up-down chevron. The chevron opens a list of the root's sub-agents: status mark, title, its agent's name, its tokens and time, a check on the shown one. Pressing the root's title goes back to it.
+- After the title, the session's mode as a quiet chip (the composer's mode, same menu).
+- On the right an Environment button and a "…" menu (Rename, Copy session id, Delete).
+- The Environment button opens a popover: the project (name, then its path, muted), the branch or worktree (and which one the session writes to), local changes (`n files +a −b`, pressing it opens Review changes), and the sub-agents in progress (each a row that opens it).
+- Showing a sub-agent shows its own transcript in the same column (its request, its steps, its answer, as the parent's), read-only except its approval and question cards.
+
+### Three tabs under the header
+
+**Chat** is ADR 0114's conversation.
+
+**Trajectory** is the whole run as rows, one per recorded item, oldest first:
+
+- A strip at the top with three lanes, Input, Model and Tools, along the session's time; a mark per request, per model call (its length) and per tool call. Pressing a mark scrolls to its row.
+- Filter chips Turns, Calls, Sub-calls (sub-agents' calls) and a search field over the rows' text.
+- Each row: a tag (USER, ASSISTANT, THINKING, TOOL, SYSTEM), and one line: the text, or the tool's name, its input and `→` the first line of its result, cut to the width. A turn begins with a "Turn n" mark. Pressing a row opens it in Chat at that step.
+
+**Statistics** is one card per turn, newest last:
+
+- The request's first line, then chips: failed calls (destructive tone), each tool with its count (`bash ×39`), "n more", and the characters the tools returned (`→ 131.2K chars`).
+- A bar of the turn's time by kind (model, each tool kind).
+- A grid: Context, Output, Cache hit, First token; Model time, Output speed, Tool time; then Total time as a bar.
+- Folded under it, the same card per step, with "cache miss" marked where the cached share fell.
+- A number the session did not record is "—", never estimated (ADR 0031).
+
+Each tab keeps its scroll; switching sessions keeps the tab.
+
+### Right panel
+
+Overview (ADR 0029) stays, and gains a Timeline tab: the session's plan as a task tree.
+
+- A Progress card: a bar, the share done as a percentage, "n/m tasks done", the time since the plan was made, and Active or Done.
+- Each task: its status mark, title, a status chip (Done, Active, Pending), its note, and its own bar; a task with steps folds them.
+
+Above the composer, while a plan has open tasks, a one-line pill: the plan's title, its bar and percentage; pressing it opens the Timeline.
+
+### What it costs
+
+Every list is a `ui.split` keyed by item (ADR 0078), so a streamed word redraws only its row; Trajectory and Statistics are derived from the session once per change of the session and kept by identity, never per frame. A session ten times longer costs the same per step (rule 7).
+
+## Consequences
+
+- Session tabs, the History button and the tab group chips leave the Agent view; the Editor view keeps its title bar and its chat panel's tabs.
+- Lotuspad first, then Studio with parity scenes for the sidebar, the header with its switcher and popover, and each tab.
+- What the session does not record (per-step first-token time for a backend that does not report it) shows as "—" until that backend reports it.
