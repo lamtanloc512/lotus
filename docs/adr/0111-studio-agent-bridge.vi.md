@@ -37,6 +37,20 @@ của một model không còn được nêu thì ở lại tới khi cửa sổ 
 nêu model khác, báo cho composer, rồi hỏi `ModelReady` — một request, nên nó là performer đọc thứ
 port nói ngay lúc đó.
 
+**Session của một folder được giữ mỗi cái một file, và trở về cùng cửa sổ.** Một session là một file
+dưới `~/.lotus-studio/sessions/<hash của folder>/<id>.session`, chữ do `SessionCodec` viết,
+`AtomicFile` đặt vào chỗ của nó nguyên vẹn: mỗi session một file nên một lần ghi không đụng gì khác,
+và một cú crash để lại file cũ hoặc file mới. File cửa sổ biết chúng ở version 5 — các id theo thứ
+tự, cái đang hiện, thứ đã gõ trong từng cái, và panel agent có mở hay không — và version 1 tới 4 vẫn
+đọc được, không có session nào. Một folder mở ra thì liệt kê những gì folder của nó giữ
+(`ListSessions`) và đọc từng session mà cửa sổ nêu tên theo id (`LoadSession`); một session chưa ai
+hỏi gì thì không có file và trở về như đúng tab nó từng là. Transcript được ghi khi thứ vừa xảy ra là
+một bước (`SaveSession`) và không bao giờ ghi trong lúc chữ đang stream về, nên một reply dài không
+bị ghi từng chữ; đóng một session thì quên file của nó và những gì engine còn nhớ về nó
+(`DeleteSession`). Engine nhớ một cuộc trò chuyện theo folder và id của session, những thứ giống nhau
+ở mọi lần mở; cuộc trò chuyện engine không còn nhớ thì được kể lại thành chữ (`Replay`), nên một
+request gửi trong session được khôi phục chạy với những gì đã nói.
+
 ## Hệ quả
 
 - Domain vẫn thuần, luật của nó là của engine cộng vài luật về session và nháp (`AgentLawsTest`,
@@ -45,5 +59,5 @@ port nói ngay lúc đó.
   một setting đọc lại thành medium. Cả hai chiều giờ dùng giá trị mà settings đưa ra.
 - Model và mức suy nghĩ của composer là chip chỉ đọc, bấm vào thì mở settings AI: một chỗ ghi đè
   theo session sẽ là chỗ thứ hai model của engine đến từ, mà engine chỉ nhận một.
-- Câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, khôi phục session và parity scene còn
-  lại, theo thứ tự đó, trong roadmap.
+- Câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, và parity scene còn lại, theo thứ tự
+  đó, trong roadmap.

@@ -1,6 +1,10 @@
 package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +12,9 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Result;
 import lotus.studio.application.Handler;
@@ -18,12 +24,21 @@ import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.AgentRules;
+import lotus.studio.domain.agent.SessionFile;
 
 /**
  * The sessions with the agent: a new one, selecting one, typing in one, closing one, the mode the
  * next request runs with, sending that request, stopping the run and folding what the agent reports
  * back into the transcript. What runs is another feature's: this asks {@link RunAgent} and {@link
  * StopAgent}.
+ *
+ * <p>A folder that opens brings its sessions back: each is asked for by its id ({@link
+ * LoadSession}), once the folder's own files say which are there ({@link ListSessions}), so a
+ * session nothing was asked in comes back as the tab it was. A transcript is written when what
+ * happened to it is a step — the user's request, a tool's call or result, the end of the run — and
+ * never while text streams in ({@link #streams}), so a long reply is not written word by word.
+ * Closing a session forgets its file, and with it what the engine remembered.
  */
 @Singleton
 public final class AgentHandler implements Handler<AgentMessage> {
@@ -41,7 +56,15 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(RunAgent.class, StopAgent.class, AnswerAgent.class, CopyText.class);
+    return Set.of(
+        RunAgent.class,
+        StopAgent.class,
+        AnswerAgent.class,
+        CopyText.class,
+        ListSessions.class,
+        LoadSession.class,
+        SaveSession.class,
+        DeleteSession.class);
   }
 
   @Override
@@ -51,7 +74,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.NewSession() -> Next.of(s.agent(a.start()));
       case AgentMessage.Select(var id) -> Next.of(s.agent(a.select(id)));
       case AgentMessage.Draft(var text) -> Next.of(s.agent(a.typed(text)));
-      case AgentMessage.Close(var id) -> Next.of(s.agent(a.close(id)));
+      case AgentMessage.Close(var id) -> close(s, id);
       case AgentMessage.ModePicked(var mode) -> Next.of(s.agent(a.mode(mode)));
       case AgentMessage.ModelPicked(var model, var effort) ->
           Next.of(s.agent(a.model(model, effort)));
@@ -66,17 +89,24 @@ public final class AgentHandler implements Handler<AgentMessage> {
           Next.of(outcome.fold(copied -> s, error -> s.notice(error)));
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
-      case AgentMessage.Event(var id, var event) ->
-          Next.of(
-              a.find(id).map(session -> s.agent(a.with(Session.apply(session, event)))).orElse(s));
+      case AgentMessage.Event(var id, var event) -> event(s, id, event);
+      case AgentMessage.Restore(var root, var ids, var shown, var drafts) ->
+          restore(s, root, ids, shown, drafts);
+      case AgentMessage.Listed(var root, var ids, var files) -> listed(s, root, ids, files);
+      case AgentMessage.Loaded(var root, var id, var saved) -> loaded(s, root, id, saved);
+      case AgentMessage.Saved(var id, var written) ->
+          Next.of(written.fold(ok -> s, error -> s.notice("Could not keep the session: " + error)));
+      case AgentMessage.Forgotten(var id, var done) ->
+          Next.of(done.fold(ok -> s, error -> s.notice("Could not forget the session: " + error)));
     };
   }
 
   /**
-   * The request typed in the session shown sent: it is added to the transcript and the engine is
-   * asked to run it. Nothing is sent with no folder open or while the session still works; the
-   * draft is only taken out when the request is. A model that is not ready yet is the engine's to
-   * report, so the request is always tried and its answer is what the user reads.
+   * The request typed in the session shown sent: it is added to the transcript, the engine is asked
+   * to run it, and the conversation it joins is written. Nothing is sent with no folder open or
+   * while the session still works; the draft is only taken out when the request is. A model that is
+   * not ready yet is the engine's to report, so the request is always tried and its answer is what
+   * the user reads.
    */
   private static Next<Studio, Message> send(Studio s) {
     var a = s.agent();
@@ -96,8 +126,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
     return Next.of(
         s.agent(a.typed("").with(sent)),
         Requests.ask(
-            new RunAgent(root.get(), session.id(), text, a.mode()),
-            r -> new AgentMessage.Started(session.id(), r)));
+                new RunAgent(root.get(), session, text, a.mode()),
+                r -> new AgentMessage.Started(session.id(), r))
+            .combine(keep(root, sent)));
   }
 
   /**
@@ -184,5 +215,180 @@ public final class AgentHandler implements Handler<AgentMessage> {
             Next.of(
                 s.notice(error)
                     .agent(a.find(id).map(session -> a.with(session.interrupted())).orElse(a))));
+  }
+
+  /**
+   * What the agent reported folded into its session's transcript, and the transcript written when
+   * what came ends a step rather than adding to a streamed reply.
+   */
+  private static Next<Studio, Message> event(Studio s, String id, AgentEvent event) {
+    var a = s.agent();
+    var session = a.find(id);
+    if (session.isEmpty()) {
+      return Next.of(s);
+    }
+    var changed = Session.apply(session.get(), event);
+    var state = s.agent(a.with(changed));
+    return streams(event) ? Next.of(state) : Next.of(state, keep(s.folder().root(), changed));
+  }
+
+  /**
+   * Whether {@code event} only adds to what is being streamed, so the transcript it lands in is not
+   * worth writing yet: more of a reply's or of the model's reasoning's text, a sub-agent's too.
+   */
+  private static boolean streams(AgentEvent event) {
+    return switch (event) {
+      case AgentEvent.Text(var block, var delta) -> true;
+      case AgentEvent.Thinking(var block, var delta) -> true;
+      case AgentEvent.Within(var agent, var inner) -> streams(inner);
+      case AgentEvent.ToolCall(var call, var name, var input, var path) -> false;
+      case AgentEvent.ToolResult(var call, var output, var outcome) -> false;
+      case AgentEvent.Approval(var reply, var calls) -> false;
+      case AgentEvent.FileChanged(var path, var before, var after) -> false;
+      case AgentEvent.Usage(var context, var cached, var output, var window) -> false;
+      case AgentEvent.Limits(var backend, var limits) -> false;
+      case AgentEvent.Spent(var dollars) -> false;
+      case AgentEvent.Note(var text) -> false;
+      case AgentEvent.Model(var model) -> false;
+      case AgentEvent.Status(var text) -> false;
+      case AgentEvent.Steered(var id) -> false;
+      case AgentEvent.Todos(var todos) -> false;
+      case AgentEvent.SubAgent(
+              var id,
+              var name,
+              var role,
+              var task,
+              var model,
+              var state,
+              var error) ->
+          false;
+      case AgentEvent.Backend(var name, var id) -> false;
+      case AgentEvent.Finished(var error, var stopped) -> false;
+    };
+  }
+
+  /**
+   * Session {@code id} closed: its file is forgotten, so the next launch does not bring it back.
+   */
+  private static Next<Studio, Message> close(Studio s, String id) {
+    var a = s.agent();
+    var closed = a.close(id);
+    if (closed == a) {
+      return Next.of(s);
+    }
+    var root = s.folder().root();
+    return root.isEmpty()
+        ? Next.of(s.agent(closed))
+        : Next.of(
+            s.agent(closed),
+            Requests.ask(new DeleteSession(root, id), r -> new AgentMessage.Forgotten(id, r)));
+  }
+
+  /**
+   * The folder that opened brings its sessions back: the ids it was left with become the panel's
+   * sessions at once, each as an empty one until its file is read. With none named, the folder's
+   * own files are listed and those come back.
+   */
+  private static Next<Studio, Message> restore(
+      Studio s, Optional<Path> root, List<String> ids, int shown, Map<String, String> drafts) {
+    if (root.isEmpty() || !root.equals(s.folder().root())) {
+      return Next.of(s);
+    }
+    var a = s.agent();
+    var restored =
+        ids.isEmpty()
+            ? AgentRules.restored(a, List.of(Session.start("s1", a.mode())), 0, Map.of())
+            : AgentRules.restored(a, AgentRules.empty(ids, a.mode()), shown, drafts);
+    return Next.of(
+        s.agent(restored),
+        Requests.ask(new ListSessions(root), r -> new AgentMessage.Listed(root, ids, r)));
+  }
+
+  /**
+   * The folder's kept sessions listed: the ones it names are read, each by its own file; with none
+   * named, the newest are the ones that come back. A file that cannot be read is said, and its
+   * session comes back empty.
+   */
+  private static Next<Studio, Message> listed(
+      Studio s, Optional<Path> root, List<String> ids, Result<List<SessionFile>> files) {
+    if (root.isEmpty() || !root.equals(s.folder().root())) {
+      return Next.of(s);
+    }
+    return files.fold(
+        list -> {
+          var readable = new HashSet<String>();
+          int damaged = 0;
+          for (var file : list) {
+            if (file.summary().isOk()) {
+              readable.add(file.id());
+            } else {
+              damaged++;
+            }
+          }
+          var state = ids.isEmpty() ? restoreFromDisk(s, list, readable) : s;
+          var a = state.agent();
+          Cmd<Message> cmd = Cmd.none();
+          for (var session : a.sessions()) {
+            if (readable.contains(session.id())) {
+              var id = session.id();
+              cmd =
+                  cmd.combine(
+                      Requests.ask(
+                          new LoadSession(root, id), r -> new AgentMessage.Loaded(root, id, r)));
+            }
+          }
+          if (damaged > 0) {
+            state =
+                state.notice(
+                    damaged == 1
+                        ? "1 session kept for this folder cannot be read"
+                        : damaged + " sessions kept for this folder cannot be read");
+          }
+          return Next.of(state, cmd);
+        },
+        why -> Next.of(s.notice("Could not read the folder's sessions: " + why)));
+  }
+
+  /**
+   * {@code s} with the sessions the folder kept but did not name, oldest first, the newest shown:
+   * the panel comes back as it was last left on it.
+   */
+  private static Studio restoreFromDisk(Studio s, List<SessionFile> files, Set<String> readable) {
+    var ids = new ArrayList<String>();
+    for (var file : SessionFile.newestFirst(files)) {
+      if (readable.contains(file.id())) {
+        ids.add(file.id());
+      }
+    }
+    if (ids.isEmpty()) {
+      return s;
+    }
+    Collections.reverse(ids);
+    var a = s.agent();
+    return s.agent(
+        AgentRules.restored(a, AgentRules.empty(ids, a.mode()), ids.size() - 1, Map.of()));
+  }
+
+  /** One session read back: it takes the place its tab already holds. */
+  private static Next<Studio, Message> loaded(
+      Studio s, Optional<Path> root, String id, Result<SavedSession> saved) {
+    if (root.isEmpty() || !root.equals(s.folder().root())) {
+      return Next.of(s);
+    }
+    return saved.fold(
+        read -> Next.of(s.agent(s.agent().with(read.session()))),
+        why -> Next.of(s.notice("Could not read a kept session: " + why)));
+  }
+
+  /**
+   * The transcript of {@code session} written, once what happened to it is a step; nothing while no
+   * folder is open, which keeps nothing.
+   */
+  private static Cmd<Message> keep(Optional<Path> root, Session session) {
+    return root.map(folder ->
+            Requests.ask(
+                new SaveSession(root, session.id(), session),
+                r -> new AgentMessage.Saved(session.id(), r)))
+        .orElseGet(Cmd::none);
   }
 }

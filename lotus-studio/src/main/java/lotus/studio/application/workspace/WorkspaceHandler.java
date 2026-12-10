@@ -1,7 +1,9 @@
 package lotus.studio.application.workspace;
 
 import jakarta.inject.Singleton;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
@@ -11,8 +13,10 @@ import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.domain.workspace.Found;
 import lotus.studio.domain.workspace.Snapshot;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.domain.workspace.WorkspaceRules;
@@ -96,18 +100,20 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
         }
         yield found.fold(
             f -> {
+              var state = s;
+              var then = sessions(s, root, f);
               if (f.empty()) {
-                return s.terminals().tabs().isEmpty()
-                        && s.inUse().options().bool("terminal.starts_open")
-                    ? Next.<Studio, Message>of(s, Requests.send(new TerminalMessage.NewShell()))
-                    : Next.<Studio, Message>of(s);
+                if (s.terminals().tabs().isEmpty()
+                    && s.inUse().options().bool("terminal.starts_open")) {
+                  then = then.combine(Requests.send(new TerminalMessage.NewShell()));
+                }
+                return Next.of(state, then);
               }
               var restored = WorkspaceRules.restored(s, f);
-              Cmd<Message> then = Cmd.none();
               for (var m : restored.then()) {
                 then = then.combine(Requests.send(m));
               }
-              var state = restored.state();
+              state = restored.state();
               int n = f.unsaved().size();
               if (n > 0) {
                 state =
@@ -158,6 +164,24 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
     return s.settings().saving().restore()
         ? Optional.of(WorkspaceRules.snapshot(s))
         : Optional.empty();
+  }
+
+  /**
+   * The message that has the agent bring back the sessions {@code found} kept for {@code root}: the
+   * panel's tabs, the one shown and what is typed in each, from their own files. Nothing when
+   * Restore on startup is off, which brings no window back.
+   */
+  private static Cmd<Message> sessions(Studio s, Optional<Path> root, Found found) {
+    if (!s.settings().saving().restore()) {
+      return Cmd.none();
+    }
+    var kept = found.snapshot();
+    return Requests.send(
+        new AgentMessage.Restore(
+            root,
+            kept.map(Snapshot::sessions).orElse(List.of()),
+            kept.map(Snapshot::session).orElse(-1),
+            kept.map(Snapshot::drafts).orElse(Map.of())));
   }
 
   private static Next<Studio, Message> close(Studio s) {

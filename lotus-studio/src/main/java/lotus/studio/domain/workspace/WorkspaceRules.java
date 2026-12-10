@@ -66,6 +66,11 @@ public final class WorkspaceRules {
         shells.add(t.folder());
       }
     }
+    var agent = s.agent();
+    var sessions = new ArrayList<String>();
+    for (var session : agent.sessions()) {
+      sessions.add(session.id());
+    }
     return new Snapshot(
         tabs,
         s.editors().shown(),
@@ -76,7 +81,11 @@ public final class WorkspaceRules {
         Optional.of(s.editors().panes()).filter(Panes::split),
         shells,
         Math.max(shell, 0),
-        s.sidebarWidth());
+        s.sidebarWidth(),
+        agent.beside(),
+        sessions,
+        agent.current(),
+        agent.drafts());
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
@@ -202,8 +211,14 @@ public final class WorkspaceRules {
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());
     var sidebar =
         found.snapshot().map(Snapshot::sidebar).filter(px -> px > 0).orElse(s.sidebarWidth());
+    var beside = found.snapshot().map(Snapshot::agent).orElse(s.agent().beside());
     return new Restoring(
-        s.editors(editors).workbench(w).terminals(terminals).sidebarWidth(sidebar), then);
+        s.editors(editors)
+            .workbench(w)
+            .terminals(terminals)
+            .sidebarWidth(sidebar)
+            .agent(s.agent().beside(beside)),
+        then);
   }
 
   /** {@code s} and the messages that follow it, sent to the features they belong to. */

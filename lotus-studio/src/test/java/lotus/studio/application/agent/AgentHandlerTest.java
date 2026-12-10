@@ -55,11 +55,24 @@ class AgentHandlerTest {
     };
   }
 
+  /** What the commands ask for, in order. */
+  private static List<Object> requests(Next<Studio, Message> next) {
+    return asked(next).stream()
+        .mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, ?> p
+              && p.work() instanceof lotus.studio.application.Requests.Ask<?> a) {
+            out.accept(a.request());
+          }
+        })
+        .toList();
+  }
+
   @Test
   void aModelThatIsNotReadyIsTheEnginesToReportSoTheRequestIsStillAsked() {
     var next = handler.update(at(false, false), new AgentMessage.Send());
 
-    assertThat(asked(next)).hasSize(1);
+    assertThat(requests(next)).anyMatch(RunAgent.class::isInstance);
+    assertThat(requests(next)).anyMatch(SaveSession.class::isInstance);
     assertThat(next.state().agent().draft()).isEmpty();
     assertThat(next.state().agent().session().busy()).isTrue();
   }
@@ -97,7 +110,8 @@ class AgentHandlerTest {
     assertThat(next.state().agent().draft()).isEmpty();
     assertThat(next.state().agent().session().busy()).isTrue();
     assertThat(next.state().agent().session().items()).contains(new Session.User("do it"));
-    assertThat(asked(next)).hasSize(1);
+    assertThat(requests(next)).anyMatch(RunAgent.class::isInstance);
+    assertThat(requests(next)).anyMatch(SaveSession.class::isInstance);
   }
 
   @Test

@@ -53,10 +53,18 @@ folder và mỗi model, event bắn vào `Inbox`; phê duyệt các call mà lư
 hỏi của chính agent được trả lời trên một card, các lựa chọn thành input mà call chạy với nó; reply
 đọc theo Markdown, một khối code bấm là copy; composer hiện model và mức suy nghĩ, còn độ sẵn sàng
 được hỏi lại mỗi khi settings nêu model khác; và section AI của Settings (`ai.provider`, `ai.model`,
-`ai.base_url`, `ai.effort`). Ảnh: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
+`ai.base_url`, `ai.effort`); và session của folder trở về ở lần mở sau — mỗi session một file dưới
+`~/.lotus-studio/sessions`, định dạng `SessionCodec` của `lotus-agent`, ghi nguyên file qua
+`AtomicFile`; file workspace lên version 5 (các id session theo thứ tự, cái đang hiện, nháp của từng
+cái, panel agent có mở không; version 1–4 vẫn đọc được), nên mở folder là danh sách session của nó
+được đọc (`ListSessions`, `LoadSession`), transcript được ghi khi một bước xong chứ không ghi từng chữ
+đang stream (`SaveSession`), đóng session thì quên file của nó và những gì engine nhớ (`DeleteSession`),
+và một request trong session vừa khôi phục chạy với cuộc trò chuyện nó đã có (`Replay`). Ảnh:
+`studio-agent`, `studio-agent-empty`, `studio-agent-asking`, `studio-agent-restored`.
 
 Trong bảng lệnh, các lệnh agent nằm đúng chỗ Lotuspad liệt kê: New Session, Send, Stop, Allow, Deny,
-Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
+Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking, Review Session
+Changes.
 
 Review thay đổi của một session (ADR 0112): những file agent đã đổi, đúng như session ghi lại và như
 git còn liệt kê, diff của từng file đọc từ HEAD đối chiếu file trên đĩa, hunk hoặc dòng được chọn
@@ -65,6 +73,6 @@ chọn để commit cùng message, và chính commit, thứ hỏi git rồi hỏ
 trong `domain.review` với luật ở `ReviewLawsTest`, vẽ thành dialog trên cửa sổ với danh sách file bên
 cạnh diff, mở từ title bar và panel của agent. Ảnh: `studio-review`, `studio-review-chosen`.
 
-Còn lại: bản review cả session do agent viết, setup và MCP, khôi phục tab session trong file
-workspace, phần còn lại của các lệnh agent trong palette, câu hỏi nhiều lựa chọn, và parity scene.
+Còn lại: bản review cả session do agent viết, setup và MCP, phần còn lại của các lệnh agent trong
+palette, câu hỏi nhiều lựa chọn, và parity scene.
 

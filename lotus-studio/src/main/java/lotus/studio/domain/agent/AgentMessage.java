@@ -1,8 +1,13 @@
 package lotus.studio.domain.agent;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Result;
@@ -111,6 +116,58 @@ public sealed interface AgentMessage extends Message {
     public Event {
       Objects.requireNonNull(session, "session");
       Objects.requireNonNull(event, "event");
+    }
+  }
+
+  /**
+   * The folder that just opened kept the sessions {@code ids}, in order, with the one shown and
+   * what was typed in them: each is read back from its own file.
+   */
+  record Restore(Optional<Path> root, List<String> ids, int shown, Map<String, String> drafts)
+      implements AgentMessage {
+    public Restore {
+      Objects.requireNonNull(root, "root");
+      ids = List.copyOf(ids);
+      drafts = Map.copyOf(drafts);
+    }
+  }
+
+  /**
+   * The sessions kept for {@code root}, listed, or why they cannot be; {@code ids} are the ones the
+   * folder was left with, empty when it named none and the newest are the ones that come back.
+   */
+  record Listed(Optional<Path> root, List<String> ids, Result<List<SessionFile>> files)
+      implements AgentMessage {
+    public Listed {
+      Objects.requireNonNull(root, "root");
+      ids = List.copyOf(ids);
+      Objects.requireNonNull(files, "files");
+    }
+  }
+
+  /** Session {@code id}'s file read back, or why it cannot be. */
+  record Loaded(Optional<Path> root, String id, Result<SavedSession> saved)
+      implements AgentMessage {
+    public Loaded {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(saved, "saved");
+    }
+  }
+
+  /** Session {@code id}'s transcript written, or why not. */
+  record Saved(String id, Result<Boolean> written) implements AgentMessage {
+    public Saved {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(written, "written");
+    }
+  }
+
+  /** Closed session {@code id}'s file forgotten, or why not. */
+  record Forgotten(String id, Result<Boolean> done) implements AgentMessage {
+    public Forgotten {
+      Objects.requireNonNull(id, "id");
+      Objects.requireNonNull(done, "done");
     }
   }
 }

@@ -53,10 +53,19 @@ the calls a run waits for (`AnswerAgent`); the agent's own questions answered on
 becoming the input the call runs with; replies read as Markdown, a fenced block copying on a press;
 the composer showing the model and how hard it thinks, and readiness asked again whenever the
 settings name another model; and the AI section of the Settings page (`ai.provider`, `ai.model`,
-`ai.base_url`, `ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
+`ai.base_url`, `ai.effort`). And a folder's sessions come back at the next launch: one file each
+under `~/.lotus-studio/sessions` in `lotus-agent`'s `SessionCodec` format, written whole through
+`AtomicFile`; the workspace file is version 5 (the session ids in order, the one shown, each draft,
+whether the agent's panel was open; versions 1–4 still read), so opening a folder lists its sessions
+and reads each one (`ListSessions`, `LoadSession`), a transcript is written when a step ends and not
+while text streams (`SaveSession`), closing a session forgets its file and what the engine
+remembered (`DeleteSession`), and a request in a restored session runs with the conversation it had
+(`Replay`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`,
+`studio-agent-restored`.
 
 In the palette the agent's commands sit where Lotuspad lists them: New Session, Send, Stop, Allow,
-Deny, Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
+Deny, Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking, Review
+Session Changes.
 
 The review of a session's changes (ADR 0112): the files the agent changed, as the session recorded
 them and as git still lists them, each one's diff read from HEAD against the file on disk, the hunk
@@ -66,7 +75,6 @@ status again; a value in `domain.review` with its laws in `ReviewLawsTest`, draw
 window with the files beside the diff, opened from the title bar and the agent panel. Shots:
 `studio-review`, `studio-review-chosen`.
 
-Left: a review of the whole session written by the agent, setup and MCP, restoring session tabs in
-the workspace file, the rest of the agent's palette commands, multi-select questions, and parity
-scenes.
+Left: a review of the whole session written by the agent, setup and MCP, the rest of the agent's
+palette commands, multi-select questions, and parity scenes.
 

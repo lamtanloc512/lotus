@@ -7,10 +7,12 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Replay;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
@@ -21,6 +23,10 @@ import lotus.studio.domain.agent.Model;
  * first run in on that model and kept until this port closes, so a session's conversation and its
  * MCP servers live as long as the window does. The model is read again at each run, so a change in
  * the settings takes effect on the next request.
+ *
+ * <p>A session's conversation is remembered under a key of this folder and the session's id, which
+ * is the same in every launch, so a session read back from the last launch carries on where it was;
+ * one the engine does not remember any more is told the conversation as text ({@link Replay}).
  *
  * <p>Engine (OOP shell): thread-safe; one run per session at a time, as the engine has it.
  */
@@ -50,7 +56,7 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
 
   @Override
   public void run(
-      Path root, String session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
+      Path root, Session session, String request, Session.Mode mode, Consumer<AgentEvent> emit) {
     var m = model.get();
     if (!ready()) {
       emit.accept(
@@ -61,7 +67,8 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
               false));
       return;
     }
-    agent(root).run(session, request, mode, emit);
+    agent(root)
+        .run(session.id(), key(root, session.id()), request, replay(session, request), mode, emit);
   }
 
   @Override
@@ -86,11 +93,35 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   }
 
   @Override
+  public void forget(Path root, String session) {
+    Agents.discard(Agents.settingsFolder(), key(root, session));
+  }
+
+  @Override
   public void close() {
     for (var a : agents.values()) {
       a.close();
     }
     agents.clear();
+  }
+
+  /**
+   * What the engine keeps a session's conversation under: the folder it works in and its id, which
+   * are the same in every launch, so a session read back is carried on rather than begun again.
+   */
+  static String key(Path root, String session) {
+    return root.toAbsolutePath().normalize() + "/" + session;
+  }
+
+  /**
+   * What the engine has to be told when it does not remember {@code session} any more: the
+   * conversation so far, ending with {@code request}; nothing when the session has not said
+   * anything yet, or when a backend that keeps it between launches knows it already.
+   */
+  static Optional<String> replay(Session session, String request) {
+    return session.backend().known() || session.items().isEmpty()
+        ? Optional.empty()
+        : Optional.of(Replay.message(session, request));
   }
 
   /**
