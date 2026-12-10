@@ -11,10 +11,12 @@ import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Settings;
+import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.tasks.Tasks;
 import lotus.studio.domain.terminal.Terminals;
 import lotus.studio.domain.theme.Picker;
 import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.domain.workspace.Workbench;
 
 /**
  * Everything Lotus Studio shows: the whole state, one value. Each feature keeps its part here.
@@ -33,6 +35,8 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param tasks the task runner
  * @param find the find bar and the project search
  * @param notice a line for the user, or empty
+ * @param settingsPage the Settings page, while it is open
+ * @param workbench what is kept to leave the window and find it again
  */
 public record Studio(
     Settings settings,
@@ -47,7 +51,9 @@ public record Studio(
     Terminals terminals,
     Tasks tasks,
     Finding find,
-    String notice) {
+    String notice,
+    Optional<SettingsPage> settingsPage,
+    Workbench workbench) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -62,6 +68,8 @@ public record Studio(
     Objects.requireNonNull(tasks, "tasks");
     Objects.requireNonNull(find, "find");
     Objects.requireNonNull(notice, "notice");
+    Objects.requireNonNull(settingsPage, "settingsPage");
+    Objects.requireNonNull(workbench, "workbench");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -79,7 +87,9 @@ public record Studio(
         Terminals.NONE,
         Tasks.NONE,
         Finding.NONE,
-        "");
+        "",
+        Optional.empty(),
+        Workbench.NONE);
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -106,7 +116,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -123,7 +135,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -140,7 +154,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio notice(String n) {
@@ -157,7 +173,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        n);
+        n,
+        settingsPage,
+        workbench);
   }
 
   public Studio editors(Editors e) {
@@ -174,7 +192,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio folder(Folder f) {
@@ -191,7 +211,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio commands(Commands c) {
@@ -208,7 +230,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -225,7 +249,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -242,7 +268,9 @@ public record Studio(
         terminals,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio terminals(Terminals t) {
@@ -259,7 +287,9 @@ public record Studio(
         t,
         tasks,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio tasks(Tasks t) {
@@ -276,7 +306,9 @@ public record Studio(
         terminals,
         t,
         find,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
   }
 
   public Studio find(Finding f) {
@@ -293,6 +325,46 @@ public record Studio(
         terminals,
         tasks,
         f,
-        notice);
+        notice,
+        settingsPage,
+        workbench);
+  }
+
+  public Studio settingsPage(Optional<SettingsPage> p) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        p,
+        workbench);
+  }
+
+  public Studio workbench(Workbench w) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        w);
   }
 }
