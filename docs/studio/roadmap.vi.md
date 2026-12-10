@@ -56,12 +56,11 @@ Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`). Ảnh: `studio
 
 Review thay đổi của một session (ADR 0112): những file agent đã đổi, đúng như session ghi lại và như
 git còn liệt kê, diff của từng file đọc từ HEAD đối chiếu file trên đĩa, hunk hoặc dòng được chọn
-trong đó, các file được chọn để commit cùng message, và chính commit, thứ hỏi git rồi hỏi lại status
-của thư mục; một value trong `domain.review` với luật ở `ReviewLawsTest`, vẽ thành dialog trên cửa sổ
+trong đó, một comment một dòng giữ ngay đó và được commit mang theo dưới `Reviewed:`, các file được
+chọn để commit cùng message, và chính commit, thứ hỏi git rồi hỏi lại status của thư mục; một value trong `domain.review` với luật ở `ReviewLawsTest`, vẽ thành dialog trên cửa sổ
 với danh sách file bên cạnh diff, mở từ title bar và panel của agent. Ảnh: `studio-review`,
 `studio-review-chosen`.
 
-Còn lại: câu hỏi của agent (`AskUserQuestion`), comment theo dòng trên diff và bản review cả session
-do agent viết, setup và MCP, khôi phục tab session trong file workspace, các lệnh agent trong
-palette, và parity scene.
+Còn lại: câu hỏi của agent (`AskUserQuestion`), bản review cả session do agent viết, setup và MCP,
+khôi phục tab session trong file workspace, các lệnh agent trong palette, và parity scene.
 

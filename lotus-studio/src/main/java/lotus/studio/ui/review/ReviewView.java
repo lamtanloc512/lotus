@@ -40,7 +40,12 @@ public final class ReviewView {
   static final float NUMBER = 34;
 
   /** The diff drawn last, what it read, and what it drew: a patch draws the same rows again. */
-  private record Drawn(Patch patch, Optional<Review.Spot> spot, Theme theme, Node<Message> node) {}
+  private record Drawn(
+      Patch patch,
+      Optional<Review.Spot> spot,
+      List<Review.Comment> comments,
+      Theme theme,
+      Node<Message> node) {}
 
   private static volatile Drawn last;
 
@@ -58,7 +63,7 @@ public final class ReviewView {
             ? "The session changed no file."
             : r.files().size()
                 + (r.files().size() == 1 ? " file changed" : " files changed")
-                + (r.shown().isEmpty() ? "" : " · click a line to pick it");
+                + (r.shown().isEmpty() ? "" : " · click a line to comment on it");
     var header =
         ui.row(
                 k.icon(Icons.GIT_PULL_REQUEST, 16).color(t.foreground()),
@@ -149,11 +154,14 @@ public final class ReviewView {
     if (drawn != null
         && drawn.patch() == r.patch().orElse(null)
         && drawn.theme() == k.theme()
-        && drawn.spot().equals(r.spot())) {
+        && drawn.spot().equals(r.spot())
+        && drawn.comments().equals(r.comments(r.shown().orElse("")))) {
       return bordered(drawn.node(), k);
     }
     var node = rows(r, k);
-    last = new Drawn(r.patch().orElse(null), r.spot(), k.theme(), node);
+    last =
+        new Drawn(
+            r.patch().orElse(null), r.spot(), r.comments(r.shown().orElse("")), k.theme(), node);
     return bordered(node, k);
   }
 
@@ -182,6 +190,7 @@ public final class ReviewView {
           .grow(1);
     }
     var mono = t.fonts().mono();
+    var file = r.shown().orElse("");
     var rows = new ArrayList<Node.Keyed<Message>>();
     int n = 0;
     for (int i = 0; i < patch.hunks().size(); i++) {
@@ -198,6 +207,14 @@ public final class ReviewView {
               .background(t.info().withAlpha(0.10))
               .onPress(new ReviewMessage.ChooseSpot(i, -1))
               .key("h" + n++));
+      if (hunkPicked) {
+        rows.add(note(r, k, heading).key("hc" + n++));
+      } else {
+        var noted = r.commentAt(file, heading);
+        if (noted.isPresent()) {
+          rows.add(said(noted.get(), k).key("hc" + n++));
+        }
+      }
       int before = hunk.oldStart();
       int after = hunk.newStart();
       for (int j = 0; j < hunk.lines().size(); j++) {
@@ -242,9 +259,45 @@ public final class ReviewView {
               case REMOVED -> row.background(t.destructive().withAlpha(picked ? 0.30 : 0.14));
             };
         rows.add(row.key("l" + n++));
+        var at = new Review.Spot(hunkAt, lineAt);
+        if (picked) {
+          rows.add(note(r, k, at).key("c" + n++));
+        } else {
+          var noted = r.commentAt(file, at);
+          if (noted.isPresent()) {
+            rows.add(said(noted.get(), k).key("c" + n++));
+          }
+        }
       }
     }
     return ui.column(ui.column(rows).windowed()).scrollY();
+  }
+
+  /** The one-line field that writes the comment on {@code at} of the shown file. */
+  private static Node<Message> note(Review r, Kit<Message> k, Review.Spot at) {
+    var t = k.theme();
+    var said = r.commentAt(r.shown().orElse(""), at).map(Review.Comment::text).orElse("");
+    return k.ui()
+        .row(
+            k.icon(Icons.MESSAGE_SQUARE, 14).color(t.info()),
+            k.input(said, "Comment on this line", ReviewMessage.CommentTyped::new, Kit.Size.SM)
+                .grow(1))
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(1), t.space(3)));
+  }
+
+  /** A comment written on a line, under the line it is about. */
+  private static Node<Message> said(Review.Comment comment, Kit<Message> k) {
+    var t = k.theme();
+    return k.ui()
+        .row(
+            k.icon(Icons.MESSAGE_SQUARE, 14).color(t.info()),
+            k.text(comment.text(), Type.SM).color(t.foreground()).grow(1).maxLines(2))
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(1), t.space(3)))
+        .background(t.info().withAlpha(0.06));
   }
 
   /** A line's number on one side of the diff, in the room {@link #NUMBER} leaves, or nothing. */
@@ -274,6 +327,23 @@ public final class ReviewView {
                   .align(Align.CENTER)
                   .key("error"));
         });
+    int notes = r.comments().size();
+    if (notes > 0) {
+      rows.add(
+          ui.row(
+                  k.icon(Icons.MESSAGE_SQUARE, 14).color(t.mutedForeground()),
+                  k.text(
+                          notes == 1
+                              ? "1 comment goes with the commit"
+                              : notes + " comments go with the commit",
+                          Type.SM)
+                      .color(t.mutedForeground())
+                      .grow(1)
+                      .maxLines(1))
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .key("comments"));
+    }
     rows.add(
         ui.row(
                 ui.column(message(r, k)).grow(1),

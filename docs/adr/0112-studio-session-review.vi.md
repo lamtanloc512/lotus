@@ -30,8 +30,12 @@ performer làm, nên panel không bao giờ tự I/O (ADR 0110).
 - **Commit stage các đường dẫn được chọn rồi commit index** (`git add` rồi `git commit`), trả về
   object id của commit, đóng panel, nói commit đó trong notice và hỏi lại status của thư mục. Nó ghi
   cả index, như git vẫn làm, nên thứ gì đã stage sẵn sẽ đi cùng các file này; panel nói rõ điều đó.
+- **Comment được giữ trên một hunk hoặc một dòng và đi cùng commit.** Chọn một dòng thì mở một ô
+  ngay đó: chữ gõ vào là một `Review.Comment` (`path`, `spot`, `text`), mỗi chỗ một cái, xoá hết chữ
+  là bỏ đi. Commit rồi nói message và, dưới `Reviewed:`, từng comment dạng `path:hunk.line — text`,
+  nên bản review tới được lịch sử mà không phải giữ thêm một kho thứ hai cho khớp.
 - **Panel là một value.** `domain.review.Review` giữ danh sách file, file đang hiện, patch của nó,
-  hunk hoặc dòng được chọn, các file được chọn để commit, message và lỗi; luật của nó ở
+  hunk hoặc dòng được chọn, các comment, các file được chọn để commit, message và lỗi; luật của nó ở
   `ReviewLawsTest`. `Studio.review` là `Optional<Review>`, đúng dạng một dialog ở đó, và được
   `ui.review.ReviewView` vẽ thành danh sách file bên cạnh diff với hàng commit ở dưới. Title bar và
   panel của agent mỗi nơi có nút mở nó.
@@ -43,5 +47,6 @@ performer làm, nên panel không bao giờ tự I/O (ADR 0110).
   sách.
 - Việc chép vẫn trung thực: review của một session là một value, diff chỉ đọc khi được hỏi, và một
   frame chỉ dựng lại các dòng trong tầm nhìn.
-- Comment theo dòng trên diff và bản review cả session do agent viết còn lại, theo thứ tự đó; xem
-  `docs/studio/roadmap.md`.
+- Bản review cả session do agent viết còn lại; xem `docs/studio/roadmap.md`.
+- Một comment là một dòng: viết trong một ô, không phải editor Markdown, và không sửa được sau khi
+  commit đã mang nó đi.

@@ -1179,7 +1179,9 @@ class StudioShotsTest {
       }
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-review", app, text);
-      app.send(new ReviewMessage.ChooseSpot(0, 1)).settle();
+      app.send(new ReviewMessage.ChooseSpot(0, 4)).settle();
+      app.send(new ReviewMessage.CommentTyped("Say which language it is, not just \"world\"."))
+          .settle();
       app.send(new ReviewMessage.Typed("Greet the world, and double it with a shift\n\n")).settle();
       app.send(new ReviewMessage.Toggle("OPS.md")).settle();
       app.advance(Duration.ofSeconds(1)).settle();

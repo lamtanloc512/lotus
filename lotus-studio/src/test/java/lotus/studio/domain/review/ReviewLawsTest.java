@@ -99,6 +99,7 @@ class ReviewLawsTest {
                       chosen,
                       message,
                       Optional.empty(),
+                      List.of(),
                       Optional.empty()));
         });
   }
@@ -116,6 +117,8 @@ class ReviewLawsTest {
 
   record Choose(int hunk, int line) implements Step {}
 
+  record Comment(String text) implements Step {}
+
   record Failed(String why) implements Step {}
 
   @Provide
@@ -130,7 +133,10 @@ class ReviewLawsTest {
                 Arbitraries.integers().between(-1, 3), Arbitraries.integers().between(-2, 5))
             .as((h, l) -> (Step) new Choose(h, l));
     var failed = Arbitraries.of("no", "why").map(w -> (Step) new Failed(w));
-    return Arbitraries.oneOf(show, read, toggle, typed, choose, failed).list().ofMaxSize(12);
+    var comment = Arbitraries.strings().ofMaxLength(10).map(t -> (Step) new Comment(t));
+    return Arbitraries.oneOf(show, read, toggle, typed, choose, failed, comment)
+        .list()
+        .ofMaxSize(12);
   }
 
   private static Review run(Review start, List<Step> steps) {
@@ -145,6 +151,7 @@ class ReviewLawsTest {
             case Choose(var hunk, var line) ->
                 hunk < 0 || line < -1 ? r : r.spot(new Review.Spot(hunk, line));
             case Failed(var why) -> r.failed(why);
+            case Comment(var text) -> r.comment(text);
           };
     }
     return r;
@@ -237,6 +244,59 @@ class ReviewLawsTest {
   }
 
   @Property
+  void aCommentIsWrittenOnThePickedLineOfTheShownFile(
+      @ForAll("reviews") Review review, @ForAll("patches") Patch patch, @ForAll String text) {
+    if (review.files().isEmpty() || patch.hunks().isEmpty()) {
+      return;
+    }
+    var file = review.files().getFirst();
+    var read = review.show(file).read(patch).spot(new Review.Spot(0, 0));
+    var written = read.comment(text);
+    if (text.isBlank()) {
+      assertThat(written.comments()).isEmpty();
+    } else {
+      assertThat(written.comments()).hasSize(1);
+      var comment = written.comments().getFirst();
+      assertThat(comment.path()).isEqualTo(file);
+      assertThat(comment.spot()).isEqualTo(new Review.Spot(0, 0));
+      assertThat(written.commitMessage()).contains(comment.text());
+      assertThat(written.commentAt(file, new Review.Spot(0, 0))).contains(comment);
+    }
+  }
+
+  @Property
+  void aCommentNeedsAPickedSpot(@ForAll("reviews") Review review, @ForAll String text) {
+    var picked = review.spot(Review.Spot.hunk(0));
+    var written = picked.comment(text);
+    if (picked.spot().isEmpty()) {
+      assertThat(written.comments()).isEmpty();
+    } else {
+      assertThat(written.comments()).hasSize(text.isBlank() ? 0 : 1);
+    }
+  }
+
+  @Property
+  void onePlaceKeepsOneCommentAndTheyAreOrdered(@ForAll("reviews") Review review) {
+    for (var comment : review.comments()) {
+      assertThat(review.comments().stream().filter(comment::at).count()).isEqualTo(1);
+    }
+    var ordered = new ArrayList<>(review.comments());
+    ordered.sort(Review.Comment.ORDER);
+    assertThat(review.comments()).containsExactlyElementsOf(ordered);
+  }
+
+  @Property
+  void aCommitWithoutCommentsSaysOnlyTheMessage(
+      @ForAll("reviews") Review review, @ForAll String message) {
+    var typed = review.typed(message);
+    if (review.comments().isEmpty()) {
+      assertThat(typed.commitMessage()).isEqualTo(message);
+    } else {
+      assertThat(typed.commitMessage()).contains(message.strip());
+    }
+  }
+
+  @Property
   void typingChangesOnlyTheMessage(@ForAll("reviews") Review review, @ForAll String text) {
     var typed = review.typed(text);
     assertThat(typed.message()).isEqualTo(text);
@@ -320,5 +380,18 @@ class ReviewLawsTest {
     if (after.patch().isEmpty()) {
       assertThat(after.spot()).isEmpty();
     }
+    assertThat(places(after)).hasSameSizeAs(after.comments());
+    for (var comment : after.comments()) {
+      assertThat(after.files()).contains(comment.path());
+      assertThat(comment.text()).isNotBlank();
+    }
+  }
+
+  private static List<String> places(Review review) {
+    var out = new ArrayList<String>();
+    for (var comment : review.comments()) {
+      out.add(comment.path() + "#" + comment.spot());
+    }
+    return out;
   }
 }

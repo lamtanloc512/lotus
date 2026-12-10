@@ -52,6 +52,16 @@ public sealed interface ReviewMessage extends Message {
     }
   }
 
+  /**
+   * {@code text} as the comment on the picked hunk or line of the shown file, replacing what was
+   * there; blank takes the comment away.
+   */
+  record CommentTyped(String text) implements ReviewMessage {
+    public CommentTyped {
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
   /** The files chosen committed with the message written. */
   record Commit() implements ReviewMessage {}
 

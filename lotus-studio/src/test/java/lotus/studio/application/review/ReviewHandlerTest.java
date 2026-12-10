@@ -312,6 +312,46 @@ class ReviewHandlerTest {
   }
 
   @Test
+  void aCommentIsWrittenAtThePickedLineAndGoesWithTheCommit() {
+    var studio = read("A.java");
+    var picked = handler.update(studio, new ReviewMessage.ChooseSpot(0, 0)).state();
+    var written = handler.update(picked, new ReviewMessage.CommentTyped("This repeats a line."));
+
+    assertThat(open(written.state()).comments()).hasSize(1);
+    assertThat(open(written.state()).comments().getFirst().path()).isEqualTo("A.java");
+    assertThat(open(written.state()).commentAt("A.java", new Review.Spot(0, 0)))
+        .hasValueSatisfying(c -> assertThat(c.text()).isEqualTo("This repeats a line."));
+
+    var ready = handler.update(written.state(), new ReviewMessage.Typed("Fix it")).state();
+    var next = handler.update(ready, new ReviewMessage.Commit());
+    assertThat(requests(next))
+        .containsExactly(
+            new ReviewRequest.CommitFiles(
+                ROOT,
+                List.of("A.java"),
+                "Fix it\n\nReviewed:\n\n- A.java:1.1 — This repeats a line.\n"));
+  }
+
+  @Test
+  void aBlankCommentTakesTheOneWrittenAway() {
+    var studio = read("A.java");
+    var picked = handler.update(studio, new ReviewMessage.ChooseSpot(0, 0)).state();
+    var written = handler.update(picked, new ReviewMessage.CommentTyped("Cut this.")).state();
+    var blanked = handler.update(written, new ReviewMessage.CommentTyped(""));
+
+    assertThat(open(blanked.state()).comments()).isEmpty();
+  }
+
+  @Test
+  void aCommentWithNothingPickedWritesNothing() {
+    var studio = read("A.java");
+    var next = handler.update(studio, new ReviewMessage.CommentTyped("Nowhere."));
+
+    assertThat(open(next.state()).comments()).isEmpty();
+    assertThat(asked(next)).isEmpty();
+  }
+
+  @Test
   void theHandlerAsksOnlyRequestsItDeclares() {
     assertThat(handler.asks())
         .containsExactlyInAnyOrder(

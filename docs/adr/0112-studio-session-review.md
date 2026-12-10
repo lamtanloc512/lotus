@@ -33,9 +33,13 @@ done by a performer, so the panel never does I/O (ADR 0110).
   the commit's object id, closes the panel, says the commit in the notice and asks the folder's
   status again. It records the whole index, as git does, so anything already staged goes with these
   files; the panel says so.
+- **A comment is kept on a hunk or a line and goes with the commit.** Picking a line opens one field
+  there: what is typed is a `Review.Comment` (`path`, `spot`, `text`), one per place, blank taking it
+  away. The commit then says the message and, under `Reviewed:`, each comment as `path:hunk.line —
+  text`, so the review reaches the history without a second store to keep in step.
 - **The panel is one value.** `domain.review.Review` holds the files, the one shown, its patch, the
-  hunk or line picked in it, the files chosen for the commit, the message and what failed; its laws
-  are in `ReviewLawsTest`. `Studio.review` is `Optional<Review>`, the shape a dialog has there, and
+  hunk or line picked in it, the comments, the files chosen for the commit, the message and what
+  failed; its laws are in `ReviewLawsTest`. `Studio.review` is `Optional<Review>`, the shape a dialog has there, and
   it is drawn by `ui.review.ReviewView` as files beside the diff with the commit row under them.
   The title bar and the agent's panel each carry the button that opens it.
 
@@ -45,5 +49,6 @@ done by a performer, so the panel never does I/O (ADR 0110).
   own tools, not every byte on disk. The diff still shows disk truth for the files that are listed.
 - Copying is kept honest: the review of a session is one value, its diffs are read when asked for,
   and a frame rebuilds only the rows in view.
-- Line comments on the diff and a review of the whole session written by the agent remain, in that
-  order; see `docs/studio/roadmap.md`.
+- A review of the whole session written by the agent remains; see `docs/studio/roadmap.md`.
+- A comment is one line: it is written in a field, not a Markdown editor, and it cannot be edited
+  after the commit takes it.

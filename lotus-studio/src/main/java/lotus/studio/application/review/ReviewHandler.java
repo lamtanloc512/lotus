@@ -21,8 +21,9 @@ import lotus.studio.domain.review.ReviewMessage;
 /**
  * The review of a session's changes: opening it on the files the agent changed, showing one file's
  * diff read from disk, picking a hunk or a line, choosing the files the commit takes, and
- * committing them with its message. What reads and commits is another feature's: this asks {@link
- * ReviewRequest.ListChanged}, {@link ReviewRequest.ReadDiff} and {@link ReviewRequest.CommitFiles}.
+ * committing them with its message, and the comments written on lines, which the commit carries.
+ * What reads and commits is another feature's: this asks {@link ReviewRequest.ListChanged}, {@link
+ * ReviewRequest.ReadDiff} and {@link ReviewRequest.CommitFiles}.
  *
  * <p>Only one request is out at a time: the review says it is loading until the answer comes, and
  * asks nothing else meanwhile.
@@ -75,6 +76,8 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
           opened.isEmpty() ? Next.of(s) : keep(s, opened.get(), opened.get().toggle(path));
       case ReviewMessage.ToggleAll() ->
           opened.isEmpty() ? Next.of(s) : keep(s, opened.get(), opened.get().toggleAll());
+      case ReviewMessage.CommentTyped(var text) ->
+          opened.isEmpty() ? Next.of(s) : keep(s, opened.get(), opened.get().comment(text));
       case ReviewMessage.Typed(var text) ->
           opened.isEmpty() ? Next.of(s) : keep(s, opened.get(), opened.get().typed(text));
       case ReviewMessage.Commit() -> opened.isEmpty() ? Next.of(s) : commit(s, opened.get());
@@ -158,7 +161,7 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
     return Next.of(
         s.review(Optional.of(asked)),
         Requests.ask(
-            new ReviewRequest.CommitFiles(root.get(), asked.committing(), asked.message()),
+            new ReviewRequest.CommitFiles(root.get(), asked.committing(), asked.commitMessage()),
             ReviewMessage.Committed::new));
   }
 
@@ -175,7 +178,7 @@ public final class ReviewHandler implements Handler<ReviewMessage> {
                         "Committed "
                             + GitRules.shortId(oid)
                             + ": "
-                            + GitRules.summary(review.message())),
+                            + GitRules.summary(review.commitMessage())),
                 Requests.send(new ChangesMessage.Touched())),
         why -> Next.of(s.review(Optional.of(review.failed(why)))));
   }

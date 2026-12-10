@@ -222,6 +222,30 @@ class StudioReviewTest {
   }
 
   @Test
+  void aCommentOnALineGoesWithTheCommit() throws Exception {
+    Files.writeString(project.resolve("a.txt"), "one\ntwo, changed\nthree\n");
+    var app = start("a.txt");
+    app.send(new ReviewMessage.Open("s1")).settle();
+    until(app, s -> s.review().flatMap(r -> r.patch()).isPresent());
+
+    app.send(new ReviewMessage.ChooseSpot(0, 1)).settle();
+    app.send(new ReviewMessage.CommentTyped("Say what changed here.")).settle();
+    app.send(new ReviewMessage.Typed("Change two")).settle();
+    assertThat(app.dump())
+        .contains("Say what changed here.")
+        .contains("1 comment goes with the commit");
+
+    app.send(new ReviewMessage.Commit()).settle();
+    until(app, s -> s.review().isEmpty());
+
+    var message = gitOut(project, "log", "-1", "--format=%B");
+    assertThat(message)
+        .contains("Change two")
+        .contains("Reviewed:")
+        .contains("Say what changed here.");
+  }
+
+  @Test
   void escapingThePanelClosesIt() throws Exception {
     Files.writeString(project.resolve("a.txt"), "one\ntwo, changed\nthree\n");
     var app = start("a.txt");

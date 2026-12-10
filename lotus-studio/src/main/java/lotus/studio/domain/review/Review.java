@@ -1,6 +1,7 @@
 package lotus.studio.domain.review;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -18,8 +19,10 @@ import lotus.git.Patch;
  * #patch} is a diff of the shown file and is there exactly when one was read, which {@link #show}
  * drops; {@link #spot} lies inside that patch; {@link #show} and {@link #toggle} of a file that is
  * not listed change nothing, and {@link #show} of a listed one reads its diff again; {@link #typed}
- * changes only the message; {@link #committable} is exactly something selected, a message that says
- * something, and nothing loading.
+ * changes only the message; a comment names a file of the list, keeps one per place in the order of
+ * file and position, is written only on the picked spot of the shown file, and blank text takes it
+ * away; {@link #committable} is exactly something selected, a message that says something, and
+ * nothing loading.
  *
  * @param session the session whose work this reviews, as the agent names it
  * @param files the files it changed, as the session lists them, relative to the open folder with
@@ -30,6 +33,7 @@ import lotus.git.Patch;
  * @param selected the files the commit takes
  * @param message the commit message being written
  * @param spot the hunk or line picked in the shown diff: one comment attaches there
+ * @param comments the comments written on lines of the changed files, by file and position
  * @param error why the last thing asked failed, or empty
  */
 public record Review(
@@ -41,6 +45,7 @@ public record Review(
     Set<String> selected,
     String message,
     Optional<Spot> spot,
+    List<Comment> comments,
     Optional<String> error) {
 
   /**
@@ -66,6 +71,44 @@ public record Review(
     }
   }
 
+  /**
+   * A note the user wrote on a hunk or a line of a changed file, which the commit carries. Value
+   * type.
+   *
+   * @param path the file, as the review lists it
+   * @param spot the hunk or line it is about
+   * @param text what it says, never blank
+   */
+  public record Comment(String path, Spot spot, String text) {
+    public Comment {
+      Objects.requireNonNull(path, "path");
+      Objects.requireNonNull(spot, "spot");
+      Objects.requireNonNull(text, "text");
+      if (path.isBlank()) {
+        throw new IllegalArgumentException("a comment names a file");
+      }
+      if (text.isBlank()) {
+        throw new IllegalArgumentException("a comment says something");
+      }
+    }
+
+    /** The order they are kept and written in: by file, then by hunk, then by line. */
+    public static final Comparator<Comment> ORDER =
+        Comparator.comparing(Comment::path)
+            .thenComparingInt(c -> c.spot().hunk())
+            .thenComparingInt(c -> c.spot().line());
+
+    /** Whether this comment is about the same place as {@code other}. */
+    public boolean at(Comment other) {
+      return path.equals(other.path()) && spot.equals(other.spot());
+    }
+
+    /** This comment saying {@code text}. */
+    public Comment saying(String text) {
+      return new Comment(path, spot, text);
+    }
+  }
+
   public Review {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(shown, "shown");
@@ -73,6 +116,7 @@ public record Review(
     Objects.requireNonNull(message, "message");
     Objects.requireNonNull(spot, "spot");
     Objects.requireNonNull(error, "error");
+    comments = List.copyOf(sorted(comments));
     files = List.copyOf(new LinkedHashSet<>(files));
     selected = Set.copyOf(new LinkedHashSet<>(selected));
     if (files.isEmpty()) {
@@ -111,6 +155,7 @@ public record Review(
         Set.copyOf(new LinkedHashSet<>(files)),
         "",
         Optional.empty(),
+        List.of(),
         Optional.empty());
   }
 
@@ -122,7 +167,16 @@ public record Review(
       return this;
     }
     return new Review(
-        session, files, Optional.of(file), Optional.empty(), true, selected, message, spot, error);
+        session,
+        files,
+        Optional.of(file),
+        Optional.empty(),
+        true,
+        selected,
+        message,
+        spot,
+        comments,
+        error);
   }
 
   /** The diff {@code patch} of the shown file, read: nothing is loading, and nothing failed. */
@@ -136,32 +190,34 @@ public record Review(
         selected,
         message,
         Optional.empty(),
+        comments,
         Optional.empty());
   }
 
   /** The files {@code listed} left: the ones still changed on disk, in their own order. */
   public Review listed(List<String> listed) {
-    return new Review(session, listed, shown, patch, loading, selected, message, spot, error);
+    return new Review(
+        session, listed, shown, patch, loading, selected, message, spot, comments, error);
   }
 
   /** Waiting for an answer to what was asked, so nothing more is asked until it comes. */
   public Review sent() {
     return loading
         ? this
-        : new Review(session, files, shown, patch, true, selected, message, spot, error);
+        : new Review(session, files, shown, patch, true, selected, message, spot, comments, error);
   }
 
   /** What failed, {@code why}, as the panel says it; nothing is loading any more. */
   public Review failed(String why) {
     return new Review(
-        session, files, shown, patch, false, selected, message, spot, Optional.of(why));
+        session, files, shown, patch, false, selected, message, spot, comments, Optional.of(why));
   }
 
   /** {@code text} as the commit message. */
   public Review typed(String text) {
     return text.equals(message)
         ? this
-        : new Review(session, files, shown, patch, loading, selected, text, spot, error);
+        : new Review(session, files, shown, patch, loading, selected, text, spot, comments, error);
   }
 
   /** {@code file} in the commit, or out of it; nothing if it is not listed. */
@@ -173,7 +229,7 @@ public record Review(
     if (!next.remove(file)) {
       next.add(file);
     }
-    return new Review(session, files, shown, patch, loading, next, message, spot, error);
+    return new Review(session, files, shown, patch, loading, next, message, spot, comments, error);
   }
 
   /** Every file in the commit, or none when they all are already. */
@@ -187,6 +243,7 @@ public record Review(
         allSelected() ? Set.of() : Set.copyOf(files),
         message,
         spot,
+        comments,
         error);
   }
 
@@ -196,7 +253,7 @@ public record Review(
       return this;
     }
     return new Review(
-        session, files, shown, patch, loading, selected, message, Optional.of(at), error);
+        session, files, shown, patch, loading, selected, message, Optional.of(at), comments, error);
   }
 
   /** The files the commit takes, in the order they are listed. */
@@ -208,6 +265,71 @@ public record Review(
       }
     }
     return List.copyOf(out);
+  }
+
+  /** The comments on {@code file}, in the order they are kept in. */
+  public List<Comment> comments(String file) {
+    var out = new ArrayList<Comment>();
+    for (var comment : comments) {
+      if (comment.path().equals(file)) {
+        out.add(comment);
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  /** What {@code file}'s {@code at} says, or nothing when no comment is there. */
+  public Optional<Comment> commentAt(String file, Spot at) {
+    var wanted = new Comment(file, at, "said");
+    for (var comment : comments) {
+      if (comment.at(wanted)) {
+        return Optional.of(comment);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * {@code text} as the comment on the shown file's picked spot, replacing what was there; blank
+   * text takes the comment away. Nothing is picked, so nothing is written, without a spot.
+   */
+  public Review comment(String text) {
+    if (shown.isEmpty() || spot.isEmpty()) {
+      return this;
+    }
+    var file = shown.get();
+    var at = spot.get();
+    var next = new ArrayList<>(comments);
+    next.removeIf(existing -> existing.path().equals(file) && existing.spot().equals(at));
+    if (!text.isBlank()) {
+      next.add(new Comment(file, at, text));
+    }
+    return new Review(session, files, shown, patch, loading, selected, message, spot, next, error);
+  }
+
+  /**
+   * What the commit says: the message, then the comments written, each as {@code path:line — text}
+   * under a line that names them, so the commit carries the review.
+   */
+  public String commitMessage() {
+    if (comments.isEmpty()) {
+      return message;
+    }
+    var said = new StringBuilder(message.strip());
+    if (!said.isEmpty()) {
+      said.append("\n\n");
+    }
+    said.append("Reviewed:\n");
+    for (var comment : comments) {
+      said.append("\n- ")
+          .append(comment.path())
+          .append(':')
+          .append(comment.spot().hunk() + 1)
+          .append(comment.spot().line() < 0 ? "" : "." + (comment.spot().line() + 1))
+          .append(" — ")
+          .append(comment.text());
+    }
+    return said.append('\n').toString();
   }
 
   /** Whether every listed file is in the commit. */
@@ -229,5 +351,16 @@ public record Review(
       return false;
     }
     return at.line() < patch.hunks().get(at.hunk()).lines().size();
+  }
+
+  /** {@code comments} in the order they are kept in, each place once: the last said of it wins. */
+  private static List<Comment> sorted(List<Comment> comments) {
+    var out = new ArrayList<Comment>(comments.size());
+    for (var comment : comments) {
+      out.removeIf(existing -> existing.at(comment));
+      out.add(comment);
+    }
+    out.sort(Comment.ORDER);
+    return out;
   }
 }
