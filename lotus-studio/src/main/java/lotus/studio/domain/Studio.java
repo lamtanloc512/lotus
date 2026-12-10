@@ -9,6 +9,7 @@ import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.quickopen.QuickOpen;
+import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.tasks.Tasks;
 import lotus.studio.domain.terminal.Terminals;
@@ -30,6 +31,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param encoding Reopen or Save with Encoding, while it is open
  * @param terminals the terminal panel under the editor
  * @param tasks the task runner
+ * @param find the find bar and the project search
  * @param notice a line for the user, or empty
  */
 public record Studio(
@@ -44,6 +46,7 @@ public record Studio(
     Optional<EncodingPicker> encoding,
     Terminals terminals,
     Tasks tasks,
+    Finding find,
     String notice) {
 
   public Studio {
@@ -57,6 +60,7 @@ public record Studio(
     Objects.requireNonNull(encoding, "encoding");
     Objects.requireNonNull(terminals, "terminals");
     Objects.requireNonNull(tasks, "tasks");
+    Objects.requireNonNull(find, "find");
     Objects.requireNonNull(notice, "notice");
   }
 
@@ -74,6 +78,7 @@ public record Studio(
         Optional.empty(),
         Terminals.NONE,
         Tasks.NONE,
+        Finding.NONE,
         "");
   }
 
@@ -100,6 +105,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -116,6 +122,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -132,6 +139,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -148,6 +156,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         n);
   }
 
@@ -164,6 +173,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -180,6 +190,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -196,6 +207,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -212,6 +224,7 @@ public record Studio(
         encoding,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -228,6 +241,7 @@ public record Studio(
         p,
         terminals,
         tasks,
+        find,
         notice);
   }
 
@@ -244,6 +258,7 @@ public record Studio(
         encoding,
         t,
         tasks,
+        find,
         notice);
   }
 
@@ -260,6 +275,24 @@ public record Studio(
         encoding,
         terminals,
         t,
+        find,
+        notice);
+  }
+
+  public Studio find(Finding f) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        f,
         notice);
   }
 }
