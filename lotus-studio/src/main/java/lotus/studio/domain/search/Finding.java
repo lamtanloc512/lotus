@@ -36,6 +36,11 @@ public record Finding(FindBar bar, ProjectSearch project, Optional<Reveal> revea
     return new Finding(bar, p, reveal, tokens);
   }
 
+  /** No range to select: an editor made from now on opens where it would without one. */
+  public Finding unrevealed() {
+    return new Finding(bar, project, Optional.empty(), tokens);
+  }
+
   /** {@code range} of {@code file} to select, with a new token. */
   public Finding reveal(Path file, TextRange range) {
     return new Finding(bar, project, Optional.of(new Reveal(file, range, tokens + 1)), tokens + 1);

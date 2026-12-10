@@ -108,10 +108,14 @@ public final class FindRules {
     return s.find(f.bar(f.bar().replace(text)));
   }
 
-  /** The bar closed; what it finds is kept for the next time it opens. */
+  /**
+   * The bar closed; what it finds is kept for the next time it opens, and the match it selected is
+   * no longer asked of editors, so one made later (a new pane, a tab opened again) does not select
+   * it.
+   */
   public static Studio close(Studio s) {
     var f = s.find();
-    return s.find(f.bar(f.bar().open(false)));
+    return s.find(f.bar(f.bar().open(false)).unrevealed());
   }
 
   /** The matches of the bar's find in {@code text}, at most {@link #COUNTED}, or why none. */

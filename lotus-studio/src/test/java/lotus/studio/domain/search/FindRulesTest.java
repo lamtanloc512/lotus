@@ -105,6 +105,16 @@ class FindRulesTest {
     assertThat(s.find().bar().find()).isEqualTo(find);
   }
 
+  /** Law: closing forgets the match the bar asked editors to select, and never reuses its token. */
+  @Property
+  void closingForgetsTheReveal(@ForAll("texts") String body) {
+    var s = FindRules.typed(FindRules.show(with(body), false), "ab");
+    int tokens = s.find().tokens();
+    var closed = FindRules.close(s);
+    assertThat(closed.find().reveal()).isEmpty();
+    assertThat(closed.find().tokens()).isEqualTo(tokens);
+  }
+
   /**
    * Law: searching in a selection finds only matches inside it, and switching it twice searches the
    * whole file again.
