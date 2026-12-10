@@ -35,12 +35,16 @@ public final class FindRules {
   }
 
   /**
-   * The bar opened, its replace row shown when {@code replacing}: a selection on one line becomes
-   * the find text and its first match from the selection's start is selected.
+   * The bar opened, its replace row shown when {@code replacing}; with nothing typed yet it starts
+   * with the options the settings name ({@link #defaults}), else it keeps its find: a selection on
+   * one line becomes the find text and its first match from the selection's start is selected.
    */
   public static Studio show(Studio s, boolean replacing) {
     var f = s.find();
-    var from = f.bar().open() ? f.bar() : f.bar().find(f.bar().find().options(defaults(s)));
+    var from =
+        f.bar().open() || !f.bar().find().isEmpty()
+            ? f.bar()
+            : f.bar().find(f.bar().find().options(defaults(s)));
     var bar = from.open(true).replacing(replacing);
     var seed = doc(s).flatMap(FindRules::selected);
     var shown = s.find(f.bar(seed.map(t -> bar.find(bar.find().text(t))).orElse(bar)));
