@@ -25,12 +25,12 @@ viện là kéo theo cả agent.
 | 5 | Thanh trạng thái (vị trí con trỏ, vùng chọn, ngôn ngữ, bảng mã, kiểu xuống dòng, thụt lề, thông báo); file mở ra ở đầu file; đọc file theo UTF-16 khi có dấu BOM, rồi UTF-8, không được thì Windows 1252, lưu lại đúng bảng mã đã đọc (từ chối và nêu tên ký tự khi có ký tự không mã hoá được); Reopen và Save with Encoding từ thanh trạng thái; ảnh mở trong tab riêng, phóng to thu nhỏ được | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, đặt trong `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | File đang mở tự cập nhật theo đĩa: tab chưa sửa nhận nội dung mới, tab đang sửa hỏi Reload hay Keep Mine, file bị xoá thì tab giữ nguyên nội dung và lưu sẽ ghi lại file; watcher theo dõi cả thư mục của các file đang mở | `Pad` (phần nạp lại), `Unsaved` |
 | 14 | Panel terminal dưới editor (`` ⌃` `` bật tắt, `` ⌃⇧` `` mở shell mới; nhiều tab, cuộn lại lịch sử, kéo để đổi cỡ), Run Task ⇧⌘R với script `package.json`, Maven, Gradle, make, Cargo, Go và Python của dự án, Run Tests, Rerun Last Task; task chạy với biến môi trường của login shell; output được phân tích ngoài UI thread, mỗi frame nhiều nhất một màn hình | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
+| 9 | Tìm và thay: thanh tìm trên file đang mở (⌘F, ⌥⌘F kèm ô thay; ⌘G và ⇧⌘G đi vòng trong file; phân biệt hoa thường, nguyên từ, biểu thức chính quy; chỗ khớp được tô và đếm; Replace và Replace All sửa ngay trong tab, hoàn tác được), và trang Search ở thanh bên (⇧⌘F): tìm trong các file của thư mục đang mở đúng như Go to File liệt kê, chạy ngoài UI thread khi ngừng gõ, có giới hạn số file, cỡ file và số kết quả, dừng khi câu tìm đổi; kết quả nhóm theo file, bấm vào thì mở đúng chỗ khớp; Replace All sửa tab đang mở trong bộ nhớ và ghi lại các file khác đúng bảng mã và kiểu xuống dòng của chúng | `FindBar`, `ProjectSearch`, `text/Search` | kết quả tìm |
 
 ## Tiếp theo, theo thứ tự
 
 | Bước | Nội dung | Lấy từ `lotus-pad` | Từ bên ngoài |
 |---|---|---|---|
-| 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
 | 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Chia khung (split pane) | `Panes` | |

@@ -18,17 +18,20 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.ui.picture.PictureView;
+import lotus.studio.ui.search.FindBarView;
 
 /**
  * The editor beside the folder panel: a strip of tabs over the file shown, a bar asking whether to
  * save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer from
  * the editor too, and a bar when the shown file changed on disk while edited (Reload or Keep Mine)
- * or is gone from the disk. Each file is coloured by its language in the worn look's syntax
- * colours, so wearing another theme recolours the open files. Each file's editor is keyed by its
- * path, so a file opens at its top and keeps its caret, scroll and undo while another tab is shown;
- * the caret is sent to the state for the status bar. A picture shows in its own tab. Pure view.
+ * or is gone from the disk, and the find bar while open ({@link FindBarView}). Each file is
+ * coloured by its language in the worn look's syntax colours, so wearing another theme recolours
+ * the open files. Each file's editor is keyed by its path, so a file opens at its top and keeps its
+ * caret, scroll and undo while another tab is shown; the caret is sent to the state for the status
+ * bar. A picture shows in its own tab. Pure view.
  */
 public final class EditorView {
 
@@ -51,6 +54,7 @@ public final class EditorView {
     e.asking().flatMap(e::tab).ifPresent(tab -> rows.add(asking(tab, k)));
     if (shown instanceof Tab.Doc d) {
       disk(d, k).ifPresent(rows::add);
+      FindBarView.bar(s, k).ifPresent(rows::add);
     }
     rows.add(body(shown, s, k));
     @SuppressWarnings("unchecked")
@@ -218,30 +222,34 @@ public final class EditorView {
             Optional.of(ink.withAlpha(0.3)),
             Optional.of(syntax.guides().orElse(ink.withAlpha(0.12))));
     var file = d.file();
-    return k.ui()
-        .editor(d.text(), c -> (Message) new EditorMessage.Edit(file, c))
-        .onCaret(at -> new EditorMessage.Caret(file, at))
-        .label(d.name())
-        .style(style)
-        .gutter(gutter)
-        .highlight(Languages.highlighter(language, syntax))
-        .indent(d.indent().opens(language.opens()).guides(guides))
-        .syntax(language.syntax(true))
-        .lists(language.name().equals("Markdown"))
-        .matchStyle(
-            Style.empty()
-                .background(page.isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
-        .options(EditorOptions.DEFAULT.colors(colors))
-        .autofocus(true)
-        .captures(
-            s.editors().asking().isPresent()
-                ? Map.of(
-                    "escape",
-                    (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
-                    "enter",
-                    (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
-                : Map.of())
-        .grow(1)
-        .key("doc:" + file);
+    var editor =
+        k.ui()
+            .editor(d.text(), c -> (Message) new EditorMessage.Edit(file, c))
+            .onCaret(at -> new EditorMessage.Caret(file, at))
+            .label(d.name())
+            .style(style)
+            .gutter(gutter)
+            .highlight(Languages.highlighter(language, syntax))
+            .indent(d.indent().opens(language.opens()).guides(guides))
+            .syntax(language.syntax(true))
+            .lists(language.name().equals("Markdown"))
+            .matchStyle(
+                Style.empty()
+                    .background(
+                        page.isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
+            .options(EditorOptions.DEFAULT.colors(colors))
+            .autofocus(true)
+            .captures(
+                s.editors().asking().isPresent()
+                    ? Map.of(
+                        "escape",
+                        (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
+                        "enter",
+                        (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
+                    : s.find().bar().open()
+                        ? Map.of("escape", (Message) new FindMessage.Close())
+                        : Map.of())
+            .grow(1);
+    return FindBarView.decorate(editor, s, d, k).key("doc:" + file);
   }
 }

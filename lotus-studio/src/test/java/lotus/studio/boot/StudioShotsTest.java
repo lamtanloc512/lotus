@@ -27,6 +27,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.search.Phase;
+import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -39,9 +41,9 @@ import org.junit.jupiter.api.Test;
  * picker open, a folder open with two folders unfolded, the command palette open and filtered, Go
  * to File empty and filtered, ⌘K waiting for its second stroke, and the picker after ↓ ↓ wearing
  * another theme, then a Java file in four looks, the status bar of a Windows 1252 file, its
- * encoding picker, a picture fitted and at its own size, a file changed on disk and gone, Run Task
- * listing a Makefile's targets, and the terminal panel with a finished task's output. Skipped
- * without the property.
+ * encoding picker, a picture fitted and at its own size, a file changed on disk and gone, the find
+ * bar finding and replacing, the Search page with results, Run Task listing a Makefile's targets,
+ * and the terminal panel with a finished task's output. Skipped without the property.
  */
 @QuarkusTest
 class StudioShotsTest {
@@ -114,6 +116,30 @@ class StudioShotsTest {
           .settle()
           .advance(Duration.ofSeconds(1))
           .settle();
+      app.send(
+              new EditorMessage.Open(here.resolve("src/main/java/lotus/studio/domain/Studio.java")))
+          .settle();
+      app.key("mod-f").settle().type("notice").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-find", app, text);
+      app.key("mod-g").settle().key("mod-alt-f").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-find-replace", app, text);
+      app.key("escape").settle();
+      app.key("mod-shift-f").settle().type("Finding").key("enter").settle();
+      var searched = Instant.now().plus(Duration.ofSeconds(30));
+      while (!(app.state().find().project().phase() instanceof Phase.Done)
+          && Instant.now().isBefore(searched)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle();
+        Thread.sleep(20);
+      }
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-search", app, text);
+      app.send(new ProjectSearchMessage.Hide()).settle();
       app.send(new EditorMessage.Open(latin)).settle().key("down").key("end").settle();
       write(out, "studio-status", app, text);
       app.clickOn("Windows 1252").settle().advance(Duration.ofSeconds(1)).settle();

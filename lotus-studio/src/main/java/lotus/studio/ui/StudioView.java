@@ -20,6 +20,7 @@ import lotus.studio.ui.editor.EditorView;
 import lotus.studio.ui.encoding.EncodingPickerView;
 import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.quickopen.QuickOpenView;
+import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.status.StatusBarView;
 import lotus.studio.ui.tasks.TasksView;
 import lotus.studio.ui.terminal.TerminalView;
@@ -52,7 +53,7 @@ public final class StudioView {
             .grow(1)
             .background(t.background());
     var layers = new ArrayList<Node.Keyed<Message>>();
-    layers.add(withPanel(s, k, ui.row(FolderView.panel(s, k), EditorView.pane(s, k, page))));
+    layers.add(withPanel(s, k, ui.row(sidebar(s, k), EditorView.pane(s, k, page))));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));
     PaletteView.layer(s, k).ifPresent(l -> layers.add(l.key("palette")));
@@ -60,6 +61,11 @@ public final class StudioView {
     TasksView.layer(s, k).ifPresent(l -> layers.add(l.key("tasks")));
     PaletteView.waiting(s, k).ifPresent(l -> layers.add(l.key("waiting")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
+  }
+
+  /** The sidebar: the Search page while shown, else the folder panel. */
+  private static Node<Message> sidebar(Studio s, Kit<Message> k) {
+    return SearchView.panel(s, k).orElseGet(() -> FolderView.panel(s, k));
   }
 
   /**
