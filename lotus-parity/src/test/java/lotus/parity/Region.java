@@ -108,8 +108,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
           .toList();
 
   /**
-   * The commands both apps have that the Keymap section lists first; the rest of its list differs
-   * until Studio has the agent's commands.
+   * The commands both apps have that the Keymap section shows without scrolling; the agent's other
+   * commands sit lower in Lotuspad's list than in Studio's, below the section's fold.
    */
   private static List<String> sharedCommands() {
     return List.of(
@@ -124,7 +124,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
         "file.rename",
         "file.reveal",
         "file.reveal-in-project",
-        "file.open-terminal");
+        "file.open-terminal",
+        "agent.stop");
   }
 
   /**

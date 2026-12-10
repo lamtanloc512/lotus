@@ -206,7 +206,7 @@ public final class StudioCommands {
                     "Agent",
                     s -> Optional.of(new SettingsMessage.ShowAt(Setting.Section.MODEL))),
                 Command.when(
-                    "agent.review",
+                    "review.open",
                     "Review Session Changes",
                     "Agent",
                     s ->
@@ -886,6 +886,9 @@ public final class StudioCommands {
                 List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
                 List.of("git.files", "mod-shift-e", "mod-shift-e"),
                 List.of("git.panel", "ctrl-shift-g", "ctrl-shift-g"),
+                List.of("agent.toggle", "mod-shift-slash", "mod-shift-slash"),
+                List.of("agent.show", "mod-shift-a", "mod-shift-a"),
+                List.of("agent.stop", "mod-alt-period", "mod-alt-period"),
                 List.of("code.complete", "ctrl-space", "ctrl-space"),
                 List.of("code.next-problem", "f8", "f8"),
                 List.of("code.definition", "f12", "f12"),
