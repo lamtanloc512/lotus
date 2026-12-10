@@ -1,0 +1,174 @@
+package lotus.studio.domain.workspace;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import lotus.api.Indent;
+import lotus.api.Position;
+import lotus.api.Rope;
+import lotus.api.Viewport;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Contents;
+import lotus.studio.domain.editor.Editors;
+import lotus.studio.domain.editor.OnDisk;
+import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.search.ProjectSearchMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
+
+/**
+ * How the window is kept and found again. Pure functions.
+ *
+ * <p>Laws ({@code WorkspaceRulesTest}): restoring the snapshot of a window with its files as they
+ * are opens the same tabs in the same order, with the same carets and the same file shown; an
+ * unsaved file kept is open again with its text, still unsaved against the disk; restoring never
+ * closes or changes a tab already open, except to put a kept unsaved text in it.
+ */
+public final class WorkspaceRules {
+
+  private WorkspaceRules() {}
+
+  /** The window of {@code s} as it is now. */
+  public static Snapshot snapshot(Studio s) {
+    var tabs = new ArrayList<Snapshot.FileTab>();
+    var views = s.workbench().views();
+    for (var t : s.editors().tabs()) {
+      var caret = t instanceof Tab.Doc d ? d.caret() : Tab.Doc.START;
+      tabs.add(
+          new Snapshot.FileTab(
+              t.file(),
+              caret.anchor(),
+              caret.index(),
+              views.getOrDefault(t.file(), Viewport.START)));
+    }
+    var root = s.folder().root();
+    var unfolded = s.folder().open().stream().filter(p -> root.filter(p::startsWith).isPresent());
+    return new Snapshot(
+        tabs,
+        s.editors().shown(),
+        unfolded.collect(Collectors.toSet()),
+        s.terminals().open(),
+        s.terminals().height(),
+        s.find().project().shown());
+  }
+
+  /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
+  public static List<Unsaved.Kept> unsaved(Studio s) {
+    var out = new ArrayList<Unsaved.Kept>();
+    for (var t : s.editors().tabs()) {
+      if (t instanceof Tab.Doc d && d.dirty()) {
+        out.add(new Unsaved.Kept(d.file(), d.text(), d.eol(), d.caret().index(), d.charset()));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * {@code s} with what was found for its folder open again, and the messages that bring the panels
+   * back. A tab already open stays as it is, but takes a kept unsaved text.
+   */
+  public static Restoring restored(Studio s, Found found) {
+    var e = s.editors();
+    var w = s.workbench();
+    var tabs = new ArrayList<>(e.tabs());
+    var then = new ArrayList<Message>();
+    Optional<Path> shown = e.shown();
+    for (var snap : found.snapshot().stream().toList()) {
+      for (var ft : snap.tabs()) {
+        if (open(tabs, ft.file()) >= 0 || !found.files().containsKey(ft.file())) {
+          continue;
+        }
+        Tab tab =
+            switch (found.files().get(ft.file())) {
+              case Contents.Text(var text, var eol, var charset) -> {
+                var d = Tab.Doc.read(ft.file(), text, eol, charset);
+                yield d.caret(at(text, ft.anchor(), ft.caret()));
+              }
+              case Contents.Picture(var image, var size) ->
+                  new Tab.Picture(ft.file(), image, size, 0);
+              case Contents.Unreadable(var why) -> new Tab.Other(ft.file(), why);
+            };
+        tabs.add(tab);
+        if (tab instanceof Tab.Doc d) {
+          w = w.restore(ft.file(), d.caret().anchor(), d.caret().index(), ft.view());
+        }
+      }
+      if (snap.shown().filter(f -> open(tabs, f) >= 0).isPresent()) {
+        shown = snap.shown();
+      }
+      for (var dir : snap.unfolded()) {
+        if (!s.folder().open().contains(dir)
+            && s.folder().root().filter(dir::startsWith).isPresent()) {
+          then.add(new FilesMessage.Toggle(dir));
+        }
+      }
+      if (snap.terminal() && !s.terminals().open()) {
+        then.add(new TerminalMessage.Toggle());
+      }
+      if (snap.search() && !s.find().project().shown()) {
+        then.add(new ProjectSearchMessage.Show());
+      }
+    }
+    for (var k : found.unsaved()) {
+      var kept = k.kept();
+      var text = kept.text();
+      var caret = at(text, kept.caret(), kept.caret());
+      int i = open(tabs, kept.file());
+      if (i >= 0 && tabs.get(i) instanceof Tab.Doc d) {
+        if (d.caret().index() == kept.caret()) {
+          caret = at(text, d.caret().anchor(), kept.caret());
+        }
+        tabs.set(i, d.text(text).caret(caret));
+      } else if (i < 0) {
+        var disk = k.disk();
+        tabs.add(
+            new Tab.Doc(
+                kept.file(),
+                text,
+                disk.map(Contents.Text::text).orElse(Rope.empty()),
+                kept.eol(),
+                Indent.detect(text, Tab.Doc.DEFAULT_INDENT),
+                kept.charset(),
+                caret,
+                disk.isPresent() ? OnDisk.SAME : new OnDisk.Gone()));
+      }
+      var view = w.views().getOrDefault(kept.file(), Viewport.START);
+      w = w.restore(kept.file(), caret.anchor(), caret.index(), view);
+    }
+    if (shown.isEmpty() && !tabs.isEmpty()) {
+      shown = Optional.of(tabs.getFirst().file());
+    }
+    var editors = new Editors(tabs, shown, e.asking());
+    var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
+    var terminals =
+        height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());
+    return new Restoring(s.editors(editors).workbench(w).terminals(terminals), then);
+  }
+
+  /** {@code s} and the messages that follow it, sent to the features they belong to. */
+  public record Restoring(Studio state, List<Message> then) {
+    public Restoring {
+      then = List.copyOf(then);
+    }
+  }
+
+  /** The caret at {@code caret} with the selection from {@code anchor}, both kept in the text. */
+  public static Position at(Rope text, int anchor, int caret) {
+    int c = Math.clamp(caret, 0, text.length());
+    int a = Math.clamp(anchor, 0, text.length());
+    int line = text.lineOf(c);
+    return new Position(line + 1, c - text.lineStart(line) + 1, c, Math.abs(c - a), a);
+  }
+
+  private static int open(List<Tab> tabs, Path file) {
+    for (int i = 0; i < tabs.size(); i++) {
+      if (tabs.get(i).file().equals(file)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+}

@@ -1,6 +1,7 @@
 package lotus.studio.domain.editor;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -71,6 +72,51 @@ public sealed interface EditorMessage extends Message {
     public Moved {
       Objects.requireNonNull(from, "from");
       Objects.requireNonNull(to, "to");
+    }
+  }
+
+  /**
+   * The {@code .editorconfig} properties of {@code file}, read to save it: the first step of a
+   * save; its tab closes after when {@code thenClose}.
+   */
+  record Configured(Path file, Map<String, String> config, boolean thenClose)
+      implements EditorMessage {
+    public Configured {
+      Objects.requireNonNull(file, "file");
+      config = Map.copyOf(config);
+    }
+  }
+
+  /**
+   * {@code file}'s text as it was when the save asked for it ({@code before}), formatted, or empty
+   * when nothing formats it: the second step of a save.
+   */
+  record Formatted(
+      Path file,
+      Rope before,
+      Map<String, String> config,
+      boolean thenClose,
+      Result<Optional<Rope>> formatted)
+      implements EditorMessage {
+    public Formatted {
+      Objects.requireNonNull(file, "file");
+      Objects.requireNonNull(before, "before");
+      config = Map.copyOf(config);
+    }
+  }
+
+  /**
+   * The {@code .editorconfig} properties of {@code file}, just opened: its indent and line break.
+   */
+  record Shaped(Path file, Result<Map<String, String>> config) implements EditorMessage {}
+
+  /**
+   * Typing rested in {@code file} while it held {@code text}: write it as it is, if it still does.
+   */
+  record Autosave(Path file, Rope text) implements EditorMessage {
+    public Autosave {
+      Objects.requireNonNull(file, "file");
+      Objects.requireNonNull(text, "text");
     }
   }
 

@@ -5,6 +5,7 @@ import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -22,6 +23,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.settings.SettingsFile;
 import lotus.studio.ui.StudioView;
@@ -54,7 +56,7 @@ final class StudioBeans {
   /**
    * A program from the settings on disk now; a new one each time it is asked for. The folder open
    * last is opened again by sending {@link FilesMessage.Open} through the dispatcher before the
-   * first frame.
+   * first frame, which brings back what was kept for it; with no folder, what was kept for none.
    */
   @Produces
   @Dependent
@@ -65,6 +67,12 @@ final class StudioBeans {
     for (var folder : initial.settings().folder().stream().toList()) {
       var opened = dispatcher.update(start.state(), new FilesMessage.Open(folder));
       start = Next.of(opened.state(), start.cmd().combine(opened.cmd()));
+    }
+    if (initial.settings().folder().isEmpty()) {
+      start =
+          Next.of(
+              start.state(),
+              start.cmd().combine(Requests.send(new WorkspaceMessage.Load(Optional.empty()))));
     }
     return Program.of(
         start.state(), dispatcher.bind(start.cmd()), StudioView::view, dispatcher::run);

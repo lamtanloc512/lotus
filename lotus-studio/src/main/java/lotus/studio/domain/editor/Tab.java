@@ -77,6 +77,14 @@ public sealed interface Tab {
       return new Doc(file, text, s, eol, indent, charset, caret, onDisk);
     }
 
+    public Doc eol(String e) {
+      return new Doc(file, text, saved, e, indent, charset, caret, onDisk);
+    }
+
+    public Doc indent(Indent i) {
+      return new Doc(file, text, saved, eol, i, charset, caret, onDisk);
+    }
+
     public Doc charset(String c) {
       return new Doc(file, text, saved, eol, indent, c, caret, onDisk);
     }

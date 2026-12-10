@@ -9,6 +9,7 @@ import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -20,6 +21,7 @@ import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.files.FileSymbols;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
@@ -32,8 +34,9 @@ import lotus.studio.ui.search.FindBarView;
  * coloured by its language in the worn look's syntax colours, so wearing another theme recolours
  * the open files. Each file's editor is keyed by its path, so a file opens at its top and keeps its
  * caret, scroll and undo while another tab is shown; the caret is sent to the state for the status
- * bar. A picture shows in its own tab. Each tab shows its file's picture, as the folder panel does.
- * Pure view.
+ * bar, and what is on screen to the workbench, so the window can be left and found again; an editor
+ * the workbench asks to be as it was left puts its selection, folds and scroll back once. A picture
+ * shows in its own tab. Each tab shows its file's picture, as the folder panel does. Pure view.
  */
 public final class EditorView {
 
@@ -228,6 +231,7 @@ public final class EditorView {
         k.ui()
             .editor(d.text(), c -> (Message) new EditorMessage.Edit(file, c))
             .onCaret(at -> new EditorMessage.Caret(file, at))
+            .onView(v -> new WorkspaceMessage.Viewed(file, v))
             .label(d.name())
             .style(style)
             .gutter(gutter)
@@ -252,6 +256,17 @@ public final class EditorView {
                         ? Map.of("escape", (Message) new FindMessage.Close())
                         : Map.of())
             .grow(1);
+    var restore = s.workbench().restoring().get(file);
+    if (restore != null) {
+      editor =
+          editor.restore(
+              new TextRange(
+                  Math.min(restore.anchor(), restore.caret()),
+                  Math.max(restore.anchor(), restore.caret())),
+              restore.caret() < restore.anchor(),
+              restore.view(),
+              "restore:" + restore.token());
+    }
     return FindBarView.decorate(editor, s, d, k).key("doc:" + file);
   }
 }

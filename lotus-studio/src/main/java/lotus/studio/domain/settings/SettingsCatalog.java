@@ -1,0 +1,188 @@
+package lotus.studio.domain.settings;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
+/**
+ * Every setting the Settings page lists and a search finds, in page order. Pure data.
+ *
+ * <p>Laws ({@code SettingsCatalogLawsTest}): keys are unique; every default is a value its setting
+ * allows and is what the default settings hold; writing a setting and reading it back gives the
+ * value written, made one it allows; writing one setting changes no other.
+ */
+public final class SettingsCatalog {
+
+  private SettingsCatalog() {}
+
+  /** Every setting, section by section, in the order they show. */
+  public static final List<Setting> ALL = all();
+
+  private static final Map<String, Setting> BY_KEY = byKey();
+
+  /** The setting {@code key}, if there is one. */
+  public static Optional<Setting> find(String key) {
+    return Optional.ofNullable(key == null ? null : BY_KEY.get(key.strip()));
+  }
+
+  /** The settings in {@code section}, in order. */
+  public static List<Setting> on(Setting.Section section) {
+    return ALL.stream().filter(s -> s.section() == section).toList();
+  }
+
+  /** The settings {@code query} finds, in page order; none for a blank query. */
+  public static List<Setting> search(String query) {
+    return query.isBlank() ? List.of() : ALL.stream().filter(s -> s.matches(query)).toList();
+  }
+
+  /** {@code s} with {@code key} at {@code value}; {@code s} itself when there is no such key. */
+  public static Settings set(Settings s, String key, String value) {
+    return find(key).map(x -> x.set(s, value)).orElse(s);
+  }
+
+  private static List<Setting> all() {
+    var g = Setting.Section.GENERAL;
+    var e = Setting.Section.EDITOR;
+    var p = Setting.Section.PANELS;
+    var out = new ArrayList<Setting>();
+    out.add(
+        flag(
+            "session.restore_unsaved_buffers",
+            g,
+            "Workspace restoration",
+            "Keep unsaved files on quit",
+            "Quitting keeps them and opens them again next time, instead of asking first.",
+            s -> s.saving().hotExit(),
+            (s, x) -> s.saving(s.saving().hotExit(x))));
+    out.add(
+        choice(
+            "restore_on_startup",
+            g,
+            "Workspace restoration",
+            "Restore on startup",
+            "Opening a folder brings back its open files with their carets and scroll, and the"
+                + " panels as you left them.",
+            List.of(
+                new Setting.Option("last_session", "Last session"),
+                new Setting.Option("none", "Nothing")),
+            s -> s.saving().restore() ? "last_session" : "none",
+            (s, x) -> s.saving(s.saving().restore(x.equals("last_session")))));
+    out.add(
+        choice(
+            "format_on_save",
+            e,
+            "Formatting",
+            "Format on save",
+            "The file's language server formats it as it is saved. No language server runs yet,"
+                + " so a save goes on without it.",
+            List.of(new Setting.Option("on", "On"), new Setting.Option("off", "Off")),
+            s -> s.saving().format() ? "on" : "off",
+            (s, x) -> s.saving(s.saving().format(x.equals("on")))));
+    out.add(
+        flag(
+            "remove_trailing_whitespace_on_save",
+            e,
+            "Formatting",
+            "Trim trailing whitespace",
+            "A save takes the spaces and tabs off the ends of lines. A file's .editorconfig has the"
+                + " last word.",
+            s -> s.saving().trim(),
+            (s, x) -> s.saving(s.saving().trim(x))));
+    out.add(
+        flag(
+            "ensure_final_newline_on_save",
+            e,
+            "Formatting",
+            "End with a line break",
+            "A save ends the file with a line break. A file's .editorconfig has the last word.",
+            s -> s.saving().finalNewline(),
+            (s, x) -> s.saving(s.saving().finalNewline(x))));
+    out.add(
+        choice(
+            "autosave",
+            e,
+            "Auto save",
+            "Auto save",
+            "Save a file a second after typing rests in it, as it is.",
+            List.of(
+                new Setting.Option("off", "Off"),
+                new Setting.Option("after_delay", "After a delay")),
+            s -> s.saving().autosave() ? "after_delay" : "off",
+            (s, x) -> s.saving(s.saving().autosave(x.equals("after_delay")))));
+    out.add(
+        flag(
+            "project_panel.compact_packages",
+            p,
+            "Project panel",
+            "Compact packages",
+            "Chains of single folders in a source root show as one package row.",
+            Settings::compactPackages,
+            Settings::compactPackages));
+    out.add(
+        flag(
+            "project_panel.show_node_modules",
+            p,
+            "Project panel",
+            "Show node_modules",
+            "Show a project's node_modules folder among its files; its packages are always under"
+                + " External Libraries.",
+            Settings::nodeModules,
+            Settings::nodeModules));
+    return List.copyOf(out);
+  }
+
+  private static Setting flag(
+      String key,
+      Setting.Section section,
+      String group,
+      String title,
+      String about,
+      Function<Settings, Boolean> read,
+      BiFunction<Settings, Boolean, Settings> write) {
+    return new Setting(
+        key,
+        section,
+        group,
+        title,
+        about,
+        new Setting.Toggle(),
+        String.valueOf(read.apply(Settings.DEFAULT)),
+        s -> String.valueOf(read.apply(s)),
+        (s, v) -> write.apply(s, Boolean.parseBoolean(v)));
+  }
+
+  private static Setting choice(
+      String key,
+      Setting.Section section,
+      String group,
+      String title,
+      String about,
+      List<Setting.Option> options,
+      Function<Settings, String> read,
+      BiFunction<Settings, String, Settings> write) {
+    return new Setting(
+        key,
+        section,
+        group,
+        title,
+        about,
+        new Setting.Choice(options),
+        read.apply(Settings.DEFAULT),
+        read,
+        write);
+  }
+
+  private static Map<String, Setting> byKey() {
+    var out = new LinkedHashMap<String, Setting>();
+    for (var s : ALL) {
+      if (out.put(s.key(), s) != null) {
+        throw new IllegalStateException("two settings are " + s.key());
+      }
+    }
+    return Map.copyOf(out);
+  }
+}

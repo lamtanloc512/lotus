@@ -34,8 +34,21 @@ class SettingsTest {
             Arbitraries.just((ThemeChoice) ThemeChoice.AUTO),
             paths().map(p -> (ThemeChoice) new ThemeChoice.Imported(Path.of(p))));
     var folder = paths().map(p -> Optional.of(Path.of(p))).injectNull(0.3);
-    return Combinators.combine(theme, folder)
-        .as((t, f) -> new Settings(t, f == null ? Optional.empty() : f));
+    var flags = Arbitraries.integers().between(0, 255);
+    return Combinators.combine(theme, folder, flags)
+        .as((t, f, b) ->
+            new Settings(
+                t,
+                f == null ? Optional.empty() : f,
+                new Saving(
+                    (b & 1) != 0,
+                    (b & 2) != 0,
+                    (b & 4) != 0,
+                    (b & 8) != 0,
+                    (b & 16) != 0,
+                    (b & 32) != 0),
+                (b & 64) != 0,
+                (b & 128) != 0));
   }
 
   /** Law: {@code parse(s.print())} is {@code s}. */

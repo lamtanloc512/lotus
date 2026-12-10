@@ -3,20 +3,24 @@ package lotus.studio.application.editor;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.api.Rope;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.Encodings;
+import lotus.studio.domain.save.SaveRules;
 
 /**
  * The editor: tabs opened, shown, edited, saved and closed ({@link EditorRules}), and the I/O it
@@ -25,6 +29,11 @@ import lotus.studio.domain.encoding.Encodings;
  * edits takes it, a tab with edits asks whether to reload or keep them, a gone file's tab keeps its
  * text and saving writes it again. A file renamed in the folder panel keeps its tab, which is read
  * again at its new place.
+ *
+ * <p>A save reads the file's {@code .editorconfig}, has it formatted when Format on save is on
+ * ({@link FormatText}), makes the fixes the settings and the {@code .editorconfig} ask ({@link
+ * SaveRules#prepared}) and writes it; an autosave writes the text as it is. A file opened takes the
+ * indent and line break its {@code .editorconfig} names.
  */
 @Singleton
 public final class EditorHandler implements Handler<EditorMessage> {
@@ -36,7 +45,12 @@ public final class EditorHandler implements Handler<EditorMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(ReadFile.class, WriteFile.class, RereadFile.class);
+    return Set.of(
+        ReadFile.class,
+        WriteFile.class,
+        RereadFile.class,
+        ReadEditorConfig.class,
+        FormatText.class);
   }
 
   @Override
@@ -49,7 +63,13 @@ public final class EditorHandler implements Handler<EditorMessage> {
               : Next.of(s, Requests.ask(new ReadFile(file), r -> new EditorMessage.Read(file, r)));
       case EditorMessage.Read(var file, var contents) ->
           contents.fold(
-              c -> Next.of(s.editors(EditorRules.opened(e, file, c))),
+              c ->
+                  c instanceof Contents.Text && e.tab(file).isEmpty()
+                      ? Next.of(
+                          s.editors(EditorRules.opened(e, file, c)),
+                          Requests.ask(
+                              new ReadEditorConfig(file), r -> new EditorMessage.Shaped(file, r)))
+                      : Next.of(s.editors(EditorRules.opened(e, file, c))),
               err -> Next.of(s.notice("Could not open " + file.getFileName() + ": " + err)));
       case EditorMessage.Show(var file) -> Next.of(s.editors(EditorRules.show(e, file)));
       case EditorMessage.Edit(var file, var change) ->
@@ -94,6 +114,45 @@ public final class EditorHandler implements Handler<EditorMessage> {
             ? Next.of(s.editors(moved))
             : Next.of(s.editors(moved), Requests.send(new EditorMessage.DiskChanged(files)));
       }
+      case EditorMessage.Shaped(var file, var config) ->
+          Next.of(
+              config.fold(
+                  c -> s.editors(EditorRules.doc(e, file, d -> SaveRules.shaped(d, c))), err -> s));
+      case EditorMessage.Configured(var file, var config, var thenClose) ->
+          e.tab(file).orElse(null) instanceof Tab.Doc d
+              ? s.settings().saving().format()
+                  ? Next.of(
+                      s,
+                      Requests.ask(
+                          new FormatText(file, d.text(), d.indent()),
+                          r -> new EditorMessage.Formatted(file, d.text(), config, thenClose, r)))
+                  : write(s, d, config, thenClose)
+              : Next.of(s);
+      case EditorMessage.Formatted(
+              var file,
+              var before,
+              var config,
+              var thenClose,
+              var formatted) ->
+          e.tab(file).orElse(null) instanceof Tab.Doc d
+              ? write(
+                  s,
+                  formatted
+                      .fold(f -> f, err -> Optional.<Rope>empty())
+                      .filter(f -> d.text().equals(before))
+                      .map(d::text)
+                      .orElse(d),
+                  config,
+                  thenClose)
+              : Next.of(s);
+      case EditorMessage.Autosave(var file, var text) ->
+          e.tab(file).orElse(null) instanceof Tab.Doc d && d.dirty() && d.text().equals(text)
+              ? Next.of(
+                  s,
+                  Requests.ask(
+                      new WriteFile(file, d.text(), d.eol(), d.charset()),
+                      r -> new EditorMessage.Written(file, r, false)))
+              : Next.of(s);
       case EditorMessage.Close(var file) -> close(s, file);
       case EditorMessage.CloseShown() ->
           e.shown().map(file -> close(s, file)).orElseGet(() -> Next.of(s));
@@ -127,7 +186,23 @@ public final class EditorHandler implements Handler<EditorMessage> {
     return Next.of(
         s,
         Requests.ask(
-            new WriteFile(file, d.text(), d.eol(), d.charset()),
+            new ReadEditorConfig(file),
+            r -> new EditorMessage.Configured(file, r.fold(c -> c, err -> Map.of()), thenClose)));
+  }
+
+  /**
+   * The last step of a save: {@code d} with the fixes the settings and {@code config} ask (shown in
+   * its tab), written.
+   */
+  private static Next<Studio, Message> write(
+      Studio s, Tab.Doc d, Map<String, String> config, boolean thenClose) {
+    var ready = SaveRules.prepared(d, s.settings().saving(), config);
+    var file = ready.file();
+    var shown = ready == d ? s : s.editors(EditorRules.doc(s.editors(), file, x -> ready));
+    return Next.of(
+        shown,
+        Requests.ask(
+            new WriteFile(file, ready.text(), ready.eol(), ready.charset()),
             r -> new EditorMessage.Written(file, r, thenClose)));
   }
 }

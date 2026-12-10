@@ -1,0 +1,186 @@
+package lotus.studio.domain.workspace;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import lotus.api.Platform;
+import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.api.Viewport;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Contents;
+import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.OnDisk;
+import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.settings.Settings;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+
+/** The workspace's laws: its files read back what was written, and restoring gives the window. */
+class WorkspaceLawsTest {
+
+  @Provide
+  Arbitrary<Path> paths() {
+    return Arbitraries.strings()
+        .withChars("ab c\\\n\r/é中")
+        .ofMinLength(1)
+        .ofMaxLength(12)
+        .map(s -> Path.of("/p/" + s))
+        .filter(p -> p.getFileName() != null && p.startsWith("/p"));
+  }
+
+  @Provide
+  Arbitrary<Snapshot> snapshots() {
+    var view =
+        Combinators.combine(
+                Arbitraries.integers().between(0, 500),
+                Arbitraries.integers().between(0, 99).list().ofMaxSize(3))
+            .as(Viewport::new);
+    var tab =
+        Combinators.combine(
+                paths(),
+                Arbitraries.integers().between(0, 1000),
+                Arbitraries.integers().between(0, 1000),
+                view)
+            .as(Snapshot.FileTab::new);
+    return Combinators.combine(
+            tab.list().ofMaxSize(4),
+            paths().optional(),
+            paths().set().ofMaxSize(3),
+            Arbitraries.of(true, false),
+            Arbitraries.floats().between(0, 2000),
+            Arbitraries.of(true, false))
+        .as(Snapshot::new);
+  }
+
+  @Provide
+  Arbitrary<List<Unsaved.Kept>> kept() {
+    var one =
+        Combinators.combine(
+                paths(),
+                Arbitraries.strings().ofMaxLength(30).map(Rope::of),
+                Arbitraries.of("\n", "\r\n", "\r"),
+                Arbitraries.integers().between(0, 40),
+                Arbitraries.of("UTF-8", "UTF-16LE", "windows-1252"))
+            .as(Unsaved.Kept::new);
+    return one.list().ofMaxSize(4);
+  }
+
+  /** Law: {@code decode(encode(w))} is {@code w}. */
+  @Property
+  void aSnapshotReadsBack(@ForAll("snapshots") Snapshot w) {
+    assertThat(Snapshot.decode(Snapshot.encode(w))).isEqualTo(Result.ok(w));
+  }
+
+  /** Law: decoding any text gives a snapshot or an error, never an exception. */
+  @Property
+  void aSnapshotNeverThrows(@ForAll String tail) {
+    assertThat(Snapshot.decode(Snapshot.HEADER + "\n" + tail)).isNotNull();
+    assertThat(Snapshot.decode(tail)).isNotNull();
+  }
+
+  /** Law: {@code decode(encode(docs))} is {@code docs}. */
+  @Property
+  void unsavedFilesReadBack(@ForAll("kept") List<Unsaved.Kept> docs) {
+    assertThat(Unsaved.decode(Unsaved.encode(docs))).isEqualTo(Result.ok(docs));
+  }
+
+  /** Law: decoding any text gives the files or an error, never an exception. */
+  @Property
+  void unsavedNeverThrows(@ForAll String tail) {
+    assertThat(Unsaved.decode(Unsaved.HEADER + "\n" + tail)).isNotNull();
+    assertThat(Unsaved.decode(Unsaved.HEADER + "\ndoc LF 0 3 1 UTF-8\n" + tail)).isNotNull();
+  }
+
+  /**
+   * Law: restoring a window's snapshot, its files as they are, opens the same tabs in the same
+   * order with the same carets and the same file shown; an unsaved file is open again with its
+   * text, unsaved against the disk.
+   */
+  @Property
+  void restoringGivesTheWindowBack(
+      @ForAll("texts") List<String> texts, @ForAll("carets") int caret, @ForAll boolean dirty) {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var e = s.editors();
+    var files = new HashMap<Path, Contents>();
+    for (int i = 0; i < texts.size(); i++) {
+      var file = Path.of("/p/f" + i + ".txt");
+      var text = Rope.of(texts.get(i));
+      files.put(file, new Contents.Text(text, "\n", "UTF-8"));
+      e = EditorRules.opened(e, file, files.get(file));
+      e = EditorRules.caret(e, file, WorkspaceRules.at(text, caret / 2, caret));
+    }
+    var first = Path.of("/p/f0.txt");
+    if (dirty) {
+      e = EditorRules.edited(e, first, Rope.of(texts.getFirst() + "!"));
+    }
+    var left = s.editors(e);
+    var unsaved =
+        WorkspaceRules.unsaved(left).stream()
+            .map(k -> new Unsaved.KeptOnDisk(k, Optional.of((Contents.Text) files.get(k.file()))))
+            .toList();
+    var found = new Found(Optional.of(WorkspaceRules.snapshot(left)), files, unsaved);
+    var back = WorkspaceRules.restored(s, found).state();
+    assertThat(back.editors().tabs())
+        .extracting(Tab::file)
+        .containsExactlyElementsOf(left.editors().tabs().stream().map(Tab::file).toList());
+    assertThat(back.editors().shown()).isEqualTo(left.editors().shown());
+    for (int i = 0; i < texts.size(); i++) {
+      var was = (Tab.Doc) left.editors().tabs().get(i);
+      var now = (Tab.Doc) back.editors().tabs().get(i);
+      assertThat(now.text()).isEqualTo(was.text());
+      assertThat(now.saved()).isEqualTo(was.saved());
+      assertThat(now.dirty()).isEqualTo(was.dirty());
+      assertThat(now.caret().index()).isEqualTo(was.caret().index());
+      assertThat(now.caret().anchor()).isEqualTo(was.caret().anchor());
+      assertThat(back.workbench().restoring()).containsKey(was.file());
+    }
+  }
+
+  @Provide
+  Arbitrary<List<String>> texts() {
+    return Arbitraries.strings().withChars("ab\n").ofMaxLength(20).list().ofMinSize(1).ofMaxSize(4);
+  }
+
+  @Provide
+  Arbitrary<Integer> carets() {
+    return Arbitraries.integers().between(0, 30);
+  }
+
+  @Example
+  void anUnsavedFileGoneFromDiskIsOpenAsGoneAndATabOpenKeepsItsPlace() {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var open = Path.of("/p/open.txt");
+    var e = EditorRules.opened(s.editors(), open, new Contents.Text(Rope.of("x"), "\n", "UTF-8"));
+    s = s.editors(e);
+    var gone = Path.of("/p/gone.txt");
+    var found =
+        new Found(
+            Optional.empty(),
+            Map.of(),
+            List.of(
+                new Unsaved.KeptOnDisk(
+                    new Unsaved.Kept(open, Rope.of("mine"), "\n", 2, "UTF-8"), Optional.empty()),
+                new Unsaved.KeptOnDisk(
+                    new Unsaved.Kept(gone, Rope.of("lost"), "\n", 0, "UTF-8"), Optional.empty())));
+    var back = WorkspaceRules.restored(s, found).state();
+    assertThat(back.editors().tabs()).extracting(Tab::file).containsExactly(open, gone);
+    var mine = (Tab.Doc) back.editors().tabs().get(0);
+    assertThat(mine.text()).isEqualTo(Rope.of("mine"));
+    assertThat(mine.saved()).isEqualTo(Rope.of("x"));
+    var lost = (Tab.Doc) back.editors().tabs().get(1);
+    assertThat(lost.onDisk()).isInstanceOf(OnDisk.Gone.class);
+    assertThat(lost.dirty()).isTrue();
+    assertThat(back.editors().shown()).contains(open);
+    assertThat(WorkspaceRules.restored(s, Found.NOTHING).then()).isEmpty();
+  }
+}

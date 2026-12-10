@@ -17,9 +17,11 @@ import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.search.Search;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.tasks.TasksMessage;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 
 /**
  * Lotus Studio's commands and its default key map, as data: the one place keys are bound. Each
@@ -75,6 +77,9 @@ public final class StudioCommands {
                       .map(t -> t.file())
                       .filter(f -> s.folder().root().filter(f::startsWith).isPresent())
                       .map(PanelMessage.RevealInPanel::new)),
+          Command.<Studio, Message>send(
+              "app.settings", "Settings…", "File", new SettingsMessage.Show()),
+          Command.<Studio, Message>send("app.quit", "Quit", "File", new WorkspaceMessage.Quit()),
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
@@ -139,6 +144,8 @@ public final class StudioCommands {
           List.of("file.close-tab", "mod-w", "mod-w|mod-f4"),
           List.of("file.rename", "shift-f2", "shift-f2"),
           List.of("file.reveal", "mod-k r", "mod-k r"),
+          List.of("app.settings", "mod-comma", "mod-comma"),
+          List.of("app.quit", "mod-q", "mod-q"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
           List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
           List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
