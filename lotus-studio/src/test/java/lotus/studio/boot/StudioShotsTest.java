@@ -297,7 +297,7 @@ class StudioShotsTest {
       app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
       app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-panels-dark", app, text);
-      app.type("save").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new SettingsMessage.Search("save")).settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-search", app, text);
       app.key("escape").settle();
       var scratch = Files.createTempDirectory("studio-left").toRealPath();

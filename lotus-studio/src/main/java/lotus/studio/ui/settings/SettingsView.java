@@ -28,8 +28,8 @@ import lotus.studio.domain.theme.ThemeMessage;
  * the right, each a row with its name, a line on what it does and its control: a switch, or
  * segments for a few choices. A setting applies as it is set. General opens the settings files and
  * resets every setting (asking first); Appearance shows the colour theme worn, with Select Color
- * Theme; a section with nothing Lotus Studio can set yet says so. The search takes focus when the
- * dialog opens; Escape or a press beside it closes it. Pure view.
+ * Theme; a section with nothing Lotus Studio can set yet says so. Escape or a press beside it
+ * closes it. Pure view.
  */
 public final class SettingsView {
 
@@ -41,6 +41,16 @@ public final class SettingsView {
   /** The layer over the window, while the dialog is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     return s.settingsPage().map(page -> page.resetting() ? asking(s, page, k) : dialog(s, page, k));
+  }
+
+  /**
+   * What Escape does anywhere in the window while the dialog is open: answers "Reset all settings?"
+   * with no, else closes the dialog.
+   */
+  public static Optional<Message> escape(Studio s) {
+    return s.settingsPage()
+        .map(page ->
+            page.resetting() ? new SettingsMessage.Reset(false) : new SettingsMessage.Close());
   }
 
   private static Node<Message> asking(Studio s, SettingsPage page, Kit<Message> k) {
@@ -74,7 +84,7 @@ public final class SettingsView {
               .key(section.name()));
     }
     var search =
-        k.input(page.query(), "Search settings…", SettingsMessage.Search::new, true, Kit.Size.SM)
+        k.input(page.query(), "Search settings…", SettingsMessage.Search::new, Kit.Size.SM)
             .onKey("escape", (Message) new SettingsMessage.Close());
     var side =
         ui.column(

@@ -148,11 +148,16 @@ public final class StudioView {
 
   /**
    * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
-   * to say which strokes of a sequence wait for the rest.
+   * to say which strokes of a sequence wait for the rest; Escape closes the Settings dialog while
+   * it is open, whatever has focus.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
     for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
       root = root.onKey(key.keystroke(), key.message());
+    }
+    var escape = SettingsView.escape(s);
+    if (escape.isPresent()) {
+      root = root.onKey("escape", escape.get());
     }
     return root.onChord(CommandsMessage.Waiting::new);
   }
