@@ -58,6 +58,13 @@ hỏi của chính agent được trả lời trên một card, các lựa chọ
 Trong bảng lệnh, các lệnh agent nằm đúng chỗ Lotuspad liệt kê: New Session, Send, Stop, Allow, Deny,
 Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
 
-Còn lại: review, setup và MCP, khôi phục tab session trong file workspace, phần còn lại của các lệnh
-agent trong palette, câu hỏi nhiều lựa chọn, và parity scene.
+Review thay đổi của một session (ADR 0112): những file agent đã đổi, đúng như session ghi lại và như
+git còn liệt kê, diff của từng file đọc từ HEAD đối chiếu file trên đĩa, hunk hoặc dòng được chọn
+trong đó, một comment một dòng giữ ngay đó và được commit mang theo dưới `Reviewed:`, các file được
+chọn để commit cùng message, và chính commit, thứ hỏi git rồi hỏi lại status của thư mục; một value
+trong `domain.review` với luật ở `ReviewLawsTest`, vẽ thành dialog trên cửa sổ với danh sách file bên
+cạnh diff, mở từ title bar và panel của agent. Ảnh: `studio-review`, `studio-review-chosen`.
+
+Còn lại: bản review cả session do agent viết, setup và MCP, khôi phục tab session trong file
+workspace, phần còn lại của các lệnh agent trong palette, câu hỏi nhiều lựa chọn, và parity scene.
 

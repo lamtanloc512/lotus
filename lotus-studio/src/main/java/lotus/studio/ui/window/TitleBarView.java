@@ -13,6 +13,7 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.panes.PaneView;
@@ -67,6 +68,11 @@ public final class TitleBarView {
                 "Editor Layout"),
             k.iconButton(
                 Icons.PANEL_RIGHT, new WindowMessage.ToggleRight(), Kit.Size.SM, "Right Panel"),
+            k.iconButton(
+                Icons.GIT_PULL_REQUEST,
+                new ReviewMessage.Open(s.agent().session().id()),
+                Kit.Size.SM,
+                "Review Changes"),
             ui.row().width(t.space(1)))
         .gap(t.space(1))
         .align(Align.CENTER)

@@ -37,6 +37,7 @@ import lotus.studio.ui.menus.MenuView;
 import lotus.studio.ui.outline.OutlineView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.pickers.TitlePickerView;
+import lotus.studio.ui.review.ReviewView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
 import lotus.studio.ui.status.ServersBar;
@@ -156,6 +157,7 @@ public final class StudioView {
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
     GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
     GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
+    ReviewView.layer(s, k).ifPresent(l -> layers.add(l.key("review")));
     TrustView.layer(s, k).ifPresent(l -> layers.add(l.key("trust")));
     ToastsView.layer(s, k).ifPresent(l -> layers.add(l.key("toasts")));
     MenuView.layer(s, k).ifPresent(l -> layers.add(l.key("menu")));

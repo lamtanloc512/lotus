@@ -58,6 +58,15 @@ settings name another model; and the AI section of the Settings page (`ai.provid
 In the palette the agent's commands sit where Lotuspad lists them: New Session, Send, Stop, Allow,
 Deny, Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
 
-Left: review, setup and MCP, restoring session tabs in the workspace file, the rest of the agent's
-palette commands, multi-select questions, and parity scenes.
+The review of a session's changes (ADR 0112): the files the agent changed, as the session recorded
+them and as git still lists them, each one's diff read from HEAD against the file on disk, the hunk
+or line picked in it, a one-line comment kept there and carried by the commit under `Reviewed:`, the
+files chosen for the commit and its message, and the commit itself, which asks git and the folder's
+status again; a value in `domain.review` with its laws in `ReviewLawsTest`, drawn as a dialog over the
+window with the files beside the diff, opened from the title bar and the agent panel. Shots:
+`studio-review`, `studio-review-chosen`.
+
+Left: a review of the whole session written by the agent, setup and MCP, restoring session tabs in
+the workspace file, the rest of the agent's palette commands, multi-select questions, and parity
+scenes.
 
