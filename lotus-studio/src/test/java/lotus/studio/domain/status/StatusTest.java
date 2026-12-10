@@ -11,6 +11,7 @@ import lotus.studio.Pngs;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorRules;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.settings.Settings;
@@ -76,5 +77,17 @@ class StatusTest {
     assertThat(Status.facts(Studio.initial(Settings.DEFAULT, false, Platform.MAC))).isEmpty();
     assertThat(Status.facts(open(Path.of("/p/a.bin"), new Contents.Unreadable("binary"))))
         .isEmpty();
+  }
+
+  @Example
+  void theShortSelectionFormatDropsTheWords() {
+    var file = Path.of("/p/Main.java");
+    var s = open(file, new Contents.Text(Rope.of("class A {\n\tint x;\n}\n"), "\n", "UTF-8"));
+    var moved = s.editors(EditorRules.caret(s.editors(), file, new Position(2, 2, 11, 11)));
+    var doc = (Tab.Doc) moved.editors().current().orElseThrow();
+    assertThat(Status.selection(doc, "long")).isEqualTo("2 lines, 11 chars");
+    assertThat(Status.selection(doc, "short")).isEqualTo("2, 11");
+    var shortly = moved.settings(moved.settings().option("line_indicator_format", "short"));
+    assertThat(texts(shortly)).startsWith("2, 11 | 2:2");
   }
 }

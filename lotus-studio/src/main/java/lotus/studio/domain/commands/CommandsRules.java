@@ -49,11 +49,18 @@ public final class CommandsRules {
     return !command.id().equals(StudioCommands.PALETTE) && command.enabled(state);
   }
 
-  /** The rows the palette shows in {@code s}; none while it is closed. */
+  /**
+   * The rows the palette shows in {@code s}; none while it is closed. The commands run lately come
+   * first only with {@code command_palette.use_command_history} on.
+   */
   public static List<Command<Studio, Message>> rows(Studio s) {
     var c = s.commands();
+    var recent =
+        s.inUse().options().bool("command_palette.use_command_history")
+            ? c.recent()
+            : List.<Command.Id>of();
     return c.palette()
-        .map(p -> listed(StudioCommands.REGISTRY, s, c.recent(), p.typed()))
+        .map(p -> listed(StudioCommands.REGISTRY, s, recent, p.typed()))
         .orElse(List.of());
   }
 

@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -19,8 +20,12 @@ import lotus.core.TextMeasurer;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.commands.CommandsMessage;
+import lotus.studio.domain.commands.CommandsRules;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.quickopen.QuickOpenMessage;
+import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.workspace.WorkspaceStore;
@@ -124,5 +129,54 @@ class StudioSettingsApplyTest {
     assertThat(app.state().folder().open())
         .contains(project.resolve("src"), project.resolve("src/deep"));
     assertThat(names(app)).contains("Inner.java");
+  }
+
+  @Test
+  void searchAndFilesFollowTheirSettings() throws IOException {
+    var app = open();
+    app.send(new QuickOpenMessage.Show()).settle().advance(Duration.ofSeconds(1)).settle();
+    assertThat(found(app)).contains(project.resolve("trace.log"));
+    app.send(new QuickOpenMessage.Close()).settle();
+    set(app, "file_scan_exclusions", "*.log");
+    app.advance(Duration.ofSeconds(1)).settle();
+    app.send(new QuickOpenMessage.Show()).settle().advance(Duration.ofSeconds(1)).settle();
+    assertThat(found(app))
+        .contains(project.resolve("b.txt"))
+        .doesNotContain(project.resolve("trace.log"));
+    app.send(new QuickOpenMessage.Close()).settle();
+
+    var b = project.resolve("b.txt");
+    Files.writeString(b, "alpha beta\n");
+    app.send(new EditorMessage.Open(b)).settle();
+    app.send(new EditorMessage.Caret(b, new Position(1, 8, 7, 0, 7))).settle();
+    app.send(new FindMessage.Show(false)).settle();
+    assertThat(app.state().find().bar().find().text()).isEmpty();
+    app.send(new FindMessage.Close()).settle();
+    set(app, "seed_search_query_from_cursor", "always");
+    app.send(new EditorMessage.Caret(b, new Position(1, 8, 7, 0, 7))).settle();
+    app.send(new FindMessage.Show(false)).settle();
+    assertThat(app.state().find().bar().find().text()).isEqualTo("beta");
+    app.send(new FindMessage.Close()).settle();
+
+    app.send(new EditorMessage.Caret(b, new Position(1, 1, 5, 5, 0))).settle();
+    assertThat(app.dump()).contains("5 chars");
+    set(app, "line_indicator_format", "short");
+    assertThat(app.dump()).doesNotContain("5 chars");
+
+    app.send(new CommandsMessage.Show()).settle();
+    var first = CommandsRules.rows(app.state()).getFirst().id();
+    app.send(new CommandsMessage.Typed("Toggle Minimap")).settle();
+    var ran = CommandsRules.rows(app.state()).getFirst().id();
+    app.send(new CommandsMessage.Confirm()).settle();
+    app.send(new CommandsMessage.Show()).settle();
+    assertThat(CommandsRules.rows(app.state()).getFirst().id()).isEqualTo(ran);
+    app.send(new CommandsMessage.Close()).settle();
+    set(app, "command_palette.use_command_history", "false");
+    app.send(new CommandsMessage.Show()).settle();
+    assertThat(CommandsRules.rows(app.state()).getFirst().id()).isEqualTo(first);
+  }
+
+  private static List<Path> found(Headless<Studio, Message> app) {
+    return app.state().quickOpen().finder().orElseThrow().found();
   }
 }

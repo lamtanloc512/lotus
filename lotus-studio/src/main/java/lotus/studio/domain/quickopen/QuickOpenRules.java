@@ -94,14 +94,19 @@ public final class QuickOpenRules {
   }
 
   /**
-   * {@code s} with {@code files}, walked from {@code root} up to {@code limit}, as its index, the
-   * open field matched again; the same state when another folder is open now.
+   * {@code s} with {@code files}, walked from {@code root} up to {@code limit}, as its index, less
+   * what {@code file_scan_exclusions} leaves out, the open field matched again; the same state when
+   * another folder is open now.
+   *
+   * <p>Law: no file of the index is one the folder panel's exclusions leave out.
    */
   public static Studio indexed(Studio s, Path root, List<Path> files, int limit) {
     if (s.folder().root().filter(root::equals).isEmpty()) {
       return s;
     }
-    var index = Optional.of(FileIndex.of(root, files, limit));
+    var display = s.folder().panel().display();
+    var kept = files.stream().filter(p -> !display.excluded(root, p)).toList();
+    var index = Optional.of(FileIndex.of(root, kept, limit));
     var q = s.quickOpen().index(index);
     return s.quickOpen(q.finder(q.finder().map(f -> find(index, f.typed(), Optional.empty()))));
   }

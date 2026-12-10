@@ -52,7 +52,7 @@ public final class Status {
       case Tab.Doc d -> {
         var o = s.inUse().options();
         boolean position = o.bool("status_bar.cursor_position_button");
-        var selected = position ? selection(d) : "";
+        var selected = position ? selection(d, o.text("line_indicator_format")) : "";
         if (!selected.isEmpty()) {
           out.add(Fact.of("selection", selected));
         }
@@ -91,6 +91,18 @@ public final class Status {
   /** The caret as {@code line:column}, from 1. */
   public static String caret(Tab.Doc d) {
     return d.caret().line() + ":" + d.caret().column();
+  }
+
+  /**
+   * {@link #selection(Tab.Doc)}, or as {@code line_indicator_format} {@code short} says: "3, 120"
+   * and "120".
+   */
+  public static String selection(Tab.Doc d, String format) {
+    var full = selection(d);
+    if (full.isEmpty() || !format.equals("short")) {
+      return full;
+    }
+    return full.replace(" lines", "").replace(" chars", "").replace(" char", "");
   }
 
   /**

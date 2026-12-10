@@ -108,13 +108,21 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
         s.quickOpen()
             .index()
             .filter(i -> i.root().equals(root.get()))
-            .map(i -> paths(i, s.git().repo()));
+            .map(i ->
+                paths(
+                    i,
+                    s.inUse().options().bool("search.include_ignored")
+                        ? Optional.empty()
+                        : s.git().repo()));
     var request =
         new SearchFiles(gen, root.get(), files, ProjectSearchRules.open(s.editors()), p.find());
     return Next.of(started, Requests.ask(request, r -> new ProjectSearchMessage.Ended(gen, r)));
   }
 
-  /** The index's files, those git ignores left out when the folder is in a repository. */
+  /**
+   * The index's files, those git ignores left out when the folder is in a repository and {@code
+   * search.include_ignored} is off.
+   */
   private static List<Path> paths(FileIndex index, Optional<Repo> repo) {
     return index.files().stream()
         .map(FileIndex.File::path)
