@@ -39,6 +39,7 @@ import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.pickers.TitlePickerView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
+import lotus.studio.ui.setup.SetupForm;
 import lotus.studio.ui.status.ServersBar;
 import lotus.studio.ui.status.StatusBarView;
 import lotus.studio.ui.tasks.TasksView;
@@ -145,6 +146,7 @@ public final class StudioView {
             .key("window"));
     CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
+    SetupForm.layer(s, k).ifPresent(l -> layers.add(l.key("setup")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
     EncodingPickerView.layer(s, k).ifPresent(l -> layers.add(l.key("encoding")));
@@ -225,7 +227,10 @@ public final class StudioView {
     for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
       root = root.onKey(key.keystroke(), key.message());
     }
-    var escape = SettingsView.escape(s);
+    var escape = SetupForm.escape(s);
+    if (escape.isEmpty()) {
+      escape = SettingsView.escape(s);
+    }
     if (escape.isPresent()) {
       root = root.onKey("escape", escape.get());
     }

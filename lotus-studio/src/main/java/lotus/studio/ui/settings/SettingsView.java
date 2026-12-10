@@ -29,6 +29,7 @@ import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.theme.ThemeChoice;
+import lotus.studio.ui.setup.SetupPage;
 
 /**
  * The Settings dialog drawn over the window while it is open, as macOS lays settings out: the
@@ -210,6 +211,7 @@ public final class SettingsView {
               case APPEARANCE -> appearance(s, page, k);
               case KEYMAP -> keymap(s, k);
               case SERVERS -> ServersPage.section(s, k);
+              case SETUP -> SetupPage.section(s, k);
               default -> List.<Node<Message>>of();
             });
     out.addAll(grouped(s, page, SettingsCatalog.on(page.section()), k, false));
