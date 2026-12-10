@@ -30,11 +30,16 @@ import lotus.studio.ui.lsp.SymbolsView;
  */
 public final class OutlineView {
 
+  /** How wide the page is, as the other pages of the sidebar. */
+  static final float WIDTH = 260;
+
   private OutlineView() {}
 
   /** The page, while it is the one the sidebar shows. */
   public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
-    return s.outlinePage().shown() ? Optional.of(view(s, k)) : Optional.empty();
+    return s.outlinePage().shown()
+        ? Optional.of(k.ui().column(view(s, k)).width(WIDTH))
+        : Optional.empty();
   }
 
   private static Node<Message> view(Studio s, Kit<Message> k) {
