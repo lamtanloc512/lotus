@@ -3,6 +3,7 @@ package lotus.studio.infrastructure.files;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -35,7 +36,12 @@ public final class FolderList implements Performer<ListFolder> {
 
   @Override
   public List<Entry> perform(ListFolder request) throws IOException {
-    try (var files = Files.list(request.folder())) {
+    return list(request.folder());
+  }
+
+  /** What {@code folder} holds, folders first, as the panel shows it. */
+  static List<Entry> list(Path folder) throws IOException {
+    try (var files = Files.list(folder)) {
       return files
           .map(p -> new Entry(p.toAbsolutePath().normalize(), Files.isDirectory(p)))
           .filter(e -> !HIDDEN.contains(e.name()))

@@ -63,6 +63,17 @@ public sealed interface EditorMessage extends Message {
   /** The answer to "{@code file} changed on disk while edited". */
   record Resolve(Path file, DiskChoice choice) implements EditorMessage {}
 
+  /**
+   * {@code from} was renamed {@code to} (a file, or a folder with the files under it): their tabs
+   * follow, keeping their edits.
+   */
+  record Moved(Path from, Path to) implements EditorMessage {
+    public Moved {
+      Objects.requireNonNull(from, "from");
+      Objects.requireNonNull(to, "to");
+    }
+  }
+
   /** What the user may answer when a file with edits changed on disk. */
   enum DiskChoice {
     /** Take the disk's text; the edits are dropped. */

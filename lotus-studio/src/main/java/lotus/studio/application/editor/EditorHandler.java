@@ -2,6 +2,7 @@ package lotus.studio.application.editor;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
@@ -22,7 +23,8 @@ import lotus.studio.domain.encoding.Encodings;
  * asks: a file read when it is opened, written when it is saved. Closing a file with unsaved edits
  * asks first. A file changed on disk is read again ({@link EditorRules#reread}): a tab without
  * edits takes it, a tab with edits asks whether to reload or keep them, a gone file's tab keeps its
- * text and saving writes it again.
+ * text and saving writes it again. A file renamed in the folder panel keeps its tab, which is read
+ * again at its new place.
  */
 @Singleton
 public final class EditorHandler implements Handler<EditorMessage> {
@@ -80,6 +82,18 @@ public final class EditorHandler implements Handler<EditorMessage> {
           Next.of(contents.fold(now -> s.editors(EditorRules.reread(e, file, now)), err -> s));
       case EditorMessage.Resolve(var file, var choice) ->
           Next.of(s.editors(EditorRules.resolve(e, file, choice)));
+      case EditorMessage.Moved(var from, var to) -> {
+        var moved = EditorRules.moved(e, from, to);
+        var files = new HashSet<Path>();
+        for (var t : moved.tabs()) {
+          if (t.file().startsWith(to) && t instanceof Tab.Doc) {
+            files.add(t.file());
+          }
+        }
+        yield files.isEmpty()
+            ? Next.of(s.editors(moved))
+            : Next.of(s.editors(moved), Requests.send(new EditorMessage.DiskChanged(files)));
+      }
       case EditorMessage.Close(var file) -> close(s, file);
       case EditorMessage.CloseShown() ->
           e.shown().map(file -> close(s, file)).orElseGet(() -> Next.of(s));

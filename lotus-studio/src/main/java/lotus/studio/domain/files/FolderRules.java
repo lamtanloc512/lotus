@@ -17,12 +17,14 @@ public final class FolderRules {
 
   /** {@code root} open, nothing listed or unfolded yet. */
   public static Folder opened(Path root) {
-    return new Folder(Optional.of(root), Map.of(), Set.of(), Optional.empty());
+    return new Folder(
+        Optional.of(root), Map.of(), Set.of(), Optional.empty(), Facts.EMPTY, Panel.NONE);
   }
 
   /**
    * {@code dir} listed as holding {@code entries}; a folder that was listed or unfolded under it
-   * and is gone is forgotten with everything under it. A folder outside the root is left alone.
+   * and is gone is forgotten with everything under it. A folder outside the root and the project's
+   * libraries is left alone.
    */
   public static Folder listed(Folder f, Path dir, List<Entry> entries) {
     if (!inside(f, dir)) {
@@ -79,7 +81,7 @@ public final class FolderRules {
   }
 
   private static boolean inside(Folder f, Path dir) {
-    return f.root().map(dir::startsWith).orElse(false);
+    return f.root().map(dir::startsWith).orElse(false) || f.facts().shelved(dir);
   }
 
   private static Set<Path> known(Folder f) {
@@ -94,6 +96,6 @@ public final class FolderRules {
     var open = new HashSet<>(f.open());
     open.removeIf(p -> p.startsWith(dir));
     var selected = f.selected().filter(p -> !p.startsWith(dir));
-    return new Folder(f.root(), listed, open, selected);
+    return f.listed(listed).open(open).selected(selected);
   }
 }
