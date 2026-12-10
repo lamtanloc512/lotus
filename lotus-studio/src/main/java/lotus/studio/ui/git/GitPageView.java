@@ -660,7 +660,7 @@ public final class GitPageView {
           if (b.remote()) {
             continue;
           }
-          var row = MenuEntry.<Message>item(b.name(), new GitPageMessage.SwitchTo(b.name(), false));
+          var row = MenuEntry.<Message>item(b.name(), new GitPageMessage.Ask(b.name()));
           out.add(b.current() ? row.checked(true) : row);
         }
       }

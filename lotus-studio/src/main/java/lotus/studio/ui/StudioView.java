@@ -33,6 +33,7 @@ import lotus.studio.ui.markdown.PreviewView;
 import lotus.studio.ui.menus.MenuView;
 import lotus.studio.ui.outline.OutlineView;
 import lotus.studio.ui.panes.PaneView;
+import lotus.studio.ui.pickers.TitlePickerView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
 import lotus.studio.ui.status.ServersBar;
@@ -145,6 +146,7 @@ public final class StudioView {
     TrustView.layer(s, k).ifPresent(l -> layers.add(l.key("trust")));
     ToastsView.layer(s, k).ifPresent(l -> layers.add(l.key("toasts")));
     MenuView.layer(s, k).ifPresent(l -> layers.add(l.key("menu")));
+    TitlePickerView.layer(s, k).ifPresent(l -> layers.add(l.key("title-picker")));
     ServersBar.menu(s, k).ifPresent(l -> layers.add(l.key("servers-menu")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }

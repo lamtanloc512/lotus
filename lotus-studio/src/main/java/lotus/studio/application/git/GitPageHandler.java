@@ -161,6 +161,20 @@ public final class GitPageHandler implements Handler<GitPageMessage> {
               new WriteGit.SwitchTo(top.get(), branch, create),
               Optional.empty());
       case GitPageMessage.SwitchTo sw -> Next.of(s);
+      case GitPageMessage.Ask(var branch) -> {
+        var closed = page(s, p.menu(Optional.empty()));
+        if (g.repo().map(r -> GitRules.dirty(r.status())).orElse(false)) {
+          var alert =
+              new Panel.Alert(
+                  "Switch to " + branch + " with uncommitted changes?",
+                  "Changes to tracked files go with you to the branch; git refuses to switch if"
+                      + " any would be overwritten.",
+                  "Switch",
+                  new GitPageMessage.SwitchTo(branch, false));
+          yield Next.of(closed, Requests.send(new PanelMessage.Ask(alert)));
+        }
+        yield update(closed, new GitPageMessage.SwitchTo(branch, false));
+      }
       case GitPageMessage.NewBranch() ->
           Next.of(page(s, p.menu(Optional.empty()).shown(true).draft(Optional.of(""))));
       case GitPageMessage.BranchName(var name) ->

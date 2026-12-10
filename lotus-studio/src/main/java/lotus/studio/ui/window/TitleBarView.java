@@ -1,32 +1,22 @@
 package lotus.studio.ui.window;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Optional;
-import java.util.function.Function;
-import lotus.api.Access;
 import lotus.api.Align;
-import lotus.api.Anchor;
-import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Platform;
-import lotus.api.Role;
 import lotus.desktop.WindowOptions.Titlebar;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
-import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
-import lotus.studio.domain.git.GitPage;
-import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.panes.PaneView;
+import lotus.studio.ui.pickers.TitlePickerView;
 
 /**
  * The bar at the window's top, in the Editor view: room for the window buttons on macOS, the
@@ -64,7 +54,7 @@ public final class TitleBarView {
             left.gap(t.space(0.5f)).align(Align.CENTER),
             ui.row().width(t.space(2)),
             views,
-            pickers(s, k),
+            TitlePickerView.buttons(s, k),
             ui.row().width(t.space(1)),
             middle,
             k.iconButton(Icons.PLUS, (Message) new EditorMessage.New(), Kit.Size.SM, "New File"),
@@ -83,72 +73,5 @@ public final class TitleBarView {
         .height(Titlebar.HEIGHT)
         .padding(Insets.of(0, mac ? 0 : t.space(2), 0, mac ? 0 : t.space(2)))
         .dragWindow();
-  }
-
-  /**
-   * The project's and the branch's buttons: the checkout's folder, which opens another folder, then
-   * the branch HEAD is on (or its short commit when detached), which opens the branch menu. Both
-   * give their width back before the tabs do, the branch's first.
-   */
-  private static Node.Box<Message> pickers(Studio s, Kit<Message> k) {
-    var ui = k.ui();
-    var folder = s.git().top().or(() -> s.folder().root()).map(TitleBarView::name);
-    if (folder.isEmpty()) {
-      return ui.row();
-    }
-    var said = (s.git().top().isPresent() ? "Worktree " : "Project ") + folder.get();
-    var project =
-        button(k, Optional.empty(), folder.get(), said, false, at -> new FilesMessage.Choose(), 1)
-            .key("project");
-    var branch = branch(s);
-    if (branch.isEmpty()) {
-      return ui.row(project).align(Align.CENTER).giveUp(2).clip();
-    }
-    boolean open = s.git().page().menu().filter(m -> m instanceof GitPage.Branches).isPresent();
-    var b =
-        button(
-                k,
-                Optional.of(Icons.GIT_BRANCH),
-                branch.get(),
-                "Branch " + branch.get(),
-                open,
-                GitPageMessage.ShowBranches::new,
-                2)
-            .key("branch");
-    return ui.row(project, b).align(Align.CENTER).giveUp(2).clip();
-  }
-
-  /** The branch HEAD is on, or the first seven digits of its commit; empty outside a repository. */
-  static Optional<String> branch(Studio s) {
-    return s.git()
-        .repo()
-        .map(r -> r.status().head())
-        .map(h ->
-            h.branch().isEmpty()
-                ? h.oid().substring(0, Math.min(7, h.oid().length()))
-                : h.branch());
-  }
-
-  private static Node.Box<Message> button(
-      Kit<Message> k,
-      Optional<Icon> icon,
-      String label,
-      String said,
-      boolean open,
-      Function<Anchor, Message> show,
-      int rank) {
-    var t = k.theme();
-    var parts = new ArrayList<Node<Message>>();
-    icon.ifPresent(i -> parts.add(k.icon(i, 14).color(t.mutedForeground())));
-    parts.add(k.text(label, Type.SM).color(t.foreground()).maxLines(1).giveUp(1));
-    return k.item(Kit.Size.SM, open, parts)
-        .onPressAt(show)
-        .giveUp(rank)
-        .clip()
-        .access(Access.of(Role.BUTTON).label(said).expanded(open));
-  }
-
-  private static String name(Path p) {
-    return p.getFileName() == null ? p.toString() : p.getFileName().toString();
   }
 }
