@@ -144,7 +144,8 @@ class WorkspaceHandlerTest {
   void withoutRestoringTheWindowTheSessionsDoNotComeBack() {
     var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().restore(false));
     var s = opened(settings);
-    var loaded = handler.update(s, new WorkspaceMessage.Loaded(Optional.of(ROOT), Result.ok(Found.NOTHING)));
+    var loaded =
+        handler.update(s, new WorkspaceMessage.Loaded(Optional.of(ROOT), Result.ok(Found.NOTHING)));
     assertThat(sent(loaded)).isEmpty();
     assertThat(asked(loaded)).isEmpty();
     assertThat(
