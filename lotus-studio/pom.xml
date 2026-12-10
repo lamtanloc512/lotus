@@ -63,6 +63,12 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <!-- the Language Server Protocol client (EPL-2.0): talks to language servers installed on the machine -->
+            <groupId>org.eclipse.lsp4j</groupId>
+            <artifactId>org.eclipse.lsp4j</artifactId>
+            <version>0.24.0</version>
+        </dependency>
+        <dependency>
             <!-- the layers' rules (ADR 0110) as ArchUnit rules over the compiled classes -->
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit-junit5</artifactId>
