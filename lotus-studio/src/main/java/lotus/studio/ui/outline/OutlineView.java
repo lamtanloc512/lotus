@@ -93,7 +93,7 @@ public final class OutlineView {
         ui.column(
                 ui.each(
                     rows,
-                    r -> r.key() + "@" + r.symbol().at().span().start().line(),
+                    OutlinePage.Row::key,
                     r -> {
                       var sym = r.symbol();
                       Node<Message> mark =

@@ -74,10 +74,11 @@ class OutlinePageLawsTest {
   void foldingHidesExactlyWhatIsUnderTheFolded(
       @ForAll("outlines") List<Lsp.Symbol> symbols,
       @ForAll List<@IntRange(max = 29) Integer> picks) {
+    var keys = OutlinePage.rows(symbols, Set.of()).stream().map(OutlinePage.Row::key).toList();
     var folded = new HashSet<String>();
     for (var p : picks) {
       if (p < symbols.size()) {
-        folded.add(OutlinePage.key(symbols, p));
+        folded.add(keys.get(p));
       }
     }
     var rows = OutlinePage.rows(symbols, folded);
@@ -91,7 +92,7 @@ class OutlinePageLawsTest {
       hideDeeperThan = Integer.MAX_VALUE;
       expected.add(s);
       boolean parent = i + 1 < symbols.size() && symbols.get(i + 1).depth() > s.depth();
-      if (parent && folded.contains(OutlinePage.key(symbols, i))) {
+      if (parent && folded.contains(keys.get(i))) {
         hideDeeperThan = s.depth();
       }
     }
@@ -109,5 +110,16 @@ class OutlinePageLawsTest {
       assertThat(parts).hasSize(symbols.get(i).depth() + 1);
       assertThat(parts[parts.length - 1]).isEqualTo(symbols.get(i).name());
     }
+  }
+
+  /**
+   * No two rows share a key, even when a server reports a symbol twice; the view keys rows by it.
+   */
+  @Property
+  void noTwoRowsShareAKey(@ForAll("outlines") List<Lsp.Symbol> symbols) {
+    var twice = new ArrayList<>(symbols);
+    twice.addAll(symbols);
+    var keys = OutlinePage.rows(twice, Set.of()).stream().map(OutlinePage.Row::key).toList();
+    assertThat(keys).doesNotHaveDuplicates();
   }
 }

@@ -1,6 +1,7 @@
 package lotus.studio.domain.outline;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -62,9 +63,17 @@ public record OutlinePage(boolean shown, Set<String> collapsed) {
    * The rows of {@code symbols} with those under a folded symbol left out.
    *
    * <p>Laws ({@code OutlinePageLawsTest}): with nothing folded every symbol is a row, in order; a
-   * row is never under a folded one; every symbol not under a folded one is a row.
+   * row is never under a folded one; every symbol not under a folded one is a row; no two rows
+   * share a key, even when a server reports the same symbol twice.
    */
   public static List<Row> rows(List<Lsp.Symbol> symbols, Set<String> collapsed) {
+    var keys = new ArrayList<String>(symbols.size());
+    var seen = new HashMap<String, Integer>();
+    for (int i = 0; i < symbols.size(); i++) {
+      var base = key(symbols, i);
+      int n = seen.merge(base, 1, Integer::sum);
+      keys.add(n == 1 ? base : base + "#" + n);
+    }
     var out = new ArrayList<Row>();
     int hiddenBelow = Integer.MAX_VALUE;
     for (int i = 0; i < symbols.size(); i++) {
@@ -73,7 +82,7 @@ public record OutlinePage(boolean shown, Set<String> collapsed) {
         continue;
       }
       hiddenBelow = Integer.MAX_VALUE;
-      var key = key(symbols, i);
+      var key = keys.get(i);
       boolean parent = i + 1 < symbols.size() && symbols.get(i + 1).depth() > s.depth();
       boolean open = !parent || !collapsed.contains(key);
       out.add(new Row(s, key, parent, open));
