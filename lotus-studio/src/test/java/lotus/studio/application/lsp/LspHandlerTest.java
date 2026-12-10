@@ -25,6 +25,7 @@ import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.lsp.MissingServer;
+import lotus.studio.domain.lsp.Outline;
 import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
@@ -179,5 +180,51 @@ class LspHandlerTest {
     assertThat(said.state()).isSameAs(s);
     assertThat(d.text().toString()).startsWith("class");
     assertThat(LspState.NONE.popup()).isEmpty();
+  }
+
+  /**
+   * The outline follows the shown file of a served language: asked once its text rests, answered
+   * only for the text it was asked for, and asked again when the text changes, keeping the last
+   * symbols meanwhile.
+   */
+  @Example
+  void theOutlineFollowsTheShownTextAndKeepsItsSymbolsMeanwhile() {
+    var outline = new OutlineFollows();
+    var s = withFile();
+    s = s.lsp(s.lsp().status(Map.of("java", "JDT LS ready")));
+    var d = (Tab.Doc) s.editors().tab(FILE).orElseThrow();
+    var text = d.text();
+    var msg = new EditorMessage.Show(FILE);
+    var followed = outline.react(s, msg, Next.of(s));
+    assertThat(followed.state().lsp().outline()).isInstanceOf(Outline.Asking.class);
+    assertThat(outline.react(s, msg, followed).state()).isSameAs(followed.state());
+    var due = handler.update(followed.state(), new LspMessage.OutlineDue(FILE, text));
+    assertThat(asked(due)).singleElement().isEqualTo(new FileSymbols(FILE));
+    var stale = handler.update(followed.state(), new LspMessage.OutlineDue(FILE, Rope.of("x")));
+    assertThat(asked(stale)).isEmpty();
+    var symbol =
+        new Lsp.Symbol(
+            "A",
+            Lsp.SymbolKind.CLASS,
+            "",
+            new Lsp.Location(FILE, new Lsp.Span(new Lsp.Pos(0, 6), new Lsp.Pos(0, 7))),
+            0);
+    var ready =
+        handler
+            .update(
+                followed.state(),
+                new LspMessage.OutlineListed(FILE, text, Result.ok(List.of(symbol))))
+            .state();
+    assertThat(ready.lsp().outline().symbols(FILE)).containsExactly(symbol);
+    var late =
+        handler.update(ready, new LspMessage.OutlineListed(FILE, text, Result.ok(List.of())));
+    assertThat(late.state()).isSameAs(ready);
+    var edited =
+        ready.editors(
+            EditorRules.opened(
+                Editors.NONE, FILE, new Contents.Text(Rope.of("class A { }\n"), "\n", "UTF-8")));
+    var again = outline.react(ready, msg, Next.of(edited));
+    assertThat(again.state().lsp().outline()).isInstanceOf(Outline.Asking.class);
+    assertThat(again.state().lsp().outline().symbols(FILE)).containsExactly(symbol);
   }
 }

@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import lotus.api.Align;
-import lotus.api.EditorOptions;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
@@ -42,9 +41,6 @@ import lotus.studio.ui.search.FindBarView;
 public final class EditorView {
 
   private EditorView() {}
-
-  /** The size of the editor's text. */
-  public static final float TEXT_SIZE = 13;
 
   /**
    * The editor of a pane showing {@code shown} under its tab strip {@code strip}: in the focused
@@ -188,7 +184,7 @@ public final class EditorView {
     var syntax = s.look().syntax();
     var language = d.language();
     var ink = syntax.foreground().orElse(t.foreground());
-    var style = Style.empty().fontFamily(t.fonts().mono()).fontSize(TEXT_SIZE).color(ink);
+    var style = EditorLook.font(t).color(ink);
     var gutter = Style.empty().background(t.muted().withAlpha(0.5)).color(t.mutedForeground());
     var page = syntax.background();
     if (page.isPresent()) {
@@ -197,12 +193,6 @@ public final class EditorView {
           gutter.background(page.get()).color(syntax.lineNumbers().orElse(ink.withAlpha(0.45)));
     }
     var guides = syntax.guides().orElse(page.isPresent() ? ink.withAlpha(0.15) : t.border());
-    var colors =
-        new EditorOptions.Colors(
-            Optional.of(ink.withAlpha(t.darkMode() ? 0.07 : 0.05)),
-            Optional.of(ink),
-            Optional.of(ink.withAlpha(0.3)),
-            Optional.of(syntax.guides().orElse(ink.withAlpha(0.12))));
     var file = d.file();
     var editor =
         k.ui()
@@ -211,6 +201,7 @@ public final class EditorView {
             .label(d.name())
             .style(style)
             .gutter(gutter)
+            .lineNumbers(true)
             .highlight(Languages.highlighter(language, syntax))
             .indent(d.indent().opens(language.opens()).guides(guides))
             .syntax(language.syntax(true))
@@ -219,7 +210,6 @@ public final class EditorView {
                 Style.empty()
                     .background(
                         page.isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
-            .options(EditorOptions.DEFAULT.colors(colors))
             .autofocus(focused)
             .captures(
                 !focused
@@ -248,8 +238,20 @@ public final class EditorView {
               restore.view(),
               "restore:" + restore.token());
     }
-    editor = CodeView.decorate(editor.gutterMarks(GitMarks.bars(s, d, t)), s, d, t, focused);
-    return (focused ? FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k) : editor)
-        .key("doc:" + file);
+    editor = CodeView.decorate(editor, s, d, t, focused);
+    if (focused) {
+      editor = FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k);
+    }
+    editor =
+        editor
+            .minimap(true)
+            .wrap(false)
+            .folding(true)
+            .gutterMarks(GitMarks.bars(s, d, t))
+            .options(EditorLook.options(t, syntax, ink));
+    return k.ui()
+        .column(
+            Toolbar.view(s, d, focused, via, k), k.ui().column(editor.key("doc:" + file)).grow(1))
+        .grow(1);
   }
 }

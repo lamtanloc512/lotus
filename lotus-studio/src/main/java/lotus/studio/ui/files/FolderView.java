@@ -37,7 +37,7 @@ import lotus.studio.domain.files.Shape;
 import lotus.studio.domain.files.Shelf;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.ui.common.Picking;
-import lotus.studio.ui.editor.EditorView;
+import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.git.GitMarks;
 
 /**
@@ -64,7 +64,7 @@ public final class FolderView {
   static final float INDENT = 14;
 
   /** The size of the tree's text: one step above the code's, so names read at a glance. */
-  static final float TEXT = EditorView.TEXT_SIZE + 1;
+  static final float TEXT = EditorLook.TEXT_SIZE + 1;
 
   /** The height of a row: its text's size with a little air. */
   static final float TALL = Math.round(TEXT * 1.7f);

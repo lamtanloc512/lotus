@@ -160,7 +160,8 @@ public final class SymbolsView {
     };
   }
 
-  static Color color(Lsp.SymbolKind kind, Theme t) {
+  /** The colour of a symbol of {@code kind}: methods, types and values each their own. */
+  public static Color color(Lsp.SymbolKind kind, Theme t) {
     return switch (kind) {
       case FUNCTION, CONSTRUCTOR -> t.info();
       case MODULE, CLASS, INTERFACE, ENUM -> t.warning();

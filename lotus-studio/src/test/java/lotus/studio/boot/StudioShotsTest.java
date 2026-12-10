@@ -510,6 +510,10 @@ class StudioShotsTest {
                   2)));
       app.send(new LspMessage.Symbols(false)).settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-lsp-symbols", app, text);
+      app.send(new LspMessage.SymbolsClose()).settle();
+      app.type(" ");
+      app.settle().advance(Duration.ofSeconds(1)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-breadcrumbs", app, text);
     }
     servers.reset();
   }

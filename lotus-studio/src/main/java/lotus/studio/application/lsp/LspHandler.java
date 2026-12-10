@@ -28,6 +28,8 @@ import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
 import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.lsp.MissingServer;
+import lotus.studio.domain.lsp.Outline;
+import lotus.studio.domain.lsp.OutlineRules;
 import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -459,6 +461,37 @@ public final class LspHandler implements Handler<LspMessage> {
       }
       case LspMessage.SymbolsClose() ->
           Next.of(c.symbols().isEmpty() ? s : s.lsp(c.symbols(Optional.empty())));
+      case LspMessage.OutlineDue(var file, var text) -> {
+        boolean asking =
+            c.outline() instanceof Outline.Asking a
+                && a.about(file, text)
+                && FindRules.doc(s)
+                    .filter(d -> d.file().equals(file) && d.text().equals(text))
+                    .filter(d -> CodeRules.served(c, d))
+                    .isPresent();
+        yield asking
+            ? Next.of(
+                s,
+                Requests.ask(
+                    new FileSymbols(file), r -> new LspMessage.OutlineListed(file, text, r)))
+            : Next.of(s);
+      }
+      case LspMessage.OutlineListed(var file, var text, var symbols) -> {
+        if (!(c.outline() instanceof Outline.Asking a) || !a.about(file, text)) {
+          yield Next.of(s);
+        }
+        yield symbols.fold(
+            list ->
+                list.isEmpty()
+                        && FindRules.doc(s)
+                            .filter(d -> d.file().equals(file) && CodeRules.loading(c, d))
+                            .isPresent()
+                    ? Next.<Studio, Message>of(
+                        s, Cmd.after(OutlineRules.RETRY, new LspMessage.OutlineDue(file, text)))
+                    : Next.<Studio, Message>of(
+                        s.lsp(c.outline(new Outline.Ready(file, text, list)))),
+            why -> Next.of(s.lsp(c.outline(new Outline.Failed(file, text, why)))));
+      }
       case LspMessage.NextProblem(var forward) ->
           FindRules.doc(s)
               .flatMap(d -> CodeRules.nextProblem(c, d, forward).map(r -> Map.entry(d.file(), r)))

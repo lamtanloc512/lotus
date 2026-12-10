@@ -1,6 +1,7 @@
 package lotus.studio.ui.git;
 
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -64,7 +65,7 @@ public final class GitMarks {
 
   /**
    * {@code editor} with the caret line's blame after its text, once known for this very text and
-   * when nothing is selected: "Author, 3 days ago · subject".
+   * when nothing is selected: "Author, 2026-11-30 · subject".
    */
   public static Node.Editor<Message> blame(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
@@ -83,7 +84,8 @@ public final class GitMarks {
         Optional.of(
             new Ghost(
                 end,
-                " ".repeat(BlameRules.PADDING) + BlameRules.label(commit.get(), at.get()),
+                " ".repeat(BlameRules.PADDING)
+                    + BlameRules.label(commit.get(), ZoneId.systemDefault()),
                 t.mutedForeground().withAlpha(0.75))));
   }
 

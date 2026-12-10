@@ -55,6 +55,14 @@ public final class CodeRules {
         .isPresent();
   }
 
+  /** Whether the server of {@code d} is still loading its project, so it may answer nothing yet. */
+  public static boolean loading(LspState s, Tab.Doc d) {
+    return serverFor(s, d.language().name())
+        .map(e -> Lsp.Status.stateOf(e.getValue()))
+        .filter(x -> x == Lsp.ServerState.LOADING)
+        .isPresent();
+  }
+
   /**
    * The most serious problem on the caret's line (the first of them in the line), as the status bar
    * tells it beside the counts.

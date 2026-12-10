@@ -47,7 +47,8 @@ public record LspState(
     Optional<Link> link,
     Optional<Renaming> renaming,
     Optional<SymbolPicker> symbols,
-    Optional<Trust.Question> untrusted) {
+    Optional<Trust.Question> untrusted,
+    Outline outline) {
 
   /** Nothing known yet. */
   public static final LspState NONE =
@@ -67,7 +68,8 @@ public record LspState(
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
-          Optional.empty());
+          Optional.empty(),
+          Outline.NONE);
 
   public LspState {
     problems = Map.copyOf(problems);
@@ -84,6 +86,7 @@ public record LspState(
     Objects.requireNonNull(renaming, "renaming");
     Objects.requireNonNull(symbols, "symbols");
     Objects.requireNonNull(untrusted, "untrusted");
+    Objects.requireNonNull(outline, "outline");
   }
 
   /**
@@ -190,7 +193,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState status(Map<String, String> st) {
@@ -210,7 +214,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState seq(long n) {
@@ -230,7 +235,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState told(Set<String> t) {
@@ -250,7 +256,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState results(Results r) {
@@ -270,7 +277,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState reveal(Optional<Lsp.Location> r) {
@@ -290,7 +298,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState popup(Optional<Popup> p) {
@@ -310,7 +319,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState caretAt(Optional<Anchor> a) {
@@ -330,7 +340,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState typed(boolean t) {
@@ -350,13 +361,14 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState highlights(Optional<Highlights> h) {
     return new LspState(
         problems, status, seq, told, results, reveal, popup, caretAt, typed, h, back, forward, link,
-        renaming, symbols, untrusted);
+        renaming, symbols, untrusted, outline);
   }
 
   public LspState history(List<Lsp.Location> b, List<Lsp.Location> f) {
@@ -376,7 +388,8 @@ public record LspState(
         link,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState link(Optional<Link> l) {
@@ -396,7 +409,8 @@ public record LspState(
         l,
         renaming,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState renaming(Optional<Renaming> r) {
@@ -416,7 +430,8 @@ public record LspState(
         link,
         r,
         symbols,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState symbols(Optional<SymbolPicker> p) {
@@ -436,7 +451,8 @@ public record LspState(
         link,
         renaming,
         p,
-        untrusted);
+        untrusted,
+        outline);
   }
 
   public LspState untrusted(Optional<Trust.Question> q) {
@@ -456,7 +472,29 @@ public record LspState(
         link,
         renaming,
         symbols,
-        q);
+        q,
+        outline);
+  }
+
+  public LspState outline(Outline o) {
+    return new LspState(
+        problems,
+        status,
+        seq,
+        told,
+        results,
+        reveal,
+        popup,
+        caretAt,
+        typed,
+        highlights,
+        back,
+        forward,
+        link,
+        renaming,
+        symbols,
+        untrusted,
+        o);
   }
 
   /** The problems the servers found in {@code file}; none when they said none. */
