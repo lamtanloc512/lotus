@@ -15,15 +15,16 @@ import lotus.process.ProcessPort;
 /**
  * Lotuspad as the parity test starts it: on a folder, in the light or dark system theme, with its
  * macOS title bar drawn, the real git and processes, and nothing kept between runs (no agent, no
- * language servers, no watcher, no hot exit). Lives in {@code lotus.pad} only to reach the package's
- * {@link Lotuspad#program} with an {@link Pad.Env}; it changes nothing in Lotuspad.
+ * language servers, no watcher, no hot exit). Lives in {@code lotus.pad} only to reach the
+ * package's {@link Lotuspad#program} with an {@link Pad.Env}; it changes nothing in Lotuspad.
  */
 public final class PadParity {
 
   private PadParity() {}
 
   /** Lotuspad on {@code root} in the editor view, starting fresh. */
-  public static Program<Pad.Model, Pad.Msg> program(Path root, boolean dark, ProcessPort processes) {
+  public static Program<Pad.Model, Pad.Msg> program(
+      Path root, boolean dark, ProcessPort processes) {
     var git = GitCli.onPath();
     var env =
         new Pad.Env(
