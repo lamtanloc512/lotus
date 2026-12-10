@@ -9,13 +9,12 @@ import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.Kit;
-import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
-import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorBars;
@@ -63,9 +62,10 @@ public final class StudioView {
     var page =
         ui.column(
                 ui.spacer(),
-                k.heading("Lotus Studio", Type.XXL),
-                k.muted("Wearing " + s.look().name()),
-                ui.row(k.button("Select Color Theme…", (Message) new ThemeMessage.Show())),
+                k.muted("Open a folder to start"),
+                ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose()), k.muted("⌘O"))
+                    .gap(t.space(2))
+                    .align(Align.CENTER),
                 ui.spacer())
             .gap(t.space(2))
             .align(Align.CENTER)
