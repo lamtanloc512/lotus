@@ -48,18 +48,21 @@ class FolderRulesTest {
     return Arbitraries.of(SRC, MAIN, DOCS).list().ofMaxSize(8);
   }
 
-  /** Law: a row's folders up to the root are all unfolded. */
+  /** Law: the project's own row is first; a row's folders up to the root are all unfolded. */
   @Property
   void aRowIsShownOnlyUnderUnfoldedFolders(@ForAll("toggles") List<Path> toggles) {
     var f = listedAll();
     for (var t : toggles) {
       f = FolderRules.toggle(f, t);
     }
-    for (var r : f.rows()) {
+    var rows = f.rows();
+    assertThat(rows.getFirst().project()).isTrue();
+    assertThat(rows.getFirst().entry().path()).isEqualTo(ROOT);
+    for (var r : rows.subList(1, rows.size())) {
       for (var up = r.entry().path().getParent(); !up.equals(ROOT); up = up.getParent()) {
         assertThat(f.open()).contains(up);
       }
-      assertThat(r.depth()).isEqualTo(ROOT.relativize(r.entry().path()).getNameCount() - 1);
+      assertThat(r.depth()).isEqualTo(ROOT.relativize(r.entry().path()).getNameCount());
     }
   }
 
@@ -137,7 +140,7 @@ class FolderRulesTest {
     assertThat(after.open()).isEmpty();
     assertThat(after.selected()).isEmpty();
     var names = new ArrayList<String>();
-    after.rows().forEach(r -> names.add(r.entry().name()));
+    after.rows().stream().filter(r -> !r.project()).forEach(r -> names.add(r.entry().name()));
     assertThat(names).containsExactly("docs");
   }
 
