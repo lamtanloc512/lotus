@@ -70,6 +70,8 @@ abstract class ParityTest {
    */
   enum Scene {
     BASE,
+    PROJECT_PICKER,
+    BRANCH_PICKER,
     FIND,
     GO_TO_LINE,
     PALETTE,
@@ -218,6 +220,14 @@ abstract class ParityTest {
       return Shot.of(app(), text, options);
     }
 
+    /** Clicks the middle of the first box keyed {@code key}, as a user would. */
+    void clickKey(String key) {
+      quiet();
+      var at = Finder.key(key).find(app().measured().root()).orElseThrow().center();
+      app().click(at.x(), at.y());
+      quiet();
+    }
+
     void key(String keystroke) {
       app().key(keystroke);
       quiet();
@@ -226,6 +236,8 @@ abstract class ParityTest {
     void enter(Scene scene) {
       switch (scene) {
         case BASE -> {}
+        case PROJECT_PICKER -> clickKey("project");
+        case BRANCH_PICKER -> clickKey("branch");
         case FIND -> {
           key("mod-f");
           app().type("run");
@@ -262,7 +274,8 @@ abstract class ParityTest {
           key("mod-w");
         }
         case RUN_BUTTONS -> key("mod-w");
-        case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
+        case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS, PROJECT_PICKER, BRANCH_PICKER ->
+            key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");
         default -> key("escape");
