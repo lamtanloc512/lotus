@@ -110,8 +110,6 @@ public final class StudioCommands {
                       .map(PanelMessage.RevealInPanel::new)),
           Command.<Studio, Message>send(
               "app.settings", "Settings…", "File", new SettingsMessage.Show()),
-          Command.<Studio, Message>send(
-              "app.language-servers", "Language Servers…", "File", new LspMessage.ShowServers()),
           Command.<Studio, Message>send("app.quit", "Quit", "File", new WorkspaceMessage.Quit()),
           Command.<Studio, Message>send(
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
@@ -322,7 +320,9 @@ public final class StudioCommands {
               s ->
                   s.lsp().status().isEmpty()
                       ? Optional.empty()
-                      : Optional.of(new LspMessage.Restart())));
+                      : Optional.of(new LspMessage.Restart())),
+          Command.<Studio, Message>send(
+              "app.language-servers", "Language Servers…", "Code", new LspMessage.ShowServers()));
 
   /**
    * The default keys, command by command: macOS's, then Linux's and Windows's; alternatives split
