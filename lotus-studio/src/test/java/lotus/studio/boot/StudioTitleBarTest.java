@@ -22,6 +22,7 @@ import lotus.core.TextMeasurer;
 import lotus.desktop.WindowOptions.Titlebar;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.infrastructure.StudioHome;
@@ -79,9 +80,9 @@ class StudioTitleBarTest {
         .settle()
         .send(new FilesMessage.Open(project))
         .settle()
-        .send(new FilesMessage.Select(a))
+        .send(new EditorMessage.Open(a))
         .settle()
-        .send(new FilesMessage.Select(b))
+        .send(new EditorMessage.Open(b))
         .settle();
   }
 

@@ -17,6 +17,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.panes.PanesMessage;
@@ -79,9 +80,9 @@ class StudioPanesTest {
     return launch()
         .send(new FilesMessage.Open(project))
         .settle()
-        .send(new FilesMessage.Select(b))
+        .send(new EditorMessage.Open(b))
         .settle()
-        .send(new FilesMessage.Select(a))
+        .send(new EditorMessage.Open(a))
         .settle();
   }
 

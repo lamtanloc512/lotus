@@ -135,23 +135,44 @@ public final class PaneView {
         : ui.column(first.height(0), grip, second.height(0));
   }
 
-  /** Pane {@code l}: its tab strip over the editor of the file it shows. */
+  /**
+   * Pane {@code l}: its tab strip over the editor of the file it shows. While the area is split,
+   * the body of a pane without the focus shows at {@code active_pane_modifiers.inactive_opacity},
+   * and the focused pane has a border {@code active_pane_modifiers.border_size} wide.
+   */
   private static Node.Box<Message> leaf(Studio s, Kit<Message> k, Panes.Leaf l, boolean focused) {
     var e = s.editors();
+    var o = s.inUse().options();
+    boolean split = e.panes().split();
+    float opacity = o.number("active_pane_modifiers.inactive_opacity");
+    int border = o.integer("active_pane_modifiers.border_size");
     UnaryOperator<Message> via = focused ? m -> m : m -> new PanesMessage.In(l.id(), m);
     var strip = strip(s, k, l, focused);
     var shown = l.shown().flatMap(e::tab);
     if (shown.isEmpty()) {
-      return k.ui().column(strip, k.ui().spacer()).grow(1).passThrough(false);
+      return bordered(
+          k,
+          k.ui().column(strip, k.ui().spacer()).grow(1).passThrough(false),
+          split && focused,
+          border);
     }
     UnaryOperator<Node<Message>> frame =
         body -> {
           var box = k.ui().column(body).grow(1);
+          if (split && !focused && opacity < 1) {
+            box = box.opacity(opacity);
+          }
           return droppable(
               s, k, l.id(), focused ? box : box.onPress(new PanesMessage.Focus(l.id())));
         };
     var pane = EditorView.pane(s, k, shown.get(), strip, focused, via, frame);
-    return k.ui().column(pane).grow(1).passThrough(false);
+    return bordered(k, k.ui().column(pane).grow(1).passThrough(false), split && focused, border);
+  }
+
+  /** {@code pane} with a border {@code width} wide in the accent colour when {@code on}. */
+  private static Node.Box<Message> bordered(
+      Kit<Message> k, Node.Box<Message> pane, boolean on, int width) {
+    return on && width > 0 ? pane.border(width, k.theme().primary()) : pane;
   }
 
   /**

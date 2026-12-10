@@ -179,4 +179,51 @@ class StudioSettingsApplyTest {
   private static List<Path> found(Headless<Studio, Message> app) {
     return app.state().quickOpen().finder().orElseThrow().found();
   }
+
+  @Test
+  void tabsAndPreviewTabsFollowTheirSettings() {
+    var app = open();
+    var a = project.resolve("A.md");
+    var b = project.resolve("b.txt");
+    var log = project.resolve("trace.log");
+    app.send(new FilesMessage.Select(a)).settle();
+    assertThat(app.state().editors().previewing(a)).isTrue();
+    app.send(new FilesMessage.Select(b)).settle();
+    assertThat(app.state().editors().tabs()).extracting(t -> t.file()).containsExactly(b);
+    app.send(new EditorMessage.Keep(b)).settle();
+    app.send(new FilesMessage.Select(a)).settle();
+    assertThat(app.state().editors().tabs()).extracting(t -> t.file()).containsExactly(b, a);
+    assertThat(app.dump()).contains("text \"A.md\"");
+
+    set(app, "preview_tabs.enabled", "false");
+    app.send(new FilesMessage.Select(log)).settle();
+    assertThat(app.state().editors().tabs()).hasSize(3);
+    assertThat(app.state().editors().previewing(log)).isFalse();
+
+    set(app, "tabs.activate_on_close", "left_neighbour");
+    app.send(new EditorMessage.Show(a)).settle();
+    app.send(new EditorMessage.Close(a)).settle();
+    assertThat(app.state().editors().shown()).contains(b);
+
+    set(app, "max_tabs", "1");
+    app.send(new EditorMessage.Open(a)).settle();
+    assertThat(app.state().editors().tabs()).extracting(t -> t.file()).containsExactly(a);
+
+    int before = app.dump().split("onPress=CloseIn", -1).length;
+    set(app, "tabs.show_close_button", "hidden");
+    assertThat(app.dump().split("onPress=CloseIn", -1).length).isLessThan(before);
+    set(app, "tab_bar.show", "false");
+    assertThat(app.dump()).doesNotContain("key=TabKey[");
+  }
+
+  @Test
+  void panesShowTheFocusedOneAsTheSettingsSay() {
+    var app = open();
+    app.send(new EditorMessage.Open(project.resolve("b.txt"))).settle();
+    set(app, "active_pane_modifiers.inactive_opacity", "0.5");
+    set(app, "active_pane_modifiers.border_size", "2");
+    app.key("mod-backslash").settle();
+    assertThat(app.state().editors().panes().split()).isTrue();
+    assertThat(app.dump()).contains(" opacity=0.5").contains(" border=2 ");
+  }
 }
