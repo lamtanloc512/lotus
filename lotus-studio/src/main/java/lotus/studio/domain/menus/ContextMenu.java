@@ -38,4 +38,7 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The composer's context ring: how full the model's window is, and a fresh session. */
   public record Usage() implements Target {}
+
+  /** The modes the next request may run in, from the composer's mode chip. */
+  public record ModePick() implements Target {}
 }

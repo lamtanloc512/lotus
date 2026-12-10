@@ -2,12 +2,14 @@ package lotus.studio.domain.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lotus.agent.McpServers;
 import lotus.agent.References;
 import lotus.agent.setup.McpScope;
 import lotus.api.Result;
+import lotus.studio.domain.terminal.Shells;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -165,7 +167,7 @@ class McpDraftLawsTest {
 
   @Property
   void quotingAndReadingBackGivesTheWords(@ForAll("words") List<String> words) {
-    assertThat(lotus.studio.domain.terminal.Shells.words(McpDraft.quote(words))).isEqualTo(words);
+    assertThat(Shells.words(McpDraft.quote(words))).isEqualTo(words);
   }
 
   @Property
@@ -242,7 +244,7 @@ class McpDraftLawsTest {
   }
 
   private static List<McpDraft.Row> append(List<McpDraft.Row> rows, McpDraft.Row row) {
-    var out = new java.util.ArrayList<>(rows);
+    var out = new ArrayList<>(rows);
     out.add(row);
     return out;
   }

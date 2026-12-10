@@ -16,6 +16,7 @@ import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.studio.application.agent.AgentHandler;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
@@ -63,8 +64,7 @@ class StudioAgentTest {
     app =
         app.send(new AgentMessage.Draft("rename the field")).send(new AgentMessage.Send()).settle();
 
-    assertThat(app.state().notice())
-        .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_FOLDER);
+    assertThat(app.state().notice()).isEqualTo(AgentHandler.NO_FOLDER);
     assertThat(app.state().agent().draft()).isEqualTo("rename the field");
     assertThat(app.state().agent().session().items()).isEmpty();
   }
@@ -119,8 +119,7 @@ class StudioAgentTest {
       assertThat(app.state().agent().draft()).isEqualTo("@src/A.java ");
 
       app = app.send(new AgentMessage.MentionProblems()).settle();
-      assertThat(app.state().notice())
-          .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_PROBLEMS);
+      assertThat(app.state().notice()).isEqualTo(AgentHandler.NO_PROBLEMS);
       assertThat(app.state().agent().draft()).isEqualTo("@src/A.java ");
     } finally {
       try (var walk = Files.walk(project)) {

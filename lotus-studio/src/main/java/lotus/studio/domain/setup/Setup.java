@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.McpServers;
 import lotus.agent.McpStatus;
+import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Import;
 import lotus.agent.setup.Item;
@@ -318,7 +319,7 @@ public record Setup(
    * @param paste the Paste field as typed
    * @param phase where it stands
    * @param attempt the attempt a probe's answer must carry to count
-   * @param where where secrets are kept, as {@link lotus.agent.secrets.Secrets#where} says
+   * @param where where secrets are kept, as {@link Secrets#where} says
    * @param error why the last try failed or what is wrong with the fields, or {@code ""}
    * @param editing the server being replaced, when the dialog edits one rather than adding one
    * @param saving whether it is being written

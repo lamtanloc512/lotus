@@ -11,6 +11,7 @@ import static lotus.parity.Finder.textStarting;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lotus.core.Rect;
 import lotus.parity.ParityTest.Scene;
@@ -104,7 +105,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              sections().stream())
+              Stream.concat(sections().stream(), chat().stream()))
           .toList();
 
   /**
@@ -154,6 +155,35 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                     inside(keyed("dialog"::equals), keyed("panel"::equals)),
                     inside(keyed("settings"::equals), keyed("panel"::equals))));
     return Stream.concat(panels, keymap).toList();
+  }
+
+  /**
+   * The agent's conversation beside the editor ({@link Fixture#session}), by the part each region
+   * shows, in both looks of its turn: open as it is untouched, with its steps and thinking opened,
+   * and closed. A part is keyed by the session's id and its first item, a group of steps by its
+   * first call; the apps give the session other ids.
+   */
+  private static List<Region> chat() {
+    return List.of(
+        part(Scene.AGENT_CHAT, "agent-request", "0"),
+        part(Scene.AGENT_CHAT, "agent-thought", "1"),
+        part(Scene.AGENT_CHAT, "agent-steps", "steps:c1"),
+        part(Scene.AGENT_CHAT, "agent-answer", "4"),
+        new Region("agent-composer", Scene.AGENT_CHAT, key("composer"), key("composer")),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-request", "0"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-thought", "1"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-steps", "steps:c1"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-answer", "4"),
+        part(Scene.AGENT_CHAT_FOLDED, "agent-folded-request", "0"),
+        part(Scene.AGENT_CHAT_FOLDED, "agent-folded-answer", "4"));
+  }
+
+  /**
+   * Region {@code name} of {@code scene}: the conversation's part keyed {@code <session>:<rest>}.
+   */
+  private static Region part(Scene scene, String name, String rest) {
+    Finder part = key(k -> k.matches("s\\d+:" + Pattern.quote(rest)));
+    return new Region(name, scene, part, part);
   }
 
   /** A box smaller than the window and tall enough to be a dialog's card. */

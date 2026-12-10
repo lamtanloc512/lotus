@@ -14,8 +14,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import lotus.agent.SavedSession;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Result;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Look;
@@ -28,6 +31,8 @@ import lotus.render.SkiaText;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.settings.Setting;
@@ -67,6 +72,10 @@ abstract class ParityTest {
    * in both: ⌘↑ first puts the caret at line 1 with nothing selected. Studio keeps each editor's
    * caret and selection across a split, which Lotuspad does not; that is a deliberate behaviour,
    * covered by {@code StudioPanesTest.splittingKeepsTheFirstPanesEditorAndShowsTheFileBesideIt}.
+   *
+   * <p>{@link #AGENT_CHAT} reads the same finished turn ({@link Fixture#session}) back into both
+   * apps and shows it beside the editor; {@link #AGENT_CHAT_OPEN} opens its group of steps and its
+   * thinking, and {@link #AGENT_CHAT_FOLDED} closes the turn, folding its process away.
    */
   enum Scene {
     BASE,
@@ -91,7 +100,10 @@ abstract class ParityTest {
     SETTINGS_WINDOW("WINDOW"),
     SETTINGS_PANELS("PANELS"),
     SETTINGS_TERMINAL("TERMINAL"),
-    SETTINGS_GIT("GIT");
+    SETTINGS_GIT("GIT"),
+    AGENT_CHAT,
+    AGENT_CHAT_OPEN,
+    AGENT_CHAT_FOLDED;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -192,6 +204,16 @@ abstract class ParityTest {
     }
   }
 
+  /**
+   * The parts of {@link Fixture#session} that open and close: its turn (item 0), its group of steps
+   * (from call {@code c1}) and its thinking (item 1).
+   */
+  enum Fold {
+    TURN,
+    STEPS,
+    THOUGHT
+  }
+
   /** The keys and messages that move one app from scene to scene. */
   private abstract static class Driver {
 
@@ -206,6 +228,12 @@ abstract class ParityTest {
 
     /** Shows the open Settings dialog's {@code section}. */
     abstract void settings(String section);
+
+    /** Reads {@link Fixture#session} back as the session shown, beside the editor. */
+    abstract void chat();
+
+    /** Turns {@code fold} of the session shown the other way. */
+    abstract void flip(Fold fold);
 
     final SkiaText text;
     final RenderOptions options;
@@ -258,6 +286,12 @@ abstract class ParityTest {
           key("mod-up");
           key("mod-backslash");
         }
+        case AGENT_CHAT -> chat();
+        case AGENT_CHAT_OPEN -> {
+          flip(Fold.STEPS);
+          flip(Fold.THOUGHT);
+        }
+        case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -268,7 +302,12 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED -> {}
+        case BASE, SPLIT, UNTITLED, AGENT_CHAT -> {}
+        case AGENT_CHAT_OPEN -> {
+          flip(Fold.STEPS);
+          flip(Fold.THOUGHT);
+        }
+        case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         case SAVE_AS -> {
           key("escape");
           key("mod-w");
@@ -331,6 +370,25 @@ abstract class ParityTest {
     }
 
     @Override
+    void chat() {
+      for (var msg : PadParity.showChat(Fixture.session("parity"), root)) {
+        app.send(msg).settle();
+      }
+    }
+
+    @Override
+    void flip(Fold fold) {
+      var m = app.state();
+      app.send(
+              switch (fold) {
+                case TURN -> PadParity.flipTurn(m, 0);
+                case STEPS -> PadParity.flipSteps(m, "c1");
+                case THOUGHT -> PadParity.flipThought(m, 1);
+              })
+          .settle();
+    }
+
+    @Override
     void runTask(String title, String line) {
       app.send(PadParity.run(title, root, line)).settle();
       long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -386,6 +444,27 @@ abstract class ParityTest {
     @Override
     void open(String file) {
       app.send(new EditorMessage.Open(root.resolve(file))).settle();
+    }
+
+    @Override
+    void chat() {
+      var id = app.state().agent().session().id();
+      var saved = new SavedSession(Fixture.session(id), root.toString(), 0);
+      app.send(new AgentMessage.Loaded(Optional.of(root), id, Result.ok(saved))).settle();
+      app.send(new AgentMessage.Show(true)).settle();
+    }
+
+    @Override
+    void flip(Fold fold) {
+      var id = app.state().agent().session().id();
+      app.send(
+              new AgentMessage.Flip(
+                  switch (fold) {
+                    case TURN -> Agent.turn(id, 0);
+                    case STEPS -> Agent.steps(id, "c1");
+                    case THOUGHT -> Agent.thought(id, 1);
+                  }))
+          .settle();
     }
 
     @Override

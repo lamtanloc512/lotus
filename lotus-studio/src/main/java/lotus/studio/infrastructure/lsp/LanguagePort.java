@@ -206,7 +206,7 @@ public interface LanguagePort {
    * The edits that format {@code range} of the file ({@code textDocument/rangeFormatting}),
    * indenting with {@code tabSize} spaces or tabs.
    *
-   * @throws java.io.IOException when the server cannot format a range
+   * @throws IOException when the server cannot format a range
    */
   default List<Lsp.Edit> formatRange(Path file, Lsp.Span range, int tabSize, boolean spaces)
       throws Exception {

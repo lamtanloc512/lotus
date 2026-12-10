@@ -13,10 +13,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import lotus.agent.AgentEvent;
 import lotus.agent.McpStatus;
+import lotus.agent.Questions;
+import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.agent.setup.Import;
 import lotus.agent.setup.Item;
@@ -26,11 +30,13 @@ import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
@@ -39,6 +45,7 @@ import lotus.studio.Pngs;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.editor.EditorMessage;
@@ -103,7 +110,7 @@ class StudioShotsTest {
     var program = programs.get();
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
-      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
       app.send(new FilesMessage.Open(Path.of("").toAbsolutePath())).settle();
       app.send(new AgentMessage.Show(true)).settle();
       app.send(new AgentMessage.Draft("Rename the tab's text field")).settle();
@@ -149,21 +156,18 @@ class StudioShotsTest {
       write(out, "studio-agent-markdown", app, text);
       app.send(new AgentMessage.Event("s1", new AgentEvent.Usage(742_000, 0, 0, 1_000_000)))
           .settle();
-      app.send(new MenuMessage.Show(new ContextMenu.Plus(), new Anchor(598, 612, 1000, 700)))
-          .settle();
-      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Plus(), anchor(app, "plus"))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-plus", app, text);
-      app.send(new MenuMessage.Show(new ContextMenu.Usage(), new Anchor(965, 612, 1000, 700)))
-          .settle();
-      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Usage(), anchor(app, "ring"))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-usage", app, text);
       app.send(new MenuMessage.Close()).settle();
       app.send(
               new AgentMessage.Event(
                   "s1", new AgentEvent.ToolCall("c2", "run_command", "mvn verify", "")))
           .settle();
-      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r1", java.util.List.of("c2"))))
-          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r1", List.of("c2")))).settle();
       write(out, "studio-agent-asking", app, text);
       app.send(new AgentMessage.Allow(true)).settle();
       app.send(
@@ -171,7 +175,7 @@ class StudioShotsTest {
                   "s1",
                   new AgentEvent.ToolCall(
                       "c3",
-                      lotus.agent.Questions.TOOL,
+                      Questions.TOOL,
                       "{\"questions\":[{\"header\":\"Where\",\"question\":\"Which file holds"
                           + " the tabs?\",\"options\":[{\"label\":\"Panes.java\",\"description\":\"the"
                           + " split panes\"},{\"label\":\"Editors.java\",\"description\":\"the open"
@@ -181,13 +185,81 @@ class StudioShotsTest {
                           + " docs\",\"description\":\"\"}]}]}",
                       "")))
           .settle();
-      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r2", java.util.List.of("c3"))))
-          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r2", List.of("c3")))).settle();
       app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(0, 1))).settle();
       app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(1, 0))).settle();
       app.send(new AgentMessage.Asking("c3", new QuestionCard.Typed(1, "the ADR"))).settle();
-      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-question", app, text);
+    }
+  }
+
+  /**
+   * A finished turn of the agent's conversation: its head, its thinking, a read and a command in
+   * one group, and the answer with its end; then the group and the thinking opened, then the turn
+   * folded to its request and answer.
+   */
+  @Test
+  void agentChat() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var root = Path.of("").toAbsolutePath();
+    var items =
+        List.<Session.Item>of(
+            new Session.User("Why does the build fail on a clean checkout?"),
+            new Session.Thought(
+                "b1",
+                "The build target only echoes a line. I should read the app, then run the build"
+                    + " to see what it prints."),
+            new Session.Tool(
+                "c1",
+                "read_file",
+                "{\"path\":\"src/demo/App.java\"}",
+                "src/demo/App.java",
+                Session.ToolState.DONE,
+                "package demo;\n"),
+            new Session.Tool(
+                "c2",
+                "execute",
+                "{\"command\":\"make build\",\"description\":\"Run the build\"}",
+                "",
+                Session.ToolState.DONE,
+                "built\n"),
+            new Session.Reply(
+                "r1", "The build does not fail: `make build` prints **built** and exits with 0."));
+    var session =
+        new Session(
+            "s1",
+            "Build check",
+            items,
+            Session.Phase.IDLE,
+            "",
+            Map.of(),
+            Session.Mode.ASK,
+            new Session.Usage(12_400, 9_800, 420, 200_000),
+            Session.Backend.NONE);
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(root)).settle();
+      app.send(
+              new AgentMessage.Loaded(
+                  Optional.of(root),
+                  "s1",
+                  Result.ok(new SavedSession(session, root.toString(), 0))))
+          .settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat", app, text);
+      app.send(new AgentMessage.Flip(Agent.steps("s1", "c1"))).settle();
+      app.send(new AgentMessage.Flip(Agent.thought("s1", 1))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-open", app, text);
+      app.send(new AgentMessage.Flip(Agent.turn("s1", 0))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-folded", app, text);
     }
   }
 
@@ -219,7 +291,7 @@ class StudioShotsTest {
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
       var left =
-          Headless.start(program, Size.of(1000, 700), text, Platform.MAC)
+          Headless.start(program, WIDE, text, Platform.MAC)
               .settle()
               .send(new FilesMessage.Open(project))
               .settle()
@@ -231,9 +303,33 @@ class StudioShotsTest {
       write(
           out,
           "studio-agent-restored",
-          Headless.start(programs.get(), Size.of(1000, 700), text, Platform.MAC).settle(),
+          Headless.start(programs.get(), WIDE, text, Platform.MAC).settle(),
           text);
     }
+  }
+
+  /** The window the agent's shots are taken in. */
+  private static final Size WIDE = Size.of(1920, 1080);
+
+  /** Where the box keyed {@code key} stands in {@code app}'s window, as a menu opens from it. */
+  private static Anchor anchor(Headless<Studio, Message> app, String key) {
+    var box = keyed(app.laidOut().root(), key).orElseThrow();
+    var r = box.bounds();
+    return new Anchor(r.x(), r.y(), WIDE.width(), WIDE.height(), r.width(), r.height());
+  }
+
+  /** The first box under {@code box}, in reading order, keyed {@code key}. */
+  private static Optional<LayoutBox<?>> keyed(LayoutBox<?> box, String key) {
+    if (box.node() instanceof Node.Keyed<?> k && key.equals(String.valueOf(k.key().value()))) {
+      return Optional.of(box);
+    }
+    for (var child : box.children()) {
+      var found = keyed(child, key);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return Optional.empty();
   }
 
   /** Session {@code id} that asked {@code request} and was answered, as its file holds it. */
@@ -829,7 +925,7 @@ class StudioShotsTest {
   }
 
   /** Sends every message the inbox holds, and those that arrive, until {@code done}. */
-  private void pump(Headless<Studio, Message> app, java.util.function.BooleanSupplier done)
+  private void pump(Headless<Studio, Message> app, BooleanSupplier done)
       throws InterruptedException {
     var deadline = Instant.now().plus(Duration.ofSeconds(20));
     while (!done.getAsBoolean() && Instant.now().isBefore(deadline)) {

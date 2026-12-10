@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.Session;
 import lotus.api.Axis;
 import lotus.api.Node;
 import lotus.kit.Icons;
@@ -24,6 +25,7 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindRules;
+import lotus.studio.ui.agent.AgentView;
 
 /**
  * The right-click menu open over the window, as a layer: the editor's text menu (four groups in a
@@ -51,6 +53,7 @@ public final class MenuView {
       case ContextMenu.Layout l -> layout(s);
       case ContextMenu.Plus p -> plus(s);
       case ContextMenu.Usage u -> usage(s);
+      case ContextMenu.ModePick m -> modes(s);
     };
   }
 
@@ -223,6 +226,21 @@ public final class MenuView {
     out.add(
         command(s, "agent.new-session", "Start a new session", new AgentMessage.NewSession())
             .icon(Icons.PLUS));
+    return out;
+  }
+
+  /** The modes the next request may run in, the one it runs in checked. */
+  private static List<MenuEntry<Message>> modes(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Mode"));
+    var now = s.agent().mode();
+    for (var mode : Session.Mode.values()) {
+      out.add(
+          item(AgentView.modeName(mode), new AgentMessage.ModePicked(mode))
+              .icon(AgentView.modeIcon(mode))
+              .detail(AgentView.modeDetail(mode))
+              .checked(mode == now));
+    }
     return out;
   }
 

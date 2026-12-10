@@ -3,8 +3,11 @@ package lotus.pad;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.SavedSession;
+import lotus.agent.Session;
 import lotus.api.Platform;
 import lotus.api.Program;
+import lotus.api.Result;
 import lotus.git.GitCli;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
@@ -96,5 +99,36 @@ public final class PadParity {
   /** The theme Lotuspad wears when the system is {@code system}. */
   public static Theme theme(Pad.Model m, Theme system) {
     return m.look(system).theme();
+  }
+
+  /**
+   * Opens {@code session}, worked in {@code root}, as a session read back from disk, and shows it
+   * beside the editor.
+   */
+  public static List<Pad.Msg> showChat(Session session, Path root) {
+    return List.of(
+        new Harness.Reopened("parity", Result.ok(new SavedSession(session, root.toString(), 0))),
+        new Harness.ShowView(Harness.View.EDITOR),
+        new Harness.ShowBeside(false));
+  }
+
+  /** Turns the turn whose request is item {@code index} of the session shown open or closed. */
+  public static Pad.Msg flipTurn(Pad.Model m, int index) {
+    return new Harness.Flip(Chat.turn(m.harness().session().id(), index));
+  }
+
+  /** Opens or closes the group of steps that starts with call {@code call} of the session shown. */
+  public static Pad.Msg flipSteps(Pad.Model m, String call) {
+    return new Harness.Flip(Chat.steps(m.harness().session().id(), call));
+  }
+
+  /** Opens or closes the thinking at item {@code index} of the session shown. */
+  public static Pad.Msg flipThought(Pad.Model m, int index) {
+    return new Harness.Flip(Chat.thought(m.harness().session().id(), index));
+  }
+
+  /** The id of the session shown. */
+  public static String session(Pad.Model m) {
+    return m.harness().session().id();
   }
 }

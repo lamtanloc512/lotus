@@ -27,6 +27,7 @@ import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
 import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.domain.editor.Tab;
 
@@ -67,7 +68,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         ListSessions.class,
         LoadSession.class,
         SaveSession.class,
-        DeleteSession.class);
+        DeleteSession.class,
+        RewindSession.class);
   }
 
   @Override
@@ -82,6 +84,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.ModelPicked(var model, var effort) ->
           Next.of(s.agent(a.model(model, effort)));
       case AgentMessage.Show(var beside) -> Next.of(s.agent(a.beside(beside)));
+      case AgentMessage.Flip(var key) -> Next.of(s.agent(a.flip(key)));
+      case AgentMessage.Revert(var id, var index) -> revert(s, id, index);
+      case AgentMessage.Reverted(var id, var index, var outcome) -> reverted(s, id, index, outcome);
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
@@ -475,5 +480,62 @@ public final class AgentHandler implements Handler<AgentMessage> {
                 new SaveSession(root, session.id(), session),
                 r -> new AgentMessage.Saved(session.id(), r)))
         .orElseGet(Cmd::none);
+  }
+
+  /**
+   * Session {@code id}'s request at {@code index}, while the session is idle and has a folder to
+   * work in: the files the agent changed since are put back ({@link RewindSession}); nothing else
+   * changes until they are.
+   */
+  private static Next<Studio, Message> revert(Studio s, String id, int index) {
+    var root = s.folder().root();
+    var session = revertible(s, id, index);
+    if (session.isEmpty() || root.isEmpty()) {
+      return Next.of(s);
+    }
+    var files = session.get().rewind(index).files();
+    return Next.of(
+        s,
+        Requests.ask(
+            new RewindSession(root.get(), id, files),
+            r -> new AgentMessage.Reverted(id, index, r)));
+  }
+
+  /**
+   * Session {@code id} rewound to before its request at {@code index} once its files are back: the
+   * conversation from the request on goes, the request is back in the composer, and the session is
+   * written; a file kept as the user left it is said in a notice.
+   */
+  private static Next<Studio, Message> reverted(
+      Studio s, String id, int index, Result<Restored> outcome) {
+    var session = revertible(s, id, index);
+    if (session.isEmpty()) {
+      return Next.of(s);
+    }
+    return outcome.fold(
+        restored -> {
+          var rewind = session.get().rewind(index);
+          var state = s.agent(s.agent().with(rewind.session()).typed(id, rewind.request()));
+          if (!restored.conflicts().isEmpty()) {
+            state =
+                state.notice(
+                    "Reverted, but your later changes to "
+                        + String.join(", ", restored.conflicts())
+                        + " meet the agent's, so they were left as they are.");
+          }
+          return Next.of(state, keep(s.folder().root(), rewind.session()));
+        },
+        why -> Next.of(s.notice("Could not revert: " + why)));
+  }
+
+  /** Session {@code id} when it is idle and item {@code index} of it is a request. */
+  private static Optional<Session> revertible(Studio s, String id, int index) {
+    return s.agent()
+        .find(id)
+        .filter(x ->
+            !x.busy()
+                && index >= 0
+                && index < x.items().size()
+                && x.items().get(index) instanceof Session.User);
   }
 }

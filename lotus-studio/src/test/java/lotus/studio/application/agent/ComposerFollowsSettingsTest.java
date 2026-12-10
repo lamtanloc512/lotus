@@ -2,6 +2,7 @@ package lotus.studio.application.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Cmd;
@@ -41,7 +42,7 @@ class ComposerFollowsSettingsTest {
           case Cmd.Leaf<Message> leaf -> List.<Cmd<Message>>of(leaf);
           case Cmd.Batch<Message>(var all) -> List.copyOf(all);
         };
-    var work = new java.util.ArrayList<Object>();
+    var work = new ArrayList<Object>();
     for (var leaf : leaves) {
       if (leaf instanceof Cmd.Perform<?, Message> p) {
         work.addAll(

@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import lotus.agent.Session;
 
 /**
  * The folder both apps open: a small Java project in a git repository with one commit, then a
@@ -23,6 +25,49 @@ final class Fixture {
   static final String TASK = "printf 'Compiling 3 files\\n\\033[32mBUILD SUCCESS\\033[0m\\n'";
 
   private Fixture() {}
+
+  /**
+   * A finished turn of session {@code id}, as both apps read it back from disk: a request, the
+   * model's thinking, a read and a command, and the answer, with the context it used.
+   */
+  static Session session(String id) {
+    var items =
+        List.<Session.Item>of(
+            new Session.User("Why does the build fail on a clean checkout?"),
+            new Session.Thought(
+                "b1",
+                "The build target only echoes a line. I should read the app, then run the build"
+                    + " to see what it prints."),
+            new Session.Tool(
+                "c1",
+                "read_file",
+                "{\"path\":\"src/demo/App.java\"}",
+                "src/demo/App.java",
+                Session.ToolState.DONE,
+                "package demo;\n\n/** Says hello, then goodbye. */\nclass App {}\n"),
+            new Session.Tool(
+                "c2",
+                "execute",
+                "{\"command\":\"make build\",\"description\":\"Run the build\"}",
+                "",
+                Session.ToolState.DONE,
+                "built\n"),
+            new Session.Reply(
+                "r1",
+                "The build does not fail: `make build` prints **built** and exits with 0.\n\n"
+                    + "The change to the app only adds a second line of output, so nothing"
+                    + " else needs to change."));
+    return new Session(
+        id,
+        "Build check",
+        items,
+        Session.Phase.IDLE,
+        "",
+        Map.of(),
+        Session.Mode.ASK,
+        new Session.Usage(12_400, 9_800, 420, 200_000),
+        Session.Backend.NONE);
+  }
 
   /**
    * A new repository named {@code parity-demo} in a folder of its own under {@code <tmp>}: a run's

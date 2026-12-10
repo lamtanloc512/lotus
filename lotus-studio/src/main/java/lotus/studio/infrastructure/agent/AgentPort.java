@@ -1,8 +1,10 @@
 package lotus.studio.infrastructure.agent;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 
 /**
@@ -31,20 +33,20 @@ public interface AgentPort {
   void answer(
       Path root,
       String session,
-      java.util.Map<String, Boolean> allowed,
+      Map<String, Boolean> allowed,
       Session.Mode mode,
       Consumer<AgentEvent> emit);
 
   /**
    * As above, an allowed call with an input in {@code inputs} running with that input: the user's
-   * answers to the agent's questions ({@link lotus.agent.Questions#answered}). An engine that
-   * cannot change a call's input answers without them.
+   * answers to the agent's questions ({@link Questions#answered}). An engine that cannot change a
+   * call's input answers without them.
    */
   default void answer(
       Path root,
       String session,
-      java.util.Map<String, Boolean> allowed,
-      java.util.Map<String, String> inputs,
+      Map<String, Boolean> allowed,
+      Map<String, String> inputs,
       Session.Mode mode,
       Consumer<AgentEvent> emit) {
     answer(root, session, allowed, mode, emit);

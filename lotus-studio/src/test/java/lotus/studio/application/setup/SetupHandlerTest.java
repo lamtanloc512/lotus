@@ -25,9 +25,11 @@ import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.files.Folder;
+import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.setup.McpDraft;
 import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.setup.SetupMessage;
@@ -84,7 +86,7 @@ class SetupHandlerTest {
 
   /** A studio with the folder {@code root} open, its setup page as given. */
   private static Studio at(Optional<Path> root, Setup setup) {
-    var s = Studio.initial(lotus.studio.domain.settings.Settings.DEFAULT, false, Platform.MAC);
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
     var folder =
         new Folder(
             root, Map.of(), Set.of(), Optional.empty(), s.folder().facts(), s.folder().panel());
@@ -105,8 +107,8 @@ class SetupHandlerTest {
     assertThat(asked).hasSize(1);
     assertThat(asked.getFirst()).isInstanceOf(Cmd.Perform.class);
     var work = ((Cmd.Perform<?, ?>) asked.getFirst()).work();
-    assertThat(work).isInstanceOf(lotus.studio.application.Requests.Ask.class);
-    var request = ((lotus.studio.application.Requests.Ask<?>) work).request();
+    assertThat(work).isInstanceOf(Requests.Ask.class);
+    var request = ((Requests.Ask<?>) work).request();
     assertThat(request).isInstanceOf(type);
     return type.cast(request);
   }
@@ -372,11 +374,7 @@ class SetupHandlerTest {
             ((Cmd.Batch<Message>) next.cmd())
                 .commands().stream().filter(Cmd.Perform.class::isInstance))
         .anySatisfy(leaf ->
-            assertThat(
-                    (Object)
-                        ((lotus.studio.application.Requests.Ask<?>)
-                                ((Cmd.Perform<?, ?>) leaf).work())
-                            .request())
+            assertThat((Object) ((Requests.Ask<?>) ((Cmd.Perform<?, ?>) leaf).work()).request())
                 .isInstanceOf(SetupRequest.Read.class));
   }
 
@@ -493,11 +491,7 @@ class SetupHandlerTest {
             ((Cmd.Batch<Message>) next.cmd())
                 .commands().stream().filter(Cmd.Perform.class::isInstance))
         .anySatisfy(leaf ->
-            assertThat(
-                    (Object)
-                        ((lotus.studio.application.Requests.Ask<?>)
-                                ((Cmd.Perform<?, ?>) leaf).work())
-                            .request())
+            assertThat((Object) ((Requests.Ask<?>) ((Cmd.Perform<?, ?>) leaf).work()).request())
                 .isInstanceOf(SetupRequest.Read.class));
   }
 

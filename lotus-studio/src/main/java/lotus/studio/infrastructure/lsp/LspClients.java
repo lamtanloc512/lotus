@@ -822,8 +822,8 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
    * sends {@code $/cancelRequest}); one that runs out of time is cancelled too, and fails with a
    * message the user can read. No lock is held while it waits.
    *
-   * @throws java.util.concurrent.CancellationException with {@link LspPolicy#CANCELLED} when a
-   *     newer question or Escape cancelled it
+   * @throws CancellationException with {@link LspPolicy#CANCELLED} when a newer question or Escape
+   *     cancelled it
    */
   private <T> T ask(Server server, LspPolicy.Kind kind, Supplier<CompletableFuture<T>> send)
       throws Exception {

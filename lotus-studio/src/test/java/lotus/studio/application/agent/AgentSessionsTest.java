@@ -129,7 +129,8 @@ class AgentSessionsTest {
                   kept.remove(request.id());
                   return true;
                 }
-              }));
+              },
+              fake(RewindSession.class)));
 
   /** A performer that asks nothing of the session kept: its answer is never read here. */
   private static <R extends Request<?>> Performer<R> fake(Class<R> performs) {
@@ -342,6 +343,7 @@ class AgentSessionsTest {
             ListSessions.class,
             LoadSession.class,
             SaveSession.class,
-            DeleteSession.class);
+            DeleteSession.class,
+            RewindSession.class);
   }
 }
