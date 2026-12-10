@@ -124,29 +124,7 @@ abstract class ParityTest {
     Files.writeString(out.resolve("report.md"), report(verdicts));
     var failures = new ArrayList<String>();
     for (var row : verdicts) {
-      boolean same = row.verdict().outcome() == Pixels.Outcome.MATCH;
-      if (!same && row.reason() == null) {
-        failures.add(
-            row.region()
-                + " "
-                + look()
-                + " "
-                + row.verdict().outcome().label()
-                + " ("
-                + row.verdict().detail()
-                + "), see target/parity/"
-                + look()
-                + "/"
-                + row.region()
-                + "-side.png");
-      }
-      if (same && row.reason() != null) {
-        failures.add(
-            row.region()
-                + " "
-                + look()
-                + " matches now: remove its line from parity-allowlist.txt");
-      }
+      allow.judge(row.region(), look(), row.verdict()).ifPresent(failures::add);
     }
     assertThat(failures).as("regions out of parity").isEmpty();
   }

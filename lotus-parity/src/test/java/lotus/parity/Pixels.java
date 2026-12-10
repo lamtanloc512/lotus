@@ -17,16 +17,17 @@ import lotus.core.Rect;
  * not lie between the darkest and lightest pixels at and next to its place in the other crop (give
  * or take {@link #TOLERANCE} in a channel), either way round, with the crops shifted by up to a
  * pixel as fits best: a text drawn at another fraction of a pixel antialiases otherwise and is
- * still the same text. A region matches when its sizes agree within a pixel and at most {@link
- * #ALLOWED} of its pixels differ.
+ * still the same text. The crops' outer pixel is left out: a region's edge falls inside a pixel,
+ * which blends it with whatever lies around. A region matches when its sizes agree within a pixel
+ * and at most {@link #ALLOWED} of its pixels differ.
  */
 final class Pixels {
 
   /** How far past its neighbours' range a channel may go and still be the same. */
-  static final int TOLERANCE = 16;
+  static final int TOLERANCE = 4;
 
   /** The share of a region's pixels that may differ in a match. */
-  static final double ALLOWED = 0.002;
+  static final double ALLOWED = 0.003;
 
   private Pixels() {}
 
@@ -86,8 +87,8 @@ final class Pixels {
       for (int dx = -1; dx <= 1; dx++) {
         var marks = new boolean[w * h];
         long count = 0;
-        for (int y = 0; y < h; y++) {
-          for (int x = 0; x < w; x++) {
+        for (int y = 1; y < h - 1; y++) {
+          for (int x = 1; x < w - 1; x++) {
             if (!near(
                     pa,
                     a.getWidth(),
@@ -167,10 +168,11 @@ final class Pixels {
   }
 
   /**
-   * Whether the pixel of {@code p} at {@code x, y} lies, channel by channel and within {@link
-   * #TOLERANCE}, between the darkest and lightest of {@code q}'s pixels at {@code qx, qy} and next
-   * to it: a pixel of an edge drawn a fraction of a pixel away blends its neighbours. A pixel
-   * outside {@code p} is near anything.
+   * Whether the pixel of {@code p} at {@code x, y} lies, channel by channel, between the darkest
+   * and lightest of {@code q}'s pixels at {@code qx, qy} and next to it, give or take {@link
+   * #TOLERANCE} plus a quarter of that range: a pixel of an edge drawn a fraction of a pixel away
+   * blends its neighbours, while a flat ground must keep its colour. A pixel outside {@code p} is
+   * near anything.
    */
   private static boolean near(
       int[] p, int pw, int ph, int x, int y, int[] q, int qw, int qh, int qx, int qy) {
@@ -189,7 +191,8 @@ final class Pixels {
           hi = Math.max(hi, u);
         }
       }
-      if (lo > hi || v < lo - TOLERANCE || v > hi + TOLERANCE) {
+      int slack = TOLERANCE + (hi - lo) / 4;
+      if (lo > hi || v < lo - slack || v > hi + slack) {
         return false;
       }
     }

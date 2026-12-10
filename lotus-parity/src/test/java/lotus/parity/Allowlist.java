@@ -45,6 +45,35 @@ record Allowlist(Map<String, String> reasons) {
     return Optional.ofNullable(reasons.get(key(region, look)));
   }
 
+  /**
+   * Why {@code region} in {@code look} fails with {@code verdict}, or empty when it passes: it
+   * passes when it matches and is not listed, or differs and is listed.
+   */
+  Optional<String> judge(String region, String look, Pixels.Verdict verdict) {
+    boolean same = verdict.outcome() == Pixels.Outcome.MATCH;
+    boolean listed = reasons.containsKey(key(region, look));
+    if (same && listed) {
+      return Optional.of(
+          region + " " + look + " matches now: remove its line from parity-allowlist.txt");
+    }
+    if (!same && !listed) {
+      return Optional.of(
+          region
+              + " "
+              + look
+              + " "
+              + verdict.outcome().label()
+              + " ("
+              + verdict.detail()
+              + "), see target/parity/"
+              + look
+              + "/"
+              + region
+              + "-side.png");
+    }
+    return Optional.empty();
+  }
+
   private static String key(String region, String look) {
     return region + " " + look;
   }
