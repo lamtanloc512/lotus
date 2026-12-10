@@ -208,7 +208,7 @@ class TerminalRulesTest {
         TermTab.started(1, "t", Optional.empty(), Optional.empty(), blank)
             .term(printed(blank, lines));
     for (var turn : turns) {
-      var moused = TerminalRules.mouse(tab, new Cells.Mouse.Wheel(0, 0, turn));
+      var moused = TermMouse.DEFAULT.apply(tab, new Cells.Mouse.Wheel(0, 0, turn), Platform.MAC);
       assertThat(moused.send()).isEmpty();
       tab = moused.tab();
       assertThat(tab.scroll()).isBetween(0, TermCells.maxScroll(tab.term().screen()));

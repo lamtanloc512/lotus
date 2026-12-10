@@ -1,7 +1,6 @@
 package lotus.studio.ui.status;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import lotus.api.Access;
 import lotus.api.Align;
@@ -89,7 +88,8 @@ public final class StatusBarView {
                   k,
                   Icons.TERMINAL,
                   terminals.open() && terminals.shown().isPresent(),
-                  new TerminalMessage.Toggle())
+                  new TerminalMessage.Toggle(),
+                  o.bool("terminal.show_count_badge") ? terminals.tabs().size() : 0)
               .key("terminal"));
     }
     row.add(toggle(k, Icons.PANEL_RIGHT, false, new WindowMessage.ToggleRight()).key("right"));
@@ -105,14 +105,22 @@ public final class StatusBarView {
 
   /** An icon toggle: dim until the pointer comes, tinted while its panel shows. */
   private static Node.Box<Message> toggle(Kit<Message> k, Icon icon, boolean on, Message press) {
+    return toggle(k, icon, on, press, 0);
+  }
+
+  /**
+   * {@link #toggle(Kit, Icon, boolean, Message)} with {@code count} after the icon, when above 0.
+   */
+  private static Node.Box<Message> toggle(
+      Kit<Message> k, Icon icon, boolean on, Message press, int count) {
     var t = k.theme();
     var tint = on ? t.selectedForeground() : t.mutedForeground();
-    var button =
-        k.item(
-                Kit.Size.XS,
-                on,
-                List.<Node<Message>>of(k.icon(icon, k.metrics(Kit.Size.SM).icon()).color(tint)))
-            .onPress(press);
+    var parts = new ArrayList<Node<Message>>();
+    parts.add(k.icon(icon, k.metrics(Kit.Size.SM).icon()).color(tint));
+    if (count > 0) {
+      parts.add(k.text(String.valueOf(count), Type.XS).color(tint));
+    }
+    var button = k.item(Kit.Size.XS, on, parts).onPress(press);
     return rank(k.tips().apply(press).map(button::tooltip).orElse(button), RIGHT_TOGGLES);
   }
 

@@ -12,6 +12,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.workspace.Snapshot;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.domain.workspace.WorkspaceRules;
@@ -96,7 +97,10 @@ public final class WorkspaceHandler implements Handler<WorkspaceMessage> {
         yield found.fold(
             f -> {
               if (f.empty()) {
-                return Next.<Studio, Message>of(s);
+                return s.terminals().tabs().isEmpty()
+                        && s.inUse().options().bool("terminal.starts_open")
+                    ? Next.<Studio, Message>of(s, Requests.send(new TerminalMessage.NewShell()))
+                    : Next.<Studio, Message>of(s);
               }
               var restored = WorkspaceRules.restored(s, f);
               Cmd<Message> then = Cmd.none();

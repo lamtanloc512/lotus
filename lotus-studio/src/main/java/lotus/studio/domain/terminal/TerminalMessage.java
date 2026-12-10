@@ -54,6 +54,12 @@ public sealed interface TerminalMessage extends Message {
   /** Clear tab {@code id}'s screen and scrollback (Clear Terminal). */
   record Clear(int id) implements TerminalMessage {}
 
+  /**
+   * Copy tab {@code id}'s selection (⌘C); it stays selected unless {@code
+   * terminal.keep_selection_on_copy} is off.
+   */
+  record Copy(int id) implements TerminalMessage {}
+
   /** Tab {@code id}'s program started, as {@code program} (its file's name). */
   record Started(int id, String program) implements TerminalMessage {
     public Started {

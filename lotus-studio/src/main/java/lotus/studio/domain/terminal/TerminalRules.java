@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import lotus.api.Cells;
 import lotus.api.Drag;
 import lotus.api.KeyCode;
 import lotus.api.Keystroke;
@@ -47,6 +46,22 @@ public final class TerminalRules {
         Terminal.of(Screen.blank(TermSize.FIRST.columns(), TermSize.FIRST.rows(), SCROLLBACK));
     tabs.add(TermTab.started(s.nextId(), title, folder, line, blank));
     return new Terminals(true, tabs, s.nextId(), s.nextId() + 1, s.height(), s.grab());
+  }
+
+  /**
+   * Where a new shell starts as {@code terminal.working_directory} ({@code how}) says: the
+   * project's folder, the shown file's folder (the project's when no file is shown), or the home
+   * folder, which is empty.
+   *
+   * <p>Laws: {@code always_home} is empty; {@code current_project_directory} is {@code root};
+   * {@code current_file_directory} is {@code file}'s folder when there is one, else {@code root}.
+   */
+  public static Optional<Path> startIn(String how, Optional<Path> root, Optional<Path> file) {
+    return switch (how) {
+      case "always_home" -> Optional.empty();
+      case "current_file_directory" -> file.map(Path::getParent).or(() -> root);
+      default -> root;
+    };
   }
 
   /**
@@ -157,42 +172,6 @@ public final class TerminalRules {
     }
     return TermKeys.key(k, tab.term().screen().modes(), meta)
         .map(text -> new TerminalMessage.Input(tab.id(), text));
-  }
-
-  /**
-   * What the mouse does in a tab: the tab after it, and what goes to its program.
-   *
-   * @param tab the tab after the mouse
-   * @param send what its program reads, or nothing
-   */
-  public record Moused(TermTab tab, Optional<String> send) {}
-
-  /**
-   * The mouse on {@code tab}: the program's when it asked for it, else the wheel scrolls back and
-   * forth (on the alternate screen, as arrow keys when the program asked for that).
-   */
-  public static Moused mouse(TermTab tab, Cells.Mouse mouse) {
-    var screen = tab.term().screen();
-    var modes = screen.modes();
-    boolean wanted = TermKeys.mouseWanted(modes);
-    if (mouse instanceof Cells.Mouse.Wheel w) {
-      float total = tab.wheel() + w.lines();
-      int lines = (int) total;
-      float rest = total - lines;
-      var report =
-          wanted
-              ? TermKeys.mouse(w, modes, lines)
-              : TermKeys.wheelAsKeys(modes, screen.altScreen(), lines);
-      if (wanted || report.isPresent()) {
-        return new Moused(tab.scrolled(tab.scroll(), rest), report);
-      }
-      return new Moused(tab.scrolled(tab.scroll() - lines, rest), Optional.empty());
-    }
-    boolean shift = mouse instanceof Cells.Mouse.Press p && p.modifiers().contains(Modifier.SHIFT);
-    if (wanted && !shift && tab.scroll() == 0) {
-      return new Moused(tab, TermKeys.mouse(mouse, modes, 0));
-    }
-    return new Moused(tab, Optional.empty());
   }
 
   /** The name a program shows: its file's name. */

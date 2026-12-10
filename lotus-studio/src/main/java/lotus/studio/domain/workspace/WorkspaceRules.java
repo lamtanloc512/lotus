@@ -152,6 +152,11 @@ public final class WorkspaceRules {
         then.add(new ProjectSearchMessage.Show());
       }
     }
+    if (s.terminals().tabs().isEmpty()
+        && s.inUse().options().bool("terminal.starts_open")
+        && then.stream().noneMatch(TerminalMessage.class::isInstance)) {
+      then.add(new TerminalMessage.NewShell());
+    }
     for (var k : found.unsaved()) {
       var kept = k.kept();
       if (Untitled.is(kept.file()) && !placed.contains(kept.file())) {
