@@ -103,6 +103,12 @@ public sealed interface AgentMessage extends Message {
    */
   record Answer(boolean submit) implements AgentMessage {}
 
+  /** The file shown in the editor mentioned in the draft, as {@code @path}. */
+  record MentionOpenFile() implements AgentMessage {}
+
+  /** The problems of the file shown added to the draft, under its mention. */
+  record MentionProblems() implements AgentMessage {}
+
   /** The code block {@code code} copied, as the editor copies a selection. */
   record CopyCode(String code) implements AgentMessage {
     public CopyCode {

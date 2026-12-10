@@ -32,4 +32,10 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The title bar's Editor Layout menu: splitting the focused pane, or a preset layout. */
   public record Layout() implements Target {}
+
+  /** The composer's + menu: what the agent is told about, and a new session. */
+  public record Plus() implements Target {}
+
+  /** The composer's context ring: how full the model's window is, and a fresh session. */
+  public record Usage() implements Target {}
 }

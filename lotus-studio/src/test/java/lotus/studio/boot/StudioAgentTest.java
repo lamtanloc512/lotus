@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.util.Comparator;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.api.Anchor;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.core.Headless;
@@ -18,6 +19,10 @@ import lotus.core.TextMeasurer;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,5 +97,46 @@ class StudioAgentTest {
     app =
         app.send(new AgentMessage.Select(app.state().agent().sessions().getFirst().id())).settle();
     assertThat(app.state().agent().draft()).isEqualTo("first");
+  }
+
+  @Test
+  void thePlusMenuMentionsTheOpenFileAndSaysWhenItHasNoProblems() throws IOException {
+    var project = Files.createTempDirectory("plus");
+    var file = Files.createDirectories(project.resolve("src")).resolve("A.java");
+    Files.writeString(file, "class A {}\n");
+    try {
+      var app =
+          start()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new EditorMessage.Open(file))
+              .settle()
+              .send(new MenuMessage.Show(new ContextMenu.Plus(), new Anchor(500, 400, 1000, 700)))
+              .settle();
+      assertThat(app.dump()).contains("Mention the open file").contains("New session");
+
+      app = app.send(new AgentMessage.MentionOpenFile()).settle();
+      assertThat(app.state().agent().draft()).isEqualTo("@src/A.java ");
+
+      app = app.send(new AgentMessage.MentionProblems()).settle();
+      assertThat(app.state().notice())
+          .isEqualTo(lotus.studio.application.agent.AgentHandler.NO_PROBLEMS);
+      assertThat(app.state().agent().draft()).isEqualTo("@src/A.java ");
+    } finally {
+      try (var walk = Files.walk(project)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  @Test
+  void theRingSaysHowFullTheWindowIsAndOpensTheUsageMenu() {
+    var app = start();
+    app =
+        app.send(new AgentMessage.Event("s1", new AgentEvent.Usage(250_000, 0, 0, 1_000_000)))
+            .settle()
+            .send(new MenuMessage.Show(new ContextMenu.Usage(), new Anchor(500, 400, 1000, 700)))
+            .settle();
+    assertThat(app.dump()).contains("250K of 1M tokens").contains("25% used");
   }
 }

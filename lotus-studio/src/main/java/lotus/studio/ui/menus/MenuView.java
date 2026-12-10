@@ -11,6 +11,8 @@ import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
@@ -47,6 +49,8 @@ public final class MenuView {
       case ContextMenu.Text t -> text(s);
       case ContextMenu.OnTab(var file) -> tab(s, file);
       case ContextMenu.Layout l -> layout(s);
+      case ContextMenu.Plus p -> plus(s);
+      case ContextMenu.Usage u -> usage(s);
     };
   }
 
@@ -174,6 +178,51 @@ public final class MenuView {
         command(s, "view.layout-two-rows", "Two Rows", new PanesMessage.Layout(2, Axis.COLUMN))
             .icon(Icons.ROWS_2)
             .enabled(open));
+    return out;
+  }
+
+  /**
+   * The composer's + menu: mention the file shown, or its problems (each disabled without a saved
+   * file shown, the second without problems in it), then a new session.
+   */
+  private static List<MenuEntry<Message>> plus(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    var file = s.editors().current().filter(t -> !t.untitled()).map(t -> t.file());
+    out.add(
+        item("Mention the open file", new AgentMessage.MentionOpenFile())
+            .icon(Icons.FILE)
+            .enabled(file.isPresent()));
+    out.add(
+        item("Mention its problems", new AgentMessage.MentionProblems())
+            .icon(Icons.INFO)
+            .enabled(
+                file.map(f -> !s.lsp().problems().getOrDefault(f, List.of()).isEmpty())
+                    .orElse(false)));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "agent.new-session", "New session", new AgentMessage.NewSession())
+            .icon(Icons.PLUS));
+    return out;
+  }
+
+  /**
+   * How full the model's window is: the count against the window, the share and where the window's
+   * size comes from; then a new session, which starts with an empty window.
+   */
+  private static List<MenuEntry<Message>> usage(Studio s) {
+    var a = s.agent();
+    var use = ContextUse.of(a.session().usage(), a.model());
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Context"));
+    var line = item(use.line(), new MenuMessage.Close()).enabled(false);
+    out.add(
+        use.known()
+            ? line.detail(use.percent() + "% used · " + use.sourceLine())
+            : line.detail(use.sourceLine()));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "agent.new-session", "Start a new session", new AgentMessage.NewSession())
+            .icon(Icons.PLUS));
     return out;
   }
 

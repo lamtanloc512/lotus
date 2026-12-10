@@ -25,8 +25,10 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
+import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionFile;
+import lotus.studio.domain.editor.Tab;
 
 /**
  * The sessions with the agent: a new one, selecting one, typing in one, closing one, the mode the
@@ -86,6 +88,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.AnswerQuestion(var call, var picks) -> answerQuestion(s, call, picks);
       case AgentMessage.Asking(var call, var step) -> asking(s, call, step);
       case AgentMessage.Answer(var submit) -> answer(s, submit);
+      case AgentMessage.MentionOpenFile() -> Next.of(mentionOpenFile(s));
+      case AgentMessage.MentionProblems() -> Next.of(mentionProblems(s));
       case AgentMessage.CopyCode(var code) ->
           Next.of(s, Requests.ask(new CopyText(code), AgentMessage.Copied::new));
       case AgentMessage.Copied(var outcome) ->
@@ -207,6 +211,36 @@ public final class AgentHandler implements Handler<AgentMessage> {
             new AnswerAgent(
                 root.get(), session.id(), Map.of(call, true), Map.of(call, answered), a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
+  }
+
+  /** The file shown mentioned in the draft; as is when no saved file is shown. */
+  private static Studio mentionOpenFile(Studio s) {
+    var a = s.agent();
+    return shownFile(s)
+        .map(f -> s.agent(a.typed(Mentions.file(a.draft(), relative(s, f)))))
+        .orElse(s);
+  }
+
+  /** The problems of the file shown added to the draft; with none, the user is told so. */
+  private static Studio mentionProblems(Studio s) {
+    var a = s.agent();
+    var file = shownFile(s);
+    var found = file.map(f -> s.lsp().problems().getOrDefault(f, List.of())).orElse(List.of());
+    if (found.isEmpty()) {
+      return s.notice(NO_PROBLEMS);
+    }
+    return s.agent(a.typed(Mentions.problems(a.draft(), relative(s, file.get()), found)));
+  }
+
+  /** What the user is told when the file shown has no problems to mention. */
+  public static final String NO_PROBLEMS = "The language server reports no problems for this file.";
+
+  private static Optional<Path> shownFile(Studio s) {
+    return s.editors().current().filter(t -> !t.untitled()).map(Tab::file);
+  }
+
+  private static String relative(Studio s, Path file) {
+    return s.folder().root().map(r -> Mentions.relative(r, file)).orElse(file.toString());
   }
 
   /** {@code step} taken on the card of the question call {@code call}, when it still asks. */

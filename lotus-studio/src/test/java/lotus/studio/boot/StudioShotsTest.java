@@ -147,6 +147,17 @@ class StudioShotsTest {
                       """)))
           .settle();
       write(out, "studio-agent-markdown", app, text);
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Usage(742_000, 0, 0, 1_000_000)))
+          .settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Plus(), new Anchor(598, 612, 1000, 700)))
+          .settle();
+      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-plus", app, text);
+      app.send(new MenuMessage.Show(new ContextMenu.Usage(), new Anchor(965, 612, 1000, 700)))
+          .settle();
+      app.advance(java.time.Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-usage", app, text);
+      app.send(new MenuMessage.Close()).settle();
       app.send(
               new AgentMessage.Event(
                   "s1", new AgentEvent.ToolCall("c2", "run_command", "mvn verify", "")))

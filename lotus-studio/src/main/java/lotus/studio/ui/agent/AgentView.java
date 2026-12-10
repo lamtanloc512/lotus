@@ -18,10 +18,13 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.markdown.Memo;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -315,9 +318,12 @@ public final class AgentView {
     return ui.column(
             ui.row(modes).gap(t.space(1)),
             ui.row(
+                    plus(k).key("agent-plus"),
                     model,
                     ui.spacer(),
-                    k.text(a.ready() ? "" : "no key yet", Type.XS).color(t.mutedForeground()))
+                    k.text(a.ready() ? "" : "no key yet", Type.XS).color(t.mutedForeground()),
+                    ring(s, k).key("agent-ring"))
+                .gap(t.space(1))
                 .align(Align.CENTER),
             ui.row(
                     ui.editor(a.draft(), x -> (Message) new AgentMessage.Draft(x))
@@ -331,6 +337,46 @@ public final class AgentView {
         .border(1, t.border())
         .radius(t.radiusMd())
         .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+  }
+
+  /** The + button, which opens what may be added to the request ({@link ContextMenu.Plus}). */
+  private static Node<Message> plus(Kit<Message> k) {
+    return k.iconMenuButton(
+        Icons.PLUS,
+        at -> (Message) new MenuMessage.Show(new ContextMenu.Plus(), at),
+        Kit.Size.SM,
+        "Add Files, Commands and More");
+  }
+
+  /**
+   * How full the model's window is, as a ring coloured by how worried to look, its count in the
+   * tooltip; pressed, the usage menu ({@link ContextMenu.Usage}).
+   */
+  private static Node<Message> ring(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var a = s.agent();
+    var use = ContextUse.of(a.session().usage(), a.model());
+    var color =
+        switch (use.level()) {
+          case NORMAL -> t.mutedForeground();
+          case WARNING -> t.warning();
+          case DANGER -> t.destructive();
+        };
+    float cell = k.metrics(Kit.Size.SM).height();
+    return k.quiet(
+            ui.row(
+                    ui.spacer(),
+                    ui.stack(
+                        k.icon(Icons.ring(1), 16).color(t.border()),
+                        k.icon(Icons.ring(use.fraction()), 16).color(color)),
+                    ui.spacer())
+                .align(Align.CENTER)
+                .width(cell)
+                .height(cell)
+                .radius(k.metrics(Kit.Size.SM).radius()))
+        .onPressAt(at -> (Message) new MenuMessage.Show(new ContextMenu.Usage(), at))
+        .tooltip("Context: " + use.line());
   }
 
   /**
