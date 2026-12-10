@@ -51,6 +51,13 @@ class StatusTest {
   }
 
   @Example
+  void aUtf8FileWithLfSaysNeither() {
+    var s =
+        open(Path.of("/p/Main.java"), new Contents.Text(Rope.of("class A {}\n"), "\n", "UTF-8"));
+    assertThat(texts(s)).isEqualTo("1:1 | Java | Spaces: 4");
+  }
+
+  @Example
   void lineBreaksAreNamed() {
     assertThat(Status.ends("\n")).isEqualTo("LF");
     assertThat(Status.ends("\r\n")).isEqualTo("CRLF");

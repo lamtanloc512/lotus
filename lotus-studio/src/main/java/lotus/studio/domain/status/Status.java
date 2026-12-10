@@ -15,9 +15,10 @@ import lotus.studio.domain.picture.PictureRules;
 /**
  * What the status bar says, worked out from the state; the view only draws it. On the left the
  * notice; on the right what the tab shown says of itself: for a text file the selection, the caret,
- * the language, the encoding (a press opens Reopen with Encoding, or Save with Encoding when it has
- * unsaved edits), the line breaks and the indent; for a picture its pixels, format and size. Pure
- * functions, each a few fields of the state read, whatever the length of the file.
+ * the language, the encoding when it is not UTF-8 (a press opens Reopen with Encoding, or Save with
+ * Encoding when it has unsaved edits), the line breaks when they are not LF, and the indent; for a
+ * picture its pixels, format and size. Pure functions, each a few fields of the state read,
+ * whatever the length of the file.
  */
 public final class Status {
 
@@ -54,14 +55,18 @@ public final class Status {
         }
         out.add(Fact.of("caret", caret(d)));
         out.add(Fact.of("language", d.language().name()));
-        out.add(
-            new Fact(
-                "encoding",
-                Encodings.shortLabel(d.charset()),
-                Optional.of(
-                    new EncodingMessage.Show(
-                        d.dirty() ? EncodingPicker.Mode.SAVE : EncodingPicker.Mode.REOPEN))));
-        out.add(Fact.of("ends", ends(d.eol())));
+        if (!d.charset().equalsIgnoreCase("UTF-8")) {
+          out.add(
+              new Fact(
+                  "encoding",
+                  Encodings.shortLabel(d.charset()),
+                  Optional.of(
+                      new EncodingMessage.Show(
+                          d.dirty() ? EncodingPicker.Mode.SAVE : EncodingPicker.Mode.REOPEN))));
+        }
+        if (!d.eol().equals("\n")) {
+          out.add(Fact.of("ends", ends(d.eol())));
+        }
         out.add(Fact.of("indent", d.indent().label()));
       }
       case Tab.Picture p -> {
