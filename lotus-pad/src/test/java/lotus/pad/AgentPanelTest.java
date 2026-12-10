@@ -174,7 +174,7 @@ class AgentPanelTest {
   void theSidebarKeepsProjectsAndTheRightPanelHoldsTheChanges() throws IOException {
     var app = session(Theme.light(), 1, 3, Size.of(1500, 900));
     var texts = app.dump();
-    assertThat(texts).contains("text \"PROJECTS\"").doesNotContain("text \"CHANGES\"");
+    assertThat(texts).contains("text \"Projects\"").doesNotContain("text \"CHANGES\"");
     assertThat(texts)
         .doesNotContain("text \"src/Thing0.java\""); // no list anywhere while the panel is shut
     assertThat(app.dump()).contains("text \"3\""); // the shut panel's button counts the changes

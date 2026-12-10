@@ -1016,16 +1016,20 @@ record Prefs(
   /** Code sizes offered. */
   static final List<Integer> CODE_SIZES = List.of(12, 13, 14, 15, 16);
 
+  /** The Agent view's sidebar until the user drags it (ADR 0114). */
+  static final int AGENT_SIDEBAR = 280;
+
   static final Prefs DEFAULT =
       new Prefs(
-          Appearance.SYSTEM,
-          13,
-          Indent.spaces(4),
-          true,
-          true,
-          true,
-          Session.Mode.ASK,
-          AgentOptions.DEFAULT);
+              Appearance.SYSTEM,
+              13,
+              Indent.spaces(4),
+              true,
+              true,
+              true,
+              Session.Mode.ASK,
+              AgentOptions.DEFAULT)
+          .sidebar(Harness.View.AGENT, AGENT_SIDEBAR);
 
   Prefs {
     Objects.requireNonNull(appearance, "appearance");
@@ -1699,7 +1703,9 @@ record Prefs(
             lines(p.getProperty("favouriteModels")), lines(p.getProperty("hiddenModels"))),
         new Options(options(p), Map.of()),
         integer(p.getProperty("panel.editor"), panel),
-        integer(p.getProperty("sidebar.editor"), sidebar));
+        integer(
+            p.getProperty("sidebar.editor"),
+            p.getProperty("sidebar") == null ? d.sidebar(Harness.View.EDITOR) : sidebar));
   }
 
   /** What the settings file's keys of the other settings start with. */

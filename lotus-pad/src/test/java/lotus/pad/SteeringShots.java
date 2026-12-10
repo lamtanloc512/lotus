@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
@@ -12,6 +13,8 @@ import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.kit.Theme;
+import lotus.pad.agent.SessionFiles;
+import lotus.pad.lsp.LanguagePort;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -65,6 +68,7 @@ final class SteeringShots {
         emit(app, new AgentEvent.Text("b4", "The changelog now lists the fix under 2.1.1."));
         emit(app, new AgentEvent.Finished("", false));
         app.advance(Duration.ofSeconds(1)).frame().settle();
+        app.send(new Harness.Clock(NOW + 61_000)).settle();
         write(out, "turn-done" + suffix, app, text, theme);
         var session = app.state().harness().session().id();
         app.send(new Harness.Flip(Chat.steps(session, "c2")))
@@ -77,8 +81,24 @@ final class SteeringShots {
     }
   }
 
-  private static Headless<Pad.Model, Pad.Msg> working(Path root, Theme theme, SkiaText text) {
-    var env = new Pad.Env(() -> {}, Optional::empty, p -> {}, new SteeringTest.Steerable());
+  /** When the shots' clock reads: the turn is kept then, and the sidebar's ages count from it. */
+  private static final long NOW = 1_764_759_071_000L;
+
+  private static Headless<Pad.Model, Pad.Msg> working(Path root, Theme theme, SkiaText text)
+      throws IOException {
+    var kept = new SessionFiles(Files.createTempDirectory("steering-sessions"), NOW, () -> NOW);
+    var env =
+        new Pad.Env(
+            () -> {},
+            Optional::empty,
+            p -> {},
+            new SteeringTest.Steerable(),
+            p -> {},
+            Pad.Watcher.NONE,
+            Pad.Shell.NONE,
+            List::of,
+            LanguagePort.NONE,
+            kept);
     var base = Lotuspad.program(root, theme, Optional.empty(), env, PadView.Chrome.PLAIN);
     var start = base.init();
     var h = start.harness();

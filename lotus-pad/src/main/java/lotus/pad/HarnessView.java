@@ -86,17 +86,44 @@ final class HarnessView {
   // ---- side panel
   // --------------------------------------------------------------------------------
 
+  /** The height and corners of the sidebar's New Session button. */
+  static final float NEW_SESSION_HEIGHT = 36, NEW_SESSION_RADIUS = 10;
+
+  /**
+   * The Agent view's sidebar (ADR 0114): a New Session button, then the projects, each with its
+   * branch, its worktrees when opened, and its sessions under it ({@link ProjectSessions}), then
+   * the bots. It lies on {@link ChatLook#sidebar}, which {@link PadView} gives its panel.
+   */
   static Node<Pad.Msg> sidebar(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
+    var look = ChatLook.of(t);
+    var start =
+        k.item(
+                Kit.Size.LG,
+                false,
+                List.of(
+                    ui.spacer(),
+                    k.icon(Icons.CIRCLE_PLUS, 16).color(look.ink()),
+                    k.text("New Session", Type.SM)
+                        .fontWeight(FontWeight.MEDIUM)
+                        .color(look.ink())
+                        .noWrap(),
+                    ui.spacer()))
+            .height(NEW_SESSION_HEIGHT * t.textScale())
+            .radius(NEW_SESSION_RADIUS)
+            .border(1, t.border())
+            .background(look.page())
+            .onPress(new Harness.NewSession())
+            .access(Access.of(Role.BUTTON).label("New Session"));
     var header =
         ui.row(
                 section(k, "Projects"),
                 ui.spacer(),
-                k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS))
+                k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS, "Add Project"))
             .align(Align.CENTER)
             .height(t.space(9))
-            .padding(Insets.of(0, t.space(2), 0, t.space(3)));
+            .padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
     var list =
         ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
     var botsHeader =
@@ -109,8 +136,12 @@ final class HarnessView {
             .padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
     var bots =
         ui.column(Crews.panel(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-    return ui.column(header, ui.column(list, botsHeader, bots).grow(1).scrollY())
-        .width(m.prefs().sidebar(m.harness().view()));
+    return ui.column(
+            ui.column(start).padding(Insets.of(t.space(3), t.space(3), 0, t.space(3))),
+            header,
+            ui.column(list, botsHeader, bots).grow(1).scrollY())
+        .width(m.prefs().sidebar(m.harness().view()))
+        .background(look.sidebar());
   }
 
   /**
@@ -138,6 +169,7 @@ final class HarnessView {
       var branch = git.map(g -> g.at(root).label()).orElse("");
       boolean selected = m.root().equals(root) || !open && activeProject.equals(root);
       rows.add(projectRow(k, lead, name, branch, selected, root, true).key(root.toString()));
+      var sessions = ProjectSessions.rows(m, root, k);
       if (several && open) {
         for (var w : git.get().worktrees()) {
           if (w.path().equals(root)) {
@@ -163,6 +195,7 @@ final class HarnessView {
                   .key("worktree:" + w.path()));
         }
       }
+      rows.addAll(sessions);
     }
     return rows;
   }
@@ -191,21 +224,19 @@ final class HarnessView {
                         .maxWidth(t.space(30))) // a long branch gives way to the folder's name
                 .gap(t.space(1))
                 .align(Align.CENTER);
-    return k.item(
-            Kit.Size.DEFAULT,
-            selected,
-            List.of(
-                lead,
-                (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1),
-                chip)) // as the shown tab
+    return ProjectSessions.shaped(
+            k.item(
+                Kit.Size.DEFAULT,
+                false,
+                List.of(
+                    lead, (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1), chip)),
+            k)
         .onPress(new Projects.Open(folder))
         .onContextMenu(a -> new Menus.ShowMenu(new Menus.Project(folder, root), a));
   }
 
   private static Node<Pad.Msg> section(Kit<Pad.Msg> k, String name) {
-    return k.text(name.toUpperCase(Locale.ROOT), Type.XS)
-        .fontWeight(FontWeight.SEMI_BOLD)
-        .color(k.theme().mutedForeground());
+    return k.text(name, Type.SM).color(ChatLook.of(k.theme()).muted());
   }
 
   private static String totals(List<FileChange> changes) {
@@ -1015,7 +1046,7 @@ final class HarnessView {
   /**
    * A value compared by identity: a set or map that is replaced, never changed, when it changes.
    */
-  private record Same(Object of) {
+  record Same(Object of) {
     @Override
     public boolean equals(Object o) {
       return o instanceof Same other && other.of == of;

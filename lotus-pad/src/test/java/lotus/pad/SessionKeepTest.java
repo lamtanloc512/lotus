@@ -181,7 +181,7 @@ class SessionKeepTest {
         .contains("1 min ago")
         .contains("1 changed");
 
-    second.press("Say hello").settle();
+    Pressing.visible(second, "Say hello").settle();
     var h = second.state().harness();
     assertThat(h.session().id()).isEqualTo("s2");
     assertThat(h.session().title()).isEqualTo("Say hello");
@@ -217,7 +217,7 @@ class SessionKeepTest {
         .settle();
     var second = launch(root, 1_700_000_100_000L);
     history(second);
-    second.press("Say hello").settle().type("And again").key("enter").settle();
+    Pressing.visible(second, "Say hello").settle().type("And again").key("enter").settle();
     assertThat(agent.requests).hasSize(1);
     assertThat(agent.requests.getFirst())
         .startsWith(Replay.HEAD.strip().substring(0, 30))
@@ -241,12 +241,12 @@ class SessionKeepTest {
     var before = files();
     var second = launch(root, 1_700_000_100_000L);
     history(second);
-    second.press("Say hello").settle().type("And again").key("enter").settle();
+    Pressing.visible(second, "Say hello").settle().type("And again").key("enter").settle();
     assertThat(files()).isEqualTo(before);
     var third = launch(root, 1_700_000_200_000L);
     history(third);
     assertThat(third.dump()).contains("text \"Say hello\"");
-    third.press("Say hello").settle();
+    Pressing.visible(third, "Say hello").settle();
     assertThat(
             third.state().harness().session().items().stream()
                 .filter(i -> i instanceof Session.User)
@@ -263,7 +263,7 @@ class SessionKeepTest {
     launch(root, 1_700_000_000_000L).type("Say hello").key("enter").settle(); // never answered
     var second = launch(root, 1_700_000_100_000L);
     history(second);
-    second.press("Say hello").settle();
+    Pressing.visible(second, "Say hello").settle();
     var s = second.state().harness().session();
     assertThat(s.phase()).isEqualTo(Session.Phase.IDLE);
     assertThat(s.items().getLast()).isEqualTo(new Session.Notice(Session.INTERRUPTED, true));
@@ -284,7 +284,7 @@ class SessionKeepTest {
     app.send(new Pad.Quit()).settle();
     var second = launch(root, 1_700_000_100_000L);
     history(second);
-    second.press("Say hello").settle();
+    Pressing.visible(second, "Say hello").settle();
     assertThat(second.dump()).contains("Streamed after the pause.").contains(Session.INTERRUPTED);
   }
 

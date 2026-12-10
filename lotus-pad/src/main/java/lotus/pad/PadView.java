@@ -29,6 +29,7 @@ import lotus.api.TextRange;
 import lotus.api.Ui;
 import lotus.desktop.WindowOptions;
 import lotus.git.Git;
+import lotus.kit.ChatLook;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Look;
@@ -157,8 +158,11 @@ final class PadView {
     }
     if (m.sidebar()) {
       // the sidebar is a panel of its own, as the content and the right panel are
-      var side =
-          shrinking(card(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), k), Prefs.SIDEBAR_MIN);
+      var panel = card(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), k);
+      if (agent && panel instanceof Node.Box<Msg> box) {
+        panel = box.background(ChatLook.of(t).sidebar());
+      }
+      var side = shrinking(panel, Prefs.SIDEBAR_MIN);
       parts.add(side.key("sidebar"));
       float lead = agent ? t.space(2) : ActivityBar.WIDTH;
       parts.add(

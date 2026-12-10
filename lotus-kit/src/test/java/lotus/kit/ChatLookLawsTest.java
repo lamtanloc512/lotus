@@ -20,7 +20,8 @@ class ChatLookLawsTest {
   @Property
   void inkAndMutedInkReadOnThePageAndTheBubble(@ForAll("looks") Look look) {
     var c = ChatLook.of(look.theme());
-    for (var ground : new Color[] {c.page(), c.bubble(), c.composer()}) {
+    var selected = Colors.over(c.selected(), c.sidebar());
+    for (var ground : new Color[] {c.page(), c.bubble(), c.composer(), c.sidebar(), selected}) {
       assertThat(Colors.contrast(c.ink(), ground)).isGreaterThanOrEqualTo(Colors.AA);
       assertThat(Colors.contrast(c.muted(), ground)).isGreaterThanOrEqualTo(Colors.AA);
     }
@@ -31,6 +32,14 @@ class ChatLookLawsTest {
     var c = ChatLook.of(look.theme());
     assertThat(c.bubble()).isNotEqualTo(c.page());
     assertThat(Colors.contrast(c.bubble(), c.page())).isLessThan(1.5);
+  }
+
+  @Property
+  void theSidebarIsATintOfThePageAndItsSelectedRowShows(@ForAll("looks") Look look) {
+    var c = ChatLook.of(look.theme());
+    assertThat(c.sidebar()).isNotEqualTo(c.page());
+    assertThat(Colors.contrast(c.sidebar(), c.page())).isLessThan(1.5);
+    assertThat(Colors.over(c.selected(), c.sidebar())).isNotEqualTo(c.sidebar());
   }
 
   @Property
