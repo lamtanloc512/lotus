@@ -3,9 +3,9 @@ package lotus.studio.ui.editor;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import lotus.api.Align;
 import lotus.api.EditorOptions;
-import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
@@ -16,28 +16,27 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
-import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
-import lotus.studio.ui.files.FileSymbols;
 import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
 
 /**
- * The editor beside the folder panel: a strip of tabs over the file shown, a bar asking whether to
- * save a file being closed with unsaved edits, which Enter (save) and Escape (cancel) answer from
- * the editor too, and a bar when the shown file changed on disk while edited (Reload or Keep Mine)
- * or is gone from the disk, and the find bar while open ({@link FindBarView}). Each file is
- * coloured by its language in the worn look's syntax colours, so wearing another theme recolours
- * the open files. Each file's editor is keyed by its path, so a file opens at its top and keeps its
- * caret, scroll and undo while another tab is shown; the caret is sent to the state for the status
- * bar, and what is on screen to the workbench, so the window can be left and found again; an editor
- * the workbench asks to be as it was left puts its selection, folds and scroll back once. A picture
- * shows in its own tab. Each tab shows its file's picture, as the folder panel does. Pure view.
+ * The editor of a pane (the panes are laid out by {@code PaneView}): its tab strip over the file it
+ * shows, and in the focused pane a bar asking whether to save a file being closed with unsaved
+ * edits, which Enter (save) and Escape (cancel) answer from the editor too, and a bar when the
+ * shown file changed on disk while edited (Reload or Keep Mine) or is gone from the disk, and the
+ * find bar while open ({@link FindBarView}). Each file is coloured by its language in the worn
+ * look's syntax colours, so wearing another theme recolours the open files. Each file's editor is
+ * keyed by its path within its pane, so a file opens at its top and keeps its caret, scroll and
+ * undo while another tab is shown, and two panes showing one file keep a caret each; the caret is
+ * sent to the state for the status bar, and what is on screen to the workbench, so the window can
+ * be left and found again; an editor the workbench asks to be as it was left puts its selection,
+ * folds and scroll back once. A picture shows in its own tab. Pure view.
  */
 public final class EditorView {
 
@@ -46,65 +45,38 @@ public final class EditorView {
   /** The size of the editor's text. */
   static final float TEXT_SIZE = 13;
 
-  /** The editor for {@code s}, or {@code empty} when no file is open. */
-  public static Node<Message> pane(Studio s, Kit<Message> k, Node<Message> empty) {
-    var e = s.editors();
-    if (e.current().isEmpty()) {
-      return empty;
-    }
+  /**
+   * The editor of a pane showing {@code shown} under its tab strip {@code strip}: in the focused
+   * pane, the question about closing, the disk's bar and the find bar over it; {@code frame} wraps
+   * the file's body (the drop zones of a dragged tab). In a pane that is not focused, what its
+   * editor sends goes through {@code via}, which focuses the pane first.
+   */
+  public static Node<Message> pane(
+      Studio s,
+      Kit<Message> k,
+      Tab shown,
+      Node<Message> strip,
+      boolean focused,
+      UnaryOperator<Message> via,
+      UnaryOperator<Node<Message>> frame) {
     var ui = k.ui();
     var t = k.theme();
-    var shown = e.current().get();
+    var e = s.editors();
     var rows = new ArrayList<Node<Message>>();
-    rows.add(strip(e, k));
-    e.asking().flatMap(e::tab).ifPresent(tab -> rows.add(asking(tab, k)));
+    rows.add(strip);
+    if (focused) {
+      e.asking().flatMap(e::tab).ifPresent(tab -> rows.add(asking(tab, k)));
+    }
     if (shown instanceof Tab.Doc d) {
       disk(d, k).ifPresent(rows::add);
-      FindBarView.bar(s, k).ifPresent(rows::add);
+      if (focused) {
+        FindBarView.bar(s, k).ifPresent(rows::add);
+      }
     }
-    rows.add(body(shown, s, k));
+    rows.add(frame.apply(body(shown, s, k, focused, via)));
     @SuppressWarnings("unchecked")
     Node<Message>[] children = rows.toArray(Node[]::new);
     return ui.column(children).grow(1).background(t.background());
-  }
-
-  private static Node<Message> strip(Editors e, Kit<Message> k) {
-    var ui = k.ui();
-    var t = k.theme();
-    var tabs = new ArrayList<Node.Keyed<Message>>();
-    for (var tab : e.tabs()) {
-      tabs.add(pill(tab, e.shown().filter(tab.file()::equals).isPresent(), k));
-    }
-    return ui.row(
-            ui.row(tabs).gap(t.space(0.5f)).align(Align.CENTER).grow(1).scrollX(),
-            ui.column().height(1))
-        .padding(Insets.symmetric(t.space(1), t.space(1)))
-        .background(t.card());
-  }
-
-  private static Node.Keyed<Message> pill(Tab tab, boolean shown, Kit<Message> k) {
-    var ui = k.ui();
-    var t = k.theme();
-    Message close = new EditorMessage.Close(tab.file());
-    Node<Message> end =
-        tab.dirty()
-            ? k.icon(Icons.DOT, 16)
-            : k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)");
-    var name =
-        k.text(tab.name(), Type.SM)
-            .fontWeight(shown ? FontWeight.MEDIUM : FontWeight.REGULAR)
-            .color(shown ? t.foreground() : t.mutedForeground())
-            .maxLines(1);
-    var pill =
-        ui.row(FileSymbols.file(k, tab.name()), name, end)
-            .gap(t.space(1))
-            .align(Align.CENTER)
-            .padding(Insets.of(t.space(1), t.space(1), t.space(1), t.space(2.5f)))
-            .radius(t.radius())
-            .hover(Style.empty().background(t.accent()))
-            .onPress(new EditorMessage.Show(tab.file()));
-    return (shown ? pill.background(t.background()).border(1, t.border()) : pill)
-        .key("tab:" + tab.file());
   }
 
   private static Node<Message> asking(Tab tab, Kit<Message> k) {
@@ -190,10 +162,11 @@ public final class EditorView {
         .background(t.muted());
   }
 
-  private static Node<Message> body(Tab tab, Studio s, Kit<Message> k) {
+  private static Node<Message> body(
+      Tab tab, Studio s, Kit<Message> k, boolean focused, UnaryOperator<Message> via) {
     var ui = k.ui();
     return switch (tab) {
-      case Tab.Doc d -> code(d, s, k);
+      case Tab.Doc d -> code(d, s, k, focused, via);
       case Tab.Picture p -> PictureView.view(p, k);
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
@@ -207,7 +180,8 @@ public final class EditorView {
    * instance for one language and look ({@link Languages#highlighter}), so the editor keeps the
    * lines it highlighted while the text is typed in.
    */
-  private static Node<Message> code(Tab.Doc d, Studio s, Kit<Message> k) {
+  private static Node<Message> code(
+      Tab.Doc d, Studio s, Kit<Message> k, boolean focused, UnaryOperator<Message> via) {
     var t = k.theme();
     var syntax = s.look().syntax();
     var language = d.language();
@@ -230,8 +204,7 @@ public final class EditorView {
     var file = d.file();
     var editor =
         k.ui()
-            .editor(d.text(), c -> (Message) new EditorMessage.Edit(file, c))
-            .onCaret(at -> new EditorMessage.Caret(file, at))
+            .editor(d.text(), c -> via.apply(new EditorMessage.Edit(file, c)))
             .onView(v -> new WorkspaceMessage.Viewed(file, v))
             .label(d.name())
             .style(style)
@@ -245,18 +218,23 @@ public final class EditorView {
                     .background(
                         page.isPresent() ? ink.withAlpha(0.22) : t.primary().withAlpha(0.28)))
             .options(EditorOptions.DEFAULT.colors(colors))
-            .autofocus(true)
+            .autofocus(focused)
             .captures(
-                s.editors().asking().isPresent()
-                    ? Map.of(
-                        "escape",
-                        (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
-                        "enter",
-                        (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
-                    : s.find().bar().open()
-                        ? Map.of("escape", (Message) new FindMessage.Close())
-                        : Map.of())
+                !focused
+                    ? Map.of()
+                    : s.editors().asking().isPresent()
+                        ? Map.of(
+                            "escape",
+                            (Message) new EditorMessage.Answer(EditorMessage.Choice.CANCEL),
+                            "enter",
+                            (Message) new EditorMessage.Answer(EditorMessage.Choice.SAVE))
+                        : s.find().bar().open()
+                            ? Map.of("escape", (Message) new FindMessage.Close())
+                            : Map.of())
             .grow(1);
+    if (focused) {
+      editor = editor.onCaret(at -> new EditorMessage.Caret(file, at));
+    }
     var restore = s.workbench().restoring().get(file);
     if (restore != null) {
       editor =
@@ -269,6 +247,7 @@ public final class EditorView {
               "restore:" + restore.token());
     }
     editor = editor.gutterMarks(GitMarks.bars(s, d, t));
-    return FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k).key("doc:" + file);
+    return (focused ? FindBarView.decorate(GitMarks.blame(editor, s, d, t), s, d, k) : editor)
+        .key("doc:" + file);
   }
 }

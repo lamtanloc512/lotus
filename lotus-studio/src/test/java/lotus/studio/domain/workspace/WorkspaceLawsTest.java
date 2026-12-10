@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.api.Rope;
@@ -15,6 +16,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
+import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Arbitraries;
@@ -52,14 +54,54 @@ class WorkspaceLawsTest {
                 Arbitraries.integers().between(0, 1000),
                 view)
             .as(Snapshot.FileTab::new);
-    return Combinators.combine(
-            tab.list().ofMaxSize(4),
-            paths().optional(),
-            paths().set().ofMaxSize(3),
-            Arbitraries.of(true, false),
-            Arbitraries.floats().between(0, 2000),
-            Arbitraries.of(true, false))
-        .as(Snapshot::new);
+    var plain =
+        Combinators.combine(
+                tab.list().ofMaxSize(4).uniqueElements(Snapshot.FileTab::file),
+                paths().optional(),
+                paths().set().ofMaxSize(3),
+                Arbitraries.of(true, false),
+                Arbitraries.floats().between(0, 2000),
+                Arbitraries.of(true, false))
+            .as(Snapshot::new);
+    return plain.flatMap(w ->
+        Combinators.combine(
+                Arbitraries.of(true, false),
+                Arbitraries.of(Axis.ROW, Axis.COLUMN),
+                Arbitraries.floats().between(0.1f, 0.9f),
+                Arbitraries.integers().between(1, 2))
+            .as((split, axis, ratio, focus) -> split ? split(w, axis, ratio, focus) : w));
+  }
+
+  /** {@code w} with its tabs in two panes: the first holds them all, the second the last. */
+  private static Snapshot split(Snapshot w, Axis axis, float ratio, int focus) {
+    if (w.tabs().isEmpty()) {
+      return w;
+    }
+    var files = w.tabs().stream().map(Snapshot.FileTab::file).toList();
+    var first = new Panes.Leaf(1, files, Optional.of(files.getFirst()));
+    var second = new Panes.Leaf(2, List.of(files.getLast()), Optional.of(files.getLast()));
+    var panes = new Panes(new Panes.Split(3, axis, ratio, first, second), focus);
+    return new Snapshot(
+        w.tabs(),
+        w.shown(),
+        w.unfolded(),
+        w.terminal(),
+        w.height(),
+        w.search(),
+        Optional.of(panes));
+  }
+
+  /** A workspace file of version 1, written before panes were kept, still reads, with none. */
+  @Example
+  void aFileOfVersionOneStillReads() {
+    var text =
+        Snapshot.HEADER_1
+            + "\ntab 0 3 0 - /p/a.txt\nshown /p/a.txt\nterminal false 0.0\nsearch false\n";
+    var read = Snapshot.decode(text);
+    assertThat(read.isOk()).isTrue();
+    var w = read.fold(x -> x, err -> null);
+    assertThat(w.tabs()).hasSize(1);
+    assertThat(w.panes()).isEmpty();
   }
 
   @Provide

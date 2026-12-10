@@ -14,6 +14,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.OnDisk;
+import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.search.ProjectSearchMessage;
@@ -23,9 +24,9 @@ import lotus.studio.domain.terminal.TerminalMessage;
  * How the window is kept and found again. Pure functions.
  *
  * <p>Laws ({@code WorkspaceRulesTest}): restoring the snapshot of a window with its files as they
- * are opens the same tabs in the same order, with the same carets and the same file shown; an
- * unsaved file kept is open again with its text, still unsaved against the disk; restoring never
- * closes or changes a tab already open, except to put a kept unsaved text in it.
+ * are opens the same tabs in the same order, with the same carets, the same file shown and the same
+ * split panes; an unsaved file kept is open again with its text, still unsaved against the disk;
+ * restoring never closes or changes a tab already open, except to put a kept unsaved text in it.
  */
 public final class WorkspaceRules {
 
@@ -52,7 +53,8 @@ public final class WorkspaceRules {
         unfolded.collect(Collectors.toSet()),
         s.terminals().open(),
         s.terminals().height(),
-        s.find().project().shown());
+        s.find().project().shown(),
+        Optional.of(s.editors().panes()).filter(Panes::split));
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
@@ -76,7 +78,11 @@ public final class WorkspaceRules {
     var tabs = new ArrayList<>(e.tabs());
     var then = new ArrayList<Message>();
     Optional<Path> shown = e.shown();
+    var panes = e.panes();
     for (var snap : found.snapshot().stream().toList()) {
+      if (e.tabs().isEmpty() && !panes.split() && snap.panes().isPresent()) {
+        panes = snap.panes().get();
+      }
       for (var ft : snap.tabs()) {
         if (open(tabs, ft.file()) >= 0 || !found.files().containsKey(ft.file())) {
           continue;
@@ -141,7 +147,7 @@ public final class WorkspaceRules {
     if (shown.isEmpty() && !tabs.isEmpty()) {
       shown = Optional.of(tabs.getFirst().file());
     }
-    var editors = new Editors(tabs, shown, e.asking());
+    var editors = new Editors(tabs, shown, e.asking(), panes);
     var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
     var terminals =
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());

@@ -5,6 +5,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -16,6 +17,7 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -60,7 +62,7 @@ public final class StudioCommands {
               "file.close-tab",
               "Close Tab",
               "File",
-              s -> s.editors().current().map(t -> new EditorMessage.CloseShown())),
+              s -> s.editors().current().map(t -> new PanesMessage.CloseHere())),
           Command.<Studio, Message>when(
               "file.rename",
               "Rename…",
@@ -88,6 +90,31 @@ public final class StudioCommands {
               PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
           Command.<Studio, Message>send(
               "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
+          Command.<Studio, Message>when(
+              "view.split-right",
+              "Split Right",
+              "View",
+              s -> s.editors().current().map(t -> new PanesMessage.SplitPane(Axis.ROW))),
+          Command.<Studio, Message>when(
+              "view.split-down",
+              "Split Down",
+              "View",
+              s -> s.editors().current().map(t -> new PanesMessage.SplitPane(Axis.COLUMN))),
+          Command.<Studio, Message>when(
+              "view.next-pane",
+              "Focus Next Pane",
+              "View",
+              s -> split(s, new PanesMessage.FocusNext(1))),
+          Command.<Studio, Message>when(
+              "view.previous-pane",
+              "Focus Previous Pane",
+              "View",
+              s -> split(s, new PanesMessage.FocusNext(-1))),
+          Command.<Studio, Message>when(
+              "view.close-pane",
+              "Close Pane",
+              "View",
+              s -> split(s, new PanesMessage.CloseFocused())),
           Command.<Studio, Message>send(
               "view.terminal", "Toggle Terminal", "View", new TerminalMessage.Toggle()),
           Command.<Studio, Message>send(
@@ -177,6 +204,13 @@ public final class StudioCommands {
           List.of("app.quit", "mod-q", "mod-q"),
           List.of(PALETTE.value(), "mod-shift-p", "mod-shift-p|f1"),
           List.of("view.theme-selector", "mod-k mod-t", "mod-k mod-t"),
+          List.of("view.split-right", "mod-backslash|mod-k right", "mod-backslash|mod-k right"),
+          List.of("view.split-down", "mod-k down", "mod-k down"),
+          List.of(
+              "view.next-pane", "mod-k mod-right|mod-k mod-down", "mod-k mod-right|mod-k mod-down"),
+          List.of(
+              "view.previous-pane", "mod-k mod-left|mod-k mod-up", "mod-k mod-left|mod-k mod-up"),
+          List.of("view.close-pane", "ctrl-alt-backslash", "ctrl-alt-backslash"),
           List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
           List.of("terminal.new", "ctrl-shift-backquote", "ctrl-shift-backquote"),
           List.of("task.run", "mod-shift-r", "mod-shift-r"),
@@ -218,6 +252,11 @@ public final class StudioCommands {
             sync == GitPage.Sync.FETCH
                 || GitRules.remoteOf(r.status().head(), r.origin()).isPresent())
         .map(r -> new GitPageMessage.SyncNow(sync));
+  }
+
+  /** {@code msg} when the editor is split into panes, for the commands that move between them. */
+  private static Optional<Message> split(Studio s, Message msg) {
+    return s.editors().panes().split() ? Optional.of(msg) : Optional.empty();
   }
 
   /** {@code msg} when a text file is shown, for the find bar's commands. */
