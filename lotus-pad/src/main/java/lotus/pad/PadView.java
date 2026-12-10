@@ -2199,8 +2199,9 @@ final class PadView {
   /** The document's highlighter, its brackets coloured by depth when the settings say so. */
   private static Highlighter highlighter(Model m, Pad.Doc d, SyntaxTheme syntax, Theme t) {
     var language = Languages.of(d.name());
-    return EditorLook.highlighter(
-        Languages.highlighter(language, syntax), language.syntax(true), m.prefs(), t);
+    var lexer = Languages.highlighter(language, syntax);
+    return Trees.colours(m, d, lexer, syntax)
+        .orElseGet(() -> EditorLook.highlighter(lexer, language.syntax(true), m.prefs(), t));
   }
 
   /** Whether Enter continues a list item: in a Markdown file, when the settings say so. */

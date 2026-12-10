@@ -26,6 +26,39 @@ public interface Highlighter {
   Highlighter NONE = (line, state) -> new Line(List.of(), state);
 
   /**
+   * The colours of one version of a text, read from the whole of it at once (a syntax tree), for
+   * any window of its lines, with no state carried from line to line. Value type: one instance per
+   * version read, so an editor remembers a window's colours for as long as it is handed the same
+   * instance.
+   *
+   * <p>An editor showing {@link #text()} colours its lines with {@link #lines}. An editor showing a
+   * later edit of it (typed while the next version is read) keeps the colours of the lines before
+   * the edit, moves those after it by the lines the edit added, and gives an edited line the
+   * colours of the line it was, cut to its length; the next version puts every line right. Where a
+   * line highlighter is asked for, it is {@link #fallback()}.
+   *
+   * <p>Laws (see {@code ParsedHighlightLawsTest}): {@link #lines} gives, for each line of the
+   * window, tokens that lie inside the line, sorted and not overlapping; a line's tokens are the
+   * same whichever window it is asked in.
+   */
+  interface Parsed extends Highlighter {
+
+    /** The text these colours are of. */
+    Rope text();
+
+    /** The tokens of lines {@code first..last} of {@link #text()}, one {@link Line} per line. */
+    List<Line> lines(int first, int last);
+
+    /** The line highlighter used where this one cannot be: a line alone, a text never read. */
+    Highlighter fallback();
+
+    @Override
+    default Line line(String line, int state) {
+      return fallback().line(line, state);
+    }
+  }
+
+  /**
    * One line's tokens and the state after it.
    *
    * @param tokens styled spans of the line, sorted, not overlapping; unstyled text is left out

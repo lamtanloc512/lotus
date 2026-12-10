@@ -168,21 +168,27 @@ final class Decor {
    *
    * @param docs each open document's answers
    * @param grown the last answer to an editor's Expand Selection, until the next
+   * @param trees what Tree-sitter read of the documents ({@link Trees})
    */
-  record State(Map<Integer, Entry> docs, Optional<Grown> grown) {
+  record State(Map<Integer, Entry> docs, Optional<Grown> grown, Trees.State trees) {
     State {
       docs = Map.copyOf(docs);
       Objects.requireNonNull(grown, "grown");
+      Objects.requireNonNull(trees, "trees");
     }
 
     State(Map<Integer, Entry> docs) {
-      this(docs, Optional.empty());
+      this(docs, Optional.empty(), Trees.State.EMPTY);
     }
 
     static final State EMPTY = new State(Map.of());
 
     State grown(Grown g) {
-      return new State(docs, Optional.of(g));
+      return new State(docs, Optional.of(g), trees);
+    }
+
+    State trees(Trees.State t) {
+      return new State(docs, grown, t);
     }
 
     Optional<Entry> of(int doc) {
@@ -201,7 +207,7 @@ final class Decor {
         }
       }
       next.put(doc, e);
-      return new State(next, grown.filter(g -> open.contains(g.doc())));
+      return new State(next, grown.filter(g -> open.contains(g.doc())), trees);
     }
   }
 
@@ -410,7 +416,7 @@ final class Decor {
                 .findFirst()
                 .flatMap(Pad.Tab::path);
         if (file.isEmpty()) {
-          yield Next.of(with(m, s.grown(new Grown(doc, SelectionRanges.none(ask)))));
+          yield Next.of(with(m, s.grown(new Grown(doc, Trees.ranges(m, doc, ask)))));
         }
         var port = env.languages();
         var path = file.get();
@@ -574,9 +580,11 @@ final class Decor {
             .selectionRanges(state(m).grown().filter(g -> g.doc() == id).map(Grown::ranges));
     var e = state(m).of(d.id()).filter(x -> x.text() == d.text() || x.text().equals(d.text()));
     if (e.isEmpty()) {
-      return editor;
+      var tree = Trees.folds(m, d);
+      return tree.isEmpty() ? editor : editor.foldRanges(tree);
     }
     var drawn = drawn(e.get(), syntax, ink, Languages.of(d.name()).scope(), m.prefs());
-    return editor.inlays(drawn.inlays()).paints(drawn.paints()).foldRanges(e.get().folds());
+    var folds = e.get().folds().isEmpty() ? Trees.folds(m, d) : e.get().folds();
+    return editor.inlays(drawn.inlays()).paints(drawn.paints()).foldRanges(folds);
   }
 }
