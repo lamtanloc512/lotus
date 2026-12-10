@@ -27,6 +27,7 @@ import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.workspace.WorkspaceStore;
 import org.junit.jupiter.api.AfterEach;
@@ -225,5 +226,25 @@ class StudioSettingsApplyTest {
     app.key("mod-backslash").settle();
     assertThat(app.state().editors().panes().split()).isTrue();
     assertThat(app.dump()).contains(" opacity=0.5").contains(" border=2 ");
+  }
+
+  @Test
+  void theTerminalPanelShowsWhatItsSettingsSay() {
+    var app = open();
+    set(app, "terminal.default_height", "333");
+    app.send(new TerminalMessage.Run("Build Things", "true")).settle();
+    app.advance(Duration.ofSeconds(1)).settle();
+    for (var m : inbox.drain()) {
+      app.send(m);
+    }
+    app.settle();
+    assertThat(app.state().terminals().height()).isEqualTo(333);
+    assertThat(app.dump()).doesNotContain("text \"1\" ");
+    set(app, "terminal.show_count_badge", "true");
+    assertThat(app.dump()).contains("text \"1\" ");
+    long titles = app.dump().lines().filter(l -> l.contains("text \"Build Things\"")).count();
+    set(app, "terminal.toolbar.breadcrumbs", "true");
+    assertThat(app.dump().lines().filter(l -> l.contains("text \"Build Things\"")).count())
+        .isEqualTo(titles + 1);
   }
 }
