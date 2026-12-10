@@ -51,9 +51,16 @@ Session và nháp (`Agent`, luật trong `AgentLawsTest`); panel bên cạnh edi
 composer, mở bằng nút ở title bar và status bar; một lượt chạy qua `RunAgent` trên một `Agents` mỗi
 folder, event bắn vào `Inbox`; phê duyệt các call mà lượt chạy chờ (`AnswerAgent`); độ sẵn sàng là
 message, nên đặt tên model là tới được composer mà không phải khởi động lại; và section AI của
-Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`). Ảnh: `studio-agent`,
-`studio-agent-empty`, `studio-agent-asking`.
+Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`); và session của folder trở về ở lần
+mở sau — mỗi session một file dưới `~/.lotus-studio/sessions`, định dạng `SessionCodec` của
+`lotus-agent`, ghi nguyên file qua `AtomicFile`; file workspace lên version 5 (các id session theo
+thứ tự, cái đang hiện, nháp của từng cái, panel agent có mở không; version 1–4 vẫn đọc được), nên mở
+folder là danh sách session của nó được đọc (`ListSessions`, `LoadSession`), transcript được ghi khi
+một bước xong chứ không ghi từng chữ đang stream (`SaveSession`), đóng session thì quên file của nó
+và những gì engine nhớ (`DeleteSession`), và một request trong session vừa khôi phục chạy với cuộc
+trò chuyện nó đã có (`Replay`). Ảnh: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`,
+`studio-agent-restored`.
 
-Còn lại: câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, khôi phục tab session trong
-file workspace, các lệnh agent trong palette, và parity scene.
+Còn lại: câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, các lệnh agent trong palette,
+và parity scene.
 

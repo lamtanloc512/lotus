@@ -51,8 +51,16 @@ transcript and composer, opened by the title bar's switch and the status bar's b
 `RunAgent` on one `Agents` per folder, its events fired into the `Inbox`; approval of the calls a run
 waits for (`AnswerAgent`); readiness as a message, so naming a model reaches the composer without a
 restart; and the AI section of the Settings page (`ai.provider`, `ai.model`, `ai.base_url`,
-`ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
+`ai.effort`). And a folder's sessions come back at the next launch: one file each under
+`~/.lotus-studio/sessions` in `lotus-agent`'s `SessionCodec` format, written whole through
+`AtomicFile`; the workspace file is version 5 (the session ids in order, the one shown, each draft,
+whether the agent's panel was open; versions 1–4 still read), so opening a folder lists its sessions
+and reads each one (`ListSessions`, `LoadSession`), a transcript is written when a step ends and not
+while text streams (`SaveSession`), closing a session forgets its file and what the engine
+remembered (`DeleteSession`), and a request in a restored session runs with the conversation it had
+(`Replay`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`,
+`studio-agent-restored`.
 
-Left: the agent's questions (`AskUserQuestion`), review, setup and MCP, restoring session tabs in the
-workspace file, the agent's palette commands, and parity scenes.
+Left: the agent's questions (`AskUserQuestion`), review, setup and MCP, the agent's palette
+commands, and parity scenes.
 

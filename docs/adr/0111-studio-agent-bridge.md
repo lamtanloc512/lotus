@@ -40,6 +40,20 @@ run that paused to ask must be answered by the agent that asked. Readiness is no
 domain either: a reaction notices the settings naming another model, tells the composer, and asks
 `ModelReady` — a request, so it is a performer that reads what the port says now.
 
+**A folder's sessions are kept one file each, and come back with the window.** A session is a file
+under `~/.lotus-studio/sessions/<hash of the folder>/<id>.session`, the text `SessionCodec` writes,
+put in place whole by `AtomicFile`: one file per session, so a write touches nothing else, and a
+crash leaves the old file or the new. The window file learns them in its version 5 — the ids in
+order, the one shown, what is typed in each, and whether the agent's panel was open — and versions 1
+to 4 still read, with no sessions. A folder that opens lists what its own folder holds
+(`ListSessions`) and reads each session the window names by its id (`LoadSession`); a session
+nothing was asked in has no file and comes back as the tab it was. A transcript is written when what
+happened to it is a step (`SaveSession`) and never while text streams in, so a long reply is not
+written word by word; closing a session forgets its file and what the engine remembered of it
+(`DeleteSession`). The engine remembers a conversation under the folder and the session's id, which
+are the same in every launch; one it no longer remembers is told the conversation as text
+(`Replay`), so a request sent in a restored session runs with what was said.
+
 ## Consequences
 
 - The domain stays pure and its laws are the engine's plus a few about sessions and drafts
@@ -49,5 +63,5 @@ domain either: a reaction notices the settings naming another model, tells the c
   not `extra`: a setting that read back as medium. Both directions now name the offered value.
 - The composer's model and thinking are read-only chips that open the AI settings: a per-session
   override would be a second place the engine's model comes from, and the engine takes one.
-- The agent's own questions (`AskUserQuestion`), review, setup and MCP, restoring sessions and
-  parity scenes remain, in that order, in the roadmap.
+- The agent's own questions (`AskUserQuestion`), review, setup and MCP, and parity scenes remain, in
+  that order, in the roadmap.
