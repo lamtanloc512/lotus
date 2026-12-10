@@ -9,6 +9,7 @@ import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.git.GitState;
+import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.quickopen.QuickOpen;
 import lotus.studio.domain.search.Finding;
 import lotus.studio.domain.settings.Settings;
@@ -39,6 +40,7 @@ import lotus.studio.domain.workspace.Workbench;
  * @param settingsPage the Settings page, while it is open
  * @param workbench what is kept to leave the window and find it again
  * @param git what git says of the open folder and files, and the Git page
+ * @param lsp what the language servers give: problems, popups, places visited
  */
 public record Studio(
     Settings settings,
@@ -56,7 +58,8 @@ public record Studio(
     String notice,
     Optional<SettingsPage> settingsPage,
     Workbench workbench,
-    GitState git) {
+    GitState git,
+    LspState lsp) {
 
   public Studio {
     Objects.requireNonNull(settings, "settings");
@@ -74,6 +77,7 @@ public record Studio(
     Objects.requireNonNull(settingsPage, "settingsPage");
     Objects.requireNonNull(workbench, "workbench");
     Objects.requireNonNull(git, "git");
+    Objects.requireNonNull(lsp, "lsp");
   }
 
   /** The state at launch, with the keys of {@code platform}. */
@@ -94,7 +98,8 @@ public record Studio(
         "",
         Optional.empty(),
         Workbench.NONE,
-        GitState.NONE);
+        GitState.NONE,
+        LspState.NONE);
   }
 
   /** The look worn: what the settings name, Modern while a theme file is not read. */
@@ -124,7 +129,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio imported(Optional<Look> l) {
@@ -144,7 +150,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio picker(Optional<Picker> p) {
@@ -164,7 +171,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio notice(String n) {
@@ -184,7 +192,8 @@ public record Studio(
         n,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio editors(Editors e) {
@@ -204,7 +213,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio folder(Folder f) {
@@ -224,7 +234,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio commands(Commands c) {
@@ -244,7 +255,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio quickOpen(QuickOpen q) {
@@ -264,7 +276,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio encoding(Optional<EncodingPicker> p) {
@@ -284,7 +297,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio terminals(Terminals t) {
@@ -304,7 +318,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio tasks(Tasks t) {
@@ -324,7 +339,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio find(Finding f) {
@@ -344,7 +360,8 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio settingsPage(Optional<SettingsPage> p) {
@@ -364,7 +381,8 @@ public record Studio(
         notice,
         p,
         workbench,
-        git);
+        git,
+        lsp);
   }
 
   public Studio workbench(Workbench w) {
@@ -384,7 +402,8 @@ public record Studio(
         notice,
         settingsPage,
         w,
-        git);
+        git,
+        lsp);
   }
 
   public Studio git(GitState g) {
@@ -404,6 +423,28 @@ public record Studio(
         notice,
         settingsPage,
         workbench,
-        g);
+        g,
+        lsp);
+  }
+
+  public Studio lsp(LspState l) {
+    return new Studio(
+        settings,
+        systemDark,
+        imported,
+        picker,
+        folder,
+        editors,
+        commands,
+        quickOpen,
+        encoding,
+        terminals,
+        tasks,
+        find,
+        notice,
+        settingsPage,
+        workbench,
+        git,
+        l);
   }
 }
