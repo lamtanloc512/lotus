@@ -42,7 +42,6 @@ import lotus.studio.domain.git.Repo;
 import lotus.studio.domain.settings.Options;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.ui.common.Picking;
-import lotus.studio.ui.editor.EditorLook;
 import lotus.studio.ui.git.GitMarks;
 
 /**
@@ -64,12 +63,6 @@ public final class FolderView {
 
   /** How wide the panel is. */
   static final float WIDTH = 260;
-
-  /** The size of the tree's text: one step above the code's, so names read at a glance. */
-  static final float TEXT = EditorLook.TEXT_SIZE + 1;
-
-  /** The height of a row: its text's size with a little air. */
-  static final float TALL = Math.round(TEXT * 1.7f);
 
   /** The rows kept by what they show; enough for a panel of many open folders. */
   private static final int KEPT = 16_384;
@@ -96,11 +89,23 @@ public final class FolderView {
    * guides show, whether folders and files show their icons, and folders' names in bold.
    */
   record RowLook(
-      int indent, boolean guides, boolean folderIcons, boolean fileIcons, boolean boldFolders) {
+      float text,
+      float tall,
+      int indent,
+      boolean guides,
+      boolean folderIcons,
+      boolean fileIcons,
+      boolean boldFolders) {
 
-    /** The look the settings in {@code o} ask for. */
-    static RowLook of(Options o) {
+    /**
+     * The look the settings in {@code o} ask for, its text one step above the code's {@code
+     * codeSize} so names read at a glance, a row that size with a little air.
+     */
+    static RowLook of(Options o, int codeSize) {
+      float text = codeSize + 1;
       return new RowLook(
+          text,
+          Math.round(text * 1.7f),
           o.integer("project_panel.indent_size"),
           o.text("project_panel.indent_guides.show").equals("always"),
           o.bool("project_panel.folder_icons"),
@@ -184,7 +189,7 @@ public final class FolderView {
             f,
             tints ? s.git().repo() : Optional.empty(),
             f.selected().or(() -> shown),
-            RowLook.of(o),
+            RowLook.of(o, s.inUse().viewing().codeSize()),
             k));
     @SuppressWarnings("unchecked")
     Node<Message>[] column = parts.toArray(Node[]::new);
@@ -320,7 +325,7 @@ public final class FolderView {
     var r = key.row();
     var e = r.entry();
     var look = key.look();
-    var indent = guides(k, r.depth(), look.indent(), look.guides(), TALL);
+    var indent = guides(k, r.depth(), look.indent(), look.guides(), look.tall());
     if (r.hidden() > 0) {
       return ui.row(
               indent,
@@ -334,12 +339,12 @@ public final class FolderView {
                   .maxLines(1))
           .gap(t.space(1.5f))
           .align(Align.CENTER)
-          .height(TALL)
+          .height(look.tall())
           .padding(Insets.symmetric(0, k.metrics(Kit.Size.DEFAULT).padding()))
           .key(prefix(r) + e.path() + "…");
     }
     if (r.shelfOnly() || r.shelf() instanceof Shelf.Held h && h.top()) {
-      return shelfRow(r, key.lit(), k, indent);
+      return shelfRow(r, key.lit(), look, k, indent);
     }
     Node<Message> mark =
         e.folder()
@@ -365,8 +370,8 @@ public final class FolderView {
     var lead =
         ui.row(indent, ui.row(mark, kind).gap(t.space(pictured ? 1.5f : 0)).align(Align.CENTER))
             .align(Align.CENTER);
-    var item = k.sidebarItem(lead, label, "", key.lit(), press).height(TALL);
-    item = named(item, Style.empty().fontSize(TEXT));
+    var item = k.sidebarItem(lead, label, "", key.lit(), press).height(look.tall());
+    item = named(item, Style.empty().fontSize(look.text()));
     if (e.folder() && look.boldFolders() && !r.project()) {
       item = named(item, Style.empty().fontWeight(FontWeight.BOLD));
     }
@@ -374,7 +379,9 @@ public final class FolderView {
       item = named(item, Style.empty().color(t.info()));
     }
     if (r.project()) {
-      item = described(k, item, key.build().equals(label) ? "" : key.build(), key.where());
+      item =
+          described(
+              k, look.text(), item, key.build().equals(label) ? "" : key.build(), key.where());
     } else if (key.tint() != null) {
       item = named(item, Style.empty().color(GitMarks.color(key.tint(), t)));
     }
@@ -416,7 +423,7 @@ public final class FolderView {
    * folder's, then the project's path, muted, giving way first when the panel is narrow.
    */
   private static Node.Box<Message> described(
-      Kit<Message> k, Node.Box<Message> item, String build, String where) {
+      Kit<Message> k, float text, Node.Box<Message> item, String build, String where) {
     var t = k.theme();
     var children = new ArrayList<Node<Message>>();
     boolean named = false;
@@ -424,7 +431,7 @@ public final class FolderView {
       if (!named && c instanceof Node.Text<Message> name) {
         children.add(name.style(Style.empty().grow(0).noWrap(true)));
         if (!build.isEmpty()) {
-          children.add(k.text("[" + build + "]", Type.SM).fontSize(TEXT).noWrap());
+          children.add(k.text("[" + build + "]", Type.SM).fontSize(text).noWrap());
         }
         if (!where.isEmpty()) {
           children.add(
@@ -468,7 +475,7 @@ public final class FolderView {
    * is not installed.
    */
   private static Node.Keyed<Message> shelfRow(
-      Folder.Row r, boolean lit, Kit<Message> k, Node.Box<Message> indent) {
+      Folder.Row r, boolean lit, RowLook look, Kit<Message> k, Node.Box<Message> indent) {
     var ui = k.ui();
     var t = k.theme();
     var shelf = r.shelf();
@@ -525,7 +532,7 @@ public final class FolderView {
             .align(Align.CENTER));
     children.add(
         k.text(label, Type.SM)
-            .fontSize(TEXT)
+            .fontSize(look.text())
             .color(installed ? t.foreground() : t.mutedForeground())
             .maxLines(1)
             .noWrap());
@@ -544,7 +551,7 @@ public final class FolderView {
         ui.row(parts)
             .gap(t.space(1.5f))
             .align(Align.CENTER)
-            .height(TALL)
+            .height(look.tall())
             .padding(Insets.symmetric(0, metrics.padding()))
             .radius(metrics.radius())
             .background(lit ? t.selected() : Color.TRANSPARENT)

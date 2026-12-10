@@ -5,10 +5,13 @@ import java.util.List;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Insets;
+import lotus.api.Keystroke;
 import lotus.api.Node;
+import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.Kit;
+import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.CommandsMessage;
@@ -55,22 +58,61 @@ public final class StudioView {
 
   private StudioView() {}
 
+  /** The editor's page while no folder is open: one way to open one. */
+  private static Node<Message> openFolder(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.column(
+            ui.spacer(),
+            k.muted("Open a folder to start"),
+            ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose()), k.muted("⌘O"))
+                .gap(t.space(2))
+                .align(Align.CENTER),
+            ui.spacer())
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .grow(1)
+        .background(t.background());
+  }
+
+  /** The editor's page while a folder is open and no file is: the keys to begin with. */
+  private static Node<Message> hints(Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.column(
+            ui.spacer(),
+            ui.row(
+                ui.spacer(),
+                ui.column(
+                        k.heading("Lotus Studio", Type.XL),
+                        k.muted("A plain text editor, built with lotus-ui."),
+                        k.space(2),
+                        hint(k, "mod-n", "New file"),
+                        hint(k, "mod-p", "Open a file from the folder"),
+                        hint(k, "mod-b", "Show or hide the folder panel"),
+                        hint(k, "mod-f", "Find and replace"))
+                    .gap(t.space(2)),
+                ui.spacer()),
+            ui.spacer())
+        .grow(1)
+        .background(t.background());
+  }
+
+  private static Node<Message> hint(Kit<Message> k, String keystroke, String what) {
+    var platform = Platform.current();
+    return k.ui()
+        .row(
+            k.kbd(Keystroke.parse(keystroke, platform).label(platform)).width(56),
+            k.text(what, Type.SM))
+        .gap(k.theme().space(3))
+        .align(Align.CENTER);
+  }
+
   /** The window for {@code s}. */
   public static Node<Message> view(Studio s, Ui<Message> ui) {
     var k = new Kit<>(ui, s.look().theme());
     var t = k.theme();
-    var page =
-        ui.column(
-                ui.spacer(),
-                k.muted("Open a folder to start"),
-                ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose()), k.muted("⌘O"))
-                    .gap(t.space(2))
-                    .align(Align.CENTER),
-                ui.spacer())
-            .gap(t.space(2))
-            .align(Align.CENTER)
-            .grow(1)
-            .background(t.background());
+    var page = s.folder().root().isEmpty() ? openFolder(k) : hints(k);
     var layers = new ArrayList<Node.Keyed<Message>>();
     var area = PaneView.area(s, k, page);
     var main =
