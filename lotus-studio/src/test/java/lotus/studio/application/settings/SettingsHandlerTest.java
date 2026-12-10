@@ -11,6 +11,11 @@ import lotus.api.Platform;
 import lotus.api.Result;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.extensions.ListExtensions;
+import lotus.studio.application.extensions.SearchGallery;
+import lotus.studio.application.extensions.UninstallExtension;
+import lotus.studio.application.theme.ListThemes;
+import lotus.studio.application.theme.ReadTheme;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
@@ -21,6 +26,7 @@ import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsJson;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
+import lotus.studio.domain.theme.ThemeChoice;
 import net.jqwik.api.Example;
 
 /**
@@ -151,5 +157,72 @@ class SettingsHandlerTest {
         .containsExactly(new SettingsMessage.Set("project_panel.show_node_modules", "true"));
     var same = Next.<Studio, Message>of(start);
     assertThat(panel.react(start, new SettingsMessage.Close(), same)).isSameAs(same);
+  }
+
+  @Example
+  void openingThePageListsTheFontsThemesAndExtensions() {
+    var open = handler.update(start, new SettingsMessage.Show());
+    assertThat(asked(open))
+        .containsExactlyInAnyOrder(new ListFonts(), new ListThemes(), new ListExtensions());
+    var listed =
+        handler.update(open.state(), new SettingsMessage.FontsListed(List.of("Inter"))).state();
+    assertThat(listed.settingsPage().orElseThrow().fonts()).containsExactly("Inter");
+    assertThat(asked(handler.update(listed, new SettingsMessage.Show()))).isEmpty();
+  }
+
+  @Example
+  void aFieldTypedIsSetOnReturnAndADraftDroppedWhenSetAnotherWay() {
+    var open = handler.update(start, new SettingsMessage.Show()).state();
+    var typed = handler.update(open, new SettingsMessage.Typed("tab_size", "2")).state();
+    assertThat(typed.settingsPage().orElseThrow().drafts()).containsEntry("tab_size", "2");
+    assertThat(typed.settings().options().integer("tab_size")).isEqualTo(4);
+    var set = handler.update(typed, new SettingsMessage.Commit("tab_size"));
+    assertThat(set.state().settings().options().integer("tab_size")).isEqualTo(2);
+    assertThat(set.state().settingsPage().orElseThrow().drafts()).isEmpty();
+    assertThat(asked(set)).containsExactly(new SaveSettings(set.state().settings()));
+    var again = handler.update(typed, new SettingsMessage.Set("tab_size", "3")).state();
+    assertThat(again.settingsPage().orElseThrow().drafts()).isEmpty();
+    assertThat(handler.update(open, new SettingsMessage.Commit("tab_size")).state())
+        .isEqualTo(open);
+  }
+
+  @Example
+  void aThemePressedIsWornAndKept() {
+    var open = handler.update(start, new SettingsMessage.Show()).state();
+    var worn =
+        handler.update(open, new SettingsMessage.SetTheme(new ThemeChoice.Bundled("dark-modern")));
+    assertThat(worn.state().settings().theme()).isEqualTo(new ThemeChoice.Bundled("dark-modern"));
+    assertThat(worn.state().look().theme().darkMode()).isTrue();
+    assertThat(asked(worn)).containsExactly(new SaveSettings(worn.state().settings()));
+    var file = Path.of("/themes/x.json");
+    var imported =
+        handler.update(open, new SettingsMessage.SetTheme(new ThemeChoice.Imported(file)));
+    assertThat(asked(imported)).contains(new ReadTheme(file));
+  }
+
+  @Example
+  void removingAnExtensionAsksFirst() {
+    var open = handler.update(start, new SettingsMessage.Show()).state();
+    var asking = handler.update(open, new SettingsMessage.AskRemove("a.b")).state();
+    assertThat(asking.settingsPage().orElseThrow().removing()).contains("a.b");
+    var no = handler.update(asking, new SettingsMessage.Remove(false));
+    assertThat(no.state().settingsPage().orElseThrow().removing()).isEmpty();
+    assertThat(asked(no)).isEmpty();
+    var yes = handler.update(asking, new SettingsMessage.Remove(true));
+    assertThat(asked(yes)).containsExactly(new UninstallExtension("a.b"));
+  }
+
+  @Example
+  void anAnswerToAnOlderRegistrySearchIsDropped() {
+    var open = handler.update(start, new SettingsMessage.Show()).state();
+    var browsing = handler.update(open, new SettingsMessage.BrowseGallery());
+    var page = browsing.state().settingsPage().orElseThrow();
+    assertThat(page.browse().shown()).isTrue();
+    assertThat(asked(browsing)).containsExactly(new SearchGallery(""));
+    var typed = handler.update(browsing.state(), new SettingsMessage.BrowseTyped("dra")).state();
+    var old =
+        handler.update(
+            typed, new SettingsMessage.BrowseFound(page.browse().attempt(), Result.ok(List.of())));
+    assertThat(old.state()).isEqualTo(typed);
   }
 }
