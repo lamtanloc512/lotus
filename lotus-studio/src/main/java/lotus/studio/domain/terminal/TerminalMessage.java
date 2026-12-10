@@ -34,11 +34,20 @@ public sealed interface TerminalMessage extends Message {
     }
   }
 
-  /** Run {@code line} through the user's login shell in a new tab named {@code title}. */
-  record Run(String title, String line) implements TerminalMessage {
+  /**
+   * Run {@code line} through the user's login shell in a new tab named {@code title}, in {@code
+   * folder}, or the open folder when none is named.
+   */
+  record Run(String title, String line, Optional<Path> folder) implements TerminalMessage {
     public Run {
       Objects.requireNonNull(title, "title");
       Objects.requireNonNull(line, "line");
+      Objects.requireNonNull(folder, "folder");
+    }
+
+    /** Run {@code line} in the open folder. */
+    public Run(String title, String line) {
+      this(title, line, Optional.empty());
     }
   }
 
@@ -53,6 +62,12 @@ public sealed interface TerminalMessage extends Message {
 
   /** Clear tab {@code id}'s screen and scrollback (Clear Terminal). */
   record Clear(int id) implements TerminalMessage {}
+
+  /**
+   * Copy tab {@code id}'s selection (⌘C); it stays selected unless {@code
+   * terminal.keep_selection_on_copy} is off.
+   */
+  record Copy(int id) implements TerminalMessage {}
 
   /** Tab {@code id}'s program started, as {@code program} (its file's name). */
   record Started(int id, String program) implements TerminalMessage {

@@ -13,7 +13,8 @@ import lotus.studio.domain.editor.Tab;
  * The caret line's blame: what it says and where it stands. Pure.
  *
  * <p>Laws ({@code BlameRulesTest}): a label is one line; the subject is cut to {@link #SUBJECT}; a
- * line not committed yet says so; the date is the commit's day.
+ * line not committed yet says so; the date is the commit's day. With no delay the caret has always
+ * rested; with one, it has rested only after {@link #rest} on its very line.
  */
 public final class BlameRules {
 
@@ -128,5 +129,44 @@ public final class BlameRules {
     return s.blame().get(d.file()) instanceof Blamed.Known k
         ? Optional.of(k.at())
         : Optional.empty();
+  }
+
+  /**
+   * Whether the caret of {@code d} rested on its line long enough for the blame to show: always
+   * with no {@code delay} (milliseconds), else once the pause on its very line has rested.
+   */
+  public static boolean rested(GitState s, Tab.Doc d, int delay) {
+    if (delay <= 0) {
+      return true;
+    }
+    int line = line(d);
+    return s.pause().filter(p -> p.at(d.file(), line) && p.rested()).isPresent();
+  }
+
+  /**
+   * {@code s} with the caret of {@code d} pausing on its line, when {@code delay} is set and the
+   * pause is elsewhere; empty when the pause is already there, so no new wait starts.
+   */
+  public static Optional<GitState> pausing(GitState s, Tab.Doc d, int delay) {
+    if (delay <= 0) {
+      return Optional.empty();
+    }
+    int line = line(d);
+    if (s.pause().filter(p -> p.at(d.file(), line)).isPresent()) {
+      return Optional.empty();
+    }
+    return Optional.of(s.pause(Optional.of(new Pause(d.file(), line, false))));
+  }
+
+  /** {@code s} with the pause on {@code line} of {@code file} rested, if it is still there. */
+  public static GitState rest(GitState s, Path file, int line) {
+    return s.pause().filter(p -> p.at(file, line) && !p.rested()).isPresent()
+        ? s.pause(Optional.of(new Pause(file, line, true)))
+        : s;
+  }
+
+  /** The caret's line of {@code d}, from 0. */
+  public static int line(Tab.Doc d) {
+    return d.text().lineOf(Math.min(Math.max(d.caret().index(), 0), d.text().length()));
   }
 }

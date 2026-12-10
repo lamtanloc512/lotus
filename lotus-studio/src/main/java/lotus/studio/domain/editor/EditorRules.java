@@ -31,7 +31,14 @@ public final class EditorRules {
   /** {@code file}'s tab shown, if it is open. */
   public static Editors show(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting())
+        ? new Editors(
+            e.tabs(),
+            Optional.of(file),
+            e.asking(),
+            e.panes(),
+            e.saveAs(),
+            e.waiting(),
+            e.preview())
         : e;
   }
 
@@ -48,8 +55,24 @@ public final class EditorRules {
    * fallback}.
    */
   public static Editors opened(Editors e, Path file, Contents contents, Indent fallback) {
+    return opened(e, file, contents, fallback, false);
+  }
+
+  /**
+   * As {@link #opened(Editors, Path, Contents, Indent)}, as the preview tab when {@code preview}:
+   * it takes the place of the preview tab when that has no unsaved edits, else it opens after the
+   * one shown and becomes the preview. A file already open is shown; opened to keep, it is no
+   * longer the preview.
+   *
+   * <p>Laws ({@code PreviewLawsTest}): there is at most one preview tab and it is a tab; opening a
+   * preview over a preview with nothing to save leaves as many tabs as before; opening to keep
+   * never closes a tab.
+   */
+  public static Editors opened(
+      Editors e, Path file, Contents contents, Indent fallback, boolean preview) {
     if (e.tab(file).isPresent()) {
-      return show(e, file);
+      var shown = show(e, file);
+      return preview ? shown : kept(shown, file);
     }
     Tab tab =
         switch (contents) {
@@ -59,9 +82,54 @@ public final class EditorRules {
           case Contents.Unreadable(var why) -> new Tab.Other(file, why);
         };
     var tabs = new ArrayList<>(e.tabs());
-    int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
-    tabs.add(at, tab);
-    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting());
+    var old = e.preview().flatMap(e::tab).filter(t -> !t.dirty());
+    if (preview && old.isPresent()) {
+      tabs.set(tabs.indexOf(old.get()), tab);
+    } else {
+      int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
+      tabs.add(at, tab);
+    }
+    return new Editors(
+        tabs,
+        Optional.of(file),
+        e.asking(),
+        e.panes(),
+        e.saveAs(),
+        e.waiting(),
+        preview ? Optional.of(file) : e.preview());
+  }
+
+  /** {@code file}'s tab kept: no longer the preview tab, nor, for results, replaced by a search. */
+  public static Editors kept(Editors e, Path file) {
+    if (e.tab(file).filter(t -> t instanceof Tab.Results r && r.preview()).isPresent()) {
+      return results(e, file, Tab.Results::kept);
+    }
+    return e.previewing(file) ? e.preview(Optional.empty()) : e;
+  }
+
+  /**
+   * {@code e} with no more than {@code max} tabs: the leftmost tabs with nothing to save that are
+   * neither shown nor pinned close until it fits or none is left to close. 0 is no limit.
+   *
+   * <p>Laws ({@code PreviewLawsTest}): the shown tab and the tabs with unsaved edits stay; the
+   * answer has at most {@code max} tabs, or only tabs that may not close beyond them.
+   */
+  public static Editors limited(Editors e, int max) {
+    var out = e;
+    while (max > 0 && out.tabs().size() > max) {
+      var shown = out.shown();
+      var victim =
+          out.tabs().stream()
+              .filter(t -> !shown.equals(Optional.of(t.file())))
+              .filter(t -> !t.dirty())
+              .filter(t -> !(t instanceof Tab.Results r && r.pinned()))
+              .findFirst();
+      if (victim.isEmpty()) {
+        return out;
+      }
+      out = close(out, victim.get().file());
+    }
+    return out;
   }
 
   /**
@@ -76,11 +144,20 @@ public final class EditorRules {
 
   /** As {@link #untitled(Editors)}, the new document indenting by {@code indent}. */
   public static Editors untitled(Editors e, Indent indent) {
+    return untitled(e, indent, "\n");
+  }
+
+  /**
+   * As {@link #untitled(Editors)}, the new document indenting by {@code indent} and breaking its
+   * lines with {@code eol}.
+   */
+  public static Editors untitled(Editors e, Indent indent, String eol) {
     var file = Untitled.next(e.tabs());
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
-    tabs.add(at, Tab.Doc.untitled(file, indent));
-    return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting());
+    tabs.add(at, Tab.Doc.untitled(file, indent, eol));
+    return new Editors(
+        tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting(), e.preview());
   }
 
   /**
@@ -110,9 +187,9 @@ public final class EditorRules {
     }
   }
 
-  /** {@code file}'s text is now {@code text}. */
+  /** {@code file}'s text is now {@code text}; an edited preview tab is kept. */
   public static Editors edited(Editors e, Path file, Rope text) {
-    return doc(e, file, d -> d.text(text));
+    return kept(doc(e, file, d -> d.text(text)), file);
   }
 
   /** {@code file} was written as {@code text}: that is what is on disk now. */
@@ -178,6 +255,14 @@ public final class EditorRules {
    * question about it, if any, goes too.
    */
   public static Editors close(Editors e, Path file) {
+    return close(e, file, false);
+  }
+
+  /**
+   * {@code file}'s tab closed, as {@link #close(Editors, Path)}; when it was shown and {@code
+   * left}, the tab to its left is shown, else the leftmost ({@code tabs.activate_on_close}).
+   */
+  public static Editors close(Editors e, Path file, boolean left) {
     var tabs = new ArrayList<>(e.tabs());
     int at = -1;
     for (int i = 0; i < tabs.size(); i++) {
@@ -194,14 +279,20 @@ public final class EditorRules {
             ? e.shown()
             : tabs.isEmpty()
                 ? Optional.<Path>empty()
-                : Optional.of(tabs.get(Math.min(at, tabs.size() - 1)).file());
+                : Optional.of(
+                    tabs.get(
+                            left
+                                ? Math.max(0, Math.min(at - 1, tabs.size() - 1))
+                                : Math.min(at, tabs.size() - 1))
+                        .file());
     return new Editors(
         tabs,
         shown,
         e.asking().filter(a -> !a.equals(file)),
         e.panes(),
         e.saveAs().filter(a -> !a.file().equals(file)),
-        e.waiting().stream().filter(w -> !w.equals(file)).toList());
+        e.waiting().stream().filter(w -> !w.equals(file)).toList(),
+        e.preview());
   }
 
   /**
@@ -222,7 +313,8 @@ public final class EditorRules {
         e.asking().map(p -> moved(p, from, to)),
         e.panes().moved(from, to),
         e.saveAs().map(a -> a.file(moved(a.file(), from, to))),
-        e.waiting().stream().map(p -> moved(p, from, to)).toList());
+        e.waiting().stream().map(p -> moved(p, from, to)).toList(),
+        e.preview().map(p -> moved(p, from, to)));
   }
 
   private static Path moved(Path p, Path from, Path to) {
@@ -243,7 +335,8 @@ public final class EditorRules {
   /** Ask whether to save {@code file} before it closes. */
   public static Editors ask(Editors e, Path file) {
     return e.tab(file).isPresent()
-        ? new Editors(e.tabs(), e.shown(), Optional.of(file), e.panes(), e.saveAs(), e.waiting())
+        ? new Editors(
+            e.tabs(), e.shown(), Optional.of(file), e.panes(), e.saveAs(), e.waiting(), e.preview())
         : e;
   }
 
@@ -254,19 +347,22 @@ public final class EditorRules {
   public static Editors answered(Editors e) {
     var rest = e.waiting().stream().filter(f -> e.tab(f).filter(Tab::dirty).isPresent()).toList();
     return rest.isEmpty()
-        ? new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of())
+        ? new Editors(
+            e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of(), e.preview())
         : new Editors(
             e.tabs(),
             e.shown(),
             Optional.of(rest.getFirst()),
             e.panes(),
             e.saveAs(),
-            rest.subList(1, rest.size()));
+            rest.subList(1, rest.size()),
+            e.preview());
   }
 
   /** Every question about closing dropped: the files asked and waiting stay open, edits kept. */
   public static Editors cancelled(Editors e) {
-    return new Editors(e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of());
+    return new Editors(
+        e.tabs(), e.shown(), Optional.empty(), e.panes(), e.saveAs(), List.of(), e.preview());
   }
 
   /**
@@ -300,7 +396,8 @@ public final class EditorRules {
             e.asking(),
             e.panes(),
             e.saveAs().filter(a -> tabs.stream().anyMatch(t -> t.file().equals(a.file()))),
-            e.waiting());
+            e.waiting(),
+            e.preview());
     if (dirty.isEmpty()) {
       return kept;
     }
@@ -317,7 +414,8 @@ public final class EditorRules {
         Optional.of(queue.getFirst()),
         kept.panes(),
         kept.saveAs(),
-        queue.subList(1, queue.size()));
+        queue.subList(1, queue.size()),
+        e.preview());
   }
 
   /**
@@ -368,7 +466,8 @@ public final class EditorRules {
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
     tabs.add(at, tab);
-    return new Editors(tabs, Optional.of(tab.file()), e.asking(), e.panes(), e.saveAs());
+    return new Editors(
+        tabs, Optional.of(tab.file()), e.asking(), e.panes(), e.saveAs(), e.waiting(), e.preview());
   }
 
   /**
@@ -384,6 +483,7 @@ public final class EditorRules {
     for (var t : e.tabs()) {
       tabs.add(t.file().equals(file) ? change.apply(t) : t);
     }
-    return new Editors(tabs, e.shown(), e.asking(), e.panes(), e.saveAs(), e.waiting());
+    return new Editors(
+        tabs, e.shown(), e.asking(), e.panes(), e.saveAs(), e.waiting(), e.preview());
   }
 }

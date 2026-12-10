@@ -8,6 +8,7 @@ import lotus.api.TextRange;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.lsp.Lsp;
 
 /**
  * What the find bar does to the state: open with the selected text, find as typed, next and
@@ -46,9 +47,39 @@ public final class FindRules {
             ? f.bar()
             : f.bar().find(f.bar().find().options(defaults(s)));
     var bar = from.open(true).replacing(replacing);
-    var seed = doc(s).flatMap(FindRules::selected);
+    var seed = seed(s);
     var shown = s.find(f.bar(seed.map(t -> bar.find(bar.find().text(t))).orElse(bar)));
     return seed.isPresent() ? search(shown.notice("")) : shown.notice("");
+  }
+
+  /**
+   * What opening find or project search puts in its field, as {@code seed_search_query_from_cursor}
+   * says: nothing with {@code never}; the selection when on one line; with {@code always} and
+   * nothing selected, the word at or just before the caret.
+   *
+   * <p>Laws: {@code never} gives nothing; {@code selection} gives exactly {@link #selected}; what
+   * is given never holds a line break.
+   */
+  public static Optional<String> seed(Studio s) {
+    var how = s.inUse().options().text("seed_search_query_from_cursor");
+    if (how.equals("never")) {
+      return Optional.empty();
+    }
+    return doc(s).flatMap(d -> seed(d, how.equals("always")));
+  }
+
+  /**
+   * {@link #seed} of {@code d}: the selection on one line, else the word at the caret if {@code
+   * word}.
+   */
+  static Optional<String> seed(Tab.Doc d, boolean word) {
+    if (d.caret().selected() > 0 || !word) {
+      return selected(d);
+    }
+    int at = d.caret().index();
+    return Lsp.wordAt(d.text(), at)
+        .or(() -> Lsp.wordAt(d.text(), at - 1))
+        .map(r -> d.text().subSequence(r.start(), r.end()).toString());
   }
 
   /** The selected text of {@code d}, when it is on one line. */

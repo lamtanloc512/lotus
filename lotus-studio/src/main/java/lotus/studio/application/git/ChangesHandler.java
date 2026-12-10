@@ -2,6 +2,7 @@ package lotus.studio.application.git;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Optional;
 import java.util.Set;
@@ -31,8 +32,9 @@ import lotus.studio.domain.git.Repo;
  * What git answers about the open folder and files: the status read once things stay quiet ({@link
  * ReadStatus}, one at a time), each open file's base in HEAD ({@link ReadBase}) and the marks made
  * exact when typing pauses, the blame of the shown file once its text rests ({@link ReadBlame}),
- * and Compare with HEAD in the diff dialog. When git fails, the last status stays and nothing is
- * said.
+ * Compare with HEAD in the diff dialog, the caret's rest for the blame's delay, and the fetch that
+ * runs by itself on its timer, the status read again after it. When git fails, the last status
+ * stays and nothing is said.
  */
 @Singleton
 public final class ChangesHandler implements Handler<ChangesMessage> {
@@ -45,7 +47,12 @@ public final class ChangesHandler implements Handler<ChangesMessage> {
   @Override
   public Set<Class<? extends Request<?>>> asks() {
     return Set.of(
-        ReadStatus.class, ReadBase.class, ReadBlame.class, ReadGit.Log.class, WatchGit.class);
+        ReadStatus.class,
+        ReadBase.class,
+        ReadBlame.class,
+        ReadGit.Log.class,
+        WatchGit.class,
+        WriteGit.Fetch.class);
   }
 
   @Override
@@ -98,6 +105,22 @@ public final class ChangesHandler implements Handler<ChangesMessage> {
                 e -> new Blamed.Failed(text, head)));
         yield Next.of(s.git(g.blame(blame)));
       }
+      case ChangesMessage.Rested(var file, var line) ->
+          Next.of(s.git(BlameRules.rest(g, file, line)));
+      case ChangesMessage.FetchDue(var chain)
+          when chain == g.fetch().chain() && g.fetch().running() && g.top().isPresent() ->
+          Next.of(
+              s,
+              Requests.ask(
+                  new WriteGit.Fetch(g.top().get()),
+                  r -> new ChangesMessage.AutoFetched(chain, r)));
+      case ChangesMessage.FetchDue(var chain) -> Next.of(s);
+      case ChangesMessage.AutoFetched(var chain, var result)
+          when chain == g.fetch().chain() && g.fetch().running() -> {
+        var asked = StatusReads.want(s, false);
+        yield Next.of(asked.state(), asked.cmd().combine(tick(asked.state())));
+      }
+      case ChangesMessage.AutoFetched(var chain, var result) -> Next.of(s);
       case ChangesMessage.CompareWithHead() -> compare(s);
       case ChangesMessage.HeadDiffed(var path, var patch) ->
           patch.fold(
@@ -107,6 +130,14 @@ public final class ChangesHandler implements Handler<ChangesMessage> {
               why -> Next.of(s.notice("Could not compare with HEAD: " + why)));
       case ChangesMessage.CloseDiff() -> Next.of(s.git(g.diff(Optional.empty())));
     };
+  }
+
+  /** The next tick of the fetch timer in {@code s}, after {@code git.auto_fetch.interval_secs}. */
+  static Cmd<Message> tick(Studio s) {
+    return Cmd.after(
+        Duration.ofSeconds(
+            Math.max(1, s.inUse().options().integer("git.auto_fetch.interval_secs"))),
+        new ChangesMessage.FetchDue(s.git().fetch().chain()));
   }
 
   private static Next<Studio, Message> read(Studio s, Path folder, Result<Optional<Repo>> result) {

@@ -45,6 +45,33 @@ public final class GitRules {
   /** Texts longer than this get no marks and no blame: the line diff is not worth its time. */
   public static final int MAX_CHARS = 2_000_000;
 
+  /**
+   * What the fetch that runs by itself is for: the repository's top and the interval in seconds,
+   * when {@code on} and the repository has a remote; {@code ""} when none should run.
+   *
+   * <p>Law: off, or without a remote, gives {@code ""}; otherwise two repositories or two intervals
+   * give two keys.
+   */
+  public static String fetchKey(Optional<Repo> repo, boolean on, int every) {
+    return repo.filter(r -> on && r.origin().isPresent())
+        .map(r -> r.top() + "|" + every)
+        .orElse("");
+  }
+
+  /**
+   * The timer {@code key} asks for, after {@code now}: {@code now} when it already runs for it,
+   * stopped for {@code ""}, else a new timer counted on.
+   *
+   * <p>Laws: a new timer's chain is above every earlier one's; following the same key twice is
+   * following it once.
+   */
+  public static AutoFetch fetching(AutoFetch now, String key) {
+    if (key.equals(now.key())) {
+      return now;
+    }
+    return key.isEmpty() ? now.stopped() : new AutoFetch(now.chain() + 1, key);
+  }
+
   // ---- the status machine ---------------------------------------------------------------------
 
   /** What the machine does when a status is wanted. */

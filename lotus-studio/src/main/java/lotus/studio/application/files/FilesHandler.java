@@ -84,7 +84,8 @@ public final class FilesHandler implements Handler<FilesMessage> {
               .orElseGet(() -> Next.of(s));
       case FilesMessage.Select(var file) ->
           Next.of(
-              s.folder(f.selected(Optional.of(file))), Requests.send(new EditorMessage.Open(file)));
+              s.folder(f.selected(Optional.of(file))),
+              Requests.send(new EditorMessage.Preview(file)));
       case FilesMessage.EntryKept(var entry, var copy) ->
           copy.fold(
               file -> Next.of(s.notice(""), Requests.send(new EditorMessage.Open(file))),

@@ -114,7 +114,7 @@ class IgnoredLawsTest {
     assertThat(Ignored.excludes("a/.git/config")).isTrue();
     assertThat(Ignored.excludes("web/node_modules/x/index.js")).isTrue();
     assertThat(Ignored.excludes("target/classes/A.class")).isTrue();
-    assertThat(Ignored.excludes("docs/CVS/x")).isTrue();
+    assertThat(Ignored.excludes("docs/CVS/x")).isFalse();
     assertThat(Ignored.excludes("docs/targets/x")).isFalse();
     assertThat(Globs.of("src/*.java, **/{CVS, .DS_Store}").excludes("src/Main.java")).isTrue();
     assertThat(Globs.of("src/*.java").excludes("src/deep/Main.java")).isFalse();

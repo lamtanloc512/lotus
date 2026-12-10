@@ -1,6 +1,9 @@
 package lotus.studio.domain.terminal;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,7 +16,9 @@ import lotus.api.Platform;
  *
  * <p>Laws ({@code ShellsTest}): {@link #environment} keeps every variable the user's login shell
  * set except those of that one shell ({@link #OWN}) and gives the terminal's own over them; {@link
- * #variables} of {@code NAME=value} entries ended by NUL gives them back.
+ * #variables} of {@code NAME=value} entries ended by NUL gives them back; {@link #words} of words
+ * joined by blanks, each without blanks or quotes, gives them back; a variable the user added
+ * ({@link #assigned}) wins over every other.
  */
 public final class Shells {
 
@@ -126,5 +131,108 @@ public final class Shells {
       out.put("LANG", "en_US.UTF-8");
     }
     return Map.copyOf(out);
+  }
+
+  /**
+   * The shell new terminals run: {@code setting} split into words ({@link #words}), or the user's
+   * login shell ({@link #shell(Map, Platform)}) when it is empty or {@code system}.
+   */
+  public static List<String> shell(String setting, Map<String, String> env, Platform platform) {
+    var words = words(setting);
+    return words.isEmpty() || words.equals(List.of("system")) ? shell(env, platform) : words;
+  }
+
+  /** {@code line} split at blanks, a part in single or double quotes kept whole without them. */
+  public static List<String> words(String line) {
+    var out = new ArrayList<String>();
+    var word = new StringBuilder();
+    boolean any = false;
+    char quote = 0;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      if (quote != 0) {
+        if (c == quote) {
+          quote = 0;
+        } else {
+          word.append(c);
+        }
+      } else if (c == '"' || c == '\'') {
+        quote = c;
+        any = true;
+      } else if (Character.isWhitespace(c)) {
+        if (any) {
+          out.add(word.toString());
+          word.setLength(0);
+          any = false;
+        }
+      } else {
+        word.append(c);
+        any = true;
+      }
+    }
+    if (any) {
+      out.add(word.toString());
+    }
+    return List.copyOf(out);
+  }
+
+  /**
+   * The variables of a {@code NAME=value, ...} list ({@code terminal.env}); an item with no name or
+   * no {@code =} is left out.
+   */
+  public static Map<String, String> assigned(String list) {
+    var out = new LinkedHashMap<String, String>();
+    for (var item : list.split(",")) {
+      int eq = item.indexOf('=');
+      var name = eq < 0 ? "" : item.substring(0, eq).strip();
+      if (!name.isEmpty()) {
+        out.put(name, item.substring(eq + 1).strip());
+      }
+    }
+    return out;
+  }
+
+  /** {@link #environment(Map, Map)} with {@code extra}, the variables the user adds, over all. */
+  public static Map<String, String> environment(
+      Map<String, String> inherited, Map<String, String> login, Map<String, String> extra) {
+    var out = new HashMap<>(environment(inherited, login));
+    out.putAll(extra);
+    return Map.copyOf(out);
+  }
+
+  /** The virtual environments a shell activates, by folder name, in the order looked for. */
+  public static final List<String> VENVS = List.of(".venv", "venv", ".env", "env");
+
+  /**
+   * The line that activates the virtual environment {@code venv} in {@code shell}'s language:
+   * {@code activate.fish} for fish, {@code activate.csh} for csh and tcsh, {@code activate.nu} for
+   * Nushell, else {@code activate}; ended by a carriage return.
+   */
+  public static String activation(Path venv, List<String> shell) {
+    var name = name(shell);
+    var quoted = "'" + script(venv, shell).toString().replace("'", "'\\''") + "'";
+    return (name.equals("nu")
+            ? "overlay use "
+            : name.equals("sh") || name.equals("dash") ? ". " : "source ")
+        + quoted
+        + "\r";
+  }
+
+  /** The activation script of {@code venv} that {@code shell} reads. */
+  public static Path script(Path venv, List<String> shell) {
+    return venv.resolve("bin")
+        .resolve(
+            switch (name(shell)) {
+              case "fish" -> "activate.fish";
+              case "csh", "tcsh" -> "activate.csh";
+              case "nu" -> "activate.nu";
+              default -> "activate";
+            });
+  }
+
+  private static String name(List<String> command) {
+    var first = command.isEmpty() ? "terminal" : command.getFirst();
+    var name = Path.of(first).getFileName();
+    return name == null ? first : name.toString();
   }
 }

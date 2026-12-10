@@ -16,7 +16,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
+import lotus.api.InlineBlock;
 import lotus.api.Platform;
+import lotus.api.Position;
 import lotus.api.Program;
 import lotus.core.Headless;
 import lotus.core.Size;
@@ -34,6 +36,7 @@ import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
 import lotus.studio.domain.git.HunkMessage;
 import lotus.studio.domain.git.Repo;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -178,6 +181,88 @@ class StudioGitTest {
     assertThat(app.state().notice()).isEqualTo("Restored line 2");
     app.key("mod-z").settle();
     assertThat(text(app, file)).isEqualTo(changed);
+  }
+
+  @Test
+  void theBlameWaitsForTheCaretToRestAsItsDelaySays() throws Exception {
+    var file = project.resolve("a.txt");
+    Files.writeString(file, "one\nTWO\nthree\nfour\n");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    app.send(new SettingsMessage.Set("git.inline_blame.delay_ms", "800")).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new EditorMessage.Open(file)).settle();
+    until(
+        app,
+        s ->
+            s.editors().current().orElseThrow() instanceof Tab.Doc d
+                && BlameRules.lineCommit(s.git(), d).isPresent());
+    app.send(new EditorMessage.Caret(file, new Position(3, 1, 8, 0))).settle();
+    var d = (Tab.Doc) app.state().editors().current().orElseThrow();
+    assertThat(BlameRules.rested(app.state().git(), d, 800)).isFalse();
+    app.advance(Duration.ofMillis(400)).settle();
+    assertThat(BlameRules.rested(app.state().git(), d, 800)).isFalse();
+    app.advance(Duration.ofMillis(500)).settle();
+    assertThat(BlameRules.rested(app.state().git(), d, 800)).isTrue();
+  }
+
+  @Test
+  void anOpenChangeShowsStageAndRestoreOnlyWithItsSetting() throws Exception {
+    var file = project.resolve("a.txt");
+    Files.writeString(file, "one\nTWO\nthree\n");
+    var app = start().send(new FilesMessage.Open(project)).settle();
+    until(app, s -> s.git().repo().isPresent());
+    app.send(new EditorMessage.Open(file)).settle();
+    until(
+        app,
+        s ->
+            s.editors().current().orElseThrow() instanceof Tab.Doc d
+                && GitRules.marks(s.git(), d).size() == 1);
+    var d = (Tab.Doc) app.state().editors().current().orElseThrow();
+    var mark = GitRules.marks(app.state().git(), d).getFirst();
+    app.send(new HunkMessage.Toggle(file, mark.baseFrom())).settle();
+    app.send(new EditorMessage.Caret(file, new Position(2, 1, 4, 0))).settle();
+    assertThat(actions(app)).contains("Stage", "Restore", "Close");
+    app.send(new SettingsMessage.Set("git.show_stage_restore_buttons", "false")).settle();
+    assertThat(actions(app)).doesNotContain("Stage", "Restore").contains("Close");
+  }
+
+  /** The labels of the buttons on the open change at the caret. */
+  private static List<String> actions(Headless<Studio, Message> app) {
+    var bars = app.overlay().editors().values().iterator().next().toolbars();
+    assertThat(bars).isNotEmpty();
+    return bars.getFirst().block().actions().stream().map(InlineBlock.Action::label).toList();
+  }
+
+  @Test
+  void aFetchRunsByItselfWhileItsSettingIsOn() throws Exception {
+    var origin = Files.createTempDirectory("studio-origin").toRealPath();
+    try {
+      assertThat(git(origin, "init", "-q", "--bare")).isZero();
+      assertThat(git(project, "remote", "add", "origin", origin.toString())).isZero();
+      assertThat(git(project, "push", "-q", "origin", "main")).isZero();
+      assertThat(git(project, "update-ref", "-d", "refs/remotes/origin/main")).isZero();
+      var app = start().send(new FilesMessage.Open(project)).settle();
+      until(app, s -> s.git().repo().filter(r -> r.origin().isPresent()).isPresent());
+      app.send(new SettingsMessage.Set("git.auto_fetch.interval_secs", "15")).settle();
+      app.send(new SettingsMessage.Set("git.auto_fetch.enabled", "false")).settle();
+      assertThat(app.state().git().fetch().running()).isFalse();
+      app.send(new SettingsMessage.Set("git.auto_fetch.enabled", "true")).settle();
+      assertThat(app.state().git().fetch().running()).isTrue();
+      var deadline = Instant.now().plus(Duration.ofSeconds(20));
+      while (git(project, "rev-parse", "-q", "--verify", "refs/remotes/origin/main") != 0
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofSeconds(2)).settle();
+        Thread.sleep(50);
+      }
+      assertThat(git(project, "rev-parse", "-q", "--verify", "refs/remotes/origin/main")).isZero();
+      app.send(new SettingsMessage.Set("git.auto_fetch.enabled", "false")).settle();
+      assertThat(app.state().git().fetch().running()).isFalse();
+    } finally {
+      delete(origin);
+    }
   }
 
   private static String text(Headless<Studio, Message> app, Path file) {

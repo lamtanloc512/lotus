@@ -518,7 +518,7 @@ public record Panes(Pane root, int focused, Optional<Drop> drop) {
    * The panes brought in line with the open files {@code open} (in tab order) when the one shown is
    * {@code shown}. Pure; idempotent; every open file ends in a pane, every pane holds only open
    * files and shows one it holds, no pane is empty but a lone one, and the focused pane shows
-   * {@code shown}, unless the focused pane's own file was closed and {@code shown} is another
+   * {@code shown}, unless the focused pane's own file was closed and {@code shown} is only another
    * pane's: then it shows its neighbour, which becomes the one shown.
    */
   public Synced sync(List<Path> open, Optional<Path> shown) {
@@ -552,8 +552,9 @@ public record Panes(Pane root, int focused, Optional<Drop> drop) {
                 focused,
                 drop)
             .collapse();
+    var here = trimmed.focusedLeaf().tabs();
     var want =
-        lost && !trimmed.focusedLeaf().tabs().isEmpty()
+        lost && !here.isEmpty() && shown.filter(here::contains).isEmpty()
             ? trimmed.focusedLeaf().shown().orElseThrow()
             : shown.filter(openSet::contains).orElse(open.getFirst());
     var showing = trimmed.show(trimmed.focusedLeaf().id(), want);

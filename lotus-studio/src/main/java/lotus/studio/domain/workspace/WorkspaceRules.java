@@ -152,6 +152,11 @@ public final class WorkspaceRules {
         then.add(new ProjectSearchMessage.Show());
       }
     }
+    if (s.terminals().tabs().isEmpty()
+        && s.inUse().options().bool("terminal.starts_open")
+        && then.stream().noneMatch(TerminalMessage.class::isInstance)) {
+      then.add(new TerminalMessage.NewShell());
+    }
     for (var k : found.unsaved()) {
       var kept = k.kept();
       if (Untitled.is(kept.file()) && !placed.contains(kept.file())) {
@@ -189,7 +194,7 @@ public final class WorkspaceRules {
     if (shown.isEmpty() && !tabs.isEmpty()) {
       shown = Optional.of(tabs.getFirst().file());
     }
-    var editors = new Editors(tabs, shown, e.asking(), panes, e.saveAs(), e.waiting());
+    var editors = new Editors(tabs, shown, e.asking(), panes, e.saveAs(), e.waiting(), e.preview());
     var height = found.snapshot().map(Snapshot::height).filter(h -> h > 0);
     var terminals =
         height.map(h -> s.terminals().height(h, Optional.empty())).orElse(s.terminals());

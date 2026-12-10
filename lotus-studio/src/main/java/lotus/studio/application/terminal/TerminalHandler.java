@@ -3,11 +3,13 @@ package lotus.studio.application.terminal;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.core.vt.Mode;
+import lotus.core.vt.TermCells;
 import lotus.core.vt.TermKeys;
 import lotus.core.vt.Terminal;
 import lotus.process.Exit;
@@ -17,6 +19,10 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.terminal.Shells;
+import lotus.studio.domain.terminal.TermMouse;
 import lotus.studio.domain.terminal.TermSize;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
@@ -45,7 +51,8 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         ResizeTerminal.class,
         StopTerminal.class,
         ClearTerminal.class,
-        CopyText.class);
+        CopyText.class,
+        Beep.class);
   }
 
   @Override
@@ -67,7 +74,7 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         Cmd<Message> cmd = Cmd.none();
         int first = p.nextId();
         for (var folder : folders) {
-          var started = start(next, "Terminal", Optional.empty(), folder);
+          var started = started(next, "Terminal", Optional.empty(), folder);
           next = started.state();
           cmd = cmd.combine(started.cmd());
         }
@@ -75,7 +82,8 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
         var picked = TerminalRules.picked(t, first + Math.clamp(shown, 0, folders.size() - 1));
         yield Next.of(next.terminals(picked.open(open)), cmd);
       }
-      case TerminalMessage.Run(var title, var line) -> start(s, title, Optional.of(line));
+      case TerminalMessage.Run(var title, var line, var folder) ->
+          start(s, title, Optional.of(line), folder);
       case TerminalMessage.Pick(var id) -> Next.of(s.terminals(TerminalRules.picked(p, id)));
       case TerminalMessage.Close(var id) ->
           p.tab(id)
@@ -119,17 +127,18 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                     replies.isEmpty()
                         ? Next.<Studio, Message>of(shown)
                         : send(shown, id, replies, false);
+                Cmd<Message> more = Cmd.none();
                 if (s.inUse().options().bool("terminal.osc52_clipboard")
                     && term.screen().clipboardWrites() > t.term().screen().clipboardWrites()) {
-                  return Next.of(
-                      next.state(),
-                      next.cmd()
-                          .combine(
-                              Requests.ask(
-                                  new CopyText(term.screen().clipboard()),
-                                  TerminalMessage.Done::new)));
+                  more =
+                      Requests.ask(
+                          new CopyText(term.screen().clipboard()), TerminalMessage.Done::new);
                 }
-                return next;
+                if (term.screen().bells() > t.term().screen().bells()
+                    && s.inUse().options().text("terminal.bell").equals("system")) {
+                  more = more.combine(Requests.ask(new Beep(), TerminalMessage.Done::new));
+                }
+                return Next.of(next.state(), next.cmd().combine(more));
               })
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Ended(var id, var result) ->
@@ -142,6 +151,19 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                               p, t, result.fold(e -> e, why -> new Exit.NotStarted(why))))))
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Input(var id, var text) -> send(s, id, text, true);
+      case TerminalMessage.Copy(var id) ->
+          p.tab(id)
+              .flatMap(t -> t.selection().filter(x -> !x.empty()).map(x -> Map.entry(t, x)))
+              .map(e -> {
+                var t = e.getKey();
+                var text = TermCells.text(t.term().screen(), e.getValue());
+                var kept =
+                    s.inUse().options().bool("terminal.keep_selection_on_copy")
+                        ? s
+                        : s.terminals(p.with(t.selection(Optional.empty())));
+                return Next.of(kept, Requests.ask(new CopyText(text), TerminalMessage.Done::new));
+              })
+              .orElseGet(() -> Next.of(s));
       case TerminalMessage.Typed(var id, var text) ->
           send(p.tab(id).map(t -> s.terminals(p.with(t.preedit("")))).orElse(s), id, text, true);
       case TerminalMessage.Pasted(var id, var text) ->
@@ -188,12 +210,21 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
       case TerminalMessage.Mouse(var id, var mouse) ->
           p.tab(id)
               .map(t -> {
-                var moused = TerminalRules.mouse(t, mouse);
+                var moused = mouse(s).apply(t, mouse, s.commands().platform());
                 var next = s.terminals(p.with(moused.tab()));
-                return moused
-                    .send()
-                    .map(text -> send(next, id, text, false))
-                    .orElseGet(() -> Next.of(next));
+                var sent =
+                    moused
+                        .send()
+                        .map(text -> send(next, id, text, false))
+                        .orElseGet(() -> Next.of(next));
+                Cmd<Message> more = Cmd.none();
+                if (moused.copy().isPresent()) {
+                  more = Requests.ask(new CopyText(moused.copy().get()), TerminalMessage.Done::new);
+                }
+                if (moused.open().isPresent()) {
+                  more = more.combine(Requests.send(new LspMessage.OpenLink(moused.open().get())));
+                }
+                return Next.of(sent.state(), sent.cmd().combine(more));
               })
               .orElseGet(() -> Next.of(s));
       case TerminalMessage.Scroll(var id, var rows) ->
@@ -212,12 +243,34 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
     };
   }
 
-  /** A new tab running {@code line} (a shell when empty) in the open folder, shown. */
+  /**
+   * A new tab running {@code line} (a shell when empty), shown: a task in the open folder, a shell
+   * where {@code terminal.working_directory} says ({@link TerminalRules#startIn}). The first tab
+   * opens the panel {@code terminal.default_height} tall.
+   */
   private static Next<Studio, Message> start(Studio s, String title, Optional<String> line) {
-    return start(s, title, line, s.folder().root());
+    return start(s, title, line, Optional.empty());
   }
 
   private static Next<Studio, Message> start(
+      Studio s, String title, Optional<String> line, Optional<Path> in) {
+    var o = s.inUse().options();
+    var folder =
+        line.isPresent()
+            ? in.or(() -> s.folder().root())
+            : TerminalRules.startIn(
+                o.text("terminal.working_directory"),
+                s.folder().root(),
+                s.editors().current().filter(t -> !t.untitled()).map(Tab::file));
+    var p = s.terminals();
+    var sized =
+        p.tabs().isEmpty()
+            ? s.terminals(p.height(o.integer("terminal.default_height"), Optional.empty()))
+            : s;
+    return started(sized, title, line, folder);
+  }
+
+  private static Next<Studio, Message> started(
       Studio s, String title, Optional<String> line, Optional<Path> folder) {
     var p = s.terminals();
     int id = p.nextId();
@@ -231,7 +284,8 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
                 line,
                 size.columns(),
                 size.rows(),
-                s.inUse().options().integer("terminal.max_scroll_history_lines")),
+                s.inUse().options().integer("terminal.max_scroll_history_lines"),
+                setup(s)),
             r -> new TerminalMessage.Ended(id, r)));
   }
 
@@ -263,5 +317,24 @@ public final class TerminalHandler implements Handler<TerminalMessage> {
 
   private static Cmd<Message> stop(int id) {
     return Requests.ask(new StopTerminal(id), TerminalMessage.Done::new);
+  }
+
+  /** What {@code terminal.shell}, {@code terminal.env} and {@code terminal.detect_venv} ask. */
+  private static RunTerminal.Setup setup(Studio s) {
+    var o = s.inUse().options();
+    return new RunTerminal.Setup(
+        o.text("terminal.shell"),
+        Shells.assigned(o.text("terminal.env")),
+        o.text("terminal.detect_venv").equals("on"));
+  }
+
+  /** How the mouse works in a terminal as the settings say. */
+  private static TermMouse mouse(Studio s) {
+    var o = s.inUse().options();
+    return new TermMouse(
+        o.number("terminal.scroll_multiplier"),
+        o.text("terminal.alternate_scroll").equals("on"),
+        o.bool("terminal.copy_on_select"),
+        o.bool("terminal.open_links_in_mouse_mode"));
   }
 }

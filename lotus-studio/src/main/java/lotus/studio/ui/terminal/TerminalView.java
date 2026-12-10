@@ -66,7 +66,12 @@ public final class TerminalView {
                     (Message) new TerminalMessage.NewShell(),
                     Kit.Size.XS,
                     "New Terminal"),
-                ui.row(),
+                s.inUse().options().bool("terminal.toolbar.breadcrumbs")
+                    ? k.text(shown.get().title(), Type.XS)
+                        .color(t.mutedForeground())
+                        .maxLines(1)
+                        .giveUp(1)
+                    : ui.row(),
                 ui.spacer(),
                 note(k, shown.get()),
                 k.iconButton(
@@ -79,7 +84,9 @@ public final class TerminalView {
         ui.column(edge, k.separator(), ui.column(bar, grid(s, k, shown.get())).grow(1))
             .height(p.height())
             .shrinkTo(Terminals.MIN)
-            .background(t.background()));
+            .background(t.background())
+            .onKey("mod-c", new TerminalMessage.Copy(shown.get().id()))
+            .onKey("ctrl-shift-c", new TerminalMessage.Copy(shown.get().id())));
   }
 
   private static Node.Box<Message> pill(Kit<Message> k, TermTab tab, boolean shown) {
@@ -193,7 +200,7 @@ public final class TerminalView {
     var cells =
         TermCells.composing(
             TermCells.of(
-                tab.term().screen(), palette, tab.scroll(), Optional.empty(), tab.focused(), shape),
+                tab.term().screen(), palette, tab.scroll(), tab.selection(), tab.focused(), shape),
             tab.preedit(),
             palette);
     int id = tab.id();

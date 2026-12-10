@@ -16,6 +16,9 @@ final class Fixture {
   /** The file open in both apps. */
   static final String FILE = "src/demo/App.java";
 
+  /** A file with an entry point and a test, so the editor's gutter has run buttons. */
+  static final String RUNNABLE = "src/demo/Main.java";
+
   /** What the terminal scene runs: the same lines in both apps. */
   static final String TASK = "printf 'Compiling 3 files\\n\\033[32mBUILD SUCCESS\\033[0m\\n'";
 
@@ -39,6 +42,23 @@ final class Fixture {
         class App {
           void run() {
             System.out.println("hello");
+          }
+        }
+        """);
+    Files.writeString(
+        root.resolve(RUNNABLE),
+        """
+        package demo;
+
+        /** Starts the demo. */
+        class Main {
+          public static void main(String[] args) {
+            new App().run();
+          }
+
+          @Test
+          void runs() {
+            new App().run();
           }
         }
         """);

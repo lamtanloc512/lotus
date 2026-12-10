@@ -79,6 +79,7 @@ abstract class ParityTest {
     GIT,
     UNTITLED,
     SAVE_AS,
+    RUN_BUTTONS,
     SPLIT,
     SETTINGS_APPEARANCE("APPEARANCE"),
     SETTINGS_KEYMAP("KEYMAP"),
@@ -198,6 +199,9 @@ abstract class ParityTest {
 
     abstract void runTask(String title, String line);
 
+    /** Opens {@code file} of the fixture in the editor. */
+    abstract void open(String file);
+
     /** Shows the open Settings dialog's {@code section}. */
     abstract void settings(String section);
 
@@ -237,6 +241,7 @@ abstract class ParityTest {
         case GIT -> key("ctrl-shift-g");
         case UNTITLED -> key("mod-n");
         case SAVE_AS -> key("mod-s");
+        case RUN_BUTTONS -> open(Fixture.RUNNABLE);
         case SPLIT -> {
           key("mod-up");
           key("mod-backslash");
@@ -256,6 +261,7 @@ abstract class ParityTest {
           key("escape");
           key("mod-w");
         }
+        case RUN_BUTTONS -> key("mod-w");
         case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");
@@ -307,6 +313,11 @@ abstract class ParityTest {
     }
 
     @Override
+    void open(String file) {
+      app.send(PadParity.open(root.resolve(file))).settle();
+    }
+
+    @Override
     void runTask(String title, String line) {
       app.send(PadParity.run(title, root, line)).settle();
       long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -320,9 +331,11 @@ abstract class ParityTest {
   private final class StudioDriver extends Driver {
 
     private final Headless<Studio, Message> app;
+    private final Path root;
 
     StudioDriver(Path root, SkiaText text, RenderOptions o) {
       super(text, o);
+      this.root = root;
       this.app = Headless.start(programs.get(), WINDOW, text, Platform.MAC, true).settle();
       app.send(new FilesMessage.Open(root)).settle();
       app.send(new FilesMessage.Toggle(root.resolve("src"))).settle();
@@ -355,6 +368,11 @@ abstract class ParityTest {
     @Override
     void settings(String section) {
       app.send(new SettingsMessage.Pick(Setting.Section.valueOf(section))).settle();
+    }
+
+    @Override
+    void open(String file) {
+      app.send(new EditorMessage.Open(root.resolve(file))).settle();
     }
 
     @Override

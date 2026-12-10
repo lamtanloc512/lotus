@@ -57,7 +57,7 @@ public final class TitleBarView {
             k.segment("Editor", true, (Message) new WindowMessage.ShowEditor()));
     var e = s.editors();
     Node<Message> middle =
-        e.tabs().isEmpty() || e.panes().split()
+        e.tabs().isEmpty() || e.panes().split() || !s.inUse().options().bool("tab_bar.show")
             ? ui.row()
             : PaneView.titleStrip(s, k, e.panes().focusedLeaf());
     return ui.row(

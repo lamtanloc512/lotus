@@ -1,6 +1,5 @@
 package lotus.studio.ui.outline;
 
-import java.util.ArrayList;
 import java.util.Optional;
 import lotus.api.Access;
 import lotus.api.Align;
@@ -20,6 +19,7 @@ import lotus.studio.domain.lsp.OutlineRules;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.outline.OutlinePage;
 import lotus.studio.domain.search.FindRules;
+import lotus.studio.ui.files.FolderView;
 import lotus.studio.ui.lsp.SymbolsView;
 
 /**
@@ -31,9 +31,6 @@ import lotus.studio.ui.lsp.SymbolsView;
 public final class OutlineView {
 
   private OutlineView() {}
-
-  /** How far each level steps in, in pixels. */
-  static final float INDENT = 14;
 
   /** The page, while it is the one the sidebar shows. */
   public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
@@ -88,6 +85,10 @@ public final class OutlineView {
     var caret = Lsp.pos(d.text(), d.caret().index());
     var here = OutlineRules.current(symbols, caret).orElse(null);
     var rows = OutlinePage.rows(symbols, s.outlinePage().collapsed());
+    var o = s.inUse().options();
+    int step = o.integer("outline_panel.indent_size");
+    boolean lines = o.text("outline_panel.indent_guides.show").equals("always");
+    float tall = k.metrics(Kit.Size.DEFAULT).height();
     var list =
         ui.column(
                 ui.each(
@@ -108,7 +109,10 @@ public final class OutlineView {
                       var said = Access.of(Role.TREE_ITEM).level(sym.depth() + 1);
                       var item =
                           k.sidebarItem(
-                                  ui.row(guides(k, sym.depth()), mark, icon)
+                                  ui.row(
+                                          FolderView.guides(k, sym.depth(), step, lines, tall),
+                                          mark,
+                                          icon)
                                       .gap(t.space(1.5f))
                                       .align(Align.CENTER),
                                   sym.name(),
@@ -125,19 +129,6 @@ public final class OutlineView {
             .scrollY()
             .access(Access.of(Role.TREE).label("Outline of " + name));
     return ui.column(header, list).grow(1);
-  }
-
-  /** The indent of a row {@code depth} levels in, with a hairline at each level. */
-  private static Node.Box<Message> guides(Kit<Message> k, int depth) {
-    var ui = k.ui();
-    var t = k.theme();
-    float height = k.metrics(Kit.Size.DEFAULT).height();
-    var out = new ArrayList<Node.Keyed<Message>>();
-    for (int level = 0; level < depth; level++) {
-      var line = ui.row().width(1).height(height).background(t.border());
-      out.add(ui.row(line).width(INDENT).padding(Insets.of(0, 0, 0, 7)).key(level));
-    }
-    return ui.row(out);
   }
 
   private static Node<Message> said(Kit<Message> k, String text) {

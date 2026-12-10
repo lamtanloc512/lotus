@@ -76,10 +76,13 @@ public final class ProjectSearchRules {
     return new Hit(r, line, preview, from - a + shift, to - a + shift);
   }
 
-  /** The page shown, its query the selection in the shown file when that is on one line. */
+  /**
+   * The page shown, its query what {@link FindRules#seed} gives from the shown file, as {@code
+   * seed_search_query_from_cursor} says.
+   */
   public static Studio show(Studio s) {
     var p = s.find().project().shown(true);
-    var seed = FindRules.doc(s).flatMap(FindRules::selected).filter(t -> !t.equals(p.query()));
+    var seed = FindRules.seed(s).filter(t -> !t.equals(p.query()));
     return s.find(s.find().project(seed.map(q -> p.asked(q, p.options())).orElse(p)));
   }
 

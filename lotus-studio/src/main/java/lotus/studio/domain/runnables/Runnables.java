@@ -1,0 +1,555 @@
+package lotus.studio.domain.runnables;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import lotus.studio.domain.markdown.Memo;
+import lotus.studio.domain.tasks.TaskRules;
+
+/**
+ * What a file can run: its program's entry point and its tests, found in its text ({@link #find}),
+ * each a run button in the editor's gutter on its line ({@code gutter.runnables}). A press works
+ * out the command from the build files around the file ({@link Project}, read by a performer, then
+ * the pure {@link #plan}) and runs it in a new terminal tab, kept as the last task so Rerun Last
+ * Task runs it again.
+ *
+ * <p>Found: Java's {@code main} (static or an instance {@code main} as Java 25 allows) and JUnit
+ * and jqwik tests ({@code @Test}, {@code @Example}, {@code @Property}, ...), with their class as a
+ * suite; Kotlin's {@code main} and {@code @Test}s; Python's {@code __main__} guard, {@code test_}
+ * functions and {@code Test} classes; Go's {@code main} and {@code TestX}; Rust's {@code main} and
+ * {@code #[test]}s; JavaScript's and TypeScript's {@code test}, {@code it} and {@code describe}.
+ * Run with Maven, Gradle or Java's source launcher; pytest; {@code go}; Cargo; Vitest, Jest or
+ * Node's test runner.
+ *
+ * <p>Finding and planning are pure. Laws ({@code RunnablesLawsTest}): every runnable's line holds
+ * its name; a Java class's tests are exactly its annotated methods, each once, in order, with the
+ * class as a suite when it has any; a plan's command quotes what it names.
+ */
+public final class Runnables {
+
+  private Runnables() {}
+
+  /** What a runnable is. */
+  public enum Kind {
+    /** A program's entry point. */
+    MAIN,
+    /** One test. */
+    TEST,
+    /** A class or block of tests, run together. */
+    SUITE
+  }
+
+  /**
+   * A thing to run.
+   *
+   * @param line its line, from 0
+   * @param kind what it is
+   * @param name its name: the test's or the class's; {@code main} for an entry point
+   * @param owner the class or block it is in (Python's class, Java's top-level class), or empty
+   * @param pkg its package or module (Java, Kotlin), or empty
+   */
+  public record Runnable(int line, Kind kind, String name, String owner, String pkg) {
+    public Runnable {
+      Objects.requireNonNull(kind, "kind");
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(owner, "owner");
+      Objects.requireNonNull(pkg, "pkg");
+    }
+  }
+
+  /** The build that drives a file's project. */
+  public enum Build {
+    MAVEN,
+    GRADLE,
+    CARGO,
+    GO,
+    NODE,
+    NONE
+  }
+
+  /**
+   * What is around a file: its build, the build's top folder, the nearest folder of a module of it,
+   * whether the top has a wrapper script ({@code mvnw}, {@code gradlew}), and the nearest {@code
+   * package.json}'s text.
+   */
+  public record Project(
+      Path root, Build build, Path top, Path module, boolean wrapper, String packageJson) {
+    public Project {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(build, "build");
+      Objects.requireNonNull(top, "top");
+      Objects.requireNonNull(module, "module");
+      Objects.requireNonNull(packageJson, "packageJson");
+    }
+  }
+
+  /** A command to run: the tab's title, the folder it runs in and the shell line. */
+  public record Plan(String title, Path folder, String line, boolean test) {
+    public Plan {
+      Objects.requireNonNull(title, "title");
+      Objects.requireNonNull(folder, "folder");
+      Objects.requireNonNull(line, "line");
+    }
+  }
+
+  // ---- finding
+  // ------------------------------------------------------------------------------------
+
+  private static final Pattern JAVA_PACKAGE = Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;?");
+  private static final Pattern JAVA_TYPE =
+      Pattern.compile(
+          "^\\s*(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected"
+              + "|private|abstract|final|static|sealed|non-sealed|strictfp|open|data|internal)\\s+)*"
+              + "(?:class|record|enum|interface|object)\\s+(\\w+)");
+  private static final Pattern JAVA_MAIN =
+      Pattern.compile(
+          "^\\s*(?:public\\s+|protected\\s+)?(?:static\\s+)?"
+              + "(?:final\\s+)?void\\s+main\\s*\\(\\s*(?:(?:final\\s+)?String\\s*(?:\\[\\s*]|\\.\\.\\.)\\s*\\w+)?\\s*\\)");
+  private static final Pattern JAVA_TEST =
+      Pattern.compile(
+          "^\\s*@(?:org\\.junit\\.(?:jupiter\\.api\\.)?)?(Test"
+              + "|Example|Property|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\\b");
+  private static final Pattern JAVA_METHOD =
+      Pattern.compile(
+          "^\\s*(?:(?:public|protected|private|static|final"
+              + "|synchronized|abstract|default)\\s+)*(?:<[^>]*>\\s*)?[\\w.<>\\[\\],?\\s]+?\\s+(\\w+)\\s*\\(");
+  private static final Pattern KOTLIN_MAIN =
+      Pattern.compile("^\\s*(?:public\\s+)?fun\\s+main\\s*\\(");
+  private static final Pattern KOTLIN_TEST =
+      Pattern.compile("^\\s*@(Test|ParameterizedTest|RepeatedTest)\\b");
+  private static final Pattern KOTLIN_FUN =
+      Pattern.compile(
+          "^\\s*(?:(?:public|internal|open|override|suspend)\\s+)*"
+              + "fun\\s+(`[^`]+`|\\w+)\\s*\\(");
+  private static final Pattern PY_MAIN =
+      Pattern.compile("^if\\s+__name__\\s*==\\s*['\"]__main__['\"]\\s*:");
+  private static final Pattern PY_CLASS = Pattern.compile("^class\\s+(\\w+)");
+  private static final Pattern PY_TEST =
+      Pattern.compile("^(\\s*)(?:async\\s+)?def\\s+(test\\w*)\\s*\\(");
+  private static final Pattern GO_PACKAGE = Pattern.compile("^package\\s+(\\w+)");
+  private static final Pattern GO_MAIN = Pattern.compile("^func\\s+main\\s*\\(\\s*\\)");
+  private static final Pattern GO_TEST =
+      Pattern.compile("^func\\s+(Test\\w*)\\s*\\(\\s*\\w+\\s+\\*testing\\.T\\s*\\)");
+  private static final Pattern RUST_MAIN =
+      Pattern.compile("^\\s*(?:pub\\s+)?(?:async\\s+)?fn\\s+main\\s*\\(");
+  private static final Pattern RUST_TEST = Pattern.compile("^\\s*#\\[(?:\\w+::)?test\\b");
+  private static final Pattern RUST_FN =
+      Pattern.compile("^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:async\\s+)?fn\\s+(\\w+)");
+  private static final Pattern JS_TEST =
+      Pattern.compile(
+          "^\\s*(test|it|describe)(?:\\.(?:only|concurrent))?\\s*\\(\\s*"
+              + "(['\"`])((?:(?!\\2).)+)\\2");
+
+  private record Key(CharSequence text, String language) {
+    @Override
+    public boolean equals(Object o) {
+      return o instanceof Key k && k.text == text && k.language.equals(language);
+    }
+
+    @Override
+    public int hashCode() {
+      return System.identityHashCode(text) * 31 + language.hashCode();
+    }
+  }
+
+  /**
+   * Big enough to keep a 2 MB file's answer (a memo keeps nothing heavier than a tenth of its
+   * weight), so scrolling it reads it once; the texts are the documents', so only versions left
+   * behind by edits are held for it.
+   */
+  private static final Memo<Key, List<Runnable>> MEMO =
+      new Memo<>(8, 64_000_000, k -> k.text().length());
+
+  /** {@link #find}, kept for the text's identity, so a view drawn every frame reads a text once. */
+  public static List<Runnable> cached(String language, CharSequence text) {
+    return MEMO.get(new Key(text, language), k -> find(k.language(), k.text()));
+  }
+
+  /**
+   * What a file in {@code language} (as the syntax languages name it) whose text is {@code text}
+   * can run, by line.
+   */
+  public static List<Runnable> find(String language, CharSequence text) {
+    var lines = text.toString().split("\n", -1);
+    return switch (language) {
+      case "Java" -> jvm(lines, false);
+      case "Kotlin" -> jvm(lines, true);
+      case "Python" -> python(lines);
+      case "Go" -> go(lines);
+      case "Rust" -> rust(lines);
+      case "JavaScript", "TypeScript" -> js(lines);
+      default -> List.of();
+    };
+  }
+
+  /**
+   * A JVM file: types by brace depth, {@code main}, annotated tests, and each type with tests as a
+   * suite.
+   */
+  private static List<Runnable> jvm(String[] lines, boolean kotlin) {
+    var out = new ArrayList<Runnable>();
+    var pkg = "";
+    var types = new ArrayList<String[]>(); // name, depth inside it, line
+    var top = "";
+    int depth = 0;
+    boolean testNext = false;
+    boolean comment = false;
+    var suites = new LinkedHashMap<String, Integer>();
+    for (int i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var code = code(raw, comment);
+      comment = code.comment();
+      var line = code.text();
+      while (!types.isEmpty() && depth < Integer.parseInt(types.getLast()[1])) {
+        types.removeLast();
+      }
+      Matcher m;
+      if (line.contains("package") && (m = JAVA_PACKAGE.matcher(line)).find() && depth == 0) {
+        pkg = m.group(1);
+      } else if (declaresType(line) && (m = JAVA_TYPE.matcher(line)).find()) {
+        var name = m.group(1);
+        types.add(new String[] {name, String.valueOf(depth + 1), String.valueOf(i)});
+        if (depth == 0) {
+          top = name;
+        }
+      } else if (line.indexOf('@') >= 0
+          && (kotlin ? KOTLIN_TEST : JAVA_TEST).matcher(line).find()) {
+        testNext = true;
+      } else if (testNext && !line.isBlank() && !line.strip().startsWith("@")) {
+        var method = (kotlin ? KOTLIN_FUN : JAVA_METHOD).matcher(line);
+        if (method.find()) {
+          var name = method.group(1).replace("`", "");
+          out.add(new Runnable(i, Kind.TEST, name, top, pkg));
+          if (!types.isEmpty()) {
+            suites.putIfAbsent(types.getFirst()[0], Integer.parseInt(types.getFirst()[2]));
+          }
+        }
+        testNext = false;
+      } else if (line.contains("main") && (kotlin ? KOTLIN_MAIN : JAVA_MAIN).matcher(line).find()) {
+        var owner = kotlin && types.isEmpty() ? "" : top;
+        out.add(new Runnable(i, Kind.MAIN, "main", owner, pkg));
+      }
+      depth += braces(line);
+    }
+    for (var s : suites.entrySet()) {
+      out.add(new Runnable(s.getValue(), Kind.SUITE, s.getKey(), s.getKey(), pkg));
+    }
+    return sorted(out);
+  }
+
+  private static List<Runnable> python(String[] lines) {
+    var out = new ArrayList<Runnable>();
+    var cls = "";
+    for (int i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      Matcher m;
+      if (PY_MAIN.matcher(line).find()) {
+        out.add(new Runnable(i, Kind.MAIN, "main", "", ""));
+      } else if ((m = PY_CLASS.matcher(line)).find()) {
+        cls = m.group(1);
+        if (cls.startsWith("Test")) {
+          out.add(new Runnable(i, Kind.SUITE, cls, cls, ""));
+        }
+      } else if ((m = PY_TEST.matcher(line)).find()) {
+        boolean inside = !m.group(1).isEmpty() && cls.startsWith("Test");
+        out.add(new Runnable(i, Kind.TEST, m.group(2), inside ? cls : "", ""));
+      } else if (!line.isBlank()
+          && !Character.isWhitespace(line.charAt(0))
+          && !line.startsWith("#")
+          && !line.startsWith("@")) {
+        cls = "";
+      }
+    }
+    return out;
+  }
+
+  private static List<Runnable> go(String[] lines) {
+    var out = new ArrayList<Runnable>();
+    var pkg = "";
+    for (int i = 0; i < lines.length; i++) {
+      Matcher m;
+      if ((m = GO_PACKAGE.matcher(lines[i])).find()) {
+        pkg = m.group(1);
+      } else if (GO_MAIN.matcher(lines[i]).find() && pkg.equals("main")) {
+        out.add(new Runnable(i, Kind.MAIN, "main", "", pkg));
+      } else if ((m = GO_TEST.matcher(lines[i])).find()) {
+        out.add(new Runnable(i, Kind.TEST, m.group(1), "", pkg));
+      }
+    }
+    return out;
+  }
+
+  private static List<Runnable> rust(String[] lines) {
+    var out = new ArrayList<Runnable>();
+    boolean testNext = false;
+    for (int i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      Matcher m;
+      if (RUST_TEST.matcher(line).find()) {
+        testNext = true;
+      } else if (testNext && (m = RUST_FN.matcher(line)).find()) {
+        out.add(new Runnable(i, Kind.TEST, m.group(1), "", ""));
+        testNext = false;
+      } else if (RUST_MAIN.matcher(line).find()) {
+        out.add(new Runnable(i, Kind.MAIN, "main", "", ""));
+      }
+    }
+    return out;
+  }
+
+  private static List<Runnable> js(String[] lines) {
+    var out = new ArrayList<Runnable>();
+    for (int i = 0; i < lines.length; i++) {
+      var m = JS_TEST.matcher(lines[i]);
+      if (m.find()) {
+        out.add(
+            new Runnable(
+                i, m.group(1).equals("describe") ? Kind.SUITE : Kind.TEST, m.group(3), "", ""));
+      }
+    }
+    return out;
+  }
+
+  private static List<Runnable> sorted(List<Runnable> out) {
+    out.sort(Comparator.comparingInt(Runnable::line));
+    return List.copyOf(out);
+  }
+
+  /**
+   * A line's code with its strings, character literals and comments blanked, and whether a block
+   * comment goes on.
+   */
+  private record Code(String text, boolean comment) {}
+
+  private static Code code(String line, boolean inComment) {
+    if (!inComment && line.indexOf('/') < 0 && line.indexOf('"') < 0 && line.indexOf('\'') < 0) {
+      return new Code(line, false);
+    }
+    var out = new StringBuilder(line.length());
+    boolean comment = inComment;
+    char quote = 0;
+    for (int i = 0; i < line.length(); i++) {
+      char c = line.charAt(i);
+      char next = i + 1 < line.length() ? line.charAt(i + 1) : 0;
+      if (comment) {
+        if (c == '*' && next == '/') {
+          comment = false;
+          i++;
+        }
+        out.append(' ');
+      } else if (quote != 0) {
+        if (c == '\\') {
+          i++;
+          out.append(' ');
+        } else if (c == quote) {
+          quote = 0;
+          out.append(c);
+        } else {
+          out.append(' ');
+        }
+      } else if (c == '/' && next == '/') {
+        break;
+      } else if (c == '/' && next == '*') {
+        comment = true;
+        i++;
+        out.append(' ');
+      } else {
+        if (c == '"' || c == '\'') {
+          quote = c;
+        }
+        out.append(c);
+      }
+    }
+    return new Code(out.toString(), comment);
+  }
+
+  /**
+   * Whether {@code line} holds a word {@link #JAVA_TYPE} needs, so most lines are passed over
+   * without a match.
+   */
+  private static boolean declaresType(String line) {
+    return line.contains("class")
+        || line.contains("record")
+        || line.contains("enum")
+        || line.contains("interface")
+        || line.contains("object");
+  }
+
+  private static int braces(String code) {
+    int n = 0;
+    for (int i = 0; i < code.length(); i++) {
+      char c = code.charAt(i);
+      n += c == '{' ? 1 : c == '}' ? -1 : 0;
+    }
+    return n;
+  }
+
+  // ---- planning
+  // -----------------------------------------------------------------------------------
+
+  /**
+   * How to run {@code r} of {@code file} (in {@code language}) in project {@code p}; empty when
+   * Lotus Studio cannot tell (a JVM test with no build, a JavaScript program). Pure.
+   */
+  public static Optional<Plan> plan(String language, Path file, Runnable r, Project p) {
+    boolean test = r.kind() != Kind.MAIN;
+    var title = title(file, r);
+    return switch (language) {
+      case "Java", "Kotlin" ->
+          jvmLine(language, file, r, p).map(l -> new Plan(title, p.top(), l, test));
+      case "Python" -> {
+        var rel = rel(p.root(), file);
+        var target =
+            r.kind() == Kind.MAIN
+                ? "python3 " + TaskRules.quote(rel)
+                : "python3 -m pytest "
+                    + TaskRules.quote(
+                        rel
+                            + (r.owner().isEmpty() || r.kind() == Kind.SUITE
+                                ? ""
+                                : "::" + r.owner())
+                            + "::"
+                            + r.name());
+        yield Optional.of(new Plan(title, p.root(), target, test));
+      }
+      case "Go" -> {
+        if (p.build() != Build.GO) {
+          yield r.kind() == Kind.MAIN
+              ? Optional.of(
+                  new Plan(
+                      title,
+                      file.getParent(),
+                      "go run " + TaskRules.quote(file.getFileName().toString()),
+                      false))
+              : Optional.empty();
+        }
+        var dir = rel(p.top(), file.getParent());
+        var pkg = dir.isEmpty() ? "." : "./" + dir;
+        yield Optional.of(
+            new Plan(
+                title,
+                p.top(),
+                r.kind() == Kind.MAIN
+                    ? "go run " + TaskRules.quote(pkg)
+                    : "go test -run "
+                        + TaskRules.quote("^" + r.name() + "$")
+                        + " "
+                        + TaskRules.quote(pkg),
+                test));
+      }
+      case "Rust" -> {
+        if (p.build() != Build.CARGO) {
+          yield Optional.empty();
+        }
+        var rel = rel(p.top(), file);
+        var bin =
+            rel.startsWith("src/bin/")
+                ? " --bin "
+                    + TaskRules.quote(file.getFileName().toString().replaceFirst("\\.rs$", ""))
+                : "";
+        yield Optional.of(
+            new Plan(
+                title,
+                p.top(),
+                r.kind() == Kind.MAIN
+                    ? "cargo run" + bin
+                    : "cargo test " + TaskRules.quote(r.name()),
+                test));
+      }
+      case "JavaScript", "TypeScript" -> {
+        if (r.kind() == Kind.MAIN) {
+          yield Optional.empty();
+        }
+        var folder = p.build() == Build.NODE ? p.top() : file.getParent();
+        var rel = TaskRules.quote(rel(folder, file));
+        var name = TaskRules.quote(r.name());
+        var line =
+            p.packageJson().contains("\"vitest\"")
+                ? "npx vitest run " + rel + " -t " + name
+                : p.packageJson().contains("\"jest\"")
+                    ? "npx jest " + rel + " -t " + name
+                    : "node --test --test-name-pattern=" + name + " " + rel;
+        yield Optional.of(new Plan(title, folder, line, true));
+      }
+      default -> Optional.empty();
+    };
+  }
+
+  /** The name a run of {@code r} in {@code file} goes by: its terminal tab's title. */
+  public static String title(Path file, Runnable r) {
+    return r.kind() == Kind.MAIN ? "Run " + file.getFileName() : "Test " + r.name();
+  }
+
+  private static Optional<String> jvmLine(String language, Path file, Runnable r, Project p) {
+    var simple =
+        r.owner().isEmpty()
+            ? file.getFileName().toString().replaceFirst("\\.\\w+$", "")
+            : r.owner();
+    if (language.equals("Kotlin") && r.kind() == Kind.MAIN && r.owner().isEmpty()) {
+      var base = file.getFileName().toString().replaceFirst("\\.kts?$", "");
+      simple = Character.toUpperCase(base.charAt(0)) + base.substring(1) + "Kt";
+    }
+    var full = r.pkg().isEmpty() ? simple : r.pkg() + "." + simple;
+    return switch (p.build()) {
+      case MAVEN -> {
+        var mvn = p.wrapper() ? "./mvnw" : "mvn";
+        var module = rel(p.top(), p.module());
+        var pl = module.isEmpty() ? "" : " -pl " + TaskRules.quote(module);
+        yield Optional.of(
+            switch (r.kind()) {
+              case MAIN ->
+                  mvn
+                      + " -q"
+                      + pl
+                      + (pl.isEmpty() ? "" : " -am")
+                      + " compile && "
+                      + mvn
+                      + " -q"
+                      + pl
+                      + " exec:java "
+                      + TaskRules.quote("-Dexec.mainClass=" + full);
+              case TEST, SUITE ->
+                  mvn
+                      + " -q"
+                      + pl
+                      + (pl.isEmpty() ? "" : " -am")
+                      + " test "
+                      + TaskRules.quote(
+                          "-Dtest=" + simple + (r.kind() == Kind.TEST ? "#" + r.name() : ""))
+                      + " -Dsurefire.failIfNoSpecifiedTests=false";
+            });
+      }
+      case GRADLE -> {
+        var gradle = p.wrapper() ? "./gradlew" : "gradle";
+        var module = rel(p.top(), p.module());
+        var prefix = module.isEmpty() ? "" : ":" + module.replace('/', ':') + ":";
+        yield Optional.of(
+            switch (r.kind()) {
+              case MAIN -> gradle + " " + prefix + "run";
+              case TEST, SUITE ->
+                  gradle
+                      + " "
+                      + prefix
+                      + "test --tests "
+                      + TaskRules.quote(full + (r.kind() == Kind.TEST ? "." + r.name() : ""));
+            });
+      }
+      default ->
+          r.kind() == Kind.MAIN && language.equals("Java")
+              ? Optional.of("java " + TaskRules.quote(rel(p.top(), file)))
+              : Optional.empty();
+    };
+  }
+
+  /** {@code path} from {@code from}, with forward slashes; empty for the same folder. */
+  public static String rel(Path from, Path path) {
+    return from.relativize(path).toString().replace(File.separatorChar, '/');
+  }
+}

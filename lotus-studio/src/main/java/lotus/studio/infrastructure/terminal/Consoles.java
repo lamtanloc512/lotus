@@ -7,11 +7,13 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -93,15 +95,21 @@ public final class Consoles {
     var env = System.getenv();
     var platform = Platform.current();
     var home = System.getProperty("user.home", "");
+    var setup = r.setup();
     List<String> command =
         r.line()
             .map(line -> Shells.command(line, env, platform))
-            .orElseGet(() -> Shells.shell(env, platform));
+            .orElseGet(() -> Shells.shell(setup.shell(), env, platform));
     var folder = r.folder().orElseGet(() -> Path.of(home));
     var launch =
         Launch.terminal(command, folder, new WindowSize(r.columns(), r.rows()))
             .withEnvironment(
-                Shells.environment(env, r.line().isPresent() ? login.get() : Map.of()));
+                Shells.environment(
+                    env, r.line().isPresent() ? login.get() : Map.of(), setup.variables()));
+    var activate =
+        r.line().isEmpty() && setup.venv() && platform != Platform.WINDOWS
+            ? venv(folder, command)
+            : Optional.<String>empty();
     int id = r.id();
     var feed =
         TermFeed.of(
@@ -122,8 +130,10 @@ public final class Consoles {
               e -> {
                 switch (e) {
                   case ProcessEvent.Output(var p, var bytes) -> feed.accept(bytes, 0, bytes.length);
-                  case ProcessEvent.Started _ ->
-                      fire.accept(new TerminalMessage.Started(id, command.getFirst()));
+                  case ProcessEvent.Started _ -> {
+                    fire.accept(new TerminalMessage.Started(id, command.getFirst()));
+                    activate.ifPresent(line -> fire.accept(new TerminalMessage.Input(id, line)));
+                  }
                   case ProcessEvent.Ended(var p, var how) -> {
                     if (r.line().isPresent()) {
                       accept(feed, TerminalRules.footer(how));
@@ -137,6 +147,18 @@ public final class Consoles {
       feeds.remove(id, feed);
     }
     return exit.get();
+  }
+
+  /**
+   * The line that activates the first of {@link Shells#VENVS} in {@code folder} with an activation
+   * script for {@code shell}, if any. Reads the disk.
+   */
+  static Optional<String> venv(Path folder, List<String> shell) {
+    return Shells.VENVS.stream()
+        .map(folder::resolve)
+        .filter(v -> Files.isRegularFile(Shells.script(v, shell)))
+        .findFirst()
+        .map(v -> Shells.activation(v, shell));
   }
 
   /** Writes {@code text} to tab {@code id}'s program. */

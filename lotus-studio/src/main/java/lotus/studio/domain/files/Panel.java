@@ -15,19 +15,22 @@ import lotus.studio.domain.Message;
  * @param menu the right-click menu open, or empty
  * @param naming the name being typed for a new file or folder or a rename, or empty
  * @param alert the question asked before an action that is hard to undo, or empty
+ * @param display which entries show and in what order
  */
 public record Panel(
     boolean compact,
     boolean nodeModules,
     Optional<Menu> menu,
     Optional<Naming> naming,
-    Optional<Alert> alert) {
+    Optional<Alert> alert,
+    Display display) {
 
   /** Packages compacted, {@code node_modules} hidden, nothing open. */
   public static final Panel NONE =
-      new Panel(true, false, Optional.empty(), Optional.empty(), Optional.empty());
+      new Panel(true, false, Optional.empty(), Optional.empty(), Optional.empty(), Display.DEFAULT);
 
   public Panel {
+    Objects.requireNonNull(display, "display");
     Objects.requireNonNull(menu, "menu");
     Objects.requireNonNull(naming, "naming");
     Objects.requireNonNull(alert, "alert");
@@ -94,22 +97,26 @@ public record Panel(
   }
 
   public Panel compact(boolean c) {
-    return new Panel(c, nodeModules, menu, naming, alert);
+    return new Panel(c, nodeModules, menu, naming, alert, display);
   }
 
   public Panel nodeModules(boolean n) {
-    return new Panel(compact, n, menu, naming, alert);
+    return new Panel(compact, n, menu, naming, alert, display);
   }
 
   public Panel menu(Optional<Menu> m) {
-    return new Panel(compact, nodeModules, m, naming, alert);
+    return new Panel(compact, nodeModules, m, naming, alert, display);
   }
 
   public Panel naming(Optional<Naming> n) {
-    return new Panel(compact, nodeModules, menu, n, alert);
+    return new Panel(compact, nodeModules, menu, n, alert, display);
   }
 
   public Panel alert(Optional<Alert> a) {
-    return new Panel(compact, nodeModules, menu, naming, a);
+    return new Panel(compact, nodeModules, menu, naming, a, display);
+  }
+
+  public Panel display(Display d) {
+    return new Panel(compact, nodeModules, menu, naming, alert, d);
   }
 }

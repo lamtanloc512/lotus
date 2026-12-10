@@ -18,6 +18,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -84,12 +85,12 @@ class StudioWorkspaceTest {
         launch()
             .send(new FilesMessage.Open(project))
             .settle()
-            .send(new FilesMessage.Select(a))
+            .send(new EditorMessage.Open(a))
             .settle()
-            .send(new FilesMessage.Select(b))
+            .send(new EditorMessage.Open(b))
             .settle();
     app.type("X").settle();
-    app.send(new FilesMessage.Select(a)).settle();
+    app.send(new EditorMessage.Open(a)).settle();
     app.key("down").key("down").settle();
     return app;
   }
@@ -142,7 +143,7 @@ class StudioWorkspaceTest {
     assertThat(app.state().settingsPage()).isEmpty();
     assertThat(Files.readString(folder.settings())).contains("\"restore_unsaved_buffers\": false");
 
-    app.send(new FilesMessage.Open(project)).settle().send(new FilesMessage.Select(b)).settle();
+    app.send(new FilesMessage.Open(project)).settle().send(new EditorMessage.Open(b)).settle();
     app.type("X").settle();
     int closed = closer.asked();
     app.key("mod-q").settle();
@@ -162,7 +163,7 @@ class StudioWorkspaceTest {
     Files.writeString(c, "x");
     var app = launch();
     app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
-    app.send(new FilesMessage.Open(project)).settle().send(new FilesMessage.Select(c)).settle();
+    app.send(new FilesMessage.Open(project)).settle().send(new EditorMessage.Open(c)).settle();
     app.key("end").type("  ").settle().key("mod-s").settle();
     assertThat(Files.readString(c)).isEqualTo("x\n");
     assertThat(app.state().editors().current().orElseThrow().dirty()).isFalse();

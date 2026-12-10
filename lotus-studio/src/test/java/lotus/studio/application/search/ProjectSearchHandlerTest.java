@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
@@ -11,6 +12,7 @@ import lotus.api.Position;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
+import lotus.git.Git;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
@@ -18,6 +20,9 @@ import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.files.FolderRules;
+import lotus.studio.domain.git.Repo;
+import lotus.studio.domain.quickopen.FileIndex;
+import lotus.studio.domain.quickopen.QuickOpenRules;
 import lotus.studio.domain.search.FileHits;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Hit;
@@ -207,5 +212,25 @@ class ProjectSearchHandlerTest {
     assertThat(
             send(shown.state(), new ProjectSearchMessage.Hide()).state().find().project().shown())
         .isFalse();
+  }
+
+  @Example
+  void ignoredFilesAreReadOnlyWithTheSetting() {
+    var repo =
+        Repo.of(
+            ROOT,
+            new Git.Status(
+                new Git.Head("a".repeat(40), "main", "", 0, 0), List.of(new Git.Ignored("b.txt"))),
+            List.of(),
+            Optional.empty());
+    var base = opened();
+    var indexed = QuickOpenRules.indexed(base, ROOT, List.of(A, B), FileIndex.LIMIT);
+    var s = indexed.git(indexed.git().repo(Optional.of(repo)));
+    var typed = send(s, new ProjectSearchMessage.Query("ab")).state();
+    var request = (SearchFiles) asked(send(typed, new ProjectSearchMessage.Run())).getFirst();
+    assertThat(request.files().orElseThrow()).containsExactly(A);
+    var all = typed.settings(typed.settings().option("search.include_ignored", "true"));
+    var wide = (SearchFiles) asked(send(all, new ProjectSearchMessage.Run())).getFirst();
+    assertThat(wide.files().orElseThrow()).containsExactlyInAnyOrder(A, B);
   }
 }

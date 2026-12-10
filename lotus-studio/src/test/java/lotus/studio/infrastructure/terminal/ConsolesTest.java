@@ -90,4 +90,25 @@ class ConsolesTest {
     assertThat(run.get(20, TimeUnit.SECONDS)).isEqualTo(new Exit.Exited(0));
     assertThat(screen()).contains("got:hi");
   }
+
+  @Test
+  void aShellRunsAsTheSettingsSayWithTheirVariablesAndItsVirtualEnvironment() throws Exception {
+    var bin = Files.createDirectories(folder.resolve(".venv/bin"));
+    Files.writeString(bin.resolve("activate"), "");
+    var setup =
+        new RunTerminal.Setup(
+            "/bin/sh -c 'echo got:$LOTUS_SETTING; sleep 1'", Map.of("LOTUS_SETTING", "yes"), true);
+    var exit =
+        consoles.run(
+            new RunTerminal(
+                3, Optional.of(folder.toRealPath()), Optional.empty(), 80, 24, 100, setup));
+    assertThat(exit).isEqualTo(new Exit.Exited(0));
+    assertThat(screen()).contains("got:yes");
+    assertThat(fired)
+        .anyMatch(m ->
+            m instanceof TerminalMessage.Input(var id, var text)
+                && id == 3
+                && text.startsWith(". '")
+                && text.contains(".venv/bin/activate"));
+  }
 }

@@ -48,6 +48,15 @@ public sealed interface ChangesMessage extends Message {
   record BlameRead(Path file, Rope text, String head, Result<Blamed.Read> lines)
       implements ChangesMessage {}
 
+  /** The caret stayed on {@code line} of {@code file} for the blame's delay. */
+  record Rested(Path file, int line) implements ChangesMessage {}
+
+  /** The fetch timer {@code chain} is due. */
+  record FetchDue(int chain) implements ChangesMessage {}
+
+  /** The fetch that ran by itself on timer {@code chain} ended. */
+  record AutoFetched(int chain, Result<Boolean> result) implements ChangesMessage {}
+
   /** Open the shown file's buffer against its text in HEAD. */
   record CompareWithHead() implements ChangesMessage {}
 

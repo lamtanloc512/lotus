@@ -131,7 +131,8 @@ public final class PanelRules {
     int left = EXPAND;
     while (!todo.isEmpty() && left > 0) {
       var dir = todo.removeLast();
-      for (var e : f.listed().getOrDefault(dir, List.of())) {
+      var listing = f.listed().getOrDefault(dir, List.of());
+      for (var e : f.panel().display().shown(listing, f.root().get())) {
         if (e.folder() && left > 0) {
           open.add(e.path());
           todo.add(e.path());
@@ -155,6 +156,22 @@ public final class PanelRules {
       open.add(p);
     }
     return f.open(open).selected(Optional.of(path));
+  }
+
+  /**
+   * {@code f} with the folders between the root and {@code path} unfolded, the row picked left as
+   * it was; {@code f} itself when {@code path} is not inside the root or they all are unfolded.
+   * Laws: only unfolds, never folds; twice is once.
+   */
+  public static Folder unfolded(Folder f, Path path) {
+    if (f.root().isEmpty() || !path.startsWith(f.root().get()) || path.equals(f.root().get())) {
+      return f;
+    }
+    var open = new HashSet<>(f.open());
+    for (var p = path.getParent(); p != null && !p.equals(f.root().get()); p = p.getParent()) {
+      open.add(p);
+    }
+    return open.size() == f.open().size() ? f : f.open(open);
   }
 
   /** The folders {@link #revealed} unfolds to show {@code path} that are not listed yet. */

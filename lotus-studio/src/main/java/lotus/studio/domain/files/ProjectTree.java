@@ -77,7 +77,7 @@ public final class ProjectTree {
     boolean own = shelf == Shelf.PLAIN;
     int shown = 0;
     int hidden = 0;
-    for (var e : listing) {
+    for (var e : f.panel().display().shown(listing, f.root().orElse(null))) {
       if (own && hides(f, e)) {
         continue;
       }
@@ -291,10 +291,14 @@ public final class ProjectTree {
     out.add(folder);
     for (int i = 0; i < CHAIN; i++) {
       var listing = f.listed().get(out.getLast());
-      if (listing == null || listing.size() != 1) {
+      if (listing == null) {
         break;
       }
-      var only = listing.getFirst();
+      var kept = f.panel().display().shown(listing, f.root().orElse(null));
+      if (kept.size() != 1) {
+        break;
+      }
+      var only = kept.getFirst();
       if (!only.folder() || hides(f, only) || root(f.facts(), only.path()).isPresent()) {
         break;
       }

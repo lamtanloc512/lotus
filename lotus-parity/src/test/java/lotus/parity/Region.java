@@ -83,6 +83,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       around(text("Editor"), r -> r.y() == 0 && r.width() >= WIDE)),
                   new Region("save-as", Scene.SAVE_AS, key("SAVE_AS"), key("save-as")),
                   new Region(
+                      "run-buttons", Scene.RUN_BUTTONS, keyStarting("doc-"), keyStarting("doc:")),
+                  new Region(
                       "split-panes",
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),

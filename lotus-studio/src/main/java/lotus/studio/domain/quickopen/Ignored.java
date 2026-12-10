@@ -3,9 +3,10 @@ package lotus.studio.domain.quickopen;
 import java.util.Set;
 
 /**
- * What the index of a folder leaves out: hidden files and folders (a name starting with {@code .}),
- * build output and version control ({@link #SKIPPED}), and what {@link #EXCLUSIONS} matches. Paths
- * are relative to the open folder, names split by {@code /}. Pure rules.
+ * What the walk that indexes a folder leaves out: hidden files and folders (a name starting with
+ * {@code .}), build output and version control ({@link #SKIPPED}); what {@code
+ * file_scan_exclusions} matches is left out of the index after ({@link QuickOpenRules#indexed}).
+ * Paths are relative to the open folder, names split by {@code /}. Pure rules.
  *
  * <p>Laws ({@code IgnoredLawsTest}): what a folder leaves out includes everything in it; a skipped
  * or hidden name is left out at any depth; {@link #excludes} is exactly "some folder on the way is
@@ -29,21 +30,15 @@ public final class Ignored {
           "out",
           "dist");
 
-  /** The globs left out by default. */
-  public static final Globs EXCLUSIONS =
-      Globs.of(
-          "**/.git, **/.svn, **/.hg, **/.jj, **/CVS, **/.DS_Store, **/Thumbs.db,"
-              + " **/.classpath, **/.settings");
-
   /** Whether the walk skips the folder at {@code relative} and everything in it. */
   public static boolean folder(String relative) {
     var name = name(relative);
-    return name.startsWith(".") || SKIPPED.contains(name) || EXCLUSIONS.excludes(relative);
+    return name.startsWith(".") || SKIPPED.contains(name);
   }
 
   /** Whether the walk leaves out the file at {@code relative}, its folders kept. */
   public static boolean file(String relative) {
-    return name(relative).startsWith(".") || EXCLUSIONS.excludes(relative);
+    return name(relative).startsWith(".");
   }
 
   /** Whether the file at {@code relative} is left out of the index, by its folders or itself. */
