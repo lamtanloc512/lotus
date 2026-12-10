@@ -50,10 +50,10 @@ import lotus.studio.ui.git.GitMarks;
  * Selected, Collapse All and an options menu, the name field while a name is typed, then the
  * project's own row (its name in the accent colour, its build's name and its path after it), its
  * folders and files with their pictures (modules, source, test and resources roots, packages
- * compacted into one row) over indent guides, and External Libraries at the bottom; an Open Folder
- * button when none is open. A right click on a row opens its menu, which is a layer over the window
- * ({@link #menu}), as is the alert asking before the Trash or a delete ({@link #alert}). Pure view;
- * the window draws it as a card.
+ * compacted into one row) over indent guides, and External Libraries at the bottom; only its header
+ * when none is open (the editor offers Open Folder). A right click on a row opens its menu, which
+ * is a layer over the window ({@link #menu}), as is the alert asking before the Trash or a delete
+ * ({@link #alert}). Pure view; the window draws it as a card.
  *
  * <p>Cost: the tree is windowed, so only the rows near the view are placed, and each row's node is
  * kept by what it shows, so a frame that changed nothing in the panel builds no row again.
@@ -141,12 +141,7 @@ public final class FolderView {
                           Icons.FOLDER_OPEN,
                           (Message) new FilesMessage.Choose(),
                           Kit.Size.XS,
-                          "Open Folder… (⌘O)"))),
-              ui.column(
-                      k.muted("Open a folder to see its files."),
-                      ui.row(k.button("Open Folder…", (Message) new FilesMessage.Choose())))
-                  .gap(t.space(2))
-                  .padding(Insets.all(t.space(2))))
+                          "Open Folder… (⌘O)"))))
           .width(WIDTH);
     }
     var root = f.root().get();
