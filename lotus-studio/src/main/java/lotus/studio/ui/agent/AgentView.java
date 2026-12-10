@@ -271,18 +271,30 @@ public final class AgentView {
       int index = 0;
       for (var option : q.options()) {
         int chosen = index;
+        var press =
+            (Message)
+                new AgentMessage.AnswerQuestion(
+                    call, List.of(new Questions.Pick(java.util.Set.of(chosen), "")));
         buttons.add(
-            k.button(
-                    option.label(),
-                    (Message)
-                        new AgentMessage.AnswerQuestion(
-                            call,
-                            java.util.List.of(new Questions.Pick(java.util.Set.of(chosen), ""))))
+            k.quiet(
+                    ui.column(
+                            k.text(option.label(), Type.SM).color(t.foreground()),
+                            k.text(option.description(), Type.XS).color(t.mutedForeground()))
+                        .gap(t.space(0.5f))
+                        .grow(1)
+                        .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+                        .radius(t.radiusSm())
+                        .background(t.background())
+                        .border(1, t.border())
+                        .onPress(press))
                 .key(q.header() + ":" + index));
         index++;
       }
       rows.add(
-          ui.column(k.text(q.header(), Type.SM), k.muted(q.text()), ui.row(buttons).gap(t.space(1)))
+          ui.column(
+                  k.text(q.header(), Type.SM),
+                  k.muted(q.text()),
+                  ui.column(buttons).gap(t.space(1)))
               .gap(t.space(1))
               .key(q.header() + ":" + i));
       i++;
@@ -344,7 +356,8 @@ public final class AgentView {
     var model =
         k.button(
                 a.model().isBlank() ? "Choose a model" : a.model() + " · " + thinking(a.effort()),
-                new SettingsMessage.ShowAt(Setting.Section.MODEL))
+                new SettingsMessage.ShowAt(Setting.Section.MODEL),
+                Kit.Variant.GHOST)
             .key("agent-model");
     var busy = a.session().busy();
     var send =

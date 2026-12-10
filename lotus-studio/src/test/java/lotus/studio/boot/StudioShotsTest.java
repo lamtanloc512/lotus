@@ -114,11 +114,50 @@ class StudioShotsTest {
       write(out, "studio-agent", app, text);
       app.send(
               new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.Text(
+                      "b2",
+                      """
+                      ## What the tab needs
+
+                      The record holds the text and the field; the field's width comes from the
+                      theme.
+
+                      - read `Pad.Tab`
+                      - move the title into a field
+                      - reuse `TextField`
+
+                      ```java
+                      record Tab(String title) {}
+                      ```
+
+                      The guide is at [the docs](https://example.com).
+                      """)))
+          .settle();
+      write(out, "studio-agent-markdown", app, text);
+      app.send(
+              new AgentMessage.Event(
                   "s1", new AgentEvent.ToolCall("c2", "run_command", "mvn verify", "")))
           .settle();
       app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r1", java.util.List.of("c2"))))
           .settle();
       write(out, "studio-agent-asking", app, text);
+      app.send(new AgentMessage.Allow(true)).settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.ToolCall(
+                      "c3",
+                      lotus.agent.Questions.TOOL,
+                      "{\"questions\":[{\"header\":\"Where\",\"question\":\"Which file holds"
+                          + " the tabs?\",\"options\":[{\"label\":\"Panes.java\",\"description\":\"the"
+                          + " split panes\"},{\"label\":\"Editors.java\",\"description\":\"the open"
+                          + " tabs\"}]}]}",
+                      "")))
+          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r2", java.util.List.of("c3"))))
+          .settle();
+      write(out, "studio-agent-question", app, text);
     }
   }
 
