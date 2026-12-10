@@ -64,6 +64,9 @@ public record Model(
   /** The effort {@code name} means, or medium when it means none. */
   public static AgentSettings.Effort effort(String name) {
     var wanted = name.strip().toUpperCase(Locale.ROOT);
+    if (wanted.equals("XHIGH")) {
+      return AgentSettings.Effort.EXTRA;
+    }
     for (var e : AgentSettings.Effort.values()) {
       if (e.name().equals(wanted)) {
         return e;
@@ -77,7 +80,15 @@ public record Model(
     return s.option(PROVIDER, provider.name().toLowerCase(Locale.ROOT))
         .option(MODEL, model)
         .option(BASE_URL, baseUrl)
-        .option(EFFORT, effort.name().toLowerCase(Locale.ROOT));
+        .option(EFFORT, effortValue(effort));
+  }
+
+  /**
+   * The value the settings offer for {@code e}: {@code xhigh} for {@link
+   * AgentSettings.Effort#EXTRA}.
+   */
+  private static String effortValue(AgentSettings.Effort e) {
+    return e == AgentSettings.Effort.EXTRA ? "xhigh" : e.name().toLowerCase(Locale.ROOT);
   }
 
   /** Whether a request can run at all: a model is named and the engine runs its provider. */
