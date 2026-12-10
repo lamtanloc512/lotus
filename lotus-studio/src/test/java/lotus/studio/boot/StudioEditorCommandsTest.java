@@ -133,4 +133,18 @@ class StudioEditorCommandsTest {
     app.key("enter").settle();
     assertThat(app.state().editors().panes().leaves()).hasSize(3);
   }
+
+  @Test
+  void theKeyMapAndTheDefaultBindingsOpenInTabs() throws IOException {
+    var app = opened();
+    app.key("mod-k").key("mod-s").settle();
+    assertThat(app.state().editors().current().map(Tab::file)).contains(folder.keymap());
+    assertThat(Files.readString(folder.keymap())).contains("Lotus Studio's key map");
+    app.key("mod-shift-p").settle();
+    app.type("Open Default Key Bindings").settle();
+    app.key("enter").settle();
+    var defaults = folder.keymap().resolveSibling("default-keymap");
+    assertThat(app.state().editors().current().map(Tab::file)).contains(defaults);
+    assertThat(Files.readString(defaults)).contains("mod-shift-p = view.command-palette");
+  }
 }

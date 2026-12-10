@@ -101,7 +101,7 @@ class StudioCommandsTest {
   void theFileCommandsComeFirstInLotuspadsOrderThenTheApps() {
     assertThat(
             StudioCommands.REGISTRY.commands().stream()
-                .limit(14)
+                .limit(15)
                 .map(c -> c.category() + ": " + c.title())
                 .toList())
         .containsExactly(
@@ -118,6 +118,7 @@ class StudioCommandsTest {
             "File: Reveal Active File in Project Panel",
             "File: Open in Terminal",
             "App: Settings…",
+            "App: Open Key Map",
             "App: Open Settings File");
   }
 

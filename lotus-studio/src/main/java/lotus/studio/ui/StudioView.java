@@ -28,6 +28,7 @@ import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.SymbolsView;
 import lotus.studio.ui.markdown.PreviewView;
 import lotus.studio.ui.menus.MenuView;
+import lotus.studio.ui.outline.OutlineView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
@@ -109,9 +110,13 @@ public final class StudioView {
    */
   static final float CONTENT_BASIS = 360;
 
-  /** The page the sidebar shows: the Git page or the Search page while shown, else the files. */
+  /**
+   * The page the sidebar shows: the Outline, the Git or the Search page while shown, else the
+   * files.
+   */
   private static Node<Message> sidebar(Studio s, Kit<Message> k) {
-    return GitPageView.panel(s, k)
+    return OutlineView.panel(s, k)
+        .or(() -> GitPageView.panel(s, k))
         .or(() -> SearchView.panel(s, k))
         .orElseGet(() -> FolderView.panel(s, k));
   }

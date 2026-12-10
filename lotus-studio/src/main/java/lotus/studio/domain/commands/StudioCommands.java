@@ -10,6 +10,7 @@ import lotus.api.Axis;
 import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
@@ -29,6 +30,7 @@ import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
 import lotus.studio.domain.picture.PictureMessage;
@@ -142,6 +144,7 @@ public final class StudioCommands {
                             .map(d -> d.file().getParent())
                             .map(PanelMessage.OpenTerminal::new)),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
+                Command.send("app.keymap", "Open Key Map", "App", new CommandsMessage.EditKeys()),
                 Command.send(
                     "app.settings-file",
                     "Open Settings File",
@@ -168,10 +171,16 @@ public final class StudioCommands {
                     "App",
                     new SettingsMessage.ShowAt(Setting.Section.KEYMAP)),
                 Command.send(
+                    "app.default-keymap",
+                    "Open Default Key Bindings",
+                    "App",
+                    new CommandsMessage.ShowDefaultKeys()),
+                Command.send(
                     "app.select-theme",
                     "Select Theme…",
                     "App",
                     new SettingsMessage.ShowAt(Setting.Section.APPEARANCE)),
+                Command.send("app.open-log", "Open Log", "App", new DiagnosticsMessage.OpenLog()),
                 Command.send("app.quit", "Quit", "App", new WorkspaceMessage.Quit()),
                 Command.when(
                     "edit.copy-trimmed",
@@ -217,6 +226,7 @@ public final class StudioCommands {
                 Command.send(
                     "view.folder-panel", "Folder Panel", "View", new WindowMessage.ToggleSidebar()),
                 Command.send("view.terminal", "Terminal", "View", new TerminalMessage.Toggle()),
+                Command.send("view.outline", "Show Outline", "View", new OutlineMessage.Show()),
                 Command.when(
                     "view.split-right",
                     "Split Right",
@@ -672,6 +682,8 @@ public final class StudioCommands {
                 List.of("code.previous-problem", "shift-f8", "shift-f8"),
                 List.of("go.line", "ctrl-g", "mod-g"),
                 List.of("view.close-panel", "escape", "escape"),
+                List.of("view.outline", "mod-shift-b", "mod-shift-b"),
+                List.of("app.keymap", "mod-k mod-s", "mod-k mod-s"),
                 List.of("view.zoom-in", "mod-equal|mod-shift-equal", "mod-equal|mod-shift-equal"),
                 List.of("view.zoom-out", "mod-minus", "mod-minus"),
                 List.of("view.zoom-reset", "mod-0", "mod-0"),

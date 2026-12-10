@@ -44,6 +44,7 @@ import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
@@ -617,6 +618,8 @@ class StudioShotsTest {
       app.type(" ");
       app.settle().advance(Duration.ofSeconds(1)).settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-breadcrumbs", app, text);
+      app.send(new OutlineMessage.Show()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-outline", app, text);
     }
     servers.reset();
   }

@@ -14,16 +14,15 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.git.GitPageMessage;
-import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 
 /**
  * The activity bar: a column of icons at the window's left edge on the window's own colour, one per
  * page of the sidebar (Files, Git with the number of changes, Search, Outline), and Settings at its
- * foot; the page shown is marked, and a press shows another. Outline has no page of its own yet:
- * its press opens Go to Symbol in the file. A page added to the sidebar gets its icon here. Pure
- * view.
+ * foot; the page shown is marked, and a press shows another. A page added to the sidebar gets its
+ * icon here. Pure view.
  */
 public final class ActivityBar {
 
@@ -36,11 +35,18 @@ public final class ActivityBar {
   public enum Page {
     FILES,
     SEARCH,
-    GIT
+    GIT,
+    OUTLINE
   }
 
-  /** Which page {@code s} shows: the Git page, else the Search page, else the files. */
+  /**
+   * Which page {@code s} shows: the Outline page, else the Git page, else the Search page, else the
+   * files.
+   */
   public static Page shown(Studio s) {
+    if (s.outlinePage().shown()) {
+      return Page.OUTLINE;
+    }
     return s.git().page().shown()
         ? Page.GIT
         : s.find().project().shown() ? Page.SEARCH : Page.FILES;
@@ -63,7 +69,7 @@ public final class ActivityBar {
         button(k, Icons.SEARCH, page == Page.SEARCH, new ProjectSearchMessage.Show(), 0, "Search")
             .key("search"));
     rows.add(
-        button(k, Icons.LIST_TREE, false, new LspMessage.Symbols(false), 0, "Outline")
+        button(k, Icons.LIST_TREE, page == Page.OUTLINE, new OutlineMessage.Show(), 0, "Outline")
             .key("outline"));
     rows.add(ui.spacer().key("space"));
     rows.add(
