@@ -8,9 +8,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.setup.Effective;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
+import lotus.agent.setup.Ledger;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Origin;
 import lotus.agent.setup.Snapshot;
@@ -325,6 +330,151 @@ class SetupHandlerTest {
 
     assertThat(asked(next)).isEmpty();
     assertThat(next.state().setup().removing()).isEmpty();
+  }
+
+  @Test
+  void importingIsPlannedFirstAndAppliedOnlyWhenThePlanIsShown() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+
+    var asked = handler.update(opened, new SetupMessage.AskImport());
+    assertThat(request(asked, SetupRequest.PlanImport.class)).isNotNull();
+    assertThat(asked.state().setup().plan()).isEmpty();
+
+    var plan =
+        new Import.Plan(
+            List.of(
+                Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review")),
+                Import.Found.of(Origin.CODEX, Item.mcp("context7"))),
+            Ledger.EMPTY);
+    var shown = handler.update(asked.state(), new SetupMessage.PlanImported(Result.ok(plan)));
+    assertThat(shown.state().setup().plan()).contains(plan);
+
+    var applied = handler.update(shown.state(), new SetupMessage.ApplyImport());
+    assertThat(applied.state().setup().plan()).isEmpty();
+    assertThat(request(applied, SetupRequest.RunImport.class)).isNotNull();
+
+    var cancelled = handler.update(shown.state(), new SetupMessage.CancelImport());
+    assertThat(cancelled.state().setup().plan()).isEmpty();
+    assertThat(asked(cancelled)).isEmpty();
+  }
+
+  @Test
+  void anImportThatCopiedSomethingSaysSoAndThePageReadsAgain() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+    var next =
+        handler.update(
+            opened,
+            new SetupMessage.Imported(
+                Result.ok(new Importer.Result(List.of("claude:skill:review"), List.of()))));
+
+    assertThat(next.state().toasts().shown()).anyMatch(t -> t.title().equals("Imported 1 item"));
+    assertThat(
+            ((Cmd.Batch<Message>) next.cmd())
+                .commands().stream().filter(Cmd.Perform.class::isInstance))
+        .anySatisfy(leaf ->
+            assertThat(
+                    (Object)
+                        ((lotus.studio.application.Requests.Ask<?>)
+                                ((Cmd.Perform<?, ?>) leaf).work())
+                            .request())
+                .isInstanceOf(SetupRequest.Read.class));
+  }
+
+  @Test
+  void anImportThatCopiedNothingSaysSoToo() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+    var next =
+        handler.update(
+            opened,
+            new SetupMessage.Imported(Result.ok(new Importer.Result(List.of(), List.of()))));
+
+    assertThat(next.state().toasts().shown())
+        .anyMatch(t -> t.title().equals("Nothing new to import"));
+  }
+
+  @Test
+  void checkingSignInsAsksClaudeCodeAndSaysOnceItAnswered() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+
+    var asking = handler.update(opened, new SetupMessage.CheckSignIns());
+    assertThat(request(asking, SetupRequest.CheckSignIns.class)).isNotNull();
+    assertThat(asking.state().setup().signIns().checking()).isTrue();
+
+    var twice = handler.update(asking.state(), new SetupMessage.CheckSignIns());
+    assertThat(asked(twice)).isEmpty();
+
+    var answered =
+        handler.update(
+            asking.state(),
+            new SetupMessage.SignInsChecked(
+                Result.ok(
+                    Optional.of(
+                        List.of(
+                            new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""),
+                            new McpStatus("github", McpStatus.State.CONNECTED, ""))))));
+
+    assertThat(answered.state().setup().signIns().checking()).isFalse();
+    assertThat(answered.state().setup().signIns().waiting())
+        .extracting(McpStatus::server)
+        .containsExactly("sentry");
+  }
+
+  @Test
+  void aSignInAsksClaudeCodeWithTheReachOfTheServersOrigin() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+
+    var global = handler.update(opened, new SetupMessage.SignIn("github", ClaudeCode.Reach.USER));
+    assertThat(request(global, SetupRequest.SignIn.class).reach()).isEqualTo(ClaudeCode.Reach.USER);
+    assertThat(global.state().setup().signIns().busy()).contains("github");
+
+    var busy =
+        handler.update(global.state(), new SetupMessage.SignIn("sentry", ClaudeCode.Reach.FOLDER));
+    assertThat(asked(busy)).isEmpty();
+  }
+
+  @Test
+  void aSignInThatConnectedSaysSoAndOneThatDidNotSaysWhy() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+    var checked =
+        opened.setup(
+            opened
+                .setup()
+                .signIns(
+                    new Setup.SignIns(
+                        Optional.of(
+                            List.of(new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""))),
+                        false,
+                        Optional.of("sentry"))));
+
+    var connected =
+        handler.update(
+            checked,
+            new SetupMessage.SignedIn(
+                "sentry",
+                Result.ok(Optional.of(new McpStatus("sentry", McpStatus.State.CONNECTED, "")))));
+    assertThat(connected.state().setup().signIns().busy()).isEmpty();
+    assertThat(connected.state().setup().signIns().waiting()).isEmpty();
+    assertThat(connected.state().toasts().shown())
+        .anyMatch(t -> t.title().equals("Signed in to sentry"));
+
+    var failed =
+        handler.update(checked, new SetupMessage.SignedIn("sentry", Result.err("no browser")));
+    assertThat(failed.state().notice()).contains("no browser");
+  }
+
+  @Test
+  void cancellingASignInAsksClaudeCodeToStopItOnlyWhileItRuns() {
+    var opened = at(Optional.of(Path.of("/tmp/project")), Setup.NONE);
+
+    assertThat(asked(handler.update(opened, new SetupMessage.CancelSignIn("sentry")))).isEmpty();
+
+    var running =
+        opened.setup(opened.setup().signIns(Setup.SignIns.NONE.busy(Optional.of("sentry"))));
+    assertThat(
+            request(
+                handler.update(running, new SetupMessage.CancelSignIn("sentry")),
+                SetupRequest.CancelSignIn.class))
+        .isNotNull();
   }
 
   @Test

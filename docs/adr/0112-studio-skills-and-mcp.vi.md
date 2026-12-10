@@ -61,17 +61,34 @@ ghi. Sửa một server giữ nguyên file và tên của nó; thêm một serve
 có. Xoá thì hỏi trước, rồi lấy server ra khỏi file và xoá những bí mật là của riêng nó mà không
 server nào còn dùng.
 
+**Một lần nhập được hiện trước khi áp dụng.** "Import again" hỏi `Importer.preview()` — thêm vào
+`lotus.agent.setup` để plan (những gì sẽ được chép, và ledger nó để lại) là của chính importer, không
+phải bản sao thứ hai của luật đó — và trang hiện các item theo loại; Import áp dụng nó
+(`Importer.run`) rồi đọc lại store. Xem trước không ghi gì. Giữa lúc xem trước và lúc áp dụng, nguồn
+có thể đã đổi, nên thứ được chép là thứ mới ở đúng lúc áp dụng: bản xem trước không bao giờ hứa ít
+hơn nó liệt kê, và có thể liệt kê ít hơn một item so với lúc chép.
+
+**Đăng nhập MCP của Claude Code vẫn là của Claude Code.** "Check sign-ins" hỏi một Claude Code sống
+ngắn (`ClaudeCode.checkMcp`) xem các server của nó đứng thế nào trong thư mục đang mở; server mà nó
+nói đang chờ đăng nhập thì có một nút, chạy `ClaudeCode.signIn` (trang `mcp_authenticate` mở trong
+trình duyệt, token do Claude Code giữ, tối đa năm phút) với reach mà nguồn gốc của nó cho: server của
+riêng dự án thì chỉ thư mục đó, mọi server khác thì mọi thư mục. Cancel dừng process phụ. Đây là hành
+vi của ADR 0104 mà không cần session của Lotuspad: agent của Studio là AgentScope, nên không có gì của
+Studio để nối lại — lần đăng nhập là của Claude Code, và lần chạy sau của nó trong terminal có nó.
+
 **Cách gọi tên là của Studio.** Target `LOTUS` hiện "Studio" (đó là agent của chính ứng dụng này),
 một item làm ở đây hiện "Studio" chứ không phải Lotuspad, và dòng của một scope ghi file của Studio
 chứ không phải `~/.lotuspad/mcp.json`.
 
 ## Hệ quả
 
-- Luật trong `SetupLawsTest`, `McpDraftLawsTest` và `SetupHandlerTest`; ảnh `studio-setup`,
-  `studio-setup-project`, `studio-setup-add`, `studio-setup-remote` và `studio-setup-remove` trong
+- Luật trong `SetupLawsTest`, `McpDraftLawsTest` và `SetupHandlerTest`; store và các file đầu-cuối
+  trong `StudioSetupTest`; ảnh `studio-setup`, `studio-setup-project`, `studio-setup-add`,
+  `studio-setup-remote`, `studio-setup-remove`, `studio-setup-import` và `studio-setup-signin` trong
   `StudioShotsTest`, đã xem.
-- Phần còn lại của trang: nhập từ Claude Code và Codex với những gì việc nhập sẽ đổi được hiện
-  trước khi áp dụng, và đăng nhập qua trình duyệt cho MCP server cần nó.
+- Trang đã đủ, trừ những gì nó chưa làm: một server cần đăng nhập mà không đăng nhập được qua
+  `mcp_authenticate` thì không có `claude mcp login` trong một tab terminal (Lotuspad có), và một lần
+  đăng nhập không được lặp cho các thư mục mà server dùng chung chạm tới.
 - Một server sửa thành tên khác sẽ thay server đang có tên đó trong file: tên bị cố định khi sửa,
   nên `put` không bao giờ để hai server ở chỗ của một.
 - Bí mật mà một lần sửa không dùng nữa vẫn ở lại store: xoá an toàn cần đọc lại file của các server

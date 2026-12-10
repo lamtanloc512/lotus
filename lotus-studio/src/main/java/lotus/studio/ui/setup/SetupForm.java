@@ -1,8 +1,11 @@
 package lotus.studio.ui.setup;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.api.Align;
 import lotus.api.Color;
@@ -35,6 +38,9 @@ public final class SetupForm {
    */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     var u = s.setup();
+    if (u.plan().isPresent()) {
+      return Optional.of(importing(u.plan().get(), k));
+    }
     if (u.removing().isPresent()) {
       return Optional.of(alert(k, u.removing().get()));
     }
@@ -51,6 +57,101 @@ public final class SetupForm {
       return Optional.of(new SetupMessage.Remove(false));
     }
     return u.form().isPresent() ? Optional.of(new SetupMessage.Cancel()) : Optional.empty();
+  }
+
+  /**
+   * What importing Claude Code's and Codex's setups would copy in, shown before it is applied: a
+   * line per kind and the names, and the whole of it counted.
+   */
+  private static Node<Message> importing(Import.Plan plan, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    parts.add(
+        ui.row(
+                k.icon(Icons.REFRESH, 18).color(t.mutedForeground()),
+                k.text("Import from Claude Code and Codex", Type.LG)
+                    .fontWeight(FontWeight.SEMI_BOLD))
+            .gap(t.space(2))
+            .align(Align.CENTER)
+            .key("title"));
+    if (plan.copy().isEmpty()) {
+      parts.add(
+          k.text(
+                  "Nothing new: Studio already has every skill, command, subagent, MCP server and"
+                      + " plugin they offer.",
+                  Type.SM)
+              .color(t.mutedForeground())
+              .key("empty"));
+    } else {
+      parts.add(
+          k.text(
+                  "These are copied into "
+                      + "Studio's folder"
+                      + ". Their own files are never"
+                      + " changed, and each one is on only for the agent that had it.",
+                  Type.XS)
+              .color(t.mutedForeground())
+              .key("about"));
+      var byKind = new LinkedHashMap<Item.Kind, ArrayList<Import.Found>>();
+      for (var f : plan.copy()) {
+        byKind.computeIfAbsent(f.item().kind(), x -> new ArrayList<>()).add(f);
+      }
+      for (var e : byKind.entrySet()) {
+        var names = e.getValue().stream().map(f -> f.item().name()).toList();
+        int shown = Math.min(names.size(), 6);
+        parts.add(
+            ui.column(
+                    k.text(e.getKey().title() + " (" + names.size() + ")", Type.XS)
+                        .fontWeight(FontWeight.SEMI_BOLD)
+                        .color(t.mutedForeground())
+                        .key("kind"),
+                    k.text(
+                            String.join(", ", names.subList(0, shown))
+                                + (names.size() > shown ? " and " + (names.size() - shown) : ""),
+                            Type.SM)
+                        .color(t.foreground())
+                        .key("names"))
+                .gap(t.space(0.5f))
+                .key("kind-" + e.getKey().name()));
+      }
+    }
+    var buttons = new ArrayList<Node.Keyed<Message>>();
+    buttons.add(ui.spacer().key("space"));
+    buttons.add(
+        k.button(
+                "Cancel", (Message) new SetupMessage.CancelImport(), Kit.Variant.GHOST, Kit.Size.SM)
+            .key("cancel"));
+    if (!plan.copy().isEmpty()) {
+      buttons.add(
+          k.button(
+                  plan.copy().size() == 1
+                      ? "Import one item"
+                      : "Import " + plan.copy().size() + " items",
+                  (Message) new SetupMessage.ApplyImport(),
+                  Kit.Variant.PRIMARY,
+                  Kit.Size.SM)
+              .key("go"));
+    }
+    parts.add(ui.row(buttons).gap(t.space(2)).align(Align.CENTER).key("buttons"));
+    var panel =
+        ui.column(parts)
+            .gap(t.space(4))
+            .padding(t.space(6))
+            .width(t.space(130))
+            .shrinkTo(0)
+            .maxHeight(t.space(180))
+            .scrollY()
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.background())
+            .shadow(k.shadowLg())
+            .onKey("escape", (Message) new SetupMessage.CancelImport());
+    var scrim =
+        ui.row()
+            .background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90))
+            .onPress((Message) new SetupMessage.CancelImport());
+    return k.modal(scrim, panel);
   }
 
   private static Node<Message> alert(Kit<Message> k, String name) {

@@ -56,12 +56,14 @@ restart; and the AI section of the Settings page (`ai.provider`, `ai.model`, `ai
 And Skills &amp; MCP (ADR [0112](../adr/0112-studio-skills-and-mcp.md)): the setup store read for the
 open folder, every MCP server, plugin, skill, command and subagent with where it came from, and a
 switch per target (Studio, Claude Code, Codex) for every project or for this one; adding, editing and
-removing an MCP server through a dialog that masks secrets and keeps them in the system's store;
-shots: `studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
-`studio-setup-remove`.
+removing an MCP server through a dialog that masks secrets and keeps them in the system's store; an
+import of what Claude Code and Codex have, with the items it would copy shown before it is applied
+(`Importer.preview`); and Claude Code's MCP sign-ins in the open folder, asked with a short-lived
+Claude Code and signed in through `mcp_authenticate` with a page in the browser; shots:
+`studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
+`studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
 
-Left: importing from Claude Code and Codex with what the import would change shown before it is
-applied, the browser sign-in of an MCP server that wants one, the agent's questions
-(`AskUserQuestion`), review, restoring session tabs in the workspace file, the agent's palette
-commands, and parity scenes.
+Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, the agent's
+questions (`AskUserQuestion`), review, restoring session tabs in the workspace file, the agent's
+palette commands, and parity scenes.
 

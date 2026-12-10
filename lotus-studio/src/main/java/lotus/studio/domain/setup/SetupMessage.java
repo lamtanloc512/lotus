@@ -1,9 +1,14 @@
 package lotus.studio.domain.setup;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.McpStatus;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Snapshot;
@@ -50,6 +55,29 @@ public sealed interface SetupMessage extends Message {
   record Inherit(Item item) implements SetupMessage {
     public Inherit {
       Objects.requireNonNull(item, "item");
+    }
+  }
+
+  /** Ask what an import of Claude Code's and Codex's setups would copy in. */
+  record AskImport() implements SetupMessage {}
+
+  /** What an import would copy in now, or why it could not be read. */
+  record PlanImported(Result<Import.Plan> plan) implements SetupMessage {
+    public PlanImported {
+      Objects.requireNonNull(plan, "plan");
+    }
+  }
+
+  /** Apply the import the page shows. */
+  record ApplyImport() implements SetupMessage {}
+
+  /** Close what an import would copy, applying nothing. */
+  record CancelImport() implements SetupMessage {}
+
+  /** What the import copied in, and what it could not. */
+  record Imported(Result<Importer.Result> result) implements SetupMessage {
+    public Imported {
+      Objects.requireNonNull(result, "result");
     }
   }
 
@@ -185,6 +213,45 @@ public sealed interface SetupMessage extends Message {
     public Written {
       Objects.requireNonNull(root, "root");
       Objects.requireNonNull(snapshot, "snapshot");
+    }
+  }
+
+  /** Ask a short-lived Claude Code in the open folder how its MCP servers stand. */
+  record CheckSignIns() implements SetupMessage {}
+
+  /**
+   * How Claude Code's MCP servers stand in the open folder: empty when it said nothing about it, or
+   * why it could not be asked.
+   */
+  record SignInsChecked(Result<Optional<List<McpStatus>>> servers) implements SetupMessage {
+    public SignInsChecked {
+      Objects.requireNonNull(servers, "servers");
+    }
+  }
+
+  /**
+   * Ask Claude Code to sign in to {@code server}, as {@code reach} says who it reaches, and open
+   * the page it gives in the browser.
+   */
+  record SignIn(String server, ClaudeCode.Reach reach) implements SetupMessage {
+    public SignIn {
+      Objects.requireNonNull(server, "server");
+      Objects.requireNonNull(reach, "reach");
+    }
+  }
+
+  /** The sign-in to {@code server} ended: how it stands, or why it failed. */
+  record SignedIn(String server, Result<Optional<McpStatus>> status) implements SetupMessage {
+    public SignedIn {
+      Objects.requireNonNull(server, "server");
+      Objects.requireNonNull(status, "status");
+    }
+  }
+
+  /** Stop the sign-in to {@code server} that runs: Claude Code stops waiting for the browser. */
+  record CancelSignIn(String server) implements SetupMessage {
+    public CancelSignIn {
+      Objects.requireNonNull(server, "server");
     }
   }
 

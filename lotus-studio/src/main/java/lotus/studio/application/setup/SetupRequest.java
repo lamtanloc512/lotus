@@ -1,9 +1,14 @@
 package lotus.studio.application.setup;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.McpStatus;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Snapshot;
@@ -90,4 +95,44 @@ public sealed interface SetupRequest<T> extends Request<T> {
 
   /** Where secrets are kept, in the words the page shows. */
   record SecretsPlace() implements SetupRequest<String> {}
+
+  /**
+   * What an import of Claude Code's and Codex's setups would copy in now and the ledger it would
+   * leave; nothing is copied or written.
+   */
+  record PlanImport() implements SetupRequest<Import.Plan> {}
+
+  /** Copies in what {@link PlanImport} found; never throws: what fails is named. */
+  record RunImport() implements SetupRequest<Importer.Result> {}
+
+  /**
+   * Asks a short-lived Claude Code in {@code root} how its MCP servers stand; empty when it said
+   * nothing about the folder, and a failure names why it could not be asked.
+   */
+  record CheckSignIns(Optional<Path> root) implements SetupRequest<Optional<List<McpStatus>>> {
+    public CheckSignIns {
+      Objects.requireNonNull(root, "root");
+    }
+  }
+
+  /**
+   * Signs in to Claude Code's MCP server {@code server} in {@code root}, the page it gives opened
+   * in the browser; how it stands at the end, or empty when it was stopped.
+   */
+  record SignIn(Optional<Path> root, String server, ClaudeCode.Reach reach)
+      implements SetupRequest<Optional<McpStatus>> {
+    public SignIn {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(server, "server");
+      Objects.requireNonNull(reach, "reach");
+    }
+  }
+
+  /** Stops the sign-in to {@code server} in {@code root}, when one runs. */
+  record CancelSignIn(Optional<Path> root, String server) implements SetupRequest<Boolean> {
+    public CancelSignIn {
+      Objects.requireNonNull(root, "root");
+      Objects.requireNonNull(server, "server");
+    }
+  }
 }

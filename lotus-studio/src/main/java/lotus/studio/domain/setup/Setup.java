@@ -7,7 +7,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
 import lotus.agent.setup.Effective;
+import lotus.agent.setup.Import;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Origin;
@@ -36,6 +38,8 @@ import lotus.agent.setup.Target;
  * @param snapshot what the store holds, as it was last read
  * @param form the MCP server dialog, while it is open
  * @param removing the MCP server the page asks before removing, while it asks
+ * @param plan what an import would copy in, while the page shows it before it is applied
+ * @param signIns how Claude Code's MCP servers stand in the open folder, and the sign-in running
  * @param reading whether the store is being read
  * @param error what the last write could not do, or {@code ""}
  */
@@ -45,12 +49,23 @@ public record Setup(
     Snapshot snapshot,
     Optional<Form> form,
     Optional<String> removing,
+    Optional<Import.Plan> plan,
+    SignIns signIns,
     boolean reading,
     String error) {
 
   /** Nothing read yet: no items, no dialog. */
   public static final Setup NONE =
-      new Setup(Scope.GLOBAL, "", Snapshot.EMPTY, Optional.empty(), Optional.empty(), false, "");
+      new Setup(
+          Scope.GLOBAL,
+          "",
+          Snapshot.EMPTY,
+          Optional.empty(),
+          Optional.empty(),
+          Optional.empty(),
+          SignIns.NONE,
+          false,
+          "");
 
   public Setup {
     Objects.requireNonNull(scope, "scope");
@@ -58,6 +73,8 @@ public record Setup(
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(form, "form");
     Objects.requireNonNull(removing, "removing");
+    Objects.requireNonNull(plan, "plan");
+    Objects.requireNonNull(signIns, "signIns");
     Objects.requireNonNull(error, "error");
   }
 
@@ -82,22 +99,22 @@ public record Setup(
 
   /** This page showing {@code s}'s layer. */
   public Setup scope(Scope s) {
-    return new Setup(s, filter, snapshot, form, removing, reading, error);
+    return new Setup(s, filter, snapshot, form, removing, plan, signIns, reading, error);
   }
 
   /** This page with {@code q} typed in its filter. */
   public Setup filter(String q) {
-    return new Setup(scope, q, snapshot, form, removing, reading, error);
+    return new Setup(scope, q, snapshot, form, removing, plan, signIns, reading, error);
   }
 
   /** This page on {@code s} as read now: nothing being read, no error. */
   public Setup snapshot(Snapshot s) {
-    return new Setup(scope, filter, s, form, removing, false, "");
+    return new Setup(scope, filter, s, form, removing, plan, signIns, false, "");
   }
 
   /** This page with {@code f} open, or with its dialog closed. */
   public Setup form(Optional<Form> f) {
-    return new Setup(scope, filter, snapshot, f, removing, reading, error);
+    return new Setup(scope, filter, snapshot, f, removing, plan, signIns, reading, error);
   }
 
   /** This page with {@code f} open. */
@@ -107,17 +124,27 @@ public record Setup(
 
   /** This page asking before {@code name} is removed, or asking nothing. */
   public Setup removing(Optional<String> name) {
-    return new Setup(scope, filter, snapshot, form, name, reading, error);
+    return new Setup(scope, filter, snapshot, form, name, plan, signIns, reading, error);
+  }
+
+  /** This page showing what an import of {@code p} would copy, or showing no import. */
+  public Setup plan(Optional<Import.Plan> p) {
+    return new Setup(scope, filter, snapshot, form, removing, p, signIns, reading, error);
+  }
+
+  /** This page with how Claude Code's servers stand, and the sign-in running. */
+  public Setup signIns(SignIns s) {
+    return new Setup(scope, filter, snapshot, form, removing, plan, s, reading, error);
   }
 
   /** This page being read, or done being read. */
   public Setup reading(boolean r) {
-    return new Setup(scope, filter, snapshot, form, removing, r, error);
+    return new Setup(scope, filter, snapshot, form, removing, plan, signIns, r, error);
   }
 
   /** This page saying what the last write could not do, or nothing. */
   public Setup error(String e) {
-    return new Setup(scope, filter, snapshot, form, removing, reading, e);
+    return new Setup(scope, filter, snapshot, form, removing, plan, signIns, reading, e);
   }
 
   /** The layers the shown scope reads: the global ones, or every one with the project's last. */
@@ -213,6 +240,50 @@ public record Setup(
     return e.payload() instanceof Effective.Payload.Server(var s)
         ? Optional.of(s)
         : Optional.empty();
+  }
+
+  /**
+   * How Claude Code's MCP servers stand in the open folder, as Claude Code last said, and the
+   * sign-in running: empty before it is asked, which is not the same as a list with no servers.
+   *
+   * @param known the servers as Claude Code said them, when it was asked
+   * @param checking whether it is being asked
+   * @param busy the server being signed in to
+   */
+  public record SignIns(Optional<List<McpStatus>> known, boolean checking, Optional<String> busy) {
+
+    /** Nothing asked yet. */
+    public static final SignIns NONE = new SignIns(Optional.empty(), false, Optional.empty());
+
+    public SignIns {
+      Objects.requireNonNull(known, "known");
+      Objects.requireNonNull(busy, "busy");
+    }
+
+    /** This with what Claude Code said, no longer asking. */
+    public SignIns seen(List<McpStatus> servers) {
+      return new SignIns(Optional.of(List.copyOf(servers)), false, busy);
+    }
+
+    /** This asking, or done asking. */
+    public SignIns checking(boolean c) {
+      return new SignIns(known, c, busy);
+    }
+
+    /** This with {@code server} being signed in to, or with none. */
+    public SignIns busy(Optional<String> server) {
+      return new SignIns(known, checking, server);
+    }
+
+    /** The servers that wait for a sign-in, in Claude Code's order. */
+    public List<McpStatus> waiting() {
+      return known.orElse(List.of()).stream().filter(McpStatus::needsSignIn).toList();
+    }
+
+    /** Whether Claude Code said anything about this folder. */
+    public boolean knows() {
+      return known.isPresent();
+    }
   }
 
   /** Where the dialog stands. */

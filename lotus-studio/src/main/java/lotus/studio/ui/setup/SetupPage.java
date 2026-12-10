@@ -2,6 +2,8 @@ package lotus.studio.ui.setup;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.agent.McpStatus;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.Origin;
@@ -49,6 +51,7 @@ public final class SetupPage {
                     + " Code does not load them here.",
                 Type.XS)
             .color(k.theme().mutedForeground()));
+    out.add(signIns(u, k));
     out.add(controls(s, u, k));
     out.add(
         k.input(u.filter(), "Filter by name…", SetupMessage.Filter::new, Kit.Size.SM)
@@ -121,6 +124,109 @@ public final class SetupPage {
     return out;
   }
 
+  /**
+   * Claude Code's MCP servers that want a sign-in in this folder (ADR 0104): a line, a button to
+   * ask it how they stand, and a Sign in button per server that waits.
+   */
+  private static Node<Message> signIns(Setup u, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var signIns = u.signIns();
+    if (signIns.checking()) {
+      return ui.row(
+              k.spinner(12, t.mutedForeground()).key("spin"),
+              k.text("Asking Claude Code how its MCP servers stand…", Type.XS)
+                  .color(t.mutedForeground())
+                  .key("said"))
+          .gap(t.space(2))
+          .align(Align.CENTER);
+    }
+    var check =
+        k.button(
+                signIns.knows() ? "Check again" : "Check sign-ins",
+                (Message) new SetupMessage.CheckSignIns(),
+                Kit.Variant.GHOST,
+                Kit.Size.XS)
+            .key("check");
+    var waiting = signIns.waiting();
+    if (waiting.isEmpty()) {
+      return ui.row(
+              k.text(
+                      signIns.knows()
+                          ? "Claude Code needs no sign-in for its MCP servers here."
+                          : "Claude Code has not said yet which of its MCP servers want a sign-in"
+                              + " here.",
+                      Type.XS)
+                  .color(t.mutedForeground())
+                  .grow(1)
+                  .key("said"),
+              check)
+          .gap(t.space(2))
+          .align(Align.CENTER);
+    }
+    var buttons = new ArrayList<Node.Keyed<Message>>();
+    for (var w : waiting.subList(0, Math.min(SHOWN, waiting.size()))) {
+      buttons.add(signInButton(u, w, k).key(w.server()));
+    }
+    return ui.column(
+            ui.row(
+                    k.icon(Icons.LOCK, 13).color(t.warning()).key("icon"),
+                    k.text(
+                            (waiting.size() == 1
+                                    ? "One of Claude Code's MCP servers waits"
+                                    : waiting.size() + " of Claude Code's MCP servers wait")
+                                + " for you to sign in. Sign in opens the page in your browser;"
+                                + " Claude Code keeps the sign-in.",
+                            Type.XS)
+                        .color(t.mutedForeground())
+                        .grow(1)
+                        .key("said"),
+                    check)
+                .gap(t.space(2))
+                .align(Align.CENTER)
+                .key("head"),
+            ui.row(buttons).gap(t.space(1)).wraps().key("servers"))
+        .gap(t.space(1.5f));
+  }
+
+  /** The button that signs in to Claude Code's {@code server}, or a line while it signs in. */
+  private static Node<Message> signInButton(Setup u, McpStatus w, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (u.signIns().busy().filter(w.server()::equals).isPresent()) {
+      return ui.row(
+              k.spinner(12, t.mutedForeground()).key("spin"),
+              k.text("Signing in to " + w.server() + "…", Type.XS).color(t.mutedForeground()),
+              k.button(
+                      "Cancel",
+                      (Message) new SetupMessage.CancelSignIn(w.server()),
+                      Kit.Variant.GHOST,
+                      Kit.Size.XS)
+                  .key("cancel"))
+          .gap(t.space(1.5f))
+          .align(Align.CENTER);
+    }
+    return k.button(
+        "Sign in to " + w.server(),
+        (Message) new SetupMessage.SignIn(w.server(), reach(u, w.server())),
+        Kit.Variant.SECONDARY,
+        Kit.Size.XS);
+  }
+
+  /**
+   * Who a sign-in to Claude Code's {@code server} reaches: the project's own server its folder
+   * alone, any other every folder, since Claude Code keeps a server's tokens by server.
+   */
+  static ClaudeCode.Reach reach(Setup u, String server) {
+    return u.server(server)
+        .map(e ->
+            switch (e.origin()) {
+              case PROJECT, LOCAL -> ClaudeCode.Reach.FOLDER;
+              case LOTUS, CLAUDE_CODE, CODEX, PLUGIN -> ClaudeCode.Reach.USER;
+            })
+        .orElse(ClaudeCode.Reach.FOLDER);
+  }
+
   /** The scope switch, Reload and Add, in one row. */
   private static Node<Message> controls(Studio s, Setup u, Kit<Message> k) {
     var ui = k.ui();
@@ -141,6 +247,13 @@ public final class SetupPage {
                 Kit.Variant.SECONDARY,
                 Kit.Size.SM)
             .key("add"));
+    buttons.add(
+        k.button(
+                "Import again",
+                (Message) new SetupMessage.AskImport(),
+                Kit.Variant.SECONDARY,
+                Kit.Size.SM)
+            .key("import"));
     buttons.add(
         k.button("Reload", (Message) new SetupMessage.Reload(), Kit.Variant.GHOST, Kit.Size.SM)
             .key("reload"));

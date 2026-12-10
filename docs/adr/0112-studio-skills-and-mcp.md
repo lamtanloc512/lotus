@@ -61,17 +61,36 @@ lines it wrote, and Save anyway writes it. Editing a server keeps its file and i
 refuses a name the target file has. Removing asks first, then takes the server out of its file and
 deletes the secrets that were its own and that no server left refers to.
 
+**An import is shown before it is applied.** "Import again" asks
+`Importer.preview()` — added to `lotus.agent.setup` so the plan (what would be copied, and the ledger
+it would leave) is the importer's own, not a second copy of its rules — and the page shows the items
+by kind; Import applies it (`Importer.run`) and reads the store again. A preview writes nothing.
+Between the preview and the apply the sources may have changed, so what is copied is what is new at
+the moment of applying: the preview never promises less than it lists, and can list one item fewer
+than it copies.
+
+**Claude Code's MCP sign-ins stay Claude Code's.** "Check sign-ins" asks a short-lived Claude Code
+(`ClaudeCode.checkMcp`) how its servers stand in the open folder; a server it says waits for a
+sign-in gets a button, which runs `ClaudeCode.signIn` (the `mcp_authenticate` page opened in the
+browser, the tokens kept by Claude Code, up to five minutes) with the reach its origin gives it: the
+project's own server its folder alone, any other every folder. Cancel stops the helper. This is
+ADR 0104's behaviour reached without Lotuspad's sessions: Studio's agent is AgentScope, so there is
+nothing of Studio's to reconnect — the sign-in is Claude Code's, and its next run in a terminal has
+it.
+
 **The words are Studio's.** The target `LOTUS` reads "Studio" (it is this application's own agent),
 an item made here reads "Studio" rather than Lotuspad, and a scope's line names Studio's own file
 rather than `~/.lotuspad/mcp.json`.
 
 ## Consequences
 
-- Laws in `SetupLawsTest`, `McpDraftLawsTest` and `SetupHandlerTest`; shots `studio-setup`,
-  `studio-setup-project`, `studio-setup-add`, `studio-setup-remote` and `studio-setup-remove` in
+- Laws in `SetupLawsTest`, `McpDraftLawsTest` and `SetupHandlerTest`; the store and the files end to
+  end in `StudioSetupTest`; shots `studio-setup`, `studio-setup-project`, `studio-setup-add`,
+  `studio-setup-remote`, `studio-setup-remove`, `studio-setup-import` and `studio-setup-signin` in
   `StudioShotsTest`, looked at.
-- What is left of the page: importing from Claude Code and Codex with what the import would change
-  shown before it is applied, and the browser sign-in of an MCP server that wants one.
+- The page is complete but for what it does not do yet: a server that wants a sign-in and cannot
+  take it through `mcp_authenticate` offers no `claude mcp login` in a terminal tab (Lotuspad does),
+  and a sign-in is not repeated for the folders a user-wide server reaches.
 - A server edited to another name replaces the named one in its file: the name is fixed while
   editing, so `put` never leaves two servers where one was.
 - Secrets an edit stops using stay in the store: deleting them safely needs the other servers' files

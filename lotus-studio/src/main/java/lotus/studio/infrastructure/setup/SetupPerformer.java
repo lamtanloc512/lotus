@@ -1,5 +1,7 @@
 package lotus.studio.infrastructure.setup;
 
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.Shutdown;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
@@ -25,6 +27,11 @@ public final class SetupPerformer implements Performer<SetupRequest<Object>> {
     this.setup = new StudioSetup(home);
   }
 
+  /** Ends the Claude Code a sign-in asked, when the window closes. */
+  void close(@Observes Shutdown shutdown) {
+    setup.close();
+  }
+
   @Override
   @SuppressWarnings("unchecked")
   public Class<SetupRequest<Object>> performs() {
@@ -45,6 +52,15 @@ public final class SetupPerformer implements Performer<SetupRequest<Object>> {
       case SetupRequest.ProbeServer(var root, McpDraft draft, var scope) ->
           setup.probe(root, draft, scope);
       case SetupRequest.SecretsPlace() -> setup.where();
+      case SetupRequest.PlanImport() -> setup.previewImport();
+      case SetupRequest.RunImport() -> setup.importNow();
+      case SetupRequest.CheckSignIns(var root) -> setup.checkSignIns(root);
+      case SetupRequest.SignIn(var root, var server, var reach) ->
+          setup.signIn(root, server, reach);
+      case SetupRequest.CancelSignIn(var root, var server) -> {
+        setup.cancelSignIn(root, server);
+        yield true;
+      }
     };
   }
 }

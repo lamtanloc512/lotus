@@ -65,28 +65,53 @@ public final class Importer {
     void run() throws IOException;
   }
 
+  /** What was found, with what copying it takes, the plan, and what could not be read. */
+  private record Prepared(
+      List<Source> sources, Import.Plan plan, Map<String, Source> bySource, List<String> problems) {}
+
+  /** Finds what Claude Code and Codex have and plans the import; reads, changes nothing. */
+  private Prepared prepared() {
+    var problems = new ArrayList<String>();
+    var sources = new ArrayList<Source>();
+    claude(sources, problems);
+    codex(sources, problems);
+    var plan = Import.plan(store.ledger(), have(), sources.stream().map(Source::found).toList());
+    var bySource = new HashMap<String, Source>();
+    sources.forEach(s -> bySource.putIfAbsent(s.found().source(), s));
+    return new Prepared(sources, plan, bySource, problems);
+  }
+
+  /**
+   * What an import would copy in now, and the ledger it would leave, so a page can show what it
+   * would change before it is applied; nothing is copied or written.
+   */
+  public Import.Plan preview() {
+    synchronized (LOCK) {
+      return prepared().plan();
+    }
+  }
+
   /** Copies in what is new; never throws: what fails is named. */
   public Result run() {
     synchronized (LOCK) {
-      var problems = new ArrayList<String>();
-      var sources = new ArrayList<Source>();
-      claude(sources, problems);
-      codex(sources, problems);
-      var have = have();
-      var plan = Import.plan(store.ledger(), have, sources.stream().map(Source::found).toList());
+      var prepared = prepared();
+      var problems = new ArrayList<>(prepared.problems());
       var copied = new ArrayList<String>();
-      var bySource = new HashMap<String, Source>();
-      sources.forEach(s -> bySource.putIfAbsent(s.found().source(), s));
-      for (var f : plan.copy()) {
+      for (var f : prepared.plan().copy()) {
+        var source = prepared.bySource().get(f.source());
+        if (source == null) {
+          problems.add(f.source() + ": it is not there any more");
+          continue;
+        }
         try {
-          bySource.get(f.source()).copy().run();
+          source.copy().run();
           copied.add(f.source());
         } catch (IOException | RuntimeException e) {
           problems.add(f.source() + ": " + e.getMessage());
         }
       }
       try {
-        store.ledger(plan.after());
+        store.ledger(prepared.plan().after());
       } catch (IOException e) {
         problems.add(Ledger.FILE + ": " + e.getMessage());
       }

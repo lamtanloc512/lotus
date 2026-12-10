@@ -7,8 +7,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
 import lotus.agent.References;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Importer;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.SetupStore;
@@ -24,16 +28,24 @@ import lotus.studio.infrastructure.StudioHome;
  * {@code .lotuspad/settings.json} is: the page lists them, and starting one is the agent's to
  * decide.
  *
- * <p>Engine (OOP shell): reads and writes the disk; call it off the UI thread.
+ * <p>Engine (OOP shell): reads and writes the disk; call it off the UI thread; close it when the
+ * window does, which ends any Claude Code that is still asking about a sign-in.
  */
-public final class StudioSetup {
+public final class StudioSetup implements AutoCloseable {
 
   private final StudioHome home;
   private SetupStore store; // made on first use: picking the secret store reads the platform
+  private final ClaudeSignIns signIns = new ClaudeSignIns();
 
   /** The setup kept in {@code home}, {@code ~/.lotus-studio}. */
   public StudioSetup(StudioHome home) {
     this.home = Objects.requireNonNull(home, "home");
+  }
+
+  /** As above on {@code store}: a test gives its own, with secrets in memory. */
+  StudioSetup(StudioHome home, SetupStore store) {
+    this.home = Objects.requireNonNull(home, "home");
+    this.store = Objects.requireNonNull(store, "store");
   }
 
   private SetupStore store() {
@@ -43,6 +55,43 @@ public final class StudioSetup {
       store = made;
     }
     return made;
+  }
+
+  /** What an import of Claude Code's and Codex's setups would copy in now; copies nothing. */
+  public Import.Plan previewImport() {
+    return new Importer(store()).preview();
+  }
+
+  /** Copies in what Claude Code and Codex have that is not here yet; never throws. */
+  public Importer.Result importNow() {
+    return new Importer(store()).run();
+  }
+
+  /**
+   * How Claude Code's MCP servers stand in {@code root}, as a Claude Code of its own says; empty
+   * when it said nothing about that folder.
+   */
+  public Optional<List<McpStatus>> checkSignIns(Optional<Path> root) throws IOException {
+    return signIns.check(folder(root));
+  }
+
+  /**
+   * Signs in to Claude Code's MCP server {@code server} in {@code root}, the page it gives opened
+   * in the browser; how it stands at the end, or empty when it was stopped.
+   */
+  public Optional<McpStatus> signIn(Optional<Path> root, String server, ClaudeCode.Reach reach)
+      throws IOException {
+    return signIns.signIn(folder(root), server, reach);
+  }
+
+  /** Stops the sign-in to {@code server} in {@code root}, when one runs. */
+  public void cancelSignIn(Optional<Path> root, String server) {
+    signIns.cancel(folder(root), server);
+  }
+
+  @Override
+  public void close() {
+    signIns.close();
   }
 
   /** Where secrets are kept, in the words the page shows. */

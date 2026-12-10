@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
 import lotus.agent.setup.Effective;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
@@ -246,6 +247,23 @@ class SetupLawsTest {
   @Provide
   Arbitrary<Target> targets() {
     return Arbitraries.of(Target.values());
+  }
+
+  @Property
+  void onlyTheServersThatWaitAreOfferedASignInAndOnlyWhileOneRuns() {
+    var servers =
+        List.of(
+            new McpStatus("github", McpStatus.State.CONNECTED, ""),
+            new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""),
+            new McpStatus("linear", McpStatus.State.FAILED, "no key"));
+    var signIns = Setup.SignIns.NONE.checking(true).seen(servers);
+
+    assertThat(signIns.checking()).isFalse();
+    assertThat(signIns.knows()).isTrue();
+    assertThat(signIns.waiting()).extracting(McpStatus::server).containsExactly("sentry");
+    assertThat(signIns.busy(Optional.of("sentry")).busy()).contains("sentry");
+    assertThat(Setup.NONE.signIns().knows()).isFalse();
+    assertThat(Setup.NONE.signIns().waiting()).isEmpty();
   }
 
   @Property

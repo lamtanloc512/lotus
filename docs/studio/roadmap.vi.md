@@ -57,11 +57,14 @@ Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`). Ảnh: `studio
 Và Skills &amp; MCP (ADR [0112](../adr/0112-studio-skills-and-mcp.vi.md)): store của thiết lập được
 đọc cho thư mục đang mở, mọi MCP server, plugin, skill, command và subagent cùng nơi chúng đến từ,
 và một công tắc cho mỗi target (Studio, Claude Code, Codex) cho mọi dự án hoặc cho dự án này; thêm,
-sửa và xoá một MCP server qua một dialog che các bí mật và giữ chúng trong store của hệ thống; ảnh:
+sửa và xoá một MCP server qua một dialog che các bí mật và giữ chúng trong store của hệ thống; một
+lần nhập những gì Claude Code và Codex có, với các item nó sẽ chép được hiện trước khi áp dụng
+(`Importer.preview`); và các lần đăng nhập MCP của Claude Code trong thư mục đang mở, hỏi bằng một
+Claude Code sống ngắn và đăng nhập qua `mcp_authenticate` với một trang trong trình duyệt; ảnh:
 `studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
-`studio-setup-remove`.
+`studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
 
-Còn lại: nhập từ Claude Code và Codex với những gì việc nhập sẽ đổi được hiện trước khi áp dụng,
-đăng nhập qua trình duyệt cho một MCP server cần nó, câu hỏi của agent (`AskUserQuestion`), review,
-khôi phục tab session trong file workspace, các lệnh agent trong palette, và parity scene.
+Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
+được, câu hỏi của agent (`AskUserQuestion`), review, khôi phục tab session trong file workspace, các
+lệnh agent trong palette, và parity scene.
 

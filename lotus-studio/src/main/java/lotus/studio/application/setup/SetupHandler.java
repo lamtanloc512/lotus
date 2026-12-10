@@ -2,10 +2,15 @@ package lotus.studio.application.setup;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.McpServers;
+import lotus.agent.McpStatus;
+import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Importer;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Snapshot;
 import lotus.agent.setup.Target;
@@ -61,6 +66,16 @@ public final class SetupHandler implements Handler<SetupMessage> {
     return switch (msg) {
       case SetupMessage.Show() -> read(s);
       case SetupMessage.Reload() -> read(s);
+      case SetupMessage.AskImport() -> askImport(s);
+      case SetupMessage.PlanImported(var plan) -> planImported(s, plan);
+      case SetupMessage.ApplyImport() -> applyImport(s);
+      case SetupMessage.CancelImport() -> Next.of(s.setup(setup.plan(Optional.empty())));
+      case SetupMessage.Imported(var result) -> imported(s, result);
+      case SetupMessage.CheckSignIns() -> checkSignIns(s);
+      case SetupMessage.SignInsChecked(var servers) -> signInsChecked(s, servers);
+      case SetupMessage.SignIn(var server, var reach) -> signIn(s, server, reach);
+      case SetupMessage.SignedIn(var server, var status) -> signedIn(s, server, status);
+      case SetupMessage.CancelSignIn(var server) -> cancelSignIn(s, server);
       case SetupMessage.ScopePicked(var project) ->
           Next.of(s.setup(setup.scope(project ? Setup.Scope.PROJECT : Setup.Scope.GLOBAL)));
       case SetupMessage.Filter(var text) -> Next.of(s.setup(setup.filter(text)));
@@ -378,6 +393,141 @@ public final class SetupHandler implements Handler<SetupMessage> {
           return Next.of(said.state(), said.cmd().combine(readCmd(said.state())));
         },
         why -> Next.of(s.notice(why), readCmd(s)));
+  }
+
+  /** What an import would copy in, asked before anything is written. */
+  private static Next<Studio, Message> askImport(Studio s) {
+    return Next.of(
+        s.setup(s.setup().plan(Optional.empty()).error("")),
+        Requests.ask(new SetupRequest.PlanImport(), SetupMessage.PlanImported::new));
+  }
+
+  /** What an import would change, shown before it is applied; nothing could be read, so nothing. */
+  private static Next<Studio, Message> planImported(Studio s, Result<Import.Plan> plan) {
+    return plan.fold(
+        found -> Next.of(s.setup(s.setup().plan(Optional.of(found)))),
+        why -> Next.of(s.notice(why)));
+  }
+
+  /** The import the page shows, applied: what it copies in is read and the store read again. */
+  private static Next<Studio, Message> applyImport(Studio s) {
+    return Next.of(
+        s.setup(s.setup().plan(Optional.empty())),
+        Requests.ask(new SetupRequest.RunImport(), SetupMessage.Imported::new));
+  }
+
+  /** What the import copied in, said in the corner, with the store read again. */
+  private static Next<Studio, Message> imported(Studio s, Result<Importer.Result> result) {
+    return result.fold(
+        ran -> {
+          var said =
+              ran.copied().isEmpty()
+                  ? Notify.show(s, Kit.Tone.INFO, "Nothing new to import", "")
+                  : Notify.show(
+                      s,
+                      Kit.Tone.SUCCESS,
+                      "Imported "
+                          + ran.copied().size()
+                          + (ran.copied().size() == 1 ? " item" : " items"),
+                      ran.problems().isEmpty() ? "" : ran.problems().getFirst());
+          var next = said.state().setup(said.state().setup().error(""));
+          return Next.of(next, said.cmd().combine(readCmd(next)));
+        },
+        why -> Next.of(s.notice(why), readCmd(s)));
+  }
+
+  /** Asks a short-lived Claude Code how its MCP servers stand in the open folder. */
+  private static Next<Studio, Message> checkSignIns(Studio s) {
+    var setup = s.setup();
+    var signIns = setup.signIns();
+    if (signIns.checking()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.setup(setup.signIns(signIns.checking(true))),
+        Requests.ask(
+            new SetupRequest.CheckSignIns(s.folder().root()),
+            r -> new SetupMessage.SignInsChecked(r)));
+  }
+
+  /** How Claude Code's servers stand, or why it could not be asked. */
+  private static Next<Studio, Message> signInsChecked(
+      Studio s, Result<Optional<List<McpStatus>>> servers) {
+    var setup = s.setup();
+    var done = setup.signIns().checking(false);
+    return servers.fold(
+        said -> Next.of(s.setup(setup.signIns(said.map(done::seen).orElse(done)))),
+        why -> Next.of(s.setup(setup.signIns(done)).notice(why)));
+  }
+
+  /** Signs in to {@code server} through Claude Code, unless one is signing in already. */
+  private static Next<Studio, Message> signIn(Studio s, String server, ClaudeCode.Reach reach) {
+    var setup = s.setup();
+    var signIns = setup.signIns();
+    if (signIns.busy().isPresent()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.setup(setup.signIns(signIns.busy(Optional.of(server)))),
+        Requests.ask(
+            new SetupRequest.SignIn(s.folder().root(), server, reach),
+            r -> new SetupMessage.SignedIn(server, r)));
+  }
+
+  /**
+   * The sign-in ended: how the server stands now, said, and its place in the list brought up to.
+   */
+  private static Next<Studio, Message> signedIn(
+      Studio s, String server, Result<Optional<McpStatus>> status) {
+    var setup = s.setup();
+    var signIns = setup.signIns().busy(Optional.empty());
+    return status.fold(
+        now -> {
+          var kept =
+              now.map(st -> signIns.seen(McpStatus.stands(signIns.known().orElse(List.of()), st)))
+                  .orElse(signIns);
+          var said =
+              switch (now.map(McpStatus::state).orElse(McpStatus.State.OTHER)) {
+                case CONNECTED ->
+                    Notify.show(
+                        s.setup(setup.signIns(kept)),
+                        Kit.Tone.SUCCESS,
+                        "Signed in to " + server,
+                        "");
+                case NEEDS_AUTH, PENDING ->
+                    Notify.show(
+                        s.setup(setup.signIns(kept)),
+                        Kit.Tone.WARNING,
+                        server + " still waits for a sign-in",
+                        "The browser did not come back to Claude Code.");
+                default ->
+                    Notify.show(
+                        s.setup(setup.signIns(kept)),
+                        Kit.Tone.WARNING,
+                        server + " did not connect",
+                        now.map(McpStatus::error).orElse(""));
+              };
+          return said;
+        },
+        why ->
+            Next.of(
+                s.setup(setup.signIns(signIns))
+                    .notice("Could not sign in to " + server + ": " + why)));
+  }
+
+  /**
+   * Stops the sign-in to {@code server} that runs, so Claude Code stops waiting for the browser.
+   */
+  private static Next<Studio, Message> cancelSignIn(Studio s, String server) {
+    var setup = s.setup();
+    if (setup.signIns().busy().filter(server::equals).isEmpty()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s,
+        Requests.ask(
+            new SetupRequest.CancelSignIn(s.folder().root(), server),
+            r -> new SetupMessage.SignInsChecked(Result.ok(Optional.empty()))));
   }
 
   /** A command reading the store again, for the open folder. */

@@ -16,6 +16,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpStatus;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Ledger;
+import lotus.agent.setup.Origin;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
@@ -671,6 +676,37 @@ class StudioShotsTest {
           .settle();
       write(out, "studio-setup-remove", app, text);
       app.send(new SetupMessage.Remove(false)).settle();
+      app.send(
+              new SetupMessage.PlanImported(
+                  Result.ok(
+                      new Import.Plan(
+                          List.of(
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.command("release")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.agent("helper")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.mcp("sentry")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.plugin("acme@official")),
+                              Import.Found.of(Origin.CODEX, Item.skill("plan")),
+                              Import.Found.of(Origin.CODEX, Item.mcp("context7"))),
+                          Ledger.EMPTY))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-import", app, text);
+      app.send(new SetupMessage.CancelImport()).settle();
+      app.send(
+              new SetupMessage.SignInsChecked(
+                  Result.ok(
+                      Optional.of(
+                          List.of(
+                              new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("github", McpStatus.State.CONNECTED, ""))))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-signin", app, text);
+      app.send(new SetupMessage.SignedIn("sentry", Result.ok(Optional.empty()))).settle();
     } finally {
       try (var walk = Files.walk(project)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
