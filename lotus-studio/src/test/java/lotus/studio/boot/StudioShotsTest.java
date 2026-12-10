@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lotus.agent.AgentEvent;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
@@ -32,6 +33,7 @@ import lotus.studio.Pngs;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.extensions.ExtensionsMessage;
@@ -80,6 +82,38 @@ class StudioShotsTest {
   @Inject StudioHome folder;
   @Inject Instance<Program<Studio, Message>> programs;
   @Inject Inbox inbox;
+
+  @Test
+  void agent() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(Path.of("").toAbsolutePath())).settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.send(new AgentMessage.Draft("Rename the tab's text field")).settle();
+      write(out, "studio-agent-empty", app, text);
+      app.send(new AgentMessage.Send()).settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.Text("b1", "I will start with the tab record.")))
+          .settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.ToolCall(
+                      "c1", "read_file", "{\"path\":\"Pad.java\"}", "Pad.java")))
+          .settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.ToolResult("c1", "12 lines", AgentEvent.Outcome.DONE)))
+          .settle();
+      write(out, "studio-agent", app, text);
+    }
+  }
 
   @Test
   void shots() throws Exception {

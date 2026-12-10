@@ -5,12 +5,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 
 /**
- * The sessions with the coding agent: the transcripts, the one shown, what is typed in each, and the
- * model the next request runs on. Value type; every change is pure.
+ * The sessions with the coding agent: the transcripts, the one shown, what is typed in each, and
+ * the model the next request runs on. Value type; every change is pure.
  *
  * <p>Laws ({@code AgentLawsTest}): at least one session, so there is always something to type in;
  * the shown session is always one of them; a draft belongs to a session and survives selecting
@@ -80,6 +81,12 @@ public record Agent(
     return drafts.getOrDefault(id, "");
   }
 
+  /** The session with {@code id}, or empty when no session has it. */
+  public Optional<Session> find(String id) {
+    int i = indexOf(id);
+    return i < 0 ? Optional.empty() : Optional.of(sessions.get(i));
+  }
+
   /** Whether any session is working, so the agent is busy. */
   public boolean busy() {
     return sessions.stream().anyMatch(Session::busy);
@@ -142,15 +149,7 @@ public record Agent(
       return this;
     }
     return new Agent(
-        replace(session().mode(m)),
-        current,
-        drafts,
-        m,
-        model,
-        effort,
-        ready,
-        made,
-        beside);
+        replace(session().mode(m)), current, drafts, m, model, effort, ready, made, beside);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -171,7 +170,9 @@ public record Agent(
 
   /** Whether a model is ready to run a request at all. */
   public Agent ready(boolean r) {
-    return r == ready ? this : new Agent(sessions, current, drafts, mode, model, effort, r, made, beside);
+    return r == ready
+        ? this
+        : new Agent(sessions, current, drafts, mode, model, effort, r, made, beside);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
@@ -195,7 +196,9 @@ public record Agent(
     return -1;
   }
 
-  /** The sessions with {@code s} in place of the one with its id, or themselves when none has it. */
+  /**
+   * The sessions with {@code s} in place of the one with its id, or themselves when none has it.
+   */
   private List<Session> replace(Session s) {
     for (int i = 0; i < sessions.size(); i++) {
       if (sessions.get(i).id().equals(s.id())) {

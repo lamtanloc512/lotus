@@ -1,6 +1,7 @@
 package lotus.studio.domain.agent;
 
 import java.util.Objects;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
 import lotus.studio.domain.Message;
@@ -52,4 +53,18 @@ public sealed interface AgentMessage extends Message {
 
   /** The sessions beside the code in the Editor view, or not. */
   record Show(boolean beside) implements AgentMessage {}
+
+  /** The request typed in the session shown sent to the agent, which starts working on it. */
+  record Send() implements AgentMessage {}
+
+  /** The session shown stopped, keeping what it said so far. */
+  record Stop() implements AgentMessage {}
+
+  /** What the agent reported while running session {@code session}. */
+  record Event(String session, AgentEvent event) implements AgentMessage {
+    public Event {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(event, "event");
+    }
+  }
 }

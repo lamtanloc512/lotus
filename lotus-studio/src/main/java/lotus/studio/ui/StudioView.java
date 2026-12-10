@@ -20,6 +20,7 @@ import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.ui.agent.AgentView;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorBars;
@@ -118,8 +119,11 @@ public final class StudioView {
     var page = s.folder().root().isEmpty() ? openFolder(k) : hints(k);
     var layers = new ArrayList<Node.Keyed<Message>>();
     var area = PaneView.area(s, k, page);
-    var main =
-        PreviewView.side(s, k).map(preview -> ui.row(area, preview)).orElseGet(() -> ui.row(area));
+    var beside = new ArrayList<Node.Keyed<Message>>();
+    beside.add(area.key("area"));
+    PreviewView.side(s, k).ifPresent(n -> beside.add(n.key("preview")));
+    AgentView.panel(s, k).ifPresent(n -> beside.add(n.key("agent-beside")));
+    var main = ui.row(beside);
     var parts = new ArrayList<Node.Keyed<Message>>();
     parts.add(ActivityBar.view(s, k).key("activity"));
     if (s.sidebar()) {

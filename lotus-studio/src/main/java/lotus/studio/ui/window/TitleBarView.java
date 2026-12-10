@@ -43,8 +43,8 @@ public final class TitleBarView {
             k.iconButton(Icons.SETTINGS, new SettingsMessage.Show(), Kit.Size.SM, "Settings…"));
     var views =
         k.segmented(
-            k.segment("Agent", false, (Message) new WindowMessage.ShowAgent()),
-            k.segment("Editor", true, (Message) new WindowMessage.ShowEditor()));
+            k.segment("Agent", s.agent().beside(), (Message) new WindowMessage.ShowAgent()),
+            k.segment("Editor", !s.agent().beside(), (Message) new WindowMessage.ShowEditor()));
     var e = s.editors();
     Node<Message> middle =
         e.tabs().isEmpty() || e.panes().split() || !s.inUse().options().bool("tab_bar.show")

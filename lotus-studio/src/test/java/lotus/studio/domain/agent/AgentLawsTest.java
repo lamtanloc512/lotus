@@ -81,8 +81,7 @@ class AgentLawsTest {
       assertThat(typed.draft()).isEqualTo(typed.drafts().getOrDefault(typed.session().id(), ""));
       for (var other : agent.sessions()) {
         if (!other.id().equals(session.id())) {
-          assertThat(typed.draft(other.id()))
-              .isEqualTo(before.getOrDefault(other.id(), ""));
+          assertThat(typed.draft(other.id())).isEqualTo(before.getOrDefault(other.id(), ""));
         }
       }
     }

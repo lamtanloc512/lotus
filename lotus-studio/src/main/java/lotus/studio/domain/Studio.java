@@ -3,12 +3,12 @@ package lotus.studio.domain;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.Session;
 import lotus.api.Platform;
 import lotus.kit.Fonts;
 import lotus.kit.Look;
 import lotus.kit.SyntaxTheme;
 import lotus.kit.Theme;
-import lotus.agent.Session;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.commands.Commands;
 import lotus.studio.domain.editor.Editors;
@@ -862,7 +862,7 @@ public record Studio(
             history,
             toasts,
             pickers,
-        agent);
+            agent);
   }
 
   public Studio sidebar(boolean shown) {
@@ -932,7 +932,7 @@ public record Studio(
             history,
             toasts,
             pickers,
-        agent);
+            agent);
   }
 
   public Studio menu(Optional<ContextMenu> x) {

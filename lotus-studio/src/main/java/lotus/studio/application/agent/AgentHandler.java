@@ -2,6 +2,7 @@ package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
 import java.util.Set;
+import lotus.agent.Session;
 import lotus.api.Next;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
@@ -39,6 +40,27 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.ModelPicked(var model, var effort) ->
           Next.of(s.agent(a.model(model, effort)));
       case AgentMessage.Show(var beside) -> Next.of(s.agent(a.beside(beside)));
+      case AgentMessage.Send() -> send(s);
+      case AgentMessage.Stop() -> Next.of(s.agent(a.with(a.session().interrupted())));
+      case AgentMessage.Event(var id, var event) ->
+          Next.of(
+              a.find(id).map(session -> s.agent(a.with(Session.apply(session, event)))).orElse(s));
     };
+  }
+
+  /**
+   * The request typed in the session shown sent: as a new request while the session rests, as a
+   * steering line while it works. An empty request changes nothing, and the draft is always taken
+   * out of the composer.
+   */
+  private static Next<Studio, Message> send(Studio s) {
+    var a = s.agent();
+    var text = a.draft().strip();
+    if (text.isEmpty()) {
+      return Next.of(s);
+    }
+    var session = a.session();
+    var sent = session.busy() ? session.steer(text) : session.ask(text);
+    return Next.of(s.agent(a.typed("").with(sent)));
   }
 }

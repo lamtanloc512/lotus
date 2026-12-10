@@ -41,19 +41,24 @@ class WindowHandlerTest {
   }
 
   @Example
-  void theAgentViewAndTheRightPanelSayTheyAreNotHereYet() {
-    assertThat(handler.update(start(), new WindowMessage.ShowAgent()).state().notice())
-        .isEqualTo(WindowHandler.NO_AGENT);
-    assertThat(handler.update(start(), new WindowMessage.ToggleRight()).state().notice())
-        .isEqualTo(WindowHandler.NO_RIGHT);
+  void theViewSwitchOpensAndClosesTheAgentsPanel() {
+    var s = start();
+    assertThat(s.agent().beside()).isFalse();
+    var opened = handler.update(s, new WindowMessage.ShowAgent());
+    assertThat(opened.state().agent().beside()).isTrue();
+    assertThat(opened.cmd()).isInstanceOf(Cmd.None.class);
+    assertThat(handler.update(opened.state(), new WindowMessage.ShowEditor()).state().agent())
+        .isEqualTo(s.agent());
   }
 
   @Example
-  void editorChangesNothing() {
+  void theRightPanelsButtonTogglesTheAgentsPanel() {
     var s = start();
-    var next = handler.update(s, new WindowMessage.ShowEditor());
-    assertThat(next.state()).isEqualTo(s);
-    assertThat(next.cmd()).isInstanceOf(Cmd.None.class);
+    var once = handler.update(s, new WindowMessage.ToggleRight()).state();
+    assertThat(once.agent().beside()).isTrue();
+    var twice = handler.update(once, new WindowMessage.ToggleRight()).state();
+    assertThat(twice.agent().beside()).isFalse();
+    assertThat(twice.agent()).isEqualTo(s.agent());
   }
 
   private static WindowMessage.ResizeSidebar dragTo(float x) {

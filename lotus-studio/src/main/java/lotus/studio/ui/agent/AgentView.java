@@ -1,0 +1,203 @@
+package lotus.studio.ui.agent;
+
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Optional;
+import lotus.agent.Session;
+import lotus.api.Align;
+import lotus.api.Cursor;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
+import lotus.kit.Type;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+
+/**
+ * The sessions with the coding agent, in a panel beside the editor: whose session it is and the
+ * others it may switch to, the transcript (what the user asked, what the agent said, what it did,
+ * and what went wrong), and the composer with the mode the next request runs in and Send. Only the
+ * rows in view are drawn, so a frame costs the same however long the conversation is. Pure view.
+ */
+public final class AgentView {
+
+  private AgentView() {}
+
+  /** How wide the panel is, before a splitter sizes it. */
+  public static final float WIDTH = 420;
+
+  /** The agent's panel while it sits beside the editor, or empty. */
+  public static Optional<Node<Message>> panel(Studio s, Kit<Message> k) {
+    if (!s.agent().beside()) {
+      return Optional.empty();
+    }
+    var panel =
+        k.ui()
+            .column(header(s, k), transcript(s, k).grow(1), composer(s, k))
+            .gap(k.theme().space(2))
+            .padding(Insets.symmetric(k.theme().space(2), k.theme().space(2)))
+            .width(WIDTH)
+            .background(k.theme().background())
+            .border(1, k.theme().border());
+    return Optional.of(panel.key("agent"));
+  }
+
+  /** Whose session it is, a pill per other session, and New Session. */
+  private static Node<Message> header(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var a = s.agent();
+    var pills = new ArrayList<Node.Keyed<Message>>();
+    if (a.sessions().size() > 1) {
+      for (var session : a.sessions()) {
+        pills.add(
+            k.segment(
+                    title(session),
+                    session.id().equals(a.session().id()),
+                    new AgentMessage.Select(session.id()))
+                .key(session.id()));
+      }
+    }
+    var first =
+        ui.row(
+                k.muted("Agent"),
+                ui.spacer(),
+                k.iconButton(Icons.PLUS, new AgentMessage.NewSession(), Kit.Size.XS, "New session"))
+            .gap(t.space(2))
+            .align(Align.CENTER);
+    return pills.isEmpty()
+        ? first
+        : ui.column(first, ui.row(pills).gap(t.space(1))).gap(t.space(1));
+  }
+
+  /** The session's transcript, its newest line at the end. */
+  private static Node.Box<Message> transcript(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var session = s.agent().session();
+    if (session.items().isEmpty()) {
+      return ui.column(
+              k.muted(
+                  s.agent().ready()
+                      ? "Ask the agent to change something in the folder."
+                      : "Choose a model in Settings to start."))
+          .padding(Insets.symmetric(t.space(2), 0));
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    var items = session.items();
+    for (int i = 0; i < items.size(); i++) {
+      rows.add(item(items.get(i), k).key(session.id() + ":" + i));
+    }
+    return ui.column(ui.column(rows).gap(t.space(2)).windowed()).scrollY();
+  }
+
+  /** One line of the transcript, drawn by what it is. */
+  private static Node<Message> item(Session.Item item, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return switch (item) {
+      case Session.User(var text) ->
+          ui.column(k.text(text, Type.SM))
+              .background(t.fieldBackground())
+              .radius(t.radiusMd())
+              .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+              .selectable();
+      case Session.Steer(var id, var text, var delivered) ->
+          ui.column(k.muted((delivered ? "Sent: " : "Waiting to be read: ") + text)).selectable();
+      case Session.Reply(var block, var text) -> ui.column(k.text(text, Type.SM)).selectable();
+      case Session.Thought(var block, var text) ->
+          ui.column(k.muted(text))
+              .background(t.muted())
+              .radius(t.radiusMd())
+              .padding(Insets.symmetric(t.space(1), t.space(2)));
+      case Session.Tool(var call, var name, var input, var path, var state, var output) ->
+          ui.column(
+                  ui.row(k.text(name, Type.SM), ui.spacer(), k.muted(state(state))).gap(t.space(1)),
+                  k.muted(path.isEmpty() ? input : path))
+              .gap(t.space(1))
+              .border(1, t.border())
+              .radius(t.radiusMd())
+              .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+      case Session.Notice(var text, var error) -> ui.column(k.muted(text));
+      case Session.Plan(var todos) ->
+          ui.column(k.muted("Plan, " + todos.size() + " steps"))
+              .border(1, t.border())
+              .radius(t.radiusMd())
+              .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+      case Session.Summary(var text) -> ui.column(k.muted("Earlier in this session: " + text));
+      case Session.Checkpoint checkpoint -> ui.column();
+      case Session.SubAgent sub ->
+          ui.column(
+                  ui.row(k.text(sub.name(), Type.SM), ui.spacer(), k.muted(sub.state().name()))
+                      .gap(t.space(1)),
+                  k.muted(sub.task()))
+              .gap(t.space(1))
+              .border(1, t.border())
+              .radius(t.radiusMd())
+              .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+    };
+  }
+
+  private static String state(Session.ToolState state) {
+    return switch (state) {
+      case RUNNING -> "running";
+      case ASKING -> "asks you";
+      case DONE -> "done";
+      case FAILED -> "failed";
+      case DENIED -> "not allowed";
+    };
+  }
+
+  /** What is typed, the mode it will run in, and Send while it can. */
+  private static Node<Message> composer(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var a = s.agent();
+    var modes = new ArrayList<Node.Keyed<Message>>();
+    for (var mode : Session.Mode.values()) {
+      modes.add(
+          k.segment(label(mode), mode == a.mode(), new AgentMessage.ModePicked(mode))
+              .key(mode.name()));
+    }
+    var busy = a.session().busy();
+    var send =
+        k.iconButton(
+                busy ? Icons.X : Icons.ARROW_UP,
+                (Message) (busy ? new AgentMessage.Stop() : new AgentMessage.Send()),
+                Kit.Size.SM,
+                busy ? "Stop" : "Send")
+            .cursor(Cursor.HAND);
+    return ui.column(
+            ui.row(modes).gap(t.space(1)),
+            ui.row(
+                    ui.editor(a.draft(), x -> (Message) new AgentMessage.Draft(x))
+                        .lineNumbers(false)
+                        .grow(1),
+                    send)
+                .gap(t.space(1))
+                .align(Align.END))
+        .gap(t.space(1))
+        .border(1, t.border())
+        .radius(t.radiusMd())
+        .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+  }
+
+  private static String label(Session.Mode mode) {
+    return switch (mode) {
+      case ASK -> "Ask";
+      case ACCEPT_EDITS -> "Edits";
+      case PLAN -> "Plan";
+      case AUTO -> "Auto";
+    };
+  }
+
+  private static String title(Session session) {
+    var title = session.title().strip();
+    if (!title.isEmpty()) {
+      return title;
+    }
+    return session.id().toUpperCase(Locale.ROOT);
+  }
+}

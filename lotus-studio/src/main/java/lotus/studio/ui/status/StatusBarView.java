@@ -92,7 +92,9 @@ public final class StatusBarView {
                   o.bool("terminal.show_count_badge") ? terminals.tabs().size() : 0)
               .key("terminal"));
     }
-    row.add(toggle(k, Icons.PANEL_RIGHT, false, new WindowMessage.ToggleRight()).key("right"));
+    row.add(
+        toggle(k, Icons.PANEL_RIGHT, s.agent().beside(), new WindowMessage.ToggleRight())
+            .key("right"));
     return ui.column(
         k.separator(),
         ui.row(row)
