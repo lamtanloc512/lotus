@@ -7,14 +7,12 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import lotus.api.Align;
 import lotus.api.Axis;
-import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
 import lotus.api.Ui;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
-import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Panes;
@@ -143,9 +141,7 @@ public final class PaneView {
     var drop = e.panes().drop();
     var tabs = new ArrayList<Node.Keyed<Message>>();
     for (var file : l.tabs()) {
-      e.tab(file)
-          .ifPresent(
-              tab -> tabs.add(pill(k, l, tab, focused, drop.filter(d -> lands(d, l, file)))));
+      e.tab(file).ifPresent(tab -> tabs.add(pill(k, l, tab, drop.filter(d -> lands(d, l, file)))));
     }
     var pills = ui.row(tabs).gap(t.space(0.5f)).align(Align.CENTER).grow(1).scrollX();
     var row =
@@ -177,8 +173,7 @@ public final class PaneView {
   }
 
   private static Node.Keyed<Message> pill(
-      Kit<Message> k, Panes.Leaf l, Tab tab, boolean focused, Optional<Panes.Drop> landing) {
-    var ui = k.ui();
+      Kit<Message> k, Panes.Leaf l, Tab tab, Optional<Panes.Drop> landing) {
     var t = k.theme();
     var file = tab.file();
     boolean shown = l.shown().filter(file::equals).isPresent();
@@ -187,26 +182,15 @@ public final class PaneView {
         tab.dirty()
             ? k.icon(Icons.DOT, 16)
             : k.iconButton(Icons.X, close, Kit.Size.XS, "Close (⌘W)");
-    var name =
-        k.text(tab.name(), Type.SM)
-            .fontWeight(shown ? FontWeight.MEDIUM : FontWeight.REGULAR)
-            .color(shown && focused ? t.foreground() : t.mutedForeground())
-            .maxLines(1);
     var pill =
-        ui.row(FileSymbols.file(k, tab.name()), name, end)
-            .gap(t.space(1))
-            .align(Align.CENTER)
-            .padding(Insets.of(t.space(1), t.space(1), t.space(1), t.space(2.5f)))
-            .radius(t.radius())
-            .hover(Style.empty().background(t.accent()))
-            .onPress(new PanesMessage.ShowIn(l.id(), file))
+        k.tab(
+                FileSymbols.file(k, tab.name()),
+                tab.name(),
+                shown,
+                false,
+                end,
+                (Message) new PanesMessage.ShowIn(l.id(), file))
             .onDrag(Axis.ROW, d -> new PanesMessage.DragTab(l.id(), file, d));
-    if (shown) {
-      pill =
-          focused
-              ? pill.background(t.background()).border(1, t.border())
-              : pill.border(1, t.border());
-    }
     if (landing.isPresent()) {
       pill = pill.border(1, t.primary());
     }

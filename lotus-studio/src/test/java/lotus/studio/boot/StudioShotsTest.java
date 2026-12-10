@@ -331,7 +331,7 @@ class StudioShotsTest {
       app.send(new FilesMessage.Open(here)).settle();
       app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
       app.send(new EditorMessage.Open(java)).settle();
-      app.key("mod-backslash").settle();
+      app.key("mod-backslash").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-panes-split", app, text);
       app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
       app.key("mod-k").key("down").settle();
@@ -342,6 +342,8 @@ class StudioShotsTest {
                   split.axis(),
                   new Drag(
                       Drag.Phase.MOVE, 0, 0, 261 + 939 * 0.4f, 0, new Drag.Room(261, 0, 939, 734))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
           .settle();
       write(out, "studio-panes-three", app, text);
       var p = app.state().editors().panes();
