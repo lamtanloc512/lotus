@@ -236,4 +236,51 @@ class PanesLawsTest {
     assertThat(moved.shown()).contains(FILES.get(0));
     assertThat(Optional.of(moved.panes().leaves().getFirst().tabs())).contains(names);
   }
+
+  @Property
+  void cyclingStaysInTheFocusedStripAndComesBack(
+      @ForAll("runs") List<Step> steps, @ForAll("deltas") int delta) {
+    var e = run(steps);
+    var tabs = e.panes().focusedLeaf().tabs();
+    var there = PanesRules.cycled(e, delta);
+    assertThat(there.isPresent()).isEqualTo(e.panes().focusedLeaf().shown().isPresent());
+    there.ifPresent(f -> {
+      assertThat(tabs).contains(f);
+      var moved = PanesRules.settle(EditorRules.show(e, f));
+      assertThat(PanesRules.cycled(moved, -delta)).isEqualTo(e.panes().focusedLeaf().shown());
+    });
+  }
+
+  @Property
+  void cyclingOncePerTabComesBack(@ForAll("runs") List<Step> steps) {
+    var e = run(steps);
+    var start = e.panes().focusedLeaf().shown();
+    var at = e;
+    for (int i = 0; i < e.panes().focusedLeaf().tabs().size(); i++) {
+      at = PanesRules.settle(EditorRules.show(at, PanesRules.cycled(at, 1).orElseThrow()));
+    }
+    assertThat(at.panes().focusedLeaf().shown()).isEqualTo(start);
+  }
+
+  @Property
+  void theNthTabAndPaneAreInRangeOrNone(
+      @ForAll("runs") List<Step> steps, @ForAll("deltas") int index) {
+    var e = run(steps);
+    var tabs = e.panes().focusedLeaf().tabs();
+    var leaves = e.panes().leaves();
+    assertThat(PanesRules.nth(e, index).isPresent())
+        .isEqualTo(index < tabs.size() && index >= -tabs.size());
+    assertThat(PanesRules.nth(e, -1))
+        .isEqualTo(tabs.isEmpty() ? Optional.empty() : Optional.of(tabs.getLast()));
+    assertThat(PanesRules.pane(e, index))
+        .isEqualTo(
+            index >= 0 && index < leaves.size()
+                ? Optional.of(leaves.get(index).id())
+                : Optional.empty());
+  }
+
+  @Provide
+  Arbitrary<Integer> deltas() {
+    return Arbitraries.integers().between(-7, 7);
+  }
 }

@@ -80,6 +80,16 @@ class SettingsHandlerTest {
   }
 
   @Example
+  void showAtOpensThePageAtASectionOrMovesTheOpenPageThere() {
+    var keymap = handler.update(start, new SettingsMessage.ShowAt(Setting.Section.KEYMAP)).state();
+    assertThat(keymap.settingsPage()).contains(new SettingsPage(Setting.Section.KEYMAP, ""));
+    var searched = handler.update(keymap, new SettingsMessage.Search("trim")).state();
+    var looks =
+        handler.update(searched, new SettingsMessage.ShowAt(Setting.Section.APPEARANCE)).state();
+    assertThat(looks.settingsPage()).contains(new SettingsPage(Setting.Section.APPEARANCE, ""));
+  }
+
+  @Example
   void theSettingsFilesOpenInAnEditorAndAProjectsAsksForAFolderWithNoneOpen() {
     var open = handler.update(start, new SettingsMessage.Show()).state();
     var user = handler.update(open, new SettingsMessage.EditUser());

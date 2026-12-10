@@ -98,6 +98,30 @@ class StudioCommandsTest {
   }
 
   @Example
+  void theFileCommandsComeFirstInLotuspadsOrderThenTheApps() {
+    assertThat(
+            StudioCommands.REGISTRY.commands().stream()
+                .limit(14)
+                .map(c -> c.category() + ": " + c.title())
+                .toList())
+        .containsExactly(
+            "File: New (Session or File)",
+            "File: Open Folder…",
+            "File: Go to File…",
+            "File: Save",
+            "File: Reopen with Encoding…",
+            "File: Save with Encoding…",
+            "File: Save As…",
+            "File: Close Tab",
+            "File: Rename…",
+            "File: " + StudioCommands.REGISTRY.commands().get(9).title(),
+            "File: Reveal Active File in Project Panel",
+            "File: Open in Terminal",
+            "App: Settings…",
+            "App: Open Settings File");
+  }
+
+  @Example
   void keysAreWrittenTheWayEachPlatformWritesThem() {
     var save = Command.Id.of("file.save");
     assertThat(StudioCommands.label(StudioCommands.keys(Platform.MAC), save, Platform.MAC))

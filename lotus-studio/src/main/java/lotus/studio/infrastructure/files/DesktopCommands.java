@@ -29,6 +29,17 @@ final class DesktopCommands {
         null);
   }
 
+  /** Opens the system's terminal in {@code folder}. */
+  static void terminal(Path folder) throws IOException, InterruptedException {
+    run(
+        switch (Platform.current()) {
+          case MAC -> List.of("open", "-a", "Terminal", folder.toString());
+          case WINDOWS -> List.of("cmd", "/c", "start", "cmd", "/k", "cd /d " + folder);
+          default -> List.of("x-terminal-emulator", "--working-directory=" + folder);
+        },
+        null);
+  }
+
   /** Moves {@code file} to the Trash. */
   static void trash(Path file) throws IOException, InterruptedException {
     switch (Platform.current()) {

@@ -55,6 +55,8 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
     return switch (msg) {
       case SettingsMessage.Show() ->
           Next.of(s.settingsPage(Optional.of(page.orElse(SettingsPage.OPENED))));
+      case SettingsMessage.ShowAt(var section) ->
+          Next.of(s.settingsPage(Optional.of(new SettingsPage(section, ""))));
       case SettingsMessage.Close() -> Next.of(s.settingsPage(Optional.empty()));
       case SettingsMessage.Pick(var section) ->
           Next.of(page.isEmpty() ? s : s.settingsPage(Optional.of(new SettingsPage(section, ""))));
