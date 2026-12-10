@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import lotus.api.Indent;
 import lotus.studio.domain.theme.ThemeChoice;
 
 /**
@@ -18,6 +19,7 @@ import lotus.studio.domain.theme.ThemeChoice;
  * @param nodeModules the folder panel shows {@code node_modules} among the project's folders
  * @param closing what quitting and closing tabs do
  * @param viewing how code editors show a file
+ * @param options the other settings, by key ({@link SettingsCatalog})
  */
 public record Settings(
     ThemeChoice theme,
@@ -26,7 +28,8 @@ public record Settings(
     boolean compactPackages,
     boolean nodeModules,
     Closing closing,
-    Viewing viewing) {
+    Viewing viewing,
+    Options options) {
 
   /** Nothing set yet. */
   public static final Settings DEFAULT =
@@ -37,7 +40,8 @@ public record Settings(
           true,
           false,
           Closing.DEFAULT,
-          Viewing.DEFAULT);
+          Viewing.DEFAULT,
+          Options.NONE);
 
   public Settings {
     Objects.requireNonNull(theme, "theme");
@@ -45,6 +49,19 @@ public record Settings(
     Objects.requireNonNull(saving, "saving");
     Objects.requireNonNull(closing, "closing");
     Objects.requireNonNull(viewing, "viewing");
+    Objects.requireNonNull(options, "options");
+  }
+
+  /** These settings, the others at their defaults. */
+  public Settings(
+      ThemeChoice theme,
+      Optional<Path> folder,
+      Saving saving,
+      boolean compactPackages,
+      boolean nodeModules,
+      Closing closing,
+      Viewing viewing) {
+    this(theme, folder, saving, compactPackages, nodeModules, closing, viewing, Options.NONE);
   }
 
   /** These settings, viewing as by default. */
@@ -74,31 +91,48 @@ public record Settings(
   }
 
   public Settings theme(ThemeChoice t) {
-    return new Settings(t, folder, saving, compactPackages, nodeModules, closing, viewing);
+    return new Settings(t, folder, saving, compactPackages, nodeModules, closing, viewing, options);
   }
 
   public Settings folder(Optional<Path> f) {
-    return new Settings(theme, f, saving, compactPackages, nodeModules, closing, viewing);
+    return new Settings(theme, f, saving, compactPackages, nodeModules, closing, viewing, options);
   }
 
   public Settings saving(Saving s) {
-    return new Settings(theme, folder, s, compactPackages, nodeModules, closing, viewing);
+    return new Settings(theme, folder, s, compactPackages, nodeModules, closing, viewing, options);
   }
 
   public Settings compactPackages(boolean on) {
-    return new Settings(theme, folder, saving, on, nodeModules, closing, viewing);
+    return new Settings(theme, folder, saving, on, nodeModules, closing, viewing, options);
   }
 
   public Settings nodeModules(boolean on) {
-    return new Settings(theme, folder, saving, compactPackages, on, closing, viewing);
+    return new Settings(theme, folder, saving, compactPackages, on, closing, viewing, options);
   }
 
   public Settings closing(Closing c) {
-    return new Settings(theme, folder, saving, compactPackages, nodeModules, c, viewing);
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, c, viewing, options);
   }
 
   public Settings viewing(Viewing v) {
-    return new Settings(theme, folder, saving, compactPackages, nodeModules, closing, v);
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, closing, v, options);
+  }
+
+  public Settings options(Options o) {
+    return new Settings(theme, folder, saving, compactPackages, nodeModules, closing, viewing, o);
+  }
+
+  /**
+   * The indent new files get, and files whose lines say nothing: a tab with {@code hard_tabs}, else
+   * {@code tab_size} spaces.
+   */
+  public Indent indent() {
+    return options.bool("hard_tabs") ? Indent.TABS : Indent.spaces(options.integer("tab_size"));
+  }
+
+  /** These settings with the setting {@code key}, kept in {@link #options}, at {@code value}. */
+  public Settings option(String key, String value) {
+    return options(options.with(key, value));
   }
 
   /**

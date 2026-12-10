@@ -23,9 +23,11 @@ public final class PadParity {
 
   private PadParity() {}
 
-  /** Lotuspad on {@code root} in the editor view, starting fresh. */
+  /**
+   * Lotuspad on {@code root} in the editor view, starting fresh, its key map file {@code keymap}.
+   */
   public static Program<Pad.Model, Pad.Msg> program(
-      Path root, boolean dark, ProcessPort processes) {
+      Path root, boolean dark, ProcessPort processes, Path keymap) {
     var git = GitCli.onPath();
     var env =
         new Pad.Env(
@@ -53,13 +55,18 @@ public final class PadParity {
         env,
         PadView.Chrome.MAC,
         Prefs.DEFAULT,
-        UserKeys.NONE,
+        UserKeys.read(Optional.of(keymap), "", Platform.MAC),
         true);
   }
 
   /** Shows the editor rather than the agent's conversation. */
   public static Pad.Msg showEditor() {
     return new Harness.ShowView(Harness.View.EDITOR);
+  }
+
+  /** Shows the open Settings dialog's section named {@code section} (a {@code Section} name). */
+  public static Pad.Msg settingsSection(String section) {
+    return new Settings.Pick(Settings.Section.valueOf(section));
   }
 
   /** Opens {@code file} in a tab. */

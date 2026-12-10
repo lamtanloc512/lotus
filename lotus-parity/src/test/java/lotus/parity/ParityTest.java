@@ -30,6 +30,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.infrastructure.StudioHome;
@@ -77,7 +79,27 @@ abstract class ParityTest {
     GIT,
     UNTITLED,
     SAVE_AS,
-    SPLIT
+    SPLIT,
+    SETTINGS_APPEARANCE("APPEARANCE"),
+    SETTINGS_KEYMAP("KEYMAP"),
+    SETTINGS_EDITOR("EDITOR"),
+    SETTINGS_SERVERS("SERVERS"),
+    SETTINGS_SEARCH("SEARCH"),
+    SETTINGS_WINDOW("WINDOW"),
+    SETTINGS_PANELS("PANELS"),
+    SETTINGS_TERMINAL("TERMINAL"),
+    SETTINGS_GIT("GIT");
+
+    /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
+    final String section;
+
+    Scene() {
+      this(null);
+    }
+
+    Scene(String section) {
+      this.section = section;
+    }
   }
 
   @Test
@@ -101,7 +123,7 @@ abstract class ParityTest {
     var verdicts = new ArrayList<Row>();
     try (var text = SkiaText.of(theme.fonts().sans());
         var processes = Processes.local()) {
-      var pad = new PadDriver(root, dark, processes, text, options);
+      var pad = new PadDriver(root, dark, processes, text, options, home.keymap());
       var studio = new StudioDriver(root, text, options);
       for (var scene : Scene.values()) {
         pad.enter(scene);
@@ -176,6 +198,9 @@ abstract class ParityTest {
 
     abstract void runTask(String title, String line);
 
+    /** Shows the open Settings dialog's {@code section}. */
+    abstract void settings(String section);
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -216,6 +241,10 @@ abstract class ParityTest {
           key("mod-up");
           key("mod-backslash");
         }
+        default -> {
+          key("mod-comma");
+          settings(scene.section);
+        }
       }
       quiet();
     }
@@ -230,6 +259,7 @@ abstract class ParityTest {
         case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");
+        default -> key("escape");
       }
       quiet();
     }
@@ -240,12 +270,18 @@ abstract class ParityTest {
     private final Headless<Pad.Model, Pad.Msg> app;
     private final Path root;
 
-    PadDriver(Path root, boolean dark, ProcessPort processes, SkiaText text, RenderOptions o) {
+    PadDriver(
+        Path root,
+        boolean dark,
+        ProcessPort processes,
+        SkiaText text,
+        RenderOptions o,
+        Path keymap) {
       super(text, o);
       this.root = root;
       this.app =
           Headless.start(
-              PadParity.program(root, dark, processes), WINDOW, text, Platform.MAC, true);
+              PadParity.program(root, dark, processes, keymap), WINDOW, text, Platform.MAC, true);
       app.settle().send(PadParity.showEditor()).settle();
       app.send(PadParity.toggle(root.resolve("src"))).settle();
       app.send(PadParity.open(root.resolve(Fixture.FILE))).settle();
@@ -263,6 +299,11 @@ abstract class ParityTest {
         app.settle().advance(Duration.ofMillis(250)).settle();
         pause();
       }
+    }
+
+    @Override
+    void settings(String section) {
+      app.send(PadParity.settingsSection(section)).settle();
     }
 
     @Override
@@ -309,6 +350,11 @@ abstract class ParityTest {
         app.send(m);
       }
       app.settle();
+    }
+
+    @Override
+    void settings(String section) {
+      app.send(new SettingsMessage.Pick(Setting.Section.valueOf(section))).settle();
     }
 
     @Override

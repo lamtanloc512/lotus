@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Settings one source sets, by key, laid over others: a project's {@code .lotuspad/settings.json}
@@ -20,16 +21,14 @@ import java.util.TreeMap;
 public record Layer(Map<String, String> values) {
 
   /**
-   * The settings a project may set; the rest are the user's alone: what a save does, autosave and
-   * what quitting keeps.
+   * The settings a project may set ({@link Setting#perProject}); the rest are the user's alone: the
+   * sizes, the indent of new files, what a save does, autosave and what quitting keeps.
    */
   public static final Set<String> PER_PROJECT =
-      Set.of(
-          "confirm_quit",
-          "when_closing_with_no_tabs",
-          "close_on_file_delete",
-          "project_panel.compact_packages",
-          "project_panel.show_node_modules");
+      SettingsCatalog.ALL.stream()
+          .filter(Setting::perProject)
+          .map(Setting::key)
+          .collect(Collectors.toUnmodifiableSet());
 
   /** Sets nothing. */
   public static final Layer EMPTY = new Layer(Map.of());

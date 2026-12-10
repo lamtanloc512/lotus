@@ -1,6 +1,7 @@
 package lotus.studio.ui.git;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -51,6 +52,10 @@ public final class GitMarks {
 
   /** The marks to draw beside {@code d}'s lines, in the theme's colours. */
   public static List<GutterMark> bars(Studio s, Tab.Doc d, Theme t) {
+    var o = s.inUse().options();
+    if (o.bool("git.disable_git") || o.text("git.git_gutter").equals("hide")) {
+      return List.of();
+    }
     var marks = GitRules.marks(s.git(), d);
     if (marks.isEmpty()) {
       return List.of();
@@ -82,7 +87,9 @@ public final class GitMarks {
    */
   public static Node.Editor<Message> blame(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
+    var o = s.inUse().options();
     if (!s.inUse().viewing().blame()
+        || o.bool("git.disable_git")
         || d.caret().selected() != 0
         || editor.assist().ghost().isPresent()) {
       return editor;
@@ -95,12 +102,24 @@ public final class GitMarks {
     var text = d.text();
     int line = text.lineOf(Math.min(Math.max(d.caret().index(), 0), text.length()));
     int end = text.lineEnd(line);
+    int start = text.lineStart(line);
+    var now =
+        o.text("git.inline_blame.date_style").equals("relative") ? at : Optional.<Instant>empty();
+    int spaces =
+        BlameRules.gap(
+            end - start,
+            o.integer("git.inline_blame.padding"),
+            o.integer("git.inline_blame.min_column"));
     return editor.ghost(
         Optional.of(
             new Ghost(
                 end,
-                " ".repeat(BlameRules.PADDING)
-                    + BlameRules.label(commit.get(), ZoneId.systemDefault()),
+                " ".repeat(spaces)
+                    + BlameRules.label(
+                        commit.get(),
+                        ZoneId.systemDefault(),
+                        o.bool("git.inline_blame.show_commit_summary"),
+                        now),
                 t.mutedForeground().withAlpha(0.75))));
   }
 

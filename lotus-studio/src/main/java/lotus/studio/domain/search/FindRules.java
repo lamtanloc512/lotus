@@ -35,12 +35,17 @@ public final class FindRules {
   }
 
   /**
-   * The bar opened, its replace row shown when {@code replacing}: a selection on one line becomes
-   * the find text and its first match from the selection's start is selected.
+   * The bar opened, its replace row shown when {@code replacing}; with nothing typed yet it starts
+   * with the options the settings name ({@link #defaults}), else it keeps its find: a selection on
+   * one line becomes the find text and its first match from the selection's start is selected.
    */
   public static Studio show(Studio s, boolean replacing) {
     var f = s.find();
-    var bar = f.bar().open(true).replacing(replacing);
+    var from =
+        f.bar().open() || !f.bar().find().isEmpty()
+            ? f.bar()
+            : f.bar().find(f.bar().find().options(defaults(s)));
+    var bar = from.open(true).replacing(replacing);
     var seed = doc(s).flatMap(FindRules::selected);
     var shown = s.find(f.bar(seed.map(t -> bar.find(bar.find().text(t))).orElse(bar)));
     return seed.isPresent() ? search(shown.notice("")) : shown.notice("");
@@ -56,10 +61,37 @@ public final class FindRules {
     return text.indexOf('\n') >= 0 ? Optional.empty() : Optional.of(text);
   }
 
-  /** The find text became {@code text}: its first match from the selection's start is selected. */
+  /**
+   * The find text became {@code text}: its first match from the selection's start is selected,
+   * unless {@code search.search_on_type} is off, when only Enter searches.
+   */
   public static Studio typed(Studio s, String text) {
     var f = s.find();
-    return search(s.find(f.bar(f.bar().find(f.bar().find().text(text)))).notice(""));
+    var typed = s.find(f.bar(f.bar().find(f.bar().find().text(text)))).notice("");
+    return s.inUse().options().bool("search.search_on_type") ? search(typed) : typed;
+  }
+
+  /**
+   * The options find starts with: {@code search.regex}, {@code search.case_sensitive}, {@code
+   * search.whole_word}.
+   */
+  public static Search.Options defaults(Studio s) {
+    var o = s.inUse().options();
+    return new Search.Options(
+        o.bool("search.regex"), o.bool("search.case_sensitive"), o.bool("search.whole_word"));
+  }
+
+  /**
+   * {@code find} as it runs: with {@code use_smartcase_search} on, a query holding a capital letter
+   * matches case.
+   */
+  public static Search.Find effective(Studio s, Search.Find find) {
+    if (!s.inUse().options().bool("use_smartcase_search")
+        || find.options().matchCase()
+        || find.text().chars().noneMatch(Character::isUpperCase)) {
+      return find;
+    }
+    return find.options(find.options().flip(Search.Option.MATCH_CASE));
   }
 
   /** {@code option} switched, the bar opened if it was closed, and the find run again. */
@@ -126,27 +158,35 @@ public final class FindRules {
   private static Studio search(Studio s) {
     return doc(s)
         .map(d -> {
-          var find = s.find().bar().find();
+          var find = effective(s, s.find().bar().find());
           return Search.next(d.text(), find, d.caret().start())
               .fold(r -> found(s, d, r, false), err -> s);
         })
         .orElse(s);
   }
 
-  /** The next match after the selection, the first after the last. */
+  /**
+   * The next match after the selection; past the last, the first unless {@code search_wrap} is off.
+   */
   public static Studio next(Studio s) {
+    boolean wrap = s.inUse().options().bool("search_wrap");
     return doc(s)
         .map(d ->
-            Search.next(d.text(), s.find().bar().find(), d.caret().end())
+            Search.next(d.text(), effective(s, s.find().bar().find()), d.caret().end())
+                .map(r -> r.filter(x -> wrap || x.start() >= d.caret().end()))
                 .fold(r -> found(s, d, r, true), err -> s.notice(err)))
         .orElse(s);
   }
 
-  /** The match before the selection, the last before the first. */
+  /**
+   * The match before the selection; before the first, the last unless {@code search_wrap} is off.
+   */
   public static Studio previous(Studio s) {
+    boolean wrap = s.inUse().options().bool("search_wrap");
     return doc(s)
         .map(d ->
-            Search.previous(d.text(), s.find().bar().find(), d.caret().start() - 1)
+            Search.previous(d.text(), effective(s, s.find().bar().find()), d.caret().start() - 1)
+                .map(r -> r.filter(x -> wrap || x.start() < d.caret().start()))
                 .fold(r -> found(s, d, r, true), err -> s.notice(err)))
         .orElse(s);
   }

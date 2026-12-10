@@ -139,6 +139,14 @@ public final class TerminalRules {
    */
   public static Optional<TerminalMessage> key(
       TermTab tab, Keystroke k, Platform platform, Keymap keymap) {
+    return key(tab, k, platform, keymap, platform != Platform.MAC);
+  }
+
+  /**
+   * As {@link #key(TermTab, Keystroke, Platform, Keymap)}, Option (Alt) as Meta when {@code meta}.
+   */
+  public static Optional<TerminalMessage> key(
+      TermTab tab, Keystroke k, Platform platform, Keymap keymap, boolean meta) {
     if (!(keymap.match(platform, List.of(Keymap.Context.APP), List.of(k)) instanceof Keymap.None)) {
       return Optional.empty();
     }
@@ -147,7 +155,7 @@ public final class TerminalRules {
       return Optional.of(
           new TerminalMessage.Scroll(tab.id(), k.key() == KeyCode.PAGE_UP ? page : -page));
     }
-    return TermKeys.key(k, tab.term().screen().modes(), platform != Platform.MAC)
+    return TermKeys.key(k, tab.term().screen().modes(), meta)
         .map(text -> new TerminalMessage.Input(tab.id(), text));
   }
 

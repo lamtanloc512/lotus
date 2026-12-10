@@ -2,6 +2,7 @@ package lotus.studio.ui.settings;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
@@ -11,25 +12,33 @@ import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Style;
+import lotus.kit.Colors;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
+import lotus.kit.Look;
+import lotus.kit.SyntaxTheme;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.commands.Command;
+import lotus.studio.domain.commands.CommandsMessage;
+import lotus.studio.domain.commands.StudioCommands;
+import lotus.studio.domain.extensions.Listing;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
-import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.theme.ThemeChoice;
 
 /**
  * The Settings dialog drawn over the window while it is open, as macOS lays settings out: the
  * sections and a search on the left, the section's settings (or what the search finds) by group on
- * the right, each a row with its name, a line on what it does and its control: a switch, or
- * segments for a few choices. A setting applies as it is set. General opens the settings files and
- * resets every setting (asking first); Appearance shows the colour theme worn, with Select Color
- * Theme; a section with nothing Lotus Studio can set yet says so. Escape or a press beside it
- * closes it. Pure view.
+ * the right, each a row with its name, a line on what it does and its control: a switch, segments
+ * for a few choices, arrows through many, a number with steppers, a field (a font field offering
+ * the families installed). A setting applies as it is set. General opens the settings files and
+ * resets every setting (asking first); Appearance lists the colour themes and the extensions, with
+ * their installs and the registry's search; Keymap lists every command and its keys. Escape or a
+ * press beside it closes it. Pure view.
  */
 public final class SettingsView {
 
@@ -38,30 +47,56 @@ public final class SettingsView {
   /** The dialog's largest size; a smaller window gives it all its room but the margins. */
   static final float WIDTH = 1240, HEIGHT = 880;
 
+  /** The most installed fonts a font field lists under it while it is being typed in. */
+  static final int FONTS_SHOWN = 8;
+
   /** The layer over the window, while the dialog is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
-    return s.settingsPage().map(page -> page.resetting() ? asking(s, page, k) : dialog(s, page, k));
+    return s.settingsPage()
+        .map(page ->
+            page.resetting()
+                ? asking(s, page, k, resetAlert(k))
+                : page.removing().isPresent()
+                    ? asking(s, page, k, removeAlert(k))
+                    : dialog(s, page, k));
   }
 
   /**
-   * What Escape does anywhere in the window while the dialog is open: answers "Reset all settings?"
+   * What Escape does anywhere in the window while the dialog is open: answers the question it asks
    * with no, else closes the dialog.
    */
   public static Optional<Message> escape(Studio s) {
     return s.settingsPage()
         .map(page ->
-            page.resetting() ? new SettingsMessage.Reset(false) : new SettingsMessage.Close());
+            page.resetting()
+                ? new SettingsMessage.Reset(false)
+                : page.removing().isPresent()
+                    ? new SettingsMessage.Remove(false)
+                    : new SettingsMessage.Close());
   }
 
-  private static Node<Message> asking(Studio s, SettingsPage page, Kit<Message> k) {
-    var alert =
-        k.alert(
-            "Reset all settings?",
-            RESET_ABOUT,
-            "Reset",
-            Kit.Variant.DESTRUCTIVE,
-            (Message) new SettingsMessage.Reset(true),
-            new SettingsMessage.Reset(false));
+  private static Node<Message> resetAlert(Kit<Message> k) {
+    return k.alert(
+        "Reset all settings?",
+        RESET_ABOUT,
+        "Reset",
+        Kit.Variant.DESTRUCTIVE,
+        (Message) new SettingsMessage.Reset(true),
+        new SettingsMessage.Reset(false));
+  }
+
+  private static Node<Message> removeAlert(Kit<Message> k) {
+    return k.alert(
+        "Remove this extension?",
+        "Its files are deleted; you can install it again.",
+        "Remove",
+        Kit.Variant.DESTRUCTIVE,
+        (Message) new SettingsMessage.Remove(true),
+        new SettingsMessage.Remove(false));
+  }
+
+  private static Node<Message> asking(
+      Studio s, SettingsPage page, Kit<Message> k, Node<Message> alert) {
     return new Node.Box<>(
         Axis.STACK,
         List.of(dialog(s, page, k).key("dialog"), alert.key("alert")),
@@ -164,19 +199,20 @@ public final class SettingsView {
       "Every setting here goes back to its default. Your models, keys and project list stay.";
 
   /**
-   * A section: what is set some other way (the settings files, the theme) first, then its settings
-   * by group, or a line saying there is nothing to set.
+   * A section: what is set some other way (the settings files, the themes, the key map, the
+   * servers) first, then its settings by group, or a line saying there is nothing to set.
    */
   private static List<Node<Message>> section(Studio s, SettingsPage page, Kit<Message> k) {
     var out =
         new ArrayList<Node<Message>>(
             switch (page.section()) {
               case GENERAL -> general(k);
-              case APPEARANCE -> appearance(s, k);
+              case APPEARANCE -> appearance(s, page, k);
+              case KEYMAP -> keymap(s, k);
               case SERVERS -> ServersPage.section(s, k);
               default -> List.<Node<Message>>of();
             });
-    out.addAll(grouped(s, SettingsCatalog.on(page.section()), k, false));
+    out.addAll(grouped(s, page, SettingsCatalog.on(page.section()), k, false));
     if (out.isEmpty()) {
       out.add(k.text("Nothing to set here yet.", Type.SM).color(k.theme().mutedForeground()));
     }
@@ -222,18 +258,430 @@ public final class SettingsView {
                 Kit.Size.SM)));
   }
 
-  /** The Appearance section's own row: the colour theme worn, and Select Color Theme. */
-  private static List<Node<Message>> appearance(Studio s, Kit<Message> k) {
-    return List.of(
+  /**
+   * The Keymap section: the key map file, its problems, and every command with the keys that run
+   * it.
+   */
+  private static List<Node<Message>> keymap(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var c = s.commands();
+    var user = c.user();
+    int rules = user.keys().rules().size();
+    var about =
+        user.file().isEmpty()
+            ? "This Lotus Studio was started without a key map file."
+            : (rules == 0
+                    ? "Your keys over the defaults"
+                    : rules == 1 ? "1 rule over the defaults" : rules + " rules over the defaults")
+                + ", in "
+                + shown(user.file().get().toString())
+                + ". Saving it applies them; the menu bar shows them after a restart.";
+    var out = new ArrayList<Node<Message>>();
+    out.add(
         row(
             k,
-            "Color theme",
-            "Wearing " + s.look().name() + ".",
-            k.button(
-                "Select Color Theme…",
-                (Message) new ThemeMessage.Show(),
-                Kit.Variant.OUTLINE,
-                Kit.Size.SM)));
+            "Key map",
+            about,
+            ui.row(
+                    k.button(
+                        "Open Keymap File",
+                        (Message) new CommandsMessage.EditKeys(),
+                        Kit.Variant.SECONDARY,
+                        Kit.Size.SM),
+                    k.button(
+                        "Default Key Bindings",
+                        (Message) new CommandsMessage.ShowDefaultKeys(),
+                        Kit.Variant.GHOST,
+                        Kit.Size.SM))
+                .gap(t.space(1))));
+    for (var problem : user.problems()) {
+      out.add(k.text(problem, Type.XS).color(t.destructive()));
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var command : StudioCommands.REGISTRY.palette("")) {
+      rows.add(commandRow(s, command, k).key(command.id().value()));
+    }
+    out.add(
+        block(
+            k,
+            "Key bindings",
+            "Every command and the keys that run it. Change them in the key map file.",
+            ui.column(rows).radius(t.radiusLg()).border(1, t.border())));
+    return out;
+  }
+
+  private static Node<Message> commandRow(Studio s, Command<Studio, Message> c, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var label =
+        StudioCommands.label(s.commands().keymap(), c.id(), s.commands().platform()).orElse("");
+    return ui.row(
+            k.text(c.category() + ": " + c.title(), Type.SM)
+                .color(t.foreground())
+                .maxLines(1)
+                .grow(1),
+            k.text(c.id().value(), Type.XS)
+                .fontFamily(t.fonts().mono())
+                .color(t.mutedForeground())
+                .noWrap(),
+            ui.row(label.isEmpty() ? k.text("—", Type.XS).color(t.mutedForeground()) : k.kbd(label))
+                .width(110)
+                .align(Align.CENTER))
+        .gap(t.space(3))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+  }
+
+  /** {@code path} with the home folder written {@code ~}. */
+  static String shown(String path) {
+    var home = System.getProperty("user.home");
+    return path.startsWith(home + "/") ? "~" + path.substring(home.length()) : path;
+  }
+
+  /**
+   * The Appearance section's own rows: the colour themes to choose from with the import, the
+   * extensions with their installs, and where the syntax colours come from.
+   */
+  private static List<Node<Message>> appearance(Studio s, SettingsPage page, Kit<Message> k) {
+    var syntax = s.tabSyntax().map(SyntaxTheme::name).orElse("The theme's own");
+    var key =
+        StudioCommands.label(
+                s.commands().keymap(),
+                Command.Id.of("view.syntax-from-theme"),
+                s.commands().platform())
+            .map(x -> " (" + x + ")")
+            .orElse("");
+    var out = new ArrayList<Node<Message>>();
+    out.add(block(k, "Theme", "Window and editor colours.", themes(s, page, k)));
+    out.add(
+        block(
+            k,
+            "Extensions",
+            "Themes from VS Code packages (.vsix), Lotuspad packages (.lotusext) or a folder,"
+                + " kept in ~/.lotuspad/extensions.",
+            extensions(page, k)));
+    out.add(
+        row(
+            k,
+            "Syntax colours",
+            "The theme's own, or open a TextMate .tmTheme or VS Code theme .json and run"
+                + " Use Tab's Theme for Syntax Colours"
+                + key
+                + ".",
+            k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
+    return out;
+  }
+
+  /**
+   * The themes to choose from: one row each, with a preview of its page, text and primary colour,
+   * and the import.
+   */
+  private static Node<Message> themes(Studio s, SettingsPage page, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var choice = s.settings().theme();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    rows.add(
+        themeRow(
+                k,
+                Look.modern(s.systemDark()),
+                "Follow system",
+                "Light Modern or Dark Modern",
+                choice instanceof ThemeChoice.Auto,
+                new SettingsMessage.SetTheme(ThemeChoice.AUTO))
+            .key("auto"));
+    for (var look : Look.bundled()) {
+      rows.add(
+          themeRow(
+                  k,
+                  look,
+                  look.name(),
+                  "",
+                  choice instanceof ThemeChoice.Bundled(var id) && id.equals(look.id()),
+                  new SettingsMessage.SetTheme(new ThemeChoice.Bundled(look.id())))
+              .key(look.id()));
+    }
+    boolean listed = false;
+    for (var offer : page.themes().themes()) {
+      var c = offer.choice();
+      var name = offer.look().name();
+      listed |= choice.equals(c);
+      rows.add(
+          themeRow(
+                  k,
+                  offer.look(),
+                  name,
+                  offer.about().equals(name) ? "" : offer.about(),
+                  choice.equals(c),
+                  new SettingsMessage.SetTheme(c))
+              .key("file:" + c.file()));
+    }
+    if (choice instanceof ThemeChoice.Imported(var file) && !listed) {
+      var look = s.imported();
+      rows.add(
+          themeRow(
+                  k,
+                  look.orElseGet(() -> Look.modern(t.darkMode())),
+                  look.map(Look::name).orElse(String.valueOf(file.getFileName())),
+                  look.isPresent() ? "Imported from " + file : "Reading " + file + "…",
+                  true,
+                  new SettingsMessage.SetTheme(choice))
+              .key("imported"));
+    }
+    var list =
+        ui.column(rows)
+            .padding(Insets.all(t.space(1)))
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.card())
+            .clip();
+    return ui.column(
+            list,
+            ui.row(
+                k.button(
+                    "Import VS Code theme…",
+                    (Message) new SettingsMessage.ImportTheme(),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.SM),
+                ui.spacer()))
+        .gap(t.space(2.5f));
+  }
+
+  /**
+   * The installed extensions: one row each, its name, version and what it gives, with Remove; then
+   * the install buttons and the registry's search when open.
+   */
+  private static Node<Message> extensions(SettingsPage page, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var browse = page.browse();
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var i : page.installed()) {
+      var m = i.manifest();
+      var gives =
+          m.themes().isEmpty()
+              ? "Nothing Lotuspad uses yet"
+              : m.themes().size() == 1 ? "1 theme" : m.themes().size() + " themes";
+      var about = (m.description().isEmpty() ? "" : m.description() + " · ") + gives;
+      rows.add(
+          ui.row(
+                  ui.column(
+                          ui.row(
+                                  k.text(m.name(), Type.SM).color(t.foreground()).noWrap(),
+                                  k.text(i.entry().version().toString(), Type.XS)
+                                      .color(t.mutedForeground())
+                                      .noWrap())
+                              .gap(t.space(1.5f))
+                              .align(Align.CENTER),
+                          k.text(about, Type.XS).color(t.mutedForeground()).keepEnd())
+                      .gap(t.space(0.5f))
+                      .grow(1)
+                      .clip(),
+                  k.button(
+                      "Remove",
+                      (Message) new SettingsMessage.AskRemove(i.id()),
+                      Kit.Variant.GHOST,
+                      Kit.Size.SM))
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+              .key(i.id()));
+    }
+    if (!rows.isEmpty()) {
+      parts.add(
+          ui.column(rows)
+              .padding(Insets.all(t.space(1)))
+              .radius(t.radiusLg())
+              .border(1, t.border())
+              .background(t.card())
+              .clip()
+              .key("installed"));
+    }
+    parts.add(
+        ui.row(
+                k.button(
+                    "Install Extension…",
+                    (Message) new SettingsMessage.InstallExtension(false),
+                    Kit.Variant.SECONDARY,
+                    Kit.Size.SM),
+                k.button(
+                    "Install from Folder…",
+                    (Message) new SettingsMessage.InstallExtension(true),
+                    Kit.Variant.GHOST,
+                    Kit.Size.SM),
+                browse.shown()
+                    ? ui.spacer()
+                    : k.button(
+                        "Find Themes on Open VSX…",
+                        (Message) new SettingsMessage.BrowseGallery(),
+                        Kit.Variant.GHOST,
+                        Kit.Size.SM),
+                ui.spacer())
+            .gap(t.space(2))
+            .key("install"));
+    if (browse.shown()) {
+      parts.add(gallery(page, k).key("gallery"));
+    }
+    return ui.column(parts).gap(t.space(2.5f));
+  }
+
+  /**
+   * The registry search: its field, then what it found, each with Install, Update or Installed; a
+   * line while it runs, when it failed and when nothing matched.
+   */
+  private static Node<Message> gallery(SettingsPage page, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var browse = page.browse();
+    var field =
+        k.input(
+            browse.query(),
+            "Search themes on Open VSX",
+            SettingsMessage.BrowseTyped::new,
+            Kit.Size.SM);
+    var body =
+        browse
+            .found()
+            .map(r ->
+                r.fold(
+                    found ->
+                        found.isEmpty()
+                            ? (Node<Message>)
+                                k.text(
+                                        "No colour themes match \""
+                                            + browse.query().strip()
+                                            + "\".",
+                                        Type.SM)
+                                    .color(t.mutedForeground())
+                            : listings(page, found, k),
+                    e ->
+                        k.text("Open VSX could not be reached: " + e, Type.SM)
+                            .color(t.destructive())))
+            .orElseGet(() ->
+                ui.row(
+                        k.spinner(14, t.mutedForeground()),
+                        k.text("Searching Open VSX…", Type.SM).color(t.mutedForeground()))
+                    .gap(t.space(2))
+                    .align(Align.CENTER));
+    return ui.column(field, body).gap(t.space(2));
+  }
+
+  private static Node<Message> listings(SettingsPage page, List<Listing> found, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var rows =
+        ui.each(
+            found,
+            Listing::id,
+            l -> {
+              var action = installAction(page, l, k);
+              var by = l.namespace() + " · " + l.version() + " · " + downloads(l.downloads());
+              return k.quiet(
+                  ui.row(
+                          ui.column(
+                                  ui.row(
+                                          k.text(l.title(), Type.SM).color(t.foreground()).noWrap(),
+                                          k.text(by, Type.XS).color(t.mutedForeground()).keepEnd())
+                                      .gap(t.space(2))
+                                      .align(Align.END),
+                                  k.text(l.description(), Type.XS)
+                                      .color(t.mutedForeground())
+                                      .keepEnd())
+                              .gap(t.space(0.5f))
+                              .grow(1)
+                              .clip(),
+                          action)
+                      .gap(t.space(2))
+                      .align(Align.CENTER)
+                      .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
+                      .radius(t.radiusSm()));
+            });
+    return ui.column(rows)
+        .padding(Insets.all(t.space(1)))
+        .radius(t.radiusLg())
+        .border(1, t.border())
+        .background(t.card())
+        .clip();
+  }
+
+  /** Install, Update, Installed or Installing… for {@code l}, as what is installed says. */
+  private static Node<Message> installAction(SettingsPage page, Listing l, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var have = page.extension(l.id()).map(i -> i.entry().version());
+    if (page.browse().installing().contains(l.id())) {
+      return ui.row(
+              k.spinner(14, t.mutedForeground()),
+              k.text("Installing…", Type.XS).color(t.mutedForeground()).noWrap())
+          .gap(t.space(1.5f))
+          .align(Align.CENTER);
+    }
+    if (have.filter(v -> v.compareTo(l.version()) >= 0).isPresent()) {
+      return k.text("Installed", Type.XS).color(t.mutedForeground()).noWrap();
+    }
+    return k.button(
+        have.isPresent() ? "Update" : "Install",
+        (Message) new SettingsMessage.InstallListing(l),
+        Kit.Variant.OUTLINE,
+        Kit.Size.SM);
+  }
+
+  private static String downloads(long n) {
+    return n >= 1_000_000
+        ? String.format(Locale.ROOT, "%.1fM downloads", n / 1e6)
+        : n >= 1_000
+            ? String.format(Locale.ROOT, "%.0fK downloads", n / 1e3)
+            : n + (n == 1 ? " download" : " downloads");
+  }
+
+  /**
+   * One theme: its preview (page, text, primary), name, a line about it, and a check when it is the
+   * one in use.
+   */
+  static Node.Box<Message> themeRow(
+      Kit<Message> k, Look look, String name, String about, boolean chosen, Message onPress) {
+    var ui = k.ui();
+    var t = k.theme();
+    var p = look.theme();
+    var preview =
+        ui.row(
+                ui.row().size(t.space(2), t.space(2)).radius(t.space(1)).background(p.primary()),
+                ui.column(
+                        ui.row()
+                            .size(t.space(4), t.space(0.75f))
+                            .radius(t.space(0.5f))
+                            .background(p.foreground()),
+                        ui.row()
+                            .size(t.space(3), t.space(0.75f))
+                            .radius(t.space(0.5f))
+                            .background(p.mutedForeground()))
+                    .gap(t.space(0.75f)))
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .size(t.space(10), t.space(6.5f))
+            .padding(Insets.symmetric(0, t.space(1.5f)))
+            .radius(t.radiusSm())
+            .background(p.background())
+            .border(1, Colors.mix(p.background(), p.foreground(), 0.25));
+    var parts = new ArrayList<Node<Message>>();
+    parts.add(preview);
+    parts.add(
+        k.text(name, Type.SM)
+            .fontWeight(chosen ? FontWeight.MEDIUM : FontWeight.REGULAR)
+            .color(t.foreground())
+            .noWrap());
+    if (!about.isEmpty()) {
+      parts.add(k.text(about, Type.XS).color(t.mutedForeground()).keepEnd().grow(1));
+    } else {
+      parts.add(ui.spacer());
+    }
+    if (chosen) {
+      parts.add(
+          ui.icon(Icons.CHECK).size(k.metrics(Kit.Size.DEFAULT).icon()).color(t.foreground()));
+    }
+    return k.item(Kit.Size.LG, chosen, parts).onPress(onPress);
   }
 
   private static List<Node<Message>> found(Studio s, SettingsPage page, Kit<Message> k) {
@@ -243,7 +691,7 @@ public final class SettingsView {
           k.text("No setting matches “" + page.query().strip() + "”.", Type.SM)
               .color(k.theme().mutedForeground()));
     }
-    return grouped(s, list, k, true);
+    return grouped(s, page, list, k, true);
   }
 
   /**
@@ -251,7 +699,7 @@ public final class SettingsView {
    * their order.
    */
   private static List<Node<Message>> grouped(
-      Studio s, List<Setting> settings, Kit<Message> k, boolean sections) {
+      Studio s, SettingsPage page, List<Setting> settings, Kit<Message> k, boolean sections) {
     var t = k.theme();
     var out = new ArrayList<Node<Message>>();
     String last = null;
@@ -267,15 +715,38 @@ public final class SettingsView {
                 .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
         last = heading;
       }
-      var about =
-          s.project().sets(x.key()) ? x.about() + " This project's settings set it." : x.about();
-      out.add(row(k, x.title(), about, control(x, x.value(s.inUse()), k)));
+      out.add(setting(s, x, page.drafts().get(x.key()), page.fonts(), k));
     }
     return out;
   }
 
-  /** The control for {@code x} showing {@code value}: a switch, or segments. */
-  static Node<Message> control(Setting x, String value, Kit<Message> k) {
+  /**
+   * One setting as a row: its name and line, a note when the project sets it, and its control
+   * ({@code typed}: a draft; {@code fonts}: the installed families a font field offers).
+   */
+  static Node<Message> setting(
+      Studio s, Setting x, String typed, List<String> fonts, Kit<Message> k) {
+    var value = x.value(s.inUse());
+    var about =
+        s.project().sets(x.key()) ? x.about() + " This project's settings set it." : x.about();
+    if (x.control() instanceof Setting.Font f) {
+      return block(k, x.title(), about, font(x, value, typed, f.hint(), fonts, k));
+    }
+    var control = control(x, value, typed, k);
+    if (x.control() instanceof Setting.Text) {
+      return block(k, x.title(), about, control);
+    }
+    return row(k, x.title(), about, control);
+  }
+
+  /**
+   * The control for {@code x} showing {@code value}: a switch, segments, arrows through many
+   * choices, a number with steppers, a field. A field shows {@code typed} while there is one, and
+   * Return sets it.
+   */
+  static Node<Message> control(Setting x, String value, String typed, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
     return switch (x.control()) {
       case Setting.Toggle toggle ->
           k.toggle(
@@ -283,9 +754,9 @@ public final class SettingsView {
               (Message)
                   new SettingsMessage.Set(x.key(), String.valueOf(!Boolean.parseBoolean(value))),
               x.title());
-      case Setting.Choice choice ->
+      case Setting.Choice c when c.options().size() <= 4 ->
           k.segmented(
-                  choice.options().stream()
+                  c.options().stream()
                       .map(o ->
                           k.segment(
                               o.label(),
@@ -294,30 +765,128 @@ public final class SettingsView {
                               Kit.Size.SM))
                       .toList())
               .label(x.title());
+      case Setting.Choice c -> {
+        int i =
+            Math.max(0, c.options().stream().map(Setting.Option::value).toList().indexOf(value));
+        var prev = c.options().get((i + c.options().size() - 1) % c.options().size());
+        var next = c.options().get((i + 1) % c.options().size());
+        yield ui.row(
+                k.iconButton(
+                        Icons.ARROW_LEFT,
+                        (Message) new SettingsMessage.Set(x.key(), prev.value()),
+                        Kit.Size.SM)
+                    .label(x.title() + ": " + prev.label()),
+                ui.row(k.text(c.options().get(i).label(), Type.SM).color(t.foreground()).noWrap())
+                    .width(150)
+                    .align(Align.CENTER),
+                k.iconButton(
+                        Icons.ARROW_RIGHT,
+                        (Message) new SettingsMessage.Set(x.key(), next.value()),
+                        Kit.Size.SM)
+                    .label(x.title() + ": " + next.label()))
+            .gap(t.space(1))
+            .align(Align.CENTER);
+      }
       case Setting.Number n ->
-          k.ui()
-              .row(
-                  k.iconButton(
-                          Icons.MINUS,
-                          (Message)
-                              new SettingsMessage.Set(
-                                  x.key(), String.valueOf(Integer.parseInt(value) - n.step())),
-                          Kit.Size.SM)
-                      .label("Decrease " + x.title()),
-                  k.ui()
-                      .row(k.text(value, Type.SM).color(k.theme().foreground()))
-                      .width(76)
-                      .align(Align.CENTER),
-                  k.iconButton(
-                          Icons.PLUS,
-                          (Message)
-                              new SettingsMessage.Set(
-                                  x.key(), String.valueOf(Integer.parseInt(value) + n.step())),
-                          Kit.Size.SM)
-                      .label("Increase " + x.title()))
-              .gap(k.theme().space(1))
-              .align(Align.CENTER);
+          stepper(
+              x,
+              value,
+              typed,
+              String.valueOf(Integer.parseInt(value) - n.step()),
+              String.valueOf(Integer.parseInt(value) + n.step()),
+              k);
+      case Setting.Decimal d ->
+          stepper(
+              x,
+              value,
+              typed,
+              String.valueOf(Double.parseDouble(value) - d.step()),
+              String.valueOf(Double.parseDouble(value) + d.step()),
+              k);
+      case Setting.Text text -> field(x, value, typed, text.hint(), Kit.Size.DEFAULT, k);
+      case Setting.Font f -> field(x, value, typed, f.hint(), Kit.Size.DEFAULT, k);
     };
+  }
+
+  /**
+   * A font field: what is set or typed, and while it is typed in, the installed families holding
+   * the typed text, each in its own face.
+   */
+  private static Node<Message> font(
+      Setting x, String value, String typed, String hint, List<String> fonts, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var field = field(x, value, typed, hint, Kit.Size.DEFAULT, k);
+    if (typed == null || fonts.isEmpty()) {
+      return ui.column(field);
+    }
+    var shown = matching(fonts, typed);
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var family : shown.subList(0, Math.min(FONTS_SHOWN, shown.size()))) {
+      rows.add(
+          k.item(
+                  Kit.Size.SM,
+                  family.equals(value),
+                  List.<Node<Message>>of(
+                      k.text(family, Type.SM).fontFamily(family).color(t.foreground()).noWrap()))
+              .onPress(new SettingsMessage.Set(x.key(), family))
+              .key(family));
+    }
+    var count =
+        shown.size()
+            + (shown.size() == 1 ? " font" : " fonts")
+            + " on this machine"
+            + (shown.size() > FONTS_SHOWN ? ": type to narrow." : ".");
+    return ui.column(
+            field,
+            k.text(count, Type.XS).color(t.mutedForeground()),
+            ui.column(rows).gap(t.space(0.5f)))
+        .gap(t.space(2));
+  }
+
+  /**
+   * The families of {@code fonts} holding {@code typed}, ignoring case; those starting with it
+   * first.
+   */
+  static List<String> matching(List<String> fonts, String typed) {
+    var q = typed.strip().toLowerCase(Locale.ROOT);
+    var starts = new ArrayList<String>();
+    var holds = new ArrayList<String>();
+    for (var f : fonts) {
+      var name = f.toLowerCase(Locale.ROOT);
+      if (name.startsWith(q)) {
+        starts.add(f);
+      } else if (name.contains(q)) {
+        holds.add(f);
+      }
+    }
+    starts.addAll(holds);
+    return starts;
+  }
+
+  private static Node.Box<Message> field(
+      Setting x, String value, String typed, String hint, Kit.Size size, Kit<Message> k) {
+    return k.input(
+            typed == null ? value : typed,
+            hint,
+            v -> (Message) new SettingsMessage.Typed(x.key(), v),
+            size,
+            x.title())
+        .onKey("enter", (Message) new SettingsMessage.Commit(x.key()));
+  }
+
+  private static Node<Message> stepper(
+      Setting x, String value, String typed, String less, String more, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.row(
+            k.iconButton(Icons.MINUS, (Message) new SettingsMessage.Set(x.key(), less), Kit.Size.SM)
+                .label("Decrease " + x.title()),
+            field(x, value, typed, x.fallback(), Kit.Size.SM, k).width(76),
+            k.iconButton(Icons.PLUS, (Message) new SettingsMessage.Set(x.key(), more), Kit.Size.SM)
+                .label("Increase " + x.title()))
+        .gap(t.space(1))
+        .align(Align.CENTER);
   }
 
   /**
@@ -337,6 +906,20 @@ public final class SettingsView {
     return ui.row(label, control)
         .gap(t.space(6))
         .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(3), 0));
+  }
+
+  /** A setting whose control is wide: it goes under its label. */
+  static Node<Message> block(Kit<Message> k, String name, String about, Node<Message> control) {
+    var ui = k.ui();
+    var t = k.theme();
+    return ui.column(
+            ui.column(
+                    k.text(name, Type.SM).fontWeight(FontWeight.MEDIUM).color(t.foreground()),
+                    k.text(about, Type.XS).color(t.mutedForeground()))
+                .gap(t.space(0.5f)),
+            control)
+        .gap(t.space(2.5f))
         .padding(Insets.symmetric(t.space(3), 0));
   }
 

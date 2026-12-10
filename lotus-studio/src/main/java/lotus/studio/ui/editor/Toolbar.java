@@ -51,43 +51,56 @@ public final class Toolbar {
       Studio s, Tab.Doc d, boolean focused, UnaryOperator<Message> via, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
+    var o = s.inUse().options();
+    boolean crumbs = o.bool("toolbar.breadcrumbs");
+    boolean actions = o.bool("toolbar.quick_actions");
+    if (!crumbs && !actions) {
+      return ui.row();
+    }
     var parts = new ArrayList<Node.Keyed<Message>>();
-    parts.add(breadcrumbs(s, d, via, k).key("crumbs"));
-    if (PreviewRules.markdown(d)) {
+    parts.add((crumbs ? breadcrumbs(s, d, via, k) : ui.row().grow(1)).key("crumbs"));
+    if (actions) {
+      if (PreviewRules.markdown(d)) {
+        parts.add(
+            k.iconButton(
+                    Icons.EYE,
+                    via.apply(new PreviewMessage.Open()),
+                    Kit.Size.XS,
+                    "Open Preview to the Side")
+                .key("preview"));
+      }
+      boolean finding = focused && s.find().bar().open();
+      var find =
+          k.iconButton(
+              Icons.SEARCH,
+              via.apply(finding ? new FindMessage.Close() : new FindMessage.Show(false)),
+              Kit.Size.XS,
+              "Find");
+      parts.add((finding ? find.background(t.selected()) : find).key("find"));
       parts.add(
           k.iconButton(
-                  Icons.EYE,
-                  via.apply(new PreviewMessage.Open()),
+                  Icons.SPARKLES,
+                  via.apply(new CommandsMessage.Show()),
                   Kit.Size.XS,
-                  "Open Preview to the Side")
-              .key("preview"));
+                  "Inline Assist")
+              .key("assist"));
+      if (o.bool("toolbar.selections_menu")) {
+        parts.add(
+            k.iconMenuButton(
+                    Icons.TEXT_CURSOR,
+                    at -> via.apply(new CommandsMessage.Show()),
+                    Kit.Size.XS,
+                    "Selection Menu")
+                .key("selection"));
+      }
+      parts.add(
+          k.iconMenuButton(
+                  Icons.SLIDERS_HORIZONTAL,
+                  at -> via.apply(new SettingsMessage.Show()),
+                  Kit.Size.XS,
+                  "Editor Controls")
+              .key("controls"));
     }
-    boolean finding = focused && s.find().bar().open();
-    var find =
-        k.iconButton(
-            Icons.SEARCH,
-            via.apply(finding ? new FindMessage.Close() : new FindMessage.Show(false)),
-            Kit.Size.XS,
-            "Find");
-    parts.add((finding ? find.background(t.selected()) : find).key("find"));
-    parts.add(
-        k.iconButton(
-                Icons.SPARKLES, via.apply(new CommandsMessage.Show()), Kit.Size.XS, "Inline Assist")
-            .key("assist"));
-    parts.add(
-        k.iconMenuButton(
-                Icons.TEXT_CURSOR,
-                at -> via.apply(new CommandsMessage.Show()),
-                Kit.Size.XS,
-                "Selection Menu")
-            .key("selection"));
-    parts.add(
-        k.iconMenuButton(
-                Icons.SLIDERS_HORIZONTAL,
-                at -> via.apply(new SettingsMessage.Show()),
-                Kit.Size.XS,
-                "Editor Controls")
-            .key("controls"));
     var page = s.syntax().background().orElse(t.background());
     return ui.row(parts)
         .gap(t.space(1))

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import lotus.api.Indent;
 import lotus.api.Position;
 import lotus.api.Rope;
 import lotus.studio.domain.files.Archives;
@@ -39,13 +40,21 @@ public final class EditorRules {
    * its lines say. A file already open is shown as it is, its edits kept.
    */
   public static Editors opened(Editors e, Path file, Contents contents) {
+    return opened(e, file, contents, Tab.Doc.DEFAULT_INDENT);
+  }
+
+  /**
+   * As {@link #opened(Editors, Path, Contents)}, a file whose lines say nothing indenting by {@code
+   * fallback}.
+   */
+  public static Editors opened(Editors e, Path file, Contents contents, Indent fallback) {
     if (e.tab(file).isPresent()) {
       return show(e, file);
     }
     Tab tab =
         switch (contents) {
           case Contents.Text(var text, var eol, var charset) ->
-              Tab.Doc.read(file, text, eol, charset);
+              Tab.Doc.read(file, text, eol, charset, fallback);
           case Contents.Picture(var image, var size) -> new Tab.Picture(file, image, size, 0);
           case Contents.Unreadable(var why) -> new Tab.Other(file, why);
         };
@@ -62,10 +71,15 @@ public final class EditorRules {
    * no other tab has; every other tab is as it was.
    */
   public static Editors untitled(Editors e) {
+    return untitled(e, Tab.Doc.DEFAULT_INDENT);
+  }
+
+  /** As {@link #untitled(Editors)}, the new document indenting by {@code indent}. */
+  public static Editors untitled(Editors e, Indent indent) {
     var file = Untitled.next(e.tabs());
     var tabs = new ArrayList<>(e.tabs());
     int at = e.current().map(t -> tabs.indexOf(t) + 1).orElse(tabs.size());
-    tabs.add(at, Tab.Doc.untitled(file));
+    tabs.add(at, Tab.Doc.untitled(file, indent));
     return new Editors(tabs, Optional.of(file), e.asking(), e.panes(), e.saveAs(), e.waiting());
   }
 
