@@ -1,7 +1,3 @@
 # Known differences between Lotuspad and Lotus Studio, one per line: <region> <look>: <reason>.
 # The list only shrinks: a listed region that matches fails the test until its line is removed.
-# Every region but command-palette matches in both looks and is not listed.
-
-command-palette light: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
-
-command-palette dark: the card is the same; the list differs: Lotuspad's commands (New (Session or File), Reopen and Save with Encoding, Save As, Open in Terminal, ...) against Studio's shorter set
+# Every region matches in both looks and none is listed.
