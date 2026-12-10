@@ -24,13 +24,13 @@ agent with it.
 | 5 | Status bar (caret, selection, language, encoding, line breaks, indent, the notice); a file opens at its top; files read in UTF-16 by its mark, UTF-8, else Windows 1252, saved in the charset they were read in (refused, naming the character, when one does not fit); Reopen and Save with Encoding from the bar; pictures in a tab of their own that zooms | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, in `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | Open files follow the disk: a tab without edits takes the new text, a tab with edits asks Reload or Keep Mine, a deleted file's tab keeps its text and saving writes it again; the watcher follows the folders of open files too | `Pad` (reload), `Unsaved` |
 | 14 | Terminal panel under the editor (`` ⌃` `` toggles, `` ⌃⇧` `` a new shell; tabs, scrollback, a drag to resize), Run Task ⇧⌘R over the project's package.json scripts, Maven, Gradle, make, Cargo, Go and Python tasks, Run Tests, Rerun Last Task; a task runs in the login shell's environment; output parsed off the UI thread, at most one screen per frame | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
+| 10 | Folder panel menus: New File, New Folder, Rename (a renamed file's tab follows it), Move to Trash and Delete (both ask first; an open tab shows the file gone), Reveal in Finder, Copy Path and Copy Relative Path, and ⇧F2, ⌘K R and Reveal Active File in Project Panel; the tree read as a project: the project's row with its build's name, modules, source, test and resources roots, compact packages, each file's picture in the tree and the tabs, Collapse All and an options menu; External Libraries under the project (Go modules and SDK, Node packages, Cargo crates, a Python venv). Java's jars from the language server wait for step 15, and library files are not read-only yet | `Menus`, `Alerts`, `Tree`, `files/Builds`, `files/Libraries`, `files/Ecosystems`, `files/FileSymbols` |
 
 ## Next, in order
 
 | Step | What | From `lotus-pad` | From outside |
 |---|---|---|---|
 | 9 | Find and replace in a file, then in the project | `FindBar`, `ProjectSearch` | search results |
-| 10 | Folder panel menus: new, rename, delete, reveal; the project tree (modules, libraries) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Settings page; format, trim and final newline on save; `.editorconfig`; autosave; hot exit; workspace restore | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Split panes | `Panes` | |
 | 13 | Git: gutter marks, tints, the Git page, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | git status |

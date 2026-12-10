@@ -25,13 +25,13 @@ viện là kéo theo cả agent.
 | 5 | Thanh trạng thái (vị trí con trỏ, vùng chọn, ngôn ngữ, bảng mã, kiểu xuống dòng, thụt lề, thông báo); file mở ra ở đầu file; đọc file theo UTF-16 khi có dấu BOM, rồi UTF-8, không được thì Windows 1252, lưu lại đúng bảng mã đã đọc (từ chối và nêu tên ký tự khi có ký tự không mã hoá được); Reopen và Save with Encoding từ thanh trạng thái; ảnh mở trong tab riêng, phóng to thu nhỏ được | `StatusBar`, `Encodings`, `files/Disk` (`decode`, `encode`, đặt trong `domain.encoding`), `Pictures`, `PadView.picture` |
 | 6 | File đang mở tự cập nhật theo đĩa: tab chưa sửa nhận nội dung mới, tab đang sửa hỏi Reload hay Keep Mine, file bị xoá thì tab giữ nguyên nội dung và lưu sẽ ghi lại file; watcher theo dõi cả thư mục của các file đang mở | `Pad` (phần nạp lại), `Unsaved` |
 | 14 | Panel terminal dưới editor (`` ⌃` `` bật tắt, `` ⌃⇧` `` mở shell mới; nhiều tab, cuộn lại lịch sử, kéo để đổi cỡ), Run Task ⇧⌘R với script `package.json`, Maven, Gradle, make, Cargo, Go và Python của dự án, Run Tests, Rerun Last Task; task chạy với biến môi trường của login shell; output được phân tích ngoài UI thread, mỗi frame nhiều nhất một màn hình | `Terminals`, `Tasks`, `terminal/` (`lotus.process`) |
+| 10 | Menu của panel thư mục: New File, New Folder, Rename (tab của file bị đổi tên đi theo file), Move to Trash và Delete (cả hai đều hỏi trước; tab đang mở cho thấy file đã mất), Reveal in Finder, Copy Path và Copy Relative Path, cùng ⇧F2, ⌘K R và Reveal Active File in Project Panel; cây được đọc như một project: dòng của project kèm tên trong file build, module, thư mục nguồn, test và resources, gộp package, hình của từng file trong cây và trên tab, Collapse All và menu tuỳ chọn; External Libraries dưới project (module Go và Go SDK, package Node, crate Cargo, venv Python). Các jar Java lấy từ language server chờ bước 15, và file thư viện chưa bị khoá chỉ đọc | `Menus`, `Alerts`, `Tree`, `files/Builds`, `files/Libraries`, `files/Ecosystems`, `files/FileSymbols` |
 
 ## Tiếp theo, theo thứ tự
 
 | Bước | Nội dung | Lấy từ `lotus-pad` | Từ bên ngoài |
 |---|---|---|---|
 | 9 | Tìm và thay trong một file, rồi trong cả project | `FindBar`, `ProjectSearch` | kết quả tìm |
-| 10 | Menu của panel thư mục: tạo, đổi tên, xoá, mở trong Finder; cây project (module, thư viện) | `Menus`, `Tree`, `files/Libraries`, `files/Ecosystems` | |
 | 11 | Trang Settings; định dạng, cắt khoảng trắng và thêm dòng trống cuối khi lưu; `.editorconfig`; tự lưu; hot exit; khôi phục workspace | `Settings*`, `Prefs`, `Saves`, `SaveFixes`, `files/EditorConfig`, `HotExit`, `Workspace` | |
 | 12 | Chia khung (split pane) | `Panes` | |
 | 13 | Git: vạch ở lề, màu trạng thái, trang Git, blame | `Changes`, `GitPanel`, `GitTree`, `Blame`, `FileGit` (`lotus.git`) | trạng thái git |
