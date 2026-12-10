@@ -33,6 +33,7 @@ public final class AnswerPerformer implements Performer<AnswerAgent> {
         request.root(),
         request.session(),
         request.allowed(),
+        request.inputs(),
         request.mode(),
         event -> events.fire(new AgentMessage.Event(request.session(), event)));
     return null;

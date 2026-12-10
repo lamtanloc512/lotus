@@ -30,6 +30,21 @@ public interface AgentPort {
       Session.Mode mode,
       Consumer<AgentEvent> emit);
 
+  /**
+   * As above, an allowed call with an input in {@code inputs} running with that input: the user's
+   * answers to the agent's questions ({@link lotus.agent.Questions#answered}). An engine that
+   * cannot change a call's input answers without them.
+   */
+  default void answer(
+      Path root,
+      String session,
+      java.util.Map<String, Boolean> allowed,
+      java.util.Map<String, String> inputs,
+      Session.Mode mode,
+      Consumer<AgentEvent> emit) {
+    answer(root, session, allowed, mode, emit);
+  }
+
   /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */
   void stop(String session);
 }
