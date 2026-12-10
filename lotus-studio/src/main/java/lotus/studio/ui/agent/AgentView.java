@@ -45,6 +45,7 @@ import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.markdown.MarkdownView;
 
 /**
@@ -140,6 +141,126 @@ public final class AgentView {
             .background(t.background())
             .border(1, t.border());
     return Optional.of(panel.key("agent"));
+  }
+
+  /**
+   * The Agent view's content: the session's header, the conversation in its centred column and the
+   * composer under it, across the whole content card (ADR 0114).
+   */
+  public static Node.Box<Message> main(Studio s, Kit<Message> k) {
+    var id = s.agent().session().id();
+    return k.ui()
+        .column(
+            viewHeader(s, k).key("header"),
+            transcript(s, k).key("transcript-" + id),
+            composer(s, k).key("composer"))
+        .grow(1);
+  }
+
+  /**
+   * The Agent view's header: the folder and the session's title with a pencil that renames it, and
+   * at the right how much of the model's window it uses, which opens the overview, and a + menu of
+   * what may be added for the agent.
+   */
+  private static Node<Message> viewHeader(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var a = s.agent();
+    var session = a.session();
+    var use = ContextUse.of(session.usage(), a.model());
+    var usage =
+        k.item(
+                Kit.Size.SM,
+                false,
+                List.of(
+                    ui.stack(
+                        k.icon(Icons.ring(1), 14).color(t.border()),
+                        k.icon(Icons.ring(use.fraction()), 14).color(level(use.level(), k))),
+                    k.text(ContextUse.tokens(session.usage().context()), Type.XS)
+                        .color(t.mutedForeground())))
+            .onPress(new WindowMessage.ShowRight())
+            .tooltip("Context: " + use.line());
+    var add =
+        k.iconMenuButton(
+            Icons.PLUS,
+            at -> (Message) new MenuMessage.Show(new ContextMenu.AddToAgent(), at),
+            Kit.Size.XS,
+            "Add an MCP server, skill, command, subagent or plugin");
+    var parts = new ArrayList<Node<Message>>();
+    s.folder()
+        .root()
+        .map(r -> r.getFileName() == null ? r.toString() : r.getFileName().toString())
+        .ifPresent(folder -> {
+          parts.add(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(2));
+          parts.add(k.text("/", Type.SM).color(t.border()));
+        });
+    parts.add(k.text(title(session), Type.SM).color(t.foreground()).maxLines(1).giveUp(1));
+    parts.add(
+        k.iconButton(
+            Icons.PENCIL, new AgentMessage.Rename(session.id()), Kit.Size.XS, "Rename Session"));
+    parts.add(ui.spacer());
+    parts.add(usage);
+    parts.add(add);
+    return new Node.Box<>(Axis.ROW, parts, Style.empty(), List.of())
+        .gap(t.space(2))
+        .align(Align.CENTER)
+        .height(t.space(11))
+        .padding(Insets.symmetric(0, t.space(4)));
+  }
+
+  /** The colour of a context ring that is {@code level} worried. */
+  private static Color level(ContextUse.Level level, Kit<Message> k) {
+    var t = k.theme();
+    return switch (level) {
+      case NORMAL -> t.mutedForeground();
+      case WARNING -> t.warning();
+      case DANGER -> t.destructive();
+    };
+  }
+
+  /**
+   * The Rename Session dialog over the window while it is open: the title in a field, Enter to keep
+   * it and Escape to leave it as it was.
+   */
+  public static Optional<Node<Message>> renameLayer(Studio s, Kit<Message> k) {
+    return s.agent().renaming().map(r -> renameDialog(r, k));
+  }
+
+  private static Node<Message> renameDialog(Agent.Renaming rename, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    Message cancel = new AgentMessage.CancelRename();
+    Message save = new AgentMessage.SaveTitle();
+    var panel =
+        ui.column(
+                k.text("Rename Session", Type.LG).fontWeight(FontWeight.SEMI_BOLD),
+                k.input(
+                    rename.title(),
+                    "Session title",
+                    x -> (Message) new AgentMessage.RenameTitle(x),
+                    true,
+                    Kit.Size.SM),
+                ui.row(
+                        ui.spacer(),
+                        k.button("Cancel", cancel, Kit.Variant.GHOST, Kit.Size.SM),
+                        k.button(
+                            "Rename",
+                            save,
+                            rename.title().isBlank() ? Kit.Variant.SECONDARY : Kit.Variant.PRIMARY,
+                            Kit.Size.SM))
+                    .gap(t.space(2)))
+            .gap(t.space(4))
+            .padding(t.space(6))
+            .width(t.space(105))
+            .shrinkTo(0)
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.background())
+            .shadow(k.shadowLg())
+            .onKey("enter", save)
+            .onKey("escape", cancel);
+    var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(cancel);
+    return k.modal(scrim, panel);
   }
 
   /** Whose session it is, a pill per other session, Review and New Session. */

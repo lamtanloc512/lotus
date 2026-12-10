@@ -43,12 +43,11 @@ class WindowHandlerTest {
   }
 
   @Example
-  void theViewSwitchOpensAndClosesTheAgentsPanel() {
+  void theViewSwitchShowsTheAgentViewAndBringsTheEditorBack() {
     var s = start();
-    assertThat(s.agent().beside()).isFalse();
     var opened = handler.update(s, new WindowMessage.ShowAgent());
-    assertThat(opened.state().agent().beside()).isTrue();
     assertThat(opened.state().agent().view()).isTrue();
+    assertThat(opened.state().agent().rightShown()).isFalse();
     assertThat(opened.cmd()).isInstanceOf(Cmd.None.class);
     assertThat(handler.update(opened.state(), new WindowMessage.ShowEditor()).state().agent())
         .isEqualTo(s.agent());
@@ -62,6 +61,37 @@ class WindowHandlerTest {
     var twice = handler.update(once, new WindowMessage.ToggleRight()).state();
     assertThat(twice.agent().beside()).isFalse();
     assertThat(twice.agent()).isEqualTo(s.agent());
+  }
+
+  /**
+   * Each view keeps its own right-hand panel: the chat beside the editor stays open across a visit
+   * to the Agent view, whose overview opens and shuts by itself, and comes back with the editor.
+   */
+  @Property
+  void eachViewKeepsItsOwnRightPanel(@ForAll boolean beside, @ForAll boolean overview) {
+    var s = start();
+    if (beside) {
+      s = handler.update(s, new WindowMessage.ToggleRight()).state();
+    }
+    var agent = handler.update(s, new WindowMessage.ShowAgent()).state();
+    assertThat(agent.agent().rightShown()).isFalse();
+    if (overview) {
+      agent = handler.update(agent, new WindowMessage.ToggleRight()).state();
+    }
+    assertThat(agent.agent().right()).isEqualTo(overview);
+    assertThat(agent.agent().beside()).isEqualTo(beside);
+    var editor = handler.update(agent, new WindowMessage.ShowEditor()).state();
+    assertThat(editor.agent().rightShown()).isEqualTo(beside);
+    var back = handler.update(editor, new WindowMessage.ShowAgent()).state();
+    assertThat(back.agent().rightShown()).isEqualTo(overview);
+  }
+
+  @Example
+  void theContextCountOpensTheOverview() {
+    var agent = handler.update(start(), new WindowMessage.ShowAgent()).state();
+    var shown = handler.update(agent, new WindowMessage.ShowRight()).state();
+    assertThat(shown.agent().right()).isTrue();
+    assertThat(handler.update(shown, new WindowMessage.ShowRight()).state()).isEqualTo(shown);
   }
 
   private static WindowMessage.ResizeSidebar dragTo(float x) {

@@ -24,6 +24,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
 import lotus.studio.domain.agent.Mentions;
@@ -83,6 +84,14 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Select(var id) -> Next.of(s.agent(a.select(id)));
       case AgentMessage.Draft(var text) -> Next.of(s.agent(a.typed(text)));
       case AgentMessage.Close(var id) -> close(s, id);
+      case AgentMessage.Rename(var id) ->
+          Next.of(
+              s.agent(a.renaming(a.find(id).map(found -> new Agent.Renaming(id, found.title())))));
+      case AgentMessage.RenameTitle(var title) ->
+          Next.of(
+              s.agent(a.renaming(a.renaming().map(r -> new Agent.Renaming(r.session(), title)))));
+      case AgentMessage.SaveTitle() -> saveTitle(s);
+      case AgentMessage.CancelRename() -> Next.of(s.agent(a.renaming(Optional.empty())));
       case AgentMessage.ModePicked(var mode) -> Next.of(s.agent(a.mode(mode)));
       case AgentMessage.ModelPicked(var model, var effort) ->
           Next.of(s.agent(a.model(model, effort)));
@@ -124,6 +133,28 @@ public final class AgentHandler implements Handler<AgentMessage> {
           Next.of(s, Requests.ask(new ReadClock(), r -> new AgentMessage.Clock(r, true)));
       case AgentMessage.Clock(var now, var ticking) -> clock(s, now, ticking);
     };
+  }
+
+  /**
+   * The title typed in the Rename Session dialog given to its session, which is written, and the
+   * dialog closed; a blank title changes nothing and leaves the dialog open, and the same title
+   * only closes it.
+   */
+  private static Next<Studio, Message> saveTitle(Studio s) {
+    var a = s.agent();
+    var editing = a.renaming();
+    if (editing.isEmpty() || editing.get().title().isBlank()) {
+      return Next.of(s);
+    }
+    var closed = a.renaming(Optional.empty());
+    var r = editing.get();
+    var session = a.find(r.session());
+    var title = r.title().strip();
+    if (session.isEmpty() || session.get().title().equals(title)) {
+      return Next.of(s.agent(closed));
+    }
+    var renamed = session.get().titled(title);
+    return Next.of(s.agent(closed.with(renamed)), keep(s.folder().root(), renamed));
   }
 
   /** How often the clock is read for the ages the Agent view's sidebar shows. */

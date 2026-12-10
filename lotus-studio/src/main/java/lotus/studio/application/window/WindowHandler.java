@@ -13,8 +13,10 @@ import lotus.studio.domain.window.WindowMessage;
 /**
  * The title bar's own buttons and the sidebar's splitter: the sidebar shown, hidden or resized
  * (closed when dragged well below its least width; the Agent view's sidebar has a width of its
- * own), the view switch, whose Agent side shows the Agent view with the agent's panel and whose
- * Editor side closes both, and the right-hand panel's button, which opens and closes the panel.
+ * own), the view switch between the Agent view and the Editor view, each of which keeps its own
+ * right-hand panel open or shut as it was left (the overview in the Agent view, the agent's panel
+ * beside the editor in the Editor view), and the right-hand panel's button, which opens and closes
+ * the panel of the view shown.
  */
 @Singleton
 public final class WindowHandler implements Handler<WindowMessage> {
@@ -34,9 +36,10 @@ public final class WindowHandler implements Handler<WindowMessage> {
     return Next.of(
         switch (msg) {
           case WindowMessage.ToggleSidebar t -> s.sidebar(!s.sidebar());
-          case WindowMessage.ShowAgent a -> s.agent(s.agent().view(true).beside(true));
-          case WindowMessage.ShowEditor e -> s.agent(s.agent().view(false).beside(false));
-          case WindowMessage.ToggleRight r -> s.agent(s.agent().beside(!s.agent().beside()));
+          case WindowMessage.ShowAgent a -> s.agent(s.agent().view(true));
+          case WindowMessage.ShowEditor e -> s.agent(s.agent().view(false));
+          case WindowMessage.ToggleRight r -> right(s, !s.agent().rightShown());
+          case WindowMessage.ShowRight r -> right(s, true);
           case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
             int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
             var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
@@ -48,5 +51,11 @@ public final class WindowHandler implements Handler<WindowMessage> {
                 : s.sidebarWidth(fit.getAsInt()).sidebar(true);
           }
         });
+  }
+
+  /** The view shown's right-hand panel {@code shown} or closed. */
+  private static Studio right(Studio s, boolean shown) {
+    var a = s.agent();
+    return s.agent(a.view() ? a.right(shown) : a.beside(shown));
   }
 }

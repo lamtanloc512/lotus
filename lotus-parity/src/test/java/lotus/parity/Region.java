@@ -107,7 +107,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar()).flatMap(List::stream))
+              Stream.of(sections(), chat(), sidebar(), view()).flatMap(List::stream))
           .toList();
 
   /**
@@ -203,6 +203,21 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
         new Region(
             "agent-sidebar-more", Scene.AGENT_SIDEBAR, keyStarting("more:"), keyStarting("more:")));
     return out;
+  }
+
+  /**
+   * The Agent view's content, the conversation across the content card: the session's header (the
+   * folder, the title, the context count), the request, the finished turn's thinking, steps and
+   * answer with its end, and the composer, each where the full-width layout places it.
+   */
+  private static List<Region> view() {
+    return List.of(
+        new Region("agent-view-header", Scene.AGENT_VIEW, key("header"), key("header")),
+        part(Scene.AGENT_VIEW, "agent-view-request", "0"),
+        part(Scene.AGENT_VIEW, "agent-view-thought", "1"),
+        part(Scene.AGENT_VIEW, "agent-view-steps", "steps:c1"),
+        part(Scene.AGENT_VIEW, "agent-view-answer", "4"),
+        new Region("agent-view-composer", Scene.AGENT_VIEW, key("composer"), key("composer")));
   }
 
   /**

@@ -87,6 +87,10 @@ abstract class ParityTest {
    * <p>{@link #AGENT_SIDEBAR} keeps {@link Fixture#KEPT} on disk in each app's store, lists them
    * again in both and shows the Agent view, whose sidebar lists them under the project with their
    * ages; both apps' clocks stand at {@link Fixture#NOW}.
+   *
+   * <p>{@link #AGENT_VIEW} stays in that Agent view and compares its content: the conversation of
+   * {@link Fixture#session} across the content card, its header, its column and its composer, with
+   * the right-hand panel shut in both.
    */
   enum Scene {
     BASE,
@@ -115,7 +119,8 @@ abstract class ParityTest {
     AGENT_CHAT,
     AGENT_CHAT_OPEN,
     AGENT_CHAT_FOLDED,
-    AGENT_SIDEBAR;
+    AGENT_SIDEBAR,
+    AGENT_VIEW;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -308,6 +313,7 @@ abstract class ParityTest {
         }
         case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         case AGENT_SIDEBAR -> sidebar();
+        case AGENT_VIEW -> {}
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -318,7 +324,7 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR -> {}
+        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR, AGENT_VIEW -> {}
         case AGENT_CHAT_OPEN -> {
           flip(Fold.STEPS);
           flip(Fold.THOUGHT);

@@ -207,6 +207,36 @@ class StudioShotsTest {
     assumeTrue(dir != null);
     var out = Files.createDirectories(Path.of(dir));
     var root = Path.of("").toAbsolutePath();
+    var session = buildCheck();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(root)).settle();
+      app.send(
+              new AgentMessage.Loaded(
+                  Optional.of(root),
+                  "s1",
+                  Result.ok(new SavedSession(session, root.toString(), 0))))
+          .settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat", app, text);
+      app.send(new AgentMessage.Flip(Agent.steps("s1", "c1"))).settle();
+      app.send(new AgentMessage.Flip(Agent.thought("s1", 1))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-open", app, text);
+      app.send(new AgentMessage.Flip(Agent.turn("s1", 0))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-folded", app, text);
+    }
+  }
+
+  /**
+   * A finished turn of session {@code s1}, "Build check": a request, the model's thinking, a read
+   * and a command, and the answer, with the context it used.
+   */
+  private static Session buildCheck() {
     var items =
         List.<Session.Item>of(
             new Session.User("Why does the build fail on a clean checkout?"),
@@ -230,17 +260,30 @@ class StudioShotsTest {
                 "built\n"),
             new Session.Reply(
                 "r1", "The build does not fail: `make build` prints **built** and exits with 0."));
-    var session =
-        new Session(
-            "s1",
-            "Build check",
-            items,
-            Session.Phase.IDLE,
-            "",
-            Map.of(),
-            Session.Mode.ASK,
-            new Session.Usage(12_400, 9_800, 420, 200_000),
-            Session.Backend.NONE);
+    return new Session(
+        "s1",
+        "Build check",
+        items,
+        Session.Phase.IDLE,
+        "",
+        Map.of(),
+        Session.Mode.ASK,
+        new Session.Usage(12_400, 9_800, 420, 200_000),
+        Session.Backend.NONE);
+  }
+
+  /**
+   * The Agent view (ADR 0114): the conversation across the content card under its header, the
+   * composer under it; its group and thinking opened; the overview opened at the right; the Rename
+   * Session dialog; the same in a dark look; then the Editor view again, with the chat beside the
+   * editor as it was left.
+   */
+  @Test
+  void agentView() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var root = Path.of("").toAbsolutePath();
     var program = programs.get();
     var theme = program.init().look().theme();
     try (var text = SkiaText.of(theme.fonts().sans())) {
@@ -250,19 +293,38 @@ class StudioShotsTest {
               new AgentMessage.Loaded(
                   Optional.of(root),
                   "s1",
-                  Result.ok(new SavedSession(session, root.toString(), 0))))
+                  Result.ok(new SavedSession(buildCheck(), root.toString(), 0))))
           .settle();
       app.send(new AgentMessage.Show(true)).settle();
+      app.send(new WindowMessage.ShowAgent()).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
-      write(out, "studio-agent-chat", app, text);
+      write(out, "studio-agent-view", app, text);
       app.send(new AgentMessage.Flip(Agent.steps("s1", "c1"))).settle();
       app.send(new AgentMessage.Flip(Agent.thought("s1", 1))).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
-      write(out, "studio-agent-chat-open", app, text);
-      app.send(new AgentMessage.Flip(Agent.turn("s1", 0))).settle();
+      write(out, "studio-agent-view-open", app, text);
+      app.send(new WindowMessage.ShowRight()).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
-      write(out, "studio-agent-chat-folded", app, text);
+      write(out, "studio-agent-view-overview", app, text);
+      app.send(new AgentMessage.Rename("s1")).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-rename", app, text);
+      app.send(new AgentMessage.CancelRename()).settle();
+      look(app, "dark-modern");
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-dark", app, text);
+      look(app, "light-modern");
+      app.send(new WindowMessage.ShowEditor()).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-editor", app, text);
     }
+  }
+
+  /** {@code app} in the bundled look {@code name}, chosen as Select Color Theme chooses it. */
+  private static void look(Headless<Studio, Message> app, String name) {
+    app.send(new ThemeMessage.Show()).settle();
+    app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled(name))).settle();
+    app.send(new ThemeMessage.Confirm()).settle();
   }
 
   /**

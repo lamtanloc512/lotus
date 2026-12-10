@@ -61,7 +61,9 @@ public final class AgentRules {
         a.flipped(),
         a.library(),
         a.view(),
-        a.sidebar());
+        a.sidebar(),
+        a.right(),
+        a.renaming());
   }
 
   /**

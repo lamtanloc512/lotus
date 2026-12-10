@@ -85,7 +85,20 @@ Claude Code and signed in through `mcp_authenticate` with a page in the browser;
 `studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
 `studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
 
+The Agent view and its sidebar (ADR [0114](../adr/0114-agent-chat-look.md)): the title bar's Agent
+side shows the folder's sessions in a sidebar of their own (New Session, each project with its
+sessions and their ages, Show more) and the conversation across the content card, as Lotuspad's
+Agent view does: a header with the folder, the session's title and a pencil that renames it, the
+context count that opens the overview and a + menu; the column of at most 880 px and the composer of
+912 px under it. Its right-hand panel is the session's overview (the session's facts and its newest
+plan); each view keeps its own panel open or shut, so the Editor view comes back with the chat beside
+the editor as it was left. Parity scenes `AGENT_SIDEBAR` and `AGENT_VIEW`, light and dark. Shots:
+`studio-agent-sidebar`, `studio-agent-sidebar-more`, `studio-agent-view`, `studio-agent-view-open`,
+`studio-agent-view-overview`, `studio-agent-view-rename`, `studio-agent-view-dark`,
+`studio-agent-view-editor`.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
 the whole session written by the agent, the rest of the agent's palette commands, multi-select
-questions, and parity scenes.
+questions, the session tabs and History in the Agent view's title bar, and the rest of the overview
+(sub-agents, worktrees, bots, background tasks, Customize, the commands run, the changes).
 

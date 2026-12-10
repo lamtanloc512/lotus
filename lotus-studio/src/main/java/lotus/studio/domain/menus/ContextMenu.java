@@ -41,4 +41,7 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The modes the next request may run in, from the composer's mode chip. */
   public record ModePick() implements Target {}
+
+  /** The Agent view header's + menu: an MCP server to add, or the Skills & MCP page. */
+  public record AddToAgent() implements Target {}
 }

@@ -83,7 +83,19 @@ Claude Code sống ngắn và đăng nhập qua `mcp_authenticate` với một t
 `studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
 `studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
 
+Agent view và sidebar của nó (ADR [0114](../adr/0114-agent-chat-look.vi.md)): phía Agent của title
+bar hiện các session của thư mục trong một sidebar riêng (New Session, mỗi project cùng các session
+và tuổi của chúng, Show more) và cuộc trò chuyện trải hết card nội dung, như Agent view của Lotuspad:
+một header gồm thư mục, tiêu đề session kèm cây bút để đổi tên, số context mở phần tổng quan và một
+menu +; cột rộng tối đa 880 px và composer rộng 912 px bên dưới. Panel bên phải của nó là phần tổng
+quan của session (các thông số của session và plan mới nhất); mỗi view giữ panel của riêng mình đang
+mở hay đóng, nên quay lại Editor view thì chat vẫn nằm cạnh editor như lúc rời đi. Parity scene
+`AGENT_SIDEBAR` và `AGENT_VIEW`, sáng và tối. Ảnh: `studio-agent-sidebar`, `studio-agent-sidebar-more`,
+`studio-agent-view`, `studio-agent-view-open`, `studio-agent-view-overview`,
+`studio-agent-view-rename`, `studio-agent-view-dark`, `studio-agent-view-editor`.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
 được, bản review cả session do agent viết, phần còn lại của các lệnh agent trong palette, câu hỏi
-nhiều lựa chọn, và parity scene.
+nhiều lựa chọn, các tab session và History trên title bar của Agent view, và phần còn lại của tổng
+quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh đã chạy, các thay đổi).
 

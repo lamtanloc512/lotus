@@ -69,6 +69,26 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
+  /** The Rename Session dialog opened on session {@code id}, its title typed in. */
+  record Rename(String id) implements AgentMessage {
+    public Rename {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** {@code title} typed in the open Rename Session dialog. */
+  record RenameTitle(String title) implements AgentMessage {
+    public RenameTitle {
+      Objects.requireNonNull(title, "title");
+    }
+  }
+
+  /** The title typed in the Rename Session dialog kept, unless blank, and the dialog closed. */
+  record SaveTitle() implements AgentMessage {}
+
+  /** The Rename Session dialog closed, the title as it was. */
+  record CancelRename() implements AgentMessage {}
+
   /** The session shown closed; the last one is never closed. */
   record Close(String id) implements AgentMessage {
     public Close {

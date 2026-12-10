@@ -40,6 +40,10 @@ import lotus.studio.domain.window.Sidebars;
  *     rather than the Editor view
  * @param sidebar the Agent view's sidebar width, within {@link Sidebars#MIN} and {@link
  *     Sidebars#MAX}
+ * @param right whether the Agent view shows its right-hand panel, the session's overview; the
+ *     Editor view's is {@link #beside}, so each view brings back its own
+ * @param renaming the session whose title is being edited and the title typed so far, while the
+ *     Rename Session dialog is open
  */
 public record Agent(
     List<Session> sessions,
@@ -55,7 +59,9 @@ public record Agent(
     Set<String> flipped,
     SessionLibrary library,
     boolean view,
-    int sidebar) {
+    int sidebar,
+    boolean right,
+    Optional<Renaming> renaming) {
 
   /** The Agent view's sidebar width until the user drags it (ADR 0114). */
   public static final int SIDEBAR = 280;
@@ -69,6 +75,7 @@ public record Agent(
     Objects.requireNonNull(cards, "cards");
     Objects.requireNonNull(flipped, "flipped");
     Objects.requireNonNull(library, "library");
+    Objects.requireNonNull(renaming, "renaming");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
@@ -96,7 +103,9 @@ public record Agent(
         Set.of(),
         SessionLibrary.EMPTY,
         false,
-        SIDEBAR);
+        SIDEBAR,
+        false,
+        Optional.empty());
   }
 
   /** The session shown. */
@@ -144,7 +153,9 @@ public record Agent(
         flipped,
         library,
         view,
-        sidebar);
+        sidebar,
+        right,
+        renaming);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -170,7 +181,7 @@ public record Agent(
     int now = index < current ? current - 1 : Math.min(current, list.size() - 1);
     return new Agent(
         list, now, map, mode, model, effort, ready, made, beside, cards, flipped, library, view,
-        sidebar);
+        sidebar, right, renaming);
   }
 
   /** {@code text} typed in the session shown. */
@@ -191,7 +202,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, map, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar);
+        view, sidebar, right, renaming);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -213,7 +224,9 @@ public record Agent(
         flipped,
         library,
         view,
-        sidebar);
+        sidebar,
+        right,
+        renaming);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -223,7 +236,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, m, e, ready, made, beside, cards, flipped, library, view,
-        sidebar);
+        sidebar, right, renaming);
   }
 
   /** {@code s} in place of the session with its id; as is when no session has it. */
@@ -233,7 +246,7 @@ public record Agent(
         ? this
         : new Agent(
             list, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar);
+            library, view, sidebar, right, renaming);
   }
 
   /** Whether a model is ready to run a request at all. */
@@ -242,7 +255,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, r, made, beside, cards, flipped,
-            library, view, sidebar);
+            library, view, sidebar, right, renaming);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
@@ -251,7 +264,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, shown, cards, flipped,
-            library, view, sidebar);
+            library, view, sidebar, right, renaming);
   }
 
   /** The Agent view shown, or the Editor view. */
@@ -260,7 +273,47 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, shown, sidebar);
+            library, shown, sidebar, right, renaming);
+  }
+
+  /** Whether the Agent view shows its right-hand panel, the session's overview. */
+  public Agent right(boolean shown) {
+    return shown == right
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, shown, renaming);
+  }
+
+  /** Whether the view shown has its right-hand panel open: the overview, or the chat beside. */
+  public boolean rightShown() {
+    return view ? right : beside;
+  }
+
+  /**
+   * The Rename Session dialog open on session {@code id} with {@code title} typed, or closed when
+   * empty; as is when no session has that id.
+   */
+  public Agent renaming(Optional<Renaming> r) {
+    if (r.equals(renaming) || r.filter(x -> indexOf(x.session()) < 0).isPresent()) {
+      return this;
+    }
+    return new Agent(
+        sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+        library, view, sidebar, right, r);
+  }
+
+  /**
+   * A session's title being edited in the Rename Session dialog.
+   *
+   * @param session the session's id
+   * @param title the title typed so far
+   */
+  public record Renaming(String session, String title) {
+    public Renaming {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(title, "title");
+    }
   }
 
   /** The Agent view's sidebar {@code width} wide, kept within its least and most. */
@@ -270,7 +323,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, w);
+            library, view, w, right, renaming);
   }
 
   /**
@@ -299,7 +352,9 @@ public record Agent(
         flipped,
         l,
         view,
-        sidebar);
+        sidebar,
+        right,
+        renaming);
   }
 
   /**
@@ -327,7 +382,9 @@ public record Agent(
         flipped,
         library,
         view,
-        sidebar);
+        sidebar,
+        right,
+        renaming);
   }
 
   /** What the user picked so far on the question call {@code call}. */
@@ -348,13 +405,13 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, map, flipped, library,
-        view, sidebar);
+        view, sidebar, right, renaming);
   }
 
   private Agent withCurrent(int i) {
     return new Agent(
         sessions, i, drafts, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar);
+        view, sidebar, right, renaming);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */
@@ -399,7 +456,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, set, library,
-        view, sidebar);
+        view, sidebar, right, renaming);
   }
 
   /**

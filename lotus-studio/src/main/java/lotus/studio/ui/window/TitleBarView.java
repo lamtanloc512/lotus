@@ -4,11 +4,13 @@ import lotus.api.Align;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Platform;
+import lotus.api.Style;
 import lotus.desktop.WindowOptions.Titlebar;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.menus.ContextMenu;
@@ -22,8 +24,9 @@ import lotus.studio.ui.pickers.TitlePickerView;
  * The bar at the window's top: room for the window buttons on macOS, the sidebar toggle, open
  * folder and settings, the Agent and Editor switch with the view shown chosen, the project and its
  * branch, the open files as tab pills (none while the editor is split: each pane has its own
- * strip), new file, and at the right the editor layout and the right-hand panel's buttons. The
- * whole bar drags the window. Pure view.
+ * strip), new file, and at the right the editor layout and the right-hand panel's buttons, the
+ * latter tinted while its panel is open. In the Agent view no file tabs and no editor layout, and +
+ * starts a session. The whole bar drags the window. Pure view.
  */
 public final class TitleBarView {
 
@@ -45,11 +48,18 @@ public final class TitleBarView {
         k.segmented(
             k.segment("Agent", s.agent().view(), (Message) new WindowMessage.ShowAgent()),
             k.segment("Editor", !s.agent().view(), (Message) new WindowMessage.ShowEditor()));
+    boolean agent = s.agent().view();
     var e = s.editors();
     Node<Message> middle =
-        e.tabs().isEmpty() || e.panes().split() || !s.inUse().options().bool("tab_bar.show")
+        agent
+                || e.tabs().isEmpty()
+                || e.panes().split()
+                || !s.inUse().options().bool("tab_bar.show")
             ? ui.row()
             : PaneView.titleStrip(s, k, e.panes().focusedLeaf());
+    var right =
+        k.iconButton(
+            Icons.PANEL_RIGHT, new WindowMessage.ToggleRight(), Kit.Size.SM, "Right Panel");
     return ui.row(
             left.gap(t.space(0.5f)).align(Align.CENTER),
             ui.row().width(t.space(2)),
@@ -57,16 +67,23 @@ public final class TitleBarView {
             TitlePickerView.buttons(s, k),
             ui.row().width(t.space(1)),
             middle,
-            k.iconButton(Icons.PLUS, (Message) new EditorMessage.New(), Kit.Size.SM, "New File"),
+            agent
+                ? k.iconButton(
+                    Icons.PLUS, (Message) new AgentMessage.NewSession(), Kit.Size.SM, "New Session")
+                : k.iconButton(
+                    Icons.PLUS, (Message) new EditorMessage.New(), Kit.Size.SM, "New File"),
             ui.row(),
             ui.spacer(),
-            k.iconMenuButton(
-                Icons.COLUMNS_2,
-                at -> (Message) new MenuMessage.Show(new ContextMenu.Layout(), at),
-                Kit.Size.SM,
-                "Editor Layout"),
-            k.iconButton(
-                Icons.PANEL_RIGHT, new WindowMessage.ToggleRight(), Kit.Size.SM, "Right Panel"),
+            agent
+                ? ui.row()
+                : k.iconMenuButton(
+                    Icons.COLUMNS_2,
+                    at -> (Message) new MenuMessage.Show(new ContextMenu.Layout(), at),
+                    Kit.Size.SM,
+                    "Editor Layout"),
+            s.agent().rightShown()
+                ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown()))
+                : right,
             ui.row().width(t.space(1)))
         .gap(t.space(1))
         .align(Align.CENTER)

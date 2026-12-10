@@ -25,6 +25,9 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindRules;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.ui.agent.AgentView;
 
 /**
@@ -54,6 +57,7 @@ public final class MenuView {
       case ContextMenu.Plus p -> plus(s);
       case ContextMenu.Usage u -> usage(s);
       case ContextMenu.ModePick m -> modes(s);
+      case ContextMenu.AddToAgent a -> addToAgent();
     };
   }
 
@@ -205,6 +209,19 @@ public final class MenuView {
     out.add(
         command(s, "agent.new-session", "New session", new AgentMessage.NewSession())
             .icon(Icons.PLUS));
+    return out;
+  }
+
+  /**
+   * What may be added for the agent: an MCP server, or the page of every server, skill and more.
+   */
+  private static List<MenuEntry<Message>> addToAgent() {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Add for the agent"));
+    out.add(item("MCP Server…", new SetupMessage.Add()).icon(Icons.SERVER));
+    out.add(
+        item("Skills & MCP…", new SettingsMessage.ShowAt(Setting.Section.SETUP))
+            .icon(Icons.SPARKLES));
     return out;
   }
 
