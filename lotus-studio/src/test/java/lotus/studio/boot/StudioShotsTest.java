@@ -274,8 +274,8 @@ class StudioShotsTest {
       app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-editor", app, text);
+      app.send(new ThemeMessage.Show()).settle();
       app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
-      app.send(new ThemeMessage.Close()).settle();
       app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-panels-dark", app, text);
       app.type("save").settle().advance(Duration.ofSeconds(1)).settle();
