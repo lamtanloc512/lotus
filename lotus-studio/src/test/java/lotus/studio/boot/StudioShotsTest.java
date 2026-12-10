@@ -229,12 +229,12 @@ class StudioShotsTest {
       app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree", app, text);
-      app.rightClick("pom.xml").settle().advance(Duration.ofSeconds(1)).settle();
+      PanelRows.rightClick(app, "pom.xml").advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-menu", app, text);
       app.clickOn("Rename…").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-rename", app, text);
       app.key("escape").settle();
-      app.rightClick("pom.xml").settle().clickOn("Delete…").settle();
+      PanelRows.rightClick(app, "pom.xml").clickOn("Delete…").settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-delete", app, text);
       app.clickOn("Cancel").settle().advance(Duration.ofSeconds(1)).settle();
