@@ -703,9 +703,9 @@ final class Menus {
                 () -> {
                   env.agent().discard(file); // what the model remembers of it goes with it
                   env.sessions().delete(file);
-                  return true;
+                  return 0L;
                 },
-                r -> new Harness.Kept(r)));
+                r -> new Harness.Kept("", r)));
       }
       case Done(var what, var result) ->
           result.fold(

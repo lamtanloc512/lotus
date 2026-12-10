@@ -157,6 +157,10 @@ public final class Icons {
   public static final Icon CIRCLE =
       Icon.lucide("circle", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0");
 
+  /** Lucide {@code circle-plus}: start something new. */
+  public static final Icon CIRCLE_PLUS =
+      Icon.lucide("circle-plus", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M8 12h8", "M12 8v8");
+
   /** Lucide {@code circle-x}: an error. */
   public static final Icon CIRCLE_X =
       Icon.lucide("circle-x", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "m15 9-6 6", "m9 9 6 6");

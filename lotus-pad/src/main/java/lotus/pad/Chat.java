@@ -151,6 +151,14 @@ record Chat(
     return session + ":turn:" + index;
   }
 
+  /**
+   * The key of project {@code project}'s list of sessions in the sidebar: turned, it shows more of
+   * them ({@link ProjectSessions}).
+   */
+  static String sessions(Path project) {
+    return "sessions:" + project;
+  }
+
   /** The key of the thinking at item {@code index} of session {@code session}. */
   static String thought(String session, int index) {
     return session + ":thought:" + index;

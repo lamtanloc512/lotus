@@ -1033,9 +1033,9 @@ class HarnessTest {
   @Example
   void theSidePanelCollapsesAndSessionsStaySeparate() {
     var app = harness(new Scripted());
-    assertThat(app.dump()).contains("text \"PROJECTS\"").doesNotContain("text \"SESSIONS\"");
+    assertThat(app.dump()).contains("text \"Projects\"").doesNotContain("text \"SESSIONS\"");
     app.key("mod-b").frame();
-    assertThat(app.dump()).doesNotContain("text \"PROJECTS\"");
+    assertThat(app.dump()).doesNotContain("text \"Projects\"");
     app.key("mod-b").frame();
     app.type("first").key("enter").settle();
     app.key("mod-n").settle();
@@ -1747,7 +1747,7 @@ class HarnessTest {
     assertThat(app.state().harness().layout().tabs()).doesNotContain(first);
     app.send(new Menus.ShowMenu(new Menus.History(), new Anchor(500, 10, 1300, 820, 28, 28)))
         .settle();
-    app.press("first").settle();
+    Pressing.visible(app, "first").settle();
     assertThat(app.state().harness().layout().tabs()).contains(first);
     assertThat(app.state().harness().session().title()).isEqualTo("first");
   }
@@ -1780,11 +1780,8 @@ class HarnessTest {
     assertThat(app.state().harness().session().title()).isEqualTo("New session");
 
     var restarted = harness(new Scripted(), store);
-    restarted
-        .send(new Menus.ShowMenu(new Menus.History(), tabMenu.at()))
-        .settle()
-        .press("Đã sửa lời chào")
-        .settle();
+    restarted.send(new Menus.ShowMenu(new Menus.History(), tabMenu.at())).settle();
+    Pressing.visible(restarted, "Đã sửa lời chào").settle();
     assertThat(restarted.state().harness().session().title()).isEqualTo("Đã sửa lời chào");
     assertThat(restarted.state().harness().library().files()).containsValue(file);
     assertThat(restarted.dump()).contains("Đã sửa lời chào", "Say new");
