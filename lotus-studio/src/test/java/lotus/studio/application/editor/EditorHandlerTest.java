@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Change;
@@ -22,6 +23,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.settings.Settings;
@@ -52,6 +54,16 @@ class EditorHandlerTest {
         .toList();
   }
 
+  /**
+   * {@code msg}, a save, which first reads the {@code .editorconfig}, then the answer of an empty
+   * one.
+   */
+  private Next<Studio, Message> writes(Studio s, EditorMessage msg, boolean thenClose) {
+    var first = send(s, msg);
+    assertThat(asked(first)).containsExactly(new ReadEditorConfig(FILE));
+    return send(first.state(), new EditorMessage.Configured(FILE, Map.of(), thenClose));
+  }
+
   private Studio open() {
     var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
     return send(
@@ -79,7 +91,7 @@ class EditorHandlerTest {
   @Example
   void savingWritesOnlyEditsInTheFilesOwnLineBreaks() {
     assertThat(asked(send(open(), new EditorMessage.Save()))).isEmpty();
-    assertThat(asked(send(edited(), new EditorMessage.Save())))
+    assertThat(asked(writes(edited(), new EditorMessage.Save(), false)))
         .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
   }
 
@@ -96,7 +108,7 @@ class EditorHandlerTest {
     var dropped = send(asking, new EditorMessage.Answer(EditorMessage.Choice.DISCARD)).state();
     assertThat(dropped.editors().tabs()).isEmpty();
 
-    var saving = send(asking, new EditorMessage.Answer(EditorMessage.Choice.SAVE));
+    var saving = writes(asking, new EditorMessage.Answer(EditorMessage.Choice.SAVE), true);
     assertThat(asked(saving)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
     var closed =
         send(saving.state(), new EditorMessage.Written(FILE, Result.ok(Rope.of("abc")), true))
@@ -178,7 +190,7 @@ class EditorHandlerTest {
     var kept = send(asking, new EditorMessage.Resolve(FILE, EditorMessage.DiskChoice.KEEP)).state();
     assertThat(doc(kept).text()).isEqualTo(Rope.of("abc"));
     assertThat(doc(kept).onDisk()).isEqualTo(OnDisk.SAME);
-    assertThat(asked(send(kept, new EditorMessage.Save())))
+    assertThat(asked(writes(kept, new EditorMessage.Save(), false)))
         .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
   }
 
@@ -195,7 +207,7 @@ class EditorHandlerTest {
     var gone = reread(open(), Optional.empty());
     assertThat(doc(gone).onDisk()).isInstanceOf(OnDisk.Gone.class);
     assertThat(doc(gone).text()).isEqualTo(Rope.of("ab"));
-    assertThat(asked(send(gone, new EditorMessage.Save())))
+    assertThat(asked(writes(gone, new EditorMessage.Save(), false)))
         .containsExactly(new WriteFile(FILE, Rope.of("ab"), "\r\n", "UTF-8"));
   }
 
@@ -203,5 +215,71 @@ class EditorHandlerTest {
   void aFailedRereadLeavesTheTab() {
     var s = edited();
     assertThat(send(s, new EditorMessage.Reread(FILE, Result.err("denied"))).state()).isEqualTo(s);
+  }
+
+  @Example
+  void aSaveMakesTheFixesTheSettingsAndTheEditorconfigAskAndShowsThem() {
+    var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().finalNewline(true));
+    var s = edited().settings(settings);
+    s = s.editors(EditorRules.edited(s.editors(), FILE, Rope.of("abc  ")));
+    var config = Map.of("trim_trailing_whitespace", "true", "end_of_line", "lf");
+    var write = send(s, new EditorMessage.Configured(FILE, config, false));
+    assertThat(asked(write)).containsExactly(new WriteFile(FILE, Rope.of("abc\n"), "\n", "UTF-8"));
+    assertThat(doc(write.state()).text()).isEqualTo(Rope.of("abc\n"));
+  }
+
+  @Example
+  void formatOnSaveAsksTheFormatterAndTakesItsTextWhenTheTabHasNotMoved() {
+    var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().format(true));
+    var s = edited().settings(settings);
+    var format = send(s, new EditorMessage.Configured(FILE, Map.of(), false));
+    assertThat(asked(format))
+        .containsExactly(new FormatText(FILE, Rope.of("abc"), doc(s).indent()));
+    var formatted =
+        send(
+            s,
+            new EditorMessage.Formatted(
+                FILE, Rope.of("abc"), Map.of(), false, Result.ok(Optional.of(Rope.of("ABC")))));
+    assertThat(asked(formatted))
+        .containsExactly(new WriteFile(FILE, Rope.of("ABC"), "\r\n", "UTF-8"));
+    var none =
+        send(
+            s,
+            new EditorMessage.Formatted(
+                FILE, Rope.of("abc"), Map.of(), false, Result.ok(Optional.empty())));
+    assertThat(asked(none)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
+    var late =
+        send(
+            s,
+            new EditorMessage.Formatted(
+                FILE, Rope.of("older"), Map.of(), false, Result.ok(Optional.of(Rope.of("X")))));
+    assertThat(asked(late)).containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
+  }
+
+  @Example
+  void anAutosaveWritesTheTextAsItIsOnlyWhileItStillHoldsIt() {
+    var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().trim(true));
+    var s = edited().settings(settings);
+    assertThat(asked(send(s, new EditorMessage.Autosave(FILE, Rope.of("abc")))))
+        .containsExactly(new WriteFile(FILE, Rope.of("abc"), "\r\n", "UTF-8"));
+    assertThat(asked(send(s, new EditorMessage.Autosave(FILE, Rope.of("ab"))))).isEmpty();
+  }
+
+  @Example
+  void aFileOpenedTakesTheIndentAndLineBreakItsEditorconfigNames() {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var read =
+        send(
+            s,
+            new EditorMessage.Read(
+                FILE, Result.ok(new Contents.Text(Rope.of("ab"), "\n", "UTF-8"))));
+    assertThat(asked(read)).containsExactly(new ReadEditorConfig(FILE));
+    var shaped =
+        send(
+            read.state(),
+            new EditorMessage.Shaped(
+                FILE, Result.ok(Map.of("indent_style", "tab", "end_of_line", "crlf"))));
+    assertThat(doc(shaped.state()).indent().tabs()).isTrue();
+    assertThat(doc(shaped.state()).eol()).isEqualTo("\r\n");
   }
 }

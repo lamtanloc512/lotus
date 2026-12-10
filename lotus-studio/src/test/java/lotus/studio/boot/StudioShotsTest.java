@@ -29,6 +29,7 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
@@ -241,6 +242,59 @@ class StudioShotsTest {
       app.clickOn("react").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-libraries", app, text);
       try (var walk = Files.walk(node)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * The Settings page: General, Editor with trimming on, Panels in a dark look, and a search; then
+   * the window as a quit left it, brought back at the next launch with its unsaved file.
+   */
+  @Test
+  void settingsShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings", app, text);
+      app.clickOn("Editor").settle();
+      app.send(new SettingsMessage.Set("remove_trailing_whitespace_on_save", "true")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-editor", app, text);
+      app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
+      app.send(new ThemeMessage.Close()).settle();
+      app.clickOn("Panels").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-panels-dark", app, text);
+      app.type("save").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-search", app, text);
+      app.key("escape").settle();
+      var scratch = Files.createTempDirectory("studio-left").toRealPath();
+      var notes = scratch.resolve("notes.md");
+      Files.writeString(notes, "# Notes\n\nkept across launches\n");
+      app.send(new FilesMessage.Open(scratch)).settle();
+      app.send(new FilesMessage.Select(notes)).settle();
+      app.key("down").key("down").type("Unsaved: ").settle();
+      app.key("mod-q").settle();
+      var next =
+          Headless.start(programs.get(), Size.of(1000, 700), text, Platform.MAC)
+              .settle()
+              .advance(Duration.ofSeconds(1))
+              .settle();
+      write(out, "studio-restored", next, text);
+      try (var walk = Files.walk(scratch)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }

@@ -2,6 +2,7 @@ package lotus.studio.ui.settings;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Color;
@@ -19,13 +20,14 @@ import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.ui.common.Picking;
 
 /**
  * The Settings page drawn over the window while it is open: the sections and a search on the left,
  * the section's settings (or what the search finds) by group on the right, each a row with its
  * name, a line on what it does and its control: a switch, or segments for a few choices. A setting
- * applies as it is set. General also shows the colour theme worn, with Select Color Theme. Escape
- * or a press beside it closes it. Pure view.
+ * applies as it is set. General also shows the colour theme worn, with Select Color Theme. The
+ * search takes focus when the page opens; Escape or a press beside it closes the page. Pure view.
  */
 public final class SettingsView {
 
@@ -54,8 +56,13 @@ public final class SettingsView {
               .key(section.name()));
     }
     var search =
-        k.input(page.query(), "Search settings…", SettingsMessage.Search::new, Kit.Size.SM)
-            .onKey("escape", (Message) new SettingsMessage.Search(""));
+        Picking.<Message>field(
+            k,
+            page.query(),
+            "Search settings…",
+            SettingsMessage.Search::new,
+            Map.of("escape", new SettingsMessage.Close()),
+            "settings-search");
     var side =
         ui.column(
                 ui.row(

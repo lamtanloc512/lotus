@@ -59,7 +59,7 @@ class StudioAppTest {
     assertThat(Files.exists(folder.settings())).isFalse();
     app.key("enter").settle();
     assertThat(app.state().picker()).isEmpty();
-    assertThat(Files.readString(folder.settings())).isEqualTo("theme=" + worn.print() + "\n");
+    assertThat(Files.readString(folder.settings())).startsWith("theme=" + worn.print() + "\n");
     assertThat(programs.get().init().settings().theme()).isEqualTo(worn);
   }
 

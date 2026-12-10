@@ -118,6 +118,9 @@ public final class WorkspaceRules {
       var caret = at(text, kept.caret(), kept.caret());
       int i = open(tabs, kept.file());
       if (i >= 0 && tabs.get(i) instanceof Tab.Doc d) {
+        if (d.caret().index() == kept.caret()) {
+          caret = at(text, d.caret().anchor(), kept.caret());
+        }
         tabs.set(i, d.text(text).caret(caret));
       } else if (i < 0) {
         var disk = k.disk();
