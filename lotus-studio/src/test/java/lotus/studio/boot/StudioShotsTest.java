@@ -112,6 +112,13 @@ class StudioShotsTest {
                   "s1", new AgentEvent.ToolResult("c1", "12 lines", AgentEvent.Outcome.DONE)))
           .settle();
       write(out, "studio-agent", app, text);
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.ToolCall("c2", "run_command", "mvn verify", "")))
+          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r1", java.util.List.of("c2"))))
+          .settle();
+      write(out, "studio-agent-asking", app, text);
     }
   }
 
