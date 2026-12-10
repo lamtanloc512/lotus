@@ -39,4 +39,9 @@ public record StudioHome(Path root) {
   public Path themes() {
     return root.resolve("themes");
   }
+
+  /** The folder of installed extensions, one folder each and their index. */
+  public Path extensions() {
+    return root.resolve("extensions");
+  }
 }

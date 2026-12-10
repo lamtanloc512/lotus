@@ -10,6 +10,7 @@ import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.extensions.ExtensionsMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
@@ -17,6 +18,8 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.markdown.PreviewMessage;
+import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
@@ -115,6 +118,40 @@ public final class StudioCommands {
               "Close Pane",
               "View",
               s -> split(s, new PanesMessage.CloseFocused())),
+          Command.<Studio, Message>when(
+              "markdown.preview-side",
+              "Open Markdown Preview to the Side",
+              "View",
+              s ->
+                  s.editors()
+                      .current()
+                      .filter(PreviewRules::markdown)
+                      .map(t -> new PreviewMessage.Open())),
+          Command.<Studio, Message>when(
+              "markdown.preview-close",
+              "Close Markdown Preview",
+              "View",
+              s -> s.preview().open() ? Optional.of(new PreviewMessage.Close()) : Optional.empty()),
+          Command.<Studio, Message>send(
+              "extensions.browse",
+              "Browse Color Themes on Open VSX…",
+              "Extensions",
+              new ExtensionsMessage.Browse()),
+          Command.<Studio, Message>send(
+              "extensions.install-file",
+              "Install Extension from File…",
+              "Extensions",
+              new ExtensionsMessage.InstallFile()),
+          Command.<Studio, Message>send(
+              "extensions.install-folder",
+              "Install Extension from Folder…",
+              "Extensions",
+              new ExtensionsMessage.InstallFolder()),
+          Command.<Studio, Message>send(
+              "extensions.manage",
+              "Show Installed Extensions…",
+              "Extensions",
+              new ExtensionsMessage.Manage()),
           Command.<Studio, Message>send(
               "view.terminal", "Toggle Terminal", "View", new TerminalMessage.Toggle()),
           Command.<Studio, Message>send(
@@ -211,6 +248,7 @@ public final class StudioCommands {
           List.of(
               "view.previous-pane", "mod-k mod-left|mod-k mod-up", "mod-k mod-left|mod-k mod-up"),
           List.of("view.close-pane", "ctrl-alt-backslash", "ctrl-alt-backslash"),
+          List.of("markdown.preview-side", "mod-k v", "mod-k v"),
           List.of("view.terminal", "ctrl-backquote", "ctrl-backquote"),
           List.of("terminal.new", "ctrl-shift-backquote", "ctrl-shift-backquote"),
           List.of("task.run", "mod-shift-r", "mod-shift-r"),
