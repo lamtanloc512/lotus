@@ -49,6 +49,8 @@ public final class SettingsCatalog {
     var g = Setting.Section.GENERAL;
     var e = Setting.Section.EDITOR;
     var p = Setting.Section.PANELS;
+    var a = Setting.Section.APPEARANCE;
+    var v = Setting.Section.GIT;
     var out = new ArrayList<Setting>();
     out.add(
         flag(
@@ -105,6 +107,39 @@ public final class SettingsCatalog {
             "A file deleted on disk closes its tab, unless it holds unsaved changes.",
             s -> s.closing().closeOnDelete(),
             (s, x) -> s.closing(s.closing().closeOnDelete(x))));
+    out.add(
+        new Setting(
+            "buffer_font_size",
+            a,
+            "Buffer font",
+            "Code size",
+            "The size of code in editors and diffs.",
+            new Setting.Number(Viewing.MIN_SIZE, Viewing.MAX_SIZE, 1),
+            String.valueOf(Viewing.DEFAULT.codeSize()),
+            s -> String.valueOf(s.viewing().codeSize()),
+            (s, x) -> s.viewing(s.viewing().codeSize(Integer.parseInt(x)))));
+    out.add(
+        choice(
+            "soft_wrap",
+            e,
+            "Wrapping",
+            "Soft wrap",
+            "Long lines go on in rows below, at the editor's width.",
+            List.of(
+                new Setting.Option("none", "None"),
+                new Setting.Option("editor_width", "Editor width")),
+            s -> s.viewing().wrap() ? "editor_width" : "none",
+            (s, x) -> s.viewing(s.viewing().wrap(x.equals("editor_width")))));
+    out.add(
+        choice(
+            "minimap.show",
+            e,
+            "Minimap",
+            "Show minimap",
+            "A miniature of the file at the editor's right, to see and drag through it.",
+            List.of(new Setting.Option("always", "Always"), new Setting.Option("never", "Never")),
+            s -> s.viewing().minimap() ? "always" : "never",
+            (s, x) -> s.viewing(s.viewing().minimap(x.equals("always")))));
     out.add(
         choice(
             "format_on_save",
@@ -166,6 +201,15 @@ public final class SettingsCatalog {
                 + " External Libraries.",
             Settings::nodeModules,
             Settings::nodeModules));
+    out.add(
+        flag(
+            "git.inline_blame.enabled",
+            v,
+            "Inline blame",
+            "Inline blame",
+            "Who last changed the caret's line and when, faintly after it, in a git repository.",
+            s -> s.viewing().blame(),
+            (s, x) -> s.viewing(s.viewing().blame(x))));
     return List.copyOf(out);
   }
 

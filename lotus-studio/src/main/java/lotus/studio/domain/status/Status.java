@@ -10,6 +10,7 @@ import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
 import lotus.studio.domain.encoding.Encodings;
+import lotus.studio.domain.goline.GoLineMessage;
 import lotus.studio.domain.picture.PictureRules;
 
 /**
@@ -53,7 +54,7 @@ public final class Status {
         if (!selected.isEmpty()) {
           out.add(Fact.of("selection", selected));
         }
-        out.add(Fact.of("caret", caret(d)));
+        out.add(new Fact("caret", caret(d), Optional.of(new GoLineMessage.Show())));
         out.add(Fact.of("language", d.language().name()));
         if (!d.charset().equalsIgnoreCase("UTF-8")) {
           out.add(

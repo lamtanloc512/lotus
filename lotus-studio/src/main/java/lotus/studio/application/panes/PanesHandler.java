@@ -11,6 +11,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
+import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
 
@@ -43,6 +44,16 @@ public final class PanesHandler implements Handler<PanesMessage> {
           e.current().isEmpty()
               ? Next.of(s)
               : Next.of(s.editors(PanesRules.focused(e, p.splitFocused(axis))));
+      case PanesMessage.Layout(var count, var axis) ->
+          Next.of(
+              s.editors(
+                  PanesRules.focused(
+                      e,
+                      Panes.layout(
+                          count,
+                          axis,
+                          e.tabs().stream().map(Tab::file).toList(),
+                          p.focusedLeaf().shown()))));
       case PanesMessage.Focus(var leaf) -> Next.of(s.editors(PanesRules.focused(e, p.focus(leaf))));
       case PanesMessage.FocusNext(var delta) ->
           Next.of(s.editors(PanesRules.focused(e, p.focusNext(delta))));

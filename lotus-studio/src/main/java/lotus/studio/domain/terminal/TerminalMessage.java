@@ -51,6 +51,9 @@ public sealed interface TerminalMessage extends Message {
   /** End tab {@code id}'s program, keeping its tab. */
   record Stop(int id) implements TerminalMessage {}
 
+  /** Clear tab {@code id}'s screen and scrollback (Clear Terminal). */
+  record Clear(int id) implements TerminalMessage {}
+
   /** Tab {@code id}'s program started, as {@code program} (its file's name). */
   record Started(int id, String program) implements TerminalMessage {
     public Started {

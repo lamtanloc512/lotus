@@ -27,6 +27,7 @@ import lotus.studio.ui.git.GitPageView;
 import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.SymbolsView;
 import lotus.studio.ui.markdown.PreviewView;
+import lotus.studio.ui.menus.MenuView;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.search.SearchView;
 import lotus.studio.ui.settings.SettingsView;
@@ -95,6 +96,7 @@ public final class StudioView {
     FolderView.alert(s, k).ifPresent(l -> layers.add(l.key("panel-alert")));
     GitPageView.menu(s, k).ifPresent(l -> layers.add(l.key("git-menu")));
     GitDiffView.layer(s, k).ifPresent(l -> layers.add(l.key("git-diff")));
+    MenuView.layer(s, k).ifPresent(l -> layers.add(l.key("menu")));
     return keys(new Node.Box<>(Axis.STACK, List.copyOf(layers), Style.empty(), List.of()), s);
   }
 

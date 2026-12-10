@@ -1,5 +1,6 @@
 package lotus.studio.domain.commands;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -10,6 +11,7 @@ import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.encoding.EncodingMessage;
 import lotus.studio.domain.encoding.EncodingPicker;
@@ -21,12 +23,16 @@ import lotus.studio.domain.git.ChangesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.git.GitRules;
+import lotus.studio.domain.goline.GoLineMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
+import lotus.studio.domain.picture.PictureMessage;
+import lotus.studio.domain.picture.PictureRules;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -168,6 +174,14 @@ public final class StudioCommands {
                     new SettingsMessage.ShowAt(Setting.Section.APPEARANCE)),
                 Command.send("app.quit", "Quit", "App", new WorkspaceMessage.Quit()),
                 Command.when(
+                    "edit.copy-trimmed",
+                    "Copy and Trim",
+                    "Edit",
+                    s ->
+                        FindRules.doc(s)
+                            .filter(d -> d.caret().selected() > 0)
+                            .map(d -> new EditorMessage.CopyTrimmed())),
+                Command.when(
                     "find.show",
                     "Find and Replace…",
                     "Find",
@@ -213,6 +227,26 @@ public final class StudioCommands {
                     "Split Down",
                     "View",
                     s -> s.editors().current().map(t -> new PanesMessage.SplitPane(Axis.COLUMN))),
+                Command.send(
+                    "view.layout-single",
+                    "Single Pane",
+                    "View",
+                    new PanesMessage.Layout(1, Axis.ROW)),
+                Command.send(
+                    "view.layout-two-columns",
+                    "Two Columns",
+                    "View",
+                    new PanesMessage.Layout(2, Axis.ROW)),
+                Command.send(
+                    "view.layout-three-columns",
+                    "Three Columns",
+                    "View",
+                    new PanesMessage.Layout(3, Axis.ROW)),
+                Command.send(
+                    "view.layout-two-rows",
+                    "Two Rows",
+                    "View",
+                    new PanesMessage.Layout(2, Axis.COLUMN)),
                 Command.when(
                     "markdown.preview-side",
                     "Open Markdown Preview to the Side",
@@ -279,8 +313,111 @@ public final class StudioCommands {
                     "Previous Tab",
                     "View",
                     s -> PanesRules.cycled(s.editors(), -1).map(EditorMessage.Show::new)),
+                Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
+                Command.when(
+                    "view.minimap",
+                    "Toggle Minimap",
+                    "View",
+                    s ->
+                        Optional.of(
+                            new SettingsMessage.Set(
+                                "minimap.show",
+                                s.inUse().viewing().minimap() ? "never" : "always"))),
+                Command.when(
+                    "view.zoom-in",
+                    "Zoom In",
+                    "View",
+                    s ->
+                        Optional.of(
+                            picture(s)
+                                .<Message>map(f -> new PictureMessage.Zoom(f, 1))
+                                .orElse(new SettingsMessage.Zoom(1)))),
+                Command.when(
+                    "view.zoom-out",
+                    "Zoom Out",
+                    "View",
+                    s ->
+                        Optional.of(
+                            picture(s)
+                                .<Message>map(f -> new PictureMessage.Zoom(f, -1))
+                                .orElse(new SettingsMessage.Zoom(-1)))),
+                Command.when(
+                    "view.zoom-reset",
+                    "Reset Zoom",
+                    "View",
+                    s ->
+                        Optional.of(
+                            picture(s)
+                                .<Message>map(f -> new PictureMessage.Scale(f, PictureRules.FIT))
+                                .orElse(new SettingsMessage.Zoom(0)))),
+                Command.when(
+                    "view.wrap",
+                    "Toggle Word Wrap",
+                    "View",
+                    s ->
+                        Optional.of(
+                            new SettingsMessage.Set(
+                                "soft_wrap",
+                                s.inUse().viewing().wrap() ? "none" : "editor_width"))),
                 Command.send(
                     "view.theme-selector", "Select Color Theme…", "View", new ThemeMessage.Show()),
+                Command.when(
+                    "view.syntax-from-theme",
+                    "Use Tab's Theme for Syntax Colours",
+                    "View",
+                    s -> doc(s, new EditorMessage.UseSyntax())),
+                Command.when(
+                    "tab.close-others",
+                    "Close Other Tabs",
+                    "Tab",
+                    s ->
+                        s.editors()
+                            .current()
+                            .filter(t -> s.editors().tabs().size() > 1)
+                            .map(t -> new EditorMessage.CloseOthers(t.file()))),
+                Command.when(
+                    "edit.context-menu",
+                    "Open Context Menu at the Caret",
+                    "Edit",
+                    s ->
+                        FindRules.doc(s)
+                            .flatMap(d -> s.lsp().caretAt())
+                            .map(at -> new MenuMessage.AtCaret())),
+                Command.when(
+                    "tab.close-left",
+                    "Close Tabs to the Left",
+                    "Tab",
+                    s ->
+                        s.editors()
+                            .current()
+                            .filter(t -> !EditorRules.beside(s.editors(), t.file(), true).isEmpty())
+                            .map(t -> new EditorMessage.CloseBeside(t.file(), true))),
+                Command.when(
+                    "tab.close-right",
+                    "Close Tabs to the Right",
+                    "Tab",
+                    s ->
+                        s.editors()
+                            .current()
+                            .filter(
+                                t -> !EditorRules.beside(s.editors(), t.file(), false).isEmpty())
+                            .map(t -> new EditorMessage.CloseBeside(t.file(), false))),
+                Command.when(
+                    "tab.close-clean",
+                    "Close Saved Tabs",
+                    "Tab",
+                    s ->
+                        s.editors().tabs().isEmpty()
+                            ? Optional.empty()
+                            : Optional.of(new EditorMessage.CloseSaved())),
+                Command.when(
+                    "tab.close-all",
+                    "Close All Tabs",
+                    "Tab",
+                    s ->
+                        s.editors().tabs().isEmpty()
+                            ? Optional.empty()
+                            : Optional.of(new EditorMessage.CloseAll())),
                 Command.send(
                     "extensions.browse",
                     "Browse Color Themes on Open VSX…",
@@ -306,6 +443,14 @@ public final class StudioCommands {
                     "Show Last Tab",
                     "View",
                     s -> PanesRules.nth(s.editors(), -1).map(EditorMessage.Show::new)),
+                Command.when(
+                    "terminal.clear",
+                    "Clear Terminal",
+                    "Terminal",
+                    s ->
+                        s.terminals().open()
+                            ? s.terminals().shown().map(t -> new TerminalMessage.Clear(t.id()))
+                            : Optional.empty()),
                 Command.when(
                     "code.next-problem",
                     "Go to Next Problem",
@@ -416,6 +561,7 @@ public final class StudioCommands {
                     s -> doc(s, new LspMessage.Rename())),
                 Command.when(
                     "code.quick-fix", "Quick Fix…", "Code", s -> doc(s, new LspMessage.QuickFix())),
+                Command.when("go.line", "Go to Line…", "Go", s -> doc(s, new GoLineMessage.Show())),
                 Command.when(
                     "go.symbol-in-file",
                     "Go to Symbol in File…",
@@ -523,7 +669,19 @@ public final class StudioCommands {
                 List.of("go.symbol-in-project", "mod-t", "mod-t"),
                 List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),
                 List.of("code.forward", "ctrl-shift-minus", "ctrl-alt-shift-minus"),
-                List.of("code.previous-problem", "shift-f8", "shift-f8")));
+                List.of("code.previous-problem", "shift-f8", "shift-f8"),
+                List.of("go.line", "ctrl-g", "mod-g"),
+                List.of("view.close-panel", "escape", "escape"),
+                List.of("view.zoom-in", "mod-equal|mod-shift-equal", "mod-equal|mod-shift-equal"),
+                List.of("view.zoom-out", "mod-minus", "mod-minus"),
+                List.of("view.zoom-reset", "mod-0", "mod-0"),
+                List.of("view.wrap", "mod-k z", "mod-k mod-z|mod-k z"),
+                List.of("edit.context-menu", "shift-f10", "shift-f10"),
+                List.of("tab.close-others", "mod-alt-t", "mod-alt-t"),
+                List.of("tab.close-left", "mod-k e", "mod-k e"),
+                List.of("tab.close-right", "mod-k t", "mod-k t"),
+                List.of("tab.close-clean", "mod-k u", "mod-k u"),
+                List.of("tab.close-all", "mod-k w", "mod-k w")));
     for (int i = 1; i <= 9; i++) {
       out.add(List.of("view.tab-" + i, "ctrl-" + i, "alt-" + i));
       out.add(List.of("view.pane-" + i, "mod-" + i, ""));
@@ -574,6 +732,28 @@ public final class StudioCommands {
   /** {@code msg} when the editor is split into panes, for the commands that move between them. */
   private static Optional<Message> split(Studio s, Message msg) {
     return s.editors().panes().split() ? Optional.of(msg) : Optional.empty();
+  }
+
+  /**
+   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line or the
+   * find bar, the one shown first; nothing when none is open.
+   */
+  private static Optional<Message> panel(Studio s) {
+    if (s.editors().saveAs().isPresent()) {
+      return Optional.of(new EditorMessage.SaveAsCancel());
+    }
+    if (s.quickOpen().finder().isPresent()) {
+      return Optional.of(new QuickOpenMessage.Close());
+    }
+    if (s.goToLine().isPresent()) {
+      return Optional.of(new GoLineMessage.Close());
+    }
+    return s.find().bar().open() ? Optional.of(new FindMessage.Close()) : Optional.empty();
+  }
+
+  /** The picture shown, for the zoom commands, which zoom it in place of the code. */
+  private static Optional<Path> picture(Studio s) {
+    return s.editors().current().filter(t -> t instanceof Tab.Picture).map(Tab::file);
   }
 
   /** {@code msg} when a text file is shown, for the commands about its text. */

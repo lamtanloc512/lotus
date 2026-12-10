@@ -7,7 +7,6 @@ import java.util.function.Function;
 import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Anchor;
-import lotus.api.Axis;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
@@ -23,7 +22,8 @@ import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.git.GitPage;
 import lotus.studio.domain.git.GitPageMessage;
-import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.panes.PaneView;
@@ -72,9 +72,9 @@ public final class TitleBarView {
             ui.spacer(),
             k.iconMenuButton(
                 Icons.COLUMNS_2,
-                at -> (Message) new PanesMessage.SplitPane(Axis.ROW),
+                at -> (Message) new MenuMessage.Show(new ContextMenu.Layout(), at),
                 Kit.Size.SM,
-                "Split Right"),
+                "Editor Layout"),
             k.iconButton(
                 Icons.PANEL_RIGHT, new WindowMessage.ToggleRight(), Kit.Size.SM, "Right Panel"),
             ui.row().width(t.space(1)))

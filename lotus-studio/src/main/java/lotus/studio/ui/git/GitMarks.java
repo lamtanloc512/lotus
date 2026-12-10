@@ -69,7 +69,9 @@ public final class GitMarks {
    */
   public static Node.Editor<Message> blame(
       Node.Editor<Message> editor, Studio s, Tab.Doc d, Theme t) {
-    if (d.caret().selected() != 0 || editor.assist().ghost().isPresent()) {
+    if (!s.inUse().viewing().blame()
+        || d.caret().selected() != 0
+        || editor.assist().ghost().isPresent()) {
       return editor;
     }
     var commit = BlameRules.lineCommit(s.git(), d);

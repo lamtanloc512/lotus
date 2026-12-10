@@ -293,6 +293,29 @@ public final class SettingsView {
                               Kit.Size.SM))
                       .toList())
               .label(x.title());
+      case Setting.Number n ->
+          k.ui()
+              .row(
+                  k.iconButton(
+                          Icons.MINUS,
+                          (Message)
+                              new SettingsMessage.Set(
+                                  x.key(), String.valueOf(Integer.parseInt(value) - n.step())),
+                          Kit.Size.SM)
+                      .label("Decrease " + x.title()),
+                  k.ui()
+                      .row(k.text(value, Type.SM).color(k.theme().foreground()))
+                      .width(76)
+                      .align(Align.CENTER),
+                  k.iconButton(
+                          Icons.PLUS,
+                          (Message)
+                              new SettingsMessage.Set(
+                                  x.key(), String.valueOf(Integer.parseInt(value) + n.step())),
+                          Kit.Size.SM)
+                      .label("Increase " + x.title()))
+              .gap(k.theme().space(1))
+              .align(Align.CENTER);
     };
   }
 

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Anchor;
+import lotus.api.Axis;
 import lotus.api.Drag;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -41,6 +42,8 @@ import lotus.studio.domain.git.GitPageMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
@@ -422,6 +425,64 @@ class StudioShotsTest {
       app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled("dark-modern"))).settle();
       app.key("escape").settle();
       write(out, "studio-panes-dark", app, text);
+    }
+  }
+
+  /**
+   * Lotuspad's editor commands: Go to Line with a place typed, the editor's right-click menu, a
+   * tab's menu, the Editor Layout menu, three columns, and the code zoomed in and wrapped. Skipped
+   * without the property.
+   */
+  @Test
+  void commandsShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1200, 760), text, Platform.MAC).settle();
+      var here = Path.of("").toAbsolutePath();
+      var java = here.resolve("src/main/java/lotus/studio/domain/editor/Panes.java");
+      app.send(new FilesMessage.Open(here)).settle();
+      app.send(new EditorMessage.Open(here.resolve("pom.xml"))).settle();
+      app.send(new EditorMessage.Open(java)).settle();
+      app.key("ctrl-g").settle();
+      app.type("42:7").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-commands-go-to-line", app, text);
+      app.key("enter").settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Text(), new Anchor(520, 300, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-text-menu", app, text);
+      app.send(new MenuMessage.Close()).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.OnTab(java), new Anchor(500, 40, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-tab-menu", app, text);
+      app.send(new MenuMessage.Close()).settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Layout(), new Anchor(1080, 36, 1200, 760)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-layout-menu", app, text);
+      app.send(new MenuMessage.Pick(new PanesMessage.Layout(3, Axis.ROW)))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-commands-three-columns", app, text);
+      app.send(new PanesMessage.Layout(1, Axis.ROW)).settle();
+      app.key("mod-equal").key("mod-equal").key("mod-equal").settle();
+      app.key("mod-k").key("z").settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-commands-zoomed-wrapped", app, text);
+      app.key("mod-0").key("mod-k").key("z").settle();
     }
   }
 

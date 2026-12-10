@@ -9,9 +9,11 @@ import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Rope;
+import lotus.kit.SyntaxTheme;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
+import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
@@ -21,8 +23,11 @@ import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.SaveAs;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.editor.Untitled;
+import lotus.studio.domain.editor.text.CopyTrim;
+import lotus.studio.domain.editor.text.SelectedLines;
 import lotus.studio.domain.encoding.Encodings;
 import lotus.studio.domain.save.SaveRules;
+import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 
 /**
@@ -58,7 +63,8 @@ public final class EditorHandler implements Handler<EditorMessage> {
         WriteFile.class,
         RereadFile.class,
         ReadEditorConfig.class,
-        FormatText.class);
+        FormatText.class,
+        CopyText.class);
   }
 
   @Override
@@ -184,6 +190,54 @@ public final class EditorHandler implements Handler<EditorMessage> {
                       r -> new EditorMessage.Written(file, r, false)))
               : Next.of(s);
       case EditorMessage.Close(var file) -> close(s, file);
+      case EditorMessage.CloseOthers(var keep) ->
+          Next.of(s.editors(EditorRules.closeWhere(e, f -> !f.equals(keep))));
+      case EditorMessage.CloseBeside(var file, var left) -> {
+        var side = Set.copyOf(EditorRules.beside(e, file, left));
+        yield Next.of(s.editors(EditorRules.closeWhere(e, side::contains)));
+      }
+      case EditorMessage.CloseSaved() ->
+          Next.of(s.editors(EditorRules.closeWhere(e, f -> e.tab(f).filter(Tab::dirty).isEmpty())));
+      case EditorMessage.CloseAll() -> Next.of(s.editors(EditorRules.closeWhere(e, f -> true)));
+      case EditorMessage.CopyTrimmed() -> {
+        var d = FindRules.doc(s).filter(x -> x.caret().selected() > 0);
+        if (d.isEmpty()) {
+          yield Next.of(s.notice("Select some lines first to copy them"));
+        }
+        var text = d.get().text();
+        var caret = d.get().caret();
+        var trimmed = CopyTrim.of(SelectedLines.of(text, caret.start(), caret.end()).in(text));
+        long n = trimmed.lines().count();
+        yield Next.of(s, Requests.ask(new CopyText(trimmed), r -> new EditorMessage.Copied(r, n)));
+      }
+      case EditorMessage.Copied(var copied, var lines) ->
+          Next.of(
+              copied.fold(
+                  ok ->
+                      s.notice(
+                          "Copied "
+                              + lines
+                              + (lines == 1 ? " line" : " lines")
+                              + " without their indentation"),
+                  err -> s.notice("Could not copy: " + err)));
+      case EditorMessage.UseSyntax() ->
+          Next.of(
+              FindRules.doc(s)
+                  .map(d ->
+                      SyntaxTheme.parse(d.text().toString(), baseName(d.name()))
+                          .fold(
+                              theme ->
+                                  s.tabSyntax(Optional.of(theme))
+                                      .notice("Syntax colours: " + theme.name()),
+                              err ->
+                                  s.tabSyntax(Optional.empty())
+                                      .notice(
+                                          "Syntax colours: the theme's own ("
+                                              + d.name()
+                                              + " is "
+                                              + err
+                                              + ")")))
+                  .orElse(s));
       case EditorMessage.CloseShown() ->
           e.shown()
               .map(file -> close(s, file))
@@ -198,11 +252,18 @@ public final class EditorHandler implements Handler<EditorMessage> {
                   switch (choice) {
                     case SAVE -> save(s.editors(EditorRules.answered(e)), t, true);
                     case DISCARD ->
-                        Next.<Studio, Message>of(s.editors(EditorRules.close(e, t.file())));
-                    case CANCEL -> Next.<Studio, Message>of(s.editors(EditorRules.answered(e)));
+                        Next.<Studio, Message>of(
+                            s.editors(EditorRules.answered(EditorRules.close(e, t.file()))));
+                    case CANCEL -> Next.<Studio, Message>of(s.editors(EditorRules.cancelled(e)));
                   })
               .orElseGet(() -> Next.of(s));
     };
+  }
+
+  /** {@code name} without its last extension. */
+  private static String baseName(String name) {
+    int dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
   private static Next<Studio, Message> close(Studio s, Path file) {

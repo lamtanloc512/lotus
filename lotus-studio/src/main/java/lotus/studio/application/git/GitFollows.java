@@ -94,7 +94,7 @@ public final class GitFollows implements Reaction {
     var s = next.state();
     var g = s.git();
     var shown = s.editors().current();
-    if (!(shown.orElse(null) instanceof Tab.Doc d)) {
+    if (!(shown.orElse(null) instanceof Tab.Doc d) || !s.inUse().viewing().blame()) {
       return next;
     }
     var at = BlameRules.place(g, d);

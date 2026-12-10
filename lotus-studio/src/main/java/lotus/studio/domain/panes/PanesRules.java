@@ -118,7 +118,7 @@ public final class PanesRules {
       }
     }
     var left = p.close(leaf);
-    return new Editors(tabs, left.focusedLeaf().shown(), e.asking(), left, e.saveAs());
+    return new Editors(tabs, left.focusedLeaf().shown(), e.asking(), left, e.saveAs(), e.waiting());
   }
 
   /**
@@ -151,7 +151,8 @@ public final class PanesRules {
     var tabs = to.onto().map(onto -> reordered(e.tabs(), file, onto)).orElse(e.tabs());
     var panes = to.leaf() == from ? clean : clean.show(to.leaf(), file).dropFrom(from, file);
     var placed = panes.focus(to.leaf()).show(to.leaf(), file);
-    return focused(new Editors(tabs, e.shown(), e.asking(), placed, e.saveAs()), placed);
+    return focused(
+        new Editors(tabs, e.shown(), e.asking(), placed, e.saveAs(), e.waiting()), placed);
   }
 
   /** {@code tabs} with {@code file}'s tab moved onto {@code onto}'s place ({@link Panes#moved}). */
