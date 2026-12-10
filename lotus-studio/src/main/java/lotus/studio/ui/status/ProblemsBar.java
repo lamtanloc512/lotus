@@ -18,8 +18,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
-import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspRules;
+import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.ui.lsp.CodeView;
 
@@ -30,7 +30,7 @@ import lotus.studio.ui.lsp.CodeView;
  * takes a while. Pure view; the project's count is kept for the problems it was made of, so a frame
  * with the same problems counts nothing again.
  */
-final class ProblemsBar {
+public final class ProblemsBar {
 
   private ProblemsBar() {}
 
@@ -42,7 +42,7 @@ final class ProblemsBar {
   private static final AtomicReference<Tally> TALLY = new AtomicReference<>();
 
   /** Errors and warnings in every file, counted again only when the problems are new. */
-  static LspRules.Counts project(Studio s) {
+  public static LspRules.Counts project(Studio s) {
     var problems = s.lsp().problems();
     var last = TALLY.get();
     if (last != null && last.of() == problems) {
@@ -147,8 +147,8 @@ final class ProblemsBar {
   }
 
   /**
-   * {@code content} as a quiet item of the bar, a veil under the pointer; a press asks for the next
-   * problem.
+   * {@code content} as a quiet item of the bar, a veil under the pointer; a press shows the
+   * Problems tab.
    */
   private static Node.Box<Message> press(Kit<Message> k, List<Node<Message>> content, int rank) {
     var t = k.theme();
@@ -165,7 +165,7 @@ final class ProblemsBar {
                     .height(t.space(5))
                     .radius(t.radiusSm())
                     .padding(Insets.symmetric(0, t.space(1.5f))))
-            .onPress(new LspMessage.NextProblem(true));
+            .onPress(new ReferencesMessage.ShowProblems());
     return rank > 0 ? box.giveUp(rank).clip() : box;
   }
 }

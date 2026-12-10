@@ -46,6 +46,7 @@ import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.Lsp;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.Managed;
+import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.lsp.ServersMessage;
 import lotus.studio.domain.lsp.Trust;
 import lotus.studio.domain.menus.ContextMenu;
@@ -269,6 +270,56 @@ class StudioShotsTest {
       app.clickOn("react").settle().advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-tree-libraries", app, text);
       try (var walk = Files.walk(node)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * A Java project's External Libraries (ADR 0100), with {@link FakeLanguages} as its Java server:
+   * the JDK and a Maven jar opened down to a type, which is open read-only beside.
+   */
+  @Test
+  void jvmLibrariesShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    servers.reset();
+    var project = Files.createTempDirectory("studio-jvm-shots").toRealPath();
+    Files.writeString(
+        project.resolve("pom.xml"), "<project><artifactId>app</artifactId></project>");
+    Files.createDirectories(project.resolve("src/main/java"));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var jvm = new JvmProject();
+        var text = SkiaText.of(theme.fonts().sans())) {
+      jvm.serve(servers, project);
+      var app = Headless.start(program, Size.of(1000, 700), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.send(new LspMessage.Event(Lsp.Status.ready("java", "jdtls"))).settle();
+      clickWhenShown(app, "External Libraries");
+      clickWhenShown(app, "JDK 25.0.1");
+      clickWhenShown(app, "Maven");
+      clickWhenShown(app, JvmProject.GSON);
+      clickWhenShown(app, "com");
+      clickWhenShown(app, "google");
+      clickWhenShown(app, "gson");
+      clickWhenShown(app, "Gson.java");
+      var deadline = Instant.now().plus(Duration.ofSeconds(10));
+      while (app.state().editors().shown().isEmpty() && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(100)).settle();
+        Thread.sleep(20);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm", app, text);
+      app.send(new EditorMessage.Save()).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-tree-jvm-readonly", app, text);
+    } finally {
+      servers.reset();
+      try (var walk = Files.walk(project)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
       }
     }
@@ -685,8 +736,25 @@ class StudioShotsTest {
               new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
       app.send(new LspMessage.Find(Goal.REFERENCES)).settle();
       app.advance(Duration.ofSeconds(1)).settle();
-      write(out, "studio-lsp-places", app, text);
+      write(out, "studio-lsp-references", app, text);
       app.key("escape").settle();
+      app.send(new FindMessage.Reveal(main, new TextRange(70, 70))).settle();
+      app.send(new ReferencesMessage.ShowUsages()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-usages", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      servers.definitions(
+          List.of(
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(4, 8), new Lsp.Pos(4, 13))),
+              new Lsp.Location(main, new Lsp.Span(new Lsp.Pos(5, 23), new Lsp.Pos(5, 28)))));
+      app.send(new LspMessage.Find(Goal.DEFINITION)).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-choice", app, text);
+      app.send(new LspMessage.Dismiss()).settle();
+      app.send(new ReferencesMessage.ShowProblems()).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-lsp-problems-tab", app, text);
+      app.send(new EditorMessage.Show(main)).settle();
       app.send(new FindMessage.Reveal(main, new TextRange(80, 80))).settle();
       servers.actions(
           List.of(
@@ -836,6 +904,19 @@ class StudioShotsTest {
     try (var walk = Files.walk(scratch)) {
       walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
     }
+  }
+
+  /** Clicks the row named {@code text} once the program, its commands and the clock show it. */
+  private void clickWhenShown(Headless<Studio, Message> app, String text) throws Exception {
+    var deadline = Instant.now().plus(Duration.ofSeconds(10));
+    while (!app.dump().contains("text \"" + text + "\"") && Instant.now().isBefore(deadline)) {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle().advance(Duration.ofMillis(100)).settle();
+      Thread.sleep(20);
+    }
+    app.advance(Duration.ofSeconds(1)).settle().press(text).settle();
   }
 
   private static void write(Path dir, String name, Headless<Studio, Message> app, SkiaText text)

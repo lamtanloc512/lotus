@@ -122,6 +122,9 @@ public final class HunksHandler implements Handler<HunkMessage> {
     if (d.isEmpty()) {
       return Next.of(s);
     }
+    if (EditorRules.readOnly(file, s.folder().facts())) {
+      return Next.of(s.notice(d.get().name() + " is read-only"));
+    }
     if (!(s.git().files().get(file) instanceof Base.Based based)) {
       return Next.of(s.notice("Only a change to a file git knows can be restored"));
     }

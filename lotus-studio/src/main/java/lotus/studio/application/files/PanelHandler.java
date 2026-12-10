@@ -15,9 +15,11 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.files.Archives;
 import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
+import lotus.studio.domain.files.Jdk;
 import lotus.studio.domain.files.Panel;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
@@ -28,8 +30,10 @@ import lotus.studio.domain.files.ProjectTree;
  * opened on a row, a name typed for a new file or folder or a rename, an alert before the Trash or
  * a delete, and the I/O each asks. A file made opens in the editor; a renamed file's tab follows it
  * ({@link EditorMessage.Moved}); a removed file's tab is read again, so it shows the file gone. A
- * listed folder is looked into for what it is to the build, and the project's own folder for its
- * libraries.
+ * listed folder is looked into for what it is to the build, and the project's own folder, or a
+ * folder of it holding a build file, for its libraries; once the Java server is ready, its JDK is
+ * asked for and the libraries read again with its class path (ADR 0100). An archive read as a
+ * folder is not looked into.
  */
 @Singleton
 public final class PanelHandler implements Handler<PanelMessage> {
@@ -45,6 +49,7 @@ public final class PanelHandler implements Handler<PanelMessage> {
         ListFolder.class,
         PeekFolder.class,
         ReadLibraries.class,
+        FindJdk.class,
         MakeFile.class,
         MakeFolder.class,
         RenamePath.class,
@@ -196,6 +201,26 @@ public final class PanelHandler implements Handler<PanelMessage> {
                           ? s.folder(f.facts(f.facts().libraries(project, read)))
                           : s,
                   e -> s));
+      case PanelMessage.JavaReady() ->
+          f.root().isEmpty() || !(f.facts().jdk() instanceof Jdk.Known.Unknown)
+              ? Next.of(s)
+              : Next.of(
+                  s.folder(f.facts(f.facts().jdk(new Jdk.Known.Asking()))),
+                  Requests.ask(new FindJdk(f.root().get()), PanelMessage.JdkFound::new)
+                      .combine(libraries(f.root().get())));
+      case PanelMessage.JdkFound(var found) ->
+          f.facts().jdk() instanceof Jdk.Known.Asking
+              ? Next.of(
+                  s.folder(
+                      f.facts(
+                          f.facts()
+                              .jdk(
+                                  found.fold(
+                                      r ->
+                                          r.<Jdk.Known>map(Jdk.Known.Found::new)
+                                              .orElse(new Jdk.Known.None()),
+                                      e -> Jdk.UNKNOWN)))))
+              : Next.of(s);
     };
   }
 
@@ -286,16 +311,30 @@ public final class PanelHandler implements Handler<PanelMessage> {
     if (f.root().isEmpty()) {
       return Next.of(s);
     }
+    if (Archives.holds(dir) || Archives.named(dir)) {
+      return Next.of(s);
+    }
     Cmd<Message> cmd =
         Requests.ask(
             new PeekFolder(dir, entries, ProjectTree.compacts(f, dir)),
             r -> new PanelMessage.Peeked(dir, r));
-    if (f.root().get().equals(dir)) {
-      cmd =
-          cmd.combine(
-              Requests.ask(new ReadLibraries(dir), r -> new PanelMessage.LibrariesRead(dir, r)));
+    var root = f.root().get();
+    if (root.equals(dir)
+        || dir.startsWith(root)
+            && entries.stream().anyMatch(e -> !e.folder() && BUILD_FILES.contains(e.name()))) {
+      cmd = cmd.combine(libraries(root));
     }
     return Next.of(s, cmd);
+  }
+
+  /** The files whose change may change a Java project's class path. */
+  static final Set<String> BUILD_FILES =
+      Set.of(
+          "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts");
+
+  private static Cmd<Message> libraries(Path project) {
+    return Requests.ask(
+        new ReadLibraries(project), r -> new PanelMessage.LibrariesRead(project, r));
   }
 
   /** {@code dir} listed again when the panel shows it. */

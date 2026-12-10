@@ -31,6 +31,9 @@ import lotus.studio.domain.git.Hunks;
 import lotus.studio.domain.goline.GoLineMessage;
 import lotus.studio.domain.lsp.Goal;
 import lotus.studio.domain.lsp.LspMessage;
+import lotus.studio.domain.lsp.References;
+import lotus.studio.domain.lsp.ReferencesMessage;
+import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.menus.MenuMessage;
@@ -190,6 +193,11 @@ public final class StudioCommands {
                     "App",
                     new SettingsMessage.ShowAt(Setting.Section.APPEARANCE)),
                 Command.send("app.open-log", "Open Log", "App", new DiagnosticsMessage.OpenLog()),
+                Command.send(
+                    "app.copy-diagnostics",
+                    "Copy Diagnostics",
+                    "App",
+                    new DiagnosticsMessage.CopyAll()),
                 Command.send("app.quit", "Quit", "App", new WorkspaceMessage.Quit()),
                 Command.when(
                     "edit.copy-trimmed",
@@ -503,6 +511,52 @@ public final class StudioCommands {
                     "Code",
                     s -> doc(s, new LspMessage.Find(Goal.REFERENCES))),
                 Command.when(
+                    "code.usages",
+                    "Show Usages",
+                    "Code",
+                    s -> doc(s, new ReferencesMessage.ShowUsages())),
+                Command.when(
+                    "references.next",
+                    "Go to Next Reference",
+                    "Code",
+                    s -> ResultsTabs.newest(s.editors()).map(r -> new ReferencesMessage.Go(1))),
+                Command.when(
+                    "references.previous",
+                    "Go to Previous Reference",
+                    "Code",
+                    s -> ResultsTabs.newest(s.editors()).map(r -> new ReferencesMessage.Go(-1))),
+                Command.when(
+                    "references.collapse-all",
+                    "Collapse All References",
+                    "Code",
+                    s ->
+                        ResultsTabs.newest(s.editors())
+                            .map(r -> new ReferencesMessage.FoldAll(r.file(), true))),
+                Command.when(
+                    "references.expand-all",
+                    "Expand All References",
+                    "Code",
+                    s ->
+                        ResultsTabs.newest(s.editors())
+                            .map(r -> new ReferencesMessage.FoldAll(r.file(), false))),
+                Command.when(
+                    "references.toggle-excerpts",
+                    "Toggle Compact References",
+                    "Code",
+                    s ->
+                        ResultsTabs.newest(s.editors())
+                            .map(r ->
+                                new ReferencesMessage.Context(
+                                    r.file(), r.view().context() == 0 ? References.CONTEXT : 0))),
+                Command.when(
+                    "references.refresh",
+                    "Refresh References",
+                    "Code",
+                    s ->
+                        ResultsTabs.newest(s.editors())
+                            .filter(r -> r.view().query().refreshable())
+                            .map(r -> new ReferencesMessage.Refresh(r.file()))),
+                Command.when(
                     "code.back",
                     "Go Back",
                     "Code",
@@ -520,6 +574,14 @@ public final class StudioCommands {
                             : doc(s, new LspMessage.Forward())),
                 Command.when(
                     "code.format", "Format Document", "Code", s -> doc(s, new LspMessage.Format())),
+                Command.when(
+                    "code.format-selection",
+                    "Format Selection",
+                    "Code",
+                    s ->
+                        FindRules.doc(s)
+                            .filter(d -> d.caret().selected() > 0)
+                            .map(d -> new LspMessage.FormatSelection())),
                 Command.when(
                     "git.permalink",
                     "Copy Permalink to Line",
@@ -615,6 +677,8 @@ public final class StudioCommands {
                     "New Branch…",
                     "Git",
                     s -> s.git().repo().map(r -> new GitPageMessage.NewBranch())),
+                Command.send(
+                    "code.problems", "Show Problems", "Code", new ReferencesMessage.ShowProblems()),
                 Command.when(
                     "code.restart-servers",
                     "Restart Language Servers",
@@ -624,10 +688,25 @@ public final class StudioCommands {
                             ? Optional.empty()
                             : Optional.of(new LspMessage.Restart())),
                 Command.when(
+                    "code.server-settings",
+                    "Open Language Server Settings",
+                    "Code",
+                    s -> s.folder().root().map(r -> new LspMessage.EditServerSettings())),
+                Command.when(
                     "code.declaration",
                     "Go to Declaration",
                     "Code",
                     s -> doc(s, new LspMessage.Find(Goal.DECLARATION))),
+                Command.when(
+                    "code.incoming-calls",
+                    "Show Incoming Calls",
+                    "Code",
+                    s -> doc(s, new ReferencesMessage.ShowCalls(true))),
+                Command.when(
+                    "code.outgoing-calls",
+                    "Show Outgoing Calls",
+                    "Code",
+                    s -> doc(s, new ReferencesMessage.ShowCalls(false))),
                 Command.when(
                     "code.implementation",
                     "Go to Implementation",
@@ -638,6 +717,11 @@ public final class StudioCommands {
                     "Go to Type Definition",
                     "Code",
                     s -> doc(s, new LspMessage.Find(Goal.TYPE_DEFINITION))),
+                Command.when(
+                    "code.signature",
+                    "Show Signature",
+                    "Code",
+                    s -> doc(s, new LspMessage.AskSignature())),
                 Command.when(
                     "code.rename-symbol",
                     "Rename Symbol…",
@@ -746,9 +830,16 @@ public final class StudioCommands {
                 List.of("code.type-definition", "mod-f12", "mod-f12"),
                 List.of("code.implementation", "shift-f12", "shift-f12"),
                 List.of("code.references", "alt-shift-f12", "alt-shift-f12"),
+                List.of("code.usages", "mod-alt-f7", "mod-alt-f7"),
+                List.of("references.next", "f4", "f4"),
+                List.of("references.previous", "shift-f4", "shift-f4"),
+                List.of("code.incoming-calls", "mod-k mod-h", "mod-k mod-h"),
+                List.of("code.problems", "mod-shift-m", "mod-shift-m"),
                 List.of("code.rename-symbol", "f2", "f2"),
                 List.of("code.quick-fix", "mod-period", "mod-period"),
                 List.of("code.format", "mod-shift-i", "shift-alt-f"),
+                List.of("code.format-selection", "", "mod-k mod-f"),
+                List.of("code.signature", "mod-i", "mod-i"),
                 List.of("go.symbol-in-file", "mod-shift-o", "mod-shift-o"),
                 List.of("go.symbol-in-project", "mod-t", "mod-t"),
                 List.of("code.back", "ctrl-minus", "ctrl-alt-minus"),

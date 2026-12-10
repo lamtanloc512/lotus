@@ -2,11 +2,15 @@ package lotus.studio.application.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import lotus.api.Anchor;
 import lotus.api.Cmd;
 import lotus.api.Next;
@@ -22,11 +26,14 @@ import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.files.Jdk;
 import lotus.studio.domain.files.Libraries.Lib;
 import lotus.studio.domain.files.Panel;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.Peek;
 import lotus.studio.domain.files.Shelf;
+import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
 
@@ -251,5 +258,70 @@ class PanelHandlerTest {
     assertThat(next.state().folder().open()).contains(SRC, SRC.resolve("a"));
     assertThat(asked(next))
         .containsExactlyInAnyOrder(new ListFolder(SRC), new ListFolder(SRC.resolve("a")));
+  }
+
+  @Example
+  void theJavaServerReadyAsksItsJdkOnceAndReadsTheLibrariesAgain() {
+    var s = opened();
+    var follows = new LibrariesFollowJava();
+    var ready = new LspMessage.Event(Lsp.Status.ready("java", "jdtls"));
+    assertThat(sent(follows.react(s, ready, Next.of(s))))
+        .containsExactly(new PanelMessage.JavaReady());
+    var other = new LspMessage.Event(Lsp.Status.ready("go", "gopls"));
+    assertThat(sent(follows.react(s, other, Next.of(s)))).isEmpty();
+    var starting = new LspMessage.Event(Lsp.Status.starting("java", "jdtls"));
+    assertThat(sent(follows.react(s, starting, Next.of(s)))).isEmpty();
+
+    var asking = send(s, new PanelMessage.JavaReady());
+    assertThat(asked(asking)).containsExactly(new FindJdk(ROOT), new ReadLibraries(ROOT));
+    assertThat(asking.state().folder().facts().jdk()).isInstanceOf(Jdk.Known.Asking.class);
+    assertThat(sent(follows.react(asking.state(), ready, Next.of(asking.state())))).isEmpty();
+    assertThat(asked(send(asking.state(), new PanelMessage.JavaReady()))).isEmpty();
+
+    var jdk = new Jdk(Path.of("/jdk-src"), "JDK 25");
+    var found =
+        send(asking.state(), new PanelMessage.JdkFound(Result.ok(Optional.of(jdk)))).state();
+    assertThat(found.folder().facts().jdk().found()).contains(jdk);
+    var heading = new Shelf.Heading(ROOT);
+    assertThat(found.folder().rows().getLast().shelf()).isEqualTo(heading);
+    var open = send(found, new PanelMessage.ToggleShelf(heading.id())).state();
+    assertThat(open.folder().rows().getLast().entry().path()).isEqualTo(jdk.zip());
+
+    var failed = send(asking.state(), new PanelMessage.JdkFound(Result.err("no server"))).state();
+    assertThat(failed.folder().facts().jdk()).isEqualTo(Jdk.UNKNOWN);
+  }
+
+  @Example
+  void aFolderHoldingABuildFileReadsTheLibrariesAgain() {
+    var s = opened();
+    var module = SRC.resolve("app");
+    var entries = List.of(new Entry(module.resolve("pom.xml"), false));
+    var looked = send(s, new PanelMessage.Listed(module, entries));
+    assertThat(asked(looked)).contains(new ReadLibraries(ROOT));
+    var plain = List.of(new Entry(module.resolve("Notes.md"), false));
+    assertThat(asked(send(s, new PanelMessage.Listed(module, plain))))
+        .doesNotContain(new ReadLibraries(ROOT));
+  }
+
+  @Example
+  void anArchivesFileIsKeptOnTheDiskThenOpenedAndItsFoldersAreNotLookedInto() throws Exception {
+    var dir = Files.createTempDirectory("panel-jar");
+    var jar = dir.resolve("lib-1.0.jar");
+    try (var zip = new ZipOutputStream(Files.newOutputStream(jar))) {
+      zip.putNextEntry(new ZipEntry("com/x/A.java"));
+      zip.closeEntry();
+    }
+    try (var fs = FileSystems.newFileSystem(jar)) {
+      var root = fs.getRootDirectories().iterator().next();
+      var entry = root.resolve("com/x/A.java");
+      var s = opened();
+      assertThat(asked(send(s, new PanelMessage.Listed(root.resolve("com"), List.of())))).isEmpty();
+      var picked = send(s, new FilesMessage.Select(entry));
+      assertThat(asked(picked)).containsExactly(new KeepEntry(ROOT, entry, false));
+      assertThat(sent(picked)).isEmpty();
+      var copy = dir.resolve("A.java");
+      var kept = send(picked.state(), new FilesMessage.EntryKept(entry, Result.ok(copy)));
+      assertThat(sent(kept)).containsExactly(new EditorMessage.Open(copy));
+    }
   }
 }

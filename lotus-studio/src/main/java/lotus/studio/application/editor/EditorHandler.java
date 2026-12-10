@@ -9,11 +9,13 @@ import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Rope;
+import lotus.kit.Kit;
 import lotus.kit.SyntaxTheme;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.application.files.CopyText;
+import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.Contents;
@@ -91,7 +93,12 @@ public final class EditorHandler implements Handler<EditorMessage> {
       case EditorMessage.Caret(var file, var at) ->
           Next.of(s.editors(EditorRules.caret(e, file, at)));
       case EditorMessage.Save() ->
-          e.current().map(t -> save(s, t, false)).orElseGet(() -> Next.of(s));
+          e.current()
+              .map(t ->
+                  !t.untitled() && EditorRules.readOnly(t.file(), s.folder().facts())
+                      ? refuse(s, t)
+                      : save(s, t, false))
+              .orElseGet(() -> Next.of(s));
       case EditorMessage.New() -> Next.of(s.editors(EditorRules.untitled(e)));
       case EditorMessage.SaveAsShow() ->
           e.current()
@@ -320,6 +327,15 @@ public final class EditorHandler implements Handler<EditorMessage> {
     }
     var moved = s.editors(EditorRules.savingAs(e, a.file(), to));
     return save(moved, moved.editors().tab(to).orElseThrow(), a.thenClose());
+  }
+
+  /** Says that {@code tab}'s file cannot be changed or saved, and how to get a copy that can. */
+  private static Next<Studio, Message> refuse(Studio s, Tab tab) {
+    return Notify.show(
+        s,
+        Kit.Tone.INFO,
+        tab.name() + " is read-only",
+        "It is a library's source. Save As keeps a copy you can edit.");
   }
 
   private static Next<Studio, Message> save(Studio s, Tab tab, boolean thenClose) {

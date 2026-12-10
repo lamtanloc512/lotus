@@ -27,9 +27,11 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.files.Archives;
 import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.Folder;
+import lotus.studio.domain.files.Jdk;
 import lotus.studio.domain.files.Panel;
 import lotus.studio.domain.files.PanelMessage;
 import lotus.studio.domain.files.PanelRules;
@@ -80,7 +82,8 @@ public final class FolderView {
    * row's path, {@code null} when clean or outside a repository; {@code where} is the project's
    * path shown after its name.
    */
-  private record RowKey(Folder.Row row, boolean lit, String build, Git.Tint tint, String where) {}
+  private record RowKey(
+      Folder.Row row, boolean lit, String build, Git.Tint tint, String where, String name) {}
 
   /** The status the kept tints were read from; another one drops them. */
   private static Optional<Repo> tintedBy = Optional.empty();
@@ -224,12 +227,13 @@ public final class FolderView {
         TINTS.clear();
         tintedBy = repo;
       }
+      var jdk = f.facts().jdk().found();
       for (var r : f.rows()) {
         boolean lit = !r.shelfOnly() && selected.filter(r.entry().path()::equals).isPresent();
         var path = r.entry().path();
         var build = r.project() ? f.facts().names().getOrDefault(path, "") : "";
         var tint =
-            r.held() || r.shelfOnly() || r.project() || repo.isEmpty()
+            r.held() || r.shelfOnly() || r.project() || repo.isEmpty() || Archives.holds(path)
                 ? null
                 : TINTS
                     .computeIfAbsent(path, p -> GitMarks.tint(repo, p, r.entry().folder()))
@@ -238,7 +242,9 @@ public final class FolderView {
           TINTS.clear();
         }
         var where = r.project() && path.getParent() != null ? shown(HOME, path) : "";
-        rows.add(ROWS.computeIfAbsent(new RowKey(r, lit, build, tint, where), key -> row(key, k)));
+        var name = jdk.filter(j -> path.equals(j.zip())).map(Jdk::label).orElse("");
+        rows.add(
+            ROWS.computeIfAbsent(new RowKey(r, lit, build, tint, where, name), key -> row(key, k)));
       }
     }
     var name = f.root().map(p -> new Entry(p, true).name()).orElse("Files");
@@ -306,9 +312,12 @@ public final class FolderView {
         e.folder()
             ? k.icon(r.open() ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 14)
             : ui.row().width(14);
-    var label = r.label();
+    var label = key.name().isEmpty() ? r.label() : key.name();
+    boolean library = Archives.holds(e.path());
     Node<Message> kind =
-        e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
+        !key.name().isEmpty()
+            ? k.icon(Icons.PACKAGE, FileSymbols.GLYPH)
+            : e.folder() ? shaped(k, r.shape(), label, r.open()) : FileSymbols.file(k, label);
     Message press =
         r.project()
             ? new PanelMessage.CloseMenu()
@@ -332,12 +341,12 @@ public final class FolderView {
     }
     var said = Access.of(Role.TREE_ITEM).level(r.depth() + 1);
     item = item.access(e.folder() ? said.expanded(r.open()) : said);
-    if (!r.held()) {
+    if (!r.held() && !library) {
       Panel.Target target =
           e.folder() ? new Panel.OnFolder(e.path(), r.project()) : new Panel.OnFile(e.path());
       item = item.onContextMenu(a -> new PanelMessage.ShowMenu(target, a));
     }
-    return item.key(prefix(r) + e.path());
+    return item.key(library && !r.held() ? "jdk:" + e.path() : prefix(r) + e.path());
   }
 
   /** {@code item} with {@code style} on its name: its first text, the icons being boxes. */
@@ -430,6 +439,7 @@ public final class FolderView {
     String label;
     String version = "";
     String hint = "";
+    String sources = "";
     Node<Message> glyph;
     Message press;
     switch (shelf) {
@@ -456,6 +466,7 @@ public final class FolderView {
                 : lib.name();
         version = lib.direct() ? lib.version() : (lib.version() + " indirect").strip();
         hint = lib.installed() ? "" : lib.hint();
+        sources = lib.installed() ? lib.hint() : "";
         glyph =
             FileSymbols.symbol(k, lib.icon(), FileSymbols.GLYPH)
                 .orElseGet(() -> k.icon(Icons.PACKAGE, FileSymbols.GLYPH));
@@ -500,6 +511,8 @@ public final class FolderView {
             .access(installed ? said.expanded(open) : said);
     if (!hint.isEmpty()) {
       row = row.tooltip("Not installed: run " + hint + " in the project's folder");
+    } else if (!sources.isEmpty()) {
+      row = row.tooltip("No sources, so its classes are shown: run " + sources + " for them");
     }
     return row.key("shelf:" + shelf.id() + ":" + r.entry().path());
   }

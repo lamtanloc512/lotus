@@ -14,7 +14,7 @@ import java.util.Set;
  * alert. Value type.
  *
  * <p>Laws: {@link #rows} shows a folder's entries only when the folder is the root or unfolded and
- * all its parents are; {@link #watched} is the root and the unfolded folders.
+ * all its parents are; {@link #watched} is the root and the unfolded folders of the disk.
  *
  * @param root the folder open, or empty
  * @param listed what each folder listed so far holds, folders first
@@ -104,12 +104,16 @@ public record Folder(
     return ProjectTree.rows(this);
   }
 
-  /** The folders whose changes on disk the panel shows: the root and the unfolded folders. */
+  /**
+   * The folders whose changes on disk the panel shows: the root and the unfolded folders, but no
+   * archive read as a folder nor a folder of one.
+   */
   public Set<Path> watched() {
     if (root.isEmpty()) {
       return Set.of();
     }
     var out = new HashSet<Path>(open);
+    out.removeIf(p -> Archives.holds(p) || Archives.named(p));
     out.add(root.get());
     return Set.copyOf(out);
   }

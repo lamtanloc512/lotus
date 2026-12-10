@@ -2,6 +2,7 @@ package lotus.studio.application.lsp;
 
 import jakarta.inject.Singleton;
 import java.util.Optional;
+import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.studio.application.Reaction;
 import lotus.studio.application.Requests;
@@ -10,6 +11,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.lsp.CodeRules;
 import lotus.studio.domain.lsp.Lsp;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.Popup;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
@@ -60,8 +62,10 @@ public final class CodeFollows implements Reaction {
       Studio before, Message msg, Next<Studio, Message> next) {
     var s = next.state();
     var c = s.lsp();
-    if (!before.editors().shown().equals(s.editors().shown()) && c.popup().isPresent()) {
-      return Next.of(s.lsp(c.popup(Optional.empty()).typed(false)), next.cmd());
+    if (!before.editors().shown().equals(s.editors().shown())
+        && (c.popup().isPresent() || c.highlights().isPresent())) {
+      return Next.of(
+          s.lsp(c.popup(Optional.empty()).highlights(Optional.empty()).typed(false)), next.cmd());
     }
     return switch (msg) {
       case EditorMessage.Edit(var file, var change) -> {
@@ -84,6 +88,14 @@ public final class CodeFollows implements Reaction {
         var doc = d.get();
         int index = at.index();
         var m = c.typed(false);
+        var cmd =
+            CodeRules.served(c, doc)
+                ? next.cmd()
+                    .combine(
+                        Cmd.after(
+                            CodeRules.HIGHLIGHT_REST, new LspMessage.HighlightDue(file, index)))
+                : next.cmd();
+        char prev = index > 0 && index <= doc.text().length() ? doc.text().charAt(index - 1) : 0;
         if (c.typed()
             && CodeRules.served(c, doc)
             && at.selected() == 0
@@ -92,17 +104,36 @@ public final class CodeFollows implements Reaction {
             && Lsp.triggers(doc.text().charAt(index - 1))) {
           var list = CodeRules.completions(c).filter(l -> CodeRules.fits(l, doc));
           var asked = LspHandler.complete(s.lsp(m.popup(list.map(l -> (Popup) l))), doc);
-          yield Next.of(asked.state(), next.cmd().combine(asked.cmd()));
+          yield Next.of(asked.state(), cmd.combine(asked.cmd()));
         }
         var list = CodeRules.completions(c).filter(l -> CodeRules.fits(l, doc));
+        var sig = CodeRules.signature(c);
         if (list.isPresent() && c.typed()) {
           m = m.popup(list.map(l -> (Popup) l));
+        } else if (sig.isPresent()) {
+          boolean stepped =
+              FindRules.doc(before)
+                  .filter(x -> x.file().equals(file) && x.text() == doc.text())
+                  .filter(x -> x.caret().index() == index - 1)
+                  .isPresent();
+          boolean closed = prev == ')' && (c.typed() || stepped);
+          if (closed
+              || doc.text().lineOf(Math.min(index, doc.text().length())) != sig.get().line()) {
+            m = m.popup(Optional.empty());
+          }
         } else if (c.popup().isPresent()) {
           m = m.popup(Optional.empty());
         }
+        if (c.typed()
+            && (prev == '(' || prev == ',')
+            && CodeRules.served(c, doc)
+            && !(m.popup().orElse(null) instanceof Popup.Completions)) {
+          var asked = LspHandler.signature(s.lsp(m), doc, false);
+          yield Next.of(asked.state(), cmd.combine(asked.cmd()));
+        }
         yield m.typed() == c.typed() && m.popup().equals(c.popup())
-            ? next
-            : Next.of(s.lsp(m), next.cmd());
+            ? Next.of(s, cmd)
+            : Next.of(s.lsp(m), cmd);
       }
       default -> next;
     };

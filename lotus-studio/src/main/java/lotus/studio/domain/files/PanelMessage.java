@@ -3,6 +3,7 @@ package lotus.studio.domain.files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import lotus.api.Anchor;
 import lotus.api.Result;
 import lotus.studio.domain.Message;
@@ -136,4 +137,13 @@ public sealed interface PanelMessage extends Message {
 
   /** {@code project}'s libraries, read. */
   record LibrariesRead(Path project, Result<List<Lib>> libs) implements PanelMessage {}
+
+  /**
+   * The Java server is ready: ask it once for its JDK, and read the project's libraries again with
+   * the class path it now knows (ADR 0100).
+   */
+  record JavaReady() implements PanelMessage {}
+
+  /** The Java server's JDK, asked: its sources, or none. */
+  record JdkFound(Result<Optional<Jdk>> jdk) implements PanelMessage {}
 }

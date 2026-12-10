@@ -1,5 +1,6 @@
 package lotus.studio.infrastructure.files;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.File;
 import java.io.IOException;
@@ -19,19 +20,34 @@ import lotus.studio.application.Performer;
 import lotus.studio.application.files.ReadLibraries;
 import lotus.studio.domain.files.Libraries;
 import lotus.studio.domain.files.Libraries.Lib;
+import lotus.studio.infrastructure.lsp.LanguagePort;
 
 /**
  * Reads a project's {@link Libraries} from the disk (ADR 0098): each {@link Ecosystem} names the
  * files that tell it apart and reads its manifest and the few facts its pure function needs. What a
  * project gave is kept while none of those files changed (by modification time), so the folder
- * watcher may ask again on every change of the project's folder. Performs {@link ReadLibraries}.
- * Java's jars from a language server's class path are not read here.
+ * watcher may ask again on every change of the project's folder. Performs {@link ReadLibraries},
+ * joining the jars of the class path the project's Java server gives (ADR 0100), asked of the
+ * {@link LanguagePort}.
  *
  * <p>Engine (OOP shell): blocks; keeps the last read of at most {@link #KEPT} projects;
  * thread-safe.
  */
 @Singleton
 public final class Ecosystems implements Performer<ReadLibraries> {
+
+  private final LanguagePort port;
+
+  /** Reads the ecosystems alone: no Java server is asked. */
+  public Ecosystems() {
+    this(LanguagePort.NONE);
+  }
+
+  /** Reads the ecosystems and the class path {@code port}'s Java server gives. */
+  @Inject
+  public Ecosystems(LanguagePort port) {
+    this.port = port;
+  }
 
   @Override
   public Class<ReadLibraries> performs() {
@@ -40,7 +56,18 @@ public final class Ecosystems implements Performer<ReadLibraries> {
 
   @Override
   public List<Lib> perform(ReadLibraries request) {
-    return read(request.project());
+    return read(request.project(), classpath(request.project()));
+  }
+
+  private List<String> classpath(Path project) {
+    try {
+      return port.classpath(project);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return List.of();
+    } catch (Exception e) {
+      return List.of();
+    }
   }
 
   /**
@@ -290,6 +317,79 @@ public final class Ecosystems implements Performer<ReadLibraries> {
       cache.put(project, read);
     }
     return sorted;
+  }
+
+  /** What the last {@link #read(Path, List)} of a project gave, and from what. */
+  private record Joined(List<Lib> own, List<Lib> jvm, List<Lib> libs) {}
+
+  private final Map<Path, Joined> joined =
+      new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Path, Joined> eldest) {
+          return size() > KEPT;
+        }
+      };
+
+  /**
+   * The libraries of {@code project} ({@link #read(Path)}) with those of its Java class path {@code
+   * classpath} ({@link Libraries#jvm}), sorted; the same list instance as last time when neither
+   * changed. The disk is asked whether each jar and its sources are there. Blocks.
+   */
+  public List<Lib> read(Path project, List<String> classpath) {
+    var own = read(project);
+    if (classpath.isEmpty()) {
+      synchronized (joined) {
+        joined.remove(project);
+      }
+      return own;
+    }
+    var jvm = Libraries.jvm(classpath, caches(), Files::isRegularFile, Ecosystems::folders);
+    synchronized (joined) {
+      var last = joined.get(project);
+      if (last != null && last.own() == own && last.jvm().equals(jvm)) {
+        return last.libs();
+      }
+    }
+    var all = new ArrayList<>(own);
+    all.addAll(jvm);
+    var libs = Libraries.sorted(all);
+    synchronized (joined) {
+      joined.put(project, new Joined(own, jvm, libs));
+    }
+    return libs;
+  }
+
+  /**
+   * Where Maven and Gradle keep jars: {@code maven.repo.local}, else the {@code localRepository} of
+   * {@code ~/.m2/settings.xml}, else {@code ~/.m2/repository}; {@code $GRADLE_USER_HOME}, else
+   * {@code ~/.gradle}, then {@code caches/modules-2/files-2.1}. Reads one small file.
+   */
+  static Libraries.Caches caches() {
+    var home = Path.of(System.getProperty("user.home", "."));
+    var gradleHome = System.getenv("GRADLE_USER_HOME");
+    return new Libraries.Caches(
+        mavenRepository(home, System.getProperty("maven.repo.local")),
+        (gradleHome == null || gradleHome.isBlank() ? home.resolve(".gradle") : Path.of(gradleHome))
+            .resolve("caches/modules-2/files-2.1")
+            .toAbsolutePath()
+            .normalize());
+  }
+
+  private static Path mavenRepository(Path home, String property) {
+    if (property != null && !property.isBlank()) {
+      return Path.of(property).toAbsolutePath().normalize();
+    }
+    var settings = head(home.resolve(".m2/settings.xml")).orElse("");
+    var named = Libraries.localRepository(settings, home);
+    return named.orElse(home.resolve(".m2/repository")).toAbsolutePath().normalize();
+  }
+
+  private static List<Path> folders(Path folder) {
+    try (var list = Files.list(folder)) {
+      return list.filter(Files::isDirectory).sorted().toList();
+    } catch (IOException | RuntimeException e) {
+      return List.of();
+    }
   }
 
   /** {@code e}'s libraries of {@code project}; none when its manifest cannot be read. */

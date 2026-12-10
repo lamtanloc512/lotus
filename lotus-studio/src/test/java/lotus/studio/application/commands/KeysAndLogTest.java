@@ -89,7 +89,10 @@ class KeysAndLogTest {
             diagnostics
                 .update(S, new DiagnosticsMessage.Opened(Result.err("there is no log")))
                 .state()
-                .notice())
-        .isEqualTo("Could not open the log: there is no log");
+                .toasts()
+                .shown()
+                .getLast()
+                .title())
+        .isEqualTo("Could not open the log");
   }
 }

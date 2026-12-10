@@ -4,6 +4,7 @@ import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Singleton;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,11 +40,19 @@ class FakeLanguages implements LanguagePort {
   private volatile Optional<String> hover = Optional.empty();
   private volatile List<Lsp.Location> definitions = List.of();
   private volatile List<Lsp.Location> references = List.of();
+  private volatile List<Lsp.Call> calls = List.of();
+  private volatile List<Lsp.DocLink> links = List.of();
+  private volatile Optional<Lsp.Signature> signature = Optional.empty();
+  private volatile List<Lsp.Span> highlights = List.of();
+  private volatile List<String> asked = List.of();
   private volatile List<Lsp.Edit> formats = List.of();
   private volatile Lsp.WorkspaceEdit renames = Lsp.WorkspaceEdit.EMPTY;
   private volatile List<Lsp.Action> actions = List.of();
   private volatile List<Lsp.Symbol> symbols = List.of();
   private volatile ManagedServers managed;
+  private volatile List<String> classpath = List.of();
+  private volatile Map<String, Path> types = Map.of();
+  private volatile Path kept;
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -54,10 +63,48 @@ class FakeLanguages implements LanguagePort {
     hover = Optional.empty();
     definitions = List.of();
     references = List.of();
+    calls = List.of();
+    links = List.of();
+    signature = Optional.empty();
+    highlights = List.of();
+    asked = List.of();
     formats = List.of();
     renames = Lsp.WorkspaceEdit.EMPTY;
     actions = List.of();
     symbols = List.of();
+    classpath = List.of();
+    types = Map.of();
+    kept = null;
+  }
+
+  /**
+   * The Java server's class path is {@code entries}, the source it gives of each type is in {@code
+   * sources}, and the entries of archives it is asked to keep are copied into {@code keptIn}.
+   */
+  public void java(List<String> entries, Map<String, Path> sources, Path keptIn) {
+    classpath = List.copyOf(entries);
+    types = Map.copyOf(sources);
+    kept = keptIn;
+  }
+
+  @Override
+  public List<String> classpath(Path folder) {
+    return classpath;
+  }
+
+  @Override
+  public Optional<Path> typeSource(Path root, String qualified) {
+    return Optional.ofNullable(types.get(qualified));
+  }
+
+  @Override
+  public Path keepEntry(Path entry) throws IOException {
+    if (kept == null) {
+      throw new IOException("No copy of " + entry.getFileName() + " can be kept");
+    }
+    var copy = Files.createDirectories(kept).resolve(entry.getFileName().toString());
+    Files.write(copy, Files.readAllBytes(entry));
+    return copy;
   }
 
   public void symbols(List<Lsp.Symbol> s) {
@@ -91,6 +138,27 @@ class FakeLanguages implements LanguagePort {
 
   public void references(List<Lsp.Location> r) {
     references = List.copyOf(r);
+  }
+
+  public void signature(Lsp.Signature s) {
+    signature = Optional.of(s);
+  }
+
+  public void highlights(List<Lsp.Span> h) {
+    highlights = List.copyOf(h);
+  }
+
+  /** The range formattings asked, as {@code line:character-line:character}. */
+  public List<String> rangesFormatted() {
+    return asked;
+  }
+
+  public void links(List<Lsp.DocLink> l) {
+    links = List.copyOf(l);
+  }
+
+  public void calls(List<Lsp.Call> c) {
+    calls = List.copyOf(c);
   }
 
   public void formats(List<Lsp.Edit> f) {
@@ -216,6 +284,47 @@ class FakeLanguages implements LanguagePort {
   @Override
   public List<Lsp.Location> references(Path file, Lsp.Pos at) {
     return references;
+  }
+
+  @Override
+  public Optional<Lsp.Signature> signature(Path file, Lsp.Pos at) {
+    return signature;
+  }
+
+  @Override
+  public List<Lsp.Span> highlights(Path file, Lsp.Pos at) {
+    return highlights;
+  }
+
+  @Override
+  public synchronized List<Lsp.Edit> formatRange(
+      Path file, Lsp.Span range, int tabSize, boolean spaces) {
+    var all = new ArrayList<>(asked);
+    all.add(
+        range.start().line()
+            + ":"
+            + range.start().character()
+            + "-"
+            + range.end().line()
+            + ":"
+            + range.end().character());
+    asked = List.copyOf(all);
+    return formats;
+  }
+
+  @Override
+  public List<Lsp.DocLink> links(Path file) {
+    return links;
+  }
+
+  @Override
+  public List<Lsp.Call> incomingCalls(Path file, Lsp.Pos at) {
+    return calls;
+  }
+
+  @Override
+  public List<Lsp.Call> outgoingCalls(Path file, Lsp.Pos at) {
+    return calls;
   }
 
   @Override

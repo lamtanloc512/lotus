@@ -26,7 +26,8 @@ import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.LspState;
 import lotus.studio.domain.lsp.MissingServer;
 import lotus.studio.domain.lsp.Outline;
-import lotus.studio.domain.lsp.Popup;
+import lotus.studio.domain.lsp.References;
+import lotus.studio.domain.lsp.ReferencesMessage;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
 
@@ -113,10 +114,15 @@ class LspHandlerTest {
     var two =
         handler.update(
             s, new LspMessage.Found(Goal.DEFINITION, FILE, 0, Result.ok(List.of(here, there))));
-    assertThat(two.state().lsp().popup()).get().isInstanceOf(Popup.Places.class);
+    assertThat(asked(two)).singleElement().isInstanceOf(LoadPlaces.class);
+    var load = (LoadPlaces) asked(two).getFirst();
+    assertThat(load.query().kind()).isEqualTo(References.Kind.PLACES);
+    assertThat(load.query().title()).isEqualTo("Definitions");
     var none =
-        handler.update(s, new LspMessage.Found(Goal.REFERENCES, FILE, 0, Result.ok(List.of())));
-    assertThat(none.state().notice()).isEqualTo("No references found");
+        handler.update(s, new LspMessage.Found(Goal.DEFINITION, FILE, 0, Result.ok(List.of())));
+    assertThat(none.state().notice()).isEqualTo("No definition found");
+    var references = handler.update(s, new LspMessage.Find(Goal.REFERENCES));
+    assertThat(sent(references)).containsExactly(new ReferencesMessage.FindReferences());
   }
 
   @Example

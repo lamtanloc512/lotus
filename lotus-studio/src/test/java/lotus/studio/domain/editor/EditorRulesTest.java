@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import lotus.api.Rope;
+import lotus.studio.domain.files.Facts;
+import lotus.studio.domain.files.Libraries;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Example;
@@ -96,5 +98,28 @@ class EditorRulesTest {
         EditorRules.edited(EditorRules.opened(Editors.NONE, file, text("a")), file, Rope.of("ab"));
     assertThat(e.tab(file).orElseThrow().dirty()).isTrue();
     assertThat(EditorRules.saved(e, file, Rope.of("ab")).tab(file).orElseThrow().dirty()).isFalse();
+  }
+
+  @Provide
+  Arbitrary<List<String>> names() {
+    return Arbitraries.strings()
+        .withCharRange('a', 'z')
+        .ofMinLength(1)
+        .ofMaxLength(6)
+        .list()
+        .ofMinSize(1)
+        .ofMaxSize(4);
+  }
+
+  @Property
+  void aLibraryCopyOrAShelvedFileIsReadOnlyAndAProjectsOwnFileIsNot(
+      @ForAll("names") List<String> parts) {
+    var tail = Path.of("", parts.toArray(String[]::new));
+    var kept = Path.of("/home/me/.lotus-studio/sources/jdt/lib.jar/ab").resolve(tail);
+    var lib = new Libraries.Lib("x", "1", Path.of("/cache/x"), "", true, true, "", "go");
+    var facts = Facts.EMPTY.libraries(Path.of("/p"), List.of(lib));
+    assertThat(EditorRules.readOnly(Path.of("/cache/x").resolve(tail), facts)).isTrue();
+    assertThat(EditorRules.readOnly(Path.of("/p").resolve(tail), facts)).isFalse();
+    assertThat(EditorRules.readOnly(kept, Facts.EMPTY)).isTrue();
   }
 }

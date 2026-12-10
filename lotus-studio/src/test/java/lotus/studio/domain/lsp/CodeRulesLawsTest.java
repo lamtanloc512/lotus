@@ -202,4 +202,31 @@ class CodeRulesLawsTest {
     assertThat(d.text().toString()).isEqualTo(Lsp.apply(text, here));
     assertThat(applied.disk()).containsOnlyKeys(closed).containsEntry(closed, there);
   }
+
+  /**
+   * Format Selection's lines start at a line's start and end at a line's end, and hold every
+   * character selected but a last line break.
+   */
+  @Property
+  void theTouchedLinesAreWholeLinesThatHoldTheSelection(
+      @ForAll("lines") String text,
+      @ForAll @IntRange(min = 0, max = 400) int a,
+      @ForAll @IntRange(min = 0, max = 400) int b) {
+    var rope = Rope.of(text);
+    int from = Math.min(Math.min(a, b), text.length());
+    int to = Math.min(Math.max(a, b), text.length());
+    var span = CodeRules.touchedLines(rope, a, b);
+    int start = Lsp.index(text, span.start());
+    int end = Lsp.index(text, span.end());
+    assertThat(start == 0 || text.charAt(start - 1) == '\n').isTrue();
+    assertThat(end == text.length() || text.charAt(end) == '\n').isTrue();
+    assertThat(start).isLessThanOrEqualTo(from);
+    int last = to > from && text.charAt(to - 1) == '\n' ? to - 1 : to;
+    assertThat(end).isGreaterThanOrEqualTo(last);
+  }
+
+  @Provide
+  Arbitrary<String> lines() {
+    return Arbitraries.strings().withChars("ab \n").ofMaxLength(120);
+  }
 }

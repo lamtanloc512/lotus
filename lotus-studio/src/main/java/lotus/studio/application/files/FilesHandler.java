@@ -6,13 +6,17 @@ import java.util.Optional;
 import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Next;
+import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.application.settings.SaveSettings;
+import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.Archives;
+import lotus.studio.domain.files.Entry;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.files.FolderRules;
 
@@ -21,7 +25,8 @@ import lotus.studio.domain.files.FolderRules;
  * it asks: a folder listed when it is opened, unfolded or changed on disk, the watcher told which
  * folders to follow when {@code WatchFollowsTabs} says the set changed, the folder remembered in
  * the settings, the folder dialog. A file picked is opened by sending the editor {@link
- * EditorMessage.Open}.
+ * EditorMessage.Open}; a file of an archive read as a folder is first kept on the disk as a
+ * read-only copy ({@link KeepEntry}, ADR 0100).
  */
 @Singleton
 public final class FilesHandler implements Handler<FilesMessage> {
@@ -33,7 +38,12 @@ public final class FilesHandler implements Handler<FilesMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of(ChooseFolder.class, ListFolder.class, WatchFolders.class, SaveSettings.class);
+    return Set.of(
+        ChooseFolder.class,
+        ListFolder.class,
+        WatchFolders.class,
+        SaveSettings.class,
+        KeepEntry.class);
   }
 
   @Override
@@ -59,9 +69,31 @@ public final class FilesHandler implements Handler<FilesMessage> {
             ? Next.of(s.folder(after), list(dir))
             : Next.of(s.folder(after));
       }
+      case FilesMessage.Select(var file) when Archives.holds(file) ->
+          f.root()
+              .map(root ->
+                  Next.<Studio, Message>of(
+                      s.folder(f.selected(Optional.of(file)))
+                          .notice("Opening " + new Entry(file, false).name() + "…"),
+                      Requests.ask(
+                          new KeepEntry(
+                              root,
+                              file,
+                              f.facts().jdk().found().filter(j -> j.holds(file)).isPresent()),
+                          r -> new FilesMessage.EntryKept(file, r))))
+              .orElseGet(() -> Next.of(s));
       case FilesMessage.Select(var file) ->
           Next.of(
               s.folder(f.selected(Optional.of(file))), Requests.send(new EditorMessage.Open(file)));
+      case FilesMessage.EntryKept(var entry, var copy) ->
+          copy.fold(
+              file -> Next.of(s.notice(""), Requests.send(new EditorMessage.Open(file))),
+              e ->
+                  Notify.show(
+                      s.notice(""),
+                      Kit.Tone.INFO,
+                      "Could not open " + new Entry(entry, false).name(),
+                      e));
       case FilesMessage.Changed(var folders) -> {
         Cmd<Message> relist = Cmd.none();
         for (var dir : FolderRules.stale(f, folders)) {

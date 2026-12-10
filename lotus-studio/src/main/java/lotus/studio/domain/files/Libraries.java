@@ -27,7 +27,8 @@ import java.util.regex.Pattern;
  * node_modules}, with the installed version when there is one; a module replaced by a folder is no
  * root; {@link #sorted} is a permutation, idempotent, keeps groups in their first order and puts
  * direct before indirect, then names in order regardless of case; {@link #escape} is injective and
- * leaves lower case alone.
+ * leaves lower case alone; {@link #jvm} gives one library per distinct jar of a class path, none
+ * for a folder, opening its sources jar when it is there ({@code JvmLibrariesLawsTest}).
  */
 public final class Libraries {
 
@@ -620,5 +621,174 @@ public final class Libraries {
       }
     }
     return true;
+  }
+
+  // ---- Maven and Gradle --------------------------------------------------------------------
+
+  /** The group of the jars Maven fetched. */
+  public static final String MAVEN = "Maven";
+
+  /** The group of the jars Gradle fetched. */
+  public static final String GRADLE = "Gradle";
+
+  /** The group of the jars of neither build tool's cache. */
+  public static final String JARS = "Jars";
+
+  /** What fetches a missing Maven jar. */
+  static final String MAVEN_RESOLVE = "mvn dependency:resolve";
+
+  /** What fetches a Maven jar's sources. */
+  static final String MAVEN_SOURCES = "mvn dependency:sources";
+
+  /** What fetches a missing Gradle jar. */
+  static final String GRADLE_RESOLVE = "gradle dependencies";
+
+  /**
+   * Where the build tools keep the jars they fetched.
+   *
+   * @param maven Maven's local repository ({@code ~/.m2/repository})
+   * @param gradle Gradle's files cache ({@code ~/.gradle/caches/modules-2/files-2.1})
+   */
+  public record Caches(Path maven, Path gradle) {
+    public Caches {
+      Objects.requireNonNull(maven, "maven");
+      Objects.requireNonNull(gradle, "gradle");
+    }
+  }
+
+  /**
+   * The libraries of a Java project's resolved class path, as its Java server lists it: one {@link
+   * Lib} per distinct archive, in the order first named, and nothing for a folder (a module's own
+   * {@code target/classes}). A jar of Maven's repository ({@code <group
+   * path>/<artifact>/<version>/<artifact>-<version>[-<classifier>].jar}) is {@code group:artifact}
+   * in {@link #MAVEN}; one of Gradle's cache ({@code <group>/<artifact>/<version>/<hash>/<file>})
+   * in {@link #GRADLE}; any other is its file's name in {@link #JARS}. A library's {@link Lib#path}
+   * is the archive its row opens: its sources jar beside it when {@code exists} says it is there,
+   * else the jar. A jar that is not there is not installed and carries what fetches it; one without
+   * sources carries what fetches them. {@code folders} lists a folder's folders (Gradle keeps a
+   * sources jar under another hash).
+   */
+  public static List<Lib> jvm(
+      List<String> classpath,
+      Caches caches,
+      Predicate<Path> exists,
+      Function<Path, List<Path>> folders) {
+    var seen = new LinkedHashMap<Path, Lib>();
+    for (var entry : classpath) {
+      var jar = jarOf(entry);
+      if (jar.isPresent() && !seen.containsKey(jar.get())) {
+        seen.put(jar.get(), jvmLib(jar.get(), caches, exists, folders));
+      }
+    }
+    return List.copyOf(seen.values());
+  }
+
+  /** The archive a class path entry names, normalized; none for a folder or a bad path. */
+  private static Optional<Path> jarOf(String entry) {
+    try {
+      var p = Path.of(entry).normalize();
+      return p.isAbsolute() && p.getFileName() != null && Archives.named(p)
+          ? Optional.of(p)
+          : Optional.empty();
+    } catch (RuntimeException e) {
+      return Optional.empty();
+    }
+  }
+
+  private static Lib jvmLib(
+      Path jar, Caches caches, Predicate<Path> exists, Function<Path, List<Path>> folders) {
+    boolean there = exists.test(jar);
+    var file = jar.getFileName().toString();
+    var maven = jar.startsWith(caches.maven()) ? caches.maven().relativize(jar) : null;
+    if (maven != null && maven.getNameCount() >= 4) {
+      int n = maven.getNameCount();
+      var version = maven.getName(n - 2).toString();
+      var artifact = maven.getName(n - 3).toString();
+      var prefix = artifact + "-";
+      var dot = file.lastIndexOf('.');
+      if (file.startsWith(prefix) && dot > prefix.length()) {
+        var tail = file.substring(prefix.length(), dot);
+        var classifier = tail.startsWith(version + "-") ? tail.substring(version.length() + 1) : "";
+        var group = new ArrayList<String>();
+        for (int i = 0; i < n - 3; i++) {
+          group.add(maven.getName(i).toString());
+        }
+        var name =
+            String.join(".", group)
+                + ":"
+                + artifact
+                + (classifier.isEmpty() || classifier.equals("sources") ? "" : ":" + classifier);
+        var sources =
+            classifier.equals("sources")
+                ? jar
+                : jar.resolveSibling(
+                    prefix
+                        + (classifier.isEmpty()
+                            ? tail
+                            : tail.substring(0, tail.length() - classifier.length() - 1))
+                        + "-sources.jar");
+        boolean read = there && exists.test(sources);
+        return new Lib(
+            name,
+            version,
+            read ? sources : jar,
+            MAVEN,
+            true,
+            there,
+            !there ? MAVEN_RESOLVE : read ? "" : MAVEN_SOURCES,
+            "maven");
+      }
+    }
+    var gradle = jar.startsWith(caches.gradle()) ? caches.gradle().relativize(jar) : null;
+    if (gradle != null && gradle.getNameCount() == 5) {
+      var group = gradle.getName(0).toString();
+      var artifact = gradle.getName(1).toString();
+      var version = gradle.getName(2).toString();
+      var wanted = artifact + "-" + version + "-sources.jar";
+      Optional<Path> sources = file.equals(wanted) ? Optional.of(jar) : Optional.empty();
+      if (sources.isEmpty() && there) {
+        for (var hash : folders.apply(caches.gradle().resolve(group, artifact, version))) {
+          var s = hash.resolve(wanted);
+          if (exists.test(s)) {
+            sources = Optional.of(s);
+            break;
+          }
+        }
+      }
+      return new Lib(
+          group + ":" + artifact,
+          version,
+          sources.orElse(jar),
+          GRADLE,
+          true,
+          there,
+          there ? "" : GRADLE_RESOLVE,
+          "gradle");
+    }
+    var dot = file.lastIndexOf('.');
+    return new Lib(file.substring(0, dot), "", jar, JARS, true, there, "", "java");
+  }
+
+  private static final Pattern LOCAL_REPOSITORY =
+      Pattern.compile("<localRepository>\\s*([^<]+?)\\s*</localRepository>");
+
+  /**
+   * The local repository a Maven {@code settings.xml} names, {@code ~} and {@code ${user.home}}
+   * read as {@code home}; none when it names none.
+   */
+  public static Optional<Path> localRepository(String settings, Path home) {
+    var m = LOCAL_REPOSITORY.matcher(settings.replaceAll("(?s)<!--.*?-->", ""));
+    if (!m.find()) {
+      return Optional.empty();
+    }
+    var named = m.group(1).replace("${user.home}", home.toString());
+    try {
+      return Optional.of(
+          named.equals("~") || named.startsWith("~/")
+              ? home.resolve(named.substring(Math.min(2, named.length())))
+              : Path.of(named));
+    } catch (RuntimeException e) {
+      return Optional.empty();
+    }
   }
 }

@@ -119,14 +119,15 @@ public sealed interface LspMessage extends Message {
   /** The command key was held and the text pressed at {@code index}: Go to Definition there. */
   record CommandClicked(int index, Anchor at) implements LspMessage {}
 
+  /**
+   * Where the import path {@code path} command-clicked at {@code at} of {@code file} leads, as the
+   * servers found.
+   */
+  record ImportFollowed(Path file, Lsp.Pos at, String path, Result<Followed> found)
+      implements LspMessage {}
+
   /** The command key is held over {@code index} of the shown text, or left it ({@code -1}). */
   record LinkOver(int index, Anchor at) implements LspMessage {}
-
-  /** Choose the place {@code delta} rows on in the list of places. */
-  record PlaceMove(int delta) implements LspMessage {}
-
-  /** Go to the place chosen in the list of places, or the one of row {@code index} when given. */
-  record PlacePick(Optional<Integer> index) implements LspMessage {}
 
   /** Rename the symbol at the caret (F2): asks the server whether it can, then opens the bar. */
   record Rename() implements LspMessage {}
@@ -170,6 +171,36 @@ public sealed interface LspMessage extends Message {
 
   /** The server ran an action's command. */
   record ActionRan(String title, Result<Boolean> ran) implements LspMessage {}
+
+  /** Show the signature of the call the caret is in (⌘I). */
+  record AskSignature() implements LspMessage {}
+
+  /**
+   * The signature of the call at {@code caret} of {@code file} while it held {@code text}; {@code
+   * byHand} when asked with Show Signature, which says a failure.
+   */
+  record Signed(
+      Path file, Rope text, int caret, boolean byHand, Result<Optional<Lsp.Signature>> sig)
+      implements LspMessage {}
+
+  /** The caret rested at {@code caret} of {@code file}: ask for the other uses of its symbol. */
+  record HighlightDue(Path file, int caret) implements LspMessage {}
+
+  /** The other uses of the symbol at {@code caret} of {@code file} while it held {@code text}. */
+  record Highlighted(Path file, Rope text, int caret, Result<List<Lsp.Span>> spans)
+      implements LspMessage {}
+
+  /**
+   * Open the project's language server settings ({@code .lotuspad/servers.json}), made from a
+   * template when there is none.
+   */
+  record EditServerSettings() implements LspMessage {}
+
+  /** The project's server settings file is there to open, or could not be made. */
+  record ServerSettingsReady(Result<Path> file) implements LspMessage {}
+
+  /** Format the selected lines of the shown file with its server. */
+  record FormatSelection() implements LspMessage {}
 
   /** Format the shown file with its server (⇧⌘I). */
   record Format() implements LspMessage {}

@@ -15,6 +15,7 @@ import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.menus.ContextMenu;
@@ -24,6 +25,7 @@ import lotus.studio.domain.syntax.Languages;
 import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.CodeView;
+import lotus.studio.ui.lsp.ReferencesView;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.search.FindBarView;
 
@@ -169,6 +171,7 @@ public final class EditorView {
       case Tab.Picture p -> PictureView.view(p, k);
       case Tab.Other o ->
           ui.column(ui.spacer(), k.muted(o.why()), ui.spacer()).align(Align.CENTER).grow(1);
+      case Tab.Results r -> ReferencesView.view(s, r, k);
     };
   }
 
@@ -204,6 +207,7 @@ public final class EditorView {
             .style(style)
             .gutter(gutter)
             .lineNumbers(true)
+            .readOnly(!d.untitled() && EditorRules.readOnly(file, s.folder().facts()))
             .highlight(Languages.highlighter(language, syntax))
             .indent(d.indent().opens(language.opens()).guides(guides))
             .syntax(language.syntax(true))

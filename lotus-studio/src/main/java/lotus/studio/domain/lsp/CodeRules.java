@@ -311,9 +311,41 @@ public final class CodeRules {
     return new TextRange(from, to);
   }
 
-  /** The list of places shown, if one is. */
-  public static Optional<Popup.Places> places(LspState s) {
-    return s.popup().filter(p -> p instanceof Popup.Places).map(p -> (Popup.Places) p);
+  /** How long the caret rests before the other uses of its symbol are asked for. */
+  public static final Duration HIGHLIGHT_REST = Duration.ofMillis(150);
+
+  /**
+   * The lines a selection from {@code start} to {@code end} touches, as a span in the servers'
+   * terms: from the start of the first to the end of the last; a selection that ends at the start
+   * of a line leaves that line out.
+   */
+  public static Lsp.Span touchedLines(Rope text, int start, int end) {
+    int a = Math.clamp(Math.min(start, end), 0, text.length());
+    int b = Math.clamp(Math.max(start, end), 0, text.length());
+    if (b > a && text.charAt(b - 1) == '\n') {
+      b--;
+    }
+    int from = text.lineStart(text.lineOf(a));
+    int to = text.lineEnd(text.lineOf(b));
+    return new Lsp.Span(Lsp.pos(text, from), Lsp.pos(text, to));
+  }
+
+  /** The signature card shown, if one is. */
+  public static Optional<Popup.Signature> signature(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Signature).map(p -> (Popup.Signature) p);
+  }
+
+  /** The marks of the other uses of the symbol at the caret of {@code d}; none for another text. */
+  public static List<TextRange> highlightMarks(LspState s, Tab.Doc d) {
+    return s.highlights()
+        .filter(h -> h.file().equals(d.file()) && h.text() == d.text())
+        .map(LspState.Highlights::ranges)
+        .orElse(List.of());
+  }
+
+  /** The choice of places shown at the caret, if one is. */
+  public static Optional<Popup.Choose> choice(LspState s) {
+    return s.popup().filter(p -> p instanceof Popup.Choose).map(p -> (Popup.Choose) p);
   }
 
   /**
