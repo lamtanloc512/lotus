@@ -48,11 +48,16 @@ agent with it.
 
 Sessions and drafts (`Agent`, its laws in `AgentLawsTest`); the panel beside the editor with the
 transcript and composer, opened by the title bar's switch and the status bar's button; a run through
-`RunAgent` on one `Agents` per folder, its events fired into the `Inbox`; approval of the calls a run
-waits for (`AnswerAgent`); readiness as a message, so naming a model reaches the composer without a
-restart; and the AI section of the Settings page (`ai.provider`, `ai.model`, `ai.base_url`,
-`ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
+`RunAgent` on one `Agents` per folder and per model, its events fired into the `Inbox`; approval of
+the calls a run waits for (`AnswerAgent`); the agent's own questions answered on a card, the picks
+becoming the input the call runs with; replies read as Markdown, a fenced block copying on a press;
+the composer showing the model and how hard it thinks, and readiness asked again whenever the
+settings name another model; and the AI section of the Settings page (`ai.provider`, `ai.model`,
+`ai.base_url`, `ai.effort`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
 
-Left: the agent's questions (`AskUserQuestion`), review, setup and MCP, restoring session tabs in the
-workspace file, the agent's palette commands, and parity scenes.
+In the palette the agent's commands sit where Lotuspad lists them: New Session, Send, Stop, Allow,
+Deny, Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
+
+Left: review, setup and MCP, restoring session tabs in the workspace file, the rest of the agent's
+palette commands, multi-select questions, and parity scenes.
 

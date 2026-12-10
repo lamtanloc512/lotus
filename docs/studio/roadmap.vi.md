@@ -49,11 +49,15 @@ viện là kéo theo cả agent.
 
 Session và nháp (`Agent`, luật trong `AgentLawsTest`); panel bên cạnh editor với transcript và
 composer, mở bằng nút ở title bar và status bar; một lượt chạy qua `RunAgent` trên một `Agents` mỗi
-folder, event bắn vào `Inbox`; phê duyệt các call mà lượt chạy chờ (`AnswerAgent`); độ sẵn sàng là
-message, nên đặt tên model là tới được composer mà không phải khởi động lại; và section AI của
-Settings (`ai.provider`, `ai.model`, `ai.base_url`, `ai.effort`). Ảnh: `studio-agent`,
-`studio-agent-empty`, `studio-agent-asking`.
+folder và mỗi model, event bắn vào `Inbox`; phê duyệt các call mà lượt chạy chờ (`AnswerAgent`); câu
+hỏi của chính agent được trả lời trên một card, các lựa chọn thành input mà call chạy với nó; reply
+đọc theo Markdown, một khối code bấm là copy; composer hiện model và mức suy nghĩ, còn độ sẵn sàng
+được hỏi lại mỗi khi settings nêu model khác; và section AI của Settings (`ai.provider`, `ai.model`,
+`ai.base_url`, `ai.effort`). Ảnh: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`.
 
-Còn lại: câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, khôi phục tab session trong
-file workspace, các lệnh agent trong palette, và parity scene.
+Trong bảng lệnh, các lệnh agent nằm đúng chỗ Lotuspad liệt kê: New Session, Send, Stop, Allow, Deny,
+Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking.
+
+Còn lại: review, setup và MCP, khôi phục tab session trong file workspace, phần còn lại của các lệnh
+agent trong palette, câu hỏi nhiều lựa chọn, và parity scene.
 
