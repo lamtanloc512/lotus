@@ -148,13 +148,29 @@ public final class SettingsJson {
     out.append("  ".repeat(depth)).append('}');
   }
 
-  /** {@code value} of {@code s} as JSON: a boolean for a switch, else a string. */
+  /**
+   * {@code value} of {@code s} as JSON: a boolean, a number, a list for a list setting, else a
+   * string.
+   */
   static String literal(Setting s, String value) {
     return switch (s.control()) {
       case Setting.Toggle t -> value;
-      case Setting.Choice c -> quote(value);
       case Setting.Number n -> value;
+      case Setting.Decimal d -> value;
+      case Setting.Choice c -> quote(value);
+      case Setting.Text t -> t.list() ? list(value) : quote(value);
+      case Setting.Font f -> quote(value);
     };
+  }
+
+  private static String list(String value) {
+    var items = new ArrayList<String>();
+    for (var item : value.split(",")) {
+      if (!item.isBlank()) {
+        items.add(quote(item.strip()));
+      }
+    }
+    return "[" + String.join(", ", items) + "]";
   }
 
   static String quote(String text) {

@@ -1,5 +1,6 @@
 package lotus.studio.domain.settings;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -22,6 +23,7 @@ import java.util.function.Function;
  * @param fallback its default, already {@link Control#normal}
  * @param read its value in some settings
  * @param write some settings with a value of it, already normal
+ * @param perProject a project's {@code .lotuspad/settings.json} may set it ({@link Layer})
  */
 public record Setting(
     String key,
@@ -32,7 +34,8 @@ public record Setting(
     Control control,
     String fallback,
     Function<Settings, String> read,
-    BiFunction<Settings, String, Settings> write) {
+    BiFunction<Settings, String, Settings> write,
+    boolean perProject) {
 
   public Setting {
     Objects.requireNonNull(key, "key");
@@ -44,6 +47,20 @@ public record Setting(
     Objects.requireNonNull(read, "read");
     Objects.requireNonNull(write, "write");
     fallback = control.normal(fallback, fallback);
+  }
+
+  /** A setting only the user's {@code settings.json} sets. */
+  public Setting(
+      String key,
+      Section section,
+      String group,
+      String title,
+      String about,
+      Control control,
+      String fallback,
+      Function<Settings, String> read,
+      BiFunction<Settings, String, Settings> write) {
+    this(key, section, group, title, about, control, fallback, read, write, false);
   }
 
   /**
@@ -136,6 +153,72 @@ public record Setting(
     }
   }
 
+  /**
+   * A number with a fraction, from {@code min} to {@code max}, a press stepping by {@code step};
+   * kept to two places, a whole one written without them.
+   */
+  public record Decimal(double min, double max, double step) implements Control {
+    public Decimal {
+      if (min > max || step <= 0) {
+        throw new IllegalArgumentException("bad range " + min + ".." + max + " by " + step);
+      }
+    }
+
+    @Override
+    public String normal(String value, String fallback) {
+      try {
+        var d = Double.parseDouble(value == null ? "" : value.strip());
+        if (!Double.isFinite(d)) {
+          return fallback;
+        }
+        var c = Math.clamp(Math.round(d * 100) / 100.0, min, max);
+        return c == Math.rint(c) ? String.valueOf((long) c) : String.valueOf(c);
+      } catch (NumberFormatException e) {
+        return fallback;
+      }
+    }
+  }
+
+  /**
+   * Words on one line; {@code hint} shows while empty. A {@code list} is items split by commas,
+   * kept stripped, without empty ones, joined by a comma and a space; the settings file writes it
+   * as a JSON array.
+   */
+  public record Text(String hint, boolean list) implements Control {
+    public Text {
+      Objects.requireNonNull(hint, "hint");
+    }
+
+    @Override
+    public String normal(String value, String fallback) {
+      if (value == null) {
+        return fallback;
+      }
+      var line = value.replaceAll("[\\r\\n]+", " ").strip();
+      if (!list) {
+        return line;
+      }
+      return String.join(
+          ", ",
+          Arrays.stream(line.split(",")).map(String::strip).filter(x -> !x.isEmpty()).toList());
+    }
+  }
+
+  /**
+   * A font family's name on one line, picked from the fonts installed or typed; {@code hint} shows
+   * while empty.
+   */
+  public record Font(String hint) implements Control {
+    public Font {
+      Objects.requireNonNull(hint, "hint");
+    }
+
+    @Override
+    public String normal(String value, String fallback) {
+      return value == null ? fallback : value.replaceAll("[\\r\\n]+", " ").strip();
+    }
+  }
+
   /** A value of a choice and its label. */
   public record Option(String value, String label) {
     public Option {
@@ -156,11 +239,14 @@ public record Setting(
     return write.apply(s, control.normal(value, read.apply(s)));
   }
 
-  /** Whether {@code query}'s words are each in its title, group, section, line or key. */
+  /**
+   * Whether {@code query}'s words are each in its title, group, section, line or key, ignoring
+   * case; a word's {@code _} also matches a space.
+   */
   public boolean matches(String query) {
-    var hay = String.join(" ", title, group, section.title(), about, key).toLowerCase(Locale.ROOT);
+    var hay = String.join(" ", title, about, key, group, section.title()).toLowerCase(Locale.ROOT);
     for (var word : query.toLowerCase(Locale.ROOT).strip().split("\\s+")) {
-      if (!hay.contains(word)) {
+      if (!word.isEmpty() && !hay.contains(word.replace('_', ' ')) && !hay.contains(word)) {
         return false;
       }
     }
