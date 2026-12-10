@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
 import lotus.api.Cursor;
 import lotus.api.Insets;
@@ -20,6 +21,8 @@ import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
 import lotus.studio.domain.markdown.Memo;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.ui.markdown.MarkdownView;
 
 /**
@@ -324,7 +327,10 @@ public final class AgentView {
         .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
   }
 
-  /** What is typed, the mode it will run in, and Send while it can. */
+  /**
+   * What is typed, the mode it will run in, the model and how hard it thinks (pressed: the AI
+   * settings, where both are chosen), and Send while it can.
+   */
   private static Node<Message> composer(Studio s, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
@@ -335,6 +341,11 @@ public final class AgentView {
           k.segment(label(mode), mode == a.mode(), new AgentMessage.ModePicked(mode))
               .key(mode.name()));
     }
+    var model =
+        k.button(
+                a.model().isBlank() ? "Choose a model" : a.model() + " · " + thinking(a.effort()),
+                new SettingsMessage.ShowAt(Setting.Section.MODEL))
+            .key("agent-model");
     var busy = a.session().busy();
     var send =
         k.iconButton(
@@ -346,6 +357,11 @@ public final class AgentView {
     return ui.column(
             ui.row(modes).gap(t.space(1)),
             ui.row(
+                    model,
+                    ui.spacer(),
+                    k.text(a.ready() ? "" : "no key yet", Type.XS).color(t.mutedForeground()))
+                .align(Align.CENTER),
+            ui.row(
                     ui.editor(a.draft(), x -> (Message) new AgentMessage.Draft(x))
                         .lineNumbers(false)
                         .grow(1),
@@ -356,6 +372,18 @@ public final class AgentView {
         .border(1, t.border())
         .radius(t.radiusMd())
         .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
+  }
+
+  /** How the effort reads in the composer. */
+  private static String thinking(AgentSettings.Effort effort) {
+    return switch (effort) {
+      case LOW -> "Low";
+      case MEDIUM -> "Medium";
+      case HIGH -> "High";
+      case EXTRA -> "Extra";
+      case MAX -> "Max";
+      case ULTRA -> "Ultra";
+    };
   }
 
   private static String label(Session.Mode mode) {

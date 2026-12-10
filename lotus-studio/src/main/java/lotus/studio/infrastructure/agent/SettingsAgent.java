@@ -17,10 +17,10 @@ import lotus.agent.scope.Agents;
 import lotus.studio.domain.agent.Model;
 
 /**
- * The agent port on AgentScope: one {@link Agents} per folder, made when the folder is first run in
- * and kept until this port closes, so a session's conversation and its MCP servers live as long as
- * the window does. The model is read again at each run, so a change in the settings takes effect on
- * the next request.
+ * The agent port on AgentScope: one {@link Agents} per folder and model, made when that folder is
+ * first run in on that model and kept until this port closes, so a session's conversation and its
+ * MCP servers live as long as the window does. The model is read again at each run, so a change in
+ * the settings takes effect on the next request.
  *
  * <p>Engine (OOP shell): thread-safe; one run per session at a time, as the engine has it.
  */
@@ -28,7 +28,10 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
 
   private final Path home;
   private final Supplier<Model> model;
-  private final Map<Path, Agents> agents = new HashMap<>();
+  private final Map<Key, Agents> agents = new HashMap<>();
+
+  /** A folder and the model run in it: one agent each. */
+  private record Key(Path root, Model model) {}
 
   /**
    * @param home Lotus Studio's folder, where the key file lives
@@ -90,23 +93,26 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
     agents.clear();
   }
 
-  /** The agent on {@code root}, made on first use and kept. */
+  /**
+   * The agent on {@code root} answering with the model the settings name now, made on first use and
+   * kept. A model the settings no longer name keeps its agent here until this port closes: a run
+   * that pauses to ask is answered by the agent that asked, whatever the settings say by then.
+   */
   private synchronized Agents agent(Path root) {
+    var m = model.get();
     return agents.computeIfAbsent(
-        root.toAbsolutePath().normalize(),
-        r -> {
-          var m = model.get();
-          var settings =
-              new AgentSettings(
-                  m.provider(),
-                  key(m.provider()),
-                  m.model(),
-                  m.baseUrl(),
-                  m.effort(),
-                  AgentSettings.Auth.KEY,
-                  Map.of());
-          return Agents.of(r, settings);
-        });
+        new Key(root.toAbsolutePath().normalize(), m),
+        k ->
+            Agents.of(
+                k.root(),
+                new AgentSettings(
+                    m.provider(),
+                    key(m.provider()),
+                    m.model(),
+                    m.baseUrl(),
+                    m.effort(),
+                    AgentSettings.Auth.KEY,
+                    Map.of())));
   }
 
   /** Whether AgentScope runs {@code provider}: its own models, not a command line's. */

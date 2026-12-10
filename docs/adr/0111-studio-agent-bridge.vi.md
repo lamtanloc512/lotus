@@ -29,11 +29,21 @@ tự. Độ sẵn sàng cũng là message (`AgentMessage.Readiness`), vì chỉ 
 `AnswerAgent`); cả hai ghi vào cùng một session. Panel nằm bên phải editor, mở bằng nút Agent/Editor
 ở title bar và nút panel phải ở status bar — hai chỗ trước đây chỉ nói rằng view chưa có.
 
+**Engine được giữ theo folder và theo model, còn độ sẵn sàng đi theo settings.** `Agents` đóng cứng
+model lúc nó được tạo, nên `SettingsAgent` đánh khoá cache theo folder và theo model mà settings đang
+nêu: đặt tên model khác trong Settings tới được lượt chạy kế tiếp mà không phải mở lại cửa sổ. Agent
+của một model không còn được nêu thì ở lại tới khi cửa sổ đóng, vì một lượt chạy đã dừng để hỏi phải
+được chính agent đã hỏi trả lời. Độ sẵn sàng cũng không do domain hỏi lại: một reaction thấy settings
+nêu model khác, báo cho composer, rồi hỏi `ModelReady` — một request, nên nó là performer đọc thứ
+port nói ngay lúc đó.
+
 ## Hệ quả
 
 - Domain vẫn thuần, luật của nó là của engine cộng vài luật về session và nháp (`AgentLawsTest`,
   `ModelFieldsLawsTest`); luật của handler là về cái nó hỏi và cái nó từ chối (`AgentHandlerTest`).
 - Viết luật của model cho thấy settings dùng `xhigh` cho effort extra-high chứ không phải `extra`:
   một setting đọc lại thành medium. Cả hai chiều giờ dùng giá trị mà settings đưa ra.
+- Model và mức suy nghĩ của composer là chip chỉ đọc, bấm vào thì mở settings AI: một chỗ ghi đè
+  theo session sẽ là chỗ thứ hai model của engine đến từ, mà engine chỉ nhận một.
 - Câu hỏi của agent (`AskUserQuestion`), review, setup và MCP, khôi phục session và parity scene còn
   lại, theo thứ tự đó, trong roadmap.

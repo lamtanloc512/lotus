@@ -32,6 +32,14 @@ domain asking a port.
 editor's right-hand side, opened by the title bar's Agent/Editor switch and the status bar's
 right-panel button, which until now said the view was not here.
 
+**The engine is kept per folder and per model, and readiness follows the settings.** `Agents` bakes
+in the model it was made with, so `SettingsAgent` keys its cache by the folder and the model the
+settings name at that moment: naming another model in Settings reaches the next request without
+restarting the window. An agent of a model no longer named stays until the window closes, because a
+run that paused to ask must be answered by the agent that asked. Readiness is not re-asked by the
+domain either: a reaction notices the settings naming another model, tells the composer, and asks
+`ModelReady` — a request, so it is a performer that reads what the port says now.
+
 ## Consequences
 
 - The domain stays pure and its laws are the engine's plus a few about sessions and drafts
@@ -39,5 +47,7 @@ right-panel button, which until now said the view was not here.
   (`AgentHandlerTest`).
 - Writing the model's law showed the settings offer `xhigh` as the value of the extra-high effort,
   not `extra`: a setting that read back as medium. Both directions now name the offered value.
+- The composer's model and thinking are read-only chips that open the AI settings: a per-session
+  override would be a second place the engine's model comes from, and the engine takes one.
 - The agent's own questions (`AskUserQuestion`), review, setup and MCP, restoring sessions and
   parity scenes remain, in that order, in the roadmap.
