@@ -21,6 +21,7 @@ import lotus.api.InlineBlock;
 import lotus.api.Node;
 import lotus.api.Paints;
 import lotus.api.Position;
+import lotus.api.Rope;
 import lotus.api.TextRange;
 import lotus.api.Tint;
 
@@ -284,13 +285,13 @@ final class Editors {
   }
 
   /**
-   * The longest lines found last, by text (the same instance): finding one reads every line of the
-   * text.
+   * The line lengths found last, by text (the same instance): finding them anew reads every line of
+   * the text, and a new version of a rope here is counted from them by the lines its edit changed.
    */
-  private static final Map<Same, Integer> LONGEST =
+  private static final Map<Same, LineLengths> LONGEST =
       new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Same, Integer> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Same, LineLengths> eldest) {
           return size() > 8;
         }
       };
@@ -313,37 +314,42 @@ final class Editors {
 
   /**
    * The length of the longest line of {@code lines}, tabs expanded; remembered for the last few
-   * texts.
+   * texts, and worked out from the remembered version of the same rope that shares the most with
+   * it, so a key typed in a long file reads the lines it changed.
    */
   static int longest(Lines lines) {
-    var key = new Same(lines.text());
+    var text = lines.text();
+    var key = new Same(text);
+    LineLengths from = null;
     synchronized (LONGEST) {
       var known = LONGEST.get(key);
       if (known != null) {
-        return known;
+        return known.longest();
+      }
+      if (text instanceof Rope now) {
+        long shared = 0;
+        for (var kept : LONGEST.values()) {
+          if (kept.text() instanceof Rope was) {
+            long common = (long) now.commonPrefix(was) + now.commonSuffix(was);
+            if (from == null || common > shared) {
+              from = kept;
+              shared = common;
+            }
+          }
+        }
       }
     }
-    var text = lines.text().toString(); // one pass over the characters, not a look-up per line
-    int longest = 0;
-    int column = 0;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c == '\n') {
-        longest = Math.max(longest, column);
-        column = 0;
-      } else {
-        column += c == '\t' ? Lines.TAB - column % Lines.TAB : 1;
-      }
-    }
-    longest = Math.max(longest, column);
+    var found = from == null ? LineLengths.of(text) : from.edited(text);
     synchronized (LONGEST) {
-      LONGEST.put(key, longest);
-      longestScans++;
+      LONGEST.put(key, found);
+      if (from == null) {
+        longestScans++;
+      }
     }
-    return longest;
+    return found.longest();
   }
 
-  /** How many times {@link #longest} read a text's lines. For tests. */
+  /** How many times {@link #longest} read every line of a text. For tests. */
   static int longestScans;
 
   /**
@@ -2092,9 +2098,10 @@ final class Editors {
     int last = map.atOrAbove((int) Math.ceil((scroll + a.height()) / MINI_LINE));
     int maxCols = (int) ((a.width() - 8) / MINI_CHAR);
     var worked = miniOf(id, ed, map, maxCols);
+    var colours = miniColours(id, worked, map, first, last);
     var blocks = new ArrayList<Interaction.Block>();
     for (int i = first; i <= last; i++) {
-      var row = miniRow(worked, map, i, maxCols);
+      var row = miniRow(worked, map, i, maxCols, colours);
       float y = a.y() + row.top() * MINI_LINE - scroll;
       for (var run : row.runs()) {
         blocks.add(
@@ -2175,10 +2182,66 @@ final class Editors {
   }
 
   /**
-   * Row {@code i} of {@code mini}: the one it kept, else the row worked out now and kept, dropping
-   * the least recently shown past {@link #MINI_ROWS}.
+   * The key of an editor's miniature in {@link Highlights}: one for the editor, not for the
+   * miniature an edit replaces, so the line states above an edit are kept and a key typed far down
+   * a long file colours from the edited line, not from the top.
    */
-  private static MiniRow miniRow(Mini mini, DisplayMap map, int i, int maxCols) {
+  private record MiniLines(Object editor) {}
+
+  /**
+   * The colours of the lines of rows {@code first..last} that {@code mini} has not worked out yet,
+   * asked of {@link Highlights} at once.
+   */
+  private static MiniColours miniColours(
+      Object editor, Mini mini, DisplayMap map, int first, int last) {
+    var key = new MiniLines(editor);
+    if (mini.highlighter == Highlighter.NONE) {
+      return new MiniColours(key, mini.highlighter, map.lines(), 0, List.of());
+    }
+    int from = -1;
+    int to = -1;
+    synchronized (mini) {
+      for (int i = first; i <= last; i++) {
+        if (!mini.rows.containsKey(i)) {
+          from = from < 0 ? i : from;
+          to = i;
+        }
+      }
+    }
+    if (from < 0) {
+      return new MiniColours(key, mini.highlighter, map.lines(), 0, List.of());
+    }
+    int line = map.row(from).line();
+    return new MiniColours(
+        key,
+        mini.highlighter,
+        map.lines(),
+        line,
+        Highlights.rows(key, mini.highlighter, map.lines(), line, map.row(to).line()));
+  }
+
+  /**
+   * The colours of lines {@code first} on, as {@link Highlights#rows} gave them for an editor's
+   * miniature ({@code key}); a line outside them is asked for alone.
+   */
+  private record MiniColours(
+      MiniLines key, Highlighter highlighter, Lines text, int first, List<Highlighter.Line> lines) {
+    List<Highlighter.Token> of(int line) {
+      int at = line - first;
+      if (at >= 0 && at < lines.size()) {
+        return lines.get(at).tokens();
+      }
+      var alone = Highlights.rows(key, highlighter, text, line, line);
+      return alone.isEmpty() ? List.of() : alone.getFirst().tokens();
+    }
+  }
+
+  /**
+   * Row {@code i} of {@code mini}: the one it kept, else the row worked out now, coloured from
+   * {@code colours}, and kept, dropping the least recently shown past {@link #MINI_ROWS}.
+   */
+  private static MiniRow miniRow(
+      Mini mini, DisplayMap map, int i, int maxCols, MiniColours colours) {
     synchronized (mini) {
       var kept = mini.rows.get(i);
       if (kept != null) {
@@ -2194,14 +2257,7 @@ final class Editors {
               seg.from(),
               raw.substring(0, Math.min(raw.length(), maxCols)),
               seg.tabs());
-      List<Highlighter.Token> tokens = List.of();
-      if (mini.highlighter != Highlighter.NONE) {
-        var line = Highlights.rows(mini, mini.highlighter, map.lines(), row.line(), row.line());
-        if (!line.isEmpty()) {
-          tokens = line.get(0).tokens();
-        }
-      }
-      var made = new MiniRow(map.top(i), miniRuns(tokens, cut, raw, maxCols));
+      var made = new MiniRow(map.top(i), miniRuns(colours.of(row.line()), cut, raw, maxCols));
       mini.rows.put(i, made);
       if (mini.rows.size() > MINI_ROWS) {
         var it = mini.rows.values().iterator();

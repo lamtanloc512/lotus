@@ -5,11 +5,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lotus.api.Cmd;
@@ -17,11 +20,12 @@ import lotus.api.GutterButton;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.api.Rope;
+import lotus.core.Lines;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.pad.syntax.Languages;
-import lotus.pad.text.Memo;
 
 /**
  * What a file can run: its program's entry point and its tests, found in its text ({@link #find}),
@@ -156,29 +160,43 @@ final class Runnables {
           "^\\s*(test|it|describe)(?:\\.(?:only|concurrent))?\\s*\\(\\s*"
               + "(['\"`])((?:(?!\\2).)+)\\2");
 
-  private record Key(CharSequence text, String language) {
-    @Override
-    public boolean equals(Object o) {
-      return o instanceof Key k && k.text == text && k.language.equals(language);
-    }
+  /** How many documents' scans are kept, and the characters of their texts between them. */
+  static final int SCANNED = 32;
 
-    @Override
-    public int hashCode() {
-      return System.identityHashCode(text) * 31 + language.hashCode();
-    }
-  }
+  static final long SCANNED_CHARS = 64_000_000;
 
   /**
-   * Big enough to keep a 2 MB file's answer (a memo keeps nothing heavier than a tenth of its
-   * weight), so scrolling it reads it once; the texts are the documents', so only versions left
-   * behind by edits are held for it.
+   * The scans kept, by document, the least recently asked dropped past the bounds; a scan holds its
+   * document's text, so only versions left behind by edits are held for it.
    */
-  private static final Memo<Key, List<Runnable>> MEMO =
-      new Memo<>(8, 64_000_000, k -> k.text().length());
+  private static final LinkedHashMap<Object, Scan> SCANS = new LinkedHashMap<>(16, 0.75f, true);
 
-  /** {@link #find}, kept for the text's identity, so a view drawn every frame reads a text once. */
-  static List<Runnable> cached(String language, CharSequence text) {
-    return MEMO.get(new Key(text, language), k -> find(k.language(), k.text()));
+  /**
+   * {@link #find} of document {@code doc}'s text, found from the scan of its last text: a key reads
+   * the lines around the edit, not the file, and a view drawn every frame reads a text once.
+   */
+  static List<Runnable> cached(Object doc, String language, CharSequence text) {
+    Scan kept;
+    synchronized (SCANS) {
+      kept = SCANS.get(doc);
+    }
+    if (kept != null && kept.text() == text && kept.language().equals(language)) {
+      return kept.found();
+    }
+    var made = kept == null ? Scan.of(language, text) : kept.edited(language, text);
+    synchronized (SCANS) {
+      SCANS.put(doc, made);
+      long chars = 0;
+      for (var scan : SCANS.values()) {
+        chars += scan.text().length();
+      }
+      var it = SCANS.values().iterator();
+      while ((SCANS.size() > SCANNED || chars > SCANNED_CHARS) && SCANS.size() > 1) {
+        chars -= it.next().text().length();
+        it.remove();
+      }
+    }
+    return made.found();
   }
 
   /**
@@ -186,144 +204,392 @@ final class Runnables {
    * run, by line.
    */
   static List<Runnable> find(String language, CharSequence text) {
-    var lines = text.toString().split("\n", -1);
+    return Scan.of(language, text).found();
+  }
+
+  /**
+   * What one line holds: a runnable, or (in a JVM file) a type declared outside any other, which
+   * the suite of the tests inside it stands on.
+   */
+  private sealed interface Hit permits Found, Outer {}
+
+  /**
+   * A runnable without its line; {@code inType} says a JVM test is inside a type, whose outermost
+   * one is then its suite.
+   */
+  private record Found(Kind kind, String name, String owner, String pkg, boolean inType)
+      implements Hit {}
+
+  /** A JVM type declared outside any other. */
+  private record Outer(String name) implements Hit {}
+
+  /** A line's effect: the state after it, and what it holds, or {@code null}. */
+  private record Step(Object state, Hit hit) {}
+
+  /**
+   * A language's finding, line by line: a state carried from each line to the next (a value, told
+   * apart by {@code equals}), and what a line holds given the state before it.
+   */
+  private interface Scanner {
+    Object start();
+
+    Step step(Object state, String line);
+  }
+
+  /**
+   * A JVM file's state before a line: its package, the types it is inside, the last top-level type,
+   * the brace depth, whether an annotation asked for a test, whether a block comment goes on.
+   */
+  private record Jvm(
+      String pkg, Types types, String top, int depth, boolean testNext, boolean comment) {}
+
+  /** The types a line is inside, innermost first: each name and the depth inside it. */
+  private record Types(String name, int inside, Types outer) {}
+
+  private record Py(String cls) {}
+
+  private record Go(String pkg) {}
+
+  private record Rust(boolean testNext) {}
+
+  private static final Object NO_STATE = new Object();
+
+  private static Scanner scanner(String language) {
     return switch (language) {
-      case "Java" -> jvm(lines, false);
-      case "Kotlin" -> jvm(lines, true);
-      case "Python" -> python(lines);
-      case "Go" -> go(lines);
-      case "Rust" -> rust(lines);
-      case "JavaScript", "TypeScript" -> js(lines);
-      default -> List.of();
+      case "Java" -> scanner(new Jvm("", null, "", 0, false, false), (s, l) -> jvm(s, l, false));
+      case "Kotlin" -> scanner(new Jvm("", null, "", 0, false, false), (s, l) -> jvm(s, l, true));
+      case "Python" -> scanner(new Py(""), Runnables::python);
+      case "Go" -> scanner(new Go(""), Runnables::go);
+      case "Rust" -> scanner(new Rust(false), Runnables::rust);
+      case "JavaScript", "TypeScript" -> scanner(NO_STATE, (s, l) -> new Step(s, js(l)));
+      default -> null;
+    };
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <S> Scanner scanner(S start, BiFunction<S, String, Step> step) {
+    return new Scanner() {
+      @Override
+      public Object start() {
+        return start;
+      }
+
+      @Override
+      public Step step(Object state, String line) {
+        return step.apply((S) state, line);
+      }
     };
   }
 
   /**
-   * A JVM file: types by brace depth, {@code main}, annotated tests, and each type with tests as a
-   * suite.
+   * How many lines apart a scan keeps its state: a rescan after an edit starts at most this many
+   * lines above it, and stops at most this many below it once the state is the one it was.
    */
-  private static List<Runnable> jvm(String[] lines, boolean kotlin) {
-    var out = new ArrayList<Runnable>();
-    var pkg = "";
-    var types = new ArrayList<String[]>(); // name, depth inside it, line
-    var top = "";
-    int depth = 0;
-    boolean testNext = false;
-    boolean comment = false;
-    var suites = new LinkedHashMap<String, Integer>();
-    for (int i = 0; i < lines.length; i++) {
-      var raw = lines[i];
-      var code = code(raw, comment);
-      comment = code.comment();
-      var line = code.text();
-      while (!types.isEmpty() && depth < Integer.parseInt(types.getLast()[1])) {
-        types.removeLast();
+  static final int MARK = 32;
+
+  /**
+   * A file's finding, kept so the next version of its text is found from it: the state before every
+   * {@link #MARK}th line or so ({@code marks} ascending, the first 0), the lines that hold
+   * something and what, and the state after the last line.
+   *
+   * <p>Law ({@code RunnablesScanLawsTest}): {@code of(language, was).edited(language, now).found()}
+   * equals {@code find(language, now)} for any two texts.
+   */
+  record Scan(
+      String language,
+      CharSequence text,
+      int[] marks,
+      Object[] states,
+      int[] lines,
+      Hit[] hits,
+      Object end,
+      List<Runnable> found) {
+
+    /** The finding of every line of {@code text}. */
+    static Scan of(String language, CharSequence text) {
+      var scanner = scanner(language);
+      if (scanner == null) {
+        return new Scan(
+            language, text, new int[0], new Object[0], new int[0], new Hit[0], NO_STATE, List.of());
       }
-      Matcher m;
-      if (line.contains("package") && (m = JAVA_PACKAGE.matcher(line)).find() && depth == 0) {
-        pkg = m.group(1);
-      } else if (declaresType(line) && (m = JAVA_TYPE.matcher(line)).find()) {
-        var name = m.group(1);
-        types.add(new String[] {name, String.valueOf(depth + 1), String.valueOf(i)});
-        if (depth == 0) {
-          top = name;
+      var all = text.toString().split("\n", -1);
+      var made = new Made(language, scanner, all.length / MARK + 1);
+      made.scan(scanner.start(), 0, l -> all[l], all.length, null, 0, 0);
+      return made.done(text);
+    }
+
+    /**
+     * The finding of {@code now}: when it and this scan's text are versions of one rope, the lines
+     * from the mark above the edit are found again until the state at one of this scan's marks is
+     * the one it had there, and the rest is this scan's, moved by the lines the edit added; else
+     * every line.
+     */
+    Scan edited(String language, CharSequence now) {
+      if (now == text && language.equals(this.language)) {
+        return this;
+      }
+      if (!language.equals(this.language)
+          || marks.length == 0
+          || !(text instanceof Rope was)
+          || !(now instanceof Rope rope)) {
+        return of(language, now);
+      }
+      var changed = Lines.changed(was, rope);
+      int k = Arrays.binarySearch(marks, changed.first());
+      k = k >= 0 ? k : -k - 2;
+      int from = marks[k];
+      var made = new Made(language, scanner(language), marks.length + 1);
+      for (int i = 0; i < k; i++) {
+        made.mark(marks[i], states[i]);
+      }
+      for (int i = 0; i < hits.length && lines[i] < from; i++) {
+        made.hit(lines[i], hits[i]);
+      }
+      int after = Arrays.binarySearch(marks, changed.lastWas() + 1);
+      var text = Lines.of(rope);
+      made.scan(
+          states[k],
+          from,
+          text::line,
+          text.count(),
+          this,
+          after >= 0 ? after : -after - 1,
+          changed.shift());
+      return made.done(rope);
+    }
+  }
+
+  /** How many lines scans have read. For tests. */
+  static long stepped;
+
+  /** A scan being made. */
+  private static final class Made {
+    private final String language;
+    private final Scanner scanner;
+    private int[] marks;
+    private Object[] states;
+    private int markCount;
+    private int[] lines = new int[16];
+    private Hit[] hits = new Hit[16];
+    private int hitCount;
+    private Object end;
+
+    Made(String language, Scanner scanner, int marks) {
+      this.language = language;
+      this.scanner = scanner;
+      this.marks = new int[Math.max(1, marks)];
+      this.states = new Object[this.marks.length];
+    }
+
+    void mark(int line, Object state) {
+      if (markCount == marks.length) {
+        marks = Arrays.copyOf(marks, markCount * 2);
+        states = Arrays.copyOf(states, markCount * 2);
+      }
+      marks[markCount] = line;
+      states[markCount++] = state;
+    }
+
+    void hit(int line, Hit hit) {
+      if (hitCount == lines.length) {
+        lines = Arrays.copyOf(lines, hitCount * 2);
+        hits = Arrays.copyOf(hits, hitCount * 2);
+      }
+      lines[hitCount] = line;
+      hits[hitCount++] = hit;
+    }
+
+    /**
+     * Steps lines {@code from} to {@code count} from {@code state}, marking one every {@link #MARK}
+     * lines. At {@code old}'s marks from index {@code after} on, moved by {@code shift} lines, a
+     * state equal to the one {@code old} had there ends it: {@code old}'s marks, hits and end from
+     * there are taken, moved.
+     */
+    void scan(
+        Object state,
+        int from,
+        IntFunction<String> line,
+        int count,
+        Scan old,
+        int after,
+        int shift) {
+      int marked = Integer.MIN_VALUE / 2;
+      for (int l = from; l < count; l++) {
+        if (old != null && after < old.marks.length && old.marks[after] + shift == l) {
+          if (old.states[after].equals(state)) {
+            for (int i = after; i < old.marks.length; i++) {
+              mark(old.marks[i] + shift, old.states[i]);
+            }
+            int h = Arrays.binarySearch(old.lines, old.marks[after]);
+            for (int i = h >= 0 ? h : -h - 1; i < old.hits.length; i++) {
+              hit(old.lines[i] + shift, old.hits[i]);
+            }
+            end = old.end;
+            return;
+          }
+          after++;
         }
-      } else if (line.indexOf('@') >= 0
-          && (kotlin ? KOTLIN_TEST : JAVA_TEST).matcher(line).find()) {
-        testNext = true;
-      } else if (testNext && !line.isBlank() && !line.strip().startsWith("@")) {
-        var method = (kotlin ? KOTLIN_FUN : JAVA_METHOD).matcher(line);
-        if (method.find()) {
-          var name = method.group(1).replace("`", "");
-          out.add(new Runnable(i, Kind.TEST, name, top, pkg));
-          if (!types.isEmpty()) {
-            suites.putIfAbsent(types.getFirst()[0], Integer.parseInt(types.getFirst()[2]));
+        if (l - marked >= MARK) {
+          mark(l, state);
+          marked = l;
+        }
+        stepped++;
+        var step = scanner.step(state, line.apply(l));
+        if (step.hit() != null) {
+          hit(l, step.hit());
+        }
+        state = step.state();
+      }
+      end = state;
+    }
+
+    /** The scan of {@code text} as made. */
+    Scan done(CharSequence text) {
+      var at = Arrays.copyOf(lines, hitCount);
+      var held = Arrays.copyOf(hits, hitCount);
+      return new Scan(
+          language,
+          text,
+          Arrays.copyOf(marks, markCount),
+          Arrays.copyOf(states, markCount),
+          at,
+          held,
+          end,
+          runnables(at, held, end));
+    }
+  }
+
+  /**
+   * The runnables of a file's hits, by line; in a JVM file each outermost type with tests is also a
+   * suite of them, in the package the file ends in ({@code end}).
+   */
+  private static List<Runnable> runnables(int[] lines, Hit[] hits, Object end) {
+    var out = new ArrayList<Runnable>(hits.length);
+    var suites = new LinkedHashMap<String, Integer>();
+    var outer = "";
+    int outerLine = 0;
+    for (int i = 0; i < hits.length; i++) {
+      switch (hits[i]) {
+        case Outer(var name) -> {
+          outer = name;
+          outerLine = lines[i];
+        }
+        case Found(var kind, var name, var owner, var pkg, var inType) -> {
+          out.add(new Runnable(lines[i], kind, name, owner, pkg));
+          if (inType) {
+            suites.putIfAbsent(outer, outerLine);
           }
         }
-        testNext = false;
-      } else if (line.contains("main") && (kotlin ? KOTLIN_MAIN : JAVA_MAIN).matcher(line).find()) {
-        var owner = kotlin && types.isEmpty() ? "" : top;
-        out.add(new Runnable(i, Kind.MAIN, "main", owner, pkg));
       }
-      depth += braces(line);
+    }
+    if (!(end instanceof Jvm jvm)) {
+      return List.copyOf(out);
     }
     for (var s : suites.entrySet()) {
-      out.add(new Runnable(s.getValue(), Kind.SUITE, s.getKey(), s.getKey(), pkg));
+      out.add(new Runnable(s.getValue(), Kind.SUITE, s.getKey(), s.getKey(), jvm.pkg()));
     }
     return sorted(out);
   }
 
-  private static List<Runnable> python(String[] lines) {
-    var out = new ArrayList<Runnable>();
-    var cls = "";
-    for (int i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      Matcher m;
-      if (PY_MAIN.matcher(line).find()) {
-        out.add(new Runnable(i, Kind.MAIN, "main", "", ""));
-      } else if ((m = PY_CLASS.matcher(line)).find()) {
-        cls = m.group(1);
-        if (cls.startsWith("Test")) {
-          out.add(new Runnable(i, Kind.SUITE, cls, cls, ""));
-        }
-      } else if ((m = PY_TEST.matcher(line)).find()) {
-        boolean inside = !m.group(1).isEmpty() && cls.startsWith("Test");
-        out.add(new Runnable(i, Kind.TEST, m.group(2), inside ? cls : "", ""));
-      } else if (!line.isBlank()
-          && !Character.isWhitespace(line.charAt(0))
-          && !line.startsWith("#")
-          && !line.startsWith("@")) {
-        cls = "";
-      }
+  /**
+   * A JVM line: types by brace depth, {@code main}, annotated tests, each test inside a type marked
+   * so its outermost type is a suite.
+   */
+  private static Step jvm(Jvm s, String raw, boolean kotlin) {
+    var code = code(raw, s.comment());
+    var line = code.text();
+    int depth = s.depth();
+    var types = s.types();
+    while (types != null && depth < types.inside()) {
+      types = types.outer();
     }
-    return out;
+    var pkg = s.pkg();
+    var top = s.top();
+    boolean testNext = s.testNext();
+    Hit hit = null;
+    Matcher m;
+    if (line.contains("package") && (m = JAVA_PACKAGE.matcher(line)).find() && depth == 0) {
+      pkg = m.group(1);
+    } else if (declaresType(line) && (m = JAVA_TYPE.matcher(line)).find()) {
+      var name = m.group(1);
+      if (types == null) {
+        hit = new Outer(name);
+      }
+      types = new Types(name, depth + 1, types);
+      if (depth == 0) {
+        top = name;
+      }
+    } else if (line.indexOf('@') >= 0 && (kotlin ? KOTLIN_TEST : JAVA_TEST).matcher(line).find()) {
+      testNext = true;
+    } else if (testNext && !line.isBlank() && !line.strip().startsWith("@")) {
+      var method = (kotlin ? KOTLIN_FUN : JAVA_METHOD).matcher(line);
+      if (method.find()) {
+        hit = new Found(Kind.TEST, method.group(1).replace("`", ""), top, pkg, types != null);
+      }
+      testNext = false;
+    } else if (line.contains("main") && (kotlin ? KOTLIN_MAIN : JAVA_MAIN).matcher(line).find()) {
+      hit = new Found(Kind.MAIN, "main", kotlin && types == null ? "" : top, pkg, false);
+    }
+    return new Step(new Jvm(pkg, types, top, depth + braces(line), testNext, code.comment()), hit);
   }
 
-  private static List<Runnable> go(String[] lines) {
-    var out = new ArrayList<Runnable>();
-    var pkg = "";
-    for (int i = 0; i < lines.length; i++) {
-      Matcher m;
-      if ((m = GO_PACKAGE.matcher(lines[i])).find()) {
-        pkg = m.group(1);
-      } else if (GO_MAIN.matcher(lines[i]).find() && pkg.equals("main")) {
-        out.add(new Runnable(i, Kind.MAIN, "main", "", pkg));
-      } else if ((m = GO_TEST.matcher(lines[i])).find()) {
-        out.add(new Runnable(i, Kind.TEST, m.group(1), "", pkg));
-      }
+  private static Step python(Py s, String line) {
+    Matcher m;
+    if (PY_MAIN.matcher(line).find()) {
+      return new Step(s, new Found(Kind.MAIN, "main", "", "", false));
     }
-    return out;
+    if ((m = PY_CLASS.matcher(line)).find()) {
+      var cls = m.group(1);
+      return new Step(
+          new Py(cls), cls.startsWith("Test") ? new Found(Kind.SUITE, cls, cls, "", false) : null);
+    }
+    if ((m = PY_TEST.matcher(line)).find()) {
+      boolean inside = !m.group(1).isEmpty() && s.cls().startsWith("Test");
+      return new Step(s, new Found(Kind.TEST, m.group(2), inside ? s.cls() : "", "", false));
+    }
+    if (!line.isBlank()
+        && !Character.isWhitespace(line.charAt(0))
+        && !line.startsWith("#")
+        && !line.startsWith("@")) {
+      return new Step(new Py(""), null);
+    }
+    return new Step(s, null);
   }
 
-  private static List<Runnable> rust(String[] lines) {
-    var out = new ArrayList<Runnable>();
-    boolean testNext = false;
-    for (int i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      Matcher m;
-      if (RUST_TEST.matcher(line).find()) {
-        testNext = true;
-      } else if (testNext && (m = RUST_FN.matcher(line)).find()) {
-        out.add(new Runnable(i, Kind.TEST, m.group(1), "", ""));
-        testNext = false;
-      } else if (RUST_MAIN.matcher(line).find()) {
-        out.add(new Runnable(i, Kind.MAIN, "main", "", ""));
-      }
+  private static Step go(Go s, String line) {
+    Matcher m;
+    if ((m = GO_PACKAGE.matcher(line)).find()) {
+      return new Step(new Go(m.group(1)), null);
     }
-    return out;
+    if (GO_MAIN.matcher(line).find() && s.pkg().equals("main")) {
+      return new Step(s, new Found(Kind.MAIN, "main", "", s.pkg(), false));
+    }
+    if ((m = GO_TEST.matcher(line)).find()) {
+      return new Step(s, new Found(Kind.TEST, m.group(1), "", s.pkg(), false));
+    }
+    return new Step(s, null);
   }
 
-  private static List<Runnable> js(String[] lines) {
-    var out = new ArrayList<Runnable>();
-    for (int i = 0; i < lines.length; i++) {
-      var m = JS_TEST.matcher(lines[i]);
-      if (m.find()) {
-        out.add(
-            new Runnable(
-                i, m.group(1).equals("describe") ? Kind.SUITE : Kind.TEST, m.group(3), "", ""));
-      }
+  private static Step rust(Rust s, String line) {
+    Matcher m;
+    if (RUST_TEST.matcher(line).find()) {
+      return new Step(new Rust(true), null);
     }
-    return out;
+    if (s.testNext() && (m = RUST_FN.matcher(line)).find()) {
+      return new Step(new Rust(false), new Found(Kind.TEST, m.group(1), "", "", false));
+    }
+    if (RUST_MAIN.matcher(line).find()) {
+      return new Step(s, new Found(Kind.MAIN, "main", "", "", false));
+    }
+    return new Step(s, null);
+  }
+
+  private static Hit js(String line) {
+    var m = JS_TEST.matcher(line);
+    return m.find()
+        ? new Found(
+            m.group(1).equals("describe") ? Kind.SUITE : Kind.TEST, m.group(3), "", "", false)
+        : null;
   }
 
   private static List<Runnable> sorted(List<Runnable> out) {
@@ -702,7 +968,7 @@ final class Runnables {
       return List.of();
     }
     var file = d.path().get();
-    var found = cached(Languages.of(d.name()).name(), d.text());
+    var found = cached(d.id(), Languages.of(d.name()).name(), d.text());
     if (found.isEmpty()) {
       return List.of();
     }
