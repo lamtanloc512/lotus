@@ -1,0 +1,310 @@
+package lotus.parity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import lotus.api.Platform;
+import lotus.api.Program;
+import lotus.core.Headless;
+import lotus.core.Size;
+import lotus.kit.Look;
+import lotus.pad.Pad;
+import lotus.pad.PadParity;
+import lotus.process.ProcessPort;
+import lotus.process.Processes;
+import lotus.render.RenderOptions;
+import lotus.render.SkiaText;
+import lotus.studio.application.Inbox;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.terminal.TermTab;
+import lotus.studio.domain.terminal.TerminalMessage;
+import lotus.studio.infrastructure.StudioHome;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Lotus Studio against Lotuspad, pixel by pixel: both apps start on the same folder (a git
+ * repository with a changed file), at the same window size, in the same look, with the same file
+ * open, and are driven through the same scenes by the same keys. In each scene every {@link Region}
+ * is found in each app's tree, cropped from each picture and compared ({@link Pixels}). A region
+ * that differs fails unless {@code parity-allowlist.txt} lists it; a listed region that matches
+ * fails too, so the list only shrinks. Every comparison is written under {@code
+ * target/parity/<look>/}: the side-by-side and difference pictures, both windows and their trees,
+ * and {@code report.md}.
+ *
+ * <p>A subclass names the look; its Quarkus profile tells Studio whether the system is dark.
+ */
+abstract class ParityTest {
+
+  static final Size WINDOW = Size.of(1200, 800);
+
+  @Inject StudioHome home;
+  @Inject Instance<Program<Studio, Message>> programs;
+  @Inject Inbox inbox;
+
+  /** {@code light} or {@code dark}. */
+  abstract String look();
+
+  /** The scenes, each reached from the one before by the same steps in both apps. */
+  enum Scene {
+    BASE,
+    FIND,
+    PALETTE,
+    GO_TO_FILE,
+    SETTINGS,
+    TERMINAL,
+    GIT,
+    SPLIT
+  }
+
+  @Test
+  void studioLooksLikeLotuspad() throws Exception {
+    boolean dark = look().equals("dark");
+    var out = Path.of("target", "parity", look());
+    wipe(out);
+    wipe(home.root());
+    Files.createDirectories(out);
+    var root = Fixture.repository();
+    var theme = Look.modern(dark).theme();
+    var options = new RenderOptions(theme.background(), theme.foreground(), theme.ring(), 2);
+    var allow =
+        Allowlist.parse(
+            new String(
+                Objects.requireNonNull(
+                        ParityTest.class.getResourceAsStream("/parity-allowlist.txt"),
+                        "parity-allowlist.txt")
+                    .readAllBytes(),
+                StandardCharsets.UTF_8));
+    var verdicts = new ArrayList<Row>();
+    try (var text = SkiaText.of(theme.fonts().sans());
+        var processes = Processes.local()) {
+      var pad = new PadDriver(root, dark, processes, text, options);
+      var studio = new StudioDriver(root, text, options);
+      for (var scene : Scene.values()) {
+        pad.enter(scene);
+        studio.enter(scene);
+        var a = pad.shot();
+        var b = studio.shot();
+        var name = scene.name().toLowerCase(Locale.ROOT);
+        Files.write(out.resolve("window-" + name + "-pad.png"), a.png());
+        Files.write(out.resolve("window-" + name + "-studio.png"), b.png());
+        Files.writeString(out.resolve("window-" + name + "-pad.txt"), a.dump());
+        Files.writeString(out.resolve("window-" + name + "-studio.txt"), b.dump());
+        for (var region : Region.in(scene)) {
+          var v =
+              Pixels.compare(
+                  region.name(),
+                  a.image(),
+                  region.pad().find(a.root()),
+                  b.image(),
+                  region.studio().find(b.root()),
+                  Shot.SCALE,
+                  out);
+          verdicts.add(new Row(region.name(), v, allow.reason(region.name(), look()).orElse(null)));
+        }
+        pad.leave(scene);
+        studio.leave(scene);
+      }
+    } finally {
+      wipe(root.getParent());
+    }
+    Files.writeString(out.resolve("report.md"), report(verdicts));
+    var failures = new ArrayList<String>();
+    for (var row : verdicts) {
+      allow.judge(row.region(), look(), row.verdict()).ifPresent(failures::add);
+    }
+    assertThat(failures).as("regions out of parity").isEmpty();
+  }
+
+  record Row(String region, Pixels.Verdict verdict, String reason) {}
+
+  private String report(List<Row> rows) {
+    var md = new StringBuilder("| Region | " + look() + " | Detail | Allowed because |\n");
+    md.append("|---|---|---|---|\n");
+    for (var r : rows) {
+      md.append("| ")
+          .append(r.region())
+          .append(" | ")
+          .append(r.verdict().outcome().label())
+          .append(" | ")
+          .append(r.verdict().detail())
+          .append(" | ")
+          .append(r.reason() == null ? "" : r.reason())
+          .append(" |\n");
+    }
+    return md.toString();
+  }
+
+  static void wipe(Path dir) throws IOException {
+    if (!Files.exists(dir)) {
+      return;
+    }
+    try (var walk = Files.walk(dir)) {
+      walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+    }
+  }
+
+  /** The keys and messages that move one app from scene to scene. */
+  private abstract static class Driver {
+
+    abstract Headless<?, ?> app();
+
+    abstract void quiet();
+
+    abstract void runTask(String title, String line);
+
+    final SkiaText text;
+    final RenderOptions options;
+
+    Driver(SkiaText text, RenderOptions options) {
+      this.text = text;
+      this.options = options;
+    }
+
+    Shot shot() {
+      quiet();
+      return Shot.of(app(), text, options);
+    }
+
+    void key(String keystroke) {
+      app().key(keystroke);
+      quiet();
+    }
+
+    void enter(Scene scene) {
+      switch (scene) {
+        case BASE -> {}
+        case FIND -> {
+          key("mod-f");
+          app().type("run");
+        }
+        case PALETTE -> key("mod-shift-p");
+        case GO_TO_FILE -> key("mod-p");
+        case SETTINGS -> key("mod-comma");
+        case TERMINAL -> runTask("parity", Fixture.TASK);
+        case GIT -> key("ctrl-shift-g");
+        case SPLIT -> key("mod-backslash");
+      }
+      quiet();
+    }
+
+    void leave(Scene scene) {
+      switch (scene) {
+        case BASE, SPLIT -> {}
+        case FIND, PALETTE, GO_TO_FILE, SETTINGS -> key("escape");
+        case TERMINAL -> key("ctrl-backquote");
+        case GIT -> key("mod-shift-e");
+      }
+      quiet();
+    }
+  }
+
+  private static final class PadDriver extends Driver {
+
+    private final Headless<Pad.Model, Pad.Msg> app;
+    private final Path root;
+
+    PadDriver(Path root, boolean dark, ProcessPort processes, SkiaText text, RenderOptions o) {
+      super(text, o);
+      this.root = root;
+      this.app =
+          Headless.start(
+              PadParity.program(root, dark, processes), WINDOW, text, Platform.MAC, true);
+      app.settle().send(PadParity.showEditor()).settle();
+      app.send(PadParity.toggle(root.resolve("src"))).settle();
+      app.send(PadParity.open(root.resolve(Fixture.FILE))).settle();
+      quiet();
+    }
+
+    @Override
+    Headless<?, ?> app() {
+      return app;
+    }
+
+    @Override
+    void quiet() {
+      for (int i = 0; i < 6; i++) {
+        app.settle().advance(Duration.ofMillis(250)).settle();
+        pause();
+      }
+    }
+
+    @Override
+    void runTask(String title, String line) {
+      app.send(PadParity.run(title, root, line)).settle();
+      long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+      while (PadParity.terminalRunning(app.state()) && System.nanoTime() < end) {
+        app.settle();
+        pause();
+      }
+    }
+  }
+
+  private final class StudioDriver extends Driver {
+
+    private final Headless<Studio, Message> app;
+
+    StudioDriver(Path root, SkiaText text, RenderOptions o) {
+      super(text, o);
+      this.app = Headless.start(programs.get(), WINDOW, text, Platform.MAC, true).settle();
+      app.send(new FilesMessage.Open(root)).settle();
+      app.send(new FilesMessage.Toggle(root.resolve("src"))).settle();
+      app.send(new EditorMessage.Open(root.resolve(Fixture.FILE))).settle();
+      quiet();
+    }
+
+    @Override
+    Headless<?, ?> app() {
+      return app;
+    }
+
+    @Override
+    void quiet() {
+      for (int i = 0; i < 6; i++) {
+        drain();
+        app.advance(Duration.ofMillis(250)).settle();
+        pause();
+      }
+      drain();
+    }
+
+    private void drain() {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle();
+    }
+
+    @Override
+    void runTask(String title, String line) {
+      app.send(new TerminalMessage.Run(title, line)).settle();
+      long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+      while (app.state().terminals().shown().map(TermTab::running).orElse(true)
+          && System.nanoTime() < end) {
+        drain();
+        pause();
+      }
+    }
+  }
+
+  private static void pause() {
+    try {
+      Thread.sleep(40);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+}
