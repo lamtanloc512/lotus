@@ -5,6 +5,7 @@ import lotus.agent.Session;
 import lotus.api.Align;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.kit.ChatLook;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -30,10 +31,10 @@ final class SteerView {
         ui.row(
             ui.spacer(),
             HarnessView.said(steer.text(), root, k)
-                .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f)))
-                .radius(t.radiusLg())
-                .background(t.muted())
-                .maxWidth(620));
+                .padding(Insets.symmetric(10, 16))
+                .radius(20)
+                .background(ChatLook.of(t).bubble())
+                .maxWidth(HarnessView.COLUMN * 2 / 3));
     if (steer.delivered()) {
       return bubble;
     }

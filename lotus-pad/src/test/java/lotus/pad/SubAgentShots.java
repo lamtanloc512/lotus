@@ -32,7 +32,7 @@ final class SubAgentShots {
 
   private SubAgentShots() {}
 
-  private static final Size WINDOW = Size.of(1440, 900);
+  private static final Size WINDOW = Size.of(1920, 1080);
 
   public static void main(String[] args) throws IOException {
     var out = Path.of(args.length > 0 ? args[0] : "target/subagents");

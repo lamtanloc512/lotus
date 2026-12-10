@@ -235,8 +235,9 @@ class AgentChatTest {
     var app = asked(new Port());
     app.press("the ").settle();
     assertThat(browsed).containsExactly("https://example.com");
-    var copies = new ArrayList<Rect>();
-    find(app.measured().root(), "Copy", copies);
+    var copies = new ArrayList<Rect>(Tooltips.boxes(app, "Copy")); // the request, the answer
+    find(app.measured().root(), "Copy", copies); // the code block's labelled button
+    copies.sort(Comparator.comparingDouble(Rect::y));
     assertThat(copies).hasSize(3); // the request, the code block, the turn's answer
     for (var at : copies) {
       app.click(at.center().x(), at.center().y()).settle();
@@ -284,7 +285,7 @@ class AgentChatTest {
         .doesNotContain("text \"ls -la\"");
     app.press("Ran a command").settle(); // the group opens to a row for the call
     assertThat(app.dump())
-        .contains("text \"Ran\"", "text \"ls -la\"")
+        .contains("text \"Shell\"", "text \"ls -la\"")
         .doesNotContain("Copy[text=ls -la]");
     app.press("ls -la").settle(); // and the row to the call's detail
     assertThat(app.dump()).contains("onPress=Copy[text=ls -la]", "text \"total 3\nGreeting.java\"");

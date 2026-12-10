@@ -259,27 +259,14 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
             .gap(t.space(2))
             .align(Align.CENTER);
     int n = asked.stream().mapToInt(a -> a.questions().questions().size()).sum();
-    var box =
-        ui.column(
-                ui.row(
-                        k.icon(Icons.MESSAGE_SQUARE, 15).color(t.info()),
-                        k.text(
-                                n == 1
-                                    ? "The agent asks you:"
-                                    : "The agent asks you " + n + " questions:",
-                                Type.SM)
-                            .fontWeight(FontWeight.SEMI_BOLD)
-                            .color(t.foreground()))
-                    .gap(t.space(2))
-                    .align(Align.CENTER),
-                ui.column(blocks).gap(t.space(4)),
-                buttons)
+    var head =
+        HarnessView.cardHead(
+            n == 1 ? "The agent asks you:" : "The agent asks you " + n + " questions:", k);
+    return HarnessView.card(
+        ui.column(HarnessView.toned(head, t.info(), k), ui.column(blocks).gap(t.space(4)), buttons)
             .gap(t.space(3))
-            .padding(Insets.all(t.space(4)))
-            .radius(t.radiusLg())
-            .border(1, t.info())
-            .background(t.info().withAlpha(0.06));
-    return box;
+            .padding(Insets.all(t.space(4))),
+        k);
   }
 
   private static Node.Box<Pad.Msg> question(
@@ -439,14 +426,13 @@ record QuestionCard(List<Questions.Pick> picks, int row) {
               .key(question.text()));
     }
     return Optional.of(
-        ui.row(
-                k.icon(Icons.MESSAGE_SQUARE, 14).color(t.mutedForeground()),
-                ui.column(lines).gap(t.space(1)).grow(1))
-            .gap(t.space(2))
-            .align(Align.START)
-            .padding(Insets.symmetric(t.space(2), t.space(3)))
-            .radius(t.radiusMd())
-            .border(1, t.border())
-            .background(t.card()));
+        HarnessView.card(
+            ui.row(
+                    k.icon(Icons.MESSAGE_SQUARE, 14).color(t.mutedForeground()),
+                    ui.column(lines).gap(t.space(1)).grow(1))
+                .gap(t.space(2))
+                .align(Align.START)
+                .padding(Insets.symmetric(t.space(2.5f), t.space(3.5f))),
+            k));
   }
 }

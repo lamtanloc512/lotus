@@ -12,10 +12,10 @@ import net.jqwik.api.Example;
 
 /**
  * The law of themes: views and the kit draw with theme tokens only. The only places that name a
- * colour are the tokens themselves ({@code Theme}), the bundled-theme defaults ({@code
- * VsDefaults}), the terminal's ANSI palette and the lexers' kind marks; everything else, including
- * the hover and press veils and the scrims, is a black or white veil with an alpha ({@code
- * Color.rgba}), never a grey picked by hand.
+ * colour are the tokens themselves ({@code Theme}, and the chat's {@code ChatLook}), the
+ * bundled-theme defaults ({@code VsDefaults}), the terminal's ANSI palette and the lexers' kind
+ * marks; everything else, including the hover and press veils and the scrims, is a black or white
+ * veil with an alpha ({@code Color.rgba}), never a grey picked by hand.
  */
 class NoColourLiteralsTest {
 
@@ -24,6 +24,7 @@ class NoColourLiteralsTest {
   private static final List<String> ALLOWED =
       List.of(
           "Theme.java",
+          "ChatLook.java",
           "VsDefaults.java",
           "TermColors.java",
           "Hue.java",

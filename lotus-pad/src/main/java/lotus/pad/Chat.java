@@ -27,7 +27,7 @@ import lotus.pad.agent.FilePreview;
  * touched closes by itself when its tool ends, and one the user opened stays open.
  *
  * @param flipped the parts the user turned from their default, by key ({@link #card}, {@link
- *     #thought}, {@link #steps})
+ *     #thought}, {@link #steps}, {@link #turn})
  * @param unclipped the parts whose long text the user asked to see whole
  * @param folded the panel's sections closed to their header
  * @param customize how the Customize section shows: its groups the user turned from their default,
@@ -141,6 +141,14 @@ record Chat(
    */
   static String steps(String session, String call) {
     return session + ":steps:" + call;
+  }
+
+  /**
+   * The key of the turn whose request is item {@code index} of session {@code session}: closed, the
+   * turn's process (its thinking and tool calls) folds away and leaves its answers.
+   */
+  static String turn(String session, int index) {
+    return session + ":turn:" + index;
   }
 
   /** The key of the thinking at item {@code index} of session {@code session}. */

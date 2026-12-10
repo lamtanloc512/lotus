@@ -473,8 +473,8 @@ class HarnessTest {
     Files.writeString(
         file, Files.readString(file) + "// mine\n"); // the user's own edit, afterwards
     var s = app.state().harness().session();
-    assertThat(app.dump()).contains("text \"Revert\"");
-    app.press("Revert").settle();
+    assertThat(Tooltips.boxes(app, HarnessView.REVERT)).hasSize(1);
+    Tooltips.press(app, HarnessView.REVERT).settle();
     assertThat(app.state().harness().dialog()).contains(new Harness.RewindView(s.id(), 0));
     assertThat(app.dump())
         .contains("Revert to this request?")
@@ -659,7 +659,9 @@ class HarnessTest {
     assertThat(agent.summarized).hasSize(1);
 
     agent.context = 123_000; // 96%: a summary is made, and goes in at once
-    app.type("Again").key("enter").settle().press("Allow").settle();
+    app.type("Again").key("enter").settle();
+    app.advance(Duration.ofSeconds(1)).frame().settle(); // the conversation glides to its end
+    app.press("Allow").settle();
     assertThat(agent.summarized).hasSize(2);
     assertThat(app.state().harness().session().items().getLast())
         .isInstanceOf(Session.Summary.class);

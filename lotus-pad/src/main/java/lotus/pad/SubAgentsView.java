@@ -17,6 +17,7 @@ import lotus.api.Node;
 import lotus.api.Offstage;
 import lotus.api.ScrollAnchor;
 import lotus.api.Style;
+import lotus.kit.ChatLook;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Motion;
@@ -44,23 +45,16 @@ final class SubAgentsView {
     var t = k.theme();
     var head =
         ui.row(
-                k.icon(Icons.BOT, 14).color(t.mutedForeground()),
-                k.text("Subagents", Type.XS)
-                    .fontWeight(FontWeight.MEDIUM)
-                    .color(t.mutedForeground())
-                    .grow(1),
+                k.icon(Icons.BOT, 14).color(ChatLook.of(t).secondary()),
+                HarnessView.cardHead("Subagents", k).grow(1),
                 k.text(tally(agents), Type.XS).color(t.mutedForeground()).noWrap())
             .gap(t.space(1.5f))
             .align(Align.CENTER)
-            .padding(Insets.symmetric(0, t.space(1)));
+            .padding(Insets.symmetric(0, t.space(1.5f)));
     var rows =
         ui.column(ui.each(agents, Session.SubAgent::id, a -> row(s, a, k))).gap(t.space(0.5f));
-    return ui.column(head, rows)
-        .gap(t.space(2))
-        .padding(Insets.all(t.space(2)))
-        .radius(t.radiusMd())
-        .border(1, t.border())
-        .background(t.card());
+    return HarnessView.card(
+        ui.column(head, rows).gap(t.space(2)).padding(Insets.all(t.space(2))), k);
   }
 
   /**
