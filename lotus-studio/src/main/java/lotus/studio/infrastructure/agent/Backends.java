@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Hooks;
 import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
@@ -356,6 +357,16 @@ public final class Backends implements AgentPort, AutoCloseable {
     Optional.ofNullable(codexOf.remove(session)).ifPresent(c -> c.forget(session));
     existing(openCode).ifPresent(o -> o.forget(session));
     ranOn.remove(session);
+  }
+
+  @Override
+  public Context context(Path root, String session) {
+    return switch (ranOn(session)) {
+      case CLAUDE_CODE -> claude().map(c -> c.context(root, session)).orElse(Context.EMPTY);
+      case CODEX -> Codex.context(root);
+      case OPENCODE -> Context.EMPTY;
+      case ANTHROPIC, OPENAI -> engine.context(root, session);
+    };
   }
 
   @Override

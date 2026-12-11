@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Questions;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
@@ -28,6 +29,7 @@ import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
 import lotus.studio.domain.agent.Allowing;
+import lotus.studio.domain.agent.Carried;
 import lotus.studio.domain.agent.Compaction;
 import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
@@ -83,7 +85,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         SteerAgent.class,
         BackgroundCommand.class,
         SumUp.class,
-        ForgetMemory.class);
+        ForgetMemory.class,
+        ReadContext.class);
   }
 
   @Override
@@ -101,6 +104,10 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Summed(var id, var summary) -> summed(s, id, summary);
       case AgentMessage.Compacted(var id, var forgotten) ->
           Next.of(s.notice(forgotten.fold(x -> COMPACTED, why -> NOT_FORGOTTEN + why)));
+      case AgentMessage.ShowContext() -> showContext(s);
+      case AgentMessage.ContextRead(var id, var context) -> Next.of(contextRead(s, id, context));
+      case AgentMessage.CloseContext() ->
+          Next.of(s.agent(a.inspect(a.inspect().carried(Optional.empty()))));
       case AgentMessage.ShowBeside(var overview) ->
           Next.of(s.agent(a.panels(a.panels().overview(overview))));
       case AgentMessage.Rename(var id) ->
@@ -524,6 +531,39 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   /** What is said when the model could not sum the conversation up. */
   static final String NOT_SUMMED = "Could not sum up the conversation: ";
+
+  /**
+   * The dialog of what a request of the shown session carries opened, and its backend asked what it
+   * loads.
+   */
+  private static Next<Studio, Message> showContext(Studio s) {
+    var a = s.agent();
+    var id = a.session().id();
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    return Next.of(
+        s.agent(a.inspect(a.inspect().carried(Optional.of(Carried.reading(id))))),
+        Requests.ask(new ReadContext(root.get(), id), r -> new AgentMessage.ContextRead(id, r)));
+  }
+
+  /**
+   * What session {@code id}'s backend loads, shown when the dialog is still open on that session; a
+   * dialog shut or opened on another session meanwhile is left as it is.
+   */
+  private static Studio contextRead(Studio s, String id, Result<Context> read) {
+    var a = s.agent();
+    var open = a.inspect().carried().filter(c -> c.session().equals(id));
+    if (open.isEmpty()) {
+      return s;
+    }
+    var shown =
+        read.fold(
+            c -> new Carried(id, Optional.of(c), ""),
+            why -> new Carried(id, Optional.empty(), why));
+    return s.agent(a.inspect(a.inspect().carried(Optional.of(shown))));
+  }
 
   /**
    * The shown session's conversation summed up (Compact Conversation): the model is asked in the

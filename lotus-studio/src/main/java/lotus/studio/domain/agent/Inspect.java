@@ -14,16 +14,25 @@ import java.util.Set;
  * @param statistics the Statistics tab's unfolded turns
  * @param opened the item a row was pressed on, for the conversation to show ({@link
  *     HeaderMessage.Open}); empty once none was, or the conversation took it
+ * @param carried what a request carries, while that dialog is open ({@link Carried})
  */
-public record Inspect(Trail trajectory, Figures statistics, Optional<Opened> opened) {
+public record Inspect(
+    Trail trajectory, Figures statistics, Optional<Opened> opened, Optional<Carried> carried) {
 
   /** Nothing chosen: every row shown, no search, every turn folded. */
-  public static final Inspect EMPTY = new Inspect(Trail.EMPTY, Figures.EMPTY, Optional.empty());
+  public static final Inspect EMPTY =
+      new Inspect(Trail.EMPTY, Figures.EMPTY, Optional.empty(), Optional.empty());
 
   public Inspect {
     Objects.requireNonNull(trajectory, "trajectory");
     Objects.requireNonNull(statistics, "statistics");
     Objects.requireNonNull(opened, "opened");
+    Objects.requireNonNull(carried, "carried");
+  }
+
+  /** With the dialog of what a request carries open as {@code c}, or (empty) shut. */
+  public Inspect carried(Optional<Carried> c) {
+    return new Inspect(trajectory, statistics, opened, c);
   }
 
   /**
@@ -92,14 +101,14 @@ public record Inspect(Trail trajectory, Figures statistics, Optional<Opened> ope
   }
 
   public Inspect trajectory(Trail s) {
-    return new Inspect(s, statistics, opened);
+    return new Inspect(s, statistics, opened, carried);
   }
 
   public Inspect statistics(Figures s) {
-    return new Inspect(trajectory, s, opened);
+    return new Inspect(trajectory, s, opened, carried);
   }
 
   public Inspect opened(Optional<Opened> o) {
-    return new Inspect(trajectory, statistics, o);
+    return new Inspect(trajectory, statistics, o, carried);
   }
 }

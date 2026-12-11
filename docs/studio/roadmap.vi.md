@@ -135,9 +135,13 @@ provider mà thiết lập đang chọn (`AgentPort.summarize`), và bản tóm 
 rảnh, ngay sau các mục nó tóm tắt; sau đó engine quên cuộc hội thoại, nên request kế tiếp mang theo
 bản tóm tắt và những gì sau nó (`domain.agent.Compaction`, `SumUp`, `ForgetMemory`).
 
+Show What a Request Carries (ADR 0128): một hộp thoại phủ cửa sổ liệt kê những gì backend của
+session đang xem nạp trước mỗi request, theo loại, với nguồn của từng phần, lúc nó được gửi và
+khoảng bao nhiêu token, cùng tổng so với cửa sổ ngữ cảnh của model (`domain.agent.Carried`,
+`ReadContext`, `ui.agent.CarriedView`). Ảnh chụp: `studio-agent-context`, `studio-agent-context-read`.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Show What a
-Request Carries, New Session in a Worktree, Inline Assist, Close File
-Preview), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
+được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (New Session in a
+Worktree, Inline Assist, Close File Preview), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 

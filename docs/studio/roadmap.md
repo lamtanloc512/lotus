@@ -138,9 +138,14 @@ the session is idle, after the items it sums up; the engine then forgets the con
 next request carries the summary and what followed it (`domain.agent.Compaction`, `SumUp`,
 `ForgetMemory`).
 
+Show What a Request Carries (ADR 0128): a dialog over the window lists what the backend the shown
+session runs on loads in front of each request, by kind, with where each part comes from, when it
+is sent and about how many tokens it is, and the whole against the model's window
+(`domain.agent.Carried`, `ReadContext`, `ui.agent.CarriedView`). Shots: `studio-agent-context`,
+`studio-agent-context-read`.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
-the whole session written by the agent, the palette commands that need work of their own (Show
-What a Request Carries, New Session in a Worktree, Inline Assist, Close File
-Preview), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
+the whole session written by the agent, the palette commands that need work of their own (New Session in a
+Worktree, Inline Assist, Close File Preview), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
 the commands run, the changes).
 

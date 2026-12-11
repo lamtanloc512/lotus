@@ -26,6 +26,7 @@ import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.agent.AgentSidebarView;
 import lotus.studio.ui.agent.AgentView;
+import lotus.studio.ui.agent.CarriedView;
 import lotus.studio.ui.agent.OverviewView;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
@@ -183,6 +184,7 @@ public final class StudioView {
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
     KeyDialog.layer(s, k).ifPresent(l -> layers.add(l.key("key-dialog")));
     AgentView.renameLayer(s, k).ifPresent(l -> layers.add(l.key("rename-session")));
+    CarriedView.layer(s, k).ifPresent(l -> layers.add(l.key("carried")));
     SetupForm.layer(s, k).ifPresent(l -> layers.add(l.key("setup")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
@@ -311,6 +313,9 @@ public final class StudioView {
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
       escape = SettingsView.escape(s);
+    }
+    if (escape.isEmpty()) {
+      escape = CarriedView.escape(s);
     }
     if (escape.isEmpty() && s.menu().isPresent()) {
       escape = Optional.of(new MenuMessage.Close());

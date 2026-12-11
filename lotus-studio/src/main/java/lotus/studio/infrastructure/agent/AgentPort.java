@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.opencode.SignIn;
@@ -126,6 +127,16 @@ public interface AgentPort {
    * so an id given again starts a conversation of its own.
    */
   default void forget(Path root, String session) {}
+
+  /**
+   * What a request of session {@code session} in {@code root} carries before its conversation, as
+   * the backend it runs on loads it: the system prompt, instruction files, skills, subagents, tools
+   * and MCP servers, and the conversation too where the backend counts it. Blocks while a
+   * provider's program is asked; call it from a {@code Cmd}.
+   */
+  default Context context(Path root, String session) throws IOException {
+    return Context.EMPTY;
+  }
 
   /**
    * How {@code provider} stands on this machine: whether it can run here, the account it is signed

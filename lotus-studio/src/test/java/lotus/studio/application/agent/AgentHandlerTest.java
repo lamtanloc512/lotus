@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.api.Cmd;
@@ -19,6 +20,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Carried;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.files.Folder;
@@ -34,12 +36,14 @@ class AgentHandlerTest {
 
   private final AgentHandler handler = new AgentHandler();
 
+  private static final Path ROOT = Path.of("/tmp/studio-agent-test");
+
   /** A studio on {@code root}, its agent ready or not, working or resting, with "do it" typed. */
   private static Studio at(boolean ready, boolean busy) {
     var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
     var folder =
         new Folder(
-            Optional.of(Path.of("/tmp/studio-agent-test")),
+            Optional.of(ROOT),
             Map.of(),
             Set.of(),
             Optional.empty(),
@@ -164,6 +168,49 @@ class AgentHandlerTest {
     var next = handler.update(asked, new AgentMessage.Summed(id, Result.err("no model")));
     assertThat(next.state().notice()).isEqualTo("Could not sum up the conversation: no model");
     assertThat(next.state().agent().waiting().summing(id)).isEmpty();
+  }
+
+  @Test
+  void showingWhatARequestCarriesAsksTheBackendAndFillsTheDialogWhenItAnswers() {
+    var start = at(true, false);
+    var id = start.agent().session().id();
+    var next = handler.update(start, new AgentMessage.ShowContext());
+    assertThat(requests(next)).singleElement().isEqualTo(new ReadContext(ROOT, id));
+    assertThat(next.state().agent().inspect().carried()).contains(Carried.reading(id));
+
+    var tool =
+        new Context.Part(Context.Kind.TOOL, "read_file", "Studio", 400, Context.Sent.EVERY, "");
+    var read =
+        handler.update(
+            next.state(),
+            new AgentMessage.ContextRead(id, Result.ok(new Context(List.of(tool), ""))));
+    assertThat(read.state().agent().inspect().carried().flatMap(Carried::context))
+        .hasValueSatisfying(c -> assertThat(c.parts()).containsExactly(tool));
+
+    var shut = handler.update(read.state(), new AgentMessage.CloseContext());
+    assertThat(shut.state().agent().inspect().carried()).isEmpty();
+  }
+
+  @Test
+  void whatComesBackForADialogShutOrAnotherSessionIsLeftOut() {
+    var start = at(true, false);
+    var id = start.agent().session().id();
+    var late = handler.update(start, new AgentMessage.ContextRead(id, Result.ok(Context.EMPTY)));
+    assertThat(late.state().agent().inspect().carried()).isEmpty();
+
+    var open = handler.update(start, new AgentMessage.ShowContext()).state();
+    var other =
+        handler.update(open, new AgentMessage.ContextRead("elsewhere", Result.ok(Context.EMPTY)));
+    assertThat(other.state().agent().inspect().carried()).contains(Carried.reading(id));
+
+    var failed = handler.update(open, new AgentMessage.ContextRead(id, Result.err("no program")));
+    assertThat(failed.state().agent().inspect().carried())
+        .contains(new Carried(id, Optional.empty(), "no program"));
+
+    var none = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var nothing = handler.update(none, new AgentMessage.ShowContext());
+    assertThat(requests(nothing)).isEmpty();
+    assertThat(nothing.state().notice()).isEqualTo(AgentHandler.NO_FOLDER);
   }
 
   @Test

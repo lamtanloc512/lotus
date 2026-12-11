@@ -106,6 +106,16 @@ theo bản tóm tắt và những gì sau nó (`Replay`). Không hỏi gì khi c
 trước, hay khi một bản đang được làm; bản tóm tắt mà hội thoại đã đổi trong lúc chờ (một lần
 rewind) bị bỏ, và lỗi thì được báo.
 
+**Show What a Request Carries hỏi backend mà session đang chạy.** Lệnh này mở một hộp thoại phủ cửa
+sổ và hỏi, ngoài luồng UI, backend đó nạp những gì trước mỗi request (`ReadContext`,
+`AgentPort.context`): agent riêng của Studio liệt kê prompt, các file hướng dẫn, memory, skill,
+subagent, công cụ và MCP server cùng cách chúng được cache; Claude Code đếm chúng trong tiến trình
+đang chạy, nếu không thì trong một tiến trình chạy ngắn; Codex đọc chúng từ đĩa; OpenCode không cho
+biết gì. Hộp thoại thêm hội thoại của chính session khi backend không đếm, và chỉ phần đi kèm riêng
+request kế tiếp khi backend đã đếm, rồi chốt tổng theo số backend đếm, nếu không thì theo lần đếm
+gần nhất của model cho session (`domain.agent.Carried`, nằm trong `Inspect`). Câu trả lời về sau khi
+hộp thoại đã đóng, hay cho session khác, thì bị bỏ qua.
+
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
 vụ, các lệnh chạy không cần hỏi hay sandbox, vì mở một thư mục không được phép gửi code hay key của
@@ -121,7 +131,9 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
   provider nhận; đi hết một vòng thì quay lại), `CompactionLawsTest` (bản tóm tắt phủ đúng các mục
   lúc được hỏi, chỉ được hỏi khi có request từ bản trước, được đưa vào bằng cách thêm một mục và không
   dời gì, chờ khi session đang làm, và bị bỏ khi hội thoại đã đổi), `SummarizeTest`,
-  `AllowingLawsTest` (danh sách giữ các mục cũ và có
+  `CarriedLawsTest` (mọi phần backend đưa đều được giữ; hội thoại được thêm một lần, thêm trọn chỉ khi
+  backend không giữ phần nào; tổng là số backend đếm khi nó đã đếm, không bao giờ nhỏ hơn tổng các
+  phần), `AllowingLawsTest` (danh sách giữ các mục cũ và có
   thêm mỗi quy tắc một lần; thêm lại không đổi gì), `KeyFileTest`, `BackendsHooksTest` (lệnh và
   lifecycle hook của file hooks; hook của project chỉ chạy khi đã được tin tưởng; file không đọc được
   thì được báo), `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù

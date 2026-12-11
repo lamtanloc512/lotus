@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.McpStatus;
 import lotus.agent.Questions;
 import lotus.agent.SavedSession;
@@ -382,7 +383,51 @@ class StudioShotsTest {
       right.send(new MenuMessage.Close()).settle();
       right.send(new AgentMessage.ShowBeside(true)).settle();
       write(out, "studio-agent-beside-overview", right, text);
+      right.send(new AgentMessage.ShowBeside(false)).settle();
+      right.send(new AgentMessage.ShowContext()).frame().settle();
+      right.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-context-read", right, text);
+      var shown = right.state().agent().session().id();
+      right
+          .send(new AgentMessage.ContextRead(shown, Result.ok(carried())))
+          .advance(Duration.ofSeconds(1))
+          .frame()
+          .settle();
+      write(out, "studio-agent-context", right, text);
     }
+  }
+
+  /**
+   * What a request might carry: a system prompt, an instruction file, skills, tools and a server.
+   */
+  private static Context carried() {
+    var every = Context.Sent.EVERY;
+    return new Context(
+        List.of(
+            new Context.Part(Context.Kind.SYSTEM, "Harness prompt", "Studio", 9_200, every, ""),
+            new Context.Part(
+                Context.Kind.INSTRUCTIONS, "CLAUDE.md", "~/project/CLAUDE.md", 14_400, every, ""),
+            new Context.Part(
+                Context.Kind.SKILL,
+                "performance",
+                "~/project/.claude/skills/performance",
+                380,
+                every,
+                "Its name and description; the body when read"),
+            new Context.Part(
+                Context.Kind.SKILL,
+                "performance (body)",
+                "~/project/.claude/skills/performance/SKILL.md",
+                6_800,
+                Context.Sent.ON_USE,
+                ""),
+            new Context.Part(Context.Kind.TOOL, "read_file", "Studio", 1_100, every, ""),
+            new Context.Part(Context.Kind.TOOL, "edit_file", "Studio", 1_600, every, ""),
+            new Context.Part(Context.Kind.TOOL, "run_command", "Studio", 2_000, every, ""),
+            new Context.Part(
+                Context.Kind.MCP, "github", "~/.lotus-studio/mcp.json", 8_400, every, "26 tools")),
+        "The tools, the system prompt and the conversation up to the newest message are marked"
+            + " for the prompt cache.");
   }
 
   /**

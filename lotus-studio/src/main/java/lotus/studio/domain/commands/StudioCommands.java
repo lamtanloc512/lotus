@@ -188,6 +188,11 @@ public final class StudioCommands {
                     "agent.effort-cycle", "Change Effort", "Agent", StudioCommands::effort),
                 Command.send(
                     "agent.compact", "Compact Conversation", "Agent", new AgentMessage.Compact()),
+                Command.send(
+                    "agent.context",
+                    "Show What a Request Carries",
+                    "Agent",
+                    new AgentMessage.ShowContext()),
                 Command.when(
                     "agent.add-problems",
                     "Add Problems to Agent Thread",

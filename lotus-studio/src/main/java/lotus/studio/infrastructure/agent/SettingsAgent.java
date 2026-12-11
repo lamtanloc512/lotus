@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Hooks;
 import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
@@ -20,6 +21,7 @@ import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
+import lotus.agent.scope.Caching;
 import lotus.studio.domain.agent.Model;
 
 /**
@@ -210,6 +212,23 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   @Override
   public void forget(Path root, String session) {
     Agents.discard(Agents.settingsFolder(), key(root, session));
+  }
+
+  @Override
+  public Context context(Path root, String session) {
+    var m = model.get();
+    var on = Optional.ofNullable(ranOn.get(session)).orElseGet(() -> agent(root));
+    return on.carried(
+        Caching.of(
+                new AgentSettings(
+                    m.provider(),
+                    "",
+                    m.model(),
+                    m.baseUrl(),
+                    m.effort(),
+                    AgentSettings.Auth.KEY,
+                    Map.of()))
+            .why());
   }
 
   @Override

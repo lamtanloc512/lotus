@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.Questions;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
@@ -127,6 +128,20 @@ public sealed interface AgentMessage extends Message {
       Objects.requireNonNull(forgotten, "forgotten");
     }
   }
+
+  /** What a request of the shown session carries, shown in a dialog over the window. */
+  record ShowContext() implements AgentMessage {}
+
+  /** What session {@code session}'s backend loads came back, or why it could not be read. */
+  record ContextRead(String session, Result<Context> context) implements AgentMessage {
+    public ContextRead {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(context, "context");
+    }
+  }
+
+  /** The dialog of what a request carries shut. */
+  record CloseContext() implements AgentMessage {}
 
   /**
    * The Editor view's agent panel showing the session's overview ({@code overview}) or its chat.

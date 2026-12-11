@@ -107,6 +107,16 @@ next request carries the summary and what followed it (`Replay`). Nothing is ask
 asked since the last summary or while one is being made; a summary whose conversation changed
 meanwhile (a rewind) is dropped, and a failure is said.
 
+**Show What a Request Carries asks the backend the session runs on.** The command opens a dialog
+over the window and asks, off the UI thread, what that backend loads in front of each request
+(`ReadContext`, `AgentPort.context`): Studio's own agent lists its prompt, instruction files,
+memory, skills, subagents, tools and MCP servers with how they are cached; Claude Code counts them
+in its running process, or else in a short-lived one; Codex reads them from the disk; OpenCode says
+nothing. The dialog adds the session's own conversation when the backend counted none, and only
+what goes with the next request alone when it did, and settles the whole to the backend's count, or
+else to the model's last count of the session (`domain.agent.Carried`, shown in `Inspect`). An
+answer that comes back after the dialog shut, or for another session, is left out.
+
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
 run without asking or the sandbox, since opening a folder must not send its code or a key elsewhere
@@ -122,6 +132,9 @@ or widen what the agent may run.
   takes; a full round comes back), `CompactionLawsTest` (a summary covers the items as they
   stood, is asked only when something was asked since the last, goes in adding one item and moving
   nothing, waits while the session works, and is dropped once its conversation changed),
+  `CarriedLawsTest` (every part the backend gave is kept; the conversation is added once, whole only
+  when the backend holds none; the whole is the backend's count when it counted, never below its
+  parts),
   `SummarizeTest`, `AllowingLawsTest` (the list keeps its entries and gains each
   rule once; again changes nothing), `KeyFileTest`, `BackendsHooksTest` (the hooks file's commands
   and lifecycle hooks; a project's only once trusted; a file that cannot be read said),

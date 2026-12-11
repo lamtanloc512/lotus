@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.Context;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.api.Cmd;
@@ -29,6 +30,7 @@ import lotus.studio.application.agent.ForgetMemory;
 import lotus.studio.application.agent.ListSessions;
 import lotus.studio.application.agent.LoadSession;
 import lotus.studio.application.agent.ReadClock;
+import lotus.studio.application.agent.ReadContext;
 import lotus.studio.application.agent.RewindSession;
 import lotus.studio.application.agent.RunAgent;
 import lotus.studio.application.agent.SaveSession;
@@ -97,7 +99,8 @@ class StudioSteeringTest {
               performer(ReadClock.class, r -> 0L),
               performer(BackgroundCommand.class, r -> false),
               performer(SumUp.class, r -> ""),
-              performer(ForgetMemory.class, r -> true)));
+              performer(ForgetMemory.class, r -> true),
+              performer(ReadContext.class, r -> Context.EMPTY)));
 
   private interface Work<R> {
     Object perform(R request);
