@@ -32,7 +32,9 @@ trị của thiết lập theo thứ tự, giá trị đang dùng có dấu ch�
 **Nút hành động là nút viền mảnh có icon.** `Actions.button` vẽ mọi nút hành động trên trang (Open,
 Reset, Check again, Sign in, Install, Remove, Add…, Import…) cỡ nhỏ, nền màu của trang, viền mảnh,
 chữ đậm vừa và, khi có một icon nói được việc nó làm, icon đứng trước chữ. Nút chính của một hộp
-thoại vẫn tô nền; các chip model vẫn ở dạng được chọn hoặc không.
+thoại vẫn tô nền; các chip model vẫn ở dạng được chọn hoặc không. Chữ của một điều khiển nhỏ hơn
+tên của hàng một bậc (12 px, icon 13 px), nên nút, các segment, hàng menu của một lựa chọn dài và
+các chip model đọc như điều khiển bên cạnh hàng, chứ không như thêm một tiêu đề.
 
 **Trang cho biết đang ở đâu.** Phần đầu ghi tên mục và một dòng nói mục đó đặt gì; cột bên nhóm các
 mục lại (General, Appearance, Keymap; Editor, Languages & Tools, Search & Files; Window & Layout,

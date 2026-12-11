@@ -787,7 +787,7 @@ public final class SettingsView {
                               o.label(),
                               o.value().equals(value),
                               (Message) new SettingsMessage.Set(x.key(), o.value()),
-                              Kit.Size.SM))
+                              Kit.Size.XS))
                       .toList())
               .label(x.title());
       case Setting.Choice c -> {
@@ -799,11 +799,11 @@ public final class SettingsView {
         var m = k.metrics(Kit.Size.SM);
         yield k.quiet(
             ui.row(
-                    k.text(shown.label(), Type.SM)
+                    k.text(shown.label(), Type.XS)
                         .fontWeight(FontWeight.MEDIUM)
                         .color(t.foreground())
                         .noWrap(),
-                    k.icon(Icons.CHEVRON_DOWN, m.icon()))
+                    k.icon(Icons.CHEVRON_DOWN, 13))
                 .gap(t.space(1.5f))
                 .align(Align.CENTER)
                 .height(m.height())

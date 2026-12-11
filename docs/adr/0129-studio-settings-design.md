@@ -32,7 +32,9 @@ or fewer stay segments, a yes or no a switch.
 **Actions are hairline buttons with an icon.** `Actions.button` draws every action on the page (Open,
 Reset, Check again, Sign in, Install, Remove, Add…, Import…) small, on the page's colour with a
 hairline edge, the label in medium weight and, where one says what it does, an icon before it. The
-main button of a dialog stays filled; the model chips stay chosen or not.
+main button of a dialog stays filled; the model chips stay chosen or not. A control's text is a
+step below a row's title (12 px, its icon 13 px), so the buttons, the segments, a long choice's menu
+row and the model chips read as controls beside the row, not as more titles.
 
 **The page says where you are.** The header gives the section's title and a line on what it sets;
 the side groups its sections (General, Appearance, Keymap; Editor, Languages & Tools, Search &

@@ -36,10 +36,10 @@ public final class Actions {
     var m = k.metrics(Kit.Size.SM);
     var parts = new ArrayList<Node.Keyed<Message>>();
     if (icon != null) {
-      parts.add(k.ui().icon(icon).size(m.icon()).color(t.foreground()).key("icon"));
+      parts.add(k.ui().icon(icon).size(13).color(t.foreground()).key("icon"));
     }
     parts.add(
-        k.text(label, Type.SM)
+        k.text(label, Type.XS)
             .fontWeight(FontWeight.MEDIUM)
             .color(t.foreground())
             .noWrap()
@@ -48,7 +48,7 @@ public final class Actions {
         .row(parts)
         .gap(t.space(1.5f))
         .align(Align.CENTER)
-        .height(m.height())
+        .height(m.height() - t.space(0.5f))
         .padding(Insets.symmetric(0, t.space(2.5f)))
         .radius(m.radius())
         .border(1, t.border())

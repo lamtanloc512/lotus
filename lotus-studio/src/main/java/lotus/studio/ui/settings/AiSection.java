@@ -80,7 +80,7 @@ final class AiSection {
         label,
         (Message) new SettingsMessage.Set(Model.MODEL, value),
         on ? Kit.Variant.SECONDARY : Kit.Variant.GHOST,
-        Kit.Size.SM);
+        Kit.Size.XS);
   }
 
   private static List<Node<Message>> program(
