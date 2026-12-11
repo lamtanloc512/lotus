@@ -2,6 +2,7 @@ package lotus.studio.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Insets;
@@ -19,6 +20,7 @@ import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.ui.agent.AgentSidebarView;
@@ -274,7 +276,7 @@ public final class StudioView {
   /**
    * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
    * to say which strokes of a sequence wait for the rest; Escape closes the Settings dialog while
-   * it is open, whatever has focus.
+   * it is open, whatever has focus, and an open menu.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
     for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
@@ -283,6 +285,9 @@ public final class StudioView {
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
       escape = SettingsView.escape(s);
+    }
+    if (escape.isEmpty() && s.menu().isPresent()) {
+      escape = Optional.of(new MenuMessage.Close());
     }
     if (escape.isPresent()) {
       root = root.onKey("escape", escape.get());

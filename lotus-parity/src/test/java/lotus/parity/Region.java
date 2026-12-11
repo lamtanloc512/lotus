@@ -107,7 +107,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar(), view()).flatMap(List::stream))
+              Stream.of(sections(), chat(), sidebar(), view(), crew()).flatMap(List::stream))
           .toList();
 
   /**
@@ -202,6 +202,46 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
     out.add(
         new Region(
             "agent-sidebar-more", Scene.AGENT_SIDEBAR, keyStarting("more:"), keyStarting("more:")));
+    for (var place : List.of("review", "setup", "bots", "settings")) {
+      Finder row = key("place:" + place);
+      out.add(new Region("agent-sidebar-place-" + place, Scene.AGENT_SIDEBAR, row, row));
+    }
+    out.add(
+        new Region(
+            "agent-sidebar-projects", Scene.AGENT_SIDEBAR, key("projects-header"), key("projects-header")));
+    out.add(new Region("agent-sidebar-provider", Scene.AGENT_SIDEBAR, key("provider"), key("provider")));
+    return out;
+  }
+
+  /**
+   * The sidebar's scenes of ADR 0124 over {@link Fixture#CREW}: Needs you, the started sessions
+   * under their parent with each row's mark, the search, the filter menu, a pinned row, and a row
+   * under the pointer with its menu open. A session's row is found by its title, since the apps
+   * give the seeded sessions other ids.
+   */
+  private static List<Region> crew() {
+    var out = new ArrayList<Region>();
+    out.add(new Region("agent-needs-heading", Scene.AGENT_SIDEBAR_NEEDS, key("needs"), key("needs")));
+    Finder waits = keyedHolding(k -> k.startsWith("needs:"), "Review the diff");
+    out.add(new Region("agent-needs-row", Scene.AGENT_SIDEBAR_NEEDS, waits, waits));
+    for (var c : Fixture.CREW) {
+      var name = c.title().toLowerCase(Locale.ROOT).replace(' ', '-');
+      Finder row = keyedHolding(k -> k.startsWith("session:"), c.title());
+      out.add(new Region("agent-nested-" + name, Scene.AGENT_SIDEBAR_NESTED, row, row));
+    }
+    out.add(new Region("agent-search", Scene.AGENT_SIDEBAR_SEARCH, key("search"), key("search")));
+    out.add(
+        new Region(
+            "agent-search-projects",
+            Scene.AGENT_SIDEBAR_SEARCH,
+            key("projects-header"),
+            key("projects-header")));
+    Finder menu = inside(keyed("menu"::equals), shaped(Region::card));
+    out.add(new Region("agent-filter-menu", Scene.AGENT_SIDEBAR_FILTER, menu, menu));
+    Finder notes = keyedHolding(k -> k.startsWith("session:"), "Notes");
+    out.add(new Region("agent-pinned-row", Scene.AGENT_SIDEBAR_PINNED, notes, notes));
+    out.add(new Region("agent-hover-row", Scene.AGENT_SIDEBAR_HOVER, notes, notes));
+    out.add(new Region("agent-row-menu", Scene.AGENT_SIDEBAR_HOVER, menu, menu));
     return out;
   }
 

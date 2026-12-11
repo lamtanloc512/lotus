@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 
 /**
@@ -67,6 +68,64 @@ final class Fixture {
         Session.Usage.NONE,
         Session.Backend.NONE);
   }
+
+  /** How a session of {@link #CREW} stands once seeded. */
+  enum Stands {
+    /** Asked and answered, the turn over. */
+    DONE,
+    /** Waiting for the user to allow a command. */
+    ASKING,
+    /** Its agent at work. */
+    RUNNING,
+    /** At work when seeded, then its turn ends while another is shown: a reply not seen. */
+    REPLIED,
+    /** Nothing asked yet. */
+    EMPTY
+  }
+
+  /**
+   * A session seeded into both apps for the sidebar's scenes.
+   *
+   * @param title its title
+   * @param stands how it stands
+   * @param parent the title of the session that started it, or {@code ""}
+   */
+  record Crew(String title, Stands stands, String parent) {}
+
+  /**
+   * The sessions of the sidebar's scenes: one that started two others, one waiting and one
+   * running, one whose reply was not seen, and one with nothing asked.
+   */
+  static final List<Crew> CREW =
+      List.of(
+          new Crew("Ship the feature", Stands.DONE, ""),
+          new Crew("Review the diff", Stands.ASKING, "Ship the feature"),
+          new Crew("Run the test suite", Stands.RUNNING, "Ship the feature"),
+          new Crew("Fix broken links", Stands.REPLIED, ""),
+          new Crew("Notes", Stands.EMPTY, ""));
+
+  /** Session {@code id} as {@code c} is seeded, before a reply ends it. */
+  static Session crew(String id, Crew c) {
+    var s = Session.start(id, Session.Mode.ASK).titled(c.title());
+    return switch (c.stands()) {
+      case EMPTY -> s;
+      case RUNNING, REPLIED -> s.ask(c.title());
+      case DONE ->
+          Session.apply(
+              Session.apply(s.ask(c.title()), new AgentEvent.Text("b1", "Done.")),
+              new AgentEvent.Finished("", false));
+      case ASKING ->
+          Session.apply(
+              Session.apply(
+                  s.ask(c.title()),
+                  new AgentEvent.ToolCall("c1", "bash", "{\"command\":\"mvn test\"}", "mvn test")),
+              new AgentEvent.Approval("r1", List.of("c1")));
+    };
+  }
+
+  /** The events that end a {@link Stands#REPLIED} session's turn. */
+  static final List<AgentEvent> REPLY =
+      List.of(new AgentEvent.Text("b1", "All links fixed."), new AgentEvent.Finished("", false));
 
   /**
    * A finished turn of session {@code id}, as both apps read it back from disk: a request, the

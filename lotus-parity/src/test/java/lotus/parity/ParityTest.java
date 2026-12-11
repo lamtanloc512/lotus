@@ -24,6 +24,7 @@ import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
 import lotus.core.Headless;
+import lotus.core.Point;
 import lotus.core.Size;
 import lotus.kit.Look;
 import lotus.pad.Pad;
@@ -38,6 +39,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.settings.Setting;
@@ -91,6 +93,13 @@ abstract class ParityTest {
    * <p>{@link #AGENT_VIEW} stays in that Agent view and compares its content: the conversation of
    * {@link Fixture#session} across the content card, its header, its column and its composer, with
    * the right-hand panel shut in both.
+   *
+   * <p>The sidebar's scenes of ADR 0124 follow: {@link #AGENT_SIDEBAR_NEEDS} seeds {@link
+   * Fixture#CREW} into both apps, the shown session staying the same, so Needs you lists the one
+   * that waits; {@link #AGENT_SIDEBAR_NESTED} compares the started sessions under their parent and
+   * each row's mark; {@link #AGENT_SIDEBAR_SEARCH} types in the search, {@link
+   * #AGENT_SIDEBAR_FILTER} opens the filter menu, {@link #AGENT_SIDEBAR_PINNED} pins a row and
+   * {@link #AGENT_SIDEBAR_HOVER} opens a row's menu from its hover buttons.
    */
   enum Scene {
     BASE,
@@ -120,7 +129,13 @@ abstract class ParityTest {
     AGENT_CHAT_OPEN,
     AGENT_CHAT_FOLDED,
     AGENT_SIDEBAR,
-    AGENT_VIEW;
+    AGENT_VIEW,
+    AGENT_SIDEBAR_NEEDS,
+    AGENT_SIDEBAR_NESTED,
+    AGENT_SIDEBAR_SEARCH,
+    AGENT_SIDEBAR_FILTER,
+    AGENT_SIDEBAR_PINNED,
+    AGENT_SIDEBAR_HOVER;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -255,6 +270,18 @@ abstract class ParityTest {
     /** Keeps {@link Fixture#KEPT} on disk, lists them again and shows the Agent view. */
     abstract void sidebar();
 
+    /**
+     * Seeds {@link Fixture#CREW}: each session opened as it stands, the started ones said to be
+     * their parent's, the session shown before shown again, then the replied one's turn ended.
+     */
+    abstract void crew();
+
+    /** Pins the session titled {@code title}, or unpins it. */
+    abstract void pin(String title, boolean on);
+
+    /** Opens the sidebar's search, or closes it. */
+    abstract void search(boolean open);
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -273,6 +300,33 @@ abstract class ParityTest {
       quiet();
       var at = Finder.key(key).find(app().measured().root()).orElseThrow().center();
       app().click(at.x(), at.y());
+      quiet();
+    }
+
+    /** The middle of the sidebar's first node whose name starts with {@code name}. */
+    Point labelled(String name) {
+      quiet();
+      return app().access().nodes().stream()
+          .filter(n ->
+              n.access().label().filter(l -> l.equals(name) || l.startsWith(name + ",")).isPresent())
+          .map(n -> app().access().screen(n.id()).orElseThrow())
+          .filter(r -> r.x() < SIDEBAR_EDGE)
+          .findFirst()
+          .orElseThrow(() -> new AssertionError("no " + name))
+          .center();
+    }
+
+    /** Clicks the sidebar's node named {@code name}, as a user would. */
+    void clickLabel(String name) {
+      var at = labelled(name);
+      app().click(at.x(), at.y());
+      quiet();
+    }
+
+    /** Puts the pointer on the sidebar's node named {@code name}. */
+    void hoverLabel(String name) {
+      var at = labelled(name);
+      app().hover(at.x(), at.y());
       quiet();
     }
 
@@ -313,7 +367,18 @@ abstract class ParityTest {
         }
         case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         case AGENT_SIDEBAR -> sidebar();
-        case AGENT_VIEW -> {}
+        case AGENT_VIEW, AGENT_SIDEBAR_NESTED -> {}
+        case AGENT_SIDEBAR_NEEDS -> crew();
+        case AGENT_SIDEBAR_SEARCH -> {
+          search(true);
+          app().type("re");
+        }
+        case AGENT_SIDEBAR_FILTER -> clickLabel("Filter Sessions");
+        case AGENT_SIDEBAR_PINNED -> pin("Notes", true);
+        case AGENT_SIDEBAR_HOVER -> {
+          hoverLabel("Notes");
+          clickLabel("More");
+        }
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -324,7 +389,21 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR, AGENT_VIEW -> {}
+        case BASE,
+            SPLIT,
+            UNTITLED,
+            AGENT_CHAT,
+            AGENT_SIDEBAR,
+            AGENT_VIEW,
+            AGENT_SIDEBAR_NEEDS,
+            AGENT_SIDEBAR_NESTED -> {}
+        case AGENT_SIDEBAR_SEARCH -> search(false);
+        case AGENT_SIDEBAR_FILTER -> key("escape");
+        case AGENT_SIDEBAR_PINNED -> pin("Notes", false);
+        case AGENT_SIDEBAR_HOVER -> {
+          key("escape");
+          app().hover(WINDOW.width() / 2f, WINDOW.height() / 2f);
+        }
         case AGENT_CHAT_OPEN -> {
           flip(Fold.STEPS);
           flip(Fold.THOUGHT);
@@ -344,6 +423,9 @@ abstract class ParityTest {
       quiet();
     }
   }
+
+  /** Further right than any of the sidebar's nodes, and left of the content. */
+  private static final float SIDEBAR_EDGE = 280;
 
   private static final class PadDriver extends Driver {
 
@@ -430,6 +512,37 @@ abstract class ParityTest {
         throw new UncheckedIOException(e);
       }
       app.send(PadParity.showAgent()).settle();
+    }
+
+    @Override
+    void crew() {
+      var shown = PadParity.session(app.state());
+      for (var c : Fixture.CREW) {
+        app.send(PadParity.reopen(Fixture.crew("c", c), root, "crew-" + c.title())).settle();
+      }
+      for (var c : Fixture.CREW) {
+        if (!c.parent().isEmpty()) {
+          app.send(PadParity.spawn(app.state(), c.title(), c.parent())).settle();
+        }
+      }
+      app.send(PadParity.pick(app.state(), shown)).settle();
+      for (var c : Fixture.CREW) {
+        if (c.stands() == Fixture.Stands.REPLIED) {
+          for (var e : Fixture.REPLY) {
+            app.send(PadParity.event(app.state(), c.title(), e)).settle();
+          }
+        }
+      }
+    }
+
+    @Override
+    void pin(String title, boolean on) {
+      app.send(PadParity.pin(app.state(), title, on)).settle();
+    }
+
+    @Override
+    void search(boolean open) {
+      app.send(PadParity.search(open)).settle();
     }
 
     @Override
@@ -526,6 +639,49 @@ abstract class ParityTest {
         throw new UncheckedIOException(e);
       }
       app.send(new WindowMessage.ShowAgent()).settle();
+    }
+
+    @Override
+    void crew() {
+      var folder = Optional.of(root);
+      var shown = app.state().agent().session().id();
+      for (var c : Fixture.CREW) {
+        app.send(new AgentMessage.NewSession()).settle();
+        var id = app.state().agent().session().id();
+        var saved = new SavedSession(Fixture.crew(id, c), root.toString(), 0);
+        app.send(new AgentMessage.Loaded(folder, id, Result.ok(saved))).settle();
+      }
+      for (var c : Fixture.CREW) {
+        if (!c.parent().isEmpty()) {
+          app.send(new SidebarMessage.Spawned(id(c.title()), id(c.parent()))).settle();
+        }
+      }
+      app.send(new AgentMessage.Select(shown)).settle();
+      for (var c : Fixture.CREW) {
+        if (c.stands() == Fixture.Stands.REPLIED) {
+          for (var e : Fixture.REPLY) {
+            app.send(new AgentMessage.Event(id(c.title()), e)).settle();
+          }
+        }
+      }
+    }
+
+    private String id(String title) {
+      return app.state().agent().sessions().stream()
+          .filter(s -> s.title().equals(title))
+          .findFirst()
+          .orElseThrow()
+          .id();
+    }
+
+    @Override
+    void pin(String title, boolean on) {
+      app.send(new SidebarMessage.Pin(id(title), on)).settle();
+    }
+
+    @Override
+    void search(boolean open) {
+      app.send(new SidebarMessage.Search(open)).settle();
     }
 
     @Override
