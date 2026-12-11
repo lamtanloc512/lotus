@@ -63,7 +63,9 @@ public final class AgentRules {
         a.view(),
         a.sidebar(),
         a.right(),
-        a.renaming(), a.header(), a.inspect());
+        a.renaming(),
+        a.header(),
+        a.inspect());
   }
 
   /**

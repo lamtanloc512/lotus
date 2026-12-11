@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
@@ -38,6 +39,8 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.HeaderMessage;
+import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.settings.Setting;
@@ -91,6 +94,12 @@ abstract class ParityTest {
    * <p>{@link #AGENT_VIEW} stays in that Agent view and compares its content: the conversation of
    * {@link Fixture#session} across the content card, its header, its column and its composer, with
    * the right-hand panel shut in both.
+   *
+   * <p>{@link #AGENT_TEAM} reads {@link Fixture#orchestrated} back as the session shown, whose
+   * header then has the sub-agent switcher; {@link #AGENT_SWITCHER}, {@link #AGENT_ENVIRONMENT} and
+   * {@link #AGENT_MORE} open the header's popovers by their buttons, {@link #AGENT_SUBAGENT} shows
+   * Bo's own conversation, read-only, and {@link #AGENT_TRAJECTORY} and {@link #AGENT_STATISTICS}
+   * its other tabs (ADR 0124).
    */
   enum Scene {
     BASE,
@@ -120,7 +129,14 @@ abstract class ParityTest {
     AGENT_CHAT_OPEN,
     AGENT_CHAT_FOLDED,
     AGENT_SIDEBAR,
-    AGENT_VIEW;
+    AGENT_VIEW,
+    AGENT_TEAM,
+    AGENT_SWITCHER,
+    AGENT_SUBAGENT,
+    AGENT_ENVIRONMENT,
+    AGENT_MORE,
+    AGENT_TRAJECTORY,
+    AGENT_STATISTICS;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -255,6 +271,18 @@ abstract class ParityTest {
     /** Keeps {@link Fixture#KEPT} on disk, lists them again and shows the Agent view. */
     abstract void sidebar();
 
+    /** Reads {@link Fixture#orchestrated} back as the session shown. */
+    abstract void team();
+
+    /** Shows the session shown in its header's tab {@code tab} (a {@code Tab} name). */
+    abstract void tab(String tab);
+
+    /** Shows sub-agent {@code agent} of the session shown, read-only. */
+    abstract void subAgent(String agent);
+
+    /** Shows the session shown's own conversation again. */
+    abstract void root();
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -272,6 +300,22 @@ abstract class ParityTest {
     void clickKey(String key) {
       quiet();
       var at = Finder.key(key).find(app().measured().root()).orElseThrow().center();
+      app().click(at.x(), at.y());
+      quiet();
+    }
+
+    /** Clicks the middle of the first box whose tooltip is {@code tip}, as a user would. */
+    void clickTip(String tip) {
+      quiet();
+      var at =
+          Finder.first(
+                  app().measured().root(),
+                  b ->
+                      b.content() instanceof Node.Box<?> x
+                          && x.style().tooltip().filter(tip::equals).isPresent())
+              .orElseThrow()
+              .bounds()
+              .center();
       app().click(at.x(), at.y());
       quiet();
     }
@@ -314,6 +358,13 @@ abstract class ParityTest {
         case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         case AGENT_SIDEBAR -> sidebar();
         case AGENT_VIEW -> {}
+        case AGENT_TEAM -> team();
+        case AGENT_SWITCHER -> clickTip("Subagents");
+        case AGENT_SUBAGENT -> subAgent("a2");
+        case AGENT_ENVIRONMENT -> clickTip("Environment");
+        case AGENT_MORE -> clickTip("More");
+        case AGENT_TRAJECTORY -> tab("TRAJECTORY");
+        case AGENT_STATISTICS -> tab("STATISTICS");
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -324,7 +375,9 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR, AGENT_VIEW -> {}
+        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR, AGENT_VIEW, AGENT_TEAM -> {}
+        case AGENT_SUBAGENT -> root();
+        case AGENT_TRAJECTORY, AGENT_STATISTICS -> tab("CHAT");
         case AGENT_CHAT_OPEN -> {
           flip(Fold.STEPS);
           flip(Fold.THOUGHT);
@@ -433,6 +486,26 @@ abstract class ParityTest {
     }
 
     @Override
+    void team() {
+      app.send(PadParity.reopen(Fixture.orchestrated("parity"), root)).settle();
+    }
+
+    @Override
+    void tab(String tab) {
+      app.send(PadParity.showTab(app.state(), tab)).settle();
+    }
+
+    @Override
+    void subAgent(String agent) {
+      app.send(PadParity.showSubAgent(app.state(), agent)).settle();
+    }
+
+    @Override
+    void root() {
+      app.send(PadParity.showRoot(app.state())).settle();
+    }
+
+    @Override
     void runTask(String title, String line) {
       app.send(PadParity.run(title, root, line)).settle();
       long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -526,6 +599,29 @@ abstract class ParityTest {
         throw new UncheckedIOException(e);
       }
       app.send(new WindowMessage.ShowAgent()).settle();
+    }
+
+    @Override
+    void team() {
+      var id = app.state().agent().session().id();
+      var saved = new SavedSession(Fixture.orchestrated(id), root.toString(), 0);
+      app.send(new AgentMessage.Loaded(Optional.of(root), id, Result.ok(saved))).settle();
+    }
+
+    @Override
+    void tab(String tab) {
+      var id = app.state().agent().session().id();
+      app.send(new HeaderMessage.ShowTab(id, SessionHeader.Tab.valueOf(tab))).settle();
+    }
+
+    @Override
+    void subAgent(String agent) {
+      app.send(new HeaderMessage.ShowAgent(app.state().agent().session().id(), agent)).settle();
+    }
+
+    @Override
+    void root() {
+      app.send(new HeaderMessage.ShowRoot(app.state().agent().session().id())).settle();
     }
 
     @Override

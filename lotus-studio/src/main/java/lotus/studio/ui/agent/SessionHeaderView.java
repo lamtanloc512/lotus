@@ -110,10 +110,7 @@ public final class SessionHeaderView {
     parts.addAll(tools);
     parts.add(
         k.iconMenuButton(
-            Icons.LIST,
-            at -> show(SessionHeader.Pop.ENVIRONMENT, at),
-            Kit.Size.SM,
-            "Environment"));
+            Icons.LIST, at -> show(SessionHeader.Pop.ENVIRONMENT, at), Kit.Size.SM, "Environment"));
     parts.add(
         k.iconMenuButton(
             Icons.ELLIPSIS, at -> show(SessionHeader.Pop.MORE, at), Kit.Size.SM, "More"));
@@ -286,10 +283,7 @@ public final class SessionHeaderView {
       }
       if (sub.seconds() > 0) {
         numbers.add(
-            k.text(Turns.clock(sub.seconds()), Type.XS)
-                .color(look.muted())
-                .noWrap()
-                .key("time"));
+            k.text(Turns.clock(sub.seconds()), Type.XS).color(look.muted()).noWrap().key("time"));
       }
       boolean on = shown.filter(sub.id()::equals).isPresent();
       rows.add(

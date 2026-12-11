@@ -394,16 +394,8 @@ public final class StudioCommands {
                     s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())),
                 Command.send(
                     PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
-                Command.when(
-                    "view.next-tab",
-                    "Next Tab",
-                    "View",
-                    s -> nextTab(s, 1)),
-                Command.when(
-                    "view.previous-tab",
-                    "Previous Tab",
-                    "View",
-                    s -> nextTab(s, -1)),
+                Command.when("view.next-tab", "Next Tab", "View", s -> nextTab(s, 1)),
+                Command.when("view.previous-tab", "Previous Tab", "View", s -> nextTab(s, -1)),
                 Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
                 Command.when(
                     "view.minimap",
@@ -999,10 +991,14 @@ public final class StudioCommands {
   }
 
   /**
-   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line, a
-   * file's history or the find bar, the one shown first; nothing when none is open.
+   * What closes the bar open over the editor (Close Panel): an open menu or popover first, then
+   * Save As, Go to File, Go to Line, a file's history or the find bar, the one shown first; nothing
+   * when none is open.
    */
   private static Optional<Message> panel(Studio s) {
+    if (s.menu().isPresent()) {
+      return Optional.of(new MenuMessage.Close());
+    }
     if (s.editors().saveAs().isPresent()) {
       return Optional.of(new EditorMessage.SaveAsCancel());
     }

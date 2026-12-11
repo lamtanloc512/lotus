@@ -151,7 +151,8 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
     var i = s.agent().inspect();
     var t = i.trajectory();
     var rows = Trajectory.of(s.agent().session().items());
-    boolean hidden = Trajectory.filter(rows, t.filter()).stream().noneMatch(r -> r.key().equals(key));
+    boolean hidden =
+        Trajectory.filter(rows, t.filter()).stream().noneMatch(r -> r.key().equals(key));
     var next =
         hidden
             ? new Inspect.Trail(Inspect.Trail.EMPTY.shown(), "", Optional.of(key), t.token() + 1)

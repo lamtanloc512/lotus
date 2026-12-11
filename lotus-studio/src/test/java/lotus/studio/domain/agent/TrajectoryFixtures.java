@@ -1,6 +1,5 @@
 package lotus.studio.domain.agent;
 
-import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
@@ -214,7 +213,6 @@ public final class TrajectoryFixtures {
     return s;
   }
 
-
   /** {@code s} under the id {@code id}. */
   public static Session withId(Session s, String id) {
     return new Session(
@@ -234,9 +232,9 @@ public final class TrajectoryFixtures {
   }
 
   /**
-   * What an orchestrator reports while it hands a change to four sub-agents: Ada (done), Bo
-   * (asking before it runs the tests), Cy (at work) and Dee (failed), as the events of one run of
-   * session {@code session}.
+   * What an orchestrator reports while it hands a change to four sub-agents: Ada (done), Bo (asking
+   * before it runs the tests), Cy (at work) and Dee (failed), as the events of one run of session
+   * {@code session}.
    */
   public static List<AgentEvent> orchestrating(String session) {
     return List.of(
@@ -309,13 +307,16 @@ public final class TrajectoryFixtures {
                 "b1", "public final class PaymentsClient { ... }", AgentEvent.Outcome.DONE)),
         in(
             "a2",
-            new AgentEvent.Text("b2", "Ported `charge` and `refund`; mapping the v2 error codes now.")),
+            new AgentEvent.Text(
+                "b2", "Ported `charge` and `refund`; mapping the v2 error codes now.")),
         in(
             "a2",
-            new AgentEvent.ToolCall("b3", "execute", "{\"command\":\"mvn -q -pl payments test\"}", "")),
+            new AgentEvent.ToolCall(
+                "b3", "execute", "{\"command\":\"mvn -q -pl payments test\"}", "")),
         in(
             "a3",
-            new AgentEvent.Thinking("c0", "Refunds can be partial; a retry must never refund twice.")),
+            new AgentEvent.Thinking(
+                "c0", "Refunds can be partial; a retry must never refund twice.")),
         in(
             "a3",
             new AgentEvent.ToolCall(
@@ -325,7 +326,8 @@ public final class TrajectoryFixtures {
                 "src/test/java/acme/pay/RefundProperties.java")),
         in(
             "a4",
-            new AgentEvent.ToolCall("d1", "execute", "{\"command\":\"mvn -q -pl checkout compile\"}", "")),
+            new AgentEvent.ToolCall(
+                "d1", "execute", "{\"command\":\"mvn -q -pl checkout compile\"}", "")),
         in(
             "a4",
             new AgentEvent.ToolResult(
@@ -333,7 +335,13 @@ public final class TrajectoryFixtures {
                 "Checkout.java:42: cannot find symbol: method charge(Cart)",
                 AgentEvent.Outcome.FAILED)),
         new AgentEvent.SubAgent(
-            "a4", "", "", "", "", Session.AgentState.FAILED, "Checkout needs the ported client first"),
+            "a4",
+            "",
+            "",
+            "",
+            "",
+            Session.AgentState.FAILED,
+            "Checkout needs the ported client first"),
         new AgentEvent.Usage(84_200, 60_000, 5_100, 200_000),
         new AgentEvent.Approval(session, List.of("b3")));
   }

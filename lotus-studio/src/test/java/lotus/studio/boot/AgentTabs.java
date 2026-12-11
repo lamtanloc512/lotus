@@ -20,8 +20,8 @@ import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.window.WindowMessage;
 
 /**
- * Studio as the Trajectory and Statistics tests start it: on a folder, in the Agent view at 1920
- * by 1080, with a session read back as the one shown and one of its tabs shown.
+ * Studio as the Trajectory and Statistics tests start it: on a folder, in the Agent view at 1920 by
+ * 1080, with a session read back as the one shown and one of its tabs shown.
  */
 final class AgentTabs {
 

@@ -122,8 +122,7 @@ class StudioTrajectoryViewTest {
       }
     }
     assertThat(app.state().agent().inspect().opened()).contains(new Inspect.Opened(id, failed));
-    assertThat(SessionHeader.reading(app.state().agent()).tab())
-        .isEqualTo(SessionHeader.Tab.CHAT);
+    assertThat(SessionHeader.reading(app.state().agent()).tab()).isEqualTo(SessionHeader.Tab.CHAT);
   }
 
   @Test

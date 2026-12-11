@@ -71,8 +71,8 @@ public sealed interface HeaderMessage extends Message {
   }
 
   /**
-   * Trajectory: scroll to the row keyed {@code key}, showing every row if a chip or the search hides
-   * it.
+   * Trajectory: scroll to the row keyed {@code key}, showing every row if a chip or the search
+   * hides it.
    */
   record Reveal(String key) implements HeaderMessage {
     public Reveal {

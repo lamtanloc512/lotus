@@ -47,7 +47,8 @@ public record Inspect(Trail trajectory, Figures statistics, Optional<Opened> ope
    *     HeaderMessage.Revealed})
    * @param token counts the marks pressed, so pressing the same one again scrolls to it again
    */
-  public record Trail(Set<Trajectory.Kind> shown, String query, Optional<String> reveal, int token) {
+  public record Trail(
+      Set<Trajectory.Kind> shown, String query, Optional<String> reveal, int token) {
 
     public static final Trail EMPTY =
         new Trail(EnumSet.allOf(Trajectory.Kind.class), "", Optional.empty(), 0);

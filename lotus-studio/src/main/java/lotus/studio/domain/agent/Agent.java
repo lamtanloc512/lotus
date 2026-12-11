@@ -164,7 +164,9 @@ public record Agent(
         view,
         sidebar,
         right,
-        renaming, header, inspect);
+        renaming,
+        header,
+        inspect);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -189,8 +191,24 @@ public record Agent(
     map.remove(id);
     int now = index < current ? current - 1 : Math.min(current, list.size() - 1);
     return new Agent(
-        list, now, map, mode, model, effort, ready, made, beside, cards, flipped, library, view,
-        sidebar, right, renaming, header.forgotten(id), inspect);
+        list,
+        now,
+        map,
+        mode,
+        model,
+        effort,
+        ready,
+        made,
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header.forgotten(id),
+        inspect);
   }
 
   /** {@code text} typed in the session shown. */
@@ -235,7 +253,9 @@ public record Agent(
         view,
         sidebar,
         right,
-        renaming, header, inspect);
+        renaming,
+        header,
+        inspect);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -363,7 +383,9 @@ public record Agent(
         view,
         sidebar,
         right,
-        renaming, header, inspect);
+        renaming,
+        header,
+        inspect);
   }
 
   /**
@@ -393,7 +415,9 @@ public record Agent(
         view,
         sidebar,
         right,
-        renaming, header, inspect);
+        renaming,
+        header,
+        inspect);
   }
 
   /** What the user picked so far on the question call {@code call}. */

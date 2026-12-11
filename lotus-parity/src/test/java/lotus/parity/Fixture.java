@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 
 /**
@@ -109,6 +110,84 @@ final class Fixture {
         Session.Mode.ASK,
         new Session.Usage(12_400, 9_800, 420, 200_000),
         Session.Backend.NONE);
+  }
+
+  /**
+   * Session {@code id} while its orchestrator has handed a change to four sub-agents: Ada (done),
+   * Bo (asking before it runs the tests), Cy (at work) and Dee (failed).
+   */
+  static Session orchestrated(String id) {
+    var s = Session.start(id, Session.Mode.AUTO).ask("Move checkout to the new payments API");
+    for (var e : orchestrating(id)) {
+      s = Session.apply(s, e);
+    }
+    return s;
+  }
+
+  private static AgentEvent in(String agent, AgentEvent e) {
+    return new AgentEvent.Within(agent, e);
+  }
+
+  private static AgentEvent.SubAgent agent(String id, String name, String role, String task) {
+    return new AgentEvent.SubAgent(
+        id, name, role, task, "claude-sonnet", Session.AgentState.RUNNING, "");
+  }
+
+  private static List<AgentEvent> orchestrating(String session) {
+    return List.of(
+        new AgentEvent.Thinking(
+            "t1",
+            "Four pieces that do not touch each other: the client, the checkout flow, the tests"
+                + " and a review. Each can go to a helper while I keep the plan."),
+        agent("a1", "Ada", "explorer", "Find every call to PaymentsClient v1"),
+        agent(
+            "a2",
+            "Bo",
+            "worker",
+            "Port PaymentsClient to the v2 API\nKeep the old method names; map the new error codes"),
+        agent("a3", "Cy", "tester", "Write tests for refunds and retries"),
+        agent("a4", "Dee", "worker", "Update Checkout to the new client"),
+        in("a1", new AgentEvent.ToolCall("x1", "grep", "{\"pattern\":\"PaymentsClient\"}", "")),
+        in("a1", new AgentEvent.ToolResult("x1", "7 matches in 4 files", AgentEvent.Outcome.DONE)),
+        in(
+            "a1",
+            new AgentEvent.Text("r1", "Seven calls in four files; Checkout holds five of them.")),
+        AgentEvent.SubAgent.state("a1", Session.AgentState.DONE),
+        in(
+            "a2",
+            new AgentEvent.Thinking(
+                "b0",
+                "v2 returns a Result body instead of throwing; the old names can wrap it so callers"
+                    + " stay as they are.")),
+        in(
+            "a2",
+            new AgentEvent.ToolCall(
+                "b1", "read_file", "{\"path\":\"src/demo/App.java\"}", "src/demo/App.java")),
+        in("a2", new AgentEvent.ToolResult("b1", "class App {}", AgentEvent.Outcome.DONE)),
+        in(
+            "a2",
+            new AgentEvent.Text(
+                "b2", "Ported `charge` and `refund`; mapping the v2 error codes now.")),
+        in("a2", new AgentEvent.ToolCall("b3", "execute", "{\"command\":\"make test\"}", "")),
+        in(
+            "a3",
+            new AgentEvent.Thinking(
+                "c0", "Refunds can be partial; a retry must never refund twice.")),
+        in("a4", new AgentEvent.ToolCall("d1", "execute", "{\"command\":\"make build\"}", "")),
+        in(
+            "a4",
+            new AgentEvent.ToolResult(
+                "d1", "App.java:42: cannot find symbol: charge(Cart)", AgentEvent.Outcome.FAILED)),
+        new AgentEvent.SubAgent(
+            "a4",
+            "",
+            "",
+            "",
+            "",
+            Session.AgentState.FAILED,
+            "Checkout needs the ported client first"),
+        new AgentEvent.Usage(84_200, 60_000, 5_100, 200_000),
+        new AgentEvent.Approval(session, List.of("b3")));
   }
 
   /**

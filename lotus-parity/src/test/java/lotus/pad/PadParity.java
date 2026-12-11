@@ -130,6 +130,26 @@ public final class PadParity {
     return new Harness.Flip(Chat.thought(m.harness().session().id(), index));
   }
 
+  /** Opens {@code session}, worked in {@code root}, as a session read back from disk. */
+  public static Pad.Msg reopen(Session session, Path root) {
+    return new Harness.Reopened("parity", Result.ok(new SavedSession(session, root.toString(), 0)));
+  }
+
+  /** Shows the session shown in its header's tab named {@code tab} (a {@code Tab} name). */
+  public static Pad.Msg showTab(Pad.Model m, String tab) {
+    return new SessionHeader.ShowTab(session(m), SessionHeader.Tab.valueOf(tab));
+  }
+
+  /** Shows sub-agent {@code agent} of the session shown in its column, read-only. */
+  public static Pad.Msg showSubAgent(Pad.Model m, String agent) {
+    return new SessionHeader.ShowAgent(session(m), agent);
+  }
+
+  /** Shows the session shown's own conversation again. */
+  public static Pad.Msg showRoot(Pad.Model m) {
+    return new SessionHeader.ShowRoot(session(m));
+  }
+
   /** The id of the session shown. */
   public static String session(Pad.Model m) {
     return m.harness().session().id();

@@ -107,7 +107,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar(), view()).flatMap(List::stream))
+              Stream.of(sections(), chat(), sidebar(), view(), header()).flatMap(List::stream))
           .toList();
 
   /**
@@ -221,11 +221,43 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
   }
 
   /**
+   * The session header of ADR 0124 on an orchestrator's session: the header with its switcher, the
+   * switcher, Environment and "…" popovers, a sub-agent's task and read-only line, and the
+   * Trajectory and Statistics tabs.
+   */
+  private static List<Region> header() {
+    return List.of(
+        new Region("agent-team-header", Scene.AGENT_TEAM, key("header"), key("header")),
+        new Region("agent-switcher", Scene.AGENT_SWITCHER, popover(), popover()),
+        new Region("agent-environment", Scene.AGENT_ENVIRONMENT, popover(), popover()),
+        new Region("agent-more", Scene.AGENT_MORE, popover(), popover()),
+        new Region("agent-subagent-header", Scene.AGENT_SUBAGENT, key("header"), key("header")),
+        new Region("agent-subagent-task", Scene.AGENT_SUBAGENT, key("task"), key("task")),
+        new Region(
+            "agent-subagent-read-only", Scene.AGENT_SUBAGENT, key("read-only"), key("read-only")),
+        new Region(
+            "agent-trajectory",
+            Scene.AGENT_TRAJECTORY,
+            keyStarting("trajectory-"),
+            keyStarting("trajectory-")),
+        new Region(
+            "agent-statistics",
+            Scene.AGENT_STATISTICS,
+            keyStarting("statistics-"),
+            keyStarting("statistics-")));
+  }
+
+  /**
    * Region {@code name} of {@code scene}: the conversation's part keyed {@code <session>:<rest>}.
    */
   private static Region part(Scene scene, String name, String rest) {
     Finder part = key(k -> k.matches("s\\d+:" + Pattern.quote(rest)));
     return new Region(name, scene, part, part);
+  }
+
+  /** The card of the menu or popover open over the window. */
+  private static Finder popover() {
+    return inside(keyed("menu"::equals), shaped(r -> r.width() < ParityTest.WINDOW.width()));
   }
 
   /** A box smaller than the window and tall enough to be a dialog's card. */
