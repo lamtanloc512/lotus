@@ -77,7 +77,7 @@ public final class AgentSidebarView {
     boolean draws(Studio s, Theme t) {
       var a = s.agent();
       var b = studio.agent();
-      return theme == t
+      return theme.equals(t)
           && a.sessions() == b.sessions()
           && a.current() == b.current()
           && a.library() == b.library()
@@ -129,7 +129,7 @@ public final class AgentSidebarView {
             .background(look.page())
             .onPress((Message) new AgentMessage.NewSession())
             .access(Access.of(Role.BUTTON).label("New Session"));
-    var context = new Context(new Same(t), s.agent().session().id());
+    var context = new Context(new Hashed(t), s.agent().session().id());
     var top =
         ui.column(split(k, interned(SidebarLines.places(s)), context))
             .gap(t.space(0.25f))
@@ -176,21 +176,25 @@ public final class AgentSidebarView {
         .background(look.sidebar());
   }
 
-  /** A value compared by identity: the theme is the same instance frame to frame. */
-  private record Same(Object of) {
+  /** A value whose hash is worked out once: the theme is compared on every row of every frame. */
+  private record Hashed(Object of, int hash) {
+    Hashed(Object of) {
+      this(of, of.hashCode());
+    }
+
     @Override
     public boolean equals(Object o) {
-      return o instanceof Same(var other) && other == of;
+      return o instanceof Hashed h && h.hash == hash && (h.of == of || h.of.equals(of));
     }
 
     @Override
     public int hashCode() {
-      return System.identityHashCode(of);
+      return hash;
     }
   }
 
   /** What every row is drawn from besides its value: the theme and the session shown. */
-  private record Context(Same theme, String current) {}
+  private record Context(Hashed theme, String current) {}
 
   private static final Memo<Line, Line> LINES = new Memo<>(1024, 1024, x -> 1);
 
