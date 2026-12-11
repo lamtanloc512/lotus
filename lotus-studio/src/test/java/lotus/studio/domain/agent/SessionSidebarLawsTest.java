@@ -125,7 +125,8 @@ class SessionSidebarLawsTest {
             List.of(),
             -1,
             Map.of(),
-            List.copyOf(pins));
+            List.copyOf(pins),
+            Snapshot.Searched.NONE);
     var back = Snapshot.decode(Snapshot.encode(w));
     assertThat(back.isOk()).isTrue();
     assertThat(back.fold(Snapshot::pins, e -> List.of())).isEqualTo(w.pins());

@@ -52,6 +52,7 @@ public record ContextMenu(Anchor at, Target target) {
       Objects.requireNonNull(pop, "pop");
     }
   }
+
   /**
    * A session's row in the Agent view's sidebar: session {@code id} under {@code project}, open in
    * this run when {@code live}, else kept on disk only.

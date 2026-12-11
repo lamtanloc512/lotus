@@ -120,7 +120,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar(), view(), header(), crew(), timeline()).flatMap(List::stream))
+              Stream.of(sections(), chat(), sidebar(), view(), header(), crew(), timeline())
+                  .flatMap(List::stream))
           .toList();
 
   /**

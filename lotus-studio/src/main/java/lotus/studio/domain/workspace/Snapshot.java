@@ -26,8 +26,8 @@ import lotus.studio.domain.editor.Panes;
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
- * and of version 5, which knew no pins and no search asked, still read, with none; a draft kept is about a session the
- * snapshot names. Value type.
+ * and of version 5, which knew no pins and no search asked, still read, with none; a draft kept is
+ * about a session the snapshot names. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -70,7 +70,10 @@ public record Snapshot(
   /** The first line of a workspace file: its format and version. */
   public static final String HEADER = "lotus-studio-workspace 6";
 
-  /** The first line of a workspace file written before the sidebar's pins and the Search page's query were kept. */
+  /**
+   * The first line of a workspace file written before the sidebar's pins and the Search page's
+   * query were kept.
+   */
   public static final String HEADER_5 = "lotus-studio-workspace 5";
 
   /** The first line of a workspace file written before the agent's sessions were kept. */
@@ -293,8 +296,8 @@ public record Snapshot(
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
    * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
    * session-pin <id>} for each pinned session, its id escaped, and {@code search-query}, {@code
-   * search-include} and {@code search-exclude}, each with its text, escaped, when it is not empty. A
-   * path is the rest of its line, escaped ({@link Lines}). Pure.
+   * search-include} and {@code search-exclude}, each with its text, escaped, when it is not empty.
+   * A path is the rest of its line, escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');

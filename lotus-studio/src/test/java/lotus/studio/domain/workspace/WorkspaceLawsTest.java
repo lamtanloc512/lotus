@@ -120,6 +120,7 @@ class WorkspaceLawsTest {
         w.sessions(),
         w.session(),
         w.drafts(),
+        w.pins(),
         asked);
   }
 
