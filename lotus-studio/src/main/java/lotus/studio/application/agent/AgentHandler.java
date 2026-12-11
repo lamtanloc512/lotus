@@ -32,6 +32,7 @@ import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.domain.agent.SessionLibrary;
+import lotus.studio.domain.agent.Steering;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -73,7 +74,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         SaveSession.class,
         DeleteSession.class,
         RewindSession.class,
-        ReadClock.class);
+        ReadClock.class,
+        SteerAgent.class);
   }
 
   @Override
@@ -100,6 +102,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Revert(var id, var index) -> revert(s, id, index);
       case AgentMessage.Reverted(var id, var index, var outcome) -> reverted(s, id, index, outcome);
       case AgentMessage.Send() -> send(s);
+      case AgentMessage.Queue() -> queue(s);
+      case AgentMessage.SteerAnswered(var id, var steer, var taken) ->
+          steerAnswered(s, id, steer, taken);
+      case AgentMessage.Unqueue(var id, var index) -> unqueue(s, id, index);
+      case AgentMessage.EditQueued(var id, var index) -> editQueued(s, id, index);
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
       case AgentMessage.AnswerQuestion(var call, var picks) -> answerQuestion(s, call, picks);
@@ -191,10 +198,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
 
   /**
    * The request typed in the session shown sent: it is added to the transcript, the engine is asked
-   * to run it, and the conversation it joins is written. Nothing is sent with no folder open or
-   * while the session still works; the draft is only taken out when the request is. A model that is
-   * not ready yet is the engine's to report, so the request is always tried and its answer is what
-   * the user reads.
+   * to run it, and the conversation it joins is written. While the session works it waits above the
+   * composer to steer, and goes into the running turn once the agent waits on a call ({@link
+   * #release}). Nothing is sent with no folder open; the draft is only taken out when the request
+   * is. A model that is not ready yet is the engine's to report, so the request is always tried and
+   * its answer is what the user reads.
    */
   private static Next<Studio, Message> send(Studio s) {
     var a = s.agent();
@@ -207,16 +215,171 @@ public final class AgentHandler implements Handler<AgentMessage> {
       return Next.of(s.notice(NO_FOLDER));
     }
     var session = a.session();
+    var id = session.id();
     if (session.busy()) {
-      return Next.of(s.notice("The agent is still working; stop it before sending again."));
+      var steers = new ArrayList<>(a.waiting().steers(id));
+      steers.add(text);
+      return release(Next.of(s.agent(a.typed("").waiting(a.waiting().steers(id, steers)))), id);
     }
-    var sent = session.ask(text);
+    return run(s.agent(a.typed("")), id, text);
+  }
+
+  /**
+   * {@code text} sent in idle session {@code id}: it is added to the transcript, the engine is
+   * asked to run it in the session's mode, and the conversation it joins is written.
+   */
+  private static Next<Studio, Message> run(Studio s, String id, String text) {
+    var a = s.agent();
+    var root = s.folder().root();
+    var session = a.find(id);
+    if (root.isEmpty() || session.isEmpty() || session.get().busy()) {
+      return Next.of(s);
+    }
+    var before = session.get();
+    var sent = before.ask(text);
     return Next.of(
-        s.agent(a.typed("").with(sent)),
+        s.agent(a.with(sent)),
         Requests.ask(
-                new RunAgent(root.get(), session, text, a.mode()),
-                r -> new AgentMessage.Started(session.id(), r))
+                new RunAgent(root.get(), before, text, before.mode()),
+                r -> new AgentMessage.Started(id, r))
             .combine(keep(root, sent)));
+  }
+
+  /**
+   * The request typed in the session shown queued (⌘↩): while the session works it waits for the
+   * turn's end, after what waits already; idle, it is sent as Enter sends it.
+   */
+  private static Next<Studio, Message> queue(Studio s) {
+    var a = s.agent();
+    var text = a.draft().strip();
+    var session = a.session();
+    if (text.isEmpty() || !session.busy()) {
+      return send(s);
+    }
+    var id = session.id();
+    return Next.of(s.agent(a.typed("").waiting(a.waiting().queued(id, List.of(text), false))));
+  }
+
+  /**
+   * Session {@code id}'s backend answered about steer {@code steer}: taken, the next steer waiting
+   * in the transcript is handed over, or else the next request waiting to steer; refused, that
+   * steer and those sent after it leave the transcript and wait for the turn's end, ahead of the
+   * requests still waiting to steer. An answer about a turn that ended meanwhile changes nothing:
+   * its steers were settled then.
+   */
+  private static Next<Studio, Message> steerAnswered(
+      Studio s, String id, String steer, boolean taken) {
+    var a = s.agent();
+    var session = a.find(id);
+    if (session.isEmpty() || !a.waiting().sending(id).equals(Optional.of(steer))) {
+      return Next.of(s);
+    }
+    var waiting = a.waiting().sending(id, Optional.empty());
+    if (!taken) {
+      var back = session.get().withdraw(steer);
+      var later = waiting.queued(id, back.requests(), false).queued(id, waiting.steers(id), false);
+      return Next.of(s.agent(a.with(back.session()).waiting(later.steers(id, List.of()))));
+    }
+    var after =
+        session.get().waiting().stream().dropWhile(x -> !x.id().equals(steer)).skip(1).findFirst();
+    var next = s.agent(a.waiting(waiting));
+    return after.map(x -> handOver(next, id, x)).orElseGet(() -> release(Next.of(next), id));
+  }
+
+  /**
+   * Request {@code index} waiting in session {@code id} taken back: it goes into the composer when
+   * the session is shown and nothing is written there.
+   */
+  private static Next<Studio, Message> unqueue(Studio s, String id, int index) {
+    var a = s.agent();
+    var taken = a.waiting().unqueued(id, index);
+    if (taken.isEmpty()) {
+      return Next.of(s);
+    }
+    var rest = a.waiting(taken.get().rest());
+    return Next.of(
+        s.agent(
+            a.draft().isBlank() && a.session().id().equals(id)
+                ? rest.typed(id, taken.get().text())
+                : rest));
+  }
+
+  /**
+   * Request {@code index} waiting in the shown session {@code id} edited: it leaves the line and
+   * goes into the composer, before what is written there.
+   */
+  private static Next<Studio, Message> editQueued(Studio s, String id, int index) {
+    var a = s.agent();
+    if (!a.session().id().equals(id)) {
+      return Next.of(s);
+    }
+    return Next.of(
+        a.waiting()
+            .unqueued(id, index)
+            .map(x ->
+                s.agent(
+                    a.waiting(x.rest()).typed(id, Steering.given(List.of(x.text()), a.draft(id)))))
+            .orElse(s));
+  }
+
+  /**
+   * {@code next} and, when session {@code id}'s agent waits on a call (a command, or a sub-agent it
+   * handed work to) and no steer is being handed over, the first request waiting to steer handed
+   * into its turn, so the model reads it when the call is done.
+   */
+  private static Next<Studio, Message> release(Next<Studio, Message> next, String id) {
+    var s = next.state();
+    var a = s.agent();
+    var waiting = a.waiting().steers(id);
+    var session = a.find(id);
+    if (waiting.isEmpty()
+        || session.isEmpty()
+        || session.get().phase() != Session.Phase.RUNNING
+        || a.waiting().sending(id).isPresent()
+        || !Steering.waitsOnCall(session.get())) {
+      return next;
+    }
+    var rest = new ArrayList<>(waiting);
+    var steered = session.get().steer(rest.removeFirst());
+    var handed =
+        handOver(
+            s.agent(a.with(steered).waiting(a.waiting().steers(id, rest))),
+            id,
+            steered.waiting().getLast());
+    return Next.of(handed.state(), next.cmd().combine(handed.cmd()));
+  }
+
+  /** {@code s} asking session {@code id}'s backend to take {@code steer} into its running turn. */
+  private static Next<Studio, Message> handOver(Studio s, String id, Session.Steer steer) {
+    var a = s.agent();
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.agent(a.waiting(a.waiting().sending(id, Optional.of(steer.id())))),
+        Requests.ask(
+            new SteerAgent(root.get(), id, steer.id(), steer.text()),
+            r ->
+                new AgentMessage.SteerAnswered(
+                    id, steer.id(), r.fold(taken -> taken, e -> false))));
+  }
+
+  /**
+   * {@code next} and, when session {@code id} is idle with requests waiting for its turn's end, the
+   * first of them sent: a request queued while the agent worked goes out when its turn ends.
+   */
+  private static Next<Studio, Message> drain(Next<Studio, Message> next, String id) {
+    var s = next.state();
+    var a = s.agent();
+    var waiting = a.waiting().queue(id);
+    if (waiting.isEmpty() || a.find(id).map(Session::busy).orElse(true)) {
+      return next;
+    }
+    var rest = new ArrayList<>(waiting);
+    var request = rest.removeFirst();
+    var sent = run(s.agent(a.waiting(a.waiting().queue(id, rest))), id, request);
+    return Next.of(sent.state(), next.cmd().combine(sent.cmd()));
   }
 
   /**
@@ -372,7 +535,10 @@ public final class AgentHandler implements Handler<AgentMessage> {
             r -> new AgentMessage.Started(session.id(), r)));
   }
 
-  /** A run that could not start is said, and its session put back to resting. */
+  /**
+   * A run that could not start is said, and its session put back to resting; what waited to steer
+   * it waits for the next turn ({@link Steering#ended}).
+   */
   private static Next<Studio, Message> started(Studio s, String id, Result<Void> outcome) {
     var a = s.agent();
     return outcome.fold(
@@ -380,12 +546,23 @@ public final class AgentHandler implements Handler<AgentMessage> {
         error ->
             Next.of(
                 s.notice(error)
-                    .agent(a.find(id).map(session -> a.with(session.interrupted())).orElse(a))));
+                    .agent(
+                        a.find(id)
+                            .filter(Session::busy)
+                            .map(session ->
+                                Steering.ended(
+                                    a,
+                                    session,
+                                    new AgentEvent.Finished(Session.INTERRUPTED, false)))
+                            .orElse(a))));
   }
 
   /**
    * What the agent reported folded into its session's transcript, and the transcript written when
-   * what came ends a step rather than adding to a streamed reply.
+   * what came ends a step rather than adding to a streamed reply. A turn that ends settles the
+   * requests that waited on it ({@link Steering#ended}) and, when it finished well, sends the first
+   * of those waiting for its end; a call that starts hands in what waits to steer ({@link
+   * #release}).
    */
   private static Next<Studio, Message> event(Studio s, String id, AgentEvent event) {
     var a = s.agent();
@@ -393,9 +570,20 @@ public final class AgentHandler implements Handler<AgentMessage> {
     if (session.isEmpty()) {
       return Next.of(s);
     }
-    var changed = Session.apply(session.get(), event);
-    var state = s.agent(a.with(changed));
-    return streams(event) ? Next.of(state) : Next.of(state, keep(s.folder().root(), changed));
+    var after =
+        event instanceof AgentEvent.Finished f
+            ? Steering.ended(a, session.get(), f)
+            : a.with(Session.apply(session.get(), event));
+    var changed = after.find(id).orElseThrow();
+    var state = s.agent(after);
+    Next<Studio, Message> next =
+        streams(event) ? Next.of(state) : Next.of(state, keep(s.folder().root(), changed));
+    if (event instanceof AgentEvent.Finished(var error, var stopped)
+        && error.isEmpty()
+        && !stopped) {
+      next = drain(next, id);
+    }
+    return release(next, id);
   }
 
   /**

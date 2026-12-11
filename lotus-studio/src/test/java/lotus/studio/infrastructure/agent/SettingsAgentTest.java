@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import lotus.agent.AgentEvent;
 import lotus.agent.Replay;
 import lotus.agent.Session;
+import lotus.studio.domain.agent.Model;
+import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -67,5 +69,14 @@ class SettingsAgentTest {
     assertThat(SettingsAgent.key(root, id))
         .isNotEqualTo(SettingsAgent.key(Path.of("/p/other"), id));
     assertThat(SettingsAgent.key(root, id)).endsWith("/" + id);
+  }
+
+  /** A steer with no turn running on the folder is not taken: it waits for the turn's end. */
+  @Example
+  void aSteerWithNoTurnRunningIsNotTaken() {
+    try (var port =
+        new SettingsAgent(Path.of("/tmp/studio-home"), () -> Model.of(Settings.DEFAULT))) {
+      assertThat(port.steer(Path.of("/p/project"), "s1", "steer-1", "also this")).isFalse();
+    }
   }
 }

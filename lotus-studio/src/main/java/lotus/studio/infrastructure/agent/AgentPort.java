@@ -8,10 +8,11 @@ import lotus.agent.Questions;
 import lotus.agent.Session;
 
 /**
- * The coding agent as the window sees it: whether a model is ready, one request run, a run stopped,
- * and a closed session forgotten. The real one runs AgentScope ({@link SettingsAgent}); a test
- * gives its own. Methods that run the agent block until the turn ends or pauses, so they are called
- * from a {@code Cmd}, off the UI thread, and report through {@code emit}.
+ * The coding agent as the window sees it: whether a model is ready, one request run, a request
+ * steered into a running turn, a run stopped, and a closed session forgotten. The real one runs
+ * AgentScope ({@link SettingsAgent}); a test gives its own. Methods that run the agent block until
+ * the turn ends or pauses, so they are called from a {@code Cmd}, off the UI thread, and report
+ * through {@code emit}.
  */
 public interface AgentPort {
 
@@ -50,6 +51,19 @@ public interface AgentPort {
       Session.Mode mode,
       Consumer<AgentEvent> emit) {
     answer(root, session, allowed, mode, emit);
+  }
+
+  /**
+   * Sends {@code text} into session {@code session}'s running turn on {@code root} as steer {@code
+   * id}: the model reads it at its next step, and the run being reported says so with {@link
+   * AgentEvent.Steered} before it ends. {@code false} when the backend will not take it into this
+   * turn (none is running, the backend cannot steer): the caller sends it as a request of its own
+   * instead. A steer taken is never kept for a later turn, so one the turn ends without reading is
+   * the caller's again. Asked about one steer at a time per session, in the order they were sent.
+   * Blocks briefly; call it from a {@code Cmd}.
+   */
+  default boolean steer(Path root, String session, String id, String text) {
+    return false;
   }
 
   /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */

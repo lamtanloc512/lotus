@@ -19,12 +19,13 @@ import lotus.studio.domain.window.Sidebars;
  *
  * <p>Laws ({@code AgentLawsTest}): at least one session, so there is always something to type in;
  * the shown session is always one of them; a draft belongs to a session and survives selecting
- * another; selecting one toasts none; closing the last one changes nothing.
+ * another; selecting one toasts none; closing the last one changes nothing; the mode is always the
+ * shown session's, so a session loaded or switched to shows its own.
  *
  * @param sessions the sessions, oldest first
  * @param current the one shown, an index into {@link #sessions}
  * @param drafts what is typed in each session, by its id, without the empty ones
- * @param mode the mode the next request runs in
+ * @param mode the mode the next request runs in: the shown session's
  * @param model the model the next request runs on, as the settings name it
  * @param effort how hard that model is asked to think
  * @param ready whether a model was found to run at all
@@ -47,6 +48,8 @@ import lotus.studio.domain.window.Sidebars;
  * @param header what each session shows under the Agent view's header: its tab and the sub-agent
  *     shown in its place ({@link SessionHeader}, ADR 0124)
  * @param inspect what the Trajectory and Statistics tabs keep ({@link Inspect}, ADR 0124)
+ * @param waiting the requests written while each session worked, waiting to steer or for the turn's
+ *     end ({@link Waiting}, ADR 0034)
  */
 public record Agent(
     List<Session> sessions,
@@ -66,7 +69,8 @@ public record Agent(
     boolean right,
     Optional<Renaming> renaming,
     SessionHeader.State header,
-    Inspect inspect) {
+    Inspect inspect,
+    Waiting waiting) {
 
   /** The Agent view's sidebar width until the user drags it (ADR 0114). */
   public static final int SIDEBAR = 280;
@@ -83,6 +87,7 @@ public record Agent(
     Objects.requireNonNull(renaming, "renaming");
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(inspect, "inspect");
+    Objects.requireNonNull(waiting, "waiting");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
@@ -114,7 +119,8 @@ public record Agent(
         false,
         Optional.empty(),
         SessionHeader.State.EMPTY,
-        Inspect.EMPTY);
+        Inspect.EMPTY,
+        Waiting.EMPTY);
   }
 
   /** The session shown. */
@@ -166,7 +172,8 @@ public record Agent(
         right,
         renaming,
         header,
-        inspect);
+        inspect,
+        waiting);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -194,7 +201,7 @@ public record Agent(
         list,
         now,
         map,
-        mode,
+        list.get(now).mode(),
         model,
         effort,
         ready,
@@ -208,7 +215,8 @@ public record Agent(
         right,
         renaming,
         header.forgotten(id),
-        inspect);
+        inspect,
+        waiting.forgotten(id));
   }
 
   /** {@code text} typed in the session shown. */
@@ -229,7 +237,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, map, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar, right, renaming, header, inspect);
+        view, sidebar, right, renaming, header, inspect, waiting);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -255,7 +263,8 @@ public record Agent(
         right,
         renaming,
         header,
-        inspect);
+        inspect,
+        waiting);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -265,17 +274,37 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, m, e, ready, made, beside, cards, flipped, library, view,
-        sidebar, right, renaming, header, inspect);
+        sidebar, right, renaming, header, inspect, waiting);
   }
 
-  /** {@code s} in place of the session with its id; as is when no session has it. */
+  /**
+   * {@code s} in place of the session with its id; as is when no session has it. In place of the
+   * shown session, its mode is the next request's.
+   */
   public Agent with(Session s) {
     var list = replace(s);
     return list == sessions
         ? this
         : new Agent(
-            list, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect);
+            list,
+            current,
+            drafts,
+            list.get(current).mode(),
+            model,
+            effort,
+            ready,
+            made,
+            beside,
+            cards,
+            flipped,
+            library,
+            view,
+            sidebar,
+            right,
+            renaming,
+            header,
+            inspect,
+            waiting);
   }
 
   /** Whether a model is ready to run a request at all. */
@@ -284,7 +313,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, r, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect);
+            library, view, sidebar, right, renaming, header, inspect, waiting);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
@@ -293,7 +322,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, shown, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect);
+            library, view, sidebar, right, renaming, header, inspect, waiting);
   }
 
   /** The Agent view shown, or the Editor view. */
@@ -302,7 +331,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, shown, sidebar, right, renaming, header, inspect);
+            library, shown, sidebar, right, renaming, header, inspect, waiting);
   }
 
   /** Whether the Agent view shows its right-hand panel, the session's overview. */
@@ -311,7 +340,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, shown, renaming, header, inspect);
+            library, view, sidebar, shown, renaming, header, inspect, waiting);
   }
 
   /** Whether the view shown has its right-hand panel open: the overview, or the chat beside. */
@@ -329,7 +358,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-        library, view, sidebar, right, r, header, inspect);
+        library, view, sidebar, right, r, header, inspect, waiting);
   }
 
   /**
@@ -352,7 +381,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, w, right, renaming, header, inspect);
+            library, view, w, right, renaming, header, inspect, waiting);
   }
 
   /**
@@ -385,7 +414,8 @@ public record Agent(
         right,
         renaming,
         header,
-        inspect);
+        inspect,
+        waiting);
   }
 
   /**
@@ -417,7 +447,8 @@ public record Agent(
         right,
         renaming,
         header,
-        inspect);
+        inspect,
+        waiting);
   }
 
   /** What the user picked so far on the question call {@code call}. */
@@ -438,13 +469,30 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, map, flipped, library,
-        view, sidebar, right, renaming, header, inspect);
+        view, sidebar, right, renaming, header, inspect, waiting);
   }
 
   private Agent withCurrent(int i) {
     return new Agent(
-        sessions, i, drafts, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar, right, renaming, header, inspect);
+        sessions,
+        i,
+        drafts,
+        sessions.get(i).mode(),
+        model,
+        effort,
+        ready,
+        made,
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header,
+        inspect,
+        waiting);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */
@@ -489,7 +537,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, set, library,
-        view, sidebar, right, renaming, header, inspect);
+        view, sidebar, right, renaming, header, inspect, waiting);
   }
 
   /**
@@ -531,7 +579,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, h, inspect);
+            library, view, sidebar, right, renaming, h, inspect, waiting);
   }
 
   /** With {@code i} as what the Trajectory and Statistics tabs keep. */
@@ -540,6 +588,15 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, i);
+            library, view, sidebar, right, renaming, header, i, waiting);
+  }
+
+  /** With {@code w} as what waits in each session. */
+  public Agent waiting(Waiting w) {
+    return w.equals(waiting)
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect, w);
   }
 }

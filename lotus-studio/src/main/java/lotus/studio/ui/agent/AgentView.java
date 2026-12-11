@@ -2,6 +2,7 @@ package lotus.studio.ui.agent;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +38,7 @@ import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Steps;
 import lotus.studio.domain.agent.Turns;
+import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.markdown.Markdown;
@@ -1457,6 +1459,7 @@ public final class AgentView {
             .lineNumbers(false)
             .lists(true)
             .wrap(true)
+            .onSubmit(new AgentMessage.Send())
             .captures(keys(s))
             .style(
                 Style.empty()
@@ -1468,7 +1471,9 @@ public final class AgentView {
     var hint =
         !a.draft().isEmpty()
             ? ""
-            : session.busy() ? "The agent is working…" : "Ask the agent to do something…";
+            : session.busy()
+                ? "Message the agent as it works · " + queueKeys(s) + " to queue"
+                : "Ask the agent to do something…";
     Node<Message> field =
         ui.stack(
             ui.column(k.text(hint, Type.SM).fontSize(TEXT).color(t.mutedForeground()).maxLines(1))
@@ -1488,8 +1493,8 @@ public final class AgentView {
                 Kit.Size.DEFAULT,
                 false,
                 List.of(
-                    k.icon(modeIcon(a.mode()), 14).color(look.secondary()),
-                    chip(modeName(a.mode()), k),
+                    k.icon(modeIcon(session.mode()), 14).color(look.secondary()),
+                    chip(modeName(session.mode()), k),
                     k.icon(Icons.CHEVRON_DOWN, 12).color(look.secondary())))
             .onPressAt(at -> (Message) new MenuMessage.Show(new ContextMenu.ModePick(), at));
     var model =
@@ -1548,8 +1553,9 @@ public final class AgentView {
             .border(HAIRLINE, look.hairline())
             .background(look.composer())
             .shadow(look.shadow());
-    var parts = new ArrayList<Node.Keyed<Message>>(3);
+    var parts = new ArrayList<Node.Keyed<Message>>(4);
     TimelineView.pill(s, k).ifPresent(pill -> parts.add(pill.key("plan-pill")));
+    waiting(s, k).ifPresent(line -> parts.add(line.key("queue")));
     parts.add(
         ui.column(List.of(box.key("box")))
             .gap(t.space(2))
@@ -1564,6 +1570,48 @@ public final class AgentView {
         .gap(t.space(1.5f))
         .align(Align.CENTER)
         .padding(Insets.of(0, t.space(6), t.space(1), t.space(6)));
+  }
+
+  /**
+   * What waits above the composer in the session shown, one row each: those waiting to steer first,
+   * marked {@link #STEER_LABEL}, then those waiting for the turn's end, the first "Next", the rest
+   * "Queued"; each with a pencil that takes it into the composer and an X that takes it back. Empty
+   * when nothing waits.
+   */
+  private static Optional<Node.Box<Message>> waiting(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var a = s.agent();
+    var id = a.session().id();
+    int steers = a.waiting().steers(id).size();
+    var waiting = new ArrayList<>(a.waiting().steers(id));
+    waiting.addAll(a.waiting().queue(id));
+    if (waiting.isEmpty()) {
+      return Optional.empty();
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (int i = 0; i < waiting.size(); i++) {
+      rows.add(
+          ui.row(
+                  k.icon(Icons.HISTORY, 13).color(t.mutedForeground()),
+                  k.text(waiting.get(i).strip().lines().findFirst().orElse(""), Type.XS)
+                      .color(t.foreground())
+                      .maxLines(1)
+                      .grow(1)
+                      .giveUp(1),
+                  k.text(i < steers ? STEER_LABEL : i == steers ? "Next" : "Queued", Type.XS)
+                      .color(t.mutedForeground())
+                      .noWrap(),
+                  k.iconButton(Icons.PENCIL, new AgentMessage.EditQueued(id, i), Kit.Size.XS),
+                  k.iconButton(Icons.X, new AgentMessage.Unqueue(id, i), Kit.Size.XS))
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.symmetric(t.space(1), t.space(3)))
+              .radius(t.radiusMd())
+              .background(t.muted())
+              .key("queued-" + i));
+    }
+    return Optional.of(ui.column(rows).gap(t.space(1)).maxWidth(COMPOSER_WIDE - 20));
   }
 
   /** A chip of the composer's tool row: 13 px, medium, in the secondary ink. */
@@ -1633,14 +1681,32 @@ public final class AgentView {
   }
 
   /**
-   * The keys the composer hands on: while it is empty and the agent asks questions, the card's
-   * ({@link QuestionCardView#composerKeys}).
+   * The keys the composer takes: ⌘↩ queues the request for the turn's end ({@link
+   * AgentMessage.Queue}); while it is empty and the agent asks questions, the card's ({@link
+   * QuestionCardView#composerKeys}) instead.
    */
   private static Map<String, Message> keys(Studio s) {
+    var keys = new HashMap<String, Message>();
+    keys.put("mod-enter", new AgentMessage.Queue());
     var asked = QuestionCard.asked(s.agent().session());
-    return asked.isEmpty() || !s.agent().draft().isEmpty()
-        ? Map.of()
-        : QuestionCardView.composerKeys(asked.getFirst().call());
+    if (!asked.isEmpty() && s.agent().draft().isEmpty()) {
+      keys.putAll(QuestionCardView.composerKeys(asked.getFirst().call()));
+    }
+    return Map.copyOf(keys);
+  }
+
+  /**
+   * What a request waiting to steer says above the composer: it goes in once the agent waits on a
+   * call.
+   */
+  public static final String STEER_LABEL = "At the next step";
+
+  /**
+   * The keys that queue a request instead of steering with it, as the platform writes them ({@code
+   * ⌘↩}).
+   */
+  static String queueKeys(Studio s) {
+    return Keymap.Keys.parse("mod-enter").label(s.commands().platform());
   }
 
   /** What the mode chip and its menu call {@code mode}. */

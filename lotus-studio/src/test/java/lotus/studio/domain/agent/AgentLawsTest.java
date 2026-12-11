@@ -16,7 +16,8 @@ import net.jqwik.api.Provide;
 /**
  * The agent's laws: a session always remains and the shown one is always one of them; a draft
  * belongs to its session and survives selecting another; a new session is shown and never reuses an
- * id; closing the last session changes nothing; selecting an id no session has changes nothing.
+ * id; closing the last session changes nothing; selecting an id no session has changes nothing; the
+ * mode is always the shown session's, however sessions are picked, loaded, made or closed.
  */
 class AgentLawsTest {
 
@@ -31,6 +32,12 @@ class AgentLawsTest {
 
   record Close(int index) implements Step {}
 
+  /** The next request's mode picked, which the shown session takes. */
+  record Pick(Session.Mode mode) implements Step {}
+
+  /** The session at {@code index} read back in {@code mode}, as a kept session loads. */
+  record Load(int index, Session.Mode mode) implements Step {}
+
   @Provide
   Arbitrary<List<Step>> changes() {
     var index = Arbitraries.integers().between(0, 3);
@@ -38,7 +45,10 @@ class AgentLawsTest {
     var select = index.map(Select::new).map(Step.class::cast);
     var type = Combinators.combine(index, text).as((i, t) -> (Step) new Type(i, t));
     var close = index.map(Close::new).map(Step.class::cast);
-    return Arbitraries.oneOf(Arbitraries.just((Step) new New()), select, type, close)
+    var mode = Arbitraries.of(Session.Mode.class);
+    var pick = mode.map(Pick::new).map(Step.class::cast);
+    var load = Combinators.combine(index, mode).as((i, m) -> (Step) new Load(i, m));
+    return Arbitraries.oneOf(Arbitraries.just((Step) new New()), select, type, close, pick, load)
         .list()
         .ofMaxSize(30);
   }
@@ -52,6 +62,8 @@ class AgentLawsTest {
             case Select(var i) -> agent.select(id(agent, i));
             case Type(var i, var text) -> agent.typed(id(agent, i), text);
             case Close(var i) -> agent.close(id(agent, i));
+            case Pick(var m) -> agent.mode(m);
+            case Load(var i, var m) -> agent.with(Session.start(id(agent, i), m));
           };
     }
     return agent;
@@ -109,6 +121,16 @@ class AgentLawsTest {
     assertThat(started.current()).isEqualTo(started.sessions().size() - 1);
     assertThat(ids).doesNotContain(started.session().id());
     assertThat(started.session().id()).isEqualTo("s" + agent.made());
+  }
+
+  @Property
+  void theModeIsAlwaysTheShownSessions(@ForAll("changes") List<Step> steps) {
+    var agent = run(steps);
+    assertThat(agent.mode()).isEqualTo(agent.session().mode());
+    for (var session : agent.sessions()) {
+      var selected = agent.select(session.id());
+      assertThat(selected.mode()).isEqualTo(session.mode());
+    }
   }
 
   @Example

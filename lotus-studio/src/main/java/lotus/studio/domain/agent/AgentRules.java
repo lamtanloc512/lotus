@@ -65,7 +65,8 @@ public final class AgentRules {
         a.right(),
         a.renaming(),
         a.header(),
-        a.inspect());
+        a.inspect(),
+        Waiting.EMPTY);
   }
 
   /**

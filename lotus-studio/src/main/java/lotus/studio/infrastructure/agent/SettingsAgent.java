@@ -5,6 +5,7 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -83,6 +84,31 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
       return;
     }
     agent(root).answer(session, allowed, mode, emit);
+  }
+
+  /**
+   * Hands the steer to the agent on {@code root} whose turn in {@code session} runs: its inbox,
+   * drained before the model's next reasoning step. The model may have changed in the settings
+   * since the turn started, so each agent kept for the folder is asked; only the one running takes
+   * it.
+   */
+  @Override
+  public boolean steer(Path root, String session, String id, String text) {
+    var folder = root.toAbsolutePath().normalize();
+    List<Agents> onRoot;
+    synchronized (this) {
+      onRoot =
+          agents.entrySet().stream()
+              .filter(e -> e.getKey().root().equals(folder))
+              .map(Map.Entry::getValue)
+              .toList();
+    }
+    for (var a : onRoot) {
+      if (a.steer(session, id, text)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @Override

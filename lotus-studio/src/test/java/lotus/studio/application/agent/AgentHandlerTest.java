@@ -26,9 +26,9 @@ import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
 
 /**
- * What sending a request asks for: nothing while no model is ready, nothing with no folder open,
- * nothing while the session still works; otherwise the request is asked and the draft is taken out.
- * And what a run that could not start says.
+ * What sending a request asks for: nothing with no folder open; while the session still works the
+ * request waits to steer; otherwise the request is asked and the draft is taken out. And what a run
+ * that could not start says.
  */
 class AgentHandlerTest {
 
@@ -100,11 +100,13 @@ class AgentHandlerTest {
   }
 
   @Test
-  void nothingIsAskedWhileTheSessionStillWorks() {
+  void whileTheSessionWorksTheRequestWaitsToSteerAndNoRunIsAsked() {
     var next = handler.update(at(true, true), new AgentMessage.Send());
 
-    assertThat(next.state().notice()).contains("still working");
-    assertThat(asked(next)).isEmpty();
+    var a = next.state().agent();
+    assertThat(a.waiting().steers(a.session().id())).containsExactly("do it");
+    assertThat(a.draft()).isEmpty();
+    assertThat(requests(next)).noneMatch(RunAgent.class::isInstance);
   }
 
   @Test

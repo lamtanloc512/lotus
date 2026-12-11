@@ -114,8 +114,50 @@ public sealed interface AgentMessage extends Message {
   /** The sessions beside the code in the Editor view, or not. */
   record Show(boolean beside) implements AgentMessage {}
 
-  /** The request typed in the session shown sent to the agent, which starts working on it. */
+  /**
+   * The request typed in the session shown sent to the agent (Enter): while it works, it waits
+   * above the composer until the agent waits on a call, then goes into the running turn, read at
+   * its next step (ADR 0034); else it starts a turn.
+   */
   record Send() implements AgentMessage {}
+
+  /**
+   * The request typed in the session shown queued (⌘↩): while the agent works it waits for the turn
+   * to end; else it is sent at once.
+   */
+  record Queue() implements AgentMessage {}
+
+  /**
+   * Session {@code session}'s backend took steer {@code steer} into its running turn, or ({@code
+   * taken} false) would not: then that steer and the ones sent after it wait for the turn to end,
+   * in the queue.
+   */
+  record SteerAnswered(String session, String steer, boolean taken) implements AgentMessage {
+    public SteerAnswered {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(steer, "steer");
+    }
+  }
+
+  /**
+   * Request {@code index} waiting in session {@code session} taken back, counted over those waiting
+   * to steer, then those waiting for the turn's end; it goes into the composer when that is empty.
+   */
+  record Unqueue(String session, int index) implements AgentMessage {
+    public Unqueue {
+      Objects.requireNonNull(session, "session");
+    }
+  }
+
+  /**
+   * Request {@code index} waiting in the shown session {@code session}, counted as {@link Unqueue}
+   * counts, edited: it leaves the line and goes into the composer before what is written there.
+   */
+  record EditQueued(String session, int index) implements AgentMessage {
+    public EditQueued {
+      Objects.requireNonNull(session, "session");
+    }
+  }
 
   /** The session shown stopped, keeping what it said so far. */
   record Stop() implements AgentMessage {}
