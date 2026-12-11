@@ -30,9 +30,10 @@ import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
 /**
- * The Agent view's sidebar (ADR 0114): a New Session button, and under each project its sessions,
- * of this run and kept from earlier ones, each with its age, the one shown selected; pressing one
- * opens it, as History does.
+ * The Agent view's sidebar (ADR 0114, ADR 0124): a New Session button, and under each project its
+ * sessions, of this run and kept from earlier ones, each with its age, the one shown selected;
+ * pressing one opens it, as History does. The places, Needs you, search, filter, pins and started
+ * sessions are {@link AgentSidebarTest}'s.
  */
 class SidebarSessionsTest {
 
@@ -210,6 +211,40 @@ class SidebarSessionsTest {
     second.press("Show less").settle();
 
     assertThat(second.dump()).doesNotContain("text \"Job 3\"").contains("text \"Show more\"");
+  }
+
+  @Example
+  void aKeptSessionsRowPinsItAndDeletesItWithAnAlert() throws IOException {
+    var clock = new AtomicLong(LAUNCH);
+    var first = launch(LAUNCH, clock);
+    ask(first, "Old job");
+    clock.addAndGet(60_000L);
+    first.press("New Session").settle();
+    ask(first, "Newer job");
+    clock.addAndGet(60_000L);
+    var second = launch(clock.get(), clock);
+    assertThat(AgentSidebarTest.titles(second)).containsSubsequence("Newer job", "Old job");
+
+    second.rightClick("Old job").settle();
+    second.press("Pin").settle();
+
+    assertThat(AgentSidebarTest.titles(second)).first().isEqualTo("Old job");
+    assertThat(Workspace.of(second.state(), new SessionFiles(kept, clock.get(), clock::get)).pins())
+        .hasSize(1);
+
+    int files;
+    try (var list = Files.list(kept)) {
+      files = (int) list.count();
+    }
+    second.rightClick("Old job").settle();
+    second.press("Delete…").settle();
+    second.press("Delete").settle();
+
+    assertThat(AgentSidebarTest.titles(second)).doesNotContain("Old job");
+    assertThat(second.state().projects().sidebar().pins()).isEmpty();
+    try (var list = Files.list(kept)) {
+      assertThat(list.count()).isEqualTo(files - 1);
+    }
   }
 
   /** The titles of the session rows drawn on a fill: at rest, only the selected one has one. */

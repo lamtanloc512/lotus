@@ -74,6 +74,8 @@ import lotus.process.ProcessPort;
  *     files}' (a pane, the shown tab and the panel name a terminal's tab as {@code files.size()}
  *     plus its place here)
  * @param terminalHeight how tall the terminal panel is, or 0 when not known (the settings' height)
+ * @param pins the files of the sessions pinned first in the Agent view's sidebar ({@link Sidebar}),
+ *     sorted
  */
 record Workspace(
     boolean agent,
@@ -93,7 +95,50 @@ record Workspace(
     int dockShown,
     boolean otherRight,
     List<TermTab> terms,
-    float terminalHeight) {
+    float terminalHeight,
+    List<String> pins) {
+
+  /** No session pinned in the sidebar. */
+  Workspace(
+      boolean agent,
+      boolean sidebar,
+      Page page,
+      boolean right,
+      List<SessionTab> sessions,
+      int session,
+      List<FileTab> files,
+      int active,
+      Optional<Pane> panes,
+      boolean terminal,
+      List<Path> shells,
+      int shell,
+      GitLook git,
+      List<Integer> docked,
+      int dockShown,
+      boolean otherRight,
+      List<TermTab> terms,
+      float terminalHeight) {
+    this(
+        agent,
+        sidebar,
+        page,
+        right,
+        sessions,
+        session,
+        files,
+        active,
+        panes,
+        terminal,
+        shells,
+        shell,
+        git,
+        docked,
+        dockShown,
+        otherRight,
+        terms,
+        terminalHeight,
+        List.of());
+  }
 
   /** The terminal panel as tall as the settings say. */
   Workspace(
@@ -448,6 +493,8 @@ record Workspace(
     panes.ifPresent(p -> inside(p, count));
     docked = docked.stream().filter(i -> i >= 0 && i < count).distinct().toList();
     dockShown = docked.contains(dockShown) ? dockShown : -1;
+    pins = pins.stream().sorted().distinct().toList();
+    pins.forEach(f -> line(f, "a pinned session's file"));
   }
 
   /** Nothing open: the editor and the sidebar's files, as a window starts. */
@@ -621,7 +668,33 @@ record Workspace(
         places.getOrDefault(dock.shown(), -1),
         h.layout().otherRight(),
         terms,
-        terminals.tabs().isEmpty() ? 0 : terminals.height());
+        terminals.tabs().isEmpty() ? 0 : terminals.height(),
+        pins(m, store));
+  }
+
+  /**
+   * The files of the sessions pinned in the sidebar: a session of this run by the file it is kept
+   * in, once it was asked something; a kept one while its file is still listed.
+   */
+  private static List<String> pins(Pad.Model m, SessionStore store) {
+    var h = m.harness();
+    var lib = h.library();
+    var known = new HashSet<String>(lib.files().values());
+    for (var e : lib.stored()) {
+      known.add(e.file());
+    }
+    var out = new ArrayList<String>();
+    for (var pin : m.projects().sidebar().pins()) {
+      var live = h.byId(pin);
+      if (live.isPresent()) {
+        if (live.get().items().stream().anyMatch(i -> i instanceof Session.User)) {
+          out.add(Harness.file(h, pin, store));
+        }
+      } else if (known.contains(pin)) {
+        out.add(pin);
+      }
+    }
+    return out;
   }
 
   /**
@@ -774,6 +847,9 @@ record Workspace(
         out.append("session-draft ").append(i).append(' ').append(escaped(draft)).append('\n');
       }
     }
+    for (var pin : w.pins()) {
+      out.append("session-pin ").append(pin).append('\n');
+    }
     out.append("file-shown ").append(w.active()).append('\n');
     for (var f : w.files()) {
       out.append("file ")
@@ -911,6 +987,7 @@ record Workspace(
     var apartAt = new HashSet<Integer>();
     var nameAt = new HashMap<Integer, String>();
     var hueAt = new HashMap<Integer, Hue>();
+    var pins = new ArrayList<String>();
     var panes = new ArrayList<String>();
     var docked = new ArrayList<Integer>();
     int dockShown = -1;
@@ -1003,6 +1080,11 @@ record Workspace(
               }
             }
           }
+          case "session-pin" -> {
+            if (!rest.isBlank()) {
+              pins.add(rest.strip());
+            }
+          }
           case "session-draft" -> {
             var words = rest.split(" ", 2);
             draftOf.put(Integer.parseInt(words[0]), unescaped(words.length > 1 ? words[1] : ""));
@@ -1066,7 +1148,8 @@ record Workspace(
               dockShown,
               otherRight,
               terms,
-              terminalHeight));
+              terminalHeight,
+              pins));
     } catch (RuntimeException e) { // a number, a path or a pane that does not read
       return Result.err(
           number < 0
@@ -1358,6 +1441,8 @@ record Workspace(
       h = h.model(own.model(), own.effort());
     }
     model = Harness.ofWorkingProject(model.harness(h).sidebar(w.sidebar()));
+    var side = model.projects().sidebar();
+    model = model.projects(model.projects().sidebar(side.pins(new HashSet<>(w.pins()))));
     model = page(model, w.page(), w.git());
     Cmd<Pad.Msg> all = started.cmd();
     for (var c : cmds) {
