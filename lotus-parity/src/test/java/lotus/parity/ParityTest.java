@@ -308,7 +308,10 @@ abstract class ParityTest {
       quiet();
       return app().access().nodes().stream()
           .filter(n ->
-              n.access().label().filter(l -> l.equals(name) || l.startsWith(name + ",")).isPresent())
+              n.access()
+                  .label()
+                  .filter(l -> l.equals(name) || l.startsWith(name + ","))
+                  .isPresent())
           .map(n -> app().access().screen(n.id()).orElseThrow())
           .filter(r -> r.x() < SIDEBAR_EDGE)
           .findFirst()

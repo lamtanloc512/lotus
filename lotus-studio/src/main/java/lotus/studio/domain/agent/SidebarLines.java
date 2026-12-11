@@ -16,10 +16,10 @@ import lotus.studio.domain.pickers.PickerRules;
 import lotus.studio.domain.settings.Setting;
 
 /**
- * The rows of the Agent view's sidebar (ADR 0124) as values: the places, the sessions that wait
- * for the user, the projects with their sessions under a search and a filter, and the provider at
- * the bottom. Equal values draw equal rows, so a row is drawn again only when what it shows
- * changes. Pure functions of the state.
+ * The rows of the Agent view's sidebar (ADR 0124) as values: the places, the sessions that wait for
+ * the user, the projects with their sessions under a search and a filter, and the provider at the
+ * bottom. Equal values draw equal rows, so a row is drawn again only when what it shows changes.
+ * Pure functions of the state.
  *
  * <p>A project's sessions ({@link #sessions}) are those the search and the filter keep, pinned
  * first then newest ({@link SessionRows#ordered}), each started session under the one that started
@@ -286,8 +286,7 @@ public final class SidebarLines {
             .filter(t -> t instanceof ContextMenu.SidebarRow)
             .map(t -> ((ContextMenu.SidebarRow) t).id())
             .orElse("");
-    var at =
-        new Placing(project, byId, side, a.library().now(), a.session().id(), hot, menu);
+    var at = new Placing(project, byId, side, a.library().now(), a.session().id(), hot, menu);
     var out = new ArrayList<Line>();
     for (int i = 0; i < n; i++) {
       add(trees.get(i), 0, at, out);
@@ -335,8 +334,8 @@ public final class SidebarLines {
   }
 
   /**
-   * The provider the sessions run on: its name, and its host under it unless the name says it;
-   * "No model set up" while no model can run.
+   * The provider the sessions run on: its name, and its host under it unless the name says it; "No
+   * model set up" while no model can run.
    */
   public static Provider provider(Studio s) {
     var m = Model.of(s.settings());

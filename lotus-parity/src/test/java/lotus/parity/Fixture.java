@@ -93,8 +93,8 @@ final class Fixture {
   record Crew(String title, Stands stands, String parent) {}
 
   /**
-   * The sessions of the sidebar's scenes: one that started two others, one waiting and one
-   * running, one whose reply was not seen, and one with nothing asked.
+   * The sessions of the sidebar's scenes: one that started two others, one waiting and one running,
+   * one whose reply was not seen, and one with nothing asked.
    */
   static final List<Crew> CREW =
       List.of(

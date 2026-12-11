@@ -112,7 +112,10 @@ public record SessionSidebar(
 
   /** The pointer on row {@code key}, or off it: leaving a row forgets only that row. */
   public SessionSidebar hover(String key, boolean over) {
-    var h = over ? Optional.of(key) : hot.filter(key::equals).isPresent() ? Optional.<String>empty() : hot;
+    var h =
+        over
+            ? Optional.of(key)
+            : hot.filter(key::equals).isPresent() ? Optional.<String>empty() : hot;
     return h.equals(hot)
         ? this
         : new SessionSidebar(searching, query, filter, pins, unseen, folded, h, spawned);
@@ -164,7 +167,8 @@ public record SessionSidebar(
   /**
    * This sidebar once the agent went from {@code before} to {@code after}: a session that ran in
    * {@code before} and is idle now has a reply not seen, unless it is the one shown; the one shown
-   * is seen; a session that is gone is forgotten. The same sidebar when the sessions did not change.
+   * is seen; a session that is gone is forgotten. The same sidebar when the sessions did not
+   * change.
    */
   public SessionSidebar observed(Agent before, Agent after) {
     var was = before.sessions();

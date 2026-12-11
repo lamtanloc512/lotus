@@ -18,8 +18,8 @@ import lotus.studio.domain.menus.MenuMessage;
 
 /**
  * The menus of the Agent view's sidebar (ADR 0124): a session row's (Rename or Open, Pin, Copy
- * Session ID, Delete with an alert), the filter menu, and the Bots place's. Picking a row closes the
- * menu ({@link MenuMessage.Pick}). Pure view.
+ * Session ID, Delete with an alert), the filter menu, and the Bots place's. Picking a row closes
+ * the menu ({@link MenuMessage.Pick}). Pure view.
  */
 public final class SidebarMenus {
 
@@ -70,8 +70,7 @@ public final class SidebarMenus {
 
   /** The Bots menu: New Bot, which waits for the bots to be built. */
   public static List<MenuEntry<Message>> bots() {
-    return List.of(
-        item("New Bot…", new MenuMessage.Close()).icon(Icons.PLUS).enabled(false));
+    return List.of(item("New Bot…", new MenuMessage.Close()).icon(Icons.PLUS).enabled(false));
   }
 
   private static MenuEntry.Item<Message> item(String label, Message message) {

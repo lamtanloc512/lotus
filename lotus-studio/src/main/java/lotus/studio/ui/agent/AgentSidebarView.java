@@ -43,9 +43,9 @@ import lotus.studio.domain.settings.SettingsMessage;
 
 /**
  * The Agent view's sidebar (ADR 0124), on {@link ChatLook#sidebar}: New Session, the places (Review
- * changes, Skills &amp; MCP, Bots, Settings), the sessions that wait for the user, the projects with
- * their sessions ({@link SidebarLines}) under a search, a filter and an add button, and the provider
- * at the bottom. Pure view.
+ * changes, Skills &amp; MCP, Bots, Settings), the sessions that wait for the user, the projects
+ * with their sessions ({@link SidebarLines}) under a search, a filter and an add button, and the
+ * provider at the bottom. Pure view.
  *
  * <p>Cost: its lists are {@link Node.Split}s over row values made the same instance while they are
  * equal ({@link #intern}), so a streamed word in one session draws no row again; a row is drawn
@@ -265,8 +265,7 @@ public final class AgentSidebarView {
         switch (p.where()) {
           case REVIEW -> row.onPress(new ReviewMessage.Open(current));
           case SETUP -> row.onPress(new SettingsMessage.ShowAt(Setting.Section.SETUP));
-          case BOTS ->
-              row.onPressAt(at -> new MenuMessage.Show(new ContextMenu.SidebarBots(), at));
+          case BOTS -> row.onPressAt(at -> new MenuMessage.Show(new ContextMenu.SidebarBots(), at));
           case SETTINGS -> row.onPress(new SettingsMessage.ShowAt(Setting.Section.GENERAL));
         };
     return selected(row.access(Access.of(Role.BUTTON).label(p.where().label())), p.selected(), k);

@@ -208,8 +208,13 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
     }
     out.add(
         new Region(
-            "agent-sidebar-projects", Scene.AGENT_SIDEBAR, key("projects-header"), key("projects-header")));
-    out.add(new Region("agent-sidebar-provider", Scene.AGENT_SIDEBAR, key("provider"), key("provider")));
+            "agent-sidebar-projects",
+            Scene.AGENT_SIDEBAR,
+            key("projects-header"),
+            key("projects-header")));
+    out.add(
+        new Region(
+            "agent-sidebar-provider", Scene.AGENT_SIDEBAR, key("provider"), key("provider")));
     return out;
   }
 
@@ -221,7 +226,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
    */
   private static List<Region> crew() {
     var out = new ArrayList<Region>();
-    out.add(new Region("agent-needs-heading", Scene.AGENT_SIDEBAR_NEEDS, key("needs"), key("needs")));
+    out.add(
+        new Region("agent-needs-heading", Scene.AGENT_SIDEBAR_NEEDS, key("needs"), key("needs")));
     Finder waits = keyedHolding(k -> k.startsWith("needs:"), "Review the diff");
     out.add(new Region("agent-needs-row", Scene.AGENT_SIDEBAR_NEEDS, waits, waits));
     for (var c : Fixture.CREW) {

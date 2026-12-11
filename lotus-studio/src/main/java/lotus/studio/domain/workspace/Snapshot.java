@@ -20,13 +20,13 @@ import lotus.studio.domain.editor.Panes;
  * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
  * terminals' shells, and the agent's side: whether its panel sat beside the editor, its sessions in
  * order, the one shown, what is typed in each and the ones pinned in the Agent view's sidebar.
- * Written as text ({@link #encode}, {@link
- * #decode}).
+ * Written as text ({@link #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
- * and of version 5, which knew no pins, still read, with none; a draft kept is about a session the snapshot names. Value type.
+ * and of version 5, which knew no pins, still read, with none; a draft kept is about a session the
+ * snapshot names. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -44,8 +44,8 @@ import lotus.studio.domain.editor.Panes;
  *     them
  * @param session the session shown, a place in {@code sessions}, or -1
  * @param drafts what is typed in each session and not sent, by its id, without the empty ones
- * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name
- *     their files; sorted, each once
+ * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name their
+ *     files; sorted, each once
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -257,8 +257,8 @@ public record Snapshot(
    * are any; then {@code sidebar <width>} when it was kept; then a {@code session} line per
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
    * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
-   * session-pin <id>} for each pinned session, its id escaped. A path is the rest
-   * of its line, escaped ({@link Lines}). Pure.
+   * session-pin <id>} for each pinned session, its id escaped. A path is the rest of its line,
+   * escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');

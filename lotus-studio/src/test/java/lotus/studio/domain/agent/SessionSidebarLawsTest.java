@@ -133,7 +133,8 @@ class SessionSidebarLawsTest {
 
   @Example
   void aFileOfVersionFiveStillReadsWithNoPinsAndRefusesOne() {
-    assertThat(Snapshot.decode(Snapshot.HEADER_5 + "\nsession s1\n").fold(Snapshot::pins, e -> null))
+    assertThat(
+            Snapshot.decode(Snapshot.HEADER_5 + "\nsession s1\n").fold(Snapshot::pins, e -> null))
         .isEmpty();
     assertThat(Snapshot.decode(Snapshot.HEADER_5 + "\nsession-pin s1\n").isOk()).isFalse();
   }

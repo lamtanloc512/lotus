@@ -366,7 +366,9 @@ class AgentSidebarTest {
     state = state.pickers(p.sidebar(p.sidebar().hover("session:" + root + ":s4", true)));
     before = AgentSidebarView.drawn;
     Binds.resolve(program.render(state), binds);
-    assertThat(AgentSidebarView.drawn - before).as("rows drawn when the pointer comes onto one").isOne();
+    assertThat(AgentSidebarView.drawn - before)
+        .as("rows drawn when the pointer comes onto one")
+        .isOne();
   }
 
   /** The pins are kept in the folder's workspace, by the id that names the file, and come back. */

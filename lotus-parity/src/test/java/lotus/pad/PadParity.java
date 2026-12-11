@@ -7,8 +7,8 @@ import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
-import lotus.api.Platform;
 import lotus.api.Next;
+import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
 import lotus.git.GitCli;
@@ -107,7 +107,9 @@ public final class PadParity {
     return new Harness.Flip(SPAWN + id(m, child) + "\n" + id(m, parent));
   }
 
-  /** Opens {@code session}, worked in {@code root}, as read back from {@code file}, and shows it. */
+  /**
+   * Opens {@code session}, worked in {@code root}, as read back from {@code file}, and shows it.
+   */
   public static Pad.Msg reopen(Session session, Path root, String file) {
     return new Harness.Reopened(file, Result.ok(new SavedSession(session, root.toString(), 0)));
   }
