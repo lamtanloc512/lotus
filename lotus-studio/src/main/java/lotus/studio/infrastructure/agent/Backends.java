@@ -259,6 +259,13 @@ public final class Backends implements AgentPort, AutoCloseable {
   }
 
   @Override
+  public boolean background(String session) {
+    var p = ranOn.get(session);
+    return (p == AgentSettings.Provider.ANTHROPIC || p == AgentSettings.Provider.OPENAI)
+        && engine.background(session);
+  }
+
+  @Override
   public List<Trust.Question> untrusted(Path root) {
     return switch (model.get().provider()) {
       case CLAUDE_CODE, ANTHROPIC, OPENAI -> trust.claude(root);

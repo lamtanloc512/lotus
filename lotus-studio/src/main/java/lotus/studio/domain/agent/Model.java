@@ -87,7 +87,7 @@ public record Model(
    * The value the settings offer for {@code e}: {@code xhigh} for {@link
    * AgentSettings.Effort#EXTRA}.
    */
-  private static String effortValue(AgentSettings.Effort e) {
+  public static String effortValue(AgentSettings.Effort e) {
     return e == AgentSettings.Effort.EXTRA ? "xhigh" : e.name().toLowerCase(Locale.ROOT);
   }
 

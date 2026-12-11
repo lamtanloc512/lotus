@@ -136,6 +136,7 @@ class AgentSessionsTest {
               },
               fake(RewindSession.class),
               fake(SteerAgent.class),
+              fake(BackgroundCommand.class),
               new Performer<ReadClock>() {
                 @Override
                 public Class<ReadClock> performs() {
@@ -422,6 +423,7 @@ class AgentSessionsTest {
             SaveSession.class,
             DeleteSession.class,
             RewindSession.class,
+            BackgroundCommand.class,
             ReadClock.class,
             SteerAgent.class);
   }

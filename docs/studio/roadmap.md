@@ -116,8 +116,18 @@ once trusted through the same question as a project's `servers.json` (`domain.ag
 and the AI section offers the provider's models as buttons. Shots: `studio-settings-ai`,
 `studio-settings-agent`.
 
+The agent's palette commands that the Studio has the work for (ADR 0128): Run Command in
+Background (the command the session runs goes on in the background, `AgentPort.background`, on the
+agent its turn ran on), Change Effort (the next effort the provider takes, `domain.agent.Efforts`),
+Add Problems to Agent Thread, Add to Agent Thread (`@path:from-to` of the lines the selection
+touches, ⇧⌘.), Always Allow (the calls allowed and a rule for each added to the commands allowed
+without asking, `domain.agent.Allowing`) and Toggle Right Panel (⌥⌘B). An answer goes to the agent
+the session's turn ran on, whatever the settings say by then. Questions with several answers were
+built with the question card.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
-the whole session written by the agent, the rest of the agent's palette commands, multi-select
-questions, the session tabs and History in the Agent view's title bar, and the rest of the overview
+the whole session written by the agent, the palette commands that need work of their own (Compact
+Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
+Preview), the session tabs and History in the Agent view's title bar, and the rest of the overview
 (sub-agents, worktrees, bots, background tasks, Customize, the commands run, the changes).
 

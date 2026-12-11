@@ -27,6 +27,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
+import lotus.studio.domain.agent.Allowing;
 import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
@@ -35,6 +36,8 @@ import lotus.studio.domain.agent.SessionLibrary;
 import lotus.studio.domain.agent.Steering;
 import lotus.studio.domain.agent.Working;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.editor.text.SelectedLines;
+import lotus.studio.domain.settings.SettingsMessage;
 
 /**
  * The sessions with the agent: a new one, selecting one, typing in one, closing one, the mode the
@@ -76,7 +79,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
         DeleteSession.class,
         RewindSession.class,
         ReadClock.class,
-        SteerAgent.class);
+        SteerAgent.class,
+        BackgroundCommand.class);
   }
 
   @Override
@@ -115,6 +119,14 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Answer(var submit) -> answer(s, submit);
       case AgentMessage.MentionOpenFile() -> Next.of(mentionOpenFile(s));
       case AgentMessage.MentionProblems() -> Next.of(mentionProblems(s));
+      case AgentMessage.MentionLines() -> Next.of(mentionLines(s));
+      case AgentMessage.AllowAlways() -> allowAlways(s);
+      case AgentMessage.Background() -> background(s);
+      case AgentMessage.Backgrounded(var id, var moved) ->
+          Next.of(
+              moved.fold(
+                  done -> done ? s : s.notice(NO_COMMAND),
+                  error -> s.notice("Could not move the command to the background: " + error)));
       case AgentMessage.CopyCode(var code) ->
           Next.of(s, Requests.ask(new CopyText(code), AgentMessage.Copied::new));
       case AgentMessage.Copied(var outcome) ->
@@ -459,6 +471,71 @@ public final class AgentHandler implements Handler<AgentMessage> {
                 root.get(), session.id(), Map.of(call, true), Map.of(call, answered), a.mode()),
             r -> new AgentMessage.Started(session.id(), r)));
   }
+
+  /**
+   * Every call the session shown waits for allowed, as {@link #allow} does, and a rule for each
+   * added to the commands allowed without asking ({@link Allowing}), kept in the settings.
+   */
+  private static Next<Studio, Message> allowAlways(Studio s) {
+    var asking = s.agent().session().asking();
+    if (asking.isEmpty()) {
+      return Next.of(s);
+    }
+    var allowed = allow(s, true);
+    var rules = Allowing.rules(asking);
+    if (rules.isEmpty()) {
+      return allowed;
+    }
+    var list = s.settings().options().text(ALLOWED);
+    return Next.of(
+        allowed.state(),
+        allowed
+            .cmd()
+            .combine(Requests.send(new SettingsMessage.Set(ALLOWED, Allowing.with(list, rules)))));
+  }
+
+  /** The setting that lists the commands allowed without asking. */
+  static final String ALLOWED = "agent.allowed_commands";
+
+  /** What the user is told when no command runs to move to the background. */
+  public static final String NO_COMMAND = "No command is running to move to the background.";
+
+  /**
+   * The command the session shown runs moved to the background; nothing is asked while it rests.
+   */
+  private static Next<Studio, Message> background(Studio s) {
+    var session = s.agent().session();
+    if (!session.busy()) {
+      return Next.of(s.notice(NO_COMMAND));
+    }
+    var id = session.id();
+    return Next.of(
+        s, Requests.ask(new BackgroundCommand(id), r -> new AgentMessage.Backgrounded(id, r)));
+  }
+
+  /**
+   * The lines the selection in the file shown touches mentioned in the draft, as {@code
+   * @path:from-to}; as is when no saved file is shown. The agent reads the file on disk, so unsaved
+   * edits are said.
+   */
+  private static Studio mentionLines(Studio s) {
+    var a = s.agent();
+    var shown = s.editors().current().filter(t -> !t.untitled());
+    if (shown.isEmpty() || !(shown.get() instanceof Tab.Doc d)) {
+      return s;
+    }
+    var lines = SelectedLines.of(d.text(), d.caret().start(), d.caret().end());
+    var next =
+        s.agent(
+            a.typed(
+                Mentions.lines(
+                    a.draft(), relative(s, d.file()), lines.first() + 1, lines.last() + 1)));
+    return d.dirty() ? next.notice(UNSAVED_LINES) : next;
+  }
+
+  /** What the user is told when the lines mentioned have edits the file on disk lacks. */
+  public static final String UNSAVED_LINES =
+      "Unsaved changes: save the file so the agent reads these lines.";
 
   /** The file shown mentioned in the draft; as is when no saved file is shown. */
   private static Studio mentionOpenFile(Studio s) {

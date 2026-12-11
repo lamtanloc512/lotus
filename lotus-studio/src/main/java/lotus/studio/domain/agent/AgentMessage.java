@@ -204,6 +204,26 @@ public sealed interface AgentMessage extends Message {
   /** The problems of the file shown added to the draft, under its mention. */
   record MentionProblems() implements AgentMessage {}
 
+  /** The lines the selection in the file shown touches mentioned in the draft. */
+  record MentionLines() implements AgentMessage {}
+
+  /**
+   * Every call the session shown waits for allowed, and a rule for each added to the commands
+   * allowed without asking, so the same call runs without asking from now on.
+   */
+  record AllowAlways() implements AgentMessage {}
+
+  /** The command the session shown runs moved to the background, where it goes on running. */
+  record Background() implements AgentMessage {}
+
+  /** Whether a command of session {@code session} went to the background. */
+  record Backgrounded(String session, Result<Boolean> moved) implements AgentMessage {
+    public Backgrounded {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(moved, "moved");
+    }
+  }
+
   /** The code block {@code code} copied, as the editor copies a selection. */
   record CopyCode(String code) implements AgentMessage {
     public CopyCode {

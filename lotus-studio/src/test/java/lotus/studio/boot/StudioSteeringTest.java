@@ -23,6 +23,7 @@ import lotus.studio.application.Performer;
 import lotus.studio.application.Request;
 import lotus.studio.application.agent.AgentHandler;
 import lotus.studio.application.agent.AnswerAgent;
+import lotus.studio.application.agent.BackgroundCommand;
 import lotus.studio.application.agent.DeleteSession;
 import lotus.studio.application.agent.ListSessions;
 import lotus.studio.application.agent.LoadSession;
@@ -91,7 +92,8 @@ class StudioSteeringTest {
               performer(SaveSession.class, r -> 0L),
               performer(DeleteSession.class, r -> true),
               performer(RewindSession.class, r -> null),
-              performer(ReadClock.class, r -> 0L)));
+              performer(ReadClock.class, r -> 0L),
+              performer(BackgroundCommand.class, r -> false)));
 
   private interface Work<R> {
     Object perform(R request);

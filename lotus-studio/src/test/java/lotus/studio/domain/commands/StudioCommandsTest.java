@@ -101,7 +101,7 @@ class StudioCommandsTest {
   void theFileCommandsComeFirstInLotuspadsOrderThenTheApps() {
     assertThat(
             StudioCommands.REGISTRY.commands().stream()
-                .limit(27)
+                .limit(32)
                 .map(c -> c.category() + ": " + c.title())
                 .toList())
         .containsExactly(
@@ -120,9 +120,14 @@ class StudioCommandsTest {
             "Agent: New Session",
             "Agent: Send",
             "Agent: Stop",
+            "Agent: Run Command in Background",
+            "Agent: Change Effort",
+            "Agent: Add Problems to Agent Thread",
             "Agent: Allow",
+            "Agent: Always Allow",
             "Agent: Deny",
             "Agent: Show Agent",
+            "Agent: Add to Agent Thread",
             "Agent: Show Editor",
             "Agent: Toggle Agent and Editor",
             "Agent: Close Session",

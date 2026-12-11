@@ -84,6 +84,13 @@ ADR 0102 has them, a hook that asks putting the call to the user even in Auto; t
 `transcript_path` is the session's file in Studio's store (`SessionStore.transcript`). What could not
 be read of them is said once with the folder's other problems.
 
+**The palette reaches the provider too.** Run Command in Background asks `AgentPort.background`
+for the session (AgentScope's agents only), Change Effort sets `ai.effort` to the next effort the
+provider takes (`Efforts`), and Always Allow answers the calls and adds a rule for each to
+`agent.allowed_commands` (`Allowing`, `Permissions.ruleFor`; a rule with a comma or a line break is
+left out, as the list could not hold it). An answer and a move to the background go to the agent
+the session's turn ran on, so a change of settings meanwhile never answers it from another agent.
+
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
 run without asking or the sandbox, since opening a folder must not send its code or a key elsewhere
@@ -95,7 +102,9 @@ or widen what the agent may run.
   at least one; a list's entries never blank), `AccessLawsTest` (a masked key never longer than the
   key, never the key once it is longer than eight characters; only command lines sign in and
   install; the models offered are few, listed, and keep the one in use; a service reached by a key
-  always has suggestions, none twice), `KeyFileTest`, `BackendsHooksTest` (the hooks file's commands
+  always has suggestions, none twice), `EffortsLawsTest` (the next effort is one the provider
+  takes; a full round comes back), `AllowingLawsTest` (the list keeps its entries and gains each
+  rule once; again changes nothing), `KeyFileTest`, `BackendsHooksTest` (the hooks file's commands
   and lifecycle hooks; a project's only once trusted; a file that cannot be read said),
   `AiHandlerTest` (OpenCode signs in through its server, its page opened and waited for with the
   page shut, its end told and OpenCode asked again), `SettingsAgentTest`, `ProjectFilesLawsTest` (a folder whose files run nothing

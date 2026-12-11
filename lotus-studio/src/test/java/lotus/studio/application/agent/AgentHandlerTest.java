@@ -359,4 +359,57 @@ class AgentHandlerTest {
     assertThat(once.agent().open(key, true)).isFalse();
     assertThat(handler.update(once, new AgentMessage.Flip(key)).state()).isEqualTo(studio);
   }
+
+  /** A studio whose shown session waits for {@code mvn test} to be allowed. */
+  private static Studio askingToRun() {
+    var start = at(true, true);
+    var called =
+        Session.apply(
+            start.agent().session(),
+            new AgentEvent.ToolCall("c1", "execute", "{\"command\": \"mvn test\"}", ""));
+    var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("c1")));
+    return start.agent(start.agent().with(paused));
+  }
+
+  private static List<Message> sent(Next<Studio, Message> next) {
+    return asked(next).stream()
+        .<Message>mapMulti((leaf, out) -> {
+          if (leaf instanceof Cmd.Perform<?, ?> p && p.work() instanceof Requests.Send m) {
+            out.accept(m.message());
+          }
+        })
+        .toList();
+  }
+
+  @Test
+  void alwaysAllowAnswersTheCallsAndKeepsARuleForEach() {
+    var studio = askingToRun();
+    var next = handler.update(studio, new AgentMessage.AllowAlways());
+    assertThat(next.state().agent().session().asking()).isEmpty();
+    assertThat(requests(next)).hasAtLeastOneElementOfType(AnswerAgent.class);
+    assertThat(sent(next))
+        .containsExactly(
+            new lotus.studio.domain.settings.SettingsMessage.Set(
+                "agent.allowed_commands", "mvn test"));
+  }
+
+  @Test
+  void alwaysAllowWithNothingWaitingAsksNothing() {
+    assertThat(asked(handler.update(at(true, true), new AgentMessage.AllowAlways()))).isEmpty();
+  }
+
+  @Test
+  void aCommandGoesToTheBackgroundOnlyWhileTheSessionWorks() {
+    var resting = handler.update(at(true, false), new AgentMessage.Background());
+    assertThat(asked(resting)).isEmpty();
+    assertThat(resting.state().notice()).contains(AgentHandler.NO_COMMAND);
+    var working = at(true, true);
+    assertThat(requests(handler.update(working, new AgentMessage.Background())))
+        .containsExactly(new BackgroundCommand(working.agent().session().id()));
+    var none =
+        handler.update(
+            working,
+            new AgentMessage.Backgrounded(working.agent().session().id(), Result.ok(false)));
+    assertThat(none.state().notice()).contains(AgentHandler.NO_COMMAND);
+  }
 }

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -44,6 +45,7 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private final Function<String, Optional<Path>> transcripts;
   private final Map<Key, List<String>> problems = new HashMap<>();
   private final Map<Key, Agents> agents = new HashMap<>();
+  private final Map<String, Agents> ranOn = new ConcurrentHashMap<>();
 
   /** A folder, the model run in it, the key it sends and how it works: one agent each. */
   private record Key(Path root, Model model, String secret, AgentOptions options) {
@@ -138,6 +140,7 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
       return;
     }
     var a = agent(root);
+    ranOn.put(session.id(), a);
     var said = said(root);
     if (!said.isEmpty()) {
       emit.accept(
@@ -158,7 +161,18 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
       emit.accept(new AgentEvent.Finished("Choose a model in Settings first.", false));
       return;
     }
-    agent(root).answer(session, allowed, mode, emit);
+    var asked = ranOn.get(session);
+    (asked != null ? asked : agent(root)).answer(session, allowed, mode, emit);
+  }
+
+  /**
+   * Moves the command session {@code session} runs to the background, on the agent its turn runs
+   * on; {@code false} when none runs.
+   */
+  @Override
+  public boolean background(String session) {
+    var a = ranOn.get(session);
+    return a != null && a.background(session);
   }
 
   /**
@@ -204,6 +218,7 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
       a.close();
     }
     agents.clear();
+    ranOn.clear();
   }
 
   /**
@@ -228,7 +243,8 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   /**
    * The agent on {@code root} answering with the model the settings name now, made on first use and
    * kept. A model the settings no longer name keeps its agent here until this port closes: a run
-   * that pauses to ask is answered by the agent that asked, whatever the settings say by then.
+   * that pauses to ask is answered by the agent that asked, whatever the settings say by then (the
+   * agent each session last ran on is remembered).
    */
   private synchronized Agents agent(Path root) {
     var m = model.get();

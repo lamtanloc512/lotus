@@ -44,4 +44,10 @@ class MentionsTest {
     var root = Path.of("/work/shop").toAbsolutePath();
     assertThat(Mentions.relative(root, root.resolve("src/A.java"))).isEqualTo("src/A.java");
   }
+
+  @Test
+  void linesAreMentionedFromTheFirstToTheLastAndOneLineAlone() {
+    assertThat(Mentions.lines("look at", "src/A.java", 3, 7)).isEqualTo("look at @src/A.java:3-7 ");
+    assertThat(Mentions.lines("", "my docs/a.md", 4, 4)).isEqualTo("@\"my docs/a.md\":4 ");
+  }
 }

@@ -85,6 +85,13 @@ kể cả ở chế độ Auto; `transcript_path` của chúng là file của se
 (`SessionStore.transcript`). Phần không đọc được thì được báo một lần cùng các vấn đề khác của thư
 mục.
 
+**Palette cũng tới được provider.** Run Command in Background hỏi `AgentPort.background` cho
+session (chỉ agent của AgentScope), Change Effort đặt `ai.effort` thành mức kế tiếp mà provider
+nhận (`Efforts`), và Always Allow trả lời các lời gọi rồi thêm một quy tắc cho mỗi lời gọi vào
+`agent.allowed_commands` (`Allowing`, `Permissions.ruleFor`; quy tắc có dấu phẩy hay xuống dòng bị
+bỏ qua, vì danh sách không giữ được nó). Câu trả lời và lệnh chuyển sang chạy nền đi tới agent mà
+lượt của session đã chạy, nên thiết lập có đổi giữa chừng cũng không khiến agent khác trả lời.
+
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
 vụ, các lệnh chạy không cần hỏi hay sandbox, vì mở một thư mục không được phép gửi code hay key của
@@ -96,7 +103,9 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
   bước ít nhất là một; phần tử của danh sách không bao giờ rỗng), `AccessLawsTest` (key đã che không
   bao giờ dài hơn key, không bao giờ là chính key khi key dài hơn tám ký tự; chỉ công cụ dòng lệnh mới
   có đăng nhập và cài đặt; model được đưa ra thì ít, có trong danh sách và giữ model đang dùng; dịch
-  vụ dùng key luôn có gợi ý, không trùng nhau), `KeyFileTest`, `BackendsHooksTest` (lệnh và
+  vụ dùng key luôn có gợi ý, không trùng nhau), `EffortsLawsTest` (mức effort kế tiếp luôn là mức
+  provider nhận; đi hết một vòng thì quay lại), `AllowingLawsTest` (danh sách giữ các mục cũ và có
+  thêm mỗi quy tắc một lần; thêm lại không đổi gì), `KeyFileTest`, `BackendsHooksTest` (lệnh và
   lifecycle hook của file hooks; hook của project chỉ chạy khi đã được tin tưởng; file không đọc được
   thì được báo), `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù
   trang Settings đóng, kết quả được báo và OpenCode được hỏi lại), `SettingsAgentTest`, `ProjectFilesLawsTest` (thư mục mà file không

@@ -12,7 +12,9 @@ import lotus.git.Conflicts;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Efforts;
 import lotus.studio.domain.agent.HeaderMessage;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -175,16 +177,42 @@ public final class StudioCommands {
                             ? Optional.of(new AgentMessage.Stop())
                             : Optional.empty()),
                 Command.when(
+                    "agent.background",
+                    "Run Command in Background",
+                    "Agent",
+                    s ->
+                        s.agent().session().busy()
+                            ? Optional.of(new AgentMessage.Background())
+                            : Optional.empty()),
+                Command.when(
+                    "agent.effort-cycle", "Change Effort", "Agent", StudioCommands::effort),
+                Command.when(
+                    "agent.add-problems",
+                    "Add Problems to Agent Thread",
+                    "Agent",
+                    s -> savedDoc(s).map(d -> new AgentMessage.MentionProblems())),
+                Command.when(
                     "agent.allow",
                     "Allow",
                     "Agent",
                     s -> asking(s) ? Optional.of(new AgentMessage.Allow(true)) : Optional.empty()),
+                Command.when(
+                    "agent.allow-always",
+                    "Always Allow",
+                    "Agent",
+                    s ->
+                        asking(s) ? Optional.of(new AgentMessage.AllowAlways()) : Optional.empty()),
                 Command.when(
                     "agent.reject",
                     "Deny",
                     "Agent",
                     s -> asking(s) ? Optional.of(new AgentMessage.Allow(false)) : Optional.empty()),
                 Command.send("agent.show", "Show Agent", "Agent", new WindowMessage.ShowAgent()),
+                Command.when(
+                    "agent.add-selection",
+                    "Add to Agent Thread",
+                    "Agent",
+                    s -> savedDoc(s).map(d -> new AgentMessage.MentionLines())),
                 Command.send(
                     "agent.show-editor", "Show Editor", "Agent", new WindowMessage.ShowEditor()),
                 Command.when(
@@ -397,6 +425,11 @@ public final class StudioCommands {
                     s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())),
                 Command.send(
                     PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
+                Command.send(
+                    "view.right-panel",
+                    "Toggle Right Panel",
+                    "View",
+                    new WindowMessage.ToggleRight()),
                 Command.when("view.next-tab", "Next Tab", "View", s -> nextTab(s, 1)),
                 Command.when("view.previous-tab", "Previous Tab", "View", s -> nextTab(s, -1)),
                 Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
@@ -929,6 +962,8 @@ public final class StudioCommands {
                 List.of("agent.toggle", "mod-shift-slash", "mod-shift-slash"),
                 List.of("agent.show", "mod-shift-a", "mod-shift-a"),
                 List.of("agent.stop", "mod-alt-period", "mod-alt-period"),
+                List.of("agent.add-selection", "mod-shift-period", "mod-shift-period"),
+                List.of("view.right-panel", "mod-alt-b", "mod-alt-b"),
                 List.of("code.complete", "ctrl-space", "ctrl-space"),
                 List.of("code.next-problem", "f8", "f8"),
                 List.of("code.definition", "f12", "f12"),
@@ -1046,6 +1081,24 @@ public final class StudioCommands {
       return Optional.of(new FileGitMessage.CloseHistory());
     }
     return s.find().bar().open() ? Optional.of(new FindMessage.Close()) : Optional.empty();
+  }
+
+  /** The saved file shown, which the agent can read from disk. */
+  private static Optional<Tab> savedDoc(Studio s) {
+    return s.editors().current().filter(t -> t instanceof Tab.Doc && !t.untitled());
+  }
+
+  /**
+   * The next effort among those the chosen provider takes, for Change Effort; none when it takes
+   * fewer than two.
+   */
+  private static Optional<Message> effort(Studio s) {
+    var m = Model.of(s.inUse());
+    var supported = Efforts.supported(m.provider());
+    var next = Efforts.next(m.effort(), supported);
+    return supported.size() < 2
+        ? Optional.empty()
+        : Optional.of(new SettingsMessage.Set(Model.EFFORT, Model.effortValue(next)));
   }
 
   /** Whether the session shown waits for the calls it asked about. */

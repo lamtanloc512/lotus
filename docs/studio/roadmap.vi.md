@@ -114,8 +114,18 @@ nạp khi đã được tin tưởng, qua cùng câu hỏi dùng cho `servers.js
 (`domain.agent.ProjectFiles`), và mục AI đưa ra các model của provider dưới dạng nút. Ảnh:
 `studio-settings-ai`, `studio-settings-agent`.
 
+Các lệnh agent trong palette mà Studio đã có phần việc cho chúng (ADR 0128): Run Command in
+Background (lệnh mà session đang chạy tiếp tục chạy nền, `AgentPort.background`, trên agent mà lượt
+của session đã chạy), Change Effort (mức effort kế tiếp mà provider nhận, `domain.agent.Efforts`),
+Add Problems to Agent Thread, Add to Agent Thread (`@path:from-to` của các dòng vùng chọn chạm tới,
+⇧⌘.), Always Allow (cho phép các lời gọi và thêm một quy tắc cho mỗi lời gọi vào danh sách lệnh được
+chạy không cần hỏi, `domain.agent.Allowing`) và Toggle Right Panel (⌥⌘B). Câu trả lời đi tới agent
+mà lượt của session đã chạy, dù thiết lập lúc đó ghi gì. Câu hỏi nhiều lựa chọn đã có cùng thẻ câu
+hỏi.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, phần còn lại của các lệnh agent trong palette, câu hỏi
-nhiều lựa chọn, các tab session và History trên title bar của Agent view, và phần còn lại của tổng
-quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh đã chạy, các thay đổi).
+được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Compact
+Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
+Preview), các tab session và History trên title bar của Agent view, và phần còn lại của tổng quan
+(sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh đã chạy, các thay đổi).
 

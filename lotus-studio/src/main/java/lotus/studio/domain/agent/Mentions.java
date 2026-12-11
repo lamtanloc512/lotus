@@ -36,6 +36,17 @@ public final class Mentions {
   }
 
   /**
+   * {@code draft} with {@code @path:from-to} added ({@code @path:from} for one line), a space apart
+   * from what is there; {@code from} and {@code to} count lines from 1, both included.
+   */
+  public static String lines(String draft, String path, int from, int to) {
+    var at = "@" + written(path) + ":" + from + (to > from ? "-" + to : "") + " ";
+    return draft.isEmpty() || draft.endsWith(" ") || draft.endsWith("\n")
+        ? draft + at
+        : draft + " " + at;
+  }
+
+  /**
    * {@code draft} with the problems {@code found} in {@code path} added on lines of their own: the
    * file's mention, then a line per problem with its place, severity, message and source.
    */

@@ -72,6 +72,15 @@ public interface AgentPort {
     return false;
   }
 
+  /**
+   * Moves the command session {@code session}'s run is running to the background, where it goes on
+   * and the agent reads or stops it; the call answers at once with the output so far. {@code false}
+   * when no command runs or the provider has no background. Any thread.
+   */
+  default boolean background(String session) {
+    return false;
+  }
+
   /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */
   void stop(String session);
 
