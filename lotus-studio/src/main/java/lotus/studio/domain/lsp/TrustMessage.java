@@ -14,6 +14,16 @@ public sealed interface TrustMessage extends Message {
     }
   }
 
+  /**
+   * Ask {@code questions} when no other dialog is open, else behind a notification: the agent's run
+   * in a folder whose own agent files are not trusted.
+   */
+  record Ask(List<Trust.Question> questions) implements TrustMessage {
+    public Ask {
+      questions = List.copyOf(questions);
+    }
+  }
+
   /** Trust the files of {@code questions} as they were read. */
   record Grant(List<Trust.Question> questions) implements TrustMessage {
     public Grant {

@@ -3,11 +3,13 @@ package lotus.studio.application.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentSettings.Provider;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.kit.Kit;
 import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.application.agent.ModelReady;
@@ -17,6 +19,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
+import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -25,8 +28,8 @@ import net.jqwik.api.Example;
 
 /**
  * The AI section: it asks how the provider stands when it comes into view, keeps a typed key only
- * until it is saved, signs a command line in in a terminal, and does nothing while the page is
- * shut.
+ * until it is saved, signs a command line in in a terminal and OpenCode in the browser through its
+ * server, and does nothing else while the page is shut.
  */
 class AiHandlerTest {
 
@@ -113,6 +116,48 @@ class AiHandlerTest {
             new SettingsMessage.Close(),
             new TerminalMessage.Run("Sign in to Claude Code", "claude auth login"));
     assertThat(sent(handler.update(shown, new AiMessage.SignIn(Provider.OPENAI)))).isEmpty();
+  }
+
+  @Example
+  void openCodeSignsInThroughItsServerAndAProvidersKeyInATerminal() {
+    var shown = aiSection(start);
+    var next = handler.update(shown, new AiMessage.SignIn(Provider.OPENCODE));
+    assertThat(asked(next)).containsExactly(new StartOpenCodeSignIn());
+    assertThat(sent(next)).isEmpty();
+    assertThat(sent(handler.update(shown, new AiMessage.OpenCodeProviders())))
+        .containsExactly(
+            new SettingsMessage.Close(),
+            new TerminalMessage.Run("Add a provider to OpenCode", "opencode auth login"));
+  }
+
+  @Example
+  void anOpenCodeSignInOpensItsPageAndWaitsForItEvenWithThePageShut() {
+    var attempt = new SignIn.Attempt("a1", "https://opencode.ai/auth/device", "Code ABCD");
+    var next = handler.update(start, new AiMessage.OpenCodeStarted(Result.ok(attempt)));
+    assertThat(sent(next)).contains(new LspMessage.OpenLink(attempt.url()));
+    assertThat(asked(next)).containsExactly(new FinishOpenCodeSignIn(attempt));
+    var toast = next.state().toasts().shown().getLast();
+    assertThat(toast.title()).isEqualTo("Signing in to OpenCode");
+    assertThat(toast.message()).contains("Code ABCD");
+    var failed = handler.update(start, new AiMessage.OpenCodeStarted(Result.err("no page")));
+    assertThat(asked(failed)).isEmpty();
+    assertThat(failed.state().toasts().shown().getLast().tone()).isEqualTo(Kit.Tone.ERROR);
+  }
+
+  @Example
+  void theSignInsEndIsToldAndOnceSignedInOpenCodeIsAskedAgain() {
+    var done =
+        handler.update(start, new AiMessage.OpenCodeEnded(Result.ok(SignIn.Status.COMPLETE)));
+    assertThat(done.state().toasts().shown().getLast().tone()).isEqualTo(Kit.Tone.SUCCESS);
+    assertThat(sent(done)).contains(new AiMessage.Check(Provider.OPENCODE));
+    assertThat(asked(done)).contains(new ModelReady());
+    var expired =
+        handler.update(start, new AiMessage.OpenCodeEnded(Result.ok(SignIn.Status.EXPIRED)));
+    assertThat(expired.state().toasts().shown().getLast().tone()).isEqualTo(Kit.Tone.WARNING);
+    assertThat(asked(expired)).isEmpty();
+    var failed =
+        handler.update(start, new AiMessage.OpenCodeEnded(Result.ok(SignIn.Status.FAILED)));
+    assertThat(failed.state().toasts().shown().getLast().tone()).isEqualTo(Kit.Tone.ERROR);
   }
 
   @Example

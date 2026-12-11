@@ -109,7 +109,12 @@ key (`KeyFile`, `~/.lotus-studio/agent.properties`, readable by you only, the en
 first, masked wherever it shows) or, for a command line, whether it is installed, Install and Sign in
 in a terminal tab; the Agent section (`AgentSectionSettings`) read by the pure `Working` into the
 mode a new session starts in and the engine's options (steps, instructions, plan reminders, commands
-allowed without asking, when to sum up, the sandbox); neither section set by a project.
+allowed without asking, when to sum up, the sandbox); neither section set by a project. Each run is
+handed the setup store (Claude Code its flags, Codex its `CODEX_HOME`, the AgentScope agent the MCP
+servers left on for Studio), a project's own agent files (`.claude`, `.mcp.json`, `.codex`) load only
+once trusted through the same question as a project's `servers.json` (`domain.agent.ProjectFiles`),
+and the AI section offers the provider's models as buttons. Shots: `studio-settings-ai`,
+`studio-settings-agent`.
 
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
 the whole session written by the agent, the rest of the agent's palette commands, multi-select

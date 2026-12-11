@@ -38,14 +38,38 @@ another provider is chosen while it shows, `AiFollowsPage` sends `AiMessage.Chec
 (`Access`: installed, the account in the provider's words, the masked key) is drawn under the
 section's settings. A service shows its key, a field, Save and Forget; a command line shows whether
 it is installed, with Install running its install line in a terminal tab, and its account, with Sign
-in running `claude auth login`, `codex login` or `opencode auth login` there. Each answer asks
-readiness again, so the composer follows a key saved or a program installed.
+in running `claude auth login` or `codex login` there. OpenCode signs in as Lotuspad's does: through
+its own server, with the OpenCode Console account (`StartOpenCodeSignIn`, `FinishOpenCodeSignIn`,
+`AgentPort.openCodeSignIn`); its page opens in the browser, a notification opens it again, the wait
+ends within ten minutes, and its end is told even with the page shut; the account's keys stay with
+OpenCode. Its Providers row runs `opencode auth login` in a terminal to give it a provider's own key.
+Each answer asks readiness again, so the composer follows a key saved or a program installed.
 
 **The Agent section sets how the agent works.** `AgentSectionSettings` lists Lotuspad's agent
 settings (the mode a new session starts in, steps, instructions, plan reminders, commands allowed
 without asking, when to sum the conversation up, the sandbox, its network and writable folders), and
 the pure `Working.of(settings)` reads them into the mode and `AgentOptions`; generative UI stays off,
 as the window does not draw it. A new session starts in the chosen mode.
+
+**Each run is handed the setup store.** Claude Code gets the store's flags for its folder
+(`SetupStore.claudeSetup`); Codex runs with the `CODEX_HOME` the store writes for the folder, one
+runner and one app server per such home, its sign-in linked again after each run; the agent run by
+AgentScope connects to the MCP servers the switches leave on for Studio (`Target.LOTUS`). A server
+that cannot start (a secret missing, a clashing variable) is said once per folder and provider.
+
+**A project's own agent files run only once trusted.** The files that would make Claude Code or
+Codex run something (`.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, Lotuspad's
+`.lotuspad/hooks.json` and `.lotuspad/mcp.json`, and the `.codex` folder) are asked about through
+the record a project's `servers.json` is trusted in (`trusted.json`, the pure `ProjectFiles` over
+`domain.lsp.Trust`): each by its text, so a file changed since is asked about again. Until then a
+run loads only the user's own settings. A run in such a folder sends `TrustMessage.Ask`, which opens
+the question, or waits behind a notification while another dialog is open; trusting only agent files
+leaves the language servers running.
+
+**The provider's models are offered.** `Access` carries the models the provider lists (Claude Code's,
+Codex's and OpenCode's own lists, a service's through `Catalog` with its key), and the AI section
+offers at most forty as buttons that name one in the Model setting, a command line also its own
+default (an empty Model).
 
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
@@ -57,6 +81,8 @@ or widen what the agent may run.
 - Laws: `WorkingLawsTest` (the defaults are the engine's but generative UI; a mode read back; steps
   at least one; a list's entries never blank), `AccessLawsTest` (a masked key never longer than the
   key, never the key once it is longer than eight characters; only command lines sign in and
-  install), `KeyFileTest`, `AiHandlerTest`, `SettingsAgentTest`.
-- The project's trust of Claude Code's and Codex's own files, the setup store handed to each run and
-  the providers' model lists are not here yet; Lotuspad's `ScopeAgents` has them and they come next.
+  install; the models offered are few, listed, and keep the one in use), `KeyFileTest`,
+  `AiHandlerTest` (OpenCode signs in through its server, its page opened and waited for with the
+  page shut, its end told and OpenCode asked again), `SettingsAgentTest`, `ProjectFilesLawsTest` (a folder whose files run nothing
+  asks nothing; trusting what is asked leaves nothing; a file changed since is asked again),
+  `ProjectTrustTest`.

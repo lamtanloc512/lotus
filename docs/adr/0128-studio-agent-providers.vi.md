@@ -37,15 +37,39 @@ chạy được mà không cần key.
 khác trong lúc nó đang hiện, `AiFollowsPage` gửi `AiMessage.Check`; câu trả lời (`Access`: đã cài
 chưa, tài khoản theo lời của provider, key đã che) được vẽ dưới các thiết lập của mục. Dịch vụ thì
 hiện key, một ô nhập, Save và Forget; công cụ dòng lệnh thì hiện đã cài chưa, với nút Install chạy
-lệnh cài trong một tab terminal, và tài khoản của nó, với nút Sign in chạy `claude auth login`,
-`codex login` hay `opencode auth login` ở đó. Mỗi câu trả lời lại hỏi readiness, nên composer theo
-kịp khi vừa lưu key hay vừa cài chương trình.
+lệnh cài trong một tab terminal, và tài khoản của nó, với nút Sign in chạy `claude auth login` hay
+`codex login` ở đó. OpenCode đăng nhập như Lotuspad làm: qua server riêng của nó, bằng tài khoản
+OpenCode Console (`StartOpenCodeSignIn`, `FinishOpenCodeSignIn`, `AgentPort.openCodeSignIn`); trang
+đăng nhập mở trong trình duyệt, một thông báo mở lại được trang đó, việc chờ kết thúc trong mười
+phút, và kết quả vẫn được báo dù trang Settings đã đóng; key của tài khoản nằm lại ở OpenCode. Dòng
+Providers của nó chạy `opencode auth login` trong terminal để đưa cho nó key riêng của một provider.
+Mỗi câu trả lời lại hỏi readiness, nên composer theo kịp khi vừa lưu key hay vừa cài chương trình.
 
 **Mục Agent đặt cách agent làm việc.** `AgentSectionSettings` liệt kê các thiết lập agent của
 Lotuspad (chế độ mà session mới bắt đầu, số bước, đọc chỉ dẫn, nhắc plan, các lệnh được chạy không
 cần hỏi, lúc nào tóm tắt cuộc hội thoại, sandbox, mạng của nó và các thư mục được ghi), và hàm thuần
 `Working.of(settings)` đọc chúng thành chế độ và `AgentOptions`; generative UI vẫn tắt, vì cửa sổ
 không vẽ nó. Session mới bắt đầu ở chế độ đã chọn.
+
+**Mỗi lần chạy được giao kho setup.** Claude Code nhận các cờ của kho cho thư mục của nó
+(`SetupStore.claudeSetup`); Codex chạy với `CODEX_HOME` mà kho ghi cho thư mục, mỗi home như vậy một
+runner và một app server, phần đăng nhập của nó được nối lại sau mỗi lần chạy; agent chạy bằng
+AgentScope kết nối tới các MCP server mà công tắc để bật cho Studio (`Target.LOTUS`). Server nào
+không khởi động được (thiếu secret, trùng biến) thì được báo một lần cho mỗi thư mục và provider.
+
+**File agent riêng của project chỉ chạy khi đã được tin tưởng.** Các file khiến Claude Code hay Codex
+chạy một thứ gì đó (`.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
+`.lotuspad/hooks.json` và `.lotuspad/mcp.json` của Lotuspad, và thư mục `.codex`) được hỏi qua chính
+bản ghi dùng để tin tưởng `servers.json` của project (`trusted.json`, hàm thuần `ProjectFiles` trên
+`domain.lsp.Trust`): theo từng nội dung, nên file đổi từ lúc được tin tưởng sẽ bị hỏi lại. Trước đó,
+mỗi lần chạy chỉ nạp thiết lập riêng của người dùng. Lần chạy trong thư mục như vậy gửi
+`TrustMessage.Ask`, mở câu hỏi, hoặc chờ sau một thông báo khi đang có hộp thoại khác; tin tưởng chỉ
+các file agent thì không khởi động lại language server.
+
+**Model của provider được đưa ra để chọn.** `Access` mang theo các model mà provider liệt kê (danh
+sách riêng của Claude Code, Codex và OpenCode, của dịch vụ thì qua `Catalog` bằng key của nó), và mục
+AI đưa ra tối đa bốn mươi model dưới dạng nút; bấm thì ghi model đó vào thiết lập Model, với công cụ
+dòng lệnh thì có thêm model mặc định của nó (Model để trống).
 
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
@@ -57,6 +81,8 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
 - Luật: `WorkingLawsTest` (mặc định trùng với của engine trừ generative UI; chế độ đọc lại đúng; số
   bước ít nhất là một; phần tử của danh sách không bao giờ rỗng), `AccessLawsTest` (key đã che không
   bao giờ dài hơn key, không bao giờ là chính key khi key dài hơn tám ký tự; chỉ công cụ dòng lệnh mới
-  có đăng nhập và cài đặt), `KeyFileTest`, `AiHandlerTest`, `SettingsAgentTest`.
-- Việc tin tưởng file riêng của Claude Code và Codex trong project, kho setup giao cho mỗi lần chạy
-  và danh sách model của các provider chưa có ở đây; `ScopeAgents` của Lotuspad đã có và sẽ làm tiếp.
+  có đăng nhập và cài đặt; model được đưa ra thì ít, có trong danh sách và giữ model đang dùng),
+  `KeyFileTest`, `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù
+  trang Settings đóng, kết quả được báo và OpenCode được hỏi lại), `SettingsAgentTest`, `ProjectFilesLawsTest` (thư mục mà file không
+  chạy gì thì không hỏi gì; tin tưởng những gì được hỏi thì không còn gì để hỏi; file đổi thì bị hỏi
+  lại), `ProjectTrustTest`.

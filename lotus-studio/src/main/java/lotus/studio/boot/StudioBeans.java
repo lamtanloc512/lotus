@@ -94,7 +94,8 @@ final class StudioBeans {
         new KeyFile(home.root()),
         () -> Model.of(settings.load()),
         () -> Working.of(settings.load()).options(),
-        SearchPath.immediate());
+        SearchPath.immediate(),
+        home.root());
   }
 
   /** Stops the agent when the container closes, and the language servers. */

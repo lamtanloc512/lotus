@@ -2,28 +2,38 @@ package lotus.studio.infrastructure.agent;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpServers;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
+import lotus.agent.References;
 import lotus.agent.Replay;
 import lotus.agent.Session;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.codex.Codex;
 import lotus.agent.codex.CodexServer;
 import lotus.agent.opencode.OpenCode;
+import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
+import lotus.agent.scope.Catalog;
+import lotus.agent.setup.SetupStore;
+import lotus.agent.setup.Target;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
+import lotus.studio.domain.lsp.Trust;
 import lotus.studio.infrastructure.lsp.SearchPath;
 
 /**
@@ -37,6 +47,9 @@ import lotus.studio.infrastructure.lsp.SearchPath;
  */
 public final class Backends implements AgentPort, AutoCloseable {
 
+  /** How long OpenCode's sign-in waits for the browser, and how often it asks meanwhile. */
+  private static final Duration SIGN_IN = Duration.ofMinutes(10), POLL = Duration.ofSeconds(2);
+
   private final SettingsAgent engine;
   private final KeyFile keys;
   private final Supplier<Model> model;
@@ -44,20 +57,34 @@ public final class Backends implements AgentPort, AutoCloseable {
   private volatile List<Path> path;
   private volatile ClaudeCode claude;
   private volatile Codex codex;
-  private volatile CodexServer codexServer;
   private volatile OpenCode openCode;
+  private volatile SetupStore setup;
+  private final Path home;
+  private final ProjectTrust trust;
+  private final Map<Path, Codex> homes = new ConcurrentHashMap<>();
+  private final Map<Path, CodexServer> servers = new ConcurrentHashMap<>();
+  private final Map<String, CodexServer> serverOf = new ConcurrentHashMap<>();
+  private final Map<String, Codex> codexOf = new ConcurrentHashMap<>();
   private final Map<String, AgentSettings.Provider> ranOn = new ConcurrentHashMap<>();
-  private final Set<String> onServer = ConcurrentHashMap.newKeySet();
+  private final Set<String> told = ConcurrentHashMap.newKeySet();
 
   /**
    * @param keys the API keys kept
    * @param model what the settings name now
    * @param options how the agent works now, as the Agent page of the settings says
    * @param path the folders searched for the providers' programs
+   * @param home Lotus Studio's folder: the setup store, the trust record
    */
   public Backends(
-      KeyFile keys, Supplier<Model> model, Supplier<AgentOptions> options, List<Path> path) {
-    this.engine = new SettingsAgent(keys, model, options);
+      KeyFile keys,
+      Supplier<Model> model,
+      Supplier<AgentOptions> options,
+      List<Path> path,
+      Path home) {
+    this.home = home;
+    this.trust = new ProjectTrust(home);
+    this.engine =
+        new SettingsAgent(keys, model, options, this::mcpServers, SearchPath::loginEnvironment);
     this.keys = keys;
     this.model = model;
     this.options = options;
@@ -86,7 +113,10 @@ public final class Backends implements AgentPort, AutoCloseable {
       case CLAUDE_CODE ->
           claude()
               .ifPresentOrElse(
-                  c -> c.run(root, id, out, mode, m.model(), m.effort().claude, allowed(), emit),
+                  c -> {
+                    tell(root, Target.CLAUDE_CODE, trust.claude(root).isEmpty(), emit);
+                    c.run(root, id, out, mode, m.model(), m.effort().claude, allowed(), emit);
+                  },
                   () -> missing(m.provider(), emit));
       case CODEX -> runCodex(root, id, out, mode, m, emit);
       case OPENCODE ->
@@ -105,13 +135,108 @@ public final class Backends implements AgentPort, AutoCloseable {
       missing(m.provider(), emit);
       return;
     }
-    var server = codexServer(found.get());
-    onServer.add(id);
-    if (server.runIfAvailable(root, id, out, mode, m.model(), m.effort().claude, allowed(), emit)) {
+    boolean trusted = trust.codex(root).isEmpty();
+    Path at;
+    try {
+      at = setup().codexHome(root, trusted);
+    } catch (IOException | RuntimeException e) {
+      emit.accept(
+          new AgentEvent.Finished(
+              "Could not set Codex up with what it may use: " + e.getMessage(), false));
       return;
     }
-    onServer.remove(id);
-    found.get().run(root, id, out, mode, m.model(), m.effort().claude, emit);
+    tell(root, Target.CODEX, trusted, emit);
+    var c =
+        homes.computeIfAbsent(
+            at, h -> found.get().at(h, () -> setup().codexEnvironment(root, trusted)));
+    var server = servers.computeIfAbsent(at, h -> new CodexServer(c));
+    serverOf.put(id, server);
+    codexOf.put(id, c);
+    try {
+      if (server.runIfAvailable(
+          root, id, out, mode, m.model(), m.effort().claude, allowed(), emit)) {
+        return;
+      }
+      serverOf.remove(id);
+      c.run(root, id, out, mode, m.model(), m.effort().claude, emit);
+    } finally {
+      setup().heal(at);
+    }
+  }
+
+  /**
+   * Says once per folder and provider which of the user's MCP servers a run there does not start (a
+   * secret missing, a clashing variable).
+   */
+  private void tell(Path root, Target target, boolean trusted, Consumer<AgentEvent> emit) {
+    List<String> lines;
+    try {
+      lines = setup().missing(root, trusted, target);
+    } catch (RuntimeException e) {
+      return;
+    }
+    var fresh =
+        lines.stream()
+            .filter(l -> told.add(root.toAbsolutePath() + ":" + target + ":" + l))
+            .toList();
+    if (!fresh.isEmpty()) {
+      emit.accept(new AgentEvent.Note(notStarted(fresh)));
+    }
+  }
+
+  /** What a run says of the MCP servers it does not start. */
+  static String notStarted(List<String> lines) {
+    return "Some MCP servers were not started: "
+        + String.join("; ", lines)
+        + ". Add a missing secret, or rename a clashing variable, in Settings › Skills & MCP.";
+  }
+
+  /**
+   * The MCP servers the agent run by AgentScope may use in {@code root}: the user's, the project's
+   * while its files are trusted, and the plugins', as the switches leave them on for Studio; and
+   * what could not be read of them.
+   */
+  private McpServers.Read mcpServers(Path root) {
+    try {
+      var store = setup();
+      var snapshot = store.read(root, trust.claude(root).isEmpty());
+      var plan = store.resolved(snapshot.effective(Target.LOTUS), root);
+      var problems = new ArrayList<>(snapshot.problems());
+      if (!plan.missing().isEmpty()) {
+        problems.add(
+            notStarted(plan.missing().stream().map(References.Outcome.Missing::line).toList()));
+      }
+      return new McpServers.Read(plan.ready(), problems);
+    } catch (RuntimeException e) {
+      return new McpServers.Read(List.of(), List.of("MCP servers: " + e.getMessage()));
+    }
+  }
+
+  @Override
+  public List<Trust.Question> untrusted(Path root) {
+    return switch (model.get().provider()) {
+      case CLAUDE_CODE, ANTHROPIC, OPENAI -> trust.claude(root);
+      case CODEX -> trust.codex(root);
+      case OPENCODE -> List.of();
+    };
+  }
+
+  /**
+   * The setup store in Studio's folder, made on first use: picking its secret store reads the
+   * platform.
+   */
+  private SetupStore setup() {
+    var made = setup;
+    if (made == null) {
+      synchronized (this) {
+        made = setup;
+        if (made == null) {
+          made = SetupStore.of(home);
+          setup = made;
+        }
+      }
+    }
+    return made;
   }
 
   @Override
@@ -136,7 +261,7 @@ public final class Backends implements AgentPort, AutoCloseable {
       case CLAUDE_CODE -> on(claude(), c -> c.answer(session, allowed, inputs, emit), emit);
       case CODEX ->
           on(
-              onServer.contains(session) ? existing(codexServer) : Optional.<CodexServer>empty(),
+              Optional.ofNullable(serverOf.get(session)),
               s -> s.answer(session, allowed, emit),
               emit);
       case OPENCODE -> on(openCode(), o -> o.answer(session, allowed, emit), emit);
@@ -149,8 +274,9 @@ public final class Backends implements AgentPort, AutoCloseable {
     return switch (ranOn(session)) {
       case CLAUDE_CODE -> existing(claude).map(c -> c.steer(session, id, text)).orElse(false);
       case CODEX ->
-          onServer.contains(session)
-              && existing(codexServer).map(s -> s.steer(session, id, text)).orElse(false);
+          Optional.ofNullable(serverOf.get(session))
+              .map(s -> s.steer(session, id, text))
+              .orElse(false);
       case OPENCODE -> false;
       case ANTHROPIC, OPENAI -> engine.steer(root, session, id, text);
     };
@@ -161,8 +287,8 @@ public final class Backends implements AgentPort, AutoCloseable {
     switch (ranOn(session)) {
       case CLAUDE_CODE -> existing(claude).ifPresent(c -> c.stop(session));
       case CODEX -> {
-        existing(codexServer).ifPresent(s -> s.stop(session));
-        existing(codex).ifPresent(c -> c.stop(session));
+        Optional.ofNullable(serverOf.get(session)).ifPresent(s -> s.stop(session));
+        Optional.ofNullable(codexOf.get(session)).ifPresent(c -> c.stop(session));
       }
       case OPENCODE -> existing(openCode).ifPresent(o -> o.stop(session));
       case ANTHROPIC, OPENAI -> engine.stop(session);
@@ -173,19 +299,18 @@ public final class Backends implements AgentPort, AutoCloseable {
   public void forget(Path root, String session) {
     engine.forget(root, session);
     existing(claude).ifPresent(c -> c.forget(session));
-    existing(codexServer).ifPresent(s -> s.forget(session));
-    existing(codex).ifPresent(c -> c.forget(session));
+    Optional.ofNullable(serverOf.remove(session)).ifPresent(s -> s.forget(session));
+    Optional.ofNullable(codexOf.remove(session)).ifPresent(c -> c.forget(session));
     existing(openCode).ifPresent(o -> o.forget(session));
     ranOn.remove(session);
-    onServer.remove(session);
   }
 
   @Override
   public Access access(AgentSettings.Provider provider) {
     return switch (provider) {
-      case CLAUDE_CODE -> program(provider, claude(), ClaudeCode::account);
-      case CODEX -> program(provider, codex(), Codex::account);
-      case OPENCODE -> program(provider, openCode(), OpenCode::account);
+      case CLAUDE_CODE -> program(provider, claude(), ClaudeCode::account, ClaudeCode::models);
+      case CODEX -> program(provider, codex(), Codex::account, Codex::models);
+      case OPENCODE -> program(provider, openCode(), OpenCode::account, OpenCode::models);
       case ANTHROPIC, OPENAI -> keyed(provider);
     };
   }
@@ -203,24 +328,79 @@ public final class Backends implements AgentPort, AutoCloseable {
   }
 
   @Override
+  public SignIn.Attempt openCodeSignIn() throws IOException {
+    return installedOpenCode().signIn();
+  }
+
+  @Override
+  public SignIn.Status openCodeSignedIn(SignIn.Attempt attempt) throws IOException {
+    var o = installedOpenCode();
+    var until = System.nanoTime() + SIGN_IN.toNanos();
+    var status = SignIn.Status.PENDING;
+    try {
+      while (!status.ended() && System.nanoTime() < until) {
+        Thread.sleep(POLL.toMillis());
+        status = o.status(attempt);
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      o.cancel(attempt);
+      throw new IOException("The sign-in was stopped", e);
+    }
+    if (!status.ended()) {
+      o.cancel(attempt);
+      return SignIn.Status.EXPIRED;
+    }
+    return status;
+  }
+
+  private OpenCode installedOpenCode() throws IOException {
+    return openCode()
+        .orElseThrow(() ->
+            new IOException("OpenCode is not installed. Install it with: " + OpenCode.INSTALL));
+  }
+
+  @Override
   public void close() {
     engine.close();
     existing(claude).ifPresent(ClaudeCode::close);
-    existing(codexServer).ifPresent(CodexServer::close);
+    servers.values().forEach(CodexServer::close);
+    homes.values().forEach(Codex::close);
     existing(codex).ifPresent(Codex::close);
     existing(openCode).ifPresent(OpenCode::close);
   }
 
-  /** A program's state: not installed, or installed and signed in as it says. */
+  /**
+   * A program's state: not installed, or installed, signed in as it says, and the models it lists
+   * (none when it could not list them).
+   */
   private static <T> Access program(
-      AgentSettings.Provider provider, Optional<T> found, Asking<T> account) {
+      AgentSettings.Provider provider,
+      Optional<T> found,
+      Asking<T, String> account,
+      Asking<T, List<Catalog.Entry>> models) {
     if (found.isEmpty()) {
       return new Access(provider, false, "", "");
     }
+    String said;
     try {
-      return new Access(provider, true, account.ask(found.get()), "");
+      said = account.ask(found.get());
     } catch (IOException | RuntimeException e) {
-      return new Access(provider, true, "Could not ask: " + e.getMessage(), "");
+      said = "Could not ask: " + e.getMessage();
+    }
+    return new Access(provider, true, said, "", ids(() -> models.ask(found.get())));
+  }
+
+  /** The ids of the models {@code listed} gives, each once; none when it fails. */
+  private static List<String> ids(Callable<List<Catalog.Entry>> listed) {
+    try {
+      return listed.call().stream()
+          .map(Catalog.Entry::id)
+          .filter(id -> !id.isBlank())
+          .distinct()
+          .toList();
+    } catch (Exception e) {
+      return List.of();
     }
   }
 
@@ -239,13 +419,32 @@ public final class Backends implements AgentPort, AutoCloseable {
     } else {
       account = "No key yet";
     }
-    return new Access(provider, true, account, Access.masked(key));
+    var m = model.get();
+    var sent =
+        key.isEmpty() && m.provider() == provider && SettingsAgent.local(m)
+            ? SettingsAgent.LOCAL
+            : key;
+    var models =
+        sent.isEmpty()
+            ? List.<String>of()
+            : ids(() ->
+                Catalog.fetch(
+                    new AgentSettings(
+                        provider,
+                        sent,
+                        m.model(),
+                        m.provider() == provider ? m.baseUrl() : "",
+                        m.effort(),
+                        AgentSettings.Auth.KEY,
+                        Map.of()),
+                    () -> ""));
+    return new Access(provider, true, account, Access.masked(key), models);
   }
 
-  /** What one of a provider's programs is asked of: its account, which may block or fail. */
+  /** What one of a provider's programs is asked: its account, its models; may block or fail. */
   @FunctionalInterface
-  private interface Asking<T> {
-    String ask(T program) throws IOException;
+  private interface Asking<T, R> {
+    R ask(T program) throws IOException;
   }
 
   /**
@@ -283,6 +482,8 @@ public final class Backends implements AgentPort, AutoCloseable {
               .map(p -> {
                 var c = new ClaudeCode(p, path);
                 c.answerQuestions(true);
+                c.trustProjects(dir -> trust.claude(dir).isEmpty());
+                c.setup(setup().claudeSetup());
                 return c;
               })
               .orElse(null);
@@ -292,16 +493,16 @@ public final class Backends implements AgentPort, AutoCloseable {
 
   private synchronized Optional<Codex> codex() {
     if (codex == null) {
-      codex = found(Codex::find).map(p -> new Codex(p, path)).orElse(null);
+      codex =
+          found(Codex::find)
+              .map(p -> {
+                var c = new Codex(p, path);
+                c.trustProjects(dir -> trust.codex(dir).isEmpty());
+                return c;
+              })
+              .orElse(null);
     }
     return Optional.ofNullable(codex);
-  }
-
-  private synchronized CodexServer codexServer(Codex c) {
-    if (codexServer == null) {
-      codexServer = new CodexServer(c);
-    }
-    return codexServer;
   }
 
   private synchronized Optional<OpenCode> openCode() {

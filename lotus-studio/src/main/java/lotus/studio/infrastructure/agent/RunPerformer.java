@@ -7,6 +7,7 @@ import lotus.studio.application.Performer;
 import lotus.studio.application.agent.RunAgent;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.lsp.TrustMessage;
 
 /**
  * Runs one request: the agent reports each event as it comes, and each is fired into the inbox as
@@ -36,6 +37,10 @@ public final class RunPerformer implements Performer<RunAgent> {
   public Object perform(RunAgent request) {
     events.fire(new AgentMessage.Readiness(port.ready()));
     events.fire(new AgentMessage.Sent(request.session().id(), clock.millis()));
+    var asked = port.untrusted(request.root());
+    if (!asked.isEmpty()) {
+      events.fire(new TrustMessage.Ask(asked));
+    }
     port.run(
         request.root(),
         request.session(),

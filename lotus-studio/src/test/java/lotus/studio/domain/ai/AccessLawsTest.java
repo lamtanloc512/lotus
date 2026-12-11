@@ -2,10 +2,15 @@ package lotus.studio.domain.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import lotus.agent.scope.AgentSettings;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.AlphaChars;
+import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.NumericChars;
 import net.jqwik.api.constraints.StringLength;
 
@@ -40,5 +45,30 @@ class AccessLawsTest {
   void onlyCommandLinesSignInAndInstall(@ForAll AgentSettings.Provider p) {
     assertThat(Access.signIn(p).isEmpty()).isEqualTo(!Access.commandLine(p));
     assertThat(Access.install(p).isEmpty()).isEqualTo(!Access.commandLine(p));
+  }
+
+  @Property
+  void theModelsOfferedAreFewListedAndKeepTheOneInUse(
+      @ForAll("models") List<String> models,
+      @ForAll @IntRange(min = 1, max = 10) int most,
+      @ForAll @IntRange(min = 0, max = 12) int pick) {
+    var current = pick < models.size() ? models.get(pick) : "none";
+    var offered = Access.offered(models, current, most);
+    assertThat(offered.size()).isLessThanOrEqualTo(most);
+    assertThat(models).containsAll(offered);
+    if (models.contains(current)) {
+      assertThat(offered).contains(current);
+    }
+  }
+
+  @Provide
+  Arbitrary<List<String>> models() {
+    return Arbitraries.strings()
+        .alpha()
+        .ofMinLength(1)
+        .ofMaxLength(6)
+        .list()
+        .uniqueElements()
+        .ofMaxSize(12);
   }
 }

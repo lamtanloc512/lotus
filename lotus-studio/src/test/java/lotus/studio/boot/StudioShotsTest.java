@@ -23,6 +23,7 @@ import lotus.agent.McpStatus;
 import lotus.agent.Questions;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
 import lotus.agent.setup.Import;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.Ledger;
@@ -48,7 +49,10 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.domain.ai.Access;
+import lotus.studio.domain.ai.AiMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.extensions.ExtensionsMessage;
@@ -750,6 +754,47 @@ class StudioShotsTest {
       app.send(new SettingsMessage.Pick(Setting.Section.MODEL)).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-ai", app, text);
+      app.send(
+              new AiMessage.Checked(
+                  AgentSettings.Provider.ANTHROPIC,
+                  Result.ok(
+                      new Access(
+                          AgentSettings.Provider.ANTHROPIC,
+                          true,
+                          "Key kept in Lotus Studio's folder",
+                          Access.masked("sk-ant-api03-shot-key-wxyz"),
+                          List.of(
+                              "claude-opus-4-1",
+                              "claude-sonnet-4-5",
+                              "claude-haiku-4-5",
+                              "claude-3-7-sonnet-latest")))))
+          .settle();
+      app.send(new SettingsMessage.Set(Model.MODEL, "claude-sonnet-4-5")).settle();
+      app.scroll(700, 450, 600).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-ai-models", app, text);
+      app.send(new SettingsMessage.Set(Model.PROVIDER, "opencode")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      app.send(
+              new AiMessage.Checked(
+                  AgentSettings.Provider.OPENCODE,
+                  Result.ok(
+                      new Access(
+                          AgentSettings.Provider.OPENCODE,
+                          true,
+                          "Signed in (Personal)",
+                          "",
+                          List.of(
+                              "opencode/gpt-5",
+                              "opencode/claude-sonnet-4-5",
+                              "anthropic/claude-sonnet-4-5",
+                              "openai/gpt-5-codex")))))
+          .settle();
+      app.send(new SettingsMessage.Set(Model.MODEL, "opencode/gpt-5")).settle();
+      app.scroll(700, 450, 600).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-ai-opencode", app, text);
+      app.send(new SettingsMessage.Set(Model.PROVIDER, "anthropic")).settle();
       app.send(new SettingsMessage.Pick(Setting.Section.AGENT)).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-agent", app, text);

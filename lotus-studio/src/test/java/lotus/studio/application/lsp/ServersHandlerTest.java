@@ -316,4 +316,20 @@ class ServersHandlerTest {
     var shown = trust.update(waiting, new TrustMessage.Show(List.of(q))).state();
     assertThat(shown.lsp().trust().asked()).containsExactly(q);
   }
+
+  @Example
+  void anAgentsFilesAreAskedAboutAndTrustingThemLeavesTheServersRunning() {
+    var file = Path.of("/p/.mcp.json");
+    var q =
+        new Trust.Question(
+            Trust.Source.of(file, "{}"), List.of(new Trust.Program("MCP server s", "node s.js")));
+    var asked = trust.update(start(), new TrustMessage.Ask(List.of(q))).state();
+    assertThat(asked.lsp().trust().asked()).containsExactly(q);
+    var written = trust.update(asked, new TrustMessage.Granted(List.of(q), Result.ok(true)));
+    assertThat(sent(written)).isEmpty();
+    var settings = start().settingsPage(Optional.of(SettingsPage.OPENED));
+    var waiting = trust.update(settings, new TrustMessage.Ask(List.of(q))).state();
+    assertThat(waiting.lsp().trust().open()).isFalse();
+    assertThat(waiting.toasts().shown()).hasSize(1);
+  }
 }

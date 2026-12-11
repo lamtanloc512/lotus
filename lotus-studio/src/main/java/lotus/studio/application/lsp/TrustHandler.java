@@ -12,6 +12,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.toasts.Notify;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.ProjectFiles;
 import lotus.studio.domain.lsp.LspMessage;
 import lotus.studio.domain.lsp.Trust;
 import lotus.studio.domain.lsp.TrustMessage;
@@ -49,6 +50,14 @@ public final class TrustHandler implements Handler<TrustMessage> {
         }
         yield out;
       }
+      case TrustMessage.Ask(var questions) -> {
+        var out = Next.<Studio, Message>of(s);
+        for (var q : questions) {
+          var next = ask(out.state(), q, false);
+          out = Next.of(next.state(), out.cmd().combine(next.cmd()));
+        }
+        yield out;
+      }
       case TrustMessage.NotNow(var questions) ->
           Next.of(s.lsp(s.lsp().trust(t.decline(questions))));
       case TrustMessage.Grant(var questions) ->
@@ -59,7 +68,10 @@ public final class TrustHandler implements Handler<TrustMessage> {
                   r -> new TrustMessage.Granted(questions, r)));
       case TrustMessage.Granted(var questions, var written) ->
           written.fold(
-              ok -> Next.of(s, Requests.send(new LspMessage.Restart())),
+              ok ->
+                  questions.stream().allMatch(q -> ProjectFiles.agents(q.source().file()))
+                      ? Next.of(s)
+                      : Next.of(s, Requests.send(new LspMessage.Restart())),
               why -> Notify.show(s, Kit.Tone.ERROR, "Could not trust the project's settings", why));
     };
   }

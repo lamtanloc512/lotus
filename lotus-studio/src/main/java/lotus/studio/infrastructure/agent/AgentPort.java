@@ -2,13 +2,16 @@ package lotus.studio.infrastructure.agent;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentSettings;
 import lotus.studio.domain.ai.Access;
+import lotus.studio.domain.lsp.Trust;
 
 /**
  * The coding agent as the window sees it: whether a model is ready, one request run, a request
@@ -104,5 +107,34 @@ public interface AgentPort {
    */
   default Access forgetKey(AgentSettings.Provider provider) throws IOException {
     throw new IOException("This agent keeps no keys");
+  }
+
+  /**
+   * Begins signing in to the OpenCode account through OpenCode's own server, and answers the page
+   * to finish it in. The account's keys stay with OpenCode.
+   *
+   * @throws IOException if OpenCode is not here or gave no page
+   */
+  default SignIn.Attempt openCodeSignIn() throws IOException {
+    throw new IOException("OpenCode is not set up here");
+  }
+
+  /**
+   * Waits until {@code attempt} ends in the browser, at most ten minutes, then cancels it, and
+   * answers how it ended. Blocks; call it from a {@code Cmd}.
+   *
+   * @throws IOException if OpenCode cannot be asked, or the wait was stopped
+   */
+  default SignIn.Status openCodeSignedIn(SignIn.Attempt attempt) throws IOException {
+    throw new IOException("OpenCode is not set up here");
+  }
+
+  /**
+   * What to ask the user before a run in {@code root} loads the folder's own agent files (hooks,
+   * MCP servers, tools allowed without asking): the files that run something and are not trusted as
+   * they are now. Until they are, a run loads only the user's own settings. Reads the disk.
+   */
+  default List<Trust.Question> untrusted(Path root) {
+    return List.of();
   }
 }

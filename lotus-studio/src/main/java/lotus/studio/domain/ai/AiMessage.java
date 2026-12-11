@@ -28,8 +28,21 @@ public sealed interface AiMessage extends Message {
   /** Forget the key kept for {@code provider}. */
   record ForgetKey(AgentSettings.Provider provider) implements AiMessage {}
 
-  /** Sign {@code provider} in, in a terminal tab, then ask again how it stands. */
+  /**
+   * Sign {@code provider} in: OpenCode through its own server, its page opened in the browser; the
+   * other command lines in a terminal tab, then ask again how it stands.
+   */
   record SignIn(AgentSettings.Provider provider) implements AiMessage {}
+
+  /** OpenCode's sign-in begun, with the page to finish it in, or why it could not begin. */
+  record OpenCodeStarted(Result<lotus.agent.opencode.SignIn.Attempt> attempt)
+      implements AiMessage {}
+
+  /** How OpenCode's sign-in ended, or why that could not be told. */
+  record OpenCodeEnded(Result<lotus.agent.opencode.SignIn.Status> status) implements AiMessage {}
+
+  /** Give OpenCode a provider's own key, in a terminal tab where OpenCode asks for it. */
+  record OpenCodeProviders() implements AiMessage {}
 
   /** Install {@code provider}'s program in a terminal tab, then ask again how it stands. */
   record Install(AgentSettings.Provider provider) implements AiMessage {}

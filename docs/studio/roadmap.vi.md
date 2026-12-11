@@ -107,7 +107,12 @@ lưu hay quên key (`KeyFile`, `~/.lotus-studio/agent.properties`, chỉ bạn �
 trường được ưu tiên, luôn bị che khi hiện ra), với công cụ dòng lệnh thì cho biết đã cài chưa, kèm
 Install và Sign in trong một tab terminal. Mục Agent (`AgentSectionSettings`) được hàm thuần `Working`
 đọc thành chế độ mà session mới bắt đầu và tuỳ chọn của engine (số bước, đọc chỉ dẫn, nhắc plan, các
-lệnh chạy không cần hỏi, lúc nào tóm tắt, sandbox); project không đặt được hai mục này.
+lệnh chạy không cần hỏi, lúc nào tóm tắt, sandbox); project không đặt được hai mục này. Mỗi lần chạy
+được giao kho setup (Claude Code nhận các cờ, Codex nhận `CODEX_HOME`, agent AgentScope nhận các MCP
+server đang bật cho Studio), file agent riêng của project (`.claude`, `.mcp.json`, `.codex`) chỉ được
+nạp khi đã được tin tưởng, qua cùng câu hỏi dùng cho `servers.json` của project
+(`domain.agent.ProjectFiles`), và mục AI đưa ra các model của provider dưới dạng nút. Ảnh:
+`studio-settings-ai`, `studio-settings-agent`.
 
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
 được, bản review cả session do agent viết, phần còn lại của các lệnh agent trong palette, câu hỏi

@@ -1,5 +1,7 @@
 package lotus.studio.domain.ai;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.codex.Codex;
@@ -9,20 +11,32 @@ import lotus.agent.scope.AgentSettings;
 /**
  * What the AI page knows of one provider: whether its program is on this machine (always for the
  * services reached over HTTPS), the account it is signed in with as it says so, and the key kept
- * for it, masked. Value type.
+ * for it, masked, and the models it offers. Value type.
  *
  * @param provider whom it is about
  * @param installed whether the provider can run here
  * @param account the account's state in the provider's words, or {@code ""} for none to tell
  * @param key the kept key with all but its ends hidden, or {@code ""} when none is kept
+ * @param models the models the provider offers, by the name a run is given, as it listed them;
+ *     empty when it could not be asked
  */
 public record Access(
-    AgentSettings.Provider provider, boolean installed, String account, String key) {
+    AgentSettings.Provider provider,
+    boolean installed,
+    String account,
+    String key,
+    List<String> models) {
 
   public Access {
     Objects.requireNonNull(provider, "provider");
     Objects.requireNonNull(account, "account");
     Objects.requireNonNull(key, "key");
+    models = List.copyOf(models);
+  }
+
+  /** As told with no list of models. */
+  public Access(AgentSettings.Provider provider, boolean installed, String account, String key) {
+    this(provider, installed, account, key, List.of());
   }
 
   /** Whether {@code p} runs on a command line this machine must have, rather than a key. */
@@ -51,6 +65,7 @@ public record Access(
 
   /**
    * The line a terminal runs to sign {@code p} in, or {@code ""} for a provider reached by a key.
+   * OpenCode's gives it a provider's own key; its own account signs in through its server.
    */
   public static String signIn(AgentSettings.Provider p) {
     return switch (p) {
@@ -83,5 +98,22 @@ public record Access(
       case CODEX -> "Codex";
       case OPENCODE -> "OpenCode";
     };
+  }
+
+  /**
+   * The models the page offers as buttons: the first {@code most} of {@code models} in their order,
+   * with {@code current} kept among them when the provider lists it. Laws: never more than {@code
+   * most} (when {@code most} is at least one); every one offered is listed; the current model, when
+   * listed, is offered.
+   */
+  public static List<String> offered(List<String> models, String current, int most) {
+    if (most < 1) {
+      return List.of();
+    }
+    var out = new ArrayList<>(models.stream().limit(most).toList());
+    if (models.contains(current) && !out.contains(current)) {
+      out.set(out.size() - 1, current);
+    }
+    return List.copyOf(out);
   }
 }

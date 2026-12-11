@@ -14,14 +14,16 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
 
 /**
  * The AI section's own rows, under its settings: how the chosen provider stands on this machine. A
  * service reached by a key shows the key kept (masked), a field to paste another and buttons to
  * save or forget it; a command line shows whether it is installed (with an Install button that runs
- * its install line in a terminal) and the account it is signed in with (with Sign in). Pure view of
- * {@link SettingsPage.AiPage}.
+ * its install line in a terminal) and the account it is signed in with (with Sign in; OpenCode's in
+ * the browser, with a row to give it a provider's own key). Pure view of {@link
+ * SettingsPage.AiPage}.
  */
 final class AiSection {
 
@@ -40,7 +42,48 @@ final class AiSection {
     } else {
       out.addAll(keyed(p, known.orElse(null), asking, ai.key(), k));
     }
+    known
+        .filter(a -> !asking && !a.models().isEmpty())
+        .ifPresent(a -> out.add(models(a, Model.of(s.inUse()).model(), k)));
     return out;
+  }
+
+  /** The most models offered as buttons; the rest are typed in the Model field. */
+  static final int MOST = 40;
+
+  /**
+   * The models the provider lists, one button each, the one in use marked; a press names it in the
+   * Model setting. A command line also offers its own default, an empty Model.
+   */
+  private static Node<Message> models(Access a, String current, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var buttons = new ArrayList<Node.Keyed<Message>>();
+    if (Access.commandLine(a.provider())) {
+      buttons.add(choice("Default", "", current.isBlank(), k).key("default"));
+    }
+    for (var id : Access.offered(a.models(), current, MOST)) {
+      buttons.add(choice(id, id, id.equals(current), k).key("m:" + id));
+    }
+    var more = a.models().size() - Math.min(a.models().size(), MOST);
+    return SettingsView.block(
+        k,
+        "Models",
+        "What "
+            + Access.name(a.provider())
+            + " offers now"
+            + (a.provider() == AgentSettings.Provider.OPENCODE ? ", as provider/model" : "")
+            + "; a press names it above."
+            + (more > 0 ? " " + more + " more: type the name in the Model field." : ""),
+        ui.row(buttons).wraps().gap(t.space(1)));
+  }
+
+  private static Node.Box<Message> choice(String label, String value, boolean on, Kit<Message> k) {
+    return k.button(
+        label,
+        (Message) new SettingsMessage.Set(Model.MODEL, value),
+        on ? Kit.Variant.SECONDARY : Kit.Variant.GHOST,
+        Kit.Size.SM);
   }
 
   private static List<Node<Message>> program(
@@ -81,6 +124,10 @@ final class AiSection {
                 + " is installed; requests run on it, with the model above or, left empty, its"
                 + " own default.",
             check(p, k)));
+    if (p == AgentSettings.Provider.OPENCODE) {
+      out.addAll(openCode(a, k));
+      return out;
+    }
     out.add(
         SettingsView.row(
             k,
@@ -89,6 +136,42 @@ final class AiSection {
             k.button(
                 "Sign in", (Message) new AiMessage.SignIn(p), Kit.Variant.SECONDARY, Kit.Size.SM)));
     return out;
+  }
+
+  /**
+   * OpenCode's account, signed in through its own server with the page in the browser, and the
+   * providers' own keys it can keep, given in a terminal.
+   */
+  private static List<Node<Message>> openCode(Access a, Kit<Message> k) {
+    var p = AgentSettings.Provider.OPENCODE;
+    boolean in = a.account().startsWith("Signed in");
+    var said = a.account().isBlank() ? "OpenCode did not say" : a.account();
+    return List.of(
+        SettingsView.row(
+            k,
+            "Account",
+            said
+                + ". OpenCode's own server runs the agent with its own tools and signs in by"
+                + " itself, with your OpenCode Console account: the page opens in your browser,"
+                + " and Lotus Studio never sees the account's keys. OpenCode reads its own MCP"
+                + " servers and skills.",
+            k.button(
+                in ? "Sign in again" : "Sign in to OpenCode",
+                (Message) new AiMessage.SignIn(p),
+                in ? Kit.Variant.GHOST : Kit.Variant.SECONDARY,
+                Kit.Size.SM)),
+        SettingsView.row(
+            k,
+            "Providers",
+            "OpenCode can also run on your own key for Anthropic, OpenAI and others, kept by"
+                + " OpenCode: "
+                + Access.signIn(p)
+                + ", in a terminal.",
+            k.button(
+                "Add a provider",
+                (Message) new AiMessage.OpenCodeProviders(),
+                Kit.Variant.GHOST,
+                Kit.Size.SM)));
   }
 
   private static List<Node<Message>> keyed(

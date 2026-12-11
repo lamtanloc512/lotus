@@ -2,13 +2,16 @@ package lotus.studio.infrastructure.agent;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.McpServers;
 import lotus.agent.Replay;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentOptions;
@@ -33,6 +36,9 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private final KeyFile keys;
   private final Supplier<Model> model;
   private final Supplier<AgentOptions> options;
+  private final Function<Path, McpServers.Read> mcp;
+  private final Supplier<Map<String, String>> environment;
+  private final Map<Key, List<String>> problems = new HashMap<>();
   private final Map<Key, Agents> agents = new HashMap<>();
 
   /** A folder, the model run in it, the key it sends and how it works: one agent each. */
@@ -51,9 +57,24 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
    * @param options how the agent works now, as the Agent page of the settings says
    */
   public SettingsAgent(KeyFile keys, Supplier<Model> model, Supplier<AgentOptions> options) {
+    this(keys, model, options, root -> new McpServers.Read(List.of(), List.of()), Map::of);
+  }
+
+  /**
+   * As above, each agent connected to the MCP servers {@code mcp} reads for its folder, which run
+   * with {@code environment}.
+   */
+  public SettingsAgent(
+      KeyFile keys,
+      Supplier<Model> model,
+      Supplier<AgentOptions> options,
+      Function<Path, McpServers.Read> mcp,
+      Supplier<Map<String, String>> environment) {
     this.keys = keys;
     this.model = model;
     this.options = options;
+    this.mcp = mcp;
+    this.environment = environment;
   }
 
   @Override
@@ -77,8 +98,14 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
               false));
       return;
     }
-    agent(root)
-        .run(session.id(), key(root, session.id()), request, replay(session, request), mode, emit);
+    var a = agent(root);
+    var said = said(root);
+    if (!said.isEmpty()) {
+      emit.accept(
+          new AgentEvent.Note(
+              "Some of your agent settings could not be used: " + String.join("; ", said)));
+    }
+    a.run(session.id(), key(root, session.id()), request, replay(session, request), mode, emit);
   }
 
   @Override
@@ -167,19 +194,38 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private synchronized Agents agent(Path root) {
     var m = model.get();
     return agents.computeIfAbsent(
-        new Key(root.toAbsolutePath().normalize(), m, usedKey(m), options.get()),
-        k ->
-            Agents.of(
-                k.root(),
-                new AgentSettings(
-                    m.provider(),
-                    k.secret(),
-                    m.model(),
-                    m.baseUrl(),
-                    m.effort(),
-                    AgentSettings.Auth.KEY,
-                    Map.of()),
-                k.options()));
+        key(root, m),
+        k -> {
+          var made =
+              Agents.of(
+                  k.root(),
+                  new AgentSettings(
+                      m.provider(),
+                      k.secret(),
+                      m.model(),
+                      m.baseUrl(),
+                      m.effort(),
+                      AgentSettings.Auth.KEY,
+                      Map.of()),
+                  k.options());
+          var env = environment.get();
+          made.environment(env);
+          var read = mcp.apply(k.root());
+          var all = new ArrayList<>(read.problems());
+          all.addAll(made.connect(read.servers(), env));
+          problems.put(k, all);
+          return made;
+        });
+  }
+
+  private Key key(Path root, Model m) {
+    return new Key(root.toAbsolutePath().normalize(), m, usedKey(m), options.get());
+  }
+
+  /** What the agent on {@code root} could not use, said once: empty after the first ask. */
+  private synchronized List<String> said(Path root) {
+    var out = problems.remove(key(root, model.get()));
+    return out == null ? List.of() : out;
   }
 
   /** Whether AgentScope runs {@code provider}: its own models, not a command line's. */
