@@ -64,7 +64,16 @@ import org.junit.jupiter.api.Test;
  */
 abstract class ParityTest {
 
-  static final Size WINDOW = Size.of(1200, 800);
+  /**
+   * The window both apps open in: 1200×800, or {@code -Dlotus.parity.window=WIDTHxHEIGHT} for
+   * larger shots.
+   */
+  static final Size WINDOW = window(System.getProperty("lotus.parity.window", "1200x800"));
+
+  private static Size window(String size) {
+    var parts = size.split("x");
+    return Size.of(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]));
+  }
 
   @Inject StudioHome home;
   @Inject Instance<Program<Studio, Message>> programs;
