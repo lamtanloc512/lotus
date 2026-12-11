@@ -21,6 +21,12 @@ final class Fixture {
   /** A file with an entry point and a test, so the editor's gutter has run buttons. */
   static final String RUNNABLE = "src/demo/Main.java";
 
+  /** A file holding a merge conflict, so the editor shows its sides and buttons. */
+  static final String CONFLICT = "src/demo/Merge.java";
+
+  /** What the search scene types into the Search page's files to include and to exclude. */
+  static final String INCLUDE = "src/**/*.java", EXCLUDE = "**/Main.java";
+
   /** What the terminal scene runs: the same lines in both apps. */
   static final String TASK = "printf 'Compiling 3 files\\n\\033[32mBUILD SUCCESS\\033[0m\\n'";
 
@@ -168,6 +174,21 @@ final class Fixture {
         }
         """);
     Files.writeString(root.resolve("NOTES.md"), "new\n");
+    Files.writeString(
+        root.resolve(CONFLICT),
+        """
+        package demo;
+
+        /** Greets in the words both branches chose. */
+        class Merge {
+        <<<<<<< HEAD
+          String greeting = "hello";
+        =======
+          String greeting = "hi";
+          String farewell = "bye";
+        >>>>>>> feature
+        }
+        """);
     return root;
   }
 

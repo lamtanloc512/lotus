@@ -70,21 +70,9 @@ public final class SearchView {
     var o = p.options();
     var options =
         k.segmented(
-            k.segment(
-                "Aa",
-                o.matchCase(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE),
-                Kit.Size.SM),
-            k.segment(
-                "ab",
-                o.wholeWord(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD),
-                Kit.Size.SM),
-            k.segment(
-                ".*",
-                o.regex(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX),
-                Kit.Size.SM));
+            k.segment("Aa", o.matchCase(), (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE)),
+            k.segment("Word", o.wholeWord(), (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD)),
+            k.segment(".*", o.regex(), (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX)));
     var replace =
         ui.row(
                 k.input(
@@ -100,7 +88,7 @@ public final class SearchView {
                     (Message) new ProjectSearchMessage.ReplaceAll(),
                     Kit.Variant.SECONDARY,
                     Kit.Size.SM))
-            .gap(t.space(1))
+            .gap(t.space(2))
             .align(Align.CENTER);
     var include =
         k.input(p.include(), "Files to include", ProjectSearchMessage.Include::new, Kit.Size.SM)
@@ -126,9 +114,9 @@ public final class SearchView {
                 k.text(ProjectSearchRules.summary(p), Type.XS)
                     .color(
                         p.phase() instanceof Phase.Failed ? t.destructive() : t.mutedForeground())
-                    .maxLines(2))
+                    .maxLines(1))
             .gap(t.space(2))
-            .padding(Insets.symmetric(t.space(1), t.space(2)));
+            .padding(Insets.symmetric(t.space(1), t.space(3)));
     var list =
         ui.column(rows(p, s.folder().root(), k))
             .padding(Insets.symmetric(t.space(1), t.space(1)))

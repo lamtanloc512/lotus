@@ -80,6 +80,16 @@ public final class PadParity {
     return new Pad.Open(file);
   }
 
+  /** Types {@code text} into the Search page's files to include. */
+  public static Pad.Msg include(String text) {
+    return new ProjectSearch.Include(text);
+  }
+
+  /** Types {@code text} into the Search page's files to exclude. */
+  public static Pad.Msg exclude(String text) {
+    return new ProjectSearch.Exclude(text);
+  }
+
   /** Unfolds or folds {@code folder} in the folder panel. */
   public static Pad.Msg toggle(Path folder) {
     return new Pad.Toggle(folder);
