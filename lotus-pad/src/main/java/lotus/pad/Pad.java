@@ -1307,6 +1307,7 @@ public final class Pad {
           Palette.Msg,
           ThemePicker.Msg,
           TitlePickers.Msg,
+          SessionHeader.Msg,
           Customize.Msg,
           McpForm.Msg,
           SetupView.Msg,
@@ -1322,6 +1323,7 @@ public final class Pad {
           WatchEnded,
           Menus.Msg,
           Projects.Msg,
+          Sidebar.Msg,
           FindBar.Msg,
           Changes.Msg,
           FileGit.Msg,
@@ -1353,7 +1355,9 @@ public final class Pad {
           Workbench.Msg,
           Decor.Msg,
           Pictures.Msg,
-          Runnables.Msg {}
+          Runnables.Msg,
+          TrajectoryView.Msg,
+          StatisticsView.Msg {}
 
   /** Ask for a folder to show in the panel (⌘O). */
   public record OpenFolder() implements Msg {}
@@ -2417,7 +2421,7 @@ public final class Pad {
                   },
                   r -> new WindowDone()));
       case WindowDone() -> Next.of(model);
-      default -> Harness.followed(model, step(model, msg, env), env);
+      default -> Sidebar.observed(model, Harness.followed(model, step(model, msg, env), env));
     };
   }
 
@@ -2436,6 +2440,7 @@ public final class Pad {
       case Palette.Msg x -> Palette.update(m, x, env);
       case ThemePicker.Msg x -> ThemePicker.update(m, x, env);
       case TitlePickers.Msg x -> TitlePickers.update(m, x, env);
+      case SessionHeader.Msg x -> SessionHeader.update(m, x, env);
       case Customize.Msg x -> Customize.update(m, x, env);
       case McpForm.Msg x -> McpForm.update(m, x, env);
       case SetupView.Msg x -> SetupView.update(m, x, env);
@@ -2651,6 +2656,7 @@ public final class Pad {
       case Watched(), WatchEnded _ -> Next.of(m);
       case Menus.Msg f -> Menus.update(m, f, env);
       case Projects.Msg p -> Projects.update(m, p, env);
+      case Sidebar.Msg x -> Sidebar.update(m, x, env);
       case Tree.Msg t -> Tree.update(m, t);
       case Changes.Msg g -> Changes.update(m, g, env);
       case GitPanel.Msg g -> GitPanel.update(m, g, env);
@@ -2666,6 +2672,17 @@ public final class Pad {
       case Crumbs.Msg x -> Crumbs.update(m, x);
       case Pictures.Msg x -> Pictures.update(m, x);
       case Runnables.Msg x -> Runnables.update(m, x, env);
+      case TrajectoryView.Open o -> {
+        var opened = TrajectoryView.update(m, o);
+        var shown =
+            SessionHeader.update(
+                opened.state(),
+                new SessionHeader.ShowTab(o.session(), SessionHeader.Tab.CHAT),
+                env);
+        yield Next.of(shown.state(), opened.cmd().combine(shown.cmd()));
+      }
+      case TrajectoryView.Msg x -> TrajectoryView.update(m, x);
+      case StatisticsView.Msg x -> StatisticsView.update(m, x);
       case Decor.Msg x -> Decor.update(m, x, env);
       case Problems.Msg x -> Problems.update(m, x);
       case Saves.Msg x -> Saves.update(m, x, env);

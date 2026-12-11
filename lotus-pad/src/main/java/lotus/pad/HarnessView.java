@@ -86,157 +86,9 @@ final class HarnessView {
   // ---- side panel
   // --------------------------------------------------------------------------------
 
-  /** The height and corners of the sidebar's New Session button. */
-  static final float NEW_SESSION_HEIGHT = 36, NEW_SESSION_RADIUS = 10;
-
-  /**
-   * The Agent view's sidebar (ADR 0114): a New Session button, then the projects, each with its
-   * branch, its worktrees when opened, and its sessions under it ({@link ProjectSessions}), then
-   * the bots. It lies on {@link ChatLook#sidebar}, which {@link PadView} gives its panel.
-   */
+  /** The Agent view's sidebar ({@link Sidebar}, ADR 0124). */
   static Node<Pad.Msg> sidebar(Pad.Model m, Kit<Pad.Msg> k) {
-    var ui = k.ui();
-    var t = k.theme();
-    var look = ChatLook.of(t);
-    var start =
-        k.item(
-                Kit.Size.LG,
-                false,
-                List.of(
-                    ui.spacer(),
-                    k.icon(Icons.CIRCLE_PLUS, 16).color(look.ink()),
-                    k.text("New Session", Type.SM)
-                        .fontWeight(FontWeight.MEDIUM)
-                        .color(look.ink())
-                        .noWrap(),
-                    ui.spacer()))
-            .height(NEW_SESSION_HEIGHT * t.textScale())
-            .radius(NEW_SESSION_RADIUS)
-            .border(1, t.border())
-            .background(look.page())
-            .onPress(new Harness.NewSession())
-            .access(Access.of(Role.BUTTON).label("New Session"));
-    var header =
-        ui.row(
-                section(k, "Projects"),
-                ui.spacer(),
-                k.iconButton(Icons.PLUS, new Projects.Add(), Kit.Size.XS, "Add Project"))
-            .align(Align.CENTER)
-            .height(t.space(9))
-            .padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
-    var list =
-        ui.column(projects(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-    var botsHeader =
-        ui.row(
-                section(k, "Bots"),
-                ui.spacer(),
-                k.iconButton(Icons.PLUS, new Crews.NewBot(), Kit.Size.XS, "New bot"))
-            .align(Align.CENTER)
-            .height(t.space(9))
-            .padding(Insets.of(t.space(2), t.space(2), 0, t.space(3)));
-    var bots =
-        ui.column(Crews.panel(m, k)).gap(t.space(0.25f)).padding(Insets.symmetric(0, t.space(2)));
-    return ui.column(
-            ui.column(start).padding(Insets.of(t.space(3), t.space(3), 0, t.space(3))),
-            header,
-            ui.column(list, botsHeader, bots).grow(1).scrollY())
-        .width(m.prefs().sidebar(m.harness().view()))
-        .background(look.sidebar());
-  }
-
-  /**
-   * The projects: each folder with its branch when it is a git repository, and its other worktrees
-   * under it when opened. The folder the editor and new sessions work in is the selected row.
-   */
-  private static List<Node.Keyed<Pad.Msg>> projects(Pad.Model m, Kit<Pad.Msg> k) {
-    var ui = k.ui();
-    var t = k.theme();
-    var p = m.projects();
-    var activeProject = p.owner(m.root()).orElse(m.root());
-    var rows = new ArrayList<Node.Keyed<Pad.Msg>>();
-    for (var root : p.roots()) {
-      var git = Optional.ofNullable(p.git().get(root));
-      boolean several = git.map(g -> g.worktrees().size() > 1).orElse(false);
-      boolean open = p.expanded().contains(root);
-      var name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
-      Node<Pad.Msg> lead =
-          several
-              ? k.iconButton(
-                  open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT,
-                  new Projects.Toggle(root),
-                  Kit.Size.XS)
-              : k.slot(k.icon(Icons.FOLDER, 14).color(t.mutedForeground()));
-      var branch = git.map(g -> g.at(root).label()).orElse("");
-      boolean selected = m.root().equals(root) || !open && activeProject.equals(root);
-      rows.add(projectRow(k, lead, name, branch, selected, root, true).key(root.toString()));
-      var sessions = ProjectSessions.rows(m, root, k);
-      if (several && open) {
-        for (var w : git.get().worktrees()) {
-          if (w.path().equals(root)) {
-            continue;
-          }
-          var wname =
-              w.path().getFileName() == null
-                  ? w.path().toString()
-                  : w.path().getFileName().toString();
-          var indent = k.slot(k.icon(Icons.GIT_BRANCH, 13).color(t.mutedForeground()));
-          rows.add(
-              ui.row(
-                      ui.row().width(t.space(4)),
-                      projectRow(
-                              k,
-                              indent,
-                              wname,
-                              w.label(),
-                              m.root().equals(w.path()),
-                              w.path(),
-                              false)
-                          .grow(1))
-                  .key("worktree:" + w.path()));
-        }
-      }
-      rows.addAll(sessions);
-    }
-    return rows;
-  }
-
-  private static Node.Box<Pad.Msg> projectRow(
-      Kit<Pad.Msg> k,
-      Node<Pad.Msg> lead,
-      String name,
-      String branch,
-      boolean selected,
-      Path folder,
-      boolean root) {
-    var ui = k.ui();
-    var t = k.theme();
-    var label =
-        k.text(name, Type.SM).color(selected ? t.foreground() : t.mutedForeground()).maxLines(1);
-    Node<Pad.Msg> chip =
-        branch.isEmpty()
-            ? ui.row() // the branch, in the code font, after the name
-            : ui.row(
-                    k.icon(Icons.GIT_BRANCH, 12).color(t.mutedForeground()),
-                    k.text(branch, Type.XS)
-                        .color(t.mutedForeground())
-                        .fontFamily(t.fonts().mono())
-                        .maxLines(1)
-                        .maxWidth(t.space(30))) // a long branch gives way to the folder's name
-                .gap(t.space(1))
-                .align(Align.CENTER);
-    return ProjectSessions.shaped(
-            k.item(
-                Kit.Size.DEFAULT,
-                false,
-                List.of(
-                    lead, (selected ? label.fontWeight(FontWeight.MEDIUM) : label).grow(1), chip)),
-            k)
-        .onPress(new Projects.Open(folder))
-        .onContextMenu(a -> new Menus.ShowMenu(new Menus.Project(folder, root), a));
-  }
-
-  private static Node<Pad.Msg> section(Kit<Pad.Msg> k, String name) {
-    return k.text(name, Type.SM).color(ChatLook.of(k.theme()).muted());
+    return Sidebar.view(m, k);
   }
 
   private static String totals(List<FileChange> changes) {
@@ -353,12 +205,127 @@ final class HarnessView {
             .align(Align.CENTER)
             .grow(1)
             .scrollY(ScrollAnchor.END);
+    var agent = SessionHeader.shown(m, s);
+    Node.Keyed<Pad.Msg> chat =
+        agent
+            .map(a -> agentColumn(m, s, a, k).key("agent-" + a.id()))
+            .orElseGet(() -> transcript.key("transcript-" + s.id()));
     // what went wrong or finished shows as a notification in the corner, not as a line here
     return ui.column(
             header(m, k).key("header"),
-            transcript.key("transcript-" + s.id()),
-            composer(m, k).key("composer"))
+            SessionHeader.body(m, s, ui.column(List.of(chat)).grow(1), k).key("reading-" + s.id()),
+            agent.isPresent()
+                ? readOnly(s, agent.get(), k).key("read-only")
+                : composer(m, k).key("composer"))
         .grow(1);
+  }
+
+  /**
+   * Sub-agent {@code a} of session {@code s} in the session's column (ADR 0124): its task as the
+   * request, its own steps drawn as the session's are, and what it does now; the session's approval
+   * and question cards when what they ask is its own. Nothing else of it takes input.
+   */
+  private static Node.Box<Pad.Msg> agentColumn(
+      Pad.Model m, Session s, Session.SubAgent a, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var h = m.harness();
+    var own = a.session();
+    var elapsed = a.seconds() == 0 ? Optional.<Integer>empty() : Optional.of(a.seconds());
+    var children = new ArrayList<Node<Pad.Msg>>();
+    if (!a.task().isBlank()) {
+      children.add(task(a.task().strip(), h.layout().root(s.id(), m.root()), k).key("task"));
+    }
+    children.add(rows(m, own, elapsed, Optional.empty(), k));
+    var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
+    if (own.items().isEmpty() && a.state() == Session.AgentState.RUNNING) {
+      keyed.add(k.text("Starting…", Type.SM).color(t.mutedForeground()).key("starting"));
+    }
+    if (s.phase() == Session.Phase.ASKING && asksFor(s, a)) {
+      var asked = QuestionCard.asked(s);
+      if (!asked.isEmpty()) {
+        keyed.add(
+            entering(QuestionCard.view(asked, h.layout().chat(), h.draft().isEmpty(), k), k)
+                .key("questions"));
+      }
+      if (asked.size() < s.asking().size() || s.asking().isEmpty()) {
+        keyed.add(entering(approval(s, k), k).key("asking"));
+      }
+    } else if (SessionHeader.working(a)
+        && own.phase() != Session.Phase.ASKING
+        && !lives(own)
+        && !own.items().isEmpty()) {
+      keyed.add(
+          entering(working(own, elapsed, m.prefs().options().text(GitAiSettings.SPINNER), k), k)
+              .key("working"));
+    }
+    children.addAll(keyed);
+    return ui.column(
+            new Node.Box<>(Axis.COLUMN, children, Style.empty(), List.of())
+                .gap(GAP)
+                .maxWidth(COLUMN + 2 * t.space(6))
+                .padding(Insets.symmetric(t.space(6), t.space(6)))
+                .selectable()
+                .windowed())
+        .align(Align.CENTER)
+        .grow(1)
+        .scrollY(ScrollAnchor.END);
+  }
+
+  /** Whether what session {@code s} asks the user is asked by sub-agent {@code a} or its own. */
+  private static boolean asksFor(Session s, Session.SubAgent a) {
+    for (var tool : s.asking()) {
+      var owner = SubAgentsView.owner(s, tool.call());
+      if (owner.isPresent() && a.holds(owner.get().id())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A sub-agent's task as a request in its bubble, on the right, as the user's are drawn. */
+  private static Node.Box<Pad.Msg> task(String text, Path root, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    float share = 2f / 3f;
+    return ui.row(
+        ui.row().grow(1 - share),
+        ui.row(
+                ui.spacer(),
+                said(text, root, k)
+                    .padding(Insets.symmetric(10, 16))
+                    .radius(20)
+                    .background(ChatLook.of(k.theme()).bubble()))
+            .width(0)
+            .grow(share));
+  }
+
+  /**
+   * In the composer's place while a sub-agent is shown: its conversation is read-only, and the way
+   * back to the session's.
+   */
+  private static Node.Box<Pad.Msg> readOnly(Session s, Session.SubAgent a, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var look = ChatLook.of(t);
+    return ui.column(
+            ui.row(
+                    k.icon(Icons.EYE, 14).color(look.muted()),
+                    k.text(a.label() + "'s own conversation, read-only", Type.SM)
+                        .color(look.muted())
+                        .maxLines(1)
+                        .giveUp(1),
+                    ui.spacer(),
+                    k.button(
+                        "Back to the session",
+                        new SessionHeader.ShowRoot(s.id()),
+                        Kit.Variant.OUTLINE,
+                        Kit.Size.SM))
+                .gap(t.space(2))
+                .align(Align.CENTER)
+                .maxWidth(COLUMN)
+                .padding(Insets.symmetric(0, t.space(6))))
+        .align(Align.CENTER)
+        .padding(Insets.of(t.space(2), 0, t.space(4), 0));
   }
 
   /**
@@ -1498,14 +1465,15 @@ final class HarnessView {
       "The agent does not remember this conversation by itself any more: your next message"
           + " gives it what was said and done so far.";
 
-  /** The conversation's header: the folder and the session, how much context it uses. */
+  /**
+   * The conversation's header ({@link SessionHeader}), with how much context the session uses and
+   * the button that adds for the agent.
+   */
   private static Node<Pad.Msg> header(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var h = m.harness();
     var s = h.session();
-    var root = h.layout().root(s.id(), m.root());
-    var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
     var use = ContextUse.of(h);
     var usage =
         k.item(
@@ -1524,18 +1492,7 @@ final class HarnessView {
             at -> new Menus.ShowMenu(new Menus.AddToAgent(), at),
             Kit.Size.XS,
             "Add an MCP server, skill, command, subagent or plugin");
-    return ui.row(
-            k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(2),
-            k.text("/", Type.SM).color(t.border()),
-            k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
-            k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS),
-            ui.spacer(),
-            usage,
-            add)
-        .gap(t.space(2))
-        .align(Align.CENTER)
-        .height(t.space(11))
-        .padding(Insets.symmetric(0, t.space(4)));
+    return SessionHeader.view(m, k, List.of(usage, add));
   }
 
   // ---- the right-hand panel ------------------------------------------------------------------
@@ -4152,6 +4109,7 @@ final class HarnessView {
       }
       parts.add(ui.column(rows).gap(t.space(1)).maxWidth(COMPOSER_WIDE - 20).key("queue"));
     }
+    TimelineView.pill(m, k).ifPresent(pill -> parts.addFirst(pill.key("plan-pill")));
     // the popup stands on the box, as wide as it is
     composing.add(box.key("box"));
     parts.add(ui.column(composing).gap(t.space(2)).maxWidth(COMPOSER_WIDE).key("composing"));

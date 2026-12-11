@@ -72,6 +72,18 @@ class WorkingStatusTest {
         .settle();
   }
 
+  /**
+   * {@code app} with the session beside the editor, where its tab is: the Agent view lists the
+   * sessions in its sidebar (ADR 0124).
+   */
+  private static Headless<Pad.Model, Pad.Msg> beside(Headless<Pad.Model, Pad.Msg> app) {
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+    if (!app.state().harness().layout().right()) {
+      app.send(new Harness.ToggleRight()).settle();
+    }
+    return app;
+  }
+
   private static String id(Headless<Pad.Model, Pad.Msg> app) {
     return app.state().harness().session().id();
   }
@@ -160,7 +172,7 @@ class WorkingStatusTest {
 
   @Example
   void theTabOfAWorkingSessionSpins() {
-    var app = working(false);
+    var app = beside(working(false));
     assertThat(app.dump()).contains("icon loader-circle");
     emit(app, new AgentEvent.Finished("", false));
     assertThat(app.dump()).doesNotContain("icon loader-circle");
@@ -168,7 +180,7 @@ class WorkingStatusTest {
 
   @Example
   void withReducedMotionNothingTurnsOrShimmers() {
-    var app = working(true);
+    var app = beside(working(true));
     app.advance(Duration.ofMillis(300));
     assertThat(app.dump()).contains("icon loader-circle").contains("Waiting for the model…");
     assertThat(lines(app, "layer")).noneMatch(l -> l.contains("turn=") || l.contains("shimmer="));

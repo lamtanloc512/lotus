@@ -1016,7 +1016,6 @@ class WorkspaceTest {
     assertThat(away).isNotEqualTo(home);
     assertThat(Harness.projectTabs(app.state())).containsExactly(away);
     assertThat(Harness.shownTabs(app.state())).containsExactly(home, away);
-    assertThat(app.dump()).contains(PadView.sessionKey(home), PadView.sessionKey(away));
 
     app.send(new Harness.ShowView(Harness.View.EDITOR))
         .send(new Harness.ShowBeside(false))

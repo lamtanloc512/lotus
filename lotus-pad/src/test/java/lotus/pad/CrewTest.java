@@ -333,7 +333,9 @@ class CrewTest {
           assertThat(b.worktree()).isTrue();
         });
     app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
+    app.press("Bots").settle(); // the sidebar's Bots place lists them
     assertThat(app.dump()).contains("text \"Test Writer\"");
+    app.key("escape").settle();
     app.send(new Crews.DeleteBot("test-writer")).settle();
     assertThat(agent.kept).isEmpty();
   }

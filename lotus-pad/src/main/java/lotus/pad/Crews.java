@@ -186,7 +186,7 @@ final class Crews {
         Cmd.stream(emit -> desk.serve(r -> emit.accept(new Asked(r))), r -> new Harness.Done()));
   }
 
-  private static Bots.State bots(Pad.Model m) {
+  static Bots.State bots(Pad.Model m) {
     return m.harness().layout().bots();
   }
 
@@ -766,51 +766,8 @@ final class Crews {
   // ---- views
   // -----------------------------------------------------------------------------------------
 
-  /**
-   * The Bots panel under Projects: each bot, its model and effort; + makes one, a press edits one.
-   */
-  static List<Node.Keyed<Pad.Msg>> panel(Pad.Model m, Kit<Pad.Msg> k) {
-    var ui = k.ui();
-    var t = k.theme();
-    var out = new ArrayList<Node.Keyed<Pad.Msg>>();
-    var list = bots(m).bots();
-    if (list.isEmpty()) {
-      out.add(
-          ui.row(
-                  k.text("Bots run the sessions an agent starts. Add one with +.", Type.XS)
-                      .color(t.mutedForeground())
-                      .grow(1)
-                      .width(0))
-              .padding(Insets.of(t.space(1), t.space(3), t.space(2), t.space(3)))
-              .key("none"));
-      return out;
-    }
-    for (var b : list) {
-      out.add(
-          k.item(
-                  Kit.Size.DEFAULT,
-                  false,
-                  List.of(
-                      k.slot(k.icon(Icons.BOT, 14).color(t.mutedForeground())),
-                      k.text(b.name(), Type.SM).color(t.foreground()).maxLines(1).grow(1).giveUp(1),
-                      b.origin().isEmpty()
-                          ? ui.row()
-                          : k.icon(Icons.SPARKLES, 12).color(t.mutedForeground()),
-                      k.text(short_(b), Type.XS)
-                          .color(t.mutedForeground())
-                          .fontFamily(t.fonts().mono())
-                          .maxLines(1)
-                          .noWrap()))
-              .onPress(new EditBot(b.id()))
-              .tooltip(
-                  (b.role().isBlank() ? b.name() : b.role())
-                      + (b.origin().isEmpty() ? "" : " · made by the agent in " + b.origin()))
-              .key("bot:" + b.id()));
-    }
-    return out;
-  }
-
-  private static String short_(Bots.Bot b) {
+  /** What bot {@code b} runs on: its model, else its provider, and its effort. */
+  static String short_(Bots.Bot b) {
     var model = b.model().isBlank() ? providerName(b.provider()) : b.model();
     return model + " · " + ModelMenu.effortLabel(b.effort());
   }

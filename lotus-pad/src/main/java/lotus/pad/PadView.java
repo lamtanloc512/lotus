@@ -1123,7 +1123,9 @@ final class PadView {
 
   /**
    * The bar at the top: window buttons' room, the sidebar toggle, open folder and settings (the
-   * same in both views, so the view switch after them stays in place), tabs as pills, new tab.
+   * same in both views, so the view switch after them stays in place); in the Editor view the
+   * project and branch pickers, tabs as pills and new tab; in the Agent view nothing more, its
+   * sessions being in the sidebar (ADR 0124).
    */
   private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
     var ui = k.ui();
@@ -1143,9 +1145,10 @@ final class PadView {
         k.segmented(
             k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
             k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
+    // the Agent view lists its sessions in the sidebar alone (ADR 0124)
     Node<Msg> middle =
         agent
-            ? sessionTabs(m, k, 28, false)
+            ? ui.row()
             : m.panes().split() || !Workbench.on(m, "tab_bar.show")
                 ? ui.row()
                 : tabs; // panes have their own
@@ -1173,18 +1176,10 @@ final class PadView {
                 left.gap(t.space(0.5f)).align(Align.CENTER),
                 ui.row().width(t.space(2)),
                 views,
-                TitlePickers.buttons(m, k),
+                agent ? ui.row() : TitlePickers.buttons(m, k),
                 ui.row().width(t.space(1)),
                 middle,
-                k.iconButton(
-                    Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
-                agent
-                    ? k.iconMenuButton(
-                        Icons.HISTORY,
-                        at -> new Menus.ShowMenu(new Menus.History(), at),
-                        Kit.Size.SM,
-                        "History")
-                    : ui.row(),
+                agent ? ui.row() : k.iconButton(Icons.PLUS, new Pad.NewDoc(), Kit.Size.SM),
                 ui.spacer(),
                 agent
                     ? ui.row()
