@@ -64,7 +64,8 @@ abstract class TimelineShotsTest {
     var root = Fixture.repository();
     try (var text = SkiaText.of(theme.fonts().sans());
         var processes = Processes.local()) {
-      var store = new SessionFiles(root.resolveSibling("pad-sessions"), Fixture.NOW, () -> Fixture.NOW);
+      var store =
+          new SessionFiles(root.resolveSibling("pad-sessions"), Fixture.NOW, () -> Fixture.NOW);
       var pad =
           Headless.start(
                   PadParity.program(root, dark, processes, home.keymap(), store),

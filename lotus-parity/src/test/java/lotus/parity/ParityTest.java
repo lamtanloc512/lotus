@@ -93,9 +93,9 @@ abstract class ParityTest {
    * {@link Fixture#session} across the content card, its header, its column and its composer, with
    * the right-hand panel shut in both.
    *
-   * <p>{@link #AGENT_PLAN_PILL} has the session shown report {@link Fixture#PLAN}, part done, so the
-   * plan's pill stands over the composer; {@link #AGENT_TIMELINE} presses the pill, which opens the
-   * right-hand panel on the Timeline (ADR 0124).
+   * <p>{@link #AGENT_PLAN_PILL} has the session shown report {@link Fixture#PLAN}, part done, so
+   * the plan's pill stands over the composer; {@link #AGENT_TIMELINE} presses the pill, which opens
+   * the right-hand panel on the Timeline (ADR 0124).
    */
   enum Scene {
     BASE,

@@ -233,7 +233,8 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
         new Region("agent-plan-composer", Scene.AGENT_PLAN_PILL, key("composer"), key("composer")),
         new Region("agent-timeline-tabs", Scene.AGENT_TIMELINE, tabs, tabs),
         new Region("agent-timeline", Scene.AGENT_TIMELINE, body, body),
-        new Region("agent-timeline-pill", Scene.AGENT_TIMELINE, key("plan-pill"), key("plan-pill")));
+        new Region(
+            "agent-timeline-pill", Scene.AGENT_TIMELINE, key("plan-pill"), key("plan-pill")));
   }
 
   /**

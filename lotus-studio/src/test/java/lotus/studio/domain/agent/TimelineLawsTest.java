@@ -19,8 +19,8 @@ import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
 
 /**
- * The laws of {@link Timeline}: the plan's share, its counts, a task's own bar and the keys; and
- * of {@link TimelinePanel}'s folds.
+ * The laws of {@link Timeline}: the plan's share, its counts, a task's own bar and the keys; and of
+ * {@link TimelinePanel}'s folds.
  */
 class TimelineLawsTest {
 
@@ -191,8 +191,8 @@ class TimelineLawsTest {
   }
 
   /**
-   * Folding a task twice gives the folds back, choosing the Timeline or the Overview keeps them, and
-   * the panel's keys are not the conversation's.
+   * Folding a task twice gives the folds back, choosing the Timeline or the Overview keeps them,
+   * and the panel's keys are not the conversation's.
    */
   @Property
   void foldingTwiceIsNothing(@ForAll("keys") List<String> folds, @ForAll("key") String key) {

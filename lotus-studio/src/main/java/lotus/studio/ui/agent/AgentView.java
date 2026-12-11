@@ -1499,7 +1499,10 @@ public final class AgentView {
     var parts = new ArrayList<Node.Keyed<Message>>(3);
     TimelineView.pill(s, k).ifPresent(pill -> parts.add(pill.key("plan-pill")));
     parts.add(
-        ui.column(List.of(box.key("box"))).gap(t.space(2)).maxWidth(COMPOSER_WIDE).key("composing"));
+        ui.column(List.of(box.key("box")))
+            .gap(t.space(2))
+            .maxWidth(COMPOSER_WIDE)
+            .key("composing"));
     parts.add(
         ui.row(k.text(Turns.stats(session), Type.XS).color(look.muted()).maxLines(1))
             .height(t.space(5))

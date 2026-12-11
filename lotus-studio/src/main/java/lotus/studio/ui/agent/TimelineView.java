@@ -167,7 +167,8 @@ public final class TimelineView {
    * The tab's body: the Progress card and the tasks of {@code plan}, with the tasks whose keys are
    * in {@code folded} folded; a muted line when there is no plan.
    */
-  public static Node.Box<Message> body(Optional<Timeline> plan, List<String> folded, Kit<Message> k) {
+  public static Node.Box<Message> body(
+      Optional<Timeline> plan, List<String> folded, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     return ui.column(drawn(plan, folded, k))

@@ -88,8 +88,7 @@ class StudioTimelineTest {
   /** Studio on the folder in the Agent view, its session asked "Port checkout". */
   private Headless<Studio, Message> start() {
     var app =
-        Headless.start(
-                programs.get(), Size.of(1500, 900), TextMeasurer.monospace(), Platform.MAC)
+        Headless.start(programs.get(), Size.of(1500, 900), TextMeasurer.monospace(), Platform.MAC)
             .settle()
             .send(new FilesMessage.Open(root))
             .settle()
@@ -260,8 +259,8 @@ class StudioTimelineTest {
   private static void bareTimeline(LayoutBox<Message> box, List<String> out) {
     if (box.content() instanceof Node.Box<Message> b
         && b.handlers().stream()
-            .anyMatch(h -> h instanceof Handler.OnPress<Message> p
-                && p.message() instanceof TimelineMessage)
+            .anyMatch(h ->
+                h instanceof Handler.OnPress<Message> p && p.message() instanceof TimelineMessage)
         && b.style().hover().isEmpty()) {
       out.add("no hover: " + box.bounds());
     }

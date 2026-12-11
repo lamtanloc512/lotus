@@ -113,8 +113,8 @@ final class Fixture {
   }
 
   /**
-   * The plan the session shown reports in the Timeline's scenes: four tasks done, one active and two
-   * pending.
+   * The plan the session shown reports in the Timeline's scenes: four tasks done, one active and
+   * two pending.
    */
   static final List<Todo> PLAN =
       List.of(
@@ -154,7 +154,8 @@ final class Fixture {
                       "Bold runs and spans across runs covered.",
                       List.of()),
                   new Task("Paragraph-scoped edit", Todo.State.PENDING, "", List.of()))),
-          new Task("Host tools read and edit", Todo.State.DONE, "Four tools registered.", List.of()),
+          new Task(
+              "Host tools read and edit", Todo.State.DONE, "Four tools registered.", List.of()),
           new Task("Panel that lists and previews documents", Todo.State.PENDING, "", List.of()));
 
   /**

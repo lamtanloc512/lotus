@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import lotus.agent.Session;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
@@ -25,12 +26,11 @@ import lotus.studio.domain.agent.TimelinePanel;
 import lotus.studio.ui.agent.TimelineView;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import lotus.agent.Session;
 
 /**
  * The Timeline's tab over a plan whose first task has steps and notes, in both apps, open and with
- * that task folded (ADR 0124). No session records steps yet, so neither app can be driven there; the
- * tab is drawn alone, at the right-hand panel's size, from the same plan in the same look, and
+ * that task folded (ADR 0124). No session records steps yet, so neither app can be driven there;
+ * the tab is drawn alone, at the right-hand panel's size, from the same plan in the same look, and
  * compared as {@link ParityTest} compares a region. Written under {@code target/parity/<look>/}.
  */
 class TimelineStepsParityTest {
@@ -83,7 +83,9 @@ class TimelineStepsParityTest {
     return new TimelineMessage.Fold(Fixture.STEPPED_TASK);
   }
 
-  /** Studio's tab alone over {@link Fixture#STEPPED}, {@code size} big, folding as its panel does. */
+  /**
+   * Studio's tab alone over {@link Fixture#STEPPED}, {@code size} big, folding as its panel does.
+   */
   static Program<Agent, Message> alone(Theme theme, Size size) {
     var plan = StudioSteps.plan();
     return Program.of(

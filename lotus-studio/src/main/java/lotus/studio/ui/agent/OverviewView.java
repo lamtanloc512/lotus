@@ -25,10 +25,10 @@ import lotus.studio.domain.setup.SetupMessage;
 
 /**
  * The Agent view's right-hand panel, the session's overview: its tabs, the Overview and the
- * Timeline ({@link TimelineView}, ADR 0124); the Overview shows the session in
- * numbers (how full the model's window is, its id, the model and effort, the mode, its requests and
- * tool calls, what it wrote, the files it changed) and, once it made one, its newest plan with each
- * step's mark. Pure view.
+ * Timeline ({@link TimelineView}, ADR 0124); the Overview shows the session in numbers (how full
+ * the model's window is, its id, the model and effort, the mode, its requests and tool calls, what
+ * it wrote, the files it changed) and, once it made one, its newest plan with each step's mark.
+ * Pure view.
  */
 public final class OverviewView {
 
