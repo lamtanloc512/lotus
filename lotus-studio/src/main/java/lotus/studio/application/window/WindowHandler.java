@@ -7,6 +7,7 @@ import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Panels;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
 
@@ -16,7 +17,8 @@ import lotus.studio.domain.window.WindowMessage;
  * own), the view switch between the Agent view and the Editor view, each of which keeps its own
  * right-hand panel open or shut as it was left (the overview in the Agent view, the agent's panel
  * beside the editor in the Editor view), and the right-hand panel's button, which opens and closes
- * the panel of the view shown.
+ * the panel of the view shown, and its splitter, which resizes it (each view's panel keeps its own
+ * width, {@link Panels}) or, dragged well below its least width, closes it.
  */
 @Singleton
 public final class WindowHandler implements Handler<WindowMessage> {
@@ -49,6 +51,19 @@ public final class WindowHandler implements Handler<WindowMessage> {
             yield s.agent().view()
                 ? s.agent(s.agent().sidebar(fit.getAsInt())).sidebar(true)
                 : s.sidebarWidth(fit.getAsInt()).sidebar(true);
+          }
+          case WindowMessage.ResizeRight(var drag, var trail, var others) -> {
+            var row = drag.within();
+            if (row.width() <= 0) {
+              yield s;
+            }
+            int most = Sidebars.most(Panels.MAX, Panels.MIN, row.width(), others);
+            var fit = Sidebars.fit(row.x() + row.width() - trail - drag.x(), Panels.MIN, most);
+            if (fit.isEmpty()) {
+              yield right(s, false);
+            }
+            var a = s.agent();
+            yield right(s.agent(a.panels(a.panels().of(a.view(), fit.getAsInt()))), true);
           }
         });
   }

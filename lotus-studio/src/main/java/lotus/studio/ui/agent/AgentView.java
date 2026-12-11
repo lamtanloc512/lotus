@@ -34,6 +34,7 @@ import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Calls;
 import lotus.studio.domain.agent.ContextUse;
+import lotus.studio.domain.agent.Panels;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Steps;
@@ -67,7 +68,7 @@ public final class AgentView {
   private AgentView() {}
 
   /** How wide the panel is, before a splitter sizes it. */
-  public static final float WIDTH = 400;
+  public static final float WIDTH = Panels.WIDTH;
 
   /** The widest the conversation's column is. */
   static final float COLUMN = 880;
@@ -140,7 +141,8 @@ public final class AgentView {
                 header(s, k).key("agent-header"),
                 transcript(s, k).key("transcript-" + id),
                 composer(s, k).key("composer"))
-            .width(WIDTH)
+            .width(s.agent().panels().beside())
+            .shrinkTo(Panels.MIN)
             .background(t.background())
             .border(1, t.border());
     return Optional.of(panel.key("agent"));

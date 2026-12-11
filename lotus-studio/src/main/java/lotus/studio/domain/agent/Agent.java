@@ -50,6 +50,8 @@ import lotus.studio.domain.window.Sidebars;
  * @param inspect what the Trajectory and Statistics tabs keep ({@link Inspect}, ADR 0124)
  * @param waiting the requests written while each session worked, waiting to steer or for the turn's
  *     end ({@link Waiting}, ADR 0034)
+ * @param panels the widths of the right-hand panels the user dragged: the Agent view's overview and
+ *     the Editor view's conversation beside the editor
  */
 public record Agent(
     List<Session> sessions,
@@ -70,7 +72,8 @@ public record Agent(
     Optional<Renaming> renaming,
     SessionHeader.State header,
     Inspect inspect,
-    Waiting waiting) {
+    Waiting waiting,
+    Panels panels) {
 
   /** The Agent view's sidebar width until the user drags it (ADR 0114). */
   public static final int SIDEBAR = 280;
@@ -88,6 +91,7 @@ public record Agent(
     Objects.requireNonNull(header, "header");
     Objects.requireNonNull(inspect, "inspect");
     Objects.requireNonNull(waiting, "waiting");
+    Objects.requireNonNull(panels, "panels");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
@@ -120,7 +124,8 @@ public record Agent(
         Optional.empty(),
         SessionHeader.State.EMPTY,
         Inspect.EMPTY,
-        Waiting.EMPTY);
+        Waiting.EMPTY,
+        Panels.OPENING);
   }
 
   /** The session shown. */
@@ -173,7 +178,8 @@ public record Agent(
         renaming,
         header,
         inspect,
-        waiting);
+        waiting,
+        panels);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -216,7 +222,8 @@ public record Agent(
         renaming,
         header.forgotten(id),
         inspect,
-        waiting.forgotten(id));
+        waiting.forgotten(id),
+        panels);
   }
 
   /** {@code text} typed in the session shown. */
@@ -237,7 +244,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, map, mode, model, effort, ready, made, beside, cards, flipped, library,
-        view, sidebar, right, renaming, header, inspect, waiting);
+        view, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -264,7 +271,8 @@ public record Agent(
         renaming,
         header,
         inspect,
-        waiting);
+        waiting,
+        panels);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -274,7 +282,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, m, e, ready, made, beside, cards, flipped, library, view,
-        sidebar, right, renaming, header, inspect, waiting);
+        sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /**
@@ -304,7 +312,8 @@ public record Agent(
             renaming,
             header,
             inspect,
-            waiting);
+            waiting,
+            panels);
   }
 
   /** Whether a model is ready to run a request at all. */
@@ -313,7 +322,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, r, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, waiting);
+            library, view, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
@@ -322,7 +331,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, shown, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, waiting);
+            library, view, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /** The Agent view shown, or the Editor view. */
@@ -331,7 +340,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, shown, sidebar, right, renaming, header, inspect, waiting);
+            library, shown, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /** Whether the Agent view shows its right-hand panel, the session's overview. */
@@ -340,7 +349,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, shown, renaming, header, inspect, waiting);
+            library, view, sidebar, shown, renaming, header, inspect, waiting, panels);
   }
 
   /** Whether the view shown has its right-hand panel open: the overview, or the chat beside. */
@@ -358,7 +367,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-        library, view, sidebar, right, r, header, inspect, waiting);
+        library, view, sidebar, right, r, header, inspect, waiting, panels);
   }
 
   /**
@@ -381,7 +390,16 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, w, right, renaming, header, inspect, waiting);
+            library, view, w, right, renaming, header, inspect, waiting, panels);
+  }
+
+  /** With the right-hand panels {@code p} wide; this agent when they already are. */
+  public Agent panels(Panels p) {
+    return p.equals(panels)
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect, waiting, p);
   }
 
   /**
@@ -415,7 +433,8 @@ public record Agent(
         renaming,
         header,
         inspect,
-        waiting);
+        waiting,
+        panels);
   }
 
   /**
@@ -448,7 +467,8 @@ public record Agent(
         renaming,
         header,
         inspect,
-        waiting);
+        waiting,
+        panels);
   }
 
   /** What the user picked so far on the question call {@code call}. */
@@ -469,7 +489,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, map, flipped, library,
-        view, sidebar, right, renaming, header, inspect, waiting);
+        view, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   private Agent withCurrent(int i) {
@@ -492,7 +512,8 @@ public record Agent(
         renaming,
         header,
         inspect,
-        waiting);
+        waiting,
+        panels);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */
@@ -537,7 +558,7 @@ public record Agent(
     }
     return new Agent(
         sessions, current, drafts, mode, model, effort, ready, made, beside, cards, set, library,
-        view, sidebar, right, renaming, header, inspect, waiting);
+        view, sidebar, right, renaming, header, inspect, waiting, panels);
   }
 
   /**
@@ -579,7 +600,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, h, inspect, waiting);
+            library, view, sidebar, right, renaming, h, inspect, waiting, panels);
   }
 
   /** With {@code i} as what the Trajectory and Statistics tabs keep. */
@@ -588,7 +609,7 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, i, waiting);
+            library, view, sidebar, right, renaming, header, i, waiting, panels);
   }
 
   /** With {@code w} as what waits in each session. */
@@ -597,6 +618,6 @@ public record Agent(
         ? this
         : new Agent(
             sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
-            library, view, sidebar, right, renaming, header, inspect, w);
+            library, view, sidebar, right, renaming, header, inspect, w, panels);
   }
 }

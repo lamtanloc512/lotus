@@ -23,6 +23,7 @@ import lotus.desktop.WindowOptions.Titlebar;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
+import lotus.studio.domain.agent.Panels;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.files.FilesMessage;
@@ -78,8 +79,11 @@ class StudioTitleBarTest {
   }
 
   private Headless<Studio, Message> opened() {
-    return Headless.start(
-            programs.get(), Size.of(1000, 700), TextMeasurer.monospace(), Platform.MAC)
+    return opened(Size.of(1000, 700));
+  }
+
+  private Headless<Studio, Message> opened(Size size) {
+    return Headless.start(programs.get(), size, TextMeasurer.monospace(), Platform.MAC)
         .settle()
         .send(new FilesMessage.Open(project))
         .settle()
@@ -186,5 +190,41 @@ class StudioTitleBarTest {
     var wider = keyed(app.laidOut().root(), "sidebar");
     assertThat(app.state().agent().sidebar()).isGreaterThan(Agent.SIDEBAR);
     assertThat(wider.width()).isGreaterThan(side.width() + 50);
+  }
+
+  @Test
+  void theRightSplitterWidensTheOverviewAndClosesItWhenDraggedNarrow() {
+    var app = opened(Size.of(1600, 900));
+    app.send(new WindowMessage.ShowAgent()).send(new WindowMessage.ShowRight()).settle();
+    var panel = keyed(app.laidOut().root(), "overview");
+    assertThat(panel.width()).isEqualTo(Panels.WIDTH);
+    var split = keyed(app.laidOut().root(), "right-splitter");
+    float x = split.x() + split.width() / 2;
+    float y = split.y() + split.height() / 2;
+    app.down(x, y).hover(x - 100, y).up(x - 100, y).settle();
+    assertThat(keyed(app.laidOut().root(), "overview").width()).isEqualTo(Panels.WIDTH + 100);
+    assertThat(app.state().agent().panels().right()).isEqualTo(Panels.WIDTH + 100);
+    assertThat(app.state().agent().panels().beside()).isEqualTo(Panels.WIDTH);
+    var moved = keyed(app.laidOut().root(), "right-splitter");
+    float mx = moved.x() + moved.width() / 2;
+    float edge = panel.x() + panel.width() - 20;
+    app.down(mx, y).hover(edge, y).up(edge, y).settle();
+    assertThat(app.state().agent().right()).isFalse();
+    assertThat(keyed(app.laidOut().root(), "overview")).isNull();
+  }
+
+  @Test
+  void theGripWidensTheConversationBesideTheEditor() {
+    var app = opened(Size.of(1600, 900));
+    app.send(new WindowMessage.ShowRight()).settle();
+    var panel = keyed(app.laidOut().root(), "agent-beside");
+    assertThat(panel.width()).isEqualTo(Panels.WIDTH);
+    var grip = keyed(app.laidOut().root(), "beside-splitter");
+    float x = grip.x() + grip.width() / 2;
+    float y = grip.y() + grip.height() / 2;
+    app.down(x, y).hover(x - 80, y).up(x - 80, y).settle();
+    assertThat(keyed(app.laidOut().root(), "agent-beside").width()).isEqualTo(Panels.WIDTH + 80);
+    assertThat(app.state().agent().panels().beside()).isEqualTo(Panels.WIDTH + 80);
+    assertThat(app.state().agent().panels().right()).isEqualTo(Panels.WIDTH);
   }
 }

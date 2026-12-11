@@ -16,6 +16,7 @@ import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Panels;
 import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
@@ -142,7 +143,7 @@ public final class StudioView {
       parts.add(side.shrinkTo(Sidebars.MIN).key("sidebar"));
       float edge = agent ? t.space(2) : ActivityBar.WIDTH;
       float lead = edge + SPLITTER / 2;
-      float overview = agent && s.agent().right() ? AgentView.WIDTH + SPLITTER : 0;
+      float overview = agent && s.agent().right() ? s.agent().panels().right() + SPLITTER : 0;
       float others = edge + CONTENT_BASIS + SPLITTER + overview;
       parts.add(
           ui.row()
@@ -153,11 +154,20 @@ public final class StudioView {
     if (agent) {
       parts.add(agentContent(s, k).key("agent-content"));
       if (s.agent().right()) {
-        parts.add(ui.row().width(SPLITTER).key("right-splitter"));
+        float edge = t.space(2);
+        float left = s.sidebar() ? s.agent().sidebar() + SPLITTER : 0;
+        float others = edge + left + CONTENT_BASIS + SPLITTER + edge;
+        parts.add(
+            ui.row()
+                .width(SPLITTER)
+                .onDrag(
+                    Axis.ROW, d -> new WindowMessage.ResizeRight(d, edge + SPLITTER / 2, others))
+                .key("right-splitter"));
         parts.add(
             card(OverviewView.panel(s, k), k)
-                .width(AgentView.WIDTH)
-                .shrinkTo(Sidebars.MIN)
+                .width(s.agent().panels().right())
+                .grow(0)
+                .shrinkTo(Panels.MIN)
                 .key("overview"));
       }
     } else {
@@ -194,6 +204,9 @@ public final class StudioView {
 
   /** The room between the sidebar's card and the content's. */
   static final float SPLITTER = 8;
+
+  /** The strip left of the agent's panel beside the editor, which drags to resize it. */
+  static final float GRIP = 4;
 
   /**
    * The width the content card starts from before it grows into the room the sidebar leaves, so a
@@ -235,7 +248,18 @@ public final class StudioView {
     var beside = new ArrayList<Node.Keyed<Message>>();
     beside.add(PaneView.area(s, k, page).key("area"));
     PreviewView.side(s, k).ifPresent(n -> beside.add(n.key("preview")));
-    AgentView.panel(s, k).ifPresent(n -> beside.add(n.key("agent-beside")));
+    AgentView.panel(s, k)
+        .ifPresent(n -> {
+          beside.add(
+              k.ui()
+                  .row()
+                  .width(GRIP)
+                  .onDrag(
+                      Axis.ROW,
+                      d -> new WindowMessage.ResizeRight(d, GRIP / 2, CONTENT_BASIS + GRIP))
+                  .key("beside-splitter"));
+          beside.add(n.key("agent-beside"));
+        });
     return k.ui().row(beside);
   }
 

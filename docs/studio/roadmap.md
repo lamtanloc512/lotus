@@ -93,7 +93,9 @@ Agent view does: a header with the folder, the session's title and a pencil that
 context count that opens the overview and a + menu; the column of at most 880 px and the composer of
 912 px under it. Its right-hand panel is the session's overview (the session's facts and its newest
 plan); each view keeps its own panel open or shut, so the Editor view comes back with the chat beside
-the editor as it was left. Parity scenes `AGENT_SIDEBAR` and `AGENT_VIEW`, light and dark. Shots:
+the editor as it was left. Both right-hand panels, the overview and the chat beside the editor, resize
+by dragging their left edge, each view keeping its own width (`domain.agent.Panels`, 200 to 1400 px,
+400 at first) while the window is open, and a drag well below 200 px closes the panel. Parity scenes `AGENT_SIDEBAR` and `AGENT_VIEW`, light and dark. Shots:
 `studio-agent-sidebar`, `studio-agent-sidebar-more`, `studio-agent-view`, `studio-agent-view-open`,
 `studio-agent-view-overview`, `studio-agent-view-rename`, `studio-agent-view-dark`,
 `studio-agent-view-editor`.

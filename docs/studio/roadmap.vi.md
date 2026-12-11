@@ -90,7 +90,10 @@ và tuổi của chúng, Show more) và cuộc trò chuyện trải hết card n
 một header gồm thư mục, tiêu đề session kèm cây bút để đổi tên, số context mở phần tổng quan và một
 menu +; cột rộng tối đa 880 px và composer rộng 912 px bên dưới. Panel bên phải của nó là phần tổng
 quan của session (các thông số của session và plan mới nhất); mỗi view giữ panel của riêng mình đang
-mở hay đóng, nên quay lại Editor view thì chat vẫn nằm cạnh editor như lúc rời đi. Parity scene
+mở hay đóng, nên quay lại Editor view thì chat vẫn nằm cạnh editor như lúc rời đi. Cả hai panel
+bên phải, phần tổng quan và chat cạnh editor, đổi cỡ được bằng cách kéo mép trái, mỗi view giữ chiều
+rộng riêng (`domain.agent.Panels`, 200 đến 1400 px, ban đầu 400) trong lúc cửa sổ còn mở, và kéo hẹp
+hẳn dưới 200 px thì panel đóng lại. Parity scene
 `AGENT_SIDEBAR` và `AGENT_VIEW`, sáng và tối. Ảnh: `studio-agent-sidebar`, `studio-agent-sidebar-more`,
 `studio-agent-view`, `studio-agent-view-open`, `studio-agent-view-overview`,
 `studio-agent-view-rename`, `studio-agent-view-dark`, `studio-agent-view-editor`.

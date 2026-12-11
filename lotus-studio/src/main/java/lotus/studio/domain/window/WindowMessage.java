@@ -37,4 +37,14 @@ public sealed interface WindowMessage extends Message {
    * sidebar closes, and the same drag opens it again.
    */
   record ResizeSidebar(Drag drag, float lead, float others) implements WindowMessage {}
+
+  /**
+   * The right-hand panel's splitter dragged to {@code drag}: the view shown's panel (the overview
+   * in the Agent view, the conversation beside the editor in the Editor view) takes the room from
+   * the drag's {@code x} to the right edge of the splitter's row less {@code trail} (the room right
+   * of the panel and half the splitter), at most what the row leaves when the rest of it needs
+   * {@code others}. Dragged narrower than the least width the panel closes, and the same drag opens
+   * it again.
+   */
+  record ResizeRight(Drag drag, float trail, float others) implements WindowMessage {}
 }
