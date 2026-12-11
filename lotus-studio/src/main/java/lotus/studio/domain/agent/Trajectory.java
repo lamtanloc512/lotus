@@ -793,8 +793,11 @@ public final class Trajectory {
     int k = last.spans() == d.base() ? Math.min(d.kept(), last.spans().size()) : 0;
     var lows = last.lows();
     var highs = last.highs();
-    if (k == 0 || lows.length < n) {
-      int room = Math.max(16, Math.max(n, 2 * lows.length));
+    if (k == 0) {
+      lows = new long[Math.max(16, n)];
+      highs = new long[lows.length];
+    } else if (lows.length < n) {
+      int room = Math.max(n, 2 * lows.length);
       lows = Arrays.copyOf(lows, room);
       highs = Arrays.copyOf(highs, room);
     }

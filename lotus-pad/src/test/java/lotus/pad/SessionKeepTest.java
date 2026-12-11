@@ -322,7 +322,7 @@ class SessionKeepTest {
   @Example
   void aDamagedFileIsAQuietRowWithItsReasonAndRevealsItself() throws IOException {
     Files.createDirectories(kept);
-    Files.writeString(kept.resolve("20261203-103111-d3ba-s1.session"), "lotus-session\t9\n");
+    Files.writeString(kept.resolve("20261203-103111-d3ba-s1.session"), "lotus-session\t99\n");
     var revealed = new ArrayList<Path>();
     var app = launch(root, 1_700_000_000_000L, revealed);
     history(app);
@@ -345,7 +345,7 @@ class SessionKeepTest {
   @Example
   void aDamagedFileWithNoTimeInItsNameStillHasAQuietRow() throws IOException {
     Files.createDirectories(kept);
-    Files.writeString(kept.resolve("old.session"), "lotus-session\t9\n");
+    Files.writeString(kept.resolve("old.session"), "lotus-session\t99\n");
     var app = launch(root, 1_700_000_000_000L);
     history(app);
     assertThat(app.dump())
