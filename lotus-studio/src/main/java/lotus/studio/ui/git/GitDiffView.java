@@ -36,7 +36,10 @@ public final class GitDiffView {
 
   private static volatile Drawn last;
 
-  /** The dialog for {@code s}, while open; the same diff draws the same node. */
+  /**
+   * The dialog for {@code s}, while open, else a conflict's comparison ({@link ConflictDialog});
+   * the same diff draws the same node.
+   */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     return s.git()
         .diff()
@@ -48,7 +51,8 @@ public final class GitDiffView {
           var node = dialog(d, k);
           last = new Drawn(d, k.theme(), node);
           return node;
-        });
+        })
+        .or(() -> ConflictDialog.layer(s, k));
   }
 
   private static Node<Message> dialog(DiffView d, Kit<Message> k) {

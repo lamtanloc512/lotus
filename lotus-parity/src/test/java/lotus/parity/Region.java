@@ -103,6 +103,19 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                   new Region(
                       "run-buttons", Scene.RUN_BUTTONS, keyStarting("doc-"), keyStarting("doc:")),
                   new Region(
+                      "conflict-editor", Scene.CONFLICTS, keyStarting("doc-"), keyStarting("doc:")),
+                  new Region("conflict-count", Scene.CONFLICTS, key("conflicts"), key("conflicts")),
+                  new Region(
+                      "search-filters",
+                      Scene.SEARCH_FILTERS,
+                      around(text("files to include"), r -> r.height() > 150),
+                      around(text("files to include"), r -> r.height() > 150)),
+                  new Region(
+                      "expand-selection",
+                      Scene.EXPAND_SELECTION,
+                      keyStarting("doc-"),
+                      keyStarting("doc:")),
+                  new Region(
                       "split-panes",
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),

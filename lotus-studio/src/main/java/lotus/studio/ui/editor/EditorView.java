@@ -26,6 +26,8 @@ import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.git.GitMarks;
 import lotus.studio.ui.lsp.CodeView;
 import lotus.studio.ui.lsp.ReferencesView;
+import lotus.studio.ui.lsp.StructureView;
+import lotus.studio.ui.merges.MergeMarks;
 import lotus.studio.ui.picture.PictureView;
 import lotus.studio.ui.runnables.RunButtons;
 import lotus.studio.ui.search.FindBarView;
@@ -181,7 +183,9 @@ public final class EditorView {
    * colours it, closes its pairs and opens its blocks; a look that brings its own page (an imported
    * VS Code theme) paints the text, the gutter and the guides with it. The highlighter is the same
    * instance for one language and look ({@link Languages#highlighter}), so the editor keeps the
-   * lines it highlighted while the text is typed in.
+   * lines it highlighted while the text is typed in. With {@code tree_sitter} on, a language with a
+   * grammar is coloured from its syntax tree over that lexer ({@link TreeHighlights}). It folds and
+   * grows its selection by the server's or the tree's ranges ({@link StructureView}).
    */
   private static Node<Message> code(
       Tab.Doc d, Studio s, Kit<Message> k, boolean focused, UnaryOperator<Message> via) {
@@ -206,6 +210,7 @@ public final class EditorView {
               syntax.guides().orElse(page.isPresent() ? ink.withAlpha(0.15) : t.border()));
     }
     var file = d.file();
+    var lexer = Languages.highlighter(language, syntax);
     var editor =
         k.ui()
             .editor(d.text(), c -> via.apply(new EditorMessage.Edit(file, c)))
@@ -216,8 +221,9 @@ public final class EditorView {
             .lineNumbers(prefs.options().bool("gutter.line_numbers"))
             .readOnly(!d.untitled() && EditorRules.readOnly(file, s.folder().facts()))
             .highlight(
-                EditorLook.highlighter(
-                    Languages.highlighter(language, syntax), language.syntax(true), prefs, t))
+                TreeHighlights.of(s, d, lexer, syntax)
+                    .orElseGet(
+                        () -> EditorLook.highlighter(lexer, language.syntax(true), prefs, t)))
             .indent(indent)
             .syntax(language.syntax(prefs.options().bool("use_autoclose")))
             .lists(
@@ -255,11 +261,12 @@ public final class EditorView {
               restore.view(),
               "restore:" + restore.token());
     }
-    editor = CodeView.decorate(editor, s, d, t, focused);
+    editor = StructureView.decorate(CodeView.decorate(editor, s, d, t, focused), s, d, via);
     if (focused) {
       editor =
           FindBarView.decorate(GitMarks.hunks(GitMarks.blame(editor, s, d, t), s, d, t), s, d, k);
     }
+    editor = MergeMarks.decorate(editor, s, d, t);
     editor =
         editor
             .minimap(viewing.minimap())

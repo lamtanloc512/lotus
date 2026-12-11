@@ -46,6 +46,7 @@ import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TermTab;
@@ -69,7 +70,16 @@ import org.junit.jupiter.api.Test;
  */
 abstract class ParityTest {
 
-  static final Size WINDOW = Size.of(1200, 800);
+  /**
+   * The window both apps open in: 1200×800, or {@code -Dlotus.parity.window=WIDTHxHEIGHT} for
+   * larger shots.
+   */
+  static final Size WINDOW = window(System.getProperty("lotus.parity.window", "1200x800"));
+
+  private static Size window(String size) {
+    var parts = size.split("x");
+    return Size.of(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]));
+  }
 
   @Inject StudioHome home;
   @Inject Instance<Program<Studio, Message>> programs;
@@ -127,6 +137,9 @@ abstract class ParityTest {
     UNTITLED,
     SAVE_AS,
     RUN_BUTTONS,
+    CONFLICTS,
+    EXPAND_SELECTION,
+    SEARCH_FILTERS,
     SPLIT,
     SETTINGS_APPEARANCE("APPEARANCE"),
     SETTINGS_KEYMAP("KEYMAP"),
@@ -282,6 +295,9 @@ abstract class ParityTest {
     /** Shows the open Settings dialog's {@code section}. */
     abstract void settings(String section);
 
+    /** Types {@code include} and {@code exclude} into the Search page's file filters. */
+    abstract void filters(String include, String exclude);
+
     /** Reads {@link Fixture#session} back as the session shown, beside the editor. */
     abstract void chat();
 
@@ -410,6 +426,22 @@ abstract class ParityTest {
         case UNTITLED -> key("mod-n");
         case SAVE_AS -> key("mod-s");
         case RUN_BUTTONS -> open(Fixture.RUNNABLE);
+        case CONFLICTS -> open(Fixture.CONFLICT);
+        case EXPAND_SELECTION -> {
+          key("mod-up");
+          for (int i = 0; i < 5; i++) {
+            key("down");
+          }
+          for (int i = 0; i < 26; i++) {
+            key("right");
+          }
+          key("mod-ctrl-shift-right");
+          key("mod-ctrl-shift-right");
+        }
+        case SEARCH_FILTERS -> {
+          key("mod-shift-f");
+          filters(Fixture.INCLUDE, Fixture.EXCLUDE);
+        }
         case SPLIT -> {
           key("mod-up");
           key("mod-backslash");
@@ -481,7 +513,12 @@ abstract class ParityTest {
           key("escape");
           key("mod-w");
         }
-        case RUN_BUTTONS -> key("mod-w");
+        case RUN_BUTTONS, CONFLICTS -> key("mod-w");
+        case EXPAND_SELECTION -> key("mod-up");
+        case SEARCH_FILTERS -> {
+          filters("", "");
+          key("mod-shift-e");
+        }
         case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS, PROJECT_PICKER, BRANCH_PICKER ->
             key("escape");
         case TERMINAL -> key("ctrl-backquote");
@@ -542,6 +579,12 @@ abstract class ParityTest {
     @Override
     void settings(String section) {
       app.send(PadParity.settingsSection(section)).settle();
+    }
+
+    @Override
+    void filters(String include, String exclude) {
+      app.send(PadParity.include(include)).settle();
+      app.send(PadParity.exclude(exclude)).settle();
     }
 
     @Override
@@ -689,6 +732,12 @@ abstract class ParityTest {
     @Override
     void settings(String section) {
       app.send(new SettingsMessage.Pick(Setting.Section.valueOf(section))).settle();
+    }
+
+    @Override
+    void filters(String include, String exclude) {
+      app.send(new ProjectSearchMessage.Include(include)).settle();
+      app.send(new ProjectSearchMessage.Exclude(exclude)).settle();
     }
 
     @Override

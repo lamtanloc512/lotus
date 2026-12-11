@@ -63,7 +63,21 @@ public final class EditKeys {
           SelectLine,
           NewlineBelow,
           NewlineAbove,
-          IndentLines {}
+          IndentLines,
+          ExpandSelection,
+          ShrinkSelection {}
+
+  /**
+   * Grows every selection to the next range around it by the language's syntax (ADR 0120): ⌃⇧⌘→ on
+   * macOS, Shift+Alt+→ elsewhere.
+   */
+  public record ExpandSelection() implements Command {}
+
+  /**
+   * Gives every selection back the range it had before the last {@link ExpandSelection}: ⌃⇧⌘← on
+   * macOS, Shift+Alt+← elsewhere.
+   */
+  public record ShrinkSelection() implements Command {}
 
   /** Selects the caret's lines with their line break; again, one more line: ⌘L (Ctrl+L). */
   public record SelectLine() implements Command {}
@@ -175,7 +189,8 @@ public final class EditKeys {
    * and on macOS Ctrl+J joins with the next line, ⌃M (Ctrl+Shift+\\ elsewhere) goes to the partner
    * of the bracket at the caret, ⌘/ (Ctrl+/) toggles the comment on the selected lines, and the
    * selections (task 1.6): ⌘D (Ctrl+D) adds the next match, ⇧⌘L (Ctrl+Shift+L) selects every match,
-   * ⌥⌘↑ ⌥⌘↓ (Ctrl+Alt+↑ ↓) add a caret above or below.
+   * ⌥⌘↑ ⌥⌘↓ (Ctrl+Alt+↑ ↓) add a caret above or below, and ⌃⇧⌘→ ⌃⇧⌘← (Shift+Alt+→ ←) expand and
+   * shrink the selections by syntax.
    */
   public static Optional<Command> of(Keystroke keystroke, Platform platform, boolean multiline) {
     if (multiline) {
@@ -201,6 +216,8 @@ public final class EditKeys {
     boolean alt = m.equals(Set.of(Modifier.ALT));
     boolean cmdAlt = m.equals(Set.of(platform.command(), Modifier.ALT));
     boolean ctrlAlt = m.equals(Set.of(Modifier.CONTROL, Modifier.ALT));
+    // Expand and Shrink Selection: ⌃⇧⌘→ ⌃⇧⌘← on macOS, Shift+Alt+→ Shift+Alt+← elsewhere
+    boolean grow = shift && (mac ? m.equals(Set.of(Modifier.CONTROL, Modifier.META)) : alt);
     // Zed's keys: add a caret is ⌥⌘↑ on macOS, Shift+Alt+↑ on Linux, Ctrl+Alt+↑ on Windows;
     // duplicate a line is
     // ⇧⌥↑ on macOS and Windows, Ctrl+Alt+Shift+↑ on Linux
@@ -224,6 +241,8 @@ public final class EditKeys {
                   : cmd && mac
                       ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift)
                       : duplicate ? new DuplicateLines(true) : move ? new MoveLine(true) : null;
+      case RIGHT -> grow ? new ExpandSelection() : null;
+      case LEFT -> grow ? new ShrinkSelection() : null;
       case HOME -> cmd ? new Move(BACKWARD, TextEdit.Unit.DOCUMENT, shift) : null;
       case END -> cmd ? new Move(FORWARD, TextEdit.Unit.DOCUMENT, shift) : null;
       case PAGE_UP -> none ? new MoveLines(-1, true, shift) : null;

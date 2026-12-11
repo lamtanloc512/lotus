@@ -212,6 +212,8 @@ class KeymapZedTest {
             Map.entry("edit.select-line", EditKeys.SelectLine.class),
             Map.entry("edit.add-next-match", EditKeys.AddNextMatch.class),
             Map.entry("edit.select-all-matches", EditKeys.SelectAllMatches.class),
+            Map.entry("edit.expand-selection", EditKeys.ExpandSelection.class),
+            Map.entry("edit.shrink-selection", EditKeys.ShrinkSelection.class),
             Map.entry("edit.add-caret-above", EditKeys.AddCaret.class),
             Map.entry("edit.add-caret-below", EditKeys.AddCaret.class),
             Map.entry("edit.move-line-up", EditKeys.MoveLine.class),

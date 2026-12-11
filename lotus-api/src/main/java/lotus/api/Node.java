@@ -713,6 +713,8 @@ public sealed interface Node<M>
      * @param document the document the editor shows, if the program names one; ids are compared
      *     with {@code equals}, and a different one starts the editor afresh; see {@link
      *     Editor#document}
+     * @param structure what the language's syntax says of the text: where its lines fold and the
+     *     ranges a selection grows through; see {@link Structure}
      * @param <M> the message type
      */
     public record Assist<M>(
@@ -735,8 +737,10 @@ public sealed interface Node<M>
         EditorOptions options,
         Optional<Function<Integer, ? extends M>> onZoom,
         List<Ghost> notes,
-        Optional<Object> document) {
+        Optional<Object> document,
+        Structure<M> structure) {
       public Assist {
+        Objects.requireNonNull(structure, "structure");
         Objects.requireNonNull(document, "document");
         notes = List.copyOf(notes);
         Objects.requireNonNull(options, "options");
@@ -786,7 +790,41 @@ public sealed interface Node<M>
             EditorOptions.DEFAULT,
             Optional.empty(),
             List.of(),
-            Optional.empty());
+            Optional.empty(),
+            Structure.none());
+      }
+    }
+
+    /**
+     * What a language's syntax says of an editor's text, from a language server today: where its
+     * lines fold, and the ranges Expand Selection grows a selection through. With none of it an
+     * editor folds by indentation and grows selections by its own structural rules (words, strings,
+     * brackets, lines, indented blocks, the document).
+     *
+     * <p>Expand Selection (⌃⇧⌘→, Shift+Alt+→) grows every selection one step; Shrink Selection
+     * (⌃⇧⌘←, Shift+Alt+←) gives back the one before. The editor remembers the ranges each selection
+     * went through, so each further step asks nothing; any edit or caret move forgets them. When it
+     * has none, an editor with {@code onAsk} sends it once and waits for the program's {@code
+     * answer} to that very question; an editor without grows by its own rules at once.
+     *
+     * @param folds the ranges its lines fold by ({@link FoldRanges#NONE}: by indentation)
+     * @param onAsk what to send when Expand Selection needs ranges it does not have
+     * @param answer the program's answer to the last question, applied once
+     * @param <M> the message type
+     */
+    public record Structure<M>(
+        FoldRanges folds,
+        Optional<Function<? super SelectionRanges.Ask, ? extends M>> onAsk,
+        Optional<SelectionRanges> answer) {
+      public Structure {
+        Objects.requireNonNull(folds, "folds");
+        Objects.requireNonNull(onAsk, "onAsk");
+        Objects.requireNonNull(answer, "answer");
+      }
+
+      /** Nothing from the language: folds by indentation, selections grow by the editor's rules. */
+      public static <M> Structure<M> none() {
+        return new Structure<>(FoldRanges.NONE, Optional.empty(), Optional.empty());
       }
     }
 
@@ -1210,7 +1248,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1239,7 +1278,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Wavy underlines, for problems a language server found; see {@link Squiggle}. */
@@ -1265,7 +1305,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1293,7 +1334,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Sends {@code onHover} of the index and place the pointer rests on; see {@link Assist}. */
@@ -1319,7 +1361,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1348,7 +1391,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Sends {@code onClick} of the index of a command-click; see {@link Links}. */
@@ -1396,7 +1440,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1427,7 +1472,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Looks and behaves as {@code o} says; see {@link EditorOptions}. */
@@ -1453,7 +1499,8 @@ public sealed interface Node<M>
               o,
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1482,7 +1529,8 @@ public sealed interface Node<M>
               assist.options(),
               Optional.of(onZoom),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1512,7 +1560,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               notes,
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Takes {@code keys} (keystroke to message) from the editor while set; see {@link Assist}. */
@@ -1538,7 +1587,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Shows the file in miniature at the editor's right ({@code on}); see {@link Assist}. */
@@ -1564,7 +1614,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1594,7 +1645,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1625,7 +1677,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1656,7 +1709,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1690,7 +1744,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              Optional.of(Objects.requireNonNull(id, "id"))));
+              Optional.of(Objects.requireNonNull(id, "id")),
+              assist.structure()));
     }
 
     /**
@@ -1719,7 +1774,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**
@@ -1749,7 +1805,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /** Shows {@code blocks} between the lines; see {@link InlineBlock}. */
@@ -1807,6 +1864,56 @@ public sealed interface Node<M>
               i.blocks(), i.lineTints(), i.onGutterMark(), i.inlays(), i.paints(), buttons));
     }
 
+    /**
+     * Folds lines by {@code folds} (a language server's folding ranges) instead of by indentation;
+     * {@link FoldRanges#NONE} folds by indentation again. Closed folds stay as they are.
+     */
+    public Editor<M> foldRanges(FoldRanges folds) {
+      var x = assist.structure();
+      return withStructure(new Structure<>(folds, x.onAsk(), x.answer()));
+    }
+
+    /**
+     * Sends {@code ask} when Expand Selection needs ranges it does not have; the program answers
+     * with {@link #selectionRanges}. See {@link Structure}.
+     */
+    public Editor<M> onSelectionRanges(Function<? super SelectionRanges.Ask, ? extends M> ask) {
+      var x = assist.structure();
+      return withStructure(new Structure<>(x.folds(), Optional.of(ask), x.answer()));
+    }
+
+    /** The program's answer to the editor's last {@link SelectionRanges.Ask}, applied once. */
+    public Editor<M> selectionRanges(Optional<SelectionRanges> answer) {
+      var x = assist.structure();
+      return withStructure(new Structure<>(x.folds(), x.onAsk(), answer));
+    }
+
+    private Editor<M> withStructure(Structure<M> structure) {
+      return withAssist(
+          new Assist<>(
+              assist.squiggles(),
+              assist.onCaretAt(),
+              assist.onHover(),
+              assist.captures(),
+              assist.minimap(),
+              assist.onHoverMove(),
+              assist.links(),
+              assist.gutterMarks(),
+              assist.ghost(),
+              assist.wrap(),
+              assist.folding(),
+              assist.readOnly(),
+              assist.tint(),
+              assist.onView(),
+              assist.inline(),
+              assist.onPasteFiles(),
+              assist.options(),
+              assist.onZoom(),
+              assist.notes(),
+              assist.document(),
+              structure));
+    }
+
     private Editor<M> withInline(Inline<M> inline) {
       return withAssist(
           new Assist<>(
@@ -1829,7 +1936,8 @@ public sealed interface Node<M>
               assist.options(),
               assist.onZoom(),
               assist.notes(),
-              assist.document()));
+              assist.document(),
+              assist.structure()));
     }
 
     /**

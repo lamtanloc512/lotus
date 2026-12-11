@@ -23,9 +23,12 @@ import org.eclipse.lsp4j.CallHierarchyOutgoingCallsParams;
 import org.eclipse.lsp4j.CallHierarchyPrepareParams;
 import org.eclipse.lsp4j.DeclarationParams;
 import org.eclipse.lsp4j.DocumentRangeFormattingParams;
+import org.eclipse.lsp4j.FoldingRange;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.SelectionRange;
+import org.eclipse.lsp4j.SelectionRangeParams;
 import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.SymbolKind;
 import org.eclipse.lsp4j.TextEdit;
@@ -139,6 +142,23 @@ class LspFeaturesTest {
                   return CompletableFuture.completedFuture(
                       List.of(new TextEdit(range(1, 0, 1, 3), "x")));
                 }
+                case "selectionRange" -> {
+                  var p = (SelectionRangeParams) args[0];
+                  var at = new StringBuilder("selection");
+                  for (var pos : p.getPositions()) {
+                    at.append(' ').append(pos.getLine()).append(':').append(pos.getCharacter());
+                  }
+                  asked.add(at.toString());
+                  var outer = new SelectionRange(range(0, 0, 2, 0), null);
+                  var inner = new SelectionRange(range(1, 2, 1, 5), outer);
+                  return CompletableFuture.completedFuture(List.of(inner, outer));
+                }
+                case "foldingRange" -> {
+                  asked.add("folding");
+                  var block = new FoldingRange(1, 4);
+                  var empty = new FoldingRange(6, 6);
+                  return CompletableFuture.completedFuture(List.of(block, empty));
+                }
                 default -> {}
               }
               return method.getReturnType() == CompletableFuture.class
@@ -170,7 +190,26 @@ class LspFeaturesTest {
     caps.setDeclarationProvider(true);
     caps.setCallHierarchyProvider(true);
     caps.setDocumentRangeFormattingProvider(true);
+    caps.setSelectionRangeProvider(true);
+    caps.setFoldingRangeProvider(true);
     return caps;
+  }
+
+  @Example
+  void selectionRangesAreAskedForEveryPlaceAndReadInnermostFirst() throws Exception {
+    var file = server(offering());
+    var chains = clients.selectionRanges(file, List.of(new Lsp.Pos(1, 3), new Lsp.Pos(0, 0)));
+    assertThat(asked).containsExactly("selection 1:3 0:0");
+    var inner = new Lsp.Span(new Lsp.Pos(1, 2), new Lsp.Pos(1, 5));
+    var outer = new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(2, 0));
+    assertThat(chains).containsExactly(List.of(inner, outer), List.of(outer));
+  }
+
+  @Example
+  void foldingRangesAreReadAsLinesAndOneThatHidesNothingIsLeftOut() throws Exception {
+    var file = server(offering());
+    assertThat(clients.foldingRanges(file)).containsExactly(new Lsp.Folding(1, 4));
+    assertThat(asked).containsExactly("folding");
   }
 
   @Example
@@ -223,6 +262,8 @@ class LspFeaturesTest {
     assertThat(clients.declaration(file, new Lsp.Pos(0, 0))).isEmpty();
     assertThat(clients.incomingCalls(file, new Lsp.Pos(0, 0))).isEmpty();
     assertThat(clients.outgoingCalls(file, new Lsp.Pos(0, 0))).isEmpty();
+    assertThat(clients.selectionRanges(file, List.of(new Lsp.Pos(0, 0)))).isEmpty();
+    assertThat(clients.foldingRanges(file)).isEmpty();
     assertThatThrownBy(() ->
             clients.formatRange(file, new Lsp.Span(new Lsp.Pos(0, 0), new Lsp.Pos(0, 1)), 4, true))
         .isInstanceOf(IOException.class)
@@ -238,5 +279,7 @@ class LspFeaturesTest {
     assertThat(text.getCallHierarchy()).isNotNull();
     assertThat(text.getRangeFormatting()).isNotNull();
     assertThat(text.getDeclaration().getLinkSupport()).isNotEqualTo(true);
+    assertThat(text.getSelectionRange()).isNotNull();
+    assertThat(text.getFoldingRange().getLineFoldingOnly()).isTrue();
   }
 }

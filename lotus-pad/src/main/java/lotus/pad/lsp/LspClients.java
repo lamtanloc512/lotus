@@ -104,6 +104,8 @@ import org.eclipse.lsp4j.DocumentSymbolParams;
 import org.eclipse.lsp4j.ExecuteCommandParams;
 import org.eclipse.lsp4j.FileChangeType;
 import org.eclipse.lsp4j.FileEvent;
+import org.eclipse.lsp4j.FoldingRangeCapabilities;
+import org.eclipse.lsp4j.FoldingRangeRequestParams;
 import org.eclipse.lsp4j.FormattingCapabilities;
 import org.eclipse.lsp4j.FormattingOptions;
 import org.eclipse.lsp4j.HoverCapabilities;
@@ -138,6 +140,9 @@ import org.eclipse.lsp4j.RenameCapabilities;
 import org.eclipse.lsp4j.RenameFile;
 import org.eclipse.lsp4j.RenameParams;
 import org.eclipse.lsp4j.ResourceOperation;
+import org.eclipse.lsp4j.SelectionRange;
+import org.eclipse.lsp4j.SelectionRangeCapabilities;
+import org.eclipse.lsp4j.SelectionRangeParams;
 import org.eclipse.lsp4j.SemanticTokensCapabilities;
 import org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests;
 import org.eclipse.lsp4j.SemanticTokensParams;
@@ -2215,6 +2220,90 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     }
   }
 
+  @Override
+  public List<Lsp.Folding> foldingRanges(Path file) throws Exception {
+    var server = existing(file, LspPolicy.Kind.FOLDING);
+    if (server.isEmpty() || !provides(server.get().capabilities().getFoldingRangeProvider())) {
+      return List.of();
+    }
+    try {
+      var found =
+          ask(
+              server.get(),
+              LspPolicy.Kind.FOLDING,
+              () ->
+                  server
+                      .get()
+                      .remote()
+                      .getTextDocumentService()
+                      .foldingRange(
+                          new FoldingRangeRequestParams(new TextDocumentIdentifier(uri(file)))));
+      var out = new ArrayList<Lsp.Folding>();
+      if (found != null) {
+        for (var f : found) {
+          if (f != null && f.getEndLine() > f.getStartLine() && f.getStartLine() >= 0) {
+            out.add(new Lsp.Folding(f.getStartLine(), f.getEndLine()));
+          }
+        }
+      }
+      return out;
+    } catch (ResponseErrorException e) {
+      if (unsupported(e)) {
+        return List.of();
+      }
+      throw e;
+    }
+  }
+
+  @Override
+  public List<List<Lsp.Span>> selectionRanges(Path file, List<Lsp.Pos> at) throws Exception {
+    var server = existing(file, LspPolicy.Kind.SELECTION);
+    if (server.isEmpty()
+        || at.isEmpty()
+        || !provides(server.get().capabilities().getSelectionRangeProvider())) {
+      return List.of();
+    }
+    var positions = new ArrayList<Position>(at.size());
+    for (var p : at) {
+      positions.add(position(p));
+    }
+    try {
+      var found =
+          ask(
+              server.get(),
+              LspPolicy.Kind.SELECTION,
+              () ->
+                  server
+                      .get()
+                      .remote()
+                      .getTextDocumentService()
+                      .selectionRange(
+                          new SelectionRangeParams(
+                              new TextDocumentIdentifier(uri(file)), positions)));
+      var out = new ArrayList<List<Lsp.Span>>();
+      if (found != null) {
+        for (var r : found) {
+          out.add(chain(r));
+        }
+      }
+      return out;
+    } catch (ResponseErrorException e) {
+      if (unsupported(e)) {
+        return List.of();
+      }
+      throw e;
+    }
+  }
+
+  /** The ranges of {@code r} and its parents, the innermost first; at most 256 of them. */
+  static List<Lsp.Span> chain(SelectionRange r) {
+    var out = new ArrayList<Lsp.Span>();
+    for (var at = r; at != null && at.getRange() != null && out.size() < 256; at = at.getParent()) {
+      out.add(span(at.getRange()));
+    }
+    return out;
+  }
+
   /**
    * How long a project symbol search waits for all the servers together before it shows what has
    * answered.
@@ -3376,6 +3465,10 @@ public final class LspClients implements LanguagePort, ServerManager, AutoClosea
     tokens.setOverlappingTokenSupport(false);
     tokens.setMultilineTokenSupport(false);
     text.setSemanticTokens(tokens);
+    var folding = new FoldingRangeCapabilities();
+    folding.setLineFoldingOnly(true);
+    text.setFoldingRange(folding);
+    text.setSelectionRange(new SelectionRangeCapabilities(false));
     var caps = new ClientCapabilities();
     caps.setTextDocument(text);
     var workspace = new WorkspaceClientCapabilities();

@@ -19,13 +19,14 @@ import lotus.studio.domain.editor.Panes;
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
  * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
  * terminals' shells, and the agent's side: whether its panel sat beside the editor, its sessions in
- * order, the one shown, what is typed in each and the ones pinned in the Agent view's sidebar.
- * Written as text ({@link #encode}, {@link #decode}).
+ * order, the one shown, what is typed in each and the ones pinned in the Agent view's sidebar, and
+ * what the Search page was asked: its query and file filters (ADR 0117). Written as text ({@link
+ * #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
- * and of version 5, which knew no pins, still read, with none; a draft kept is about a session the
+ * and of version 5, which knew no pins and no search asked, still read, with none; a draft kept is about a session the
  * snapshot names. Value type.
  *
  * @param tabs the open files, left to right
@@ -46,6 +47,7 @@ import lotus.studio.domain.editor.Panes;
  * @param drafts what is typed in each session and not sent, by its id, without the empty ones
  * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name their
  *     files; sorted, each once
+ * @param asked what the Search page was asked: its query and the globs of its file filters
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -62,12 +64,13 @@ public record Snapshot(
     List<String> sessions,
     int session,
     Map<String, String> drafts,
-    List<String> pins) {
+    List<String> pins,
+    Searched asked) {
 
   /** The first line of a workspace file: its format and version. */
   public static final String HEADER = "lotus-studio-workspace 6";
 
-  /** The first line of a workspace file written before the sidebar's pins were kept. */
+  /** The first line of a workspace file written before the sidebar's pins and the Search page's query were kept. */
   public static final String HEADER_5 = "lotus-studio-workspace 5";
 
   /** The first line of a workspace file written before the agent's sessions were kept. */
@@ -100,9 +103,10 @@ public record Snapshot(
     sessions.forEach(id -> Objects.requireNonNull(id, "a session's id"));
     drafts = keptDrafts(sessions, drafts);
     pins = pins.stream().sorted().distinct().toList();
+    Objects.requireNonNull(asked, "asked");
   }
 
-  /** A window that kept no pinned sessions. */
+  /** A window that kept no pinned sessions and whose Search page was asked nothing. */
   public Snapshot(
       List<FileTab> tabs,
       Optional<Path> shown,
@@ -119,8 +123,38 @@ public record Snapshot(
       int session,
       Map<String, String> drafts) {
     this(
-        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
-        sessions, session, drafts, List.of());
+        tabs,
+        shown,
+        unfolded,
+        terminal,
+        height,
+        search,
+        panes,
+        shells,
+        shell,
+        sidebar,
+        agent,
+        sessions,
+        session,
+        drafts,
+        List.of(),
+        Searched.NONE);
+  }
+
+  /**
+   * What the sidebar's Search page was asked (ADR 0117): the query, and the globs of the files to
+   * include and to exclude, each kept on one line ({@link Lines}). Value type.
+   */
+  public record Searched(String query, String include, String exclude) {
+
+    /** Nothing asked. */
+    public static final Searched NONE = new Searched("", "", "");
+
+    public Searched {
+      Objects.requireNonNull(query, "query");
+      Objects.requireNonNull(include, "include");
+      Objects.requireNonNull(exclude, "exclude");
+    }
   }
 
   /** A window that kept no sessions with the agent and did not show its panel. */
@@ -226,7 +260,8 @@ public record Snapshot(
             sessions,
             session,
             drafts,
-            pins);
+            pins,
+            asked);
   }
 
   /**
@@ -257,8 +292,9 @@ public record Snapshot(
    * are any; then {@code sidebar <width>} when it was kept; then a {@code session} line per
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
    * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
-   * session-pin <id>} for each pinned session, its id escaped. A path is the rest of its line,
-   * escaped ({@link Lines}). Pure.
+   * session-pin <id>} for each pinned session, its id escaped, and {@code search-query}, {@code
+   * search-include} and {@code search-exclude}, each with its text, escaped, when it is not empty. A
+   * path is the rest of its line, escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -322,6 +358,16 @@ public record Snapshot(
     }
     for (var pin : w.pins()) {
       out.append("session-pin ").append(Lines.escape(pin)).append('\n');
+    }
+    var asked = w.asked();
+    if (!asked.query().isEmpty()) {
+      out.append("search-query ").append(Lines.escape(asked.query())).append('\n');
+    }
+    if (!asked.include().isEmpty()) {
+      out.append("search-include ").append(Lines.escape(asked.include())).append('\n');
+    }
+    if (!asked.exclude().isEmpty()) {
+      out.append("search-exclude ").append(Lines.escape(asked.exclude())).append('\n');
     }
     return out.toString();
   }
@@ -387,6 +433,9 @@ public record Snapshot(
     int session = -1;
     var drafts = new HashMap<String, String>();
     var pins = new ArrayList<String>();
+    var query = "";
+    var include = "";
+    var exclude = "";
     var lines = text.substring(header.length() + 1).split("\n", -1);
     try {
       for (var line : lines) {
@@ -514,6 +563,17 @@ public record Snapshot(
             }
             pins.add(Lines.unescape(rest));
           }
+          case "search-query", "search-include", "search-exclude" -> {
+            if (version < 6) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            var typed = Lines.unescape(rest);
+            switch (kind) {
+              case "search-query" -> query = typed;
+              case "search-include" -> include = typed;
+              default -> exclude = typed;
+            }
+          }
           default -> {
             return Result.err("not a line of a workspace: " + line);
           }
@@ -528,8 +588,22 @@ public record Snapshot(
       }
       return Result.ok(
           new Snapshot(
-              tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
-              sessions, session, drafts, pins));
+              tabs,
+              shown,
+              unfolded,
+              terminal,
+              height,
+              search,
+              panes,
+              shells,
+              shell,
+              sidebar,
+              agent,
+              sessions,
+              session,
+              drafts,
+              pins,
+              new Searched(query, include, exclude)));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }

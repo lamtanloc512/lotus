@@ -13,28 +13,40 @@ import java.util.Set;
 import lotus.api.Cmd;
 import lotus.api.Color;
 import lotus.api.Delta;
+import lotus.api.FoldRanges;
 import lotus.api.Inlay;
 import lotus.api.Next;
 import lotus.api.Node;
 import lotus.api.Paints;
 import lotus.api.Result;
 import lotus.api.Rope;
+import lotus.api.SelectionRanges;
 import lotus.api.Style;
+import lotus.api.TextRange;
 import lotus.kit.SyntaxTheme;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.syntax.Languages;
 
 /**
  * What the language servers add to the shown text besides its problems: inlay hints ({@code
- * textDocument/inlayHint}), drawn as {@link Inlay}s, and semantic tokens ({@code
+ * textDocument/inlayHint}), drawn as {@link Inlay}s, semantic tokens ({@code
  * textDocument/semanticTokens/full}), whose names are painted ({@link Paints}) over the
- * highlighter's colours in the syntax theme's colour for their TextMate scope ({@link #scope}).
+ * highlighter's colours in the syntax theme's colour for their TextMate scope ({@link #scope}), and
+ * folding ranges ({@code textDocument/foldingRange}), which the editor folds by instead of by
+ * indentation ({@link FoldRanges}, ADR 0120).
  *
  * <p>It follows the editor as the outline does: once the shown text rests ({@link #REST}) and the
- * answers are not for it, the server is asked again, both questions in one command. Meanwhile the
+ * answers are not for it, the server is asked again, every question in one command. Meanwhile the
  * last answers stay, carried through each edit ({@link Entry#moved}): what an edit replaced is
- * dropped, what follows it moves with the text. A server still starting that answers with nothing
- * is asked again a little later ({@link #RETRY}).
+ * dropped, what follows it moves with the text, and the folding ranges move by the lines the edit
+ * added ({@link FoldRanges#edited}). An answer for a text that is no longer the one asked about is
+ * dropped. A server still starting that answers with nothing is asked again a little later ({@link
+ * #RETRY}).
+ *
+ * <p>It also answers the editor's Expand Selection ({@link Expand}): the places it asks about go to
+ * the server as one {@code textDocument/selectionRange} question, and the answer goes back to the
+ * editor once ({@link Grown}); a file no server serves, or a question that fails, is answered with
+ * no ranges, so the editor grows by its own rules.
  *
  * <p>State, update and the decorations are pure; the server is asked in commands, through {@link
  * LanguagePort}.
@@ -80,29 +92,38 @@ final class Decor {
    * @param asking the text a question is waiting for, if one is
    * @param hints the inlay hints, by index
    * @param marks the classed names, sorted, not overlapping
+   * @param folds the folding ranges, by line
    */
   record Entry(
-      Rope text, boolean fresh, Optional<Rope> asking, List<Placed> hints, List<Mark> marks) {
+      Rope text,
+      boolean fresh,
+      Optional<Rope> asking,
+      List<Placed> hints,
+      List<Mark> marks,
+      FoldRanges folds) {
     Entry {
       Objects.requireNonNull(text, "text");
       Objects.requireNonNull(asking, "asking");
+      Objects.requireNonNull(folds, "folds");
       hints = List.copyOf(hints);
       marks = List.copyOf(marks);
     }
 
     static Entry empty(Rope text) {
-      return new Entry(text, false, Optional.empty(), List.of(), List.of());
+      return new Entry(text, false, Optional.empty(), List.of(), List.of(), FoldRanges.NONE);
     }
 
     Entry asking(Optional<Rope> a) {
-      return new Entry(text, fresh, a, hints, marks);
+      return new Entry(text, fresh, a, hints, marks, folds);
     }
 
     /**
      * The answers carried to {@code after}, an edit of {@code text}: a hint inside or at the edges
      * of what the edit replaced, and a mark that touches it, are dropped; what follows moves with
-     * the text. Not fresh. Laws ({@code DecorLawsTest}): every hint and mark kept is over the same
-     * characters as before; a text that did not change keeps them all.
+     * the text; the folding ranges move by the lines the edit added ({@link FoldRanges#edited}).
+     * Not fresh. Laws ({@code DecorLawsTest}): every hint and mark kept is over the same characters
+     * as before; a text that did not change keeps them all; a folding range wholly before or after
+     * the edit heads the same line of text as before.
      */
     Entry moved(Rope after) {
       if (after == text) {
@@ -110,7 +131,7 @@ final class Decor {
       }
       var delta = Delta.diff(text, after);
       if (delta.isIdentity()) {
-        return new Entry(after, fresh, asking, hints, marks);
+        return new Entry(after, fresh, asking, hints, marks, folds);
       }
       var r = delta.replacements().getFirst();
       int shift = r.text().length() - (r.to() - r.from());
@@ -130,17 +151,45 @@ final class Decor {
           keptMarks.add(new Mark(k.start() + shift, k.end() + shift, k.scope()));
         }
       }
-      return new Entry(after, false, asking, keptHints, keptMarks);
+      return new Entry(after, false, asking, keptHints, keptMarks, folds.edited(text, after));
     }
   }
 
-  /** The answers of each open document, by its id. */
-  record State(Map<Integer, Entry> docs) {
+  /**
+   * The server's answer to an editor's Expand Selection.
+   *
+   * @param doc the document it is about
+   * @param ranges the answer
+   */
+  record Grown(int doc, SelectionRanges ranges) {}
+
+  /**
+   * The answers of each open document, by its id, and the last answer to Expand Selection.
+   *
+   * @param docs each open document's answers
+   * @param grown the last answer to an editor's Expand Selection, until the next
+   * @param trees what Tree-sitter read of the documents ({@link Trees})
+   */
+  record State(Map<Integer, Entry> docs, Optional<Grown> grown, Trees.State trees) {
     State {
       docs = Map.copyOf(docs);
+      Objects.requireNonNull(grown, "grown");
+      Objects.requireNonNull(trees, "trees");
+    }
+
+    State(Map<Integer, Entry> docs) {
+      this(docs, Optional.empty(), Trees.State.EMPTY);
     }
 
     static final State EMPTY = new State(Map.of());
+
+    State grown(Grown g) {
+      return new State(docs, Optional.of(g), trees);
+    }
+
+    State trees(Trees.State t) {
+      return new State(docs, grown, t);
+    }
 
     Optional<Entry> of(int doc) {
       return Optional.ofNullable(docs.get(doc));
@@ -158,19 +207,24 @@ final class Decor {
         }
       }
       next.put(doc, e);
-      return new State(next);
+      return new State(next, grown.filter(g -> open.contains(g.doc())), trees);
     }
   }
 
   /** What the server answered, before it is placed in a text. */
-  record Answer(List<Lsp.Hint> hints, List<Lsp.Token> tokens) {
+  record Answer(List<Lsp.Hint> hints, List<Lsp.Token> tokens, List<Lsp.Folding> folds) {
     Answer {
       hints = List.copyOf(hints);
       tokens = List.copyOf(tokens);
+      folds = List.copyOf(folds);
+    }
+
+    Answer(List<Lsp.Hint> hints, List<Lsp.Token> tokens) {
+      this(hints, tokens, List.of());
     }
 
     boolean isEmpty() {
-      return hints.isEmpty() && tokens.isEmpty();
+      return hints.isEmpty() && tokens.isEmpty() && folds.isEmpty();
     }
   }
 
@@ -201,7 +255,20 @@ final class Decor {
         reached = end;
       }
     }
-    return new Entry(text, true, Optional.empty(), hints, marks);
+    return new Entry(text, true, Optional.empty(), hints, marks, folds(text, answer.folds()));
+  }
+
+  /** {@code folds} as ranges of {@code text}'s lines: those past its last line cut to it. Pure. */
+  static FoldRanges folds(Rope text, List<Lsp.Folding> folds) {
+    var out = new ArrayList<FoldRanges.Range>(folds.size());
+    int last = text.lineCount() - 1;
+    for (var f : folds) {
+      int end = Math.min(f.end(), last);
+      if (f.start() >= 0 && end > f.start()) {
+        out.add(new FoldRanges.Range(f.start(), end));
+      }
+    }
+    return FoldRanges.of(out);
   }
 
   /**
@@ -239,7 +306,13 @@ final class Decor {
   // ------------------------------------------------------------------------------------
 
   /** Messages of the servers' decorations. */
-  sealed interface Msg extends Pad.Msg permits Due, Answered {}
+  sealed interface Msg extends Pad.Msg permits Due, Answered, Expand, Expanded {}
+
+  /** Document {@code doc}'s editor asks for the ranges Expand Selection grows through. */
+  record Expand(int doc, SelectionRanges.Ask ask) implements Msg {}
+
+  /** The answer to document {@code doc}'s Expand Selection. */
+  record Expanded(int doc, SelectionRanges ranges) implements Msg {}
 
   /** Document {@code doc}'s text rested on {@code text}: ask, if nothing changed since. */
   record Due(int doc, Rope text) implements Msg {}
@@ -249,7 +322,7 @@ final class Decor {
 
   /** Whether {@code msg} comes from work in the background, not from the user. */
   static boolean background(Msg msg) {
-    return true;
+    return !(msg instanceof Expand);
   }
 
   // ---- update
@@ -279,11 +352,11 @@ final class Decor {
     return out;
   }
 
-  /** The document asked about: the editor's, when a server serves it and a decoration is wanted. */
+  /**
+   * The document asked about: the editor's, when a server serves it (its folding ranges are always
+   * wanted).
+   */
   private static Optional<Pad.Doc> asked(Pad.Model m, Pad.Env env) {
-    if (!hints(m.prefs()) && !tokens(m.prefs())) {
-      return Optional.empty();
-    }
     return m.doc().filter(d -> Code.served(d, env));
   }
 
@@ -330,9 +403,30 @@ final class Decor {
                 () ->
                     new Answer(
                         withHints ? port.inlayHints(file, whole) : List.of(),
-                        withTokens ? port.semanticTokens(file) : List.of()),
+                        withTokens ? port.semanticTokens(file) : List.of(),
+                        port.foldingRanges(file)),
                 r -> new Answered(doc, text, r)));
       }
+      case Expand(var doc, var ask) -> {
+        var file =
+            m.docs().stream()
+                .filter(t -> t.id() == doc && t instanceof Pad.Doc)
+                .map(t -> (Pad.Doc) t)
+                .filter(d -> Code.served(d, env))
+                .findFirst()
+                .flatMap(Pad.Tab::path);
+        if (file.isEmpty()) {
+          yield Next.of(with(m, s.grown(new Grown(doc, Trees.ranges(m, doc, ask)))));
+        }
+        var port = env.languages();
+        var path = file.get();
+        yield Next.of(
+            m,
+            Cmd.perform(
+                () -> ranges(ask, port.selectionRanges(path, positions(ask))),
+                r -> new Expanded(doc, r.fold(x -> x, err -> SelectionRanges.none(ask)))));
+      }
+      case Expanded(var doc, var ranges) -> Next.of(with(m, s.grown(new Grown(doc, ranges))));
       case Answered(var doc, var text, var answer) -> {
         var e = s.of(doc).orElse(null);
         if (e == null || e.asking().filter(text::equals).isEmpty()) {
@@ -360,10 +454,42 @@ final class Decor {
                         m,
                         s.with(
                             doc,
-                            new Entry(e.text(), true, Optional.empty(), e.hints(), e.marks()),
+                            new Entry(
+                                e.text(), true, Optional.empty(), e.hints(), e.marks(), e.folds()),
                             open(m)))));
       }
     };
+  }
+
+  /** The places of {@code ask} as the server counts them. Pure. */
+  static List<Lsp.Pos> positions(SelectionRanges.Ask ask) {
+    var out = new ArrayList<Lsp.Pos>(ask.at().size());
+    for (int at : ask.at()) {
+      out.add(Lsp.posInLines(ask.text(), at));
+    }
+    return out;
+  }
+
+  /**
+   * The server's {@code chains} as the answer to {@code ask}, in its text's indices: one chain a
+   * place, empty where the server gave none. Pure.
+   */
+  static SelectionRanges ranges(SelectionRanges.Ask ask, List<List<Lsp.Span>> chains) {
+    var out = new ArrayList<List<TextRange>>(ask.at().size());
+    for (int i = 0; i < ask.at().size(); i++) {
+      var chain = new ArrayList<TextRange>();
+      if (i < chains.size()) {
+        for (var span : chains.get(i)) {
+          int from = Lsp.indexInLines(ask.text(), span.start());
+          int to = Lsp.indexInLines(ask.text(), span.end());
+          if (to >= from) {
+            chain.add(new TextRange(from, to));
+          }
+        }
+      }
+      out.add(chain);
+    }
+    return new SelectionRanges(ask, out);
   }
 
   // ---- view
@@ -441,14 +567,24 @@ final class Decor {
     return Paints.of(out);
   }
 
-  /** The editor with the shown document's inlay hints and the names its server classed painted. */
+  /**
+   * The editor with the shown document's inlay hints, the names its server classed painted, its
+   * folding ranges, and Expand Selection asking here.
+   */
   static Node.Editor<Pad.Msg> decorate(
       Node.Editor<Pad.Msg> editor, Pad.Model m, Pad.Doc d, SyntaxTheme syntax, Color ink) {
+    int id = d.id();
+    editor =
+        editor
+            .onSelectionRanges(ask -> new Expand(id, ask))
+            .selectionRanges(state(m).grown().filter(g -> g.doc() == id).map(Grown::ranges));
     var e = state(m).of(d.id()).filter(x -> x.text() == d.text() || x.text().equals(d.text()));
     if (e.isEmpty()) {
-      return editor;
+      var tree = Trees.folds(m, d);
+      return tree.isEmpty() ? editor : editor.foldRanges(tree);
     }
     var drawn = drawn(e.get(), syntax, ink, Languages.of(d.name()).scope(), m.prefs());
-    return editor.inlays(drawn.inlays()).paints(drawn.paints());
+    var folds = e.get().folds().isEmpty() ? Trees.folds(m, d) : e.get().folds();
+    return editor.inlays(drawn.inlays()).paints(drawn.paints()).foldRanges(folds);
   }
 }
