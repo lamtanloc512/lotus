@@ -3,6 +3,7 @@ package lotus.studio.domain.menus;
 import java.nio.file.Path;
 import java.util.Objects;
 import lotus.api.Anchor;
+import lotus.studio.domain.agent.SessionHeader;
 
 /**
  * A right-click menu open over the window: where it opened and what it is about. Value type.
@@ -44,4 +45,11 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The Agent view header's + menu: an MCP server to add, or the Skills & MCP page. */
   public record AddToAgent() implements Target {}
+
+  /** One of the Agent view header's popovers (ADR 0124): the switcher, Environment or "…". */
+  public record Header(SessionHeader.Pop pop) implements Target {
+    public Header {
+      Objects.requireNonNull(pop, "pop");
+    }
+  }
 }

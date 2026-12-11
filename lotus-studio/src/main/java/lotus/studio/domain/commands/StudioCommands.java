@@ -11,6 +11,7 @@ import lotus.api.Platform;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -397,12 +398,12 @@ public final class StudioCommands {
                     "view.next-tab",
                     "Next Tab",
                     "View",
-                    s -> PanesRules.cycled(s.editors(), 1).map(EditorMessage.Show::new)),
+                    s -> nextTab(s, 1)),
                 Command.when(
                     "view.previous-tab",
                     "Previous Tab",
                     "View",
-                    s -> PanesRules.cycled(s.editors(), -1).map(EditorMessage.Show::new)),
+                    s -> nextTab(s, -1)),
                 Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
                 Command.when(
                     "view.minimap",
@@ -819,9 +820,22 @@ public final class StudioCommands {
               "view.pane-" + i,
               "Focus Pane " + i,
               "View",
-              s -> PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
+              s ->
+                  s.agent().view()
+                      ? Optional.<Message>of(new HeaderMessage.OpenShown(at))
+                      : PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
     }
     return out;
+  }
+
+  /**
+   * Next Tab ({@code by} 1) or Previous Tab (-1): in the Agent view the sessions in the sidebar's
+   * order (ADR 0124), else the editor's tabs.
+   */
+  private static Optional<Message> nextTab(Studio s, int by) {
+    return s.agent().view()
+        ? Optional.of(new HeaderMessage.Cycle(by))
+        : PanesRules.cycled(s.editors(), by).map(EditorMessage.Show::new);
   }
 
   /**

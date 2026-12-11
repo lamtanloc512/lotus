@@ -10,7 +10,6 @@ import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
-import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.menus.ContextMenu;
@@ -25,8 +24,9 @@ import lotus.studio.ui.pickers.TitlePickerView;
  * folder and settings, the Agent and Editor switch with the view shown chosen, the project and its
  * branch, the open files as tab pills (none while the editor is split: each pane has its own
  * strip), new file, and at the right the editor layout and the right-hand panel's buttons, the
- * latter tinted while its panel is open. In the Agent view no file tabs and no editor layout, and +
- * starts a session. The whole bar drags the window. Pure view.
+ * latter tinted while its panel is open. In the Agent view nothing between the switch and the
+ * right: no pickers, no file tabs, no new file and no editor layout, its sessions being in the
+ * sidebar (ADR 0124). The whole bar drags the window. Pure view.
  */
 public final class TitleBarView {
 
@@ -64,12 +64,11 @@ public final class TitleBarView {
             left.gap(t.space(0.5f)).align(Align.CENTER),
             ui.row().width(t.space(2)),
             views,
-            TitlePickerView.buttons(s, k),
+            agent ? ui.row() : TitlePickerView.buttons(s, k),
             ui.row().width(t.space(1)),
             middle,
             agent
-                ? k.iconButton(
-                    Icons.PLUS, (Message) new AgentMessage.NewSession(), Kit.Size.SM, "New Session")
+                ? ui.row()
                 : k.iconButton(
                     Icons.PLUS, (Message) new EditorMessage.New(), Kit.Size.SM, "New File"),
             ui.row(),

@@ -34,6 +34,7 @@ import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Calls;
 import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.domain.agent.SessionHeader;
 import lotus.studio.domain.agent.Steps;
 import lotus.studio.domain.agent.Turns;
 import lotus.studio.domain.editor.EditorMessage;
@@ -144,25 +145,95 @@ public final class AgentView {
   }
 
   /**
-   * The Agent view's content: the session's header, the conversation in its centred column and the
-   * composer under it, across the whole content card (ADR 0114).
+   * The Agent view's content: the session's header ({@link SessionHeaderView}, ADR 0124), the tab
+   * it shows (the conversation in its centred column, or a sub-agent's own, read-only; Trajectory;
+   * Statistics) and the composer under it, across the whole content card (ADR 0114).
    */
   public static Node.Box<Message> main(Studio s, Kit<Message> k) {
-    var id = s.agent().session().id();
-    return k.ui()
-        .column(
-            viewHeader(s, k).key("header"),
-            transcript(s, k).key("transcript-" + id),
-            composer(s, k).key("composer"))
+    var ui = k.ui();
+    var session = s.agent().session();
+    var id = session.id();
+    var agent = SessionHeader.shown(s.agent(), session);
+    Node.Keyed<Message> chat =
+        agent
+            .map(x -> agentColumn(s, session, x, k).key("agent-" + x.id()))
+            .orElseGet(() -> transcript(s, k).key("transcript-" + id));
+    return ui.column(
+            SessionHeaderView.view(s, k, tools(s, k)).key("header"),
+            SessionHeaderView.body(s, session, ui.column(List.of(chat)).grow(1), k)
+                .key("reading-" + id),
+            agent.isPresent()
+                ? SessionHeaderView.readOnly(session, agent.get(), k).key("read-only")
+                : composer(s, k).key("composer"))
         .grow(1);
   }
 
   /**
-   * The Agent view's header: the folder and the session's title with a pencil that renames it, and
-   * at the right how much of the model's window it uses, which opens the overview, and a + menu of
-   * what may be added for the agent.
+   * Sub-agent {@code a} of session {@code s} in the session's column (ADR 0124): its task as the
+   * request, its own steps drawn as the session's are, and what it does now; the session's approval
+   * and question cards when what they ask is its own. Nothing else of it takes input.
    */
-  private static Node<Message> viewHeader(Studio s, Kit<Message> k) {
+  private static Node.Box<Message> agentColumn(
+      Studio studio, Session s, Session.SubAgent a, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var agent = studio.agent();
+    var own = a.session();
+    var children = new ArrayList<Node<Message>>();
+    if (!a.task().isBlank()) {
+      float share = 2f / 3f;
+      children.add(
+          ui.row(
+                  ui.row().grow(1 - share),
+                  ui.row(
+                          ui.spacer(),
+                          said(a.task().strip(), k)
+                              .padding(Insets.symmetric(10, 16))
+                              .radius(20)
+                              .background(ChatLook.of(t).bubble()))
+                      .width(0)
+                      .grow(share))
+              .key("task"));
+    }
+    children.add(rows(agent, own, studio.folder().root(), k));
+    var keyed = new ArrayList<Node.Keyed<Message>>();
+    if (own.items().isEmpty() && a.state() == Session.AgentState.RUNNING) {
+      keyed.add(k.text("Starting…", Type.SM).color(t.mutedForeground()).key("starting"));
+    }
+    if (s.phase() == Session.Phase.ASKING && SessionHeader.asksFor(s, a)) {
+      var asked = QuestionCard.asked(s);
+      if (!asked.isEmpty()) {
+        keyed.add(
+            entering(QuestionCardView.view(asked, agent.cards(), agent.draft().isEmpty(), k), k)
+                .key("questions"));
+      }
+      if (asked.size() < s.asking().size() || s.asking().isEmpty()) {
+        keyed.add(entering(approval(s, k), k).key("asking"));
+      }
+    } else if (SessionHeader.working(a)
+        && own.phase() != Session.Phase.ASKING
+        && !lives(own)
+        && !own.items().isEmpty()) {
+      keyed.add(entering(working(own, k), k).key("working"));
+    }
+    children.addAll(keyed);
+    return ui.column(
+            new Node.Box<>(Axis.COLUMN, children, Style.empty(), List.of())
+                .gap(GAP)
+                .maxWidth(COLUMN + 2 * t.space(6))
+                .padding(Insets.symmetric(t.space(6), t.space(6)))
+                .selectable()
+                .windowed())
+        .align(Align.CENTER)
+        .grow(1)
+        .scrollY(ScrollAnchor.END);
+  }
+
+  /**
+   * What the header holds at its right, before Environment and "…": how much of the model's window
+   * the session uses, which opens the overview, and a + menu of what may be added for the agent.
+   */
+  private static List<Node<Message>> tools(Studio s, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var a = s.agent();
@@ -186,26 +257,7 @@ public final class AgentView {
             at -> (Message) new MenuMessage.Show(new ContextMenu.AddToAgent(), at),
             Kit.Size.XS,
             "Add an MCP server, skill, command, subagent or plugin");
-    var parts = new ArrayList<Node<Message>>();
-    s.folder()
-        .root()
-        .map(r -> r.getFileName() == null ? r.toString() : r.getFileName().toString())
-        .ifPresent(folder -> {
-          parts.add(k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(2));
-          parts.add(k.text("/", Type.SM).color(t.border()));
-        });
-    parts.add(k.text(title(session), Type.SM).color(t.foreground()).maxLines(1).giveUp(1));
-    parts.add(
-        k.iconButton(
-            Icons.PENCIL, new AgentMessage.Rename(session.id()), Kit.Size.XS, "Rename Session"));
-    parts.add(ui.spacer());
-    parts.add(usage);
-    parts.add(add);
-    return new Node.Box<>(Axis.ROW, parts, Style.empty(), List.of())
-        .gap(t.space(2))
-        .align(Align.CENTER)
-        .height(t.space(11))
-        .padding(Insets.symmetric(0, t.space(4)));
+    return List.of(usage, add);
   }
 
   /** The colour of a context ring that is {@code level} worried. */

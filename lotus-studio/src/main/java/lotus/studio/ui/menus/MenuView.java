@@ -29,6 +29,7 @@ import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.ui.agent.AgentView;
+import lotus.studio.ui.agent.SessionHeaderView;
 
 /**
  * The right-click menu open over the window, as a layer: the editor's text menu (four groups in a
@@ -45,7 +46,10 @@ public final class MenuView {
   /** The open menu as a layer over everything, if one is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     return s.menu()
-        .map(m -> k.contextMenu(m.at(), (Message) new MenuMessage.Close(), entries(s, m.target())));
+        .map(m ->
+            m.target() instanceof ContextMenu.Header(var pop)
+                ? SessionHeaderView.layer(s, m.at(), pop, k)
+                : k.contextMenu(m.at(), (Message) new MenuMessage.Close(), entries(s, m.target())));
   }
 
   /** The rows of the menu about {@code target}. */
@@ -58,6 +62,7 @@ public final class MenuView {
       case ContextMenu.Usage u -> usage(s);
       case ContextMenu.ModePick m -> modes(s);
       case ContextMenu.AddToAgent a -> addToAgent();
+      case ContextMenu.Header h -> List.of();
     };
   }
 
