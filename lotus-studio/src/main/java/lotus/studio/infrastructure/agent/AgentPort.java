@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
@@ -79,6 +80,42 @@ public interface AgentPort {
    */
   default boolean background(String session) {
     return false;
+  }
+
+  /**
+   * The model's answer to {@code prompt}, asked once in {@code root} in a session of its own that
+   * is forgotten after, its tools refused: how a conversation is summed up when it is compacted.
+   * Runs on the provider the settings name. Blocks; call it from a {@code Cmd}.
+   *
+   * @throws IOException if the model wrote nothing, with what the run said when it failed
+   */
+  default String summarize(Path root, String prompt) throws IOException {
+    var id = "summary-" + UUID.randomUUID();
+    var text = new StringBuilder();
+    var error = new StringBuilder();
+    try {
+      run(
+          root,
+          Session.start(id, Session.Mode.PLAN),
+          prompt,
+          Session.Mode.PLAN,
+          e -> {
+            switch (e) {
+              case AgentEvent.Text(var block, var delta) -> text.append(delta);
+              case AgentEvent.Finished(var why, var stopped) when !why.isEmpty() ->
+                  error.append(why);
+              case AgentEvent.Approval a -> stop(id);
+              default -> {}
+            }
+          });
+    } finally {
+      forget(root, id);
+    }
+    var summary = text.toString().strip();
+    if (summary.isEmpty()) {
+      throw new IOException(error.isEmpty() ? "The model wrote no summary" : error.toString());
+    }
+    return summary;
   }
 
   /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */

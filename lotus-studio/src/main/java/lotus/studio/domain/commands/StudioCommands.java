@@ -186,6 +186,8 @@ public final class StudioCommands {
                             : Optional.empty()),
                 Command.when(
                     "agent.effort-cycle", "Change Effort", "Agent", StudioCommands::effort),
+                Command.send(
+                    "agent.compact", "Compact Conversation", "Agent", new AgentMessage.Compact()),
                 Command.when(
                     "agent.add-problems",
                     "Add Problems to Agent Thread",

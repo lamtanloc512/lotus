@@ -28,6 +28,7 @@ import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
 import lotus.studio.domain.agent.Allowing;
+import lotus.studio.domain.agent.Compaction;
 import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.agent.Restored;
@@ -80,7 +81,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
         RewindSession.class,
         ReadClock.class,
         SteerAgent.class,
-        BackgroundCommand.class);
+        BackgroundCommand.class,
+        SumUp.class,
+        ForgetMemory.class);
   }
 
   @Override
@@ -94,6 +97,10 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.PutAway(var id) ->
           Next.of(
               s.agent(AgentRules.putAway(a, id, s.folder().root().map(Path::toString).orElse(""))));
+      case AgentMessage.Compact() -> compact(s);
+      case AgentMessage.Summed(var id, var summary) -> summed(s, id, summary);
+      case AgentMessage.Compacted(var id, var forgotten) ->
+          Next.of(s.notice(forgotten.fold(x -> COMPACTED, why -> NOT_FORGOTTEN + why)));
       case AgentMessage.ShowBeside(var overview) ->
           Next.of(s.agent(a.panels(a.panels().overview(overview))));
       case AgentMessage.Rename(var id) ->
@@ -502,6 +509,105 @@ public final class AgentHandler implements Handler<AgentMessage> {
   /** The setting that lists the commands allowed without asking. */
   static final String ALLOWED = "agent.allowed_commands";
 
+  /** What is said when Compact Conversation finds nothing asked since the last summary. */
+  public static final String NOTHING_TO_SUM = "Nothing was asked since the last summary.";
+
+  /** What is said when a summary of the session is already being made. */
+  public static final String SUMMING = "The conversation is being summed up.";
+
+  /** What is said once a summary went in. */
+  public static final String COMPACTED =
+      "Summed up: from here on the model reads the summary and what follows it.";
+
+  /** What is said when a summary went in but the engine could not forget the rest. */
+  static final String NOT_FORGOTTEN = "Summed up, but the agent still remembers the rest: ";
+
+  /** What is said when the model could not sum the conversation up. */
+  static final String NOT_SUMMED = "Could not sum up the conversation: ";
+
+  /**
+   * The shown session's conversation summed up (Compact Conversation): the model is asked in the
+   * background while the session goes on. Nothing is asked with no folder open, while a summary is
+   * being made, or when nothing was asked since the last summary.
+   */
+  private static Next<Studio, Message> compact(Studio s) {
+    var a = s.agent();
+    var session = a.session();
+    var id = session.id();
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s.notice(NO_FOLDER));
+    }
+    if (a.waiting().summing(id).isPresent()) {
+      return Next.of(s.notice(SUMMING));
+    }
+    var asked = Compaction.start(session);
+    if (asked.isEmpty()) {
+      return Next.of(s.notice(NOTHING_TO_SUM));
+    }
+    return Next.of(
+        s.agent(a.waiting(a.waiting().summing(id, asked))).notice(SUMMING),
+        Requests.ask(
+            new SumUp(root.get(), id, asked.get().request(session)),
+            r -> new AgentMessage.Summed(id, r)));
+  }
+
+  /**
+   * The summary asked of session {@code id} came back: it waits for the session to be idle, then
+   * goes in ({@link #settle}); one whose conversation changed meanwhile is dropped, and a failure
+   * is said.
+   */
+  private static Next<Studio, Message> summed(Studio s, String id, Result<String> summary) {
+    var a = s.agent();
+    var asked = a.waiting().summing(id);
+    var session = a.find(id);
+    if (asked.isEmpty() || asked.get().summary().isPresent() || session.isEmpty()) {
+      return Next.of(s);
+    }
+    var cleared = s.agent(a.waiting(a.waiting().summing(id, Optional.empty())));
+    if (summary instanceof Result.Err<String>(var why)) {
+      return Next.of(cleared.notice(NOT_SUMMED + why));
+    }
+    var made = asked.get().made(summary.fold(x -> x, why -> ""));
+    if (!made.fits(session.get())) {
+      return Next.of(cleared);
+    }
+    return settle(Next.of(s.agent(a.waiting(a.waiting().summing(id, Optional.of(made))))), id);
+  }
+
+  /**
+   * {@code next} with session {@code id}'s summary taken in when it is due ({@link
+   * Compaction#due}): it goes into the transcript, the transcript is written, and the engine
+   * forgets the conversation, so the next request carries the summary and what followed it; a
+   * summary whose conversation is gone is dropped.
+   */
+  private static Next<Studio, Message> settle(Next<Studio, Message> next, String id) {
+    var s = next.state();
+    var a = s.agent();
+    var c = a.waiting().summing(id);
+    var session = a.find(id);
+    var root = s.folder().root();
+    if (c.isEmpty() || c.get().summary().isEmpty() || session.isEmpty()) {
+      return next;
+    }
+    if (!c.get().fits(session.get()) || root.isEmpty()) {
+      return Next.of(s.agent(a.waiting(a.waiting().summing(id, Optional.empty()))), next.cmd());
+    }
+    if (!c.get().due(session.get())) {
+      return next;
+    }
+    var taken = c.get().take(session.get());
+    var after = a.with(taken);
+    after = after.waiting(after.waiting().summing(id, Optional.empty()));
+    return Next.of(
+        s.agent(after),
+        Cmd.batch(
+            next.cmd(),
+            keep(root, taken),
+            Requests.ask(
+                new ForgetMemory(root.get(), id), r -> new AgentMessage.Compacted(id, r))));
+  }
+
   /** What the user is told when no command runs to move to the background. */
   public static final String NO_COMMAND = "No command is running to move to the background.";
 
@@ -663,6 +769,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
     var state = s.agent(after);
     Next<Studio, Message> next =
         streams(event) ? Next.of(state) : Next.of(state, keep(s.folder().root(), changed));
+    if (event instanceof AgentEvent.Finished) {
+      next = settle(next, id);
+    }
     if (event instanceof AgentEvent.Finished(var error, var stopped)
         && error.isEmpty()
         && !stopped) {

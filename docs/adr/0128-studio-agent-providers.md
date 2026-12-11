@@ -96,6 +96,17 @@ provider takes (`Efforts`), and Always Allow answers the calls and adds a rule f
 left out, as the list could not hold it). An answer and a move to the background go to the agent
 the session's turn ran on, so a change of settings meanwhile never answers it from another agent.
 
+**Compact Conversation sums a session up in the background.** The command asks the model, once and
+in a session of its own that is forgotten after (`AgentPort.summarize`, which runs on whichever
+provider the settings name, its tools refused), to sum up the shown session's conversation up to
+where it stands, leaving out the steers the model has not read (`domain.agent.Compaction`, kept per
+session in `Waiting`; `SumUp`). The session goes on meanwhile. The summary goes in once the session
+is idle, at once or when its turn ends: it is added after the items it sums up, which stay for the
+user, the transcript is written, and the engine forgets the conversation (`ForgetMemory`), so the
+next request carries the summary and what followed it (`Replay`). Nothing is asked when nothing was
+asked since the last summary or while one is being made; a summary whose conversation changed
+meanwhile (a rewind) is dropped, and a failure is said.
+
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
 run without asking or the sandbox, since opening a folder must not send its code or a key elsewhere
@@ -108,7 +119,10 @@ or widen what the agent may run.
   key, never the key once it is longer than eight characters; only command lines sign in and
   install; the models offered are few, listed, and keep the one in use; a service reached by a key
   always has suggestions, none twice), `EffortsLawsTest` (the next effort is one the provider
-  takes; a full round comes back), `AllowingLawsTest` (the list keeps its entries and gains each
+  takes; a full round comes back), `CompactionLawsTest` (a summary covers the items as they
+  stood, is asked only when something was asked since the last, goes in adding one item and moving
+  nothing, waits while the session works, and is dropped once its conversation changed),
+  `SummarizeTest`, `AllowingLawsTest` (the list keeps its entries and gains each
   rule once; again changes nothing), `KeyFileTest`, `BackendsHooksTest` (the hooks file's commands
   and lifecycle hooks; a project's only once trusted; a file that cannot be read said),
   `AiHandlerTest` (OpenCode signs in through its server, its page opened and waited for with the

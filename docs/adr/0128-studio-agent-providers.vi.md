@@ -95,6 +95,17 @@ nhận (`Efforts`), và Always Allow trả lời các lời gọi rồi thêm m�
 bỏ qua, vì danh sách không giữ được nó). Câu trả lời và lệnh chuyển sang chạy nền đi tới agent mà
 lượt của session đã chạy, nên thiết lập có đổi giữa chừng cũng không khiến agent khác trả lời.
 
+**Compact Conversation tóm tắt một session ở nền.** Lệnh này hỏi model một lần, trong một session
+riêng bị quên ngay sau đó (`AgentPort.summarize`, chạy trên provider mà thiết lập đang chọn, mọi
+công cụ bị từ chối), để tóm tắt hội thoại của session đang xem tới chỗ nó đang đứng, bỏ qua các
+steer model chưa đọc (`domain.agent.Compaction`, giữ theo từng session trong `Waiting`; `SumUp`).
+Session vẫn chạy tiếp trong lúc đó. Bản tóm tắt được đưa vào khi session rảnh, ngay lập tức hoặc khi
+lượt của nó kết thúc: nó được thêm sau các mục nó tóm tắt (các mục này vẫn còn cho người dùng
+đọc), transcript được ghi, và engine quên cuộc hội thoại (`ForgetMemory`), nên request kế tiếp mang
+theo bản tóm tắt và những gì sau nó (`Replay`). Không hỏi gì khi chưa có request nào từ bản tóm tắt
+trước, hay khi một bản đang được làm; bản tóm tắt mà hội thoại đã đổi trong lúc chờ (một lần
+rewind) bị bỏ, và lỗi thì được báo.
+
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
 vụ, các lệnh chạy không cần hỏi hay sandbox, vì mở một thư mục không được phép gửi code hay key của
@@ -107,7 +118,10 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
   bao giờ dài hơn key, không bao giờ là chính key khi key dài hơn tám ký tự; chỉ công cụ dòng lệnh mới
   có đăng nhập và cài đặt; model được đưa ra thì ít, có trong danh sách và giữ model đang dùng; dịch
   vụ dùng key luôn có gợi ý, không trùng nhau), `EffortsLawsTest` (mức effort kế tiếp luôn là mức
-  provider nhận; đi hết một vòng thì quay lại), `AllowingLawsTest` (danh sách giữ các mục cũ và có
+  provider nhận; đi hết một vòng thì quay lại), `CompactionLawsTest` (bản tóm tắt phủ đúng các mục
+  lúc được hỏi, chỉ được hỏi khi có request từ bản trước, được đưa vào bằng cách thêm một mục và không
+  dời gì, chờ khi session đang làm, và bị bỏ khi hội thoại đã đổi), `SummarizeTest`,
+  `AllowingLawsTest` (danh sách giữ các mục cũ và có
   thêm mỗi quy tắc một lần; thêm lại không đổi gì), `KeyFileTest`, `BackendsHooksTest` (lệnh và
   lifecycle hook của file hooks; hook của project chỉ chạy khi đã được tin tưởng; file không đọc được
   thì được báo), `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù

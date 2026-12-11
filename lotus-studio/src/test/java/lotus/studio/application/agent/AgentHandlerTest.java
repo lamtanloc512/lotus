@@ -102,6 +102,70 @@ class AgentHandlerTest {
     assertThat(next.state().agent().panels().overview()).isFalse();
   }
 
+  /** A studio whose shown session was asked "earlier request" and answered, resting. */
+  private static Studio answered() {
+    var s = at(true, false);
+    var a = s.agent();
+    var session = a.session().ask("earlier request");
+    session = Session.apply(session, new AgentEvent.Text("b1", "Done."));
+    session = Session.apply(session, new AgentEvent.Finished("", false));
+    return s.agent(a.with(session));
+  }
+
+  @Test
+  void compactingAsksTheModelForASummaryOnce() {
+    var next = handler.update(answered(), new AgentMessage.Compact());
+    assertThat(requests(next)).singleElement().isInstanceOf(SumUp.class);
+    assertThat(next.state().notice()).isEqualTo(AgentHandler.SUMMING);
+
+    var again = handler.update(next.state(), new AgentMessage.Compact());
+    assertThat(requests(again)).isEmpty();
+
+    var nothing = handler.update(at(true, false), new AgentMessage.Compact());
+    assertThat(requests(nothing)).isEmpty();
+    assertThat(nothing.state().notice()).isEqualTo(AgentHandler.NOTHING_TO_SUM);
+  }
+
+  @Test
+  void aSummaryMadeWhileIdleGoesInAtOnceAndTheEngineForgetsTheRest() {
+    var asked = handler.update(answered(), new AgentMessage.Compact()).state();
+    var id = asked.agent().session().id();
+    int before = asked.agent().session().items().size();
+    var next = handler.update(asked, new AgentMessage.Summed(id, Result.ok("The gist.")));
+
+    var items = next.state().agent().session().items();
+    assertThat(items).hasSize(before + 1);
+    assertThat(items.getLast()).isEqualTo(new Session.Summary("The gist."));
+    assertThat(next.state().agent().waiting().summing(id)).isEmpty();
+    assertThat(requests(next)).anyMatch(ForgetMemory.class::isInstance);
+    assertThat(requests(next)).anyMatch(SaveSession.class::isInstance);
+  }
+
+  @Test
+  void aSummaryMadeWhileTheSessionWorksWaitsForTheTurnToEnd() {
+    var asked = handler.update(answered(), new AgentMessage.Compact()).state();
+    var id = asked.agent().session().id();
+    var working = asked.agent(asked.agent().with(asked.agent().session().ask("more")));
+    var made = handler.update(working, new AgentMessage.Summed(id, Result.ok("The gist.")));
+    assertThat(made.state().agent().session().items()).noneMatch(Session.Summary.class::isInstance);
+    assertThat(made.state().agent().waiting().summing(id)).isPresent();
+
+    var ended =
+        handler.update(
+            made.state(), new AgentMessage.Event(id, new AgentEvent.Finished("", false), 5L));
+    assertThat(ended.state().agent().session().items()).contains(new Session.Summary("The gist."));
+    assertThat(requests(ended)).anyMatch(ForgetMemory.class::isInstance);
+  }
+
+  @Test
+  void aSummaryThatFailedIsSaidAndAnotherMayBeAsked() {
+    var asked = handler.update(answered(), new AgentMessage.Compact()).state();
+    var id = asked.agent().session().id();
+    var next = handler.update(asked, new AgentMessage.Summed(id, Result.err("no model")));
+    assertThat(next.state().notice()).isEqualTo("Could not sum up the conversation: no model");
+    assertThat(next.state().agent().waiting().summing(id)).isEmpty();
+  }
+
   @Test
   void readinessComesInAsAMessageSoItCanFollowASettingsChange() {
     var studio = at(false, false);

@@ -132,9 +132,15 @@ Close Session in the palette puts the session away with its file kept (`AgentRul
 History lists the open sessions, then the kept ones by day (`domain.agent.History`). Shots:
 `studio-agent-history`, `studio-agent-beside-overview`.
 
+Compact Conversation (ADR 0128): the model sums the shown session up in the background, in a session
+of its own on the provider the settings name (`AgentPort.summarize`), and the summary goes in once
+the session is idle, after the items it sums up; the engine then forgets the conversation, so the
+next request carries the summary and what followed it (`domain.agent.Compaction`, `SumUp`,
+`ForgetMemory`).
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
-the whole session written by the agent, the palette commands that need work of their own (Compact
-Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
+the whole session written by the agent, the palette commands that need work of their own (Show
+What a Request Carries, New Session in a Worktree, Inline Assist, Close File
 Preview), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
 the commands run, the changes).
 

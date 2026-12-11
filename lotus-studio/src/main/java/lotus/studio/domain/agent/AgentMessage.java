@@ -107,6 +107,28 @@ public sealed interface AgentMessage extends Message {
   }
 
   /**
+   * The shown session's conversation summed up (Compact Conversation): the model makes the summary
+   * in the background, and it goes in once the session is idle.
+   */
+  record Compact() implements AgentMessage {}
+
+  /** The summary asked of session {@code session}'s model came back, or why not. */
+  record Summed(String session, Result<String> summary) implements AgentMessage {
+    public Summed {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(summary, "summary");
+    }
+  }
+
+  /** Session {@code session}'s summary went in and the engine forgot the rest, or why not. */
+  record Compacted(String session, Result<Boolean> forgotten) implements AgentMessage {
+    public Compacted {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(forgotten, "forgotten");
+    }
+  }
+
+  /**
    * The Editor view's agent panel showing the session's overview ({@code overview}) or its chat.
    */
   record ShowBeside(boolean overview) implements AgentMessage {}

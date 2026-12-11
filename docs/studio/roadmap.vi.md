@@ -130,9 +130,14 @@ lệnh Close Session trong palette sẽ cất session đi mà vẫn giữ file (
 liệt kê các session đang mở, rồi các session được giữ theo ngày (`domain.agent.History`). Ảnh chụp:
 `studio-agent-history`, `studio-agent-beside-overview`.
 
+Compact Conversation (ADR 0128): model tóm tắt session đang xem ở nền, trong một session riêng trên
+provider mà thiết lập đang chọn (`AgentPort.summarize`), và bản tóm tắt được đưa vào khi session
+rảnh, ngay sau các mục nó tóm tắt; sau đó engine quên cuộc hội thoại, nên request kế tiếp mang theo
+bản tóm tắt và những gì sau nó (`domain.agent.Compaction`, `SumUp`, `ForgetMemory`).
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
-được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Compact
-Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
+được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Show What a
+Request Carries, New Session in a Worktree, Inline Assist, Close File
 Preview), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
 đã chạy, các thay đổi).
 
