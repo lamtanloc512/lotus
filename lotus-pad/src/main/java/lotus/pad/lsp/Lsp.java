@@ -1110,6 +1110,15 @@ public final class Lsp {
   }
 
   /**
+   * Lines a server says fold together ({@code textDocument/foldingRange}): line {@code start} stays
+   * shown, the lines after it to {@code end} fold away.
+   *
+   * @param start the first line, from 0
+   * @param end the last line
+   */
+  public record Folding(int start, int end) {}
+
+  /**
    * A stretch of a line a server classed ({@code textDocument/semanticTokens}): what the name there
    * is.
    *

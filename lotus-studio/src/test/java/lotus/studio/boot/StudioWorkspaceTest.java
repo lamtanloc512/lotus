@@ -10,14 +10,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
+import lotus.agent.Session;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Rope;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
+import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.files.FilesMessage;
@@ -43,6 +46,7 @@ class StudioWorkspaceTest {
   @Inject Instance<Program<Studio, Message>> programs;
   @Inject WindowCloser closer;
   @Inject WorkspaceStore store;
+  @Inject Inbox inbox;
 
   private Path project;
   private Path a;
@@ -167,5 +171,52 @@ class StudioWorkspaceTest {
     app.key("end").type("  ").settle().key("mod-s").settle();
     assertThat(Files.readString(c)).isEqualTo("x\n");
     assertThat(app.state().editors().current().orElseThrow().dirty()).isFalse();
+  }
+
+  /**
+   * The agent's sessions come back at the next launch: their tabs, the one shown, the transcript as
+   * it was left and what was typed and not sent.
+   */
+  @Test
+  void theSessionsAndTheirDraftsComeBackAtTheNextLaunch() throws Exception {
+    var app = launch().send(new FilesMessage.Open(project)).settle();
+    app.send(new AgentMessage.Show(true)).settle();
+    app.send(new AgentMessage.Draft("rename the field")).settle();
+    app.send(new AgentMessage.Send()).settle();
+    untilSteady(app);
+    app = app.send(new AgentMessage.NewSession()).settle();
+    app = app.send(new AgentMessage.Draft("and then")).settle();
+    int closed = closer.asked();
+    app.key("mod-q").settle();
+    assertThat(closer.asked()).isEqualTo(closed + 1);
+
+    var next = launch();
+    var agent = next.state().agent();
+    assertThat(agent.sessions()).extracting(Session::id).containsExactly("s1", "s2");
+    assertThat(agent.sessions().getFirst().items()).contains(new Session.User("rename the field"));
+    assertThat(agent.sessions().getLast().items()).isEmpty();
+    assertThat(agent.current()).isEqualTo(1);
+    assertThat(agent.draft()).isEqualTo("and then");
+    next.send(new AgentMessage.Select("s1")).settle();
+    assertThat(next.state().agent().draft()).isEmpty();
+  }
+
+  /**
+   * Runs the app until what the performers fired as events has come in and nothing is left to do: a
+   * headless host has no reader on the inbox, so the test feeds it, as the window's loop does.
+   */
+  private void untilSteady(Headless<Studio, Message> app) throws InterruptedException {
+    var end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+    while (System.nanoTime() < end) {
+      var came = inbox.drain();
+      for (var m : came) {
+        app.send(m);
+      }
+      app.settle();
+      if (came.isEmpty() && !app.state().agent().busy()) {
+        return;
+      }
+      Thread.sleep(10);
+    }
   }
 }

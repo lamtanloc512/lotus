@@ -204,6 +204,12 @@ final class Previews {
                                   chat.preview(session, chat.preview(session).read(path, body))))));
       case Harness.PreviewShow(var path) -> change(m, chat.preview(id).show(path));
       case Harness.PreviewOverview() -> change(m, chat.preview(id).overview());
+      case Harness.PreviewTimeline() -> timeline(m.harness(h.layout(h.layout().right(true))));
+      case Harness.TimelineToggle() ->
+          h.layout().right() && chat.preview(id).showsTimeline()
+              ? Next.of(m.harness(h.layout(h.layout().right(false))))
+              : timeline(m.harness(h.layout(h.layout().right(true))));
+      case Harness.TimelineFold(var key) -> change(m, chat.preview(id).fold(key));
       case Harness.PreviewClose(var path) -> change(m, chat.preview(id).close(path));
       case Harness.ClosePreview() ->
           change(
@@ -237,6 +243,12 @@ final class Previews {
       }
       default -> Next.of(m);
     };
+  }
+
+  /** The panel's Timeline shown, the file shown before it left open in its tab. */
+  private static Next<Pad.Model, Pad.Msg> timeline(Pad.Model m) {
+    var h = m.harness();
+    return change(m, h.layout().chat().preview(h.session().id()).showTimeline());
   }
 
   private static Next<Pad.Model, Pad.Msg> change(Pad.Model m, FilePreview p) {

@@ -100,6 +100,28 @@ class TabGroupsTest {
         .orElseThrow();
   }
 
+  /**
+   * {@code app} with the sessions beside the code, where the tab strip and its groups are: the
+   * Agent view lists the sessions in its sidebar (ADR 0124).
+   */
+  static Headless<Pad.Model, Pad.Msg> beside(Headless<Pad.Model, Pad.Msg> app) {
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+    if (!app.state().harness().layout().right()) {
+      app.send(new Harness.ToggleRight()).settle();
+    }
+    return app;
+  }
+
+  /**
+   * {@code app} in a wider window with the panel beside the code dragged wider, so its tab strip
+   * shows a whole group.
+   */
+  private static void wide(Headless<Pad.Model, Pad.Msg> app) {
+    app.resize(Size.of(2000, 820)).settle();
+    float x = 2000 - 411;
+    app.down(x, 400).hover(x - 400, 400).hover(x - 700, 400).up(x - 700, 400).settle();
+  }
+
   private static int index(Headless<Pad.Model, Pad.Msg> app, String id) {
     var h = app.state().harness();
     return h.sessions().indexOf(h.byId(id).orElseThrow());
@@ -130,6 +152,7 @@ class TabGroupsTest {
     assertThat(segments(app))
         .containsExactly(
             new TabGroups.Group(main, List.of(main, a, b), false), new TabGroups.Plain(other));
+    beside(app);
     assertThat(app.dump()).contains(PadView.groupKey(main)).contains("text \"Ship the feature\"");
   }
 
@@ -217,7 +240,7 @@ class TabGroupsTest {
    */
   @Example
   void aFoldedGroupCountsItsHiddenTabsAndOpensForOne() {
-    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping()));
     var main = "s1";
     var asking = "s2";
     var working = "s3";
@@ -255,7 +278,7 @@ class TabGroupsTest {
 
   @Example
   void aPinnedSessionStaysVisibleInAFoldedGroup() {
-    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping()));
     app.send(new Harness.PinSession("s2", true)).send(new Harness.ToggleGroup("s1")).settle();
     assertThat(app.state().harness().layout().groups().collapsed("s1")).isTrue();
     assertThat(app.dump())
@@ -562,7 +585,7 @@ class TabGroupsTest {
    */
   @Example
   void foldingAGroupWhoseRootIsClosedKeepsTheShownTab() {
-    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping()));
     app.send(new Harness.PickSession(index(app, "s2"))).settle();
     app.send(new Harness.CloseTab("s1")).settle();
 
@@ -610,8 +633,9 @@ class TabGroupsTest {
    */
   @Example
   void theChipsMenuNamesAndColoursTheGroup() {
-    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping()));
     var k = Kit.<Pad.Msg>of(Theme.light());
+    wide(app);
     var chip = chipBounds(app);
     app.rightClick(chip.center().x(), chip.center().y()).settle();
     app.press("Edit Group…").settle();
@@ -660,7 +684,7 @@ class TabGroupsTest {
   /** A group never edited is drawn in its hashed hue, as before groups could be coloured. */
   @Example
   void aGroupNeverEditedKeepsItsHashedHue() {
-    var app = crewed(root, Theme.dark(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.dark(), TextMeasurer.monospace(), new Grouping()));
     var k = Kit.<Pad.Msg>of(Theme.dark());
     var key = app.state().harness().library().files().getOrDefault("s1", "s1");
     assertThat(groupDump(app)).contains(hex(TabGroups.hue(key, k.hues())));
@@ -718,7 +742,7 @@ class TabGroupsTest {
   /** With the shown tab outside a group, no member of the group curves: its line runs straight. */
   @Example
   void aGroupWithoutTheShownTabRunsStraight() {
-    var app = crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping());
+    var app = beside(crewed(root, Theme.light(), TextMeasurer.monospace(), new Grouping()));
     app.send(new Harness.PickSession(index(app, "s2"))).settle();
     app.send(new Harness.CloseTab("s1")).settle();
     app.send(new Harness.CloseTab("s3")).settle();

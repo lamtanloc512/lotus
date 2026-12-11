@@ -37,6 +37,7 @@ viện là kéo theo cả agent.
 | 7c | Các lệnh editor, tab, terminal và git của Lotuspad, giữ nguyên id, tên, phím và thứ tự trong bảng lệnh: Go to Line (một thanh nhập, và bấm vào vị trí con trỏ trên thanh trạng thái; có cảnh parity riêng), Toggle Word Wrap, Toggle Minimap, Zoom In, Out và Reset (khi đang xem ảnh thì phóng to ảnh) và Toggle Line Blame, tất cả là thiết lập (`soft_wrap`, `minimap.show`, `buffer_font_size`, `git.inline_blame.enabled`), Copy and Trim, Use Tab's Theme for Syntax Colours; menu chuột phải của editor và Open Context Menu at the Caret, menu chuột phải của tab; Close Other, Left, Right, Saved và All Tabs, lần lượt hỏi từng tab còn sửa chưa lưu; menu Editor Layout trên thanh tiêu đề với Split Right và Down, Single Pane, Two và Three Columns, Two Rows; Clear Terminal, Close Panel, Show Outline (trang Outline ở thanh bên, nút Outline trên thanh hoạt động mở nó); Open Key Map và Open Default Key Bindings mở trong tab, Open Log mở `studio.log`, file log mà container ghi trong thư mục của Lotus Studio, và Copy Diagnostics ghi kèm đường dẫn của nó; Go to Next và Previous Change; xem một thay đổi ngay trong dòng từ vạch ở gutter hoặc tại con trỏ, Expand và Collapse All, Stage Change và Restore Change (làm ngay, một lần undo là lấy lại); Copy Permalink to Line, View File History (danh sách phía trên editor, thay đổi của một commit hiện trong hộp thoại diff), Show Commit for Line; menu chuột phải trên trang Git cho một file, một thư mục và dòng gom mọi thay đổi; nút Discard File và Discard từng hunk trong hộp thoại diff, có hỏi trước | `PadCommands`, `Menus` (`Text`, `Tab`, `Layout`, `GitFile`, `GitFolder`, `GitBulk`), `text/` (`GoToLine`, `CopyTrim`, `SelectedLines`), `Outline`, `UserKeys`, `Diagnostics`, `Hops`, `Hunks`, `FileGit`, `Blame`, `GitPanel` |
 | 11c | Trang Settings đầy đủ, trừ AI, Agent và Skills & MCP (bước 17): mọi thiết lập trong các mục của Lotuspad, cùng khoá, lời, nhóm, kiểu điều khiển và mặc định, lưu cùng dạng `settings.json` (danh sách ghi thành mảng JSON), file của project đặt được những thiết lập Lotuspad cho đặt theo project; ô nhập có bản nháp, Return mới đặt, nút tăng giảm, mũi tên qua nhiều lựa chọn, ô font gợi ý các font đã cài. Appearance: các theme (Theo hệ thống, các look có sẵn, theme đã cài) kèm hình xem trước, Import VS Code theme, các extension kèm Remove (hỏi trước), Install Extension, Install from Folder và ô tìm trên Open VSX có Install và Update; font và cỡ chữ giao diện. Keymap: file key map, Open Keymap File, Default Key Bindings và mọi lệnh cùng phím. Có hiệu lực ngay: font, độ đậm và chiều cao dòng của code, mọi tuỳ chọn editor (con trỏ, tô sáng, khoảng trắng, đường gióng, ngắt dòng, lề số dòng, cuộn, gõ phím, zoom bằng bánh xe, tô màu ngoặc), thụt lề của file mới, tự đóng ngoặc, số dòng, đường gióng thụt lề, danh sách Markdown; scrollback, Option làm Meta, OSC 52, font, con trỏ và độ tương phản của terminal; các mục trên thanh trạng thái; mặc định của tìm kiếm, smart case, tìm vòng và tìm khi gõ; lời commit, ngày, khoảng cách và cột của blame, tắt git, màu git và vạch diff; thanh công cụ của editor; gợi ý khi gõ, chữ ký hàm, thẻ hover, các lỗi được hiện và lỗi ở cuối dòng. Mỗi mục có một cảnh parity, sáng và tối (Keymap: dòng key map và các lệnh cả hai app đều có). Cũng có hiệu lực: các tuỳ chọn hiển thị của bảng thư mục, tab và tab xem trước, số tab tối đa, độ mờ và viền của pane, shell, thư mục, biến môi trường, venv, chuột, chuông, vùng chọn, sao chép và tuỳ chọn bảng của terminal, tự fetch và khoảng cách giữa các lần, độ trễ blame, nút Stage và Restore, nút chạy (nút play ở điểm vào của chương trình và ở từng test, `Runnables`; bấm vào thì Studio dò lệnh từ bản build quanh file rồi chạy trong một tab terminal, giữ làm tác vụ gần nhất), thụt lề và đường dẫn hướng của outline, file bị loại trừ, file bị bỏ qua trong tìm kiếm dự án, tìm kiếm lấy chữ ở con trỏ, kiểu xuống dòng của file mới và kiểu bắt buộc khi lưu, tô sáng chữ đang chọn, mở Markdown kèm bản xem trước (bên cạnh trình soạn thảo, như bản xem trước của Studio), lịch sử lệnh, định dạng chỉ báo dòng. Có một cảnh parity cho nút chạy. Đã lưu và liệt kê nhưng chưa áp dụng: inlay hint và màu ngữ nghĩa (chưa có tính năng này) | `SettingsCatalog`, `EditorSettings`, `TerminalSettings`, `WorkbenchSettings`, `GitAiSettings` (Version Control), `Options`, `SettingsView`, `Settings` (theme, extension, tìm kiếm), `EditorLook`, `syntax/Rainbow`, `Workbench`, `Blame`, `Terminals`, `Code`, `Toolbar`, `Runnables`, `Changes` (tự fetch), `Hunks`, `text/Occurrences`, `Saves` |
 | 12b | Bộ chọn trên thanh tiêu đề: nút project mở bộ chọn project (các project giữ qua các lần mở app, cái đang mở có dấu tích, Open Folder…), hoặc trong một checkout Git là bộ chọn worktree (chọn cái nào thì mở cái đó); nút nhánh mở bộ chọn nhánh (nhánh local, các worktree khác, Create Branch…; cây còn thay đổi thì hỏi trước khi đổi nhánh); ô lọc, ↑ ↓, Enter, Escape; được giữ bằng hai vùng parity `project-picker` và `branch-picker` | `TitlePickers`, `Projects` (danh sách giữ lại), `PadView.folders`, `GitPanel.Ask` |
+| 4b | Editor theo cú pháp và phần việc editor của ADR 0116, 0117, 0120 và 0122: nút chạy tìm từ một lần quét giữ trạng thái mỗi 32 dòng, nên một phím chỉ đọc các dòng quanh nó (`Runnables.Scan`); folding range hỏi server khi văn bản nghỉ và được mang theo từng dòng giữa hai lần trả lời, Expand và Shrink Selection (⌃⇧⌘→ ⌃⇧⌘←, phím của runtime) leo theo chuỗi `selectionRange` của server, một request cho một lần leo, không có thì theo hình dạng văn bản (`domain.lsp.Structure`, `StructureHandler`, `StructureFollows`); Tree-sitter cho Java sau setting `tree_sitter` (Settings › Editor), mặc định tắt: tô màu theo cửa sổ đè lên lexer, fold khi văn bản nghỉ và các range của Expand Selection khi không server nào phục vụ file, mỗi lần đọc là một request chạy ngoài UI thread (`domain.syntax.Trees`, `TreesHandler`, `TreesFollow`, `infrastructure.syntax`); merge conflict trong editor: các phía được tô màu, Accept Current, Incoming, Both và Compare phía trên mỗi vùng, một lần undo cho mỗi lần accept, Go to Next và Previous Conflict, accept ở caret, số conflict trên status bar (`merges`); ô files to include và exclude của trang Search, giữ cùng query trong file workspace, và `search.max_file_size`. Các cảnh parity `CONFLICTS`, `EXPAND_SELECTION` và `SEARCH_FILTERS`. Để sau: Expand và Shrink Selection trong palette và menu Selection, chờ các lệnh riêng của editor ở đó (`ZedKeys` và các lệnh bấm phím) | `Runnables`, `Decor` (fold và selection range), `lsp/` (`foldingRange`, `selectionRange`), `Trees`, `Merges`, `StatusBar`, `PadCommands`, `ProjectSearch`, `Workspace`, `WorkbenchSettings` |
 
 ## Tiếp theo, theo thứ tự
 
@@ -44,3 +45,58 @@ viện là kéo theo cả agent.
 |---|---|---|---|
 | 17 | Agent: session, ô soạn tin, tool card, duyệt thao tác, review, setup, MCP. Mục Khôi phục khi mở (`restore_on_startup`, Settings › General) đã hứa mở lại các tab session: bước này phải lưu chúng vào file workspace (một phiên bản mới, các bản cũ vẫn đọc được) và mở lại cùng bản nháp của chúng như `Workspace` của Lotuspad; khi chưa xong, mục này chỉ mở lại file, pane, panel và terminal. Các lệnh agent của bảng lệnh đến cùng bước này, đặt đúng chỗ của chúng như trong Lotuspad ở `StudioCommands`: Stop, Run Command in Background, Close File Preview, Change Effort, Compact Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Add Problems to Agent Thread, Show Agent, Add to Agent Thread, Show Editor, Toggle Right Panel, Toggle Agent and Editor, Allow, Always Allow, Deny, Review Session Changes; và New (Session or File), lệnh mà tới lúc đó chỉ tạo file. Có các lệnh này thì mục Keymap liệt kê đủ mọi lệnh như Lotuspad, và cảnh parity của nó lại so cả danh sách; các mục AI, Agent và Skills & MCP của Settings cũng đến cùng bước này | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, `Workspace` (session) | luồng trả về của agent |
 | 18 | Bộ cài cho macOS, Linux và Windows; `lotus-pad` được ngừng bằng một ADR riêng | `packaging/` | |
+
+### Bước 17, đã làm được (nhánh `studio/step-17-agent`, ADR 0111)
+
+Session và nháp (`Agent`, luật trong `AgentLawsTest`); panel bên cạnh editor với transcript và
+composer, mở bằng nút ở title bar và status bar; một lượt chạy qua `RunAgent` trên một `Agents` mỗi
+folder và mỗi model, event bắn vào `Inbox`; phê duyệt các call mà lượt chạy chờ (`AnswerAgent`); câu
+hỏi của chính agent được trả lời trên một card, các lựa chọn thành input mà call chạy với nó; reply
+đọc theo Markdown, một khối code bấm là copy; composer hiện model và mức suy nghĩ, còn độ sẵn sàng
+được hỏi lại mỗi khi settings nêu model khác; và section AI của Settings (`ai.provider`, `ai.model`,
+`ai.base_url`, `ai.effort`); và session của folder trở về ở lần mở sau — mỗi session một file dưới
+`~/.lotus-studio/sessions`, định dạng `SessionCodec` của `lotus-agent`, ghi nguyên file qua
+`AtomicFile`; file workspace lên version 5 (các id session theo thứ tự, cái đang hiện, nháp của từng
+cái, panel agent có mở không; version 1–4 vẫn đọc được), nên mở folder là danh sách session của nó
+được đọc (`ListSessions`, `LoadSession`), transcript được ghi khi một bước xong chứ không ghi từng chữ
+đang stream (`SaveSession`), đóng session thì quên file của nó và những gì engine nhớ (`DeleteSession`),
+và một request trong session vừa khôi phục chạy với cuộc trò chuyện nó đã có (`Replay`). Ảnh:
+`studio-agent`, `studio-agent-empty`, `studio-agent-asking`, `studio-agent-restored`.
+
+Trong bảng lệnh, các lệnh agent nằm đúng chỗ Lotuspad liệt kê: New Session, Send, Stop, Allow, Deny,
+Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking, Review Session
+Changes.
+
+Review thay đổi của một session (ADR 0112): những file agent đã đổi, đúng như session ghi lại và như
+git còn liệt kê, diff của từng file đọc từ HEAD đối chiếu file trên đĩa, hunk hoặc dòng được chọn
+trong đó, một comment một dòng giữ ngay đó và được commit mang theo dưới `Reviewed:`, các file được
+chọn để commit cùng message, và chính commit, thứ hỏi git rồi hỏi lại status của thư mục; một value
+trong `domain.review` với luật ở `ReviewLawsTest`, vẽ thành dialog trên cửa sổ với danh sách file bên
+cạnh diff, mở từ title bar và panel của agent. Ảnh: `studio-review`, `studio-review-chosen`.
+
+Và Skills &amp; MCP (ADR [0113](../adr/0113-studio-skills-and-mcp.vi.md)): store của thiết lập được
+đọc cho thư mục đang mở, mọi MCP server, plugin, skill, command và subagent cùng nơi chúng đến từ,
+và một công tắc cho mỗi target (Studio, Claude Code, Codex) cho mọi dự án hoặc cho dự án này; thêm,
+sửa và xoá một MCP server qua một dialog che các bí mật và giữ chúng trong store của hệ thống; một
+lần nhập những gì Claude Code và Codex có, với các item nó sẽ chép được hiện trước khi áp dụng
+(`Importer.preview`); và các lần đăng nhập MCP của Claude Code trong thư mục đang mở, hỏi bằng một
+Claude Code sống ngắn và đăng nhập qua `mcp_authenticate` với một trang trong trình duyệt; ảnh:
+`studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
+`studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
+
+Agent view và sidebar của nó (ADR [0114](../adr/0114-agent-chat-look.vi.md)): phía Agent của title
+bar hiện các session của thư mục trong một sidebar riêng (New Session, mỗi project cùng các session
+và tuổi của chúng, Show more) và cuộc trò chuyện trải hết card nội dung, như Agent view của Lotuspad:
+một header gồm thư mục, tiêu đề session kèm cây bút để đổi tên, số context mở phần tổng quan và một
+menu +; cột rộng tối đa 880 px và composer rộng 912 px bên dưới. Panel bên phải của nó là phần tổng
+quan của session (các thông số của session và plan mới nhất); mỗi view giữ panel của riêng mình đang
+mở hay đóng, nên quay lại Editor view thì chat vẫn nằm cạnh editor như lúc rời đi. Parity scene
+`AGENT_SIDEBAR` và `AGENT_VIEW`, sáng và tối. Ảnh: `studio-agent-sidebar`, `studio-agent-sidebar-more`,
+`studio-agent-view`, `studio-agent-view-open`, `studio-agent-view-overview`,
+`studio-agent-view-rename`, `studio-agent-view-dark`, `studio-agent-view-editor`.
+
+Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
+được, bản review cả session do agent viết, phần còn lại của các lệnh agent trong palette, câu hỏi
+nhiều lựa chọn, các tab session và History trên title bar của Agent view, và phần còn lại của tổng
+quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh đã chạy, các thay đổi).
+

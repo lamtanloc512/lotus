@@ -144,6 +144,39 @@ public final class SessionList {
         : date.format(WITH_YEAR);
   }
 
+  /** The units of {@link #age}, smallest first. */
+  static final List<String> UNITS = List.of("min", "h", "d", "w", "mo", "y");
+
+  /** The length of each of {@link #UNITS}, in seconds. */
+  private static final long[] SECONDS = {
+    60, 3_600, 86_400, 7 * 86_400L, 30 * 86_400L, 365 * 86_400L
+  };
+
+  /**
+   * How long before {@code now} {@code then} was, as the sidebar says it beside a session: "now"
+   * under a minute (and for a time after {@code now}), else a whole number and the largest of
+   * {@link #UNITS} it reaches: "1min", "3h", "2d", "5w", "4mo", "2y"; {@code ""} when either time
+   * is unknown ({@code <= 0}).
+   *
+   * <p>Laws ({@code SessionAgeLawsTest}): never longer than five characters below a hundred years;
+   * an older time never reads as a smaller unit, nor, in the same unit, as a smaller number; the
+   * number is at least 1 and below the next unit's length in this one.
+   */
+  public static String age(long now, long then) {
+    if (now <= 0 || then <= 0) {
+      return "";
+    }
+    long seconds = (now - then) / 1000;
+    if (seconds < SECONDS[0]) {
+      return "now";
+    }
+    int unit = 0;
+    while (unit + 1 < SECONDS.length && seconds >= SECONDS[unit + 1]) {
+      unit++;
+    }
+    return seconds / SECONDS[unit] + UNITS.get(unit);
+  }
+
   /**
    * The row for a session that cannot be read: when it was kept, and that it cannot be, with no
    * parser's words.

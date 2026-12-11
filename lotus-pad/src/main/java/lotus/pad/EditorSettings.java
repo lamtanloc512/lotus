@@ -149,6 +149,15 @@ final class EditorSettings {
             "Colour brackets by depth",
             "Brackets that nest take" + " colours in turn, outside strings and comments.",
             false));
+    out.add(
+        toggle(
+            Trees.SETTING,
+            e,
+            "Highlighting",
+            "Read code with Tree-sitter",
+            "Java is coloured, folded and selected by its syntax tree when Tree-sitter's"
+                + " libraries are installed; other languages keep their lexer.",
+            false));
 
     out.add(
         choice(

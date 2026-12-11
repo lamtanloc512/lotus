@@ -8,8 +8,11 @@ import java.util.Map;
 import java.util.Optional;
 import lotus.api.Axis;
 import lotus.api.Platform;
+import lotus.git.Conflicts;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -37,12 +40,15 @@ import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.merges.Merges;
+import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
 import lotus.studio.domain.picture.PictureMessage;
 import lotus.studio.domain.picture.PictureRules;
 import lotus.studio.domain.quickopen.QuickOpenMessage;
+import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.search.ProjectSearchMessage;
@@ -58,7 +64,7 @@ import lotus.studio.domain.workspace.WorkspaceMessage;
 /**
  * Lotus Studio's commands and its default key map, as data: the one place keys are bound. Each
  * command sends its feature's own message. The commands Lotuspad's palette lists in its Editor view
- * keep Lotuspad's ids, titles, categories, keys and order; the agent's are not here yet.
+ * keep Lotuspad's ids, titles, categories, keys and order, the agent's among them.
  *
  * <p>Laws ({@code StudioCommandsTest}): on every platform the defaults have no conflicts (no two
  * commands share keys, no binding is the start of another) and bind only registered commands.
@@ -150,6 +156,67 @@ public final class StudioCommands {
                             .filter(d -> !d.untitled())
                             .map(d -> d.file().getParent())
                             .map(PanelMessage.OpenTerminal::new)),
+                Command.send(
+                    "agent.new-session", "New Session", "Agent", new AgentMessage.NewSession()),
+                Command.when(
+                    "agent.send",
+                    "Send",
+                    "Agent",
+                    s ->
+                        s.agent().draft().isBlank() || s.agent().session().busy()
+                            ? Optional.empty()
+                            : Optional.of(new AgentMessage.Send())),
+                Command.when(
+                    "agent.stop",
+                    "Stop",
+                    "Agent",
+                    s ->
+                        s.agent().session().busy()
+                            ? Optional.of(new AgentMessage.Stop())
+                            : Optional.empty()),
+                Command.when(
+                    "agent.allow",
+                    "Allow",
+                    "Agent",
+                    s -> asking(s) ? Optional.of(new AgentMessage.Allow(true)) : Optional.empty()),
+                Command.when(
+                    "agent.reject",
+                    "Deny",
+                    "Agent",
+                    s -> asking(s) ? Optional.of(new AgentMessage.Allow(false)) : Optional.empty()),
+                Command.send("agent.show", "Show Agent", "Agent", new WindowMessage.ShowAgent()),
+                Command.send(
+                    "agent.show-editor", "Show Editor", "Agent", new WindowMessage.ShowEditor()),
+                Command.when(
+                    "agent.toggle",
+                    "Toggle Agent and Editor",
+                    "Agent",
+                    s ->
+                        Optional.of(
+                            s.agent().view()
+                                ? new WindowMessage.ShowEditor()
+                                : new WindowMessage.ShowAgent())),
+                Command.when(
+                    "agent.close-session",
+                    "Close Session",
+                    "Agent",
+                    s ->
+                        s.agent().sessions().size() > 1
+                            ? Optional.of(new AgentMessage.Close(s.agent().session().id()))
+                            : Optional.empty()),
+                Command.when(
+                    "agent.model",
+                    "Model and Thinking…",
+                    "Agent",
+                    s -> Optional.of(new SettingsMessage.ShowAt(Setting.Section.MODEL))),
+                Command.when(
+                    "review.open",
+                    "Review Session Changes",
+                    "Agent",
+                    s ->
+                        s.review().isPresent()
+                            ? Optional.empty()
+                            : Optional.of(new ReviewMessage.Open(s.agent().session().id()))),
                 Command.send("app.settings", "Settings…", "App", new SettingsMessage.Show()),
                 Command.send(
                     "app.language-servers",
@@ -330,16 +397,8 @@ public final class StudioCommands {
                     s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())),
                 Command.send(
                     PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
-                Command.when(
-                    "view.next-tab",
-                    "Next Tab",
-                    "View",
-                    s -> PanesRules.cycled(s.editors(), 1).map(EditorMessage.Show::new)),
-                Command.when(
-                    "view.previous-tab",
-                    "Previous Tab",
-                    "View",
-                    s -> PanesRules.cycled(s.editors(), -1).map(EditorMessage.Show::new)),
+                Command.when("view.next-tab", "Next Tab", "View", s -> nextTab(s, 1)),
+                Command.when("view.previous-tab", "Previous Tab", "View", s -> nextTab(s, -1)),
                 Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
                 Command.when(
                     "view.minimap",
@@ -648,6 +707,37 @@ public final class StudioCommands {
                     "Restore Change at Caret",
                     "Git",
                     s -> Hunks.command(s, new HunkMessage.RestoreAtCaret(), true)),
+                Command.when(
+                    "git.next-conflict",
+                    "Go to Next Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(true), false)),
+                Command.when(
+                    "git.previous-conflict",
+                    "Go to Previous Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(false), false)),
+                Command.when(
+                    "git.accept-current",
+                    "Accept Current Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.OURS), true)),
+                Command.when(
+                    "git.accept-incoming",
+                    "Accept Incoming Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS), true)),
+                Command.when(
+                    "git.accept-both",
+                    "Accept Both Changes",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.BOTH), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPageMessage.Show(true)),
                 Command.send(
                     "git.files", "Show Folder Panel", "Git", new GitPageMessage.Show(false)),
@@ -756,9 +846,22 @@ public final class StudioCommands {
               "view.pane-" + i,
               "Focus Pane " + i,
               "View",
-              s -> PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
+              s ->
+                  s.agent().view()
+                      ? Optional.<Message>of(new HeaderMessage.OpenShown(at))
+                      : PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
     }
     return out;
+  }
+
+  /**
+   * Next Tab ({@code by} 1) or Previous Tab (-1): in the Agent view the sessions in the sidebar's
+   * order (ADR 0124), else the editor's tabs.
+   */
+  private static Optional<Message> nextTab(Studio s, int by) {
+    return s.agent().view()
+        ? Optional.of(new HeaderMessage.Cycle(by))
+        : PanesRules.cycled(s.editors(), by).map(EditorMessage.Show::new);
   }
 
   /**
@@ -823,6 +926,9 @@ public final class StudioCommands {
                 List.of("find.in-files", "mod-shift-f", "mod-shift-f"),
                 List.of("git.files", "mod-shift-e", "mod-shift-e"),
                 List.of("git.panel", "ctrl-shift-g", "ctrl-shift-g"),
+                List.of("agent.toggle", "mod-shift-slash", "mod-shift-slash"),
+                List.of("agent.show", "mod-shift-a", "mod-shift-a"),
+                List.of("agent.stop", "mod-alt-period", "mod-alt-period"),
                 List.of("code.complete", "ctrl-space", "ctrl-space"),
                 List.of("code.next-problem", "f8", "f8"),
                 List.of("code.definition", "f12", "f12"),
@@ -919,10 +1025,14 @@ public final class StudioCommands {
   }
 
   /**
-   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line, a
-   * file's history or the find bar, the one shown first; nothing when none is open.
+   * What closes the bar open over the editor (Close Panel): an open menu or popover first, then
+   * Save As, Go to File, Go to Line, a file's history or the find bar, the one shown first; nothing
+   * when none is open.
    */
   private static Optional<Message> panel(Studio s) {
+    if (s.menu().isPresent()) {
+      return Optional.of(new MenuMessage.Close());
+    }
     if (s.editors().saveAs().isPresent()) {
       return Optional.of(new EditorMessage.SaveAsCancel());
     }
@@ -936,6 +1046,11 @@ public final class StudioCommands {
       return Optional.of(new FileGitMessage.CloseHistory());
     }
     return s.find().bar().open() ? Optional.of(new FindMessage.Close()) : Optional.empty();
+  }
+
+  /** Whether the session shown waits for the calls it asked about. */
+  private static boolean asking(Studio s) {
+    return !s.agent().session().asking().isEmpty();
   }
 
   /** The picture shown, for the zoom commands, which zoom it in place of the code. */

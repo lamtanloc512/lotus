@@ -122,7 +122,7 @@ final class Steps {
       case Session.Tool _ -> Role.CALL;
       case Session.SubAgent _ -> Role.AGENT;
       case Session.Thought _ -> Role.THOUGHT;
-      case Session.Checkpoint _ -> Role.SILENT;
+      case Session.Checkpoint _, Session.Call _ -> Role.SILENT;
       case Session.User _,
           Session.Steer _,
           Session.Reply _,
@@ -236,6 +236,14 @@ final class Steps {
     }
   }
 
+  /**
+   * Whether {@code part} is the agent's process rather than what it said or asked: a group of tool
+   * calls, or thinking on its own. A closed turn folds its process away ({@link Chat#turn}).
+   */
+  static boolean process(Part part) {
+    return part instanceof Group || part instanceof One(var _, Session.Thought _);
+  }
+
   /** Whether an untouched group shows its rows: when a call in it waits for an answer or failed. */
   static boolean openByDefault(Group group) {
     return group.tools().stream()
@@ -309,6 +317,27 @@ final class Steps {
       case "web_fetch" -> "fetch";
       case "web_search" -> "web search";
       default -> "use " + tool.name();
+    };
+  }
+
+  /**
+   * The name a call's row shows for its tool: the agent's file and shell tools by short names
+   * ({@code Read}, {@code Edit}, {@code Shell}), any other tool by its own name.
+   */
+  static String title(Session.Tool tool) {
+    return switch (tool.name()) {
+      case "execute", "execute_outside_sandbox" -> "Shell";
+      case "read_file" -> "Read";
+      case "list_files" -> "List";
+      case "glob_files" -> "Glob";
+      case "grep_files" -> "Grep";
+      case "write_file" -> "Write";
+      case "edit_file" -> "Edit";
+      case "multi_edit" -> "MultiEdit";
+      case "notebook_edit" -> "NotebookEdit";
+      case "web_fetch" -> "WebFetch";
+      case "web_search" -> "WebSearch";
+      default -> tool.name();
     };
   }
 

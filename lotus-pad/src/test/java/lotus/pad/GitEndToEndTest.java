@@ -167,8 +167,7 @@ class GitEndToEndTest {
   }
 
   @Example
-  void theTitleSwitchesWorktreesInEditorAndAgentAndShowsTheCheckoutAndItsBranch()
-      throws IOException {
+  void theTitleSwitchesWorktreesAndShowsTheCheckoutAndItsBranch() throws IOException {
     var linked = home.resolve("checkout-cart");
     git("worktree", "add", "-q", "-b", "feature/cart", linked.toString());
     var app = pad();
@@ -190,8 +189,11 @@ class GitEndToEndTest {
     assertThat(engine.status(root).head().branch()).isEqualTo("main");
     app.send(new Harness.ShowView(Harness.View.AGENT)).settle();
     assertThat(app.access().dump())
-        .contains("button \"Worktree checkout-cart\"")
-        .contains("button \"Branch feature/cart\"");
+        .as("the Agent view has no pickers; its header's Environment names the checkout")
+        .doesNotContain("button \"Worktree checkout-cart\"");
+    Tooltips.press(app, "Environment").settle();
+    assertThat(app.dump()).contains("text \"feature/cart\"").contains("text \"Worktree\"");
+    app.key("escape").settle().send(new Harness.ShowView(Harness.View.EDITOR)).settle();
     app.press("checkout-cart").settle();
     assertThat(app.access().dump())
         .contains("dialog \"Switch worktree\"")

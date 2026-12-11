@@ -28,6 +28,7 @@ import lotus.git.Git;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
+import lotus.pad.files.Globs;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.Search;
 
@@ -37,6 +38,12 @@ import lotus.pad.text.Search;
  * .gitignore} leaves out, and over the text of open files as they are in the editor; matches arrive
  * file by file. Replace All changes open files in memory and the others on disk, through the same
  * path as a language server's edit ({@link Code#applyEdit}).
+ *
+ * <p>Two fields narrow the files (ADR 0117): files to include and files to exclude, each a list of
+ * comma-separated globs ({@link Globs}) matched against the path relative to the folder; a file is
+ * read when the includes are empty or one matches it or a folder it is in, and no exclude does. A
+ * file larger than {@code search.max_file_size} megabytes is not read. The query and both fields
+ * are kept in the folder's workspace.
  *
  * <p>Finding matches in a text, their lines and previews, and the edits a replacement makes are
  * pure; reading the files is a command.
@@ -50,8 +57,16 @@ final class ProjectSearch {
 
   static final int PER_FILE = 1_000;
 
-  /** A file over this many bytes is not searched. */
-  static final long MAX_BYTES = 2_000_000;
+  /** A file over this many megabytes is not searched, unless {@code search.max_file_size} says. */
+  static final int MAX_MEGABYTES = 8;
+
+  /**
+   * The largest file a search in {@code m} reads, in bytes, as {@code search.max_file_size} says.
+   */
+  static long maxBytes(Pad.Model m) {
+    float mb = m.prefs().options().number("search.max_file_size");
+    return (long) (Float.isFinite(mb) && mb > 0 ? mb : MAX_MEGABYTES) * 1_000_000L;
+  }
 
   /** How long typing rests before the query runs. */
   static final long REST_MS = 250;
@@ -211,6 +226,42 @@ final class ProjectSearch {
         : files(Workbench.index(m), repo);
   }
 
+  /**
+   * The globs a filter field holds, or why it does not read. Commas outside braces part the globs;
+   * blank ones are dropped.
+   */
+  static Result<Globs> globs(String field) {
+    try {
+      return Result.ok(Globs.of(field));
+    } catch (RuntimeException e) { // a character class that is not one, say [z-a]
+      return Result.err("Not a glob: " + field.strip());
+    }
+  }
+
+  /**
+   * {@code files} less those the filters leave out, in order: a file stays when {@code include} is
+   * empty or matches it (or a folder it is in) and {@code exclude} does not; each is matched by its
+   * path relative to {@code root}, with {@code /} between names. A file outside {@code root} is
+   * matched by its whole path. Pure.
+   *
+   * <p>Laws ({@code ProjectSearchTest}): with no globs every file stays; a file excluded never
+   * stays, whatever includes it; the files an include list keeps are those any one of its globs
+   * keeps; filtering twice is filtering once.
+   */
+  static List<Path> filtered(List<Path> files, Path root, Globs include, Globs exclude) {
+    if (include.patterns().isEmpty() && exclude.patterns().isEmpty()) {
+      return files;
+    }
+    var out = new ArrayList<Path>(files.size());
+    for (var f : files) {
+      var rel = (f.startsWith(root) ? root.relativize(f) : f).toString().replace('\\', '/');
+      if ((include.patterns().isEmpty() || include.excludes(rel)) && !exclude.excludes(rel)) {
+        out.add(f);
+      }
+    }
+    return List.copyOf(out);
+  }
+
   // ---- state ------------------------------------------------------------------------------------
 
   /** Where a search is. */
@@ -243,6 +294,8 @@ final class ProjectSearch {
    * @param results the files with matches so far, in the order they were read
    * @param phase where the search is
    * @param folded the files whose matches are hidden
+   * @param include the globs of the files to read, comma-separated; empty, every file
+   * @param exclude the globs of the files not to read, comma-separated
    */
   record State(
       boolean shown,
@@ -252,21 +305,54 @@ final class ProjectSearch {
       int generation,
       List<FileHits> results,
       Phase phase,
-      Set<Path> folded) {
+      Set<Path> folded,
+      String include,
+      String exclude) {
     static final State EMPTY =
-        new State(false, "", "", Search.Options.DEFAULT, 0, List.of(), new Idle(), Set.of());
+        new State(
+            false, "", "", Search.Options.DEFAULT, 0, List.of(), new Idle(), Set.of(), "", "");
 
     State {
       Objects.requireNonNull(query, "query");
       Objects.requireNonNull(replace, "replace");
       Objects.requireNonNull(options, "options");
       Objects.requireNonNull(phase, "phase");
+      Objects.requireNonNull(include, "include");
+      Objects.requireNonNull(exclude, "exclude");
       results = List.copyOf(results);
       folded = Set.copyOf(folded);
     }
 
     State shown(boolean s) {
-      return new State(s, query, replace, options, generation, results, phase, folded);
+      return new State(
+          s, query, replace, options, generation, results, phase, folded, include, exclude);
+    }
+
+    State replace(String r) {
+      return new State(
+          shown, query, r, options, generation, results, phase, folded, include, exclude);
+    }
+
+    /** Query {@code gen}'s results so far and where it is. */
+    State results(int gen, List<FileHits> found, Phase p) {
+      return new State(shown, query, replace, options, gen, found, p, folded, include, exclude);
+    }
+
+    State folded(Set<Path> f) {
+      return new State(
+          shown, query, replace, options, generation, results, phase, f, include, exclude);
+    }
+
+    /** The filters typed: no results yet, as for a new query. */
+    State filters(String in, String out) {
+      return new State(
+          shown, query, replace, options, generation + 1, List.of(), new Idle(), Set.of(), in, out);
+    }
+
+    /** The query and filters a workspace keeps, nothing found yet. */
+    State kept(String q, String in, String out) {
+      return new State(
+          shown, q, replace, options, generation + 1, List.of(), new Idle(), Set.of(), in, out);
     }
 
     Search.Find find() {
@@ -280,7 +366,8 @@ final class ProjectSearch {
 
     /** A new query: no results yet. */
     State asked(String q, Search.Options o) {
-      return new State(shown, q, replace, o, generation + 1, List.of(), new Idle(), Set.of());
+      return new State(
+          shown, q, replace, o, generation + 1, List.of(), new Idle(), Set.of(), include, exclude);
     }
   }
 
@@ -290,6 +377,8 @@ final class ProjectSearch {
       permits Show,
           Query,
           Replace,
+          Include,
+          Exclude,
           Toggle,
           Due,
           Run,
@@ -308,6 +397,12 @@ final class ProjectSearch {
 
   /** The replacement was typed. */
   record Replace(String text) implements Msg {}
+
+  /** The globs of the files to include were typed. */
+  record Include(String text) implements Msg {}
+
+  /** The globs of the files to exclude were typed. */
+  record Exclude(String text) implements Msg {}
 
   /** An option was switched. */
   record Toggle(FindBar.Option option) implements Msg {}
@@ -339,7 +434,16 @@ final class ProjectSearch {
   static boolean background(Msg msg) {
     return switch (msg) {
       case Due _, Found _, Ended _, Replacing _, Read _ -> true;
-      case Show _, Query _, Replace _, Toggle _, Run _, Fold _, ReplaceAll _ -> false;
+      case Show _,
+          Query _,
+          Replace _,
+          Include _,
+          Exclude _,
+          Toggle _,
+          Run _,
+          Fold _,
+          ReplaceAll _ ->
+          false;
     };
   }
 
@@ -381,19 +485,9 @@ final class ProjectSearch {
           Workbench.on(m, "search.search_on_type")
               ? ask(m, text, s.options(), REST_MS)
               : Next.of(with(m, s.asked(text, s.options())));
-      case Replace(var text) ->
-          Next.of(
-              with(
-                  m,
-                  new State(
-                      s.shown(),
-                      s.query(),
-                      text,
-                      s.options(),
-                      s.generation(),
-                      s.results(),
-                      s.phase(),
-                      s.folded())));
+      case Replace(var text) -> Next.of(with(m, s.replace(text)));
+      case Include(var text) -> filters(m, text, s.exclude());
+      case Exclude(var text) -> filters(m, s.include(), text);
       case Toggle(var option) -> {
         var o = s.options();
         var next =
@@ -416,34 +510,13 @@ final class ProjectSearch {
         }
         var results = new ArrayList<>(s.results());
         results.add(hits);
-        yield Next.of(
-            with(
-                m,
-                new State(
-                    s.shown(),
-                    s.query(),
-                    s.replace(),
-                    s.options(),
-                    gen,
-                    results,
-                    s.phase(),
-                    s.folded())));
+        yield Next.of(with(m, s.results(gen, results, s.phase())));
       }
       case Ended(var gen, var done) ->
           gen != s.generation()
               ? Next.of(m)
               : Next.of(
-                  with(
-                      m,
-                      new State(
-                          s.shown(),
-                          s.query(),
-                          s.replace(),
-                          s.options(),
-                          gen,
-                          s.results(),
-                          done.fold(d -> (Phase) d, Failed::new),
-                          s.folded())));
+                  with(m, s.results(gen, s.results(), done.fold(d -> (Phase) d, Failed::new))));
       case Read(var gen, var result) ->
           result instanceof Result.Err<Void>(var why) && gen == s.generation()
               ? update(m, new Ended(gen, Result.err(why)), env)
@@ -453,18 +526,7 @@ final class ProjectSearch {
         if (!folded.remove(file)) {
           folded.add(file);
         }
-        yield Next.of(
-            with(
-                m,
-                new State(
-                    s.shown(),
-                    s.query(),
-                    s.replace(),
-                    s.options(),
-                    s.generation(),
-                    s.results(),
-                    s.phase(),
-                    folded)));
+        yield Next.of(with(m, s.folded(folded)));
       }
       case ReplaceAll() -> {
         if (s.results().isEmpty() || !(s.phase() instanceof Done)) {
@@ -474,10 +536,11 @@ final class ProjectSearch {
         var files = s.results().stream().map(FileHits::file).toList();
         var find = Workbench.effective(m, s.find());
         var with = s.replace();
+        long most = maxBytes(m);
         yield Next.of(
             m,
             Cmd.perform(
-                () -> replaceAll(files, asked, find, with),
+                () -> replaceAll(files, asked, find, with, most),
                 r -> new Replacing(asked, r.flatMap(x -> x))));
       }
       case Replacing(var asked, var edit) ->
@@ -492,6 +555,18 @@ final class ProjectSearch {
               },
               err -> Toasts.show(m, Kit.Tone.ERROR, "Replace All failed", err));
     };
+  }
+
+  /**
+   * New filters: the query runs again as typing it would, after a rest when the settings search as
+   * one types.
+   */
+  private static Next<Pad.Model, Pad.Msg> filters(Pad.Model m, String include, String exclude) {
+    var s = state(m).filters(include, exclude);
+    if (!Workbench.on(m, "search.search_on_type")) {
+      return Next.of(with(m, s));
+    }
+    return ask(with(m, s), s.query(), s.options(), REST_MS);
   }
 
   /** A new query, run after {@code wait} milliseconds unless another follows. */
@@ -520,50 +595,46 @@ final class ProjectSearch {
   private static Next<Pad.Model, Pad.Msg> start(Pad.Model m, State s) {
     var find = Workbench.effective(m, s.find());
     var bad = Search.pattern(find);
-    if (bad instanceof Result.Err<?>(var why)) {
-      return Next.of(
-          with(
-              m,
-              new State(
-                  s.shown(),
-                  s.query(),
-                  s.replace(),
-                  s.options(),
-                  s.generation(),
-                  List.of(),
-                  new Failed(why),
-                  s.folded())));
+    var include = globs(s.include());
+    var exclude = globs(s.exclude());
+    var why =
+        bad instanceof Result.Err<?>(var e)
+            ? Optional.of(e)
+            : include instanceof Result.Err<Globs>(var e)
+                ? Optional.of("Files to include: " + e)
+                : exclude instanceof Result.Err<Globs>(var e)
+                    ? Optional.of("Files to exclude: " + e)
+                    : Optional.<String>empty();
+    if (why.isPresent()) {
+      return Next.of(with(m, s.results(s.generation(), List.of(), new Failed(why.get()))));
     }
     int gen = s.generation();
     LATEST.set(gen);
-    var files = searched(m, m.projects().changes().repo());
+    var files =
+        filtered(
+            searched(m, m.projects().changes().repo()),
+            m.root(),
+            ((Result.Ok<Globs>) include).value(),
+            ((Result.Ok<Globs>) exclude).value());
     var open = Code.snapshot(m);
-    var searching =
-        with(
-            m,
-            new State(
-                s.shown(),
-                s.query(),
-                s.replace(),
-                s.options(),
-                gen,
-                List.of(),
-                new Searching(),
-                s.folded()));
+    long most = maxBytes(m);
+    var searching = with(m, s.results(gen, List.of(), new Searching()));
     return Next.of(
         searching,
         Cmd.stream(
-            emit -> emit.accept(new Ended(gen, search(gen, files, open, find, emit))),
+            emit -> emit.accept(new Ended(gen, search(gen, files, open, find, most, emit))),
             r -> new Read(gen, r)));
   }
 
   // ---- the shell: reading files
   // -------------------------------------------------------------------
 
-  /** The text of {@code file}, or nothing when it is too big, binary or not UTF-8. */
-  static Optional<String> text(Path file) {
+  /**
+   * The text of {@code file}, or nothing when it is over {@code most} bytes, binary or not UTF-8.
+   */
+  static Optional<String> text(Path file, long most) {
     try {
-      if (Files.size(file) > MAX_BYTES) {
+      if (Files.size(file) > most) {
         return Optional.empty();
       }
       var bytes = Files.readAllBytes(file);
@@ -590,6 +661,7 @@ final class ProjectSearch {
       List<Path> files,
       Map<Path, String> open,
       Search.Find find,
+      long most,
       Consumer<? super Pad.Msg> emit) {
     int total = 0;
     int searched = 0;
@@ -597,7 +669,7 @@ final class ProjectSearch {
       if (LATEST.get() != gen) {
         return Result.ok(new Done(searched, false));
       }
-      var text = Optional.ofNullable(open.get(file)).or(() -> text(file));
+      var text = Optional.ofNullable(open.get(file)).or(() -> text(file, most));
       if (text.isEmpty()) {
         continue;
       }
@@ -620,10 +692,10 @@ final class ProjectSearch {
 
   /** The edit that replaces every match in {@code files}, worked out from their text now. */
   private static Result<Lsp.WorkspaceEdit> replaceAll(
-      List<Path> files, Map<Path, String> open, Search.Find find, String with) {
+      List<Path> files, Map<Path, String> open, Search.Find find, String with, long most) {
     var edits = new HashMap<Path, List<Lsp.Edit>>();
     for (var file : files) {
-      var text = Optional.ofNullable(open.get(file)).or(() -> text(file));
+      var text = Optional.ofNullable(open.get(file)).or(() -> text(file, most));
       if (text.isEmpty()) {
         continue;
       }
@@ -677,11 +749,23 @@ final class ProjectSearch {
                       + (d.truncated() ? " (stopped at " + LIMIT + ")" : "");
           case Failed f -> f.why();
         };
+    var include =
+        k.input(s.include(), "Files to include", Include::new, Kit.Size.SM).width(0).grow(1);
+    var exclude =
+        k.input(s.exclude(), "Files to exclude", Exclude::new, Kit.Size.SM).width(0).grow(1);
     var head =
         ui.column(
                 ui.row(query).onKey("enter", new Run()),
                 ui.row(options),
                 replace,
+                ui.column(
+                        k.text("files to include", Type.XS).color(t.mutedForeground()),
+                        ui.row(include).onKey("enter", new Run()))
+                    .gap(t.space(1)),
+                ui.column(
+                        k.text("files to exclude", Type.XS).color(t.mutedForeground()),
+                        ui.row(exclude).onKey("enter", new Run()))
+                    .gap(t.space(1)),
                 k.text(line, Type.XS)
                     .color(s.phase() instanceof Failed ? t.destructive() : t.mutedForeground())
                     .maxLines(1))

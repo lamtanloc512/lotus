@@ -101,7 +101,7 @@ class StudioCommandsTest {
   void theFileCommandsComeFirstInLotuspadsOrderThenTheApps() {
     assertThat(
             StudioCommands.REGISTRY.commands().stream()
-                .limit(16)
+                .limit(27)
                 .map(c -> c.category() + ": " + c.title())
                 .toList())
         .containsExactly(
@@ -117,6 +117,17 @@ class StudioCommandsTest {
             "File: " + StudioCommands.REGISTRY.commands().get(9).title(),
             "File: Reveal Active File in Project Panel",
             "File: Open in Terminal",
+            "Agent: New Session",
+            "Agent: Send",
+            "Agent: Stop",
+            "Agent: Allow",
+            "Agent: Deny",
+            "Agent: Show Agent",
+            "Agent: Show Editor",
+            "Agent: Toggle Agent and Editor",
+            "Agent: Close Session",
+            "Agent: Model and Thinking…",
+            "Agent: Review Session Changes",
             "App: Settings…",
             "App: Language Servers…",
             "App: Open Key Map",

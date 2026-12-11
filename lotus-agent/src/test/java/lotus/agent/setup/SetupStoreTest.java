@@ -93,6 +93,22 @@ class SetupStoreTest {
   }
 
   @Test
+  void aPreviewSaysWhatAnImportWouldCopyAndChangesNothing() throws IOException {
+    var plan = new Importer(store).preview();
+
+    assertThat(plan.copy().stream().map(f -> f.source()))
+        .contains("claude:skill:review", "codex:mcp:icm")
+        .doesNotContain("codex:skill:review");
+    assertThat(settings.resolve("skills/review/SKILL.md")).doesNotExist();
+    assertThat(settings.resolve(Ledger.FILE)).doesNotExist();
+    assertThat(new Importer(store).preview().copy()).isEqualTo(plan.copy());
+
+    var ran = new Importer(store).run();
+    assertThat(ran.copied()).isEqualTo(plan.copy().stream().map(f -> f.source()).toList());
+    assertThat(new Importer(store).preview().copy()).isEmpty();
+  }
+
+  @Test
   void importsOnceAndNeverBringsBackWhatWasDeleted() throws IOException {
     var first = new Importer(store).run();
     assertThat(first.problems()).isEmpty();

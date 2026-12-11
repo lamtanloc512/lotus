@@ -242,7 +242,7 @@ Các lần resize bằng script bị System Events điều nhịp (khoảng 30 m
 
 - **Khoảng trắng được đọc theo từng hàng trên cả dòng.** Mỗi hàng đang hiện của một dòng wrap hỏi `Decor.whitespace` các khoảng trắng của cả dòng, nên một dòng 300.000 ký tự bị đọc khoảng 40 lần mỗi frame. Giờ mỗi hàng chỉ đọc phần của nó và các cụm khoảng trắng vắt qua hai đầu hàng.
 - **Mỗi phím gõ wrap lại mọi dòng.** Display map của file có wrap được dựng lại sau mỗi lần sửa, đọc mọi dòng qua rope. Giờ nó được dựng từ map của văn bản trước lần sửa: các dòng không bị đụng giữ nguyên hàng, các dòng phía sau dời đi đúng độ dài lần sửa (`DisplayMap.of(old, …)`, law trong `DisplayMapLawsTest`).
-- **Vẫn tốn theo mỗi phím:** `Runnables` đọc cả file để tìm nút chạy sau mỗi lần sửa.
+- **Vẫn tốn theo mỗi phím:** `Runnables` đọc cả file để tìm nút chạy sau mỗi lần sửa (tới ADR 0116: xem "Một phím trong file dài").
 
 ### Bảng thư mục đọc như một dự án (mới)
 
@@ -322,6 +322,19 @@ Danh sách item của session là một `Seq` (lotus-agent: một trie bất bi�
 - Sau khi minimap rời đường vẽ (ADR 0107), JFR cho 46% số mẫu `RopeTree.charAt` còn lại nằm sau `Lsp.lineEnd`: `pos` và `index` đếm ký tự từ đầu text.
 - `LongBench lsp -Dbench.lsp.lines=5000`, 1.000 lần đổi: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
 - Còn mở: `Style.with`/`Style.combine` trong `Overlay.styleOf` (20% cấp phát, 3% mẫu của main thread) và folder watcher dò file (`newDirectoryStream` 18% và `UnixFileAttributes.get` 13% cấp phát).
+
+### Một phím trong file dài (2026-12-11)
+
+- `FrameBench big` ở 10,000 và 50,000 dòng (`-Dbench.lines`) đo được `view` của một phím là 2.4 và 7.3 ms, cấp phát 5.4 và 16 MB. Gõ ở 90% file (`-Dbench.at=0.9`), một frame mất 23 và 65 ms, cấp phát 103 MB ở 50,000 dòng.
+- JFR: `Runnables.find` đọc cả file ở mỗi phím (47% mẫu, khoảng 60% lượng cấp phát được lấy mẫu); màu của minimap được memo dưới miniature mà mỗi lần sửa thay mới, nên một phím tô màu lại từ dòng 0 (98% của `Interaction.overlay` khi gõ ở 90%); `Editors.longest` và `Brackets.partner` copy text ở mỗi phím.
+- Sau ADR 0116 (mỗi dữ kiện về cả file được mang qua một lần sửa bằng `Lines.changed`): frame của một phím là 12 đến 16 ms ở cả hai kích thước, ở đầu file và ở 90%, có wrap hay không; `view` 0.9 đến 1.8 ms và 2 MB mỗi phím ở cả hai kích thước. `FrameBench editor` (45,296 dòng): `view` 7.15, 6.72 → 1.16, 1.67 ms, 14.6 → 2.1 MB mỗi phím.
+- Vẫn tỉ lệ với file, ở tốc độ copy bộ nhớ: state các dòng của `Highlights`, các mảng row của map được wrap, các mark của lượt quét. Một lần sửa làm đổi state của lượt quét cho phần còn lại của file (một `{` chưa đóng, `/*`) quét lại tới cuối file một lần.
+
+### Một từ stream về trong cuộc trò chuyện dài của Studio (2026-12-11)
+
+- `TranscriptBench` (trong test của Studio) ở 100, 1,000 và 4,000 mục đo được `view` của một từ stream về là 2.00, 10.2 và 38.4 ms, layout là 1.89, 15.5 và 66.4 ms: cột theo cửa sổ (ADR 0061) chỉ đặt các hàng gần khung nhìn, nhưng view dựng lại mọi hàng (ngữ cảnh của hàng chứa độ dài phiên) và layout đo từng hàng.
+- Sau ADR 0126 (hàng lười: layout chỉ dựng và đo các hàng gần khung nhìn): `view` 0.61, 0.50 và 0.59 ms, layout 1.17, 0.92 và 0.90 ms. Cuộn suốt cuộc trò chuyện phải dàn lại cây 13 đến 27 lần trong 240 nấc (trước là 11 đến 21), mỗi lần tối đa 3.5 ms.
+- Vẫn tỉ lệ với cuộc trò chuyện, theo tham chiếu: danh sách phần của view, và `LazyRows` so danh sách mới với danh sách cũ theo danh tính.
 
 ## Vẫn chưa biết
 

@@ -159,6 +159,22 @@ public interface LanguagePort {
   }
 
   /**
+   * The lines of {@code file} that fold together, as the server sees them ({@code
+   * textDocument/foldingRange}), in no set order; none when the server has no folding.
+   */
+  default List<Lsp.Folding> foldingRanges(Path file) throws Exception {
+    return List.of();
+  }
+
+  /**
+   * For each place of {@code at}, in its order, the ranges around it from the innermost out ({@code
+   * textDocument/selectionRange}); none when the server has no such ranges.
+   */
+  default List<List<Lsp.Span>> selectionRanges(Path file, List<Lsp.Pos> at) throws Exception {
+    return List.of();
+  }
+
+  /**
    * The symbols whose names match {@code query} in every running server's project, the servers'
    * answers one after the other. The servers do the matching.
    */

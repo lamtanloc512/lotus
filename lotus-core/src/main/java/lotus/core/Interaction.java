@@ -26,6 +26,7 @@ import lotus.api.Color;
 import lotus.api.Cursor;
 import lotus.api.Delta;
 import lotus.api.EditorOptions;
+import lotus.api.FoldRanges;
 import lotus.api.Handler;
 import lotus.api.Highlighter;
 import lotus.api.Icon;
@@ -237,10 +238,20 @@ public final class Interaction {
    *     new content
    * @param shownAt when it last moved (or appeared overflowing): auto-hiding scrollbars show from
    *     then
+   * @param anchor for a box that holds a lazy column, the row at the top of where it is going and
+   *     where that row stood in the layout it was chosen in: when a later layout puts the row
+   *     elsewhere, the offset moves by as much (ADR 0126)
    */
-  public record Scroll(Track track, boolean pinned, double shownAt) {
+  public record Scroll(
+      Track track, boolean pinned, double shownAt, Optional<Windows.Anchor> anchor) {
     public Scroll {
       Objects.requireNonNull(track, "track");
+      Objects.requireNonNull(anchor, "anchor");
+    }
+
+    /** Where a box with no lazy column is going. */
+    public Scroll(Track track, boolean pinned, double shownAt) {
+      this(track, pinned, shownAt, Optional.empty());
     }
   }
 
@@ -464,6 +475,8 @@ public final class Interaction {
    * @param folds the folds closed (task 1.9), by header line; they move with the text
    * @param told where the caret stood in the window when the program was last told ({@code
    *     onCaretAt}), so a caret the layout moved (a panel opened beside the editor) is told again
+   * @param climb where Expand and Shrink Selection are: the ranges each selection grew through, or
+   *     the question waiting for them ({@link Climb})
    */
   public record Area(
       TextEdit edit,
@@ -477,8 +490,10 @@ public final class Interaction {
       List<Selections.Range> extra,
       Optional<Integer> box,
       List<DisplayMap.Fold> folds,
-      Optional<Anchor> told) {
+      Optional<Anchor> told,
+      Climb.State climb) {
     public Area {
+      Objects.requireNonNull(climb, "climb");
       Objects.requireNonNull(told, "told");
       folds = List.copyOf(folds);
       Objects.requireNonNull(edit, "edit");
@@ -487,6 +502,43 @@ public final class Interaction {
       Objects.requireNonNull(grab, "grab");
       extra = List.copyOf(extra);
       Objects.requireNonNull(box, "box");
+    }
+
+    /** An area that never expanded a selection. */
+    Area(
+        TextEdit edit,
+        History history,
+        int goal,
+        float scrollX,
+        float scrollY,
+        Optional<Object> applied,
+        double usedAt,
+        Optional<Hold> grab,
+        List<Selections.Range> extra,
+        Optional<Integer> box,
+        List<DisplayMap.Fold> folds,
+        Optional<Anchor> told) {
+      this(
+          edit,
+          history,
+          goal,
+          scrollX,
+          scrollY,
+          applied,
+          usedAt,
+          grab,
+          extra,
+          box,
+          folds,
+          told,
+          Climb.IDLE);
+    }
+
+    /** With Expand and Shrink Selection at {@code climb}. */
+    Area climbing(Climb.State climb) {
+      return new Area(
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area whose caret was never told. */
@@ -520,7 +572,8 @@ public final class Interaction {
     /** With the caret told at {@code told}. */
     Area told(Optional<Anchor> told) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area with nothing folded. */
@@ -564,7 +617,8 @@ public final class Interaction {
     /** With {@code folds} closed. */
     Area folded(List<DisplayMap.Fold> folds) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area with one selection that holds nothing on the minimap. */
@@ -582,7 +636,8 @@ public final class Interaction {
     /** These selections: {@code edit}'s own, the primary, and {@code extra}. */
     Area selections(TextEdit edit, List<Selections.Range> extra) {
       return new Area(
-          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** One selection again: the primary. */
@@ -601,12 +656,14 @@ public final class Interaction {
               List.of(),
               Optional.empty(),
               folds,
-              told);
+              told,
+              climb);
     }
 
     Area boxFrom(Optional<Integer> box) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -639,22 +696,26 @@ public final class Interaction {
 
     Area with(TextEdit edit) {
       return new Area(
-          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** Used last at {@code now}. */
     Area used(double now) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, now, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, now, grab, extra, box, folds, told,
+          climb);
     }
 
     Area scrolled(float x, float y) {
-      return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told);
+      return new Area(
+          edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told, climb);
     }
 
     Area grabbing(Optional<Hold> grab) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
   }
 
@@ -1132,6 +1193,9 @@ public final class Interaction {
                   out);
         };
     next = sync(next, state, laidOut);
+    if (event instanceof Refresh) {
+      next = revealed(state, next, laidOut);
+    }
     next = chordKept(next);
     chordTold(state, next, laidOut, out);
     next = caret(state, next, placed(next, laidOut), text, out);
@@ -2527,7 +2591,9 @@ public final class Interaction {
           EditKeys.SelectAllMatches _,
           EditKeys.AddCaret _,
           EditKeys.Fold _,
-          EditKeys.SelectLine _ ->
+          EditKeys.SelectLine _,
+          EditKeys.ExpandSelection _,
+          EditKeys.ShrinkSelection _ ->
           false;
     };
   }
@@ -2580,7 +2646,9 @@ public final class Interaction {
               EditKeys.SelectLine _,
               EditKeys.NewlineBelow _,
               EditKeys.NewlineAbove _,
-              EditKeys.IndentLines _ ->
+              EditKeys.IndentLines _,
+              EditKeys.ExpandSelection _,
+              EditKeys.ShrinkSelection _ ->
               edit; // single-line fields never get these
         };
     return withEdit(s, next, edit, field, out);
@@ -3014,12 +3082,13 @@ public final class Interaction {
       }
       case EditKeys.Fold(var close, var all) -> {
         var lines = Lines.of(area.edit().text());
+        var given = ed.assist().structure().folds();
         int line = lines.lineOf(area.edit().caret());
         List<DisplayMap.Fold> folds;
         if (all) {
-          folds = close ? Folds.all(lines) : List.of();
+          folds = close ? Folds.all(given, lines) : List.of();
         } else if (close) {
-          var f = Folds.around(lines, line);
+          var f = Folds.around(given, lines, line);
           if (f.isEmpty() || area.folds().contains(f.get())) {
             return s;
           }
@@ -3029,6 +3098,27 @@ public final class Interaction {
           folds = Folds.open(area.folds(), line);
         }
         return put(s, target.id(), Editors.reveal(foldedTo(area.single(), folds), m, box, text));
+      }
+      case EditKeys.ExpandSelection() -> {
+        var structure = ed.assist().structure();
+        var step =
+            Climb.expand(
+                area.climb(),
+                area.edit().text(),
+                Multi.selections(area.edit(), area.extra()),
+                structure.onAsk().isPresent(),
+                s.now());
+        if (step.ask().isPresent()) {
+          M ask = structure.onAsk().get().apply(step.ask().get());
+          out.add(new Send<>(Objects.requireNonNull(ask, "onSelectionRanges returned null")));
+        }
+        return put(s, target.id(), climbed(area, step, m, box, text));
+      }
+      case EditKeys.ShrinkSelection() -> {
+        var step =
+            Climb.shrink(
+                area.climb(), area.edit().text(), Multi.selections(area.edit(), area.extra()));
+        return put(s, target.id(), climbed(area, step, m, box, text));
       }
       case EditKeys.AddCaret(var down) -> {
         var caret = Multi.caretBeside(area.edit(), area.extra(), down);
@@ -3250,7 +3340,7 @@ public final class Interaction {
       folds.remove(closed.get());
       return Optional.of(area.folded(folds));
     }
-    return Folds.at(lines, r.line())
+    return Folds.at(ed.assist().structure().folds(), lines, r.line())
         .map(f -> {
           var folds = new ArrayList<>(area.folds());
           folds.add(f);
@@ -3289,6 +3379,22 @@ public final class Interaction {
       out = Folds.reveal(out, rope.lineOf(Math.min(r.head(), rope.length())));
     }
     return out;
+  }
+
+  /**
+   * {@code area} after Expand or Shrink Selection's {@code step}: its new selections shown, the
+   * folds that hide them opened.
+   */
+  private static Area climbed(
+      Area area, Climb.Step step, Editors.Metrics m, Rect box, TextMeasurer text) {
+    var next = area.climbing(step.state());
+    if (step.select().isEmpty()) {
+      return next;
+    }
+    var split = Multi.split(area.edit().text(), step.select().get(), true);
+    next = next.selections(split.primary(), split.extra());
+    next = next.folded(revealed(next.folds(), split.primary(), split.extra()));
+    return Editors.reveal(next, m, box, text);
   }
 
   /** The focused editor's selections became {@code result}, its text unchanged. */
@@ -3533,6 +3639,7 @@ public final class Interaction {
     return area.scrollX() == 0
         && area.scrollY() == 0
         && ed.select().map(r -> area.applied().equals(Optional.of(r.token()))).orElse(true)
+        && !(area.climb() instanceof Climb.Asking && ed.assist().structure().answer().isPresent())
         && area.edit().text().equals(ed.text());
   }
 
@@ -3641,7 +3748,8 @@ public final class Interaction {
               area.extra(),
               area.box(),
               area.folds(),
-              area.told());
+              area.told(),
+              area.climb());
       var lines = Lines.of(area.edit().shown());
       var m = Editors.metrics(ed, lines.count(), text);
       var box = t.box().bounds();
@@ -3658,7 +3766,15 @@ public final class Interaction {
             request.get().backwards() ? area.edit().select(to, from) : area.edit().select(from, to);
         var opened = area.single().with(selected); // a find opens the fold it lands in
         if (request.get().view().isPresent()) {
-          area = restored(opened, selected, request.get().view().get(), m, box, text);
+          area =
+              restored(
+                  opened,
+                  selected,
+                  request.get().view().get(),
+                  ed.assist().structure().folds(),
+                  m,
+                  box,
+                  text);
         } else {
           area =
               Editors.centre(
@@ -3675,6 +3791,16 @@ public final class Interaction {
                     area.usedAt())
                 .folded(area.folds())
                 .told(area.told());
+      }
+      var answer = ed.assist().structure().answer();
+      if (answer.isPresent() && area.climb() instanceof Climb.Asking) {
+        var step =
+            Climb.answered(
+                area.climb(),
+                area.edit().text(),
+                Multi.selections(area.edit(), area.extra()),
+                answer.get());
+        area = climbed(area, step, m, box, text);
       }
       areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
     }
@@ -3696,10 +3822,22 @@ public final class Interaction {
             s.rest(),
             s.reach(),
             TextSelections.kept(s.sweep(), measured));
-    // a box that asks to be revealed scrolls into view when it appears: a list's chosen row, moved
-    // by the keyboard
-    var shown = revealing.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
-    return shown.isPresent() ? reveal(out, shown.get(), laidOut) : out;
+    return out;
+  }
+
+  /**
+   * {@code next} with the first box that asks to be revealed and was not in {@code before}'s frame
+   * scrolled into view: a list's chosen row, moved by the keyboard. Done once the scroll targets
+   * followed the new frame, so a box that follows its end does not undo it.
+   */
+  private static <M> State<M> revealed(State<M> before, State<M> next, Measured<M> laidOut) {
+    var seen = before.seen();
+    for (var t : FocusTree.revealing(placed(next, laidOut))) {
+      if (!seen.contains(t.id())) {
+        return reveal(next, t, laidOut);
+      }
+    }
+    return next;
   }
 
   /**
@@ -3708,12 +3846,18 @@ public final class Interaction {
    * the text goes.
    */
   private static Area restored(
-      Area area, TextEdit selected, Viewport view, Editors.Metrics m, Rect box, TextMeasurer text) {
+      Area area,
+      TextEdit selected,
+      Viewport view,
+      FoldRanges given,
+      Editors.Metrics m,
+      Rect box,
+      TextMeasurer text) {
     var lines = Lines.of(selected.shown());
     var folds = new ArrayList<DisplayMap.Fold>();
     for (int header : view.folds()) {
       if (header < lines.count()) {
-        Folds.at(lines, header).ifPresent(folds::add);
+        Folds.at(given, lines, header).ifPresent(folds::add);
       }
     }
     var closed = area.folded(revealed(folds, selected, List.of()));
@@ -3920,7 +4064,13 @@ public final class Interaction {
     // at the end within half a pixel, or within half the range when it is that small (so the start
     // is not
     // the end too)
-    scroll.put(id, new Scroll(track, clamped >= max - Math.min(0.5f, max / 2), now));
+    scroll.put(
+        id,
+        new Scroll(
+            track,
+            clamped >= max - Math.min(0.5f, max / 2),
+            now,
+            old == null ? Optional.empty() : old.anchor()));
     return s.withScroll(scroll);
   }
 
@@ -4198,10 +4348,30 @@ public final class Interaction {
         to = from + Math.min(bottom - view.bottom(), top - view.y());
       }
       if (to != from) {
-        state = scrollTo(state, id, box, to, Optional.of(SCROLL));
+        state = anchored(scrollTo(state, id, box, to, Optional.of(SCROLL)), id, laidOut);
       }
     }
     return state;
+  }
+
+  /**
+   * {@code s} with the scrolling box {@code id}'s anchor chosen where it is going in {@code
+   * laidOut}, the layout its target was worked out in, when a lazy column is in it (ADR 0126): so a
+   * later layout that places that row elsewhere moves the target by as much.
+   */
+  private static <M> State<M> anchored(State<M> s, NodeId id, Measured<M> laidOut) {
+    var lazy = lazies(laidOut).get(id);
+    var at = s.scroll().get(id);
+    if (lazy == null || at == null) {
+      return s;
+    }
+    var chosen = lazy.anchorAt((float) Math.max(0, at.track().to()));
+    if (chosen.isEmpty()) {
+      return s;
+    }
+    var scroll = new HashMap<>(s.scroll());
+    scroll.put(id, new Scroll(at.track(), at.pinned(), at.shownAt(), chosen));
+    return s.withScroll(scroll);
   }
 
   /**
@@ -5129,7 +5299,7 @@ public final class Interaction {
       scroll.put(
           key,
           was != null
-              ? new Scroll(was.track(), was.pinned(), s.now())
+              ? new Scroll(was.track(), was.pinned(), s.now(), was.anchor())
               : new Scroll(
                   Track.at(now),
                   !thumb.across() && now >= thumb.max() - Math.min(0.5f, thumb.max() / 2),
@@ -5553,8 +5723,10 @@ public final class Interaction {
       return next.withMotion(
           new Motion(now, last.colors(), caretSince, reduce, last.opacities(), stage));
     }
-    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end
+    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end;
+    // a box with a lazy column keeps the row at its top where it was (ADR 0126)
     var boxes = Scrolling.boxes(laidOut);
+    var lazies = lazies(laidOut);
     var scroll = new HashMap<NodeId, Scroll>();
     boxes.forEach((id, box) -> {
       var across = next.scroll().get(Scrolling.across(id));
@@ -5568,20 +5740,45 @@ public final class Interaction {
       float max = Scrolling.maxOffset(box);
       boolean end = Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END;
       var at = next.scroll().get(id);
+      var lazy = lazies.get(id);
       if (at == null) {
         if (max > 0) { // it overflows for the first time: show where it is, briefly
-          scroll.put(id, new Scroll(Track.at(end ? max : Scrolling.slack(box, false)), end, now));
+          float start = end ? max : Scrolling.slack(box, false);
+          scroll.put(
+              id,
+              new Scroll(
+                  Track.at(start),
+                  end,
+                  now,
+                  lazy == null ? Optional.empty() : lazy.anchorAt(start)));
         }
         return;
       }
       var track = at.track();
       double shownAt = at.shownAt();
+      var anchor = at.anchor();
+      if (lazy != null) {
+        if (anchor.isPresent() && !(end && at.pinned())) {
+          var held = anchor.get();
+          var top = lazy.top(held);
+          if (top.isPresent()) {
+            track = shifted(track, top.getAsDouble() - held.top());
+            anchor =
+                Optional.of(
+                    new Windows.Anchor(held.key(), held.index(), (float) top.getAsDouble()));
+          }
+        }
+        var chosen = lazy.anchorAt((float) Math.clamp(track.to(), 0, max));
+        if (chosen.isPresent()) {
+          anchor = chosen;
+        }
+      }
       double goal = end && at.pinned() ? max : Math.clamp(track.to(), 0, max);
       if (goal != track.to()) {
         track = reduce ? Track.at(goal) : track.with(now, SCROLL).retarget(now, goal);
         shownAt = now;
       }
-      scroll.put(id, new Scroll(track, at.pinned(), shownAt));
+      scroll.put(id, new Scroll(track, at.pinned(), shownAt, anchor));
     });
     for (var e : next.scroll().entrySet()) {
       var editor = Scrolling.glided(e.getKey());
@@ -5637,6 +5834,32 @@ public final class Interaction {
             next.hover(),
             placed);
     return synced;
+  }
+
+  /** The lazy columns of {@code laidOut}, by the scrolling box each is in; the first of a box. */
+  private static Map<NodeId, Windows.Placed> lazies(Measured<?> laidOut) {
+    Map<NodeId, Windows.Placed> out = null;
+    for (var w : laidOut.windows()) {
+      if (w.lazy()) {
+        if (out == null) {
+          out = new HashMap<>();
+        }
+        out.putIfAbsent(w.scroller(), w);
+      }
+    }
+    return out == null ? Map.of() : out;
+  }
+
+  /**
+   * {@code track} with everything it shows moved down by {@code by}: its start, its end and where
+   * it is now, its speed kept. What keeps a row still when the rows above it change height.
+   */
+  private static Track shifted(Track track, double by) {
+    if (Math.abs(by) < 0.01) {
+      return track;
+    }
+    return new Track(
+        track.from() + by, track.to() + by, track.velocity(), track.start(), track.spring());
   }
 
   /**

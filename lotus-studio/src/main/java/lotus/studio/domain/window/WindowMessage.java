@@ -9,14 +9,26 @@ public sealed interface WindowMessage extends Message {
   /** Show the sidebar, or hide it so the content card takes its room. */
   record ToggleSidebar() implements WindowMessage {}
 
-  /** The Agent side of the view switch, which Studio does not have yet: it says so. */
+  /**
+   * The Agent side of the view switch: the Agent view, the conversation across the content and its
+   * own right-hand panel, the overview, open or shut as it was left.
+   */
   record ShowAgent() implements WindowMessage {}
 
-  /** The Editor side of the view switch: the view Studio always shows, so nothing changes. */
+  /**
+   * The Editor side of the view switch: the editor, with the agent's panel beside it open or shut
+   * as it was left.
+   */
   record ShowEditor() implements WindowMessage {}
 
-  /** The right-hand panel's button, which Studio does not have yet: it says so. */
+  /**
+   * The right-hand panel's button: the view shown's panel (the overview in the Agent view, the
+   * agent's panel beside the editor in the Editor view) shown, or closed.
+   */
   record ToggleRight() implements WindowMessage {}
+
+  /** The view shown's right-hand panel shown, as the Agent view's context count asks. */
+  record ShowRight() implements WindowMessage {}
 
   /**
    * The sidebar's splitter dragged to {@code drag}: the sidebar's width is the drag's {@code x}

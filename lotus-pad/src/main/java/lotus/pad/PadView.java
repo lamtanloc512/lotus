@@ -29,6 +29,7 @@ import lotus.api.TextRange;
 import lotus.api.Ui;
 import lotus.desktop.WindowOptions;
 import lotus.git.Git;
+import lotus.kit.ChatLook;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Look;
@@ -157,8 +158,11 @@ final class PadView {
     }
     if (m.sidebar()) {
       // the sidebar is a panel of its own, as the content and the right panel are
-      var side =
-          shrinking(card(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), k), Prefs.SIDEBAR_MIN);
+      var panel = card(agent ? HarnessView.sidebar(m, k) : sidebar(m, k), k);
+      if (agent && panel instanceof Node.Box<Msg> box) {
+        panel = box.background(ChatLook.of(t).sidebar());
+      }
+      var side = shrinking(panel, Prefs.SIDEBAR_MIN);
       parts.add(side.key("sidebar"));
       float lead = agent ? t.space(2) : ActivityBar.WIDTH;
       parts.add(
@@ -1119,7 +1123,9 @@ final class PadView {
 
   /**
    * The bar at the top: window buttons' room, the sidebar toggle, open folder and settings (the
-   * same in both views, so the view switch after them stays in place), tabs as pills, new tab.
+   * same in both views, so the view switch after them stays in place); in the Editor view the
+   * project and branch pickers, tabs as pills and new tab; in the Agent view nothing more, its
+   * sessions being in the sidebar (ADR 0124).
    */
   private static Node<Msg> toolbar(Model m, Kit<Msg> k, Chrome chrome) {
     var ui = k.ui();
@@ -1139,9 +1145,10 @@ final class PadView {
         k.segmented(
             k.segment("Agent", agent, new Harness.ShowView(Harness.View.AGENT)),
             k.segment("Editor", !agent, new Harness.ShowView(Harness.View.EDITOR)));
+    // the Agent view lists its sessions in the sidebar alone (ADR 0124)
     Node<Msg> middle =
         agent
-            ? sessionTabs(m, k, 28, false)
+            ? ui.row()
             : m.panes().split() || !Workbench.on(m, "tab_bar.show")
                 ? ui.row()
                 : tabs; // panes have their own
@@ -1169,18 +1176,10 @@ final class PadView {
                 left.gap(t.space(0.5f)).align(Align.CENTER),
                 ui.row().width(t.space(2)),
                 views,
-                TitlePickers.buttons(m, k),
+                agent ? ui.row() : TitlePickers.buttons(m, k),
                 ui.row().width(t.space(1)),
                 middle,
-                k.iconButton(
-                    Icons.PLUS, agent ? new Harness.NewSession() : new Pad.NewDoc(), Kit.Size.SM),
-                agent
-                    ? k.iconMenuButton(
-                        Icons.HISTORY,
-                        at -> new Menus.ShowMenu(new Menus.History(), at),
-                        Kit.Size.SM,
-                        "History")
-                    : ui.row(),
+                agent ? ui.row() : k.iconButton(Icons.PLUS, new Pad.NewDoc(), Kit.Size.SM),
                 ui.spacer(),
                 agent
                     ? ui.row()
@@ -2176,13 +2175,17 @@ final class PadView {
       editor = editor.select(m.found().get(), m.token());
     }
     editor =
-        Hunks.decorate(
-            Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
-                .minimap(m.prefs().minimap())
-                .wrap(m.prefs().wrap())
-                .folding(true)
-                .gutterMarks(Changes.bars(m, d, t))
-                .gutterButtons(Runnables.buttons(m, d, t)),
+        Merges.decorate(
+            Hunks.decorate(
+                Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
+                    .minimap(m.prefs().minimap())
+                    .wrap(m.prefs().wrap())
+                    .folding(true)
+                    .gutterMarks(Changes.bars(m, d, t))
+                    .gutterButtons(Runnables.buttons(m, d, t)),
+                m,
+                d,
+                t),
             m,
             d,
             t);
@@ -2199,8 +2202,9 @@ final class PadView {
   /** The document's highlighter, its brackets coloured by depth when the settings say so. */
   private static Highlighter highlighter(Model m, Pad.Doc d, SyntaxTheme syntax, Theme t) {
     var language = Languages.of(d.name());
-    return EditorLook.highlighter(
-        Languages.highlighter(language, syntax), language.syntax(true), m.prefs(), t);
+    var lexer = Languages.highlighter(language, syntax);
+    return Trees.colours(m, d, lexer, syntax)
+        .orElseGet(() -> EditorLook.highlighter(lexer, language.syntax(true), m.prefs(), t));
   }
 
   /** Whether Enter continues a list item: in a Markdown file, when the settings say so. */
@@ -2267,7 +2271,9 @@ final class PadView {
             .readOnly(Pad.readOnly(m, d))
             .gutterMarks(Changes.bars(m, d, t))
             .onView(v -> new Workspace.Viewed(d.id(), v));
-    editor = EditorLook.apply(Hunks.decorate(editor, m, d, t), m.prefs(), t, syntax, ink);
+    editor =
+        EditorLook.apply(
+            Merges.decorate(Hunks.decorate(editor, m, d, t), m, d, t), m.prefs(), t, syntax, ink);
     var back = m.live().pending().get(d.id());
     if (back != null
         && peek.isEmpty()) { // a place the user just asked for beats the one the last run left

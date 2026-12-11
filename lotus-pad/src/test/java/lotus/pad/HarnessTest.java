@@ -473,8 +473,8 @@ class HarnessTest {
     Files.writeString(
         file, Files.readString(file) + "// mine\n"); // the user's own edit, afterwards
     var s = app.state().harness().session();
-    assertThat(app.dump()).contains("text \"Revert\"");
-    app.press("Revert").settle();
+    assertThat(Tooltips.boxes(app, HarnessView.REVERT)).hasSize(1);
+    Tooltips.press(app, HarnessView.REVERT).settle();
     assertThat(app.state().harness().dialog()).contains(new Harness.RewindView(s.id(), 0));
     assertThat(app.dump())
         .contains("Revert to this request?")
@@ -659,7 +659,9 @@ class HarnessTest {
     assertThat(agent.summarized).hasSize(1);
 
     agent.context = 123_000; // 96%: a summary is made, and goes in at once
-    app.type("Again").key("enter").settle().press("Allow").settle();
+    app.type("Again").key("enter").settle();
+    app.advance(Duration.ofSeconds(1)).frame().settle(); // the conversation glides to its end
+    app.press("Allow").settle();
     assertThat(agent.summarized).hasSize(2);
     assertThat(app.state().harness().session().items().getLast())
         .isInstanceOf(Session.Summary.class);
@@ -1031,9 +1033,9 @@ class HarnessTest {
   @Example
   void theSidePanelCollapsesAndSessionsStaySeparate() {
     var app = harness(new Scripted());
-    assertThat(app.dump()).contains("text \"PROJECTS\"").doesNotContain("text \"SESSIONS\"");
+    assertThat(app.dump()).contains("text \"Projects\"").doesNotContain("text \"SESSIONS\"");
     app.key("mod-b").frame();
-    assertThat(app.dump()).doesNotContain("text \"PROJECTS\"");
+    assertThat(app.dump()).doesNotContain("text \"Projects\"");
     app.key("mod-b").frame();
     app.type("first").key("enter").settle();
     app.key("mod-n").settle();
@@ -1309,6 +1311,10 @@ class HarnessTest {
     app.key("mod-n").settle();
     app.type("Say two").key("enter").settle();
     assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2");
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle(); // the tabs beside the editor
+    if (!app.state().harness().layout().right()) {
+      app.send(new Harness.ToggleRight()).settle();
+    }
     app.middleClick("Say one").settle();
     assertThat(app.state().harness().layout().tabs()).containsExactly("s2");
     assertThat(app.state().harness().sessions()).hasSize(2);
@@ -1745,7 +1751,7 @@ class HarnessTest {
     assertThat(app.state().harness().layout().tabs()).doesNotContain(first);
     app.send(new Menus.ShowMenu(new Menus.History(), new Anchor(500, 10, 1300, 820, 28, 28)))
         .settle();
-    app.press("first").settle();
+    Pressing.visible(app, "first").settle();
     assertThat(app.state().harness().layout().tabs()).contains(first);
     assertThat(app.state().harness().session().title()).isEqualTo("first");
   }
@@ -1778,11 +1784,8 @@ class HarnessTest {
     assertThat(app.state().harness().session().title()).isEqualTo("New session");
 
     var restarted = harness(new Scripted(), store);
-    restarted
-        .send(new Menus.ShowMenu(new Menus.History(), tabMenu.at()))
-        .settle()
-        .press("Đã sửa lời chào")
-        .settle();
+    restarted.send(new Menus.ShowMenu(new Menus.History(), tabMenu.at())).settle();
+    Pressing.visible(restarted, "Đã sửa lời chào").settle();
     assertThat(restarted.state().harness().session().title()).isEqualTo("Đã sửa lời chào");
     assertThat(restarted.state().harness().library().files()).containsValue(file);
     assertThat(restarted.dump()).contains("Đã sửa lời chào", "Say new");

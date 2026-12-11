@@ -124,7 +124,7 @@ class StudioTitleBarTest {
   }
 
   @Test
-  void theSidebarTogglesAndTheAgentViewIsNotHereYet() {
+  void theSidebarTogglesAndTheAgentSwitchShowsTheAgentView() {
     var app = opened();
     assertThat(app.dump()).contains("PROJECT");
     app.key("mod-b").settle();
@@ -133,7 +133,11 @@ class StudioTitleBarTest {
     app.key("mod-b").settle();
     assertThat(app.dump()).contains("PROJECT");
     app.clickOn("Agent").settle();
-    assertThat(app.state().notice()).contains("Agent view");
+    assertThat(app.state().agent().view()).isTrue();
+    assertThat(app.dump()).contains("Ask").contains("New Session").doesNotContain("PROJECT");
+    app.clickOn("Editor").settle();
+    assertThat(app.state().agent().view()).isFalse();
+    assertThat(app.dump()).contains("PROJECT").doesNotContain("Edits");
   }
 
   /** The bounds of the box keyed {@code key}. */

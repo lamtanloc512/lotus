@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lotus.api.Platform;
 import net.jqwik.api.Arbitraries;
@@ -233,8 +234,7 @@ class SearchPathTest {
   /** A program is found by its Windows name in a folder, extension and all. */
   @Example
   void aWindowsShimIsFoundByItsBareName() throws Exception {
-    assumeTrue(
-        System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"));
+    assumeTrue(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win"));
     var dir = Files.createTempDirectory("shim");
     var shim = dir.resolve("tool.cmd");
     Files.writeString(shim, "@echo off\r\n");

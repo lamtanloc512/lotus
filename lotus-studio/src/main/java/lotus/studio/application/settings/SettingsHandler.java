@@ -25,11 +25,13 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.extensions.Installed;
 import lotus.studio.domain.settings.Layer;
+import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsJson;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.settings.SettingsPage;
+import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
 
@@ -80,11 +82,21 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
               : Next.of(s.settingsPage(Optional.of(SettingsPage.OPENED)), lists());
       case SettingsMessage.ShowAt(var section) ->
           page.isPresent()
-              ? Next.of(s.settingsPage(Optional.of(page.get().section(section))))
-              : Next.of(s.settingsPage(Optional.of(new SettingsPage(section, ""))), lists());
+              ? Next.of(
+                  s.settingsPage(Optional.of(page.get().section(section))), maybeSetup(section))
+              : Next.of(
+                  s.settingsPage(Optional.of(new SettingsPage(section, ""))),
+                  lists().combine(maybeSetup(section)));
       case SettingsMessage.Close() -> Next.of(s.settingsPage(Optional.empty()));
-      case SettingsMessage.Pick(var section) ->
-          Next.of(page.isEmpty() ? s : s.settingsPage(Optional.of(page.get().section(section))));
+      case SettingsMessage.Pick(var section) -> {
+        if (page.isEmpty()) {
+          yield Next.of(s);
+        }
+        boolean changed = page.get().section() != section;
+        yield Next.of(
+            s.settingsPage(Optional.of(page.get().section(section))),
+            changed ? maybeSetup(section) : Cmd.none());
+      }
       case SettingsMessage.Search(var query) ->
           Next.of(page.isEmpty() ? s : s.settingsPage(Optional.of(page.get().query(query))));
       case SettingsMessage.Set(var key, var value) -> {
@@ -288,6 +300,14 @@ public final class SettingsHandler implements Handler<SettingsMessage> {
 
   /** How long typing in the registry search rests before it runs. */
   static final Duration BROWSE_REST = Duration.ofMillis(300);
+
+  /**
+   * The Skills &amp; MCP page read as it is shown: that page asks for its own store, so the section
+   * is opened by sending it its message.
+   */
+  private static Cmd<Message> maybeSetup(Setting.Section section) {
+    return section == Setting.Section.SETUP ? Requests.send(new SetupMessage.Show()) : Cmd.none();
+  }
 
   /** What the page lists as it opens: the fonts, the themes and the extensions installed. */
   private static Cmd<Message> lists() {

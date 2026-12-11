@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -16,12 +17,17 @@ import lotus.studio.domain.editor.Panes;
 
 /**
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
- * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes and the
- * terminals' shells. Written as text ({@link #encode}, {@link #decode}).
+ * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
+ * terminals' shells, and the agent's side: whether its panel sat beside the editor, its sessions in
+ * order, the one shown, what is typed in each and the ones pinned in the Agent view's sidebar, and
+ * what the Search page was asked: its query and file filters (ADR 0117). Written as text ({@link
+ * #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
- * shells, and of version 3, which knew no sidebar width, still read, with none. Value type.
+ * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
+ * and of version 5, which knew no pins and no search asked, still read, with none; a draft kept is
+ * about a session the snapshot names. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -34,6 +40,14 @@ import lotus.studio.domain.editor.Panes;
  *     folder; a task's terminal is not kept
  * @param shell the shell the panel showed, a place in {@code shells}, or -1
  * @param sidebar the sidebar's width, or 0 when it was not kept
+ * @param agent whether the agent's panel sat beside the editor
+ * @param sessions the agent's sessions in the folder, by their ids, oldest first, as its files name
+ *     them
+ * @param session the session shown, a place in {@code sessions}, or -1
+ * @param drafts what is typed in each session and not sent, by its id, without the empty ones
+ * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name their
+ *     files; sorted, each once
+ * @param asked what the Search page was asked: its query and the globs of its file filters
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -45,10 +59,25 @@ public record Snapshot(
     Optional<Panes> panes,
     List<Optional<Path>> shells,
     int shell,
-    int sidebar) {
+    int sidebar,
+    boolean agent,
+    List<String> sessions,
+    int session,
+    Map<String, String> drafts,
+    List<String> pins,
+    Searched asked) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 4";
+  public static final String HEADER = "lotus-studio-workspace 6";
+
+  /**
+   * The first line of a workspace file written before the sidebar's pins and the Search page's
+   * query were kept.
+   */
+  public static final String HEADER_5 = "lotus-studio-workspace 5";
+
+  /** The first line of a workspace file written before the agent's sessions were kept. */
+  public static final String HEADER_4 = "lotus-studio-workspace 4";
 
   /** The first line of a workspace file written before the sidebar's width was kept. */
   public static final String HEADER_3 = "lotus-studio-workspace 3";
@@ -71,6 +100,81 @@ public record Snapshot(
     shells = List.copyOf(shells);
     shell = Math.clamp(shell, shells.isEmpty() ? -1 : 0, shells.size() - 1);
     sidebar = Math.max(0, sidebar);
+    Objects.requireNonNull(sessions, "sessions");
+    sessions = List.copyOf(sessions);
+    session = Math.clamp(session, sessions.isEmpty() ? -1 : 0, sessions.size() - 1);
+    sessions.forEach(id -> Objects.requireNonNull(id, "a session's id"));
+    drafts = keptDrafts(sessions, drafts);
+    pins = pins.stream().sorted().distinct().toList();
+    Objects.requireNonNull(asked, "asked");
+  }
+
+  /** A window that kept no pinned sessions and whose Search page was asked nothing. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell,
+      int sidebar,
+      boolean agent,
+      List<String> sessions,
+      int session,
+      Map<String, String> drafts) {
+    this(
+        tabs,
+        shown,
+        unfolded,
+        terminal,
+        height,
+        search,
+        panes,
+        shells,
+        shell,
+        sidebar,
+        agent,
+        sessions,
+        session,
+        drafts,
+        List.of(),
+        Searched.NONE);
+  }
+
+  /**
+   * What the sidebar's Search page was asked (ADR 0117): the query, and the globs of the files to
+   * include and to exclude, each kept on one line ({@link Lines}). Value type.
+   */
+  public record Searched(String query, String include, String exclude) {
+
+    /** Nothing asked. */
+    public static final Searched NONE = new Searched("", "", "");
+
+    public Searched {
+      Objects.requireNonNull(query, "query");
+      Objects.requireNonNull(include, "include");
+      Objects.requireNonNull(exclude, "exclude");
+    }
+  }
+
+  /** A window that kept no sessions with the agent and did not show its panel. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell,
+      int sidebar) {
+    this(
+        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, false,
+        List.of(), -1, Map.of());
   }
 
   /** A window that kept no sidebar width. */
@@ -111,6 +215,22 @@ public record Snapshot(
   }
 
   /**
+   * The drafts of {@code drafts} that belong to the sessions {@code sessions}, without the empty
+   * ones.
+   */
+  private static Map<String, String> keptDrafts(List<String> sessions, Map<String, String> drafts) {
+    Objects.requireNonNull(drafts, "drafts");
+    var kept = new HashMap<String, String>();
+    for (var id : sessions) {
+      var typed = drafts.get(id);
+      if (typed != null && !typed.isEmpty()) {
+        kept.put(id, typed);
+      }
+    }
+    return Map.copyOf(kept);
+  }
+
+  /**
    * This window with only the shells whose folder {@code there} holds (the home folder always), the
    * one shown kept when it stays, else the first.
    */
@@ -138,7 +258,13 @@ public record Snapshot(
             panes,
             kept,
             Math.max(shown, 0),
-            sidebar);
+            sidebar,
+            agent,
+            sessions,
+            session,
+            drafts,
+            pins,
+            asked);
   }
 
   /**
@@ -166,8 +292,12 @@ public record Snapshot(
    * lines, {@code -} for none), {@code split <id> <ROW|COLUMN> <ratio> <first> <second>}, and
    * {@code focus <id>}; the last pane or split written is the root; then a {@code shell} line per
    * shell, its folder or nothing for the home folder, and {@code shell-shown <place>} when there
-   * are any; then {@code sidebar <width>} when it was kept. A path is the rest of its line, escaped
-   * ({@link Lines}). Pure.
+   * are any; then {@code sidebar <width>} when it was kept; then a {@code session} line per
+   * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
+   * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
+   * session-pin <id>} for each pinned session, its id escaped, and {@code search-query}, {@code
+   * search-include} and {@code search-exclude}, each with its text, escaped, when it is not empty.
+   * A path is the rest of its line, escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -214,6 +344,34 @@ public record Snapshot(
     if (w.sidebar() > 0) {
       out.append("sidebar ").append(w.sidebar()).append('\n');
     }
+    if (w.agent()) {
+      out.append("agent\n");
+    }
+    for (var id : w.sessions()) {
+      out.append("session ").append(Lines.escape(id)).append('\n');
+    }
+    if (!w.sessions().isEmpty()) {
+      out.append("session-shown ").append(w.session()).append('\n');
+    }
+    for (int i = 0; i < w.sessions().size(); i++) {
+      var typed = w.drafts().get(w.sessions().get(i));
+      if (typed != null) {
+        out.append("session-draft ").append(i).append(' ').append(Lines.escape(typed)).append('\n');
+      }
+    }
+    for (var pin : w.pins()) {
+      out.append("session-pin ").append(Lines.escape(pin)).append('\n');
+    }
+    var asked = w.asked();
+    if (!asked.query().isEmpty()) {
+      out.append("search-query ").append(Lines.escape(asked.query())).append('\n');
+    }
+    if (!asked.include().isEmpty()) {
+      out.append("search-include ").append(Lines.escape(asked.include())).append('\n');
+    }
+    if (!asked.exclude().isEmpty()) {
+      out.append("search-exclude ").append(Lines.escape(asked.exclude())).append('\n');
+    }
     return out.toString();
   }
 
@@ -256,17 +414,11 @@ public record Snapshot(
 
   /** The snapshot {@code text} holds; an error, never an exception, for text that is not one. */
   public static Result<Snapshot> decode(String text) {
-    var header =
-        text.startsWith(HEADER + "\n")
-            ? HEADER
-            : text.startsWith(HEADER_3 + "\n")
-                ? HEADER_3
-                : text.startsWith(HEADER_2 + "\n")
-                    ? HEADER_2
-                    : text.startsWith(HEADER_1 + "\n") ? HEADER_1 : "";
+    var header = headerOf(text);
     if (header.isEmpty()) {
       return Result.err("not a workspace file");
     }
+    int version = versionOf(header);
     var nodes = new HashMap<Integer, Panes.Pane>();
     Panes.Pane root = null;
     Integer focus = null;
@@ -279,6 +431,14 @@ public record Snapshot(
     var shells = new ArrayList<Optional<Path>>();
     int shell = -1;
     int sidebar = 0;
+    boolean agent = false;
+    var sessions = new ArrayList<String>();
+    int session = -1;
+    var drafts = new HashMap<String, String>();
+    var pins = new ArrayList<String>();
+    var query = "";
+    var include = "";
+    var exclude = "";
     var lines = text.substring(header.length() + 1).split("\n", -1);
     try {
       for (var line : lines) {
@@ -320,7 +480,7 @@ public record Snapshot(
           case "search" -> search = Boolean.parseBoolean(rest);
           case "pane" -> {
             var w = rest.split(" ");
-            if (w.length != 3 || header.equals(HEADER_1)) {
+            if (w.length != 3 || version < 2) {
               return Result.err("not a pane's line: " + line);
             }
             int id = Integer.parseInt(w[0]);
@@ -341,7 +501,7 @@ public record Snapshot(
           }
           case "split" -> {
             var w = rest.split(" ");
-            if (w.length != 5 || header.equals(HEADER_1)) {
+            if (w.length != 5 || version < 2) {
               return Result.err("not a split's line: " + line);
             }
             int id = Integer.parseInt(w[0]);
@@ -355,22 +515,67 @@ public record Snapshot(
           }
           case "focus" -> focus = Integer.parseInt(rest);
           case "shell" -> {
-            if (!header.equals(HEADER) && !header.equals(HEADER_3)) {
+            if (version < 3) {
               return Result.err("not a line of a workspace: " + line);
             }
             shells.add(rest.isEmpty() ? Optional.empty() : Optional.of(path(rest)));
           }
           case "shell-shown" -> {
-            if (!header.equals(HEADER) && !header.equals(HEADER_3)) {
+            if (version < 3) {
               return Result.err("not a line of a workspace: " + line);
             }
             shell = Integer.parseInt(rest);
           }
           case "sidebar" -> {
-            if (!header.equals(HEADER)) {
+            if (version < 4) {
               return Result.err("not a line of a workspace: " + line);
             }
             sidebar = Integer.parseInt(rest);
+          }
+          case "agent" -> {
+            if (version < 5) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            agent = true;
+          }
+          case "session" -> {
+            if (version < 5) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            sessions.add(Lines.unescape(rest));
+          }
+          case "session-shown" -> {
+            if (version < 5) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            session = Integer.parseInt(rest);
+          }
+          case "session-draft" -> {
+            if (version < 5) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            var w = rest.split(" ", 2);
+            if (w.length != 2) {
+              return Result.err("not a draft's line: " + line);
+            }
+            drafts.put(sessions.get(Integer.parseInt(w[0])), Lines.unescape(w[1]));
+          }
+          case "session-pin" -> {
+            if (version < 6 || rest.isBlank()) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            pins.add(Lines.unescape(rest));
+          }
+          case "search-query", "search-include", "search-exclude" -> {
+            if (version < 6) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            var typed = Lines.unescape(rest);
+            switch (kind) {
+              case "search-query" -> query = typed;
+              case "search-include" -> include = typed;
+              default -> exclude = typed;
+            }
           }
           default -> {
             return Result.err("not a line of a workspace: " + line);
@@ -386,10 +591,43 @@ public record Snapshot(
       }
       return Result.ok(
           new Snapshot(
-              tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar));
+              tabs,
+              shown,
+              unfolded,
+              terminal,
+              height,
+              search,
+              panes,
+              shells,
+              shell,
+              sidebar,
+              agent,
+              sessions,
+              session,
+              drafts,
+              pins,
+              new Searched(query, include, exclude)));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }
+  }
+
+  /**
+   * The header line {@code text} starts with, or {@code ""} when it starts with none this code
+   * reads.
+   */
+  private static String headerOf(String text) {
+    for (var header : List.of(HEADER, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
+      if (text.startsWith(header + "\n")) {
+        return header;
+      }
+    }
+    return "";
+  }
+
+  /** The format version {@code header} names. */
+  private static int versionOf(String header) {
+    return Integer.parseInt(header.substring(header.lastIndexOf(' ') + 1));
   }
 
   private static Path path(String escaped) {

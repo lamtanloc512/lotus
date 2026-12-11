@@ -11,19 +11,33 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import lotus.agent.AgentEvent;
+import lotus.agent.McpStatus;
+import lotus.agent.Questions;
+import lotus.agent.SavedSession;
+import lotus.agent.Session;
+import lotus.agent.setup.Import;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Ledger;
+import lotus.agent.setup.Origin;
 import lotus.api.Anchor;
 import lotus.api.Axis;
 import lotus.api.Drag;
 import lotus.api.Next;
+import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
 import lotus.api.TextRange;
 import lotus.core.Headless;
+import lotus.core.LayoutBox;
 import lotus.core.Size;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
@@ -32,6 +46,9 @@ import lotus.studio.Pngs;
 import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.extensions.ExtensionsMessage;
@@ -53,15 +70,20 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.setup.McpDraft;
+import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.theme.ThemeChoice;
 import lotus.studio.domain.theme.ThemeMessage;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.infrastructure.StudioHome;
+import lotus.studio.infrastructure.agent.SessionStore;
 import lotus.studio.infrastructure.lsp.FakeDownloads;
 import org.junit.jupiter.api.Test;
 
@@ -80,6 +102,368 @@ class StudioShotsTest {
   @Inject StudioHome folder;
   @Inject Instance<Program<Studio, Message>> programs;
   @Inject Inbox inbox;
+  @Inject SessionStore sessions;
+
+  @Test
+  void agent() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(Path.of("").toAbsolutePath())).settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.send(new AgentMessage.Draft("Rename the tab's text field")).settle();
+      write(out, "studio-agent-empty", app, text);
+      app.send(new AgentMessage.Send()).settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.Text("b1", "I will start with the tab record.")))
+          .settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.ToolCall(
+                      "c1", "read_file", "{\"path\":\"Pad.java\"}", "Pad.java")))
+          .settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.ToolResult("c1", "12 lines", AgentEvent.Outcome.DONE)))
+          .settle();
+      write(out, "studio-agent", app, text);
+      app.send(
+              new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.Text(
+                      "b2",
+                      """
+                      ## What the tab needs
+
+                      The record holds the text and the field; the field's width comes from the
+                      theme.
+
+                      - read `Pad.Tab`
+                      - move the title into a field
+                      - reuse `TextField`
+
+                      ```java
+                      record Tab(String title) {}
+                      ```
+
+                      The guide is at [the docs](https://example.com).
+                      """)))
+          .settle();
+      write(out, "studio-agent-markdown", app, text);
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Usage(742_000, 0, 0, 1_000_000)))
+          .settle();
+      app.send(new MenuMessage.Show(new ContextMenu.Plus(), anchor(app, "plus"))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-plus", app, text);
+      app.send(new MenuMessage.Show(new ContextMenu.Usage(), anchor(app, "ring"))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-usage", app, text);
+      app.send(new MenuMessage.Close()).settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1", new AgentEvent.ToolCall("c2", "run_command", "mvn verify", "")))
+          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r1", List.of("c2")))).settle();
+      write(out, "studio-agent-asking", app, text);
+      app.send(new AgentMessage.Allow(true)).settle();
+      app.send(
+              new AgentMessage.Event(
+                  "s1",
+                  new AgentEvent.ToolCall(
+                      "c3",
+                      Questions.TOOL,
+                      "{\"questions\":[{\"header\":\"Where\",\"question\":\"Which file holds"
+                          + " the tabs?\",\"options\":[{\"label\":\"Panes.java\",\"description\":\"the"
+                          + " split panes\"},{\"label\":\"Editors.java\",\"description\":\"the open"
+                          + " tabs\"}]},{\"header\":\"Also\",\"question\":\"What else"
+                          + " moves?\",\"multiSelect\":true,\"options\":[{\"label\":\"The"
+                          + " tests\",\"description\":\"\"},{\"label\":\"The"
+                          + " docs\",\"description\":\"\"}]}]}",
+                      "")))
+          .settle();
+      app.send(new AgentMessage.Event("s1", new AgentEvent.Approval("r2", List.of("c3")))).settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(0, 1))).settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Toggle(1, 0))).settle();
+      app.send(new AgentMessage.Asking("c3", new QuestionCard.Typed(1, "the ADR"))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-question", app, text);
+    }
+  }
+
+  /**
+   * A finished turn of the agent's conversation: its head, its thinking, a read and a command in
+   * one group, and the answer with its end; then the group and the thinking opened, then the turn
+   * folded to its request and answer.
+   */
+  @Test
+  void agentChat() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var root = Path.of("").toAbsolutePath();
+    var session = buildCheck();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(root)).settle();
+      app.send(
+              new AgentMessage.Loaded(
+                  Optional.of(root),
+                  "s1",
+                  Result.ok(new SavedSession(session, root.toString(), 0))))
+          .settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat", app, text);
+      app.send(new AgentMessage.Flip(Agent.steps("s1", "c1"))).settle();
+      app.send(new AgentMessage.Flip(Agent.thought("s1", 1))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-open", app, text);
+      app.send(new AgentMessage.Flip(Agent.turn("s1", 0))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-chat-folded", app, text);
+    }
+  }
+
+  /**
+   * A finished turn of session {@code s1}, "Build check": a request, the model's thinking, a read
+   * and a command, and the answer, with the context it used.
+   */
+  private static Session buildCheck() {
+    var items =
+        List.<Session.Item>of(
+            new Session.User("Why does the build fail on a clean checkout?"),
+            new Session.Thought(
+                "b1",
+                "The build target only echoes a line. I should read the app, then run the build"
+                    + " to see what it prints."),
+            new Session.Tool(
+                "c1",
+                "read_file",
+                "{\"path\":\"src/demo/App.java\"}",
+                "src/demo/App.java",
+                Session.ToolState.DONE,
+                "package demo;\n"),
+            new Session.Tool(
+                "c2",
+                "execute",
+                "{\"command\":\"make build\",\"description\":\"Run the build\"}",
+                "",
+                Session.ToolState.DONE,
+                "built\n"),
+            new Session.Reply(
+                "r1", "The build does not fail: `make build` prints **built** and exits with 0."));
+    return new Session(
+        "s1",
+        "Build check",
+        items,
+        Session.Phase.IDLE,
+        "",
+        Map.of(),
+        Session.Mode.ASK,
+        new Session.Usage(12_400, 9_800, 420, 200_000),
+        Session.Backend.NONE);
+  }
+
+  /**
+   * The Agent view (ADR 0114): the conversation across the content card under its header, the
+   * composer under it; its group and thinking opened; the overview opened at the right; the Rename
+   * Session dialog; the same in a dark look; then the Editor view again, with the chat beside the
+   * editor as it was left.
+   */
+  @Test
+  void agentView() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var root = Path.of("").toAbsolutePath();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, WIDE, text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(root)).settle();
+      app.send(
+              new AgentMessage.Loaded(
+                  Optional.of(root),
+                  "s1",
+                  Result.ok(new SavedSession(buildCheck(), root.toString(), 0))))
+          .settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      app.send(new WindowMessage.ShowAgent()).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view", app, text);
+      app.send(new AgentMessage.Flip(Agent.steps("s1", "c1"))).settle();
+      app.send(new AgentMessage.Flip(Agent.thought("s1", 1))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-open", app, text);
+      app.send(new WindowMessage.ShowRight()).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-overview", app, text);
+      app.send(new AgentMessage.Rename("s1")).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-rename", app, text);
+      app.send(new AgentMessage.CancelRename()).settle();
+      look(app, "dark-modern");
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-dark", app, text);
+      look(app, "light-modern");
+      app.send(new WindowMessage.ShowEditor()).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-editor", app, text);
+    }
+  }
+
+  /** {@code app} in the bundled look {@code name}, chosen as Select Color Theme chooses it. */
+  private static void look(Headless<Studio, Message> app, String name) {
+    app.send(new ThemeMessage.Show()).settle();
+    app.send(new ThemeMessage.Pick(new ThemeChoice.Bundled(name))).settle();
+    app.send(new ThemeMessage.Confirm()).settle();
+  }
+
+  /**
+   * The agent's sessions brought back from the last launch: their tabs, the one shown with the
+   * transcript it had, and the request typed and not sent in its composer.
+   */
+  @Test
+  void agentRestored() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var project = Files.createTempDirectory("studio-restore").toRealPath();
+    sessions.save(
+        Optional.of(project),
+        "s4",
+        session(
+            "s4",
+            "Why is the sidebar too narrow?",
+            "It holds the file's path, so it grew with the longest one."));
+    sessions.save(
+        Optional.of(project),
+        "s7",
+        session(
+            "s7",
+            "Rename the tab's text field",
+            "Done: `Tab.Doc` names it `title` now, as `Pad` does."));
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var left =
+          Headless.start(program, WIDE, text, Platform.MAC)
+              .settle()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new AgentMessage.Show(true))
+              .settle()
+              .send(new AgentMessage.Draft("and the composer beside it"))
+              .settle();
+      left.key("mod-q").settle();
+      write(
+          out,
+          "studio-agent-restored",
+          Headless.start(programs.get(), WIDE, text, Platform.MAC).settle(),
+          text);
+    }
+  }
+
+  /**
+   * The Agent view's sidebar (ADR 0114): the New Session button, the folder's sessions under its
+   * project with their ages, the one shown selected, the latest eight and Show more; then with more
+   * shown.
+   */
+  @Test
+  void agentSidebar() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var project = Files.createTempDirectory("studio-sidebar").toRealPath();
+    long now = System.currentTimeMillis();
+    var asks =
+        List.of(
+            "Tidy the imports",
+            "Draft the release notes",
+            "Split the parser in two",
+            "Why is the sidebar too narrow?",
+            "Upgrade the build plugin",
+            "Add a section to the README",
+            "Rename the config keys",
+            "Fix the flaky test",
+            "Make the composer wrap long lines",
+            "Rename the tab's text field");
+    long[] ago = {
+      900 * 86_400_000L,
+      800 * 86_400_000L,
+      120 * 86_400_000L,
+      15 * 86_400_000L,
+      2 * 86_400_000L,
+      3 * 3_600_000L,
+      40 * 60_000L,
+      5 * 60_000L,
+      2 * 60_000L,
+      30_000L
+    };
+    for (int i = 0; i < asks.size(); i++) {
+      var id = "s" + (11 + i);
+      var clock = InstantSource.fixed(Instant.ofEpochMilli(now - ago[i]));
+      new SessionStore(folder, clock)
+          .save(Optional.of(project), id, session(id, asks.get(i), "Done."));
+    }
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app =
+          Headless.start(program, WIDE, text, Platform.MAC)
+              .settle()
+              .send(new FilesMessage.Open(project))
+              .settle()
+              .send(new AgentMessage.Restore(Optional.of(project), List.of("s20"), 0, Map.of()))
+              .settle()
+              .send(new WindowMessage.ShowAgent())
+              .settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-sidebar", app, text);
+      app.send(new AgentMessage.Flip(Agent.sessions(project))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-sidebar-more", app, text);
+    }
+  }
+
+  /** The window the agent's shots are taken in. */
+  private static final Size WIDE = Size.of(1920, 1080);
+
+  /** Where the box keyed {@code key} stands in {@code app}'s window, as a menu opens from it. */
+  private static Anchor anchor(Headless<Studio, Message> app, String key) {
+    var box = keyed(app.laidOut().root(), key).orElseThrow();
+    var r = box.bounds();
+    return new Anchor(r.x(), r.y(), WIDE.width(), WIDE.height(), r.width(), r.height());
+  }
+
+  /** The first box under {@code box}, in reading order, keyed {@code key}. */
+  private static Optional<LayoutBox<?>> keyed(LayoutBox<?> box, String key) {
+    if (box.node() instanceof Node.Keyed<?> k && key.equals(String.valueOf(k.key().value()))) {
+      return Optional.of(box);
+    }
+    for (var child : box.children()) {
+      var found = keyed(child, key);
+      if (found.isPresent()) {
+        return found;
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** Session {@code id} that asked {@code request} and was answered, as its file holds it. */
+  private static Session session(String id, String request, String reply) {
+    var s = Session.start(id, Session.Mode.ASK).ask(request);
+    s = Session.apply(s, new AgentEvent.Text("b1", reply));
+    return Session.apply(s, new AgentEvent.Finished("", false));
+  }
 
   @Test
   void shots() throws Exception {
@@ -543,6 +927,144 @@ class StudioShotsTest {
       write(out, "studio-commands-zoomed-wrapped", app, text);
       app.key("mod-0").key("mod-k").key("z").settle();
     }
+  }
+
+  /**
+   * Settings › Skills &amp; MCP: the store read for a folder with three MCP servers, a skill, a
+   * command and a subagent, the switches every project shares, the project's own layer, and the
+   * dialog adding a server (a command, then an address), and the question before a removal. Skipped
+   * without the property.
+   */
+  @Test
+  void setupShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    if (Files.exists(folder.root())) {
+      try (var walk = Files.walk(folder.root())) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+    var home = Files.createDirectories(folder.root());
+    Files.writeString(
+        home.resolve("mcp.json"),
+        "{\"mcpServers\": {"
+            + "\"github\": {\"command\": \"npx\", \"args\": [\"-y\","
+            + " \"@modelcontextprotocol/server-github\"], \"env\": {\"GITHUB_TOKEN\":"
+            + " \"${secret:user/github/GITHUB_TOKEN}\"}}, "
+            + "\"context7\": {\"type\": \"http\", \"url\": \"https://mcp.context7.com/mcp\"}, "
+            + "\"postgres\": {\"command\": \"uvx\", \"args\": [\"mcp-server-postgres\"]}}}");
+    Files.writeString(
+        home.resolve("setup.json"),
+        "{\"switches\": {\"mcp:context7\": {\"codex\": false}, \"mcp:postgres\":"
+            + " {\"claude_code\": false}}}");
+    var skill = Files.createDirectories(home.resolve("skills/review"));
+    Files.writeString(
+        skill.resolve("SKILL.md"),
+        "---\nname: review\ndescription: Review a diff before it lands\n---\n\nRead it.\n");
+    Files.createDirectories(home.resolve("commands"));
+    Files.writeString(
+        home.resolve("commands/ship.md"), "---\ndescription: Ship the worktree\n---\n\nShip.\n");
+    Files.createDirectories(home.resolve("agents"));
+    Files.writeString(
+        home.resolve("agents/tester.md"), "---\ndescription: Test it\n---\n\nTest.\n");
+    var project = Files.createTempDirectory("studio-setup-shots").toRealPath();
+    Files.writeString(
+        project.resolve(".mcp.json"),
+        "{\"mcpServers\": {\"local-db\": {\"command\": \"node\", \"args\":" + " [\"db.js\"]}}}");
+    Files.createDirectories(project.resolve(".lotuspad"));
+    Files.writeString(
+        project.resolve(".lotuspad/setup.json"),
+        "{\"switches\": {\"skill:review\": {\"lotus\": true}}}");
+    inbox.drain();
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 760), text, Platform.MAC).settle();
+      app.send(new FilesMessage.Open(project)).settle();
+      app.key("mod-comma").settle().advance(Duration.ofSeconds(1)).settle();
+      app.clickOn("Skills & MCP").settle();
+      pump(app, () -> !app.state().setup().reading() && !app.state().setup().rows().isEmpty());
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-setup", app, text);
+      app.send(new SetupMessage.ScopePicked(true)).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-setup-project", app, text);
+      app.send(new SetupMessage.ScopePicked(false)).settle();
+      app.send(new SetupMessage.Add()).settle();
+      pump(app, () -> app.state().setup().form().isPresent());
+      app.advance(Duration.ofSeconds(1)).settle();
+      app.type(
+              "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz012345 npx -y"
+                  + " @modelcontextprotocol/server-github")
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-add", app, text);
+      app.send(new SetupMessage.Transport(McpDraft.Transport.REMOTE))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-remote", app, text);
+      app.send(new SetupMessage.Cancel()).settle().advance(Duration.ofSeconds(1)).settle();
+      app.send(new SetupMessage.AskRemove("github"))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-remove", app, text);
+      app.send(new SetupMessage.Remove(false)).settle();
+      app.send(
+              new SetupMessage.PlanImported(
+                  Result.ok(
+                      new Import.Plan(
+                          List.of(
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.skill("review")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.command("release")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.agent("helper")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.mcp("sentry")),
+                              Import.Found.of(Origin.CLAUDE_CODE, Item.plugin("acme@official")),
+                              Import.Found.of(Origin.CODEX, Item.skill("plan")),
+                              Import.Found.of(Origin.CODEX, Item.mcp("context7"))),
+                          Ledger.EMPTY))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-import", app, text);
+      app.send(new SetupMessage.CancelImport()).settle();
+      app.send(
+              new SetupMessage.SignInsChecked(
+                  Result.ok(
+                      Optional.of(
+                          List.of(
+                              new McpStatus("sentry", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("linear", McpStatus.State.NEEDS_AUTH, ""),
+                              new McpStatus("github", McpStatus.State.CONNECTED, ""))))))
+          .settle()
+          .advance(Duration.ofSeconds(1))
+          .settle();
+      write(out, "studio-setup-signin", app, text);
+      app.send(new SetupMessage.SignedIn("sentry", Result.ok(Optional.empty()))).settle();
+    } finally {
+      try (var walk = Files.walk(project)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /** Sends every message the inbox holds, and those that arrive, until {@code done}. */
+  private void pump(Headless<Studio, Message> app, BooleanSupplier done)
+      throws InterruptedException {
+    var deadline = Instant.now().plus(Duration.ofSeconds(20));
+    while (!done.getAsBoolean() && Instant.now().isBefore(deadline)) {
+      for (var m : inbox.drain()) {
+        app.send(m);
+      }
+      app.settle();
+      Thread.sleep(20);
+    }
+    for (var m : inbox.drain()) {
+      app.send(m);
+    }
+    app.settle();
   }
 
   @Inject FakeLanguages servers;
@@ -1069,6 +1591,81 @@ class StudioShotsTest {
           .advance(Duration.ofSeconds(1))
           .settle();
       write(out, "studio-git-dark", app, text);
+    } finally {
+      try (var walk = Files.walk(repo)) {
+        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+      }
+    }
+  }
+
+  /**
+   * The review of a session's changes on a repository made for the shot: the files the agent
+   * changed on the left with the boxes that take them into the commit, the shown file's diff on the
+   * right with its hunk and line numbers, a line picked, and the message with the Commit button.
+   * Skipped without the property or without git.
+   */
+  @Test
+  void reviewShots() throws Exception {
+    var dir = System.getProperty("lotus.shots");
+    assumeTrue(dir != null);
+    var out = Files.createDirectories(Path.of(dir));
+    var repo = Files.createTempDirectory("studio-review-shot").toRealPath();
+    assumeTrue(run(repo, "git", "init", "-q", "-b", "main") == 0);
+    run(repo, "git", "config", "user.name", "Ada Lovelace");
+    run(repo, "git", "config", "user.email", "ada@example.com");
+    run(repo, "git", "config", "commit.gpgsign", "false");
+    Files.createDirectories(repo.resolve("src/app"));
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello\");\n  }\n\n  static int twice(int x) {\n"
+            + "    return x * 2;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project.\n");
+    run(repo, "git", "add", "-A");
+    run(repo, "git", "commit", "-q", "-m", "Start the demo");
+    Files.writeString(
+        repo.resolve("src/app/Main.java"),
+        "package app;\n\nclass Main {\n  public static void main(String[] args) {\n"
+            + "    System.out.println(\"hello, world\");\n    System.out.println(twice(21));\n"
+            + "  }\n\n  static int twice(int x) {\n    return x << 1;\n  }\n}\n");
+    Files.writeString(repo.resolve("README.md"), "# Demo\n\nA small project, reviewed.\n");
+    Files.writeString(repo.resolve("OPS.md"), "# Runbook\n\nHow to run it.\n");
+    var program = programs.get();
+    var theme = program.init().look().theme();
+    try (var text = SkiaText.of(theme.fonts().sans())) {
+      var app = Headless.start(program, Size.of(1100, 700), text, Platform.MAC).settle();
+      app.send(new ThemeMessage.Show())
+          .settle()
+          .send(new ThemeMessage.Pick(new ThemeChoice.Bundled("light-modern")))
+          .settle();
+      app.send(new FilesMessage.Open(repo)).settle();
+      app.send(new AgentMessage.Show(true)).settle();
+      for (var file : List.of("src/app/Main.java", "README.md", "OPS.md")) {
+        app.send(
+                new AgentMessage.Event(
+                    "s1",
+                    new AgentEvent.FileChanged(file, "", Files.readString(repo.resolve(file)))))
+            .settle();
+      }
+      app.send(new ReviewMessage.Open("s1")).settle();
+      var deadline = Instant.now().plus(Duration.ofSeconds(20));
+      while (!(app.state().review().flatMap(r -> r.patch()).isPresent())
+          && Instant.now().isBefore(deadline)) {
+        for (var m : inbox.drain()) {
+          app.send(m);
+        }
+        app.settle().advance(Duration.ofMillis(300)).settle();
+        Thread.sleep(50);
+      }
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-review", app, text);
+      app.send(new ReviewMessage.ChooseSpot(0, 4)).settle();
+      app.send(new ReviewMessage.CommentTyped("Say which language it is, not just \"world\"."))
+          .settle();
+      app.send(new ReviewMessage.Typed("Greet the world, and double it with a shift\n\n")).settle();
+      app.send(new ReviewMessage.Toggle("OPS.md")).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-review-chosen", app, text);
     } finally {
       try (var walk = Files.walk(repo)) {
         walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());

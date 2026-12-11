@@ -1,6 +1,7 @@
 package lotus.studio.ui.status;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import lotus.api.Access;
 import lotus.api.Align;
@@ -18,9 +19,10 @@ import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.window.WindowMessage;
 
 /**
- * The status bar: a hairline over one quiet row. On the left the problems, the notice and the
- * language servers' item ({@link ServersBar}); on the right what the tab shown says of itself
- * ({@link Status#facts}), the caret drawn as a quiet button, then the toggles of the terminal panel
+ * The status bar: a hairline over one quiet row. On the left the problems, the shown file's merge
+ * conflicts ({@link ConflictsBar}), the notice and the language servers' item ({@link ServersBar});
+ * on the right what the tab shown says of itself ({@link Status#facts}; none in the Agent view,
+ * which shows no file), the caret drawn as a quiet button, then the toggles of the terminal panel
  * and the right panel. When the window narrows the items give up their width in the order of their
  * ranks, the highest first: what a server is doing, the message at the caret, the notice, the
  * file's own problems, the selection, the encoding, the line breaks, the indent, the language, the
@@ -51,6 +53,8 @@ public final class StatusBarView {
     var o = s.inUse().options();
     if (o.bool("diagnostics.button")) {
       ProblemsBar.items(s, k, row);
+    } else {
+      ConflictsBar.items(s, k, row);
     }
     var busy = ProblemsBar.activity(s);
     if (busy.isPresent()) {
@@ -72,7 +76,7 @@ public final class StatusBarView {
     }
     ServersBar.items(s, k, row);
     row.add(ui.spacer().key("spacer"));
-    for (var f : Status.facts(s)) {
+    for (var f : s.agent().view() ? List.<Status.Fact>of() : Status.facts(s)) {
       var label = k.text(f.text(), Type.XS).color(t.mutedForeground()).noWrap();
       var box =
           f.press()
@@ -92,7 +96,9 @@ public final class StatusBarView {
                   o.bool("terminal.show_count_badge") ? terminals.tabs().size() : 0)
               .key("terminal"));
     }
-    row.add(toggle(k, Icons.PANEL_RIGHT, false, new WindowMessage.ToggleRight()).key("right"));
+    row.add(
+        toggle(k, Icons.PANEL_RIGHT, s.agent().rightShown(), new WindowMessage.ToggleRight())
+            .key("right"));
     return ui.column(
         k.separator(),
         ui.row(row)

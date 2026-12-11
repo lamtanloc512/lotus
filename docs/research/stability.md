@@ -242,7 +242,7 @@ The scripted resizes are paced by System Events (about 30 ms each), so the time 
 
 - **White space was read per row from the whole line.** Each shown row of a wrapped line asked `Decor.whitespace` for its line's blanks, so a 300,000-character line was read about 40 times a frame. A row now reads its own part and the runs of blanks that cross its ends.
 - **A key rewrapped every line.** The display map of a wrapped file was made anew after each edit, reading every line through the rope. It is now made from the map of the text before the edit: lines the edit did not touch keep their rows, those after it move by the edit's length (`DisplayMap.of(old, …)`, law in `DisplayMapLawsTest`).
-- **Still per key:** `Runnables` reads the whole file for run buttons after each edit.
+- **Still per key:** `Runnables` reads the whole file for run buttons after each edit (until ADR 0116: see "A key in a long file").
 
 ### The folder panel read as a project (new)
 
@@ -322,6 +322,19 @@ A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its l
 - After the minimap left the frame's path (ADR 0107), JFR put 46% of the remaining `RopeTree.charAt` samples behind `Lsp.lineEnd`: `pos` and `index` counted characters from the start of the text.
 - `LongBench lsp -Dbench.lsp.lines=5000`, 1,000 conversions: `Lsp.pos` 731.9/765.1 ms → 0.46/0.59 ms, `Lsp.index` 727.1/752.0 ms → 0.43/0.53 ms (ADR 0108).
 - Still open: `Style.with`/`Style.combine` in `Overlay.styleOf` (20% of the allocation, 3% of the main thread's samples) and the folder watcher's probing (`newDirectoryStream` 18% and `UnixFileAttributes.get` 13% of the allocation).
+
+### A key in a long file (2026-12-11)
+
+- `FrameBench big` at 10,000 and 50,000 lines (`-Dbench.lines`) found a key's `view` at 2.4 and 7.3 ms and its allocation at 5.4 and 16 MB. Typed at 90% of the file (`-Dbench.at=0.9`), a frame took 23 and 65 ms, with 103 MB allocated at 50,000 lines.
+- JFR: `Runnables.find` read the whole file on every key (47% of the samples, about 60% of the sampled allocation); the minimap's colours were memoized under the miniature an edit replaces, so a key lexed from line 0 (98% of `Interaction.overlay` when typing at 90%); `Editors.longest` and `Brackets.partner` copied the text on every key.
+- After ADR 0116 (each whole-file fact carried across an edit by `Lines.changed`): a key's frame is 12 to 16 ms at both sizes, top and at 90%, wrapped or not; `view` 0.9 to 1.8 ms and 2 MB a key at both sizes. `FrameBench editor` (45,296 lines): `view` 7.15, 6.72 → 1.16, 1.67 ms, 14.6 → 2.1 MB a key.
+- Still proportional to the file, at memory-copy speed: `Highlights`' line states, a wrapped map's row arrays, a scan's marks. An edit that changes the scan's state for the rest of the file (an unclosed `{`, `/*`) rescans to the end once.
+
+### A streamed word in Studio's long conversation (2026-12-11)
+
+- `TranscriptBench` (Studio's tests) at 100, 1,000 and 4,000 items found a streamed word's `view` at 2.00, 10.2 and 38.4 ms and its layout at 1.89, 15.5 and 66.4 ms: the windowed column (ADR 0061) placed only the rows near the view, but the view drew every row again (its context holds the session's size) and layout measured every one.
+- After ADR 0126 (lazy rows: layout draws and measures only the rows near the view): `view` 0.61, 0.50 and 0.59 ms, layout 1.17, 0.92 and 0.90 ms. The wheel through the conversation laid the tree out again 13 to 27 times in 240 steps (11 to 21 before), at most 3.5 ms each.
+- Still proportional to the conversation, by reference: the view's list of parts, and `LazyRows` comparing a new list with the last by identity.
 
 ## Still unknown
 

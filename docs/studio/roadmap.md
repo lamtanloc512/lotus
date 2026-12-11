@@ -36,6 +36,7 @@ agent with it.
 | 7c | Lotuspad's editor, tab, terminal and git commands, with its ids, titles, keys and palette order: Go to Line (a bar, and a press on the status bar's caret; a parity scene), Toggle Word Wrap, Toggle Minimap, Zoom In, Out and Reset (a picture's zoom when one is shown) and Toggle Line Blame as settings (`soft_wrap`, `minimap.show`, `buffer_font_size`, `git.inline_blame.enabled`), Copy and Trim, Use Tab's Theme for Syntax Colours; the editor's right-click menu and Open Context Menu at the Caret, a tab's right-click menu; Close Other, Left, Right, Saved and All Tabs, asking about each tab with edits in turn; the title bar's Editor Layout menu with Split Right and Down, Single Pane, Two and Three Columns and Two Rows; Clear Terminal, Close Panel, Show Outline (the sidebar's Outline page, which the activity bar's Outline button opens); Open Key Map and Open Default Key Bindings in tabs, Open Log on `studio.log`, which the container writes in Lotus Studio's folder, and whose path Copy Diagnostics names; Go to Next and Previous Change; a change shown inline from its gutter bar or the caret, Expand and Collapse All, Stage Change and Restore Change (at once, one undo takes it back); Copy Permalink to Line, View File History (a list over the editor, a commit's change in the diff dialog), Show Commit for Line; the Git page's right-click menus on a file, a folder and the row over every change; the diff dialog's Discard File and Discard hunk, asking first | `PadCommands`, `Menus` (`Text`, `Tab`, `Layout`, `GitFile`, `GitFolder`, `GitBulk`), `text/` (`GoToLine`, `CopyTrim`, `SelectedLines`), `Outline`, `UserKeys`, `Diagnostics`, `Hops`, `Hunks`, `FileGit`, `Blame`, `GitPanel` |
 | 11c | The Settings page complete but for AI, Agent and Skills & MCP (step 17): every setting of Lotuspad's sections, with its key, words, group, control and default, kept in the same `settings.json` shape (a list as a JSON array), a project's file setting those Lotuspad keeps per project; fields with drafts set on Return, steppers, arrows through many choices, font fields offering the fonts installed. Appearance: the themes (Follow system, the bundled looks, installed ones) with a preview each, Import VS Code theme, the extensions with Remove (asking first), Install Extension, Install from Folder and Open VSX's search with Install and Update; the UI font and size. Keymap: the key map file, Open Keymap File, Default Key Bindings and every command with its keys. In effect at once: the code font, weight and line height, every editor option (caret, highlighting, whitespace, guides, wrapping, gutter, scrolling, typing, wheel zoom, bracket colours), the indent of new files, closing brackets, line numbers, indent guides, Markdown lists; the terminal's scrollback, Option as Meta, OSC 52, font, cursor and contrast; the status bar's items; find's defaults, smart case, wrap and search as you type; blame's message, date, spacing and column, git off, tints and diff bars; the editor's toolbar; completions as typed, signatures, hover cards, the problems shown and at line ends. A parity scene per section, light and dark (Keymap: the key map row and the commands both apps have). Also in effect: the project panel's display options, tabs and preview tabs, max tabs, panes' opacity and border, the terminal's shell, folder, environment, venv, mouse, bell, selection, copy and panel options, auto fetch and its interval, blame delay, Stage and Restore buttons, run buttons (a play button on a program's entry point and each test, `Runnables`; a press works out the command from the build around the file and runs it in a terminal tab, kept as the last task), the outline's indent and guides, excluded files, ignored files in project search, search seeded from the caret, line endings of new files and enforced on save, the selection's highlight, opening Markdown with its preview (beside the editor, as Studio's preview is), the command history, the line indicator. A parity scene shows the run buttons. Kept and listed but not yet applied: inlay hints and semantic colours (no such feature yet) | `SettingsCatalog`, `EditorSettings`, `TerminalSettings`, `WorkbenchSettings`, `GitAiSettings` (Version Control), `Options`, `SettingsView`, `Settings` (themes, extensions, browse), `EditorLook`, `syntax/Rainbow`, `Workbench`, `Blame`, `Terminals`, `Code`, `Toolbar`, `Runnables`, `Changes` (auto fetch), `Hunks`, `text/Occurrences`, `Saves` |
 | 12b | Title bar pickers: the project button opens the project picker (projects kept between launches, the open one checked, Open Folder…) or, in a Git checkout, the worktree picker (choosing one opens it); the branch button opens the branch picker (local branches, other worktrees, Create Branch…; a dirty tree asks before switching); a filter field, ↑ ↓, Enter, Escape; held by the `project-picker` and `branch-picker` parity regions | `TitlePickers`, `Projects` (the list kept), `PadView.folders`, `GitPanel.Ask` |
+| 4b | The editor by syntax and the editor work of ADR 0116, 0117, 0120 and 0122: run buttons found from a scan that keeps its state every 32 lines, so a key reads the lines around it (`Runnables.Scan`); folding ranges asked of the server once the text rests and carried by lines between answers, Expand and Shrink Selection (⌃⇧⌘→ ⌃⇧⌘←, the runtime's keys) climbing the server's `selectionRange` chain, one request a climb, else the text's shape (`domain.lsp.Structure`, `StructureHandler`, `StructureFollows`); Tree-sitter for Java behind `tree_sitter` (Settings › Editor), off by default: colours by window over the lexer, folds once the text rests and Expand Selection's ranges where no server serves the file, each read a request done off the UI thread (`domain.syntax.Trees`, `TreesHandler`, `TreesFollow`, `infrastructure.syntax`); merge conflicts in the editor: sides tinted, Accept Current, Incoming, Both and Compare above each region, one undo per accept, Go to Next and Previous Conflict, accept at the caret, the count in the status bar (`merges`); the Search page's files to include and exclude, kept with the query in the workspace file, and `search.max_file_size`. Parity scenes `CONFLICTS`, `EXPAND_SELECTION` and `SEARCH_FILTERS`. Left for later: Expand and Shrink Selection in the palette and the Selection menu, which wait for the editor's own commands there (`ZedKeys` and commands that press keys) | `Runnables`, `Decor` (folds and selection ranges), `lsp/` (`foldingRange`, `selectionRange`), `Trees`, `Merges`, `StatusBar`, `PadCommands`, `ProjectSearch`, `Workspace`, `WorkbenchSettings` |
 
 ## Next, in order
 
@@ -43,3 +44,62 @@ agent with it.
 |---|---|---|---|
 | 17 | The agent: sessions, composer, tool cards, approvals, review, setup, MCP. Restore on startup (`restore_on_startup`, Settings › General) already promises the session tabs: this step must keep them in the workspace file (a new version, the older ones still read) and bring them back with their drafts, as Lotuspad's `Workspace` does; until it lands, the setting brings back files, panes, panels and terminals only. The palette's agent commands come with it, in Lotuspad's places in `StudioCommands`: Stop, Run Command in Background, Close File Preview, Change Effort, Compact Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Add Problems to Agent Thread, Show Agent, Add to Agent Thread, Show Editor, Toggle Right Panel, Toggle Agent and Editor, Allow, Always Allow, Deny, Review Session Changes; and New (Session or File), which until then makes a file only. With them the Keymap section lists every command as Lotuspad does, and its parity scene compares the whole list again; the AI, Agent and Skills & MCP sections of Settings come with this step | `Harness*`, `agent/`, `Chat`, `Review`, `SetupView`, `Mcp*`, `Workspace` (sessions) | the agent's stream |
 | 18 | Packages for macOS, Linux and Windows; `lotus-pad` retired by its own ADR | `packaging/` | |
+
+### Step 17, landed so far (branch `studio/step-17-agent`, ADR 0111)
+
+Sessions and drafts (`Agent`, its laws in `AgentLawsTest`); the panel beside the editor with the
+transcript and composer, opened by the title bar's switch and the status bar's button; a run through
+`RunAgent` on one `Agents` per folder and per model, its events fired into the `Inbox`; approval of
+the calls a run waits for (`AnswerAgent`); the agent's own questions answered on a card, the picks
+becoming the input the call runs with; replies read as Markdown, a fenced block copying on a press;
+the composer showing the model and how hard it thinks, and readiness asked again whenever the
+settings name another model; and the AI section of the Settings page (`ai.provider`, `ai.model`,
+`ai.base_url`, `ai.effort`). And a folder's sessions come back at the next launch: one file each
+under `~/.lotus-studio/sessions` in `lotus-agent`'s `SessionCodec` format, written whole through
+`AtomicFile`; the workspace file is version 5 (the session ids in order, the one shown, each draft,
+whether the agent's panel was open; versions 1–4 still read), so opening a folder lists its sessions
+and reads each one (`ListSessions`, `LoadSession`), a transcript is written when a step ends and not
+while text streams (`SaveSession`), closing a session forgets its file and what the engine
+remembered (`DeleteSession`), and a request in a restored session runs with the conversation it had
+(`Replay`). Shots: `studio-agent`, `studio-agent-empty`, `studio-agent-asking`,
+`studio-agent-restored`.
+
+In the palette the agent's commands sit where Lotuspad lists them: New Session, Send, Stop, Allow,
+Deny, Show Agent, Show Editor, Toggle Agent and Editor, Close Session, Model and Thinking, Review
+Session Changes.
+
+The review of a session's changes (ADR 0112): the files the agent changed, as the session recorded
+them and as git still lists them, each one's diff read from HEAD against the file on disk, the hunk
+or line picked in it, a one-line comment kept there and carried by the commit under `Reviewed:`, the
+files chosen for the commit and its message, and the commit itself, which asks git and the folder's
+status again; a value in `domain.review` with its laws in `ReviewLawsTest`, drawn as a dialog over the
+window with the files beside the diff, opened from the title bar and the agent panel. Shots:
+`studio-review`, `studio-review-chosen`.
+
+And Skills &amp; MCP (ADR [0113](../adr/0113-studio-skills-and-mcp.md)): the setup store read for the
+open folder, every MCP server, plugin, skill, command and subagent with where it came from, and a
+switch per target (Studio, Claude Code, Codex) for every project or for this one; adding, editing and
+removing an MCP server through a dialog that masks secrets and keeps them in the system's store; an
+import of what Claude Code and Codex have, with the items it would copy shown before it is applied
+(`Importer.preview`); and Claude Code's MCP sign-ins in the open folder, asked with a short-lived
+Claude Code and signed in through `mcp_authenticate` with a page in the browser; shots:
+`studio-setup`, `studio-setup-project`, `studio-setup-add`, `studio-setup-remote`,
+`studio-setup-remove`, `studio-setup-import`, `studio-setup-signin`.
+
+The Agent view and its sidebar (ADR [0114](../adr/0114-agent-chat-look.md)): the title bar's Agent
+side shows the folder's sessions in a sidebar of their own (New Session, each project with its
+sessions and their ages, Show more) and the conversation across the content card, as Lotuspad's
+Agent view does: a header with the folder, the session's title and a pencil that renames it, the
+context count that opens the overview and a + menu; the column of at most 880 px and the composer of
+912 px under it. Its right-hand panel is the session's overview (the session's facts and its newest
+plan); each view keeps its own panel open or shut, so the Editor view comes back with the chat beside
+the editor as it was left. Parity scenes `AGENT_SIDEBAR` and `AGENT_VIEW`, light and dark. Shots:
+`studio-agent-sidebar`, `studio-agent-sidebar-more`, `studio-agent-view`, `studio-agent-view-open`,
+`studio-agent-view-overview`, `studio-agent-view-rename`, `studio-agent-view-dark`,
+`studio-agent-view-editor`.
+
+Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
+the whole session written by the agent, the rest of the agent's palette commands, multi-select
+questions, the session tabs and History in the Agent view's title bar, and the rest of the overview
+(sub-agents, worktrees, bots, background tasks, Customize, the commands run, the changes).
+

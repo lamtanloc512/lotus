@@ -116,6 +116,48 @@ class MinimapCacheLawsTest {
     assertThat(mini(second)).isEqualTo(cached);
   }
 
+  /**
+   * A key typed at the end of a long file colours the miniature from the edited line down, not from
+   * the top: the line states above an edit are kept for the editor, not for the miniature the edit
+   * replaced.
+   */
+  @Property(tries = 3)
+  void aKeyTypedFarDownALongFileColoursTheLinesAroundIt(
+      @ForAll @IntRange(min = 3000, max = 6000) int lines) {
+    int[] lexed = {0};
+    Highlighter counting =
+        (line, state) -> {
+          lexed[0]++;
+          return WORDS.line(line, state);
+        };
+    Program<String, String> program =
+        Program.of(
+            file(lines),
+            Cmd.none(),
+            (text, ui) ->
+                Ui.<String>of()
+                    .column(
+                        Ui.<String>of()
+                            .editor(text, t -> t)
+                            .autofocus(true)
+                            .minimap(true)
+                            .highlight(counting)
+                            .grow(1))
+                    .grow(1),
+            (text, msg) -> Next.of(msg));
+    var app = Headless.start(program, Size.of(600, 300), Trees.TEXT, Platform.MAC).settle();
+    app.key("mod-down").key("up").settle();
+    Interaction.overlay(app.interaction(), app.measured(), Trees.TEXT, Platform.MAC);
+    lexed[0] = 0;
+    app.type("x").settle();
+    var typed = Interaction.overlay(app.interaction(), app.measured(), Trees.TEXT, Platform.MAC);
+    assertThat(lexed[0]).as("lines lexed for one key").isLessThan(lines / 4);
+    Editors.forgetMinis();
+    var fresh = Interaction.overlay(app.interaction(), app.measured(), Trees.TEXT, Platform.MAC);
+    assertThat(fresh.editors().values().iterator().next().minimap())
+        .isEqualTo(typed.editors().values().iterator().next().minimap());
+  }
+
   @Property(tries = 4)
   void theMiniaturesRememberedStayWithinTheirBound(@ForAll @IntRange(min = 40, max = 60) int many) {
     for (int i = 0; i < many; i++) {

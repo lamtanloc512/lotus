@@ -83,7 +83,7 @@ class StepsViewTest {
             "onPress=Copy[text=mvn -q verify]",
             "text \"[ERROR] Tests run: 3");
     assertThat(dump)
-        .contains("text \"Edited\"")
+        .contains("text \"Edit\"")
         .doesNotContain("# Lotus"); // its other rows stay shut
   }
 
@@ -95,7 +95,7 @@ class StepsViewTest {
     assertThat(app.dump())
         .contains("text \"ls -la\"")
         .contains("text \"Read\"")
-        .containsPattern("(?m)^( +)key=rows column .* border=1 ")
+        .containsPattern("(?m)^( +)key=rows column ")
         .doesNotContain("Copy[text=ls -la]");
     app.press("ls -la").settle();
     assertThat(app.dump())
@@ -160,15 +160,15 @@ class StepsViewTest {
                               && label.content().equals(command)))
               .findFirst()
               .orElseThrow();
-      var verb = head.children().get(0).bounds();
-      var label = head.children().get(1).bounds();
+      var verb = head.children().get(1).bounds();
+      var label = head.children().get(3).bounds();
       var status = head.children().getLast().bounds();
       assertThat(status.right()).isLessThan(head.bounds().right());
       assertThat(label.right()).isLessThan(status.x());
       assertThat(label.height()).isLessThan(verb.height());
       assertThat(app.dump()).contains("onPress=Copy[text=" + command + "]");
 
-      var caption = (Node.Text<?>) head.children().get(1).content();
+      var caption = (Node.Text<?>) head.children().get(3).content();
       var detail =
           boxes(app.measured().root())
               .map(LayoutBox::content)
@@ -203,7 +203,7 @@ class StepsViewTest {
     emit(app, new AgentEvent.ToolCall("c3", "read_file", "{\"path\":\"A.java\"}", "A.java"));
     assertThat(app.dump().lines().filter(l -> l.strip().startsWith(key))).hasSize(1);
     assertThat(app.dump())
-        .contains("text \"ls\"", "text \"pwd\"", "text \"Reading\"", "text \"A.java\"");
+        .contains("text \"ls\"", "text \"pwd\"", "text \"Read\"", "text \"A.java\"");
     emit(app, new AgentEvent.Text("b", "Done."));
     assertThat(app.dump())
         .contains("text \"ls\"")
@@ -244,7 +244,7 @@ class StepsViewTest {
     emit(app, new AgentEvent.ToolCall("c2", "execute", "{\"command\":\"make\"}", ""));
     assertThat(app.dump()).doesNotContain("text \"A.java\"");
     app.press("Running make…").settle();
-    assertThat(app.dump()).contains("text \"A.java\"", "text \"Running\"", "text \"make\"");
+    assertThat(app.dump()).contains("text \"A.java\"", "text \"Shell\"", "text \"make\"");
   }
 
   @Example
@@ -274,12 +274,12 @@ class StepsViewTest {
     assertThat(dump)
         .contains("The agent wants to:")
         .contains("text \"Needs your OK\"")
-        .contains("text \"Run\"", "text \"rm -rf build\"");
+        .contains("text \"Shell\"", "text \"rm -rf build\"");
     assertThat(dump).doesNotContain("Waiting for the model").doesNotContain("key=working");
   }
 
   @Example
-  void aRequestIsABubbleOnTheRightAtMostSeventyPercentOfTheWidth() {
+  void aRequestIsABubbleOnTheRightAtMostTwoThirdsOfTheColumn() {
     var long_ =
         ("Please read the whole repository and then write a README that explains what Lotus is, who"
                 + " it is for, how to build it, and what the modules do, with screenshots of each view"
@@ -289,13 +289,14 @@ class StepsViewTest {
     var app = app(long_, 0);
     emit(app, new AgentEvent.Finished("", false));
     var width = widthOf(app, long_.substring(0, 20));
-    assertThat(width).isLessThanOrEqualTo(0.7f * 820f);
-    assertThat(width).isGreaterThan(0.4f * 820f);
+    assertThat(width).isLessThanOrEqualTo(2f / 3f * HarnessView.COLUMN);
+    assertThat(width).isGreaterThan(0.4f * HarnessView.COLUMN);
     var shortApp =
         StepsFixtures.start(Theme.light(), TextMeasurer.monospace(), SIZE, root, "short one", 0);
     emit(shortApp, new AgentEvent.Finished("", false));
     assertThat(widthOf(shortApp, "short one")).isLessThan(120f);
-    assertThat(shortApp.dump()).contains("text \"Copy\"").contains("text \"Revert\"");
+    assertThat(Tooltips.boxes(shortApp, "Copy")).isNotEmpty();
+    assertThat(Tooltips.boxes(shortApp, HarnessView.REVERT)).hasSize(1);
   }
 
   private static float widthOf(Headless<Pad.Model, Pad.Msg> app, String start) {

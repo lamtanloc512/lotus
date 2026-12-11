@@ -95,7 +95,11 @@ final class Menus {
           CrumbSymbols,
           AddToAgent,
           AgentRow,
-          Pick {}
+          SidebarRow,
+          SidebarFilter,
+          SidebarBots,
+          Pick,
+          Header {}
 
   /** A choice among {@code choices}, under {@code header}: a select's menu. */
   record Pick(String header, List<Choice> choices) implements Target {
@@ -114,6 +118,16 @@ final class Menus {
       Objects.requireNonNull(label, "label");
       Objects.requireNonNull(detail, "detail");
       Objects.requireNonNull(message, "message");
+    }
+  }
+
+  /**
+   * One of the Agent view header's popovers: the sub-agent switcher, Environment or the "…" menu
+   * ({@link SessionHeader}, ADR 0124).
+   */
+  record Header(SessionHeader.Pop pop) implements Target {
+    public Header {
+      Objects.requireNonNull(pop, "pop");
     }
   }
 
@@ -300,6 +314,19 @@ final class Menus {
 
   /** A project, or one of its worktrees, in the projects panel. */
   record Project(Path folder, boolean root) implements Target {}
+
+  /**
+   * A session's row in the Agent view's sidebar ({@link Sidebar}): its key among {@code project}'s
+   * sessions, the file it is kept in ({@code ""} if none) and its index among the harness's
+   * sessions ({@code -1} for one kept on disk).
+   */
+  record SidebarRow(Path project, String key, String file, int live) implements Target {}
+
+  /** The sidebar's filter menu. */
+  record SidebarFilter() implements Target {}
+
+  /** The sidebar's Bots place: each bot, and New Bot. */
+  record SidebarBots() implements Target {}
 
   /** Messages of the menus. */
   sealed interface Msg extends Pad.Msg
@@ -703,9 +730,9 @@ final class Menus {
                 () -> {
                   env.agent().discard(file); // what the model remembers of it goes with it
                   env.sessions().delete(file);
-                  return true;
+                  return 0L;
                 },
-                r -> new Harness.Kept(r)));
+                r -> new Harness.Kept("", r)));
       }
       case Done(var what, var result) ->
           result.fold(
@@ -812,6 +839,9 @@ final class Menus {
     var out = new ArrayList<MenuEntry<Pad.Msg>>();
     var finder = finder();
     switch (menu.target()) {
+      case SidebarRow r -> out.addAll(Sidebar.rowMenu(m, r));
+      case SidebarFilter() -> out.addAll(Sidebar.filterMenu(m));
+      case SidebarBots() -> out.addAll(Sidebar.botsMenu(m));
       case Layout() -> {
         out.add(
             command(m, "view.split-right", "Split Right", new Panes.SplitPane(Axis.ROW))
@@ -1008,6 +1038,7 @@ final class Menus {
       }
       case Reference(var tab, var hit) -> out.addAll(ReferencesView.entries(m, tab, hit));
       case Usage() -> {}
+      case Header _ -> {}
       case ServerStatus() -> out.addAll(StatusBar.serverEntries(m));
       case AddToAgent() -> {
         out.add(MenuEntry.header("Add for the agent"));
@@ -1598,6 +1629,7 @@ final class Menus {
         .map(menu ->
             switch (menu.target()) {
               case Usage() -> usage(m, menu.at(), k);
+              case Header(var pop) -> SessionHeader.layer(m, menu.at(), pop, k);
               case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
               case Choose(var choice) -> ReferencesView.choice(m, menu.at(), choice, k);
               case ModePick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);

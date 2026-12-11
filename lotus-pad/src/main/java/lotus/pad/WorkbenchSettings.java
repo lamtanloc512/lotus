@@ -118,6 +118,16 @@ final class WorkbenchSettings {
             "Search ignored files",
             "Project search reads files" + " .gitignore leaves out too.",
             false),
+        number(
+            "search.max_file_size",
+            s,
+            "Search",
+            "Largest file searched",
+            "Project search skips files larger than this, in megabytes.",
+            ProjectSearch.MAX_MEGABYTES,
+            1,
+            256,
+            1),
         toggle(
             "command_palette.use_command_history",
             s,

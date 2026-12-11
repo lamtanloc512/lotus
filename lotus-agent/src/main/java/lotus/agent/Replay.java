@@ -99,8 +99,8 @@ public final class Replay {
                   + a.task().strip()
                   + answer.map(x -> "\nIts answer: " + x).orElse(""));
         }
-        case Session.Thought _, Session.Checkpoint _ -> {
-          // reasoning and checkpoints are not part of what was said
+        case Session.Thought _, Session.Checkpoint _, Session.Call _ -> {
+          // reasoning, checkpoints and the calls' figures are not part of what was said
         }
       }
     }

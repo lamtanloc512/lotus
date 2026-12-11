@@ -29,6 +29,20 @@ public sealed interface ProjectSearchMessage extends Message {
     }
   }
 
+  /** The globs of the files to include were typed: the query runs again as typing it would. */
+  record Include(String text) implements ProjectSearchMessage {
+    public Include {
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
+  /** The globs of the files to exclude were typed: the query runs again as typing it would. */
+  record Exclude(String text) implements ProjectSearchMessage {
+    public Exclude {
+      Objects.requireNonNull(text, "text");
+    }
+  }
+
   /** An option was switched: the query runs again at once. */
   record Toggle(Search.Option option) implements ProjectSearchMessage {}
 

@@ -39,7 +39,7 @@ final class QuestionShots {
             Headless.start(
                     Lotuspad.program(
                         root, theme, Optional.of(look.syntax()), env, PadView.Chrome.PLAIN),
-                    Size.of(1200, 900),
+                    Size.of(1920, 1080),
                     skia,
                     Platform.MAC)
                 .settle();

@@ -246,7 +246,7 @@ class SubAgentsTest {
         .contains("text \"Find the tests that cover the health check\"")
         .contains("text \"Task\"")
         .contains("text \"Running mvn test…\"")
-        .contains("text \"Thinking\"");
+        .contains("text \"Thought\"");
     var inner = app.state().harness().session().agent("a2").orElseThrow().session().id();
     app.send(new Harness.Flip(Chat.steps(inner, "c2")))
         .send(new Harness.Flip(Chat.card(inner, "c2")))

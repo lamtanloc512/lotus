@@ -11,6 +11,7 @@ import java.util.Optional;
 import lotus.agent.Session;
 import lotus.api.Axis;
 import lotus.api.Platform;
+import lotus.git.Conflicts;
 import lotus.pad.Pad.Model;
 import lotus.pad.Pad.Msg;
 import lotus.pad.commands.Command;
@@ -62,6 +63,8 @@ final class PadCommands {
               separator(),
               item("edit.select-all"),
               item("edit.select-line"),
+              item("edit.expand-selection"),
+              item("edit.shrink-selection"),
               separator(),
               item("edit.move-line-up"),
               item("edit.move-line-down"),
@@ -320,6 +323,8 @@ final class PadCommands {
                 press("edit.fold-all", "Fold All", "Edit"),
                 press("edit.unfold-all", "Unfold All", "Edit"),
                 press("edit.select-line", "Select Line", "Edit"),
+                press("edit.expand-selection", "Expand Selection", "Edit"),
+                press("edit.shrink-selection", "Shrink Selection", "Edit"),
                 press("edit.move-line-up", "Move Line Up", "Edit"),
                 press("edit.move-line-down", "Move Line Down", "Edit"),
                 press("edit.duplicate-line-up", "Duplicate Line Up", "Edit"),
@@ -440,8 +445,9 @@ final class PadCommands {
                     "view.command-palette", "Command Palette…", "View", new Palette.Show()),
                 Command.send(
                     "view.right-panel", "Toggle Right Panel", "View", new Harness.ToggleRight()),
-                Command.send("view.next-tab", "Next Tab", "View", new Pad.Cycle(1)),
-                Command.send("view.previous-tab", "Previous Tab", "View", new Pad.Cycle(-1)),
+                Command.when("view.next-tab", "Next Tab", "View", m -> Optional.of(nextTab(m, 1))),
+                Command.when(
+                    "view.previous-tab", "Previous Tab", "View", m -> Optional.of(nextTab(m, -1))),
                 Command.send("view.close-panel", "Close Panel", "View", new Pad.PanelClose()),
                 Command.send(
                     "view.minimap", "Toggle Minimap", "View", new Settings.ToggleMinimap()),
@@ -695,6 +701,32 @@ final class PadCommands {
                     "Restore Change at Caret",
                     "Git",
                     m -> Hunks.command(m, new Hunks.RestoreAtCaret(), true)),
+                Command.when(
+                    "git.next-conflict",
+                    "Go to Next Conflict",
+                    "Git",
+                    m -> Merges.command(m, new Merges.Go(true), false)),
+                Command.when(
+                    "git.previous-conflict",
+                    "Go to Previous Conflict",
+                    "Git",
+                    m -> Merges.command(m, new Merges.Go(false), false)),
+                Command.when(
+                    "git.accept-current",
+                    "Accept Current Change",
+                    "Git",
+                    m -> Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.OURS), true)),
+                Command.when(
+                    "git.accept-incoming",
+                    "Accept Incoming Change",
+                    "Git",
+                    m ->
+                        Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.THEIRS), true)),
+                Command.when(
+                    "git.accept-both",
+                    "Accept Both Changes",
+                    "Git",
+                    m -> Merges.command(m, new Merges.AcceptAtCaret(Conflicts.Choice.BOTH), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPanel.Show(true)),
                 Command.when(
                     "review.open",
@@ -790,11 +822,23 @@ final class PadCommands {
               "Focus Pane " + i,
               "View",
               m ->
-                  at < m.panes().leaves().size()
-                      ? Optional.of(new Panes.Focus(m.panes().leaves().get(at).id()))
-                      : Optional.empty()));
+                  m.harness().view() == Harness.View.AGENT
+                      ? Optional.of(new SessionHeader.OpenShown(at))
+                      : at < m.panes().leaves().size()
+                          ? Optional.of(new Panes.Focus(m.panes().leaves().get(at).id()))
+                          : Optional.empty()));
     }
     return out;
+  }
+
+  /**
+   * Next Tab ({@code by} 1) or Previous Tab (-1): in the Agent view the sessions in the sidebar's
+   * order (ADR 0124), else the editor's tabs.
+   */
+  private static Msg nextTab(Pad.Model m, int by) {
+    return m.harness().view() == Harness.View.AGENT
+        ? new SessionHeader.Cycle(by)
+        : new Pad.Cycle(by);
   }
 
   /** Whether the Agent view's panel shows a file: Close Tab and Close File Preview close it. */

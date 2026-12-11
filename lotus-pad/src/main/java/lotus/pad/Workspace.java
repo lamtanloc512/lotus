@@ -74,6 +74,9 @@ import lotus.process.ProcessPort;
  *     files}' (a pane, the shown tab and the panel name a terminal's tab as {@code files.size()}
  *     plus its place here)
  * @param terminalHeight how tall the terminal panel is, or 0 when not known (the settings' height)
+ * @param pins the files of the sessions pinned first in the Agent view's sidebar ({@link Sidebar}),
+ *     sorted
+ * @param search what the sidebar's Search page was asked: its query and file filters
  */
 record Workspace(
     boolean agent,
@@ -93,7 +96,96 @@ record Workspace(
     int dockShown,
     boolean otherRight,
     List<TermTab> terms,
-    float terminalHeight) {
+    float terminalHeight,
+    List<String> pins,
+    Searched search) {
+
+  /** No session pinned in the sidebar and nothing asked of the Search page. */
+  Workspace(
+      boolean agent,
+      boolean sidebar,
+      Page page,
+      boolean right,
+      List<SessionTab> sessions,
+      int session,
+      List<FileTab> files,
+      int active,
+      Optional<Pane> panes,
+      boolean terminal,
+      List<Path> shells,
+      int shell,
+      GitLook git,
+      List<Integer> docked,
+      int dockShown,
+      boolean otherRight,
+      List<TermTab> terms,
+      float terminalHeight) {
+    this(
+        agent,
+        sidebar,
+        page,
+        right,
+        sessions,
+        session,
+        files,
+        active,
+        panes,
+        terminal,
+        shells,
+        shell,
+        git,
+        docked,
+        dockShown,
+        otherRight,
+        terms,
+        terminalHeight,
+        List.of(),
+        Searched.NONE);
+  }
+
+  /** Nothing asked of the Search page. */
+  Workspace(
+      boolean agent,
+      boolean sidebar,
+      Page page,
+      boolean right,
+      List<SessionTab> sessions,
+      int session,
+      List<FileTab> files,
+      int active,
+      Optional<Pane> panes,
+      boolean terminal,
+      List<Path> shells,
+      int shell,
+      GitLook git,
+      List<Integer> docked,
+      int dockShown,
+      boolean otherRight,
+      List<TermTab> terms,
+      float terminalHeight,
+      List<String> pins) {
+    this(
+        agent,
+        sidebar,
+        page,
+        right,
+        sessions,
+        session,
+        files,
+        active,
+        panes,
+        terminal,
+        shells,
+        shell,
+        git,
+        docked,
+        dockShown,
+        otherRight,
+        terms,
+        terminalHeight,
+        pins,
+        Searched.NONE);
+  }
 
   /** The terminal panel as tall as the settings say. */
   Workspace(
@@ -233,6 +325,21 @@ record Workspace(
     /** As a window starts. */
     static final GitLook DEFAULT =
         new GitLook(GitPanel.State.EMPTY.listing(), GitPanel.State.EMPTY.grouping());
+  }
+
+  /**
+   * What the sidebar's Search page was asked (ADR 0117): the query, and the globs of the files to
+   * include and to exclude, each kept on one line ({@link #escaped}).
+   */
+  record Searched(String query, String include, String exclude) {
+    Searched {
+      Objects.requireNonNull(query, "query");
+      Objects.requireNonNull(include, "include");
+      Objects.requireNonNull(exclude, "exclude");
+    }
+
+    /** Nothing asked. */
+    static final Searched NONE = new Searched("", "", "");
   }
 
   /**
@@ -419,6 +526,7 @@ record Workspace(
     Objects.requireNonNull(page, "page");
     Objects.requireNonNull(panes, "panes");
     Objects.requireNonNull(git, "git");
+    Objects.requireNonNull(search, "search");
     sessions = List.copyOf(sessions);
     files = List.copyOf(files);
     shells = List.copyOf(shells);
@@ -448,6 +556,8 @@ record Workspace(
     panes.ifPresent(p -> inside(p, count));
     docked = docked.stream().filter(i -> i >= 0 && i < count).distinct().toList();
     dockShown = docked.contains(dockShown) ? dockShown : -1;
+    pins = pins.stream().sorted().distinct().toList();
+    pins.forEach(f -> line(f, "a pinned session's file"));
   }
 
   /** Nothing open: the editor and the sidebar's files, as a window starts. */
@@ -621,7 +731,39 @@ record Workspace(
         places.getOrDefault(dock.shown(), -1),
         h.layout().otherRight(),
         terms,
-        terminals.tabs().isEmpty() ? 0 : terminals.height());
+        terminals.tabs().isEmpty() ? 0 : terminals.height(),
+        pins(m, store),
+        searched(ProjectSearch.state(m)));
+  }
+
+  /**
+   * The files of the sessions pinned in the sidebar: a session of this run by the file it is kept
+   * in, once it was asked something; a kept one while its file is still listed.
+   */
+  private static List<String> pins(Pad.Model m, SessionStore store) {
+    var h = m.harness();
+    var lib = h.library();
+    var known = new HashSet<String>(lib.files().values());
+    for (var e : lib.stored()) {
+      known.add(e.file());
+    }
+    var out = new ArrayList<String>();
+    for (var pin : m.projects().sidebar().pins()) {
+      var live = h.byId(pin);
+      if (live.isPresent()) {
+        if (live.get().items().stream().anyMatch(i -> i instanceof Session.User)) {
+          out.add(Harness.file(h, pin, store));
+        }
+      } else if (known.contains(pin)) {
+        out.add(pin);
+      }
+    }
+    return out;
+  }
+
+  /** What {@code s} was asked, as a workspace keeps it. */
+  static Searched searched(ProjectSearch.State s) {
+    return new Searched(s.query(), s.include(), s.exclude());
   }
 
   /**
@@ -774,6 +916,9 @@ record Workspace(
         out.append("session-draft ").append(i).append(' ').append(escaped(draft)).append('\n');
       }
     }
+    for (var pin : w.pins()) {
+      out.append("session-pin ").append(pin).append('\n');
+    }
     out.append("file-shown ").append(w.active()).append('\n');
     for (var f : w.files()) {
       out.append("file ")
@@ -814,6 +959,16 @@ record Workspace(
           .append(' ')
           .append(t.name())
           .append('\n');
+    }
+    var asked = w.search();
+    if (!asked.query().isEmpty()) {
+      out.append("search-query ").append(escaped(asked.query())).append('\n');
+    }
+    if (!asked.include().isEmpty()) {
+      out.append("search-include ").append(escaped(asked.include())).append('\n');
+    }
+    if (!asked.exclude().isEmpty()) {
+      out.append("search-exclude ").append(escaped(asked.exclude())).append('\n');
     }
     if (!w.docked().isEmpty()) {
       out.append("dock ")
@@ -894,6 +1049,9 @@ record Workspace(
     boolean right = false;
     boolean otherRight = false;
     var git = GitLook.DEFAULT;
+    var query = "";
+    var include = "";
+    var exclude = "";
     int session = -1;
     int active = -1;
     int shell = -1;
@@ -911,6 +1069,7 @@ record Workspace(
     var apartAt = new HashSet<Integer>();
     var nameAt = new HashMap<Integer, String>();
     var hueAt = new HashMap<Integer, Hue>();
+    var pins = new ArrayList<String>();
     var panes = new ArrayList<String>();
     var docked = new ArrayList<Integer>();
     int dockShown = -1;
@@ -940,6 +1099,9 @@ record Workspace(
                         words.length > 1 ? words[1] : "",
                         git.grouping()));
           }
+          case "search-query" -> query = unescaped(rest);
+          case "search-include" -> include = unescaped(rest);
+          case "search-exclude" -> exclude = unescaped(rest);
           case "session-shown" -> session = Integer.parseInt(rest.strip());
           case "session" ->
               sessions.add(
@@ -1001,6 +1163,11 @@ record Workspace(
               }
               default -> { // a newer Lotuspad's
               }
+            }
+          }
+          case "session-pin" -> {
+            if (!rest.isBlank()) {
+              pins.add(rest.strip());
             }
           }
           case "session-draft" -> {
@@ -1066,7 +1233,9 @@ record Workspace(
               dockShown,
               otherRight,
               terms,
-              terminalHeight));
+              terminalHeight,
+              pins,
+              new Searched(query, include, exclude)));
     } catch (RuntimeException e) { // a number, a path or a pane that does not read
       return Result.err(
           number < 0
@@ -1358,7 +1527,10 @@ record Workspace(
       h = h.model(own.model(), own.effort());
     }
     model = Harness.ofWorkingProject(model.harness(h).sidebar(w.sidebar()));
+    var side = model.projects().sidebar();
+    model = model.projects(model.projects().sidebar(side.pins(new HashSet<>(w.pins()))));
     model = page(model, w.page(), w.git());
+    model = searched(model, w.search());
     Cmd<Pad.Msg> all = started.cmd();
     for (var c : cmds) {
       all = all.combine(c);
@@ -1450,6 +1622,18 @@ record Workspace(
     var search = ProjectSearch.state(m).shown(page == Page.SEARCH);
     var outline = Outline.state(m).shown(page == Page.OUTLINE);
     return Outline.with(ProjectSearch.with(m.projects(m.projects().panel(git)), search), outline);
+  }
+
+  /**
+   * {@code m} with the Search page asked what {@code asked} says: the query and the filters in its
+   * fields, nothing found until it runs.
+   */
+  private static Pad.Model searched(Pad.Model m, Searched asked) {
+    var s = ProjectSearch.state(m);
+    if (searched(s).equals(asked)) {
+      return m;
+    }
+    return ProjectSearch.with(m, s.kept(asked.query(), asked.include(), asked.exclude()));
   }
 
   /**

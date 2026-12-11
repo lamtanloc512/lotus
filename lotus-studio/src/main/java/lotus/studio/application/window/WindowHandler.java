@@ -12,17 +12,14 @@ import lotus.studio.domain.window.WindowMessage;
 
 /**
  * The title bar's own buttons and the sidebar's splitter: the sidebar shown, hidden or resized
- * (closed when dragged well below its least width), and a notice for the Agent view and the
- * right-hand panel, which Studio does not have yet.
+ * (closed when dragged well below its least width; the Agent view's sidebar has a width of its
+ * own), the view switch between the Agent view and the Editor view, each of which keeps its own
+ * right-hand panel open or shut as it was left (the overview in the Agent view, the agent's panel
+ * beside the editor in the Editor view), and the right-hand panel's button, which opens and closes
+ * the panel of the view shown.
  */
 @Singleton
 public final class WindowHandler implements Handler<WindowMessage> {
-
-  /** What the Agent side of the view switch says. */
-  public static final String NO_AGENT = "The Agent view is not in Lotus Studio yet";
-
-  /** What the right-hand panel's button says. */
-  public static final String NO_RIGHT = "The right-hand panel comes with the Agent view";
 
   @Override
   public Class<WindowMessage> owns() {
@@ -39,14 +36,26 @@ public final class WindowHandler implements Handler<WindowMessage> {
     return Next.of(
         switch (msg) {
           case WindowMessage.ToggleSidebar t -> s.sidebar(!s.sidebar());
-          case WindowMessage.ShowAgent a -> s.notice(NO_AGENT);
-          case WindowMessage.ShowEditor e -> s;
-          case WindowMessage.ToggleRight r -> s.notice(NO_RIGHT);
+          case WindowMessage.ShowAgent a -> s.agent(s.agent().view(true));
+          case WindowMessage.ShowEditor e -> s.agent(s.agent().view(false));
+          case WindowMessage.ToggleRight r -> right(s, !s.agent().rightShown());
+          case WindowMessage.ShowRight r -> right(s, true);
           case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
             int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
             var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
-            yield fit.isPresent() ? s.sidebarWidth(fit.getAsInt()).sidebar(true) : s.sidebar(false);
+            if (fit.isEmpty()) {
+              yield s.sidebar(false);
+            }
+            yield s.agent().view()
+                ? s.agent(s.agent().sidebar(fit.getAsInt())).sidebar(true)
+                : s.sidebarWidth(fit.getAsInt()).sidebar(true);
           }
         });
+  }
+
+  /** The view shown's right-hand panel {@code shown} or closed. */
+  private static Studio right(Studio s, boolean shown) {
+    var a = s.agent();
+    return s.agent(a.view() ? a.right(shown) : a.beside(shown));
   }
 }

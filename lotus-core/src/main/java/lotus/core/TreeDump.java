@@ -126,6 +126,10 @@ public final class TreeDump {
         if (!inline.paints().isEmpty()) {
           out.append(" paints=").append(inline.paints().size());
         }
+        var folds = ed.assist().structure().folds();
+        if (!folds.isEmpty()) {
+          out.append(" foldRanges=").append(folds.size());
+        }
         if (!inline.lineTints().isEmpty()) {
           out.append(" lineTints=");
           var sep = "";

@@ -48,6 +48,10 @@ public final class Brackets {
       return OptionalInt.empty();
     }
     if (!(text instanceof String)) { // read the reach once, not a character at a time
+      char c = text.charAt(index);
+      if (!syntax.isOpener(c) && !syntax.isCloser(c)) {
+        return OptionalInt.empty();
+      }
       int from = Math.max(0, index - REACH);
       var window = text.subSequence(from, Math.min(text.length(), index + REACH + 1)).toString();
       var found = partner(window, index - from, syntax);

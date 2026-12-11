@@ -59,6 +59,7 @@ public final class SettingsCatalog {
     out.addAll(TerminalSettings.all());
     out.addAll(retyped(WorkbenchSettings.all()));
     out.addAll(VersionControlSettings.all());
+    out.addAll(ModelSettings.all());
     var order = List.of(Setting.Section.values());
     var groups = new ArrayList<String>();
     for (var x : out) {

@@ -69,6 +69,11 @@ public record StudioHome(Path root) {
     return root.resolve("themes");
   }
 
+  /** The folder of the sessions kept per folder, one file each. */
+  public Path sessions() {
+    return root.resolve("sessions");
+  }
+
   /** The folder of installed extensions, one folder each and their index. */
   public Path extensions() {
     return root.resolve("extensions");

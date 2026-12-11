@@ -97,7 +97,27 @@ class SessionCodecLawsTest {
             .as(Todo::new)
             .list()
             .ofMaxSize(4)
-            .map(l -> new Session.Plan(l.stream().filter(x -> !x.text().isEmpty()).toList())));
+            .map(l -> new Session.Plan(l.stream().filter(x -> !x.text().isEmpty()).toList())),
+        Combinators.combine(
+                t,
+                Arbitraries.integers().between(-1, 2_000_000),
+                Arbitraries.integers().between(-1, 2_000_000),
+                Arbitraries.integers().between(-1, 200_000),
+                Arbitraries.longs().between(0, 4_000_000_000_000L),
+                Arbitraries.longs().between(0, 4_000_000_000_000L),
+                Arbitraries.longs().between(0, 4_000_000_000_000L))
+            .as(AgentEvent.Call::new)
+            .map(Session.Call::new));
+  }
+
+  /** {@code n} stamps, some not recorded. */
+  static Arbitrary<List<Session.Stamp>> stamps(int n) {
+    var at = Arbitraries.longs().between(0, 4_000_000_000_000L);
+    return Arbitraries.frequencyOf(
+            Tuple.of(1, Arbitraries.just(Session.Stamp.NONE)),
+            Tuple.of(3, Combinators.combine(at, at).as(Session.Stamp::new)))
+        .list()
+        .ofSize(n);
   }
 
   @Provide
@@ -148,8 +168,8 @@ class SessionCodecLawsTest {
                 usage())
             .as(Session::new);
     return eight.flatMap(s ->
-        backend()
-            .map(b ->
+        Combinators.combine(backend(), stamps(s.items().size()))
+            .as((b, times) ->
                 new Session(
                     s.id(),
                     s.title(),
@@ -159,7 +179,8 @@ class SessionCodecLawsTest {
                     s.changes(),
                     s.mode(),
                     s.usage(),
-                    b)));
+                    b,
+                    times)));
   }
 
   @Provide
@@ -180,7 +201,8 @@ class SessionCodecLawsTest {
                 s.changes(),
                 s.mode(),
                 s.usage(),
-                s.backend()));
+                s.backend(),
+                s.times()));
   }
 
   @Provide
@@ -197,7 +219,8 @@ class SessionCodecLawsTest {
                 s.changes(),
                 s.mode(),
                 s.usage(),
-                s.backend()));
+                s.backend(),
+                s.times()));
   }
 
   @Provide
@@ -261,10 +284,11 @@ class SessionCodecLawsTest {
    * and {@code b}'s fields.
    */
   private static SavedSession later(SavedSession a, SavedSession b, int keep) {
-    var items =
-        new ArrayList<>(
-            a.session().items().subList(0, Math.floorMod(keep, a.session().items().size() + 1)));
+    int kept = Math.floorMod(keep, a.session().items().size() + 1);
+    var items = new ArrayList<>(a.session().items().subList(0, kept));
     items.addAll(b.session().items());
+    var times = new ArrayList<>(a.session().times().subList(0, kept));
+    times.addAll(b.session().times());
     var s = b.session();
     return new SavedSession(
         new Session(
@@ -275,7 +299,9 @@ class SessionCodecLawsTest {
             s.reply(),
             s.changes(),
             s.mode(),
-            s.usage()),
+            s.usage(),
+            Session.Backend.NONE,
+            times),
         b.root(),
         b.saved());
   }
@@ -373,6 +399,7 @@ class SessionCodecLawsTest {
       assertThat(lines[i].split("\t", -1)[0])
           .isIn(
               "lotus-session",
+              "at",
               "id",
               "title",
               "root",
@@ -469,10 +496,10 @@ class SessionCodecLawsTest {
   /** A newer format is refused by name, whatever follows. */
   @Property(tries = 200)
   void aNewerVersionIsRefused(
-      @ForAll("saved") SavedSession s, @ForAll @IntRange(min = 9, max = 99) int v) {
+      @ForAll("saved") SavedSession s, @ForAll @IntRange(min = 10, max = 99) int v) {
     var text =
         SessionCodec.encode(s)
-            .replaceFirst("^lotus-session\t8\n", "lotus-session\t" + v + "\nsomething new\n");
+            .replaceFirst("^lotus-session\t9\n", "lotus-session\t" + v + "\nsomething new\n");
     assertThat(SessionCodec.decode(text))
         .isInstanceOfSatisfying(
             Result.Err.class,
@@ -545,17 +572,17 @@ class SessionCodecLawsTest {
   }
 
   /**
-   * The format as the version 7 file: a text is a line of its own, numbered, and named by its
+   * The format as the version 9 file: a text is a line of its own, numbered, and named by its
    * number; the end repeats when the file was saved, the title and the counts; the backend line
-   * names the conversation at the backend that runs it. A change here is a change of format and
-   * needs a new version.
+   * names the conversation at the backend that runs it; an item with no time has no {@code at}
+   * line. A change here is a change of format and needs a new version.
    */
   @Example
-  void versionEightLooksLikeThis() {
+  void versionNineLooksLikeThis() {
     assertThat(SessionCodec.encode(SAMPLE))
         .isEqualTo(
             """
-            lotus-session\t8
+            lotus-session\t9
             id\ts1
             title\tFix "it"
             root\t/work/app
@@ -587,7 +614,7 @@ class SessionCodecLawsTest {
   void versionSixStillReads() {
     var six =
         SessionCodec.encode(SAMPLE)
-            .replace("lotus-session\t8", "lotus-session\t6")
+            .replace("lotus-session\t9", "lotus-session\t6")
             .replace("backend\t\t\n", "")
             .replace("\t258400\t0.0\n", "\t258400\n");
     assertThat(SessionCodec.decode(six)).isEqualTo(Result.ok(SAMPLE));
@@ -601,7 +628,7 @@ class SessionCodecLawsTest {
   void versionSevenStillReads() {
     var seven =
         SessionCodec.encode(SAMPLE)
-            .replace("lotus-session\t8", "lotus-session\t7")
+            .replace("lotus-session\t9", "lotus-session\t7")
             .replace("\t258400\t0.0\n", "\t258400\n");
     assertThat(SessionCodec.decode(seven)).isEqualTo(Result.ok(SAMPLE));
   }
@@ -736,7 +763,7 @@ class SessionCodecLawsTest {
     assertMessage(SAMPLE_V5 + "more\n", "text after end");
     assertThat(SessionCodec.decode(text + "more\n"))
         .isEqualTo(SessionCodec.decode(text)); // a cut block
-    assertMessage(text.replace("lotus-session\t8", "lotus-session\t0"), "not a session file");
+    assertMessage(text.replace("lotus-session\t9", "lotus-session\t0"), "not a session file");
     assertMessage(text.replace("\t5\t1\n", "\t4\t1\n"), "line 21", "does not match");
     assertMessage(text.replace("text\t1\t", "text\t7\t"), "line 19", "out of order");
     assertMessage(text.replace("\t0\t1\t0\n", "\t0\t9\t0\n"), "line 20", "no text");

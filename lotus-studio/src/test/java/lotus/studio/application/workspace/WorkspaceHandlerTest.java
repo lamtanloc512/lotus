@@ -18,6 +18,8 @@ import lotus.studio.application.Request;
 import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -136,6 +138,25 @@ class WorkspaceHandlerTest {
         (KeepWorkspace)
             asked(handler.update(opened(settings), new WorkspaceMessage.Quit())).getFirst();
     assertThat(keep.snapshot()).isEmpty();
+  }
+
+  /** Without Restore on startup, a folder opened brings none of its sessions back either. */
+  @Example
+  void withoutRestoringTheWindowTheSessionsDoNotComeBack() {
+    var settings = Settings.DEFAULT.saving(Settings.DEFAULT.saving().restore(false));
+    var s = opened(settings);
+    var loaded =
+        handler.update(s, new WorkspaceMessage.Loaded(Optional.of(ROOT), Result.ok(Found.NOTHING)));
+    assertThat(sent(loaded)).isEmpty();
+    assertThat(asked(loaded)).isEmpty();
+    assertThat(
+            sent(
+                handler.update(
+                    opened(Settings.DEFAULT),
+                    new WorkspaceMessage.Loaded(Optional.of(ROOT), Result.ok(Found.NOTHING)))))
+        .containsExactly(
+            new AgentMessage.Restore(Optional.of(ROOT), List.of(), -1, Map.of()),
+            new SidebarMessage.Pins(List.of()));
   }
 
   @Example

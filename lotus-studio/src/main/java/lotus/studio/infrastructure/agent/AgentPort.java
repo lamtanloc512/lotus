@@ -1,0 +1,77 @@
+package lotus.studio.infrastructure.agent;
+
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.function.Consumer;
+import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
+import lotus.agent.Session;
+
+/**
+ * The coding agent as the window sees it: whether a model is ready, one request run, a request
+ * steered into a running turn, a run stopped, and a closed session forgotten. The real one runs
+ * AgentScope ({@link SettingsAgent}); a test gives its own. Methods that run the agent block until
+ * the turn ends or pauses, so they are called from a {@code Cmd}, off the UI thread, and report
+ * through {@code emit}.
+ */
+public interface AgentPort {
+
+  /** Whether a request can run at all: a model is named and its key is here. */
+  boolean ready();
+
+  /**
+   * Runs {@code request} in session {@code session} on {@code root}, reporting as it goes. The
+   * session is the conversation as it was before the request: an engine that does not remember it
+   * (a session read back from the last launch) is told what was said rather than starting blank.
+   */
+  void run(
+      Path root, Session session, String request, Session.Mode mode, Consumer<AgentEvent> emit);
+
+  /**
+   * Answers the calls a paused run waits for: {@code allowed} names each call and whether it may
+   * run. The rest of the turn is reported as a run is.
+   */
+  void answer(
+      Path root,
+      String session,
+      Map<String, Boolean> allowed,
+      Session.Mode mode,
+      Consumer<AgentEvent> emit);
+
+  /**
+   * As above, an allowed call with an input in {@code inputs} running with that input: the user's
+   * answers to the agent's questions ({@link Questions#answered}). An engine that cannot change a
+   * call's input answers without them.
+   */
+  default void answer(
+      Path root,
+      String session,
+      Map<String, Boolean> allowed,
+      Map<String, String> inputs,
+      Session.Mode mode,
+      Consumer<AgentEvent> emit) {
+    answer(root, session, allowed, mode, emit);
+  }
+
+  /**
+   * Sends {@code text} into session {@code session}'s running turn on {@code root} as steer {@code
+   * id}: the model reads it at its next step, and the run being reported says so with {@link
+   * AgentEvent.Steered} before it ends. {@code false} when the backend will not take it into this
+   * turn (none is running, the backend cannot steer): the caller sends it as a request of its own
+   * instead. A steer taken is never kept for a later turn, so one the turn ends without reading is
+   * the caller's again. Asked about one steer at a time per session, in the order they were sent.
+   * Blocks briefly; call it from a {@code Cmd}.
+   */
+  default boolean steer(Path root, String session, String id, String text) {
+    return false;
+  }
+
+  /** Stops session {@code session}'s run, after which {@link #run} reports it ended. */
+  void stop(String session);
+
+  /**
+   * Forgets what the engine remembers of session {@code session} on {@code root}: its file is gone,
+   * so an id given again starts a conversation of its own.
+   */
+  default void forget(Path root, String session) {}
+}

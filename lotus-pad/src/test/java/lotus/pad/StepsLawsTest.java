@@ -141,6 +141,52 @@ class StepsLawsTest {
     assertThat(flat).isEqualTo(items);
   }
 
+  /**
+   * A closed turn folds away only the agent's process: a part that folds holds no request, steer,
+   * reply, notice, plan, summary or sub-agent, so every answer stays in sight.
+   */
+  @Property
+  void aClosedTurnFoldsOnlyProcess(@ForAll("transcripts") List<Session.Item> items) {
+    for (var part : Steps.parts(items)) {
+      if (Steps.process(part)) {
+        assertThat(part.items())
+            .allSatisfy(item ->
+                assertThat(Steps.role(item))
+                    .isIn(Steps.Role.CALL, Steps.Role.THOUGHT, Steps.Role.SILENT));
+      }
+    }
+  }
+
+  /**
+   * Every call of a transcript is in exactly one group's calls, once, in the transcript's order.
+   */
+  @Property
+  void theGroupsHoldEveryCallOnceInOrder(@ForAll("transcripts") List<Session.Item> items) {
+    var calls = new ArrayList<Session.Item>();
+    for (var item : items) {
+      if (item instanceof Session.Tool t && Steps.role(t) == Steps.Role.CALL) {
+        calls.add(item);
+      }
+    }
+    var grouped = new ArrayList<Session.Item>();
+    for (var part : Steps.parts(items)) {
+      if (part instanceof Steps.Group g) {
+        grouped.addAll(g.tools());
+      }
+    }
+    assertThat(grouped).containsExactlyElementsOf(calls);
+  }
+
+  /** A group's line counts every failed and every refused call once. */
+  @Property
+  void theSummaryCountsEveryFailedAndRefusedCall(@ForAll("someTools") List<Session.Tool> tools) {
+    var sum = Steps.summary(tools);
+    assertThat(sum.failed())
+        .isEqualTo(tools.stream().filter(t -> t.state() == Session.ToolState.FAILED).count());
+    assertThat(sum.denied())
+        .isEqualTo(tools.stream().filter(t -> t.state() == Session.ToolState.DENIED).count());
+  }
+
   @Property
   void aGroupHoldsOnlyCallsAndThinkingAndWhatIsNeverShown(
       @ForAll("transcripts") List<Session.Item> items) {

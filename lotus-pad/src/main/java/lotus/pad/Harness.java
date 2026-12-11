@@ -116,6 +116,7 @@ final class Harness {
           DiffView,
           CommitView,
           HeadView,
+          ConflictView,
           RewindView,
           AgentView,
           ContextView,
@@ -194,6 +195,12 @@ final class Harness {
 
   /** The buffer of a file against its text in HEAD, commit {@code head} (task 4.5). */
   record HeadView(FileChange change, String head) implements Dialog {}
+
+  /**
+   * A merge conflict's two sides compared: {@code change} goes from the current change (ours,
+   * labelled {@code ours}) to the incoming one (theirs, labelled {@code theirs}); read-only.
+   */
+  record ConflictView(FileChange change, String ours, String theirs) implements Dialog {}
 
   /**
    * The harness's part of the editor's state.
@@ -522,8 +529,13 @@ final class Harness {
    *     back, or rewound): their next request carries it ({@link lotus.agent.Replay})
    * @param stored what was kept when Lotuspad started, for the History menu
    * @param commands the custom commands ({@code /name}) of the user and of the open project
+   * @param listedAt the time now as last read from the store's clock (milliseconds since 1970):
+   *     when {@code stored} was listed, then at each save and each {@link #MINUTE}; {@code 0}
+   *     before any reading. Relative times (History, the sidebar's ages) count from it
    * @param readBack the number of items each session read back from disk had then: what those items
    *     left running ended with the app that ran them ({@link BackgroundTasks#of(List, int)})
+   * @param keptAt when each session of this run was last written, by its id (milliseconds since
+   *     1970)
    */
   record Library(
       Map<String, String> files,
@@ -532,24 +544,26 @@ final class Harness {
       List<Skills.Command> commands,
       long listedAt,
       long revision,
-      Map<String, Integer> readBack) {
+      Map<String, Integer> readBack,
+      Map<String, Long> keptAt) {
     Library {
       files = Map.copyOf(files);
       readBack = Map.copyOf(readBack);
       reopened = Set.copyOf(reopened);
       stored = List.copyOf(stored);
       commands = List.copyOf(commands);
+      keptAt = Map.copyOf(keptAt);
     }
 
     Library(Map<String, String> files, Set<String> reopened, List<SessionStore.Entry> stored) {
-      this(files, reopened, stored, List.of(), 0, 0, Map.of());
+      this(files, reopened, stored, List.of(), 0, 0, Map.of(), Map.of());
     }
 
     static final Library EMPTY = new Library(Map.of(), Set.of(), List.of());
 
     /** With the user's and the project's custom commands {@code list}. */
     Library commands(List<Skills.Command> list) {
-      return new Library(files, reopened, stored, list, listedAt, revision, readBack);
+      return new Library(files, reopened, stored, list, listedAt, revision, readBack, keptAt);
     }
 
     /** With session {@code id} read back from {@code file}. */
@@ -558,7 +572,7 @@ final class Harness {
       map.put(id, file);
       var set = new HashSet<>(reopened);
       set.add(id);
-      return new Library(map, set, stored, commands, listedAt, revision, readBack);
+      return new Library(map, set, stored, commands, listedAt, revision, readBack, keptAt);
     }
 
     /** With session {@code id} read back from {@code file} holding {@code items} items. */
@@ -566,7 +580,8 @@ final class Harness {
       var counts = new HashMap<>(readBack);
       counts.put(id, items);
       var back = reopened(id, file);
-      return new Library(back.files, back.reopened, stored, commands, listedAt, revision, counts);
+      return new Library(
+          back.files, back.reopened, stored, commands, listedAt, revision, counts, keptAt);
     }
 
     /** With the next save revision and session {@code id} known to be kept in {@code file}. */
@@ -576,7 +591,29 @@ final class Harness {
         known = new HashMap<>(files);
         known.put(id, file);
       }
-      return new Library(known, reopened, stored, commands, listedAt, revision + 1, readBack);
+      return new Library(
+          known, reopened, stored, commands, listedAt, revision + 1, readBack, keptAt);
+    }
+
+    /**
+     * With session {@code id} written at {@code at}, which is now too; a clock that reads {@code 0}
+     * (a store that keeps nothing) changes nothing.
+     */
+    Library keptAt(String id, long at) {
+      if (at <= 0) {
+        return this;
+      }
+      var map = new HashMap<>(keptAt);
+      map.put(id, at);
+      return new Library(
+          files, reopened, stored, commands, Math.max(listedAt, at), revision, readBack, map);
+    }
+
+    /** With the clock read at {@code now}; the same library when it says what it said. */
+    Library now(long now) {
+      return now <= 0 || now == listedAt
+          ? this
+          : new Library(files, reopened, stored, commands, now, revision, readBack, keptAt);
     }
 
     /**
@@ -585,7 +622,7 @@ final class Harness {
     Library remembered(String id) {
       var set = new HashSet<>(reopened);
       set.remove(id);
-      return new Library(files, set, stored, commands, listedAt, revision, readBack);
+      return new Library(files, set, stored, commands, listedAt, revision, readBack, keptAt);
     }
 
     /** Without {@code file}: it was deleted. */
@@ -599,12 +636,13 @@ final class Harness {
           commands,
           listedAt,
           revision,
-          readBack);
+          readBack,
+          keptAt);
     }
 
     /** With {@code list} as what is kept, listed at {@code now} (milliseconds since 1970). */
     Library stored(List<SessionStore.Entry> list, long now) {
-      return new Library(files, reopened, list, commands, now, revision, readBack);
+      return new Library(files, reopened, list, commands, now, revision, readBack, keptAt);
     }
   }
 
@@ -2156,8 +2194,17 @@ final class Harness {
   /** The session kept in {@code file} was read, or could not be. */
   record Reopened(String file, Result<SavedSession> session) implements Msg {}
 
-  /** A session was written to disk, or could not be. */
-  record Kept(Result<Boolean> outcome) implements Msg {}
+  /** Session {@code id} was written to disk at {@code at} by the store's clock, or could not be. */
+  record Kept(String id, Result<Long> at) implements Msg {}
+
+  /** A minute passed: read the clock, so the sidebar's ages move on. */
+  record Tick() implements Msg {}
+
+  /** The store's clock read {@code now} (milliseconds since 1970). */
+  record Clock(long now) implements Msg {}
+
+  /** How often the clock is read for the ages the sidebar shows. */
+  static final Duration MINUTE = Duration.ofMinutes(1);
 
   /** A command whose outcome needs nothing. */
   record Done() implements Msg {}
@@ -2284,6 +2331,18 @@ final class Harness {
 
   /** Show the panel's overview. */
   record PreviewOverview() implements Msg {}
+
+  /** Show the panel's Timeline, opening the panel if it is closed. */
+  record PreviewTimeline() implements Msg {}
+
+  /**
+   * Close the panel if it shows the Timeline; else open it on the Timeline: what the plan's pill
+   * over the composer does.
+   */
+  record TimelineToggle() implements Msg {}
+
+  /** Fold the Timeline's task {@code key}, or open it if it is folded. */
+  record TimelineFold(String key) implements Msg {}
 
   /** Close the tab of the file {@code path}. */
   record PreviewClose(String path) implements Msg {}
@@ -3063,7 +3122,8 @@ final class Harness {
           entries.fold(
               list ->
                   Next.<Pad.Model, Pad.Msg>of(
-                      m.harness(h.library(h.library().stored(list.entries(), list.now())))),
+                      m.harness(h.library(h.library().stored(list.entries(), list.now()))),
+                      Cmd.after(MINUTE, new Tick())),
               e -> Toasts.show(m, Kit.Tone.ERROR, "Could not list earlier sessions", e));
       case Reopen(var file) -> {
         var open =
@@ -3083,10 +3143,19 @@ final class Harness {
           session.fold(
               saved -> showSession(m, h.reopen(saved, file), env),
               e -> Toasts.show(m, Kit.Tone.ERROR, "Could not open the session", e));
-      case Kept(var outcome) ->
+      case Kept(var id, var outcome) ->
           outcome.fold(
-              ok -> Next.<Pad.Model, Pad.Msg>of(m),
+              at -> Next.<Pad.Model, Pad.Msg>of(m.harness(h.library(h.library().keptAt(id, at)))),
               e -> Toasts.show(m, Kit.Tone.ERROR, "Could not update the saved sessions", e));
+      case Tick() -> {
+        var store = env.sessions();
+        yield Next.of(m, Cmd.perform(store::now, r -> new Clock(r.fold(x -> x, e -> 0L))));
+      }
+      case Clock(var now) -> {
+        var read = h.library().now(now);
+        yield Next.of(
+            read == h.library() ? m : m.harness(h.library(read)), Cmd.after(MINUTE, new Tick()));
+      }
       case OpenFile(var path) when h.view() == View.AGENT ->
           Previews.open(m, path, FilePreview.Mode.FILE, 0);
       case OpenDiff(var path) when h.view() == View.AGENT ->
@@ -3095,6 +3164,9 @@ final class Harness {
           PreviewRead _,
           PreviewShow _,
           PreviewOverview _,
+          PreviewTimeline _,
+          TimelineToggle _,
+          TimelineFold _,
           PreviewClose _,
           ClosePreview _,
           PreviewMode _,
@@ -3291,9 +3363,9 @@ final class Harness {
                     () -> {
                       port.forget(id, file);
                       store.save(file, back, root);
-                      return true;
+                      return store.now();
                     },
-                    Kept::new)));
+                    at -> new Kept(id, at))));
       }
       case OpenInEditor(var path) -> {
         var opened = m.harness(h.dialog(Optional.empty()).view(View.EDITOR));
@@ -4684,9 +4756,9 @@ final class Harness {
             Cmd.perform(
                 () -> {
                   store.save(file, session, root, known.revision());
-                  return true;
+                  return store.now();
                 },
-                Kept::new)));
+                at -> new Kept(id, at))));
   }
 
   /**

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.Session;
 import lotus.api.Axis;
 import lotus.api.Node;
 import lotus.kit.Icons;
@@ -11,6 +12,8 @@ import lotus.kit.Kit;
 import lotus.kit.MenuEntry;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
@@ -22,6 +25,12 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindRules;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsMessage;
+import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.ui.agent.AgentView;
+import lotus.studio.ui.agent.SessionHeaderView;
+import lotus.studio.ui.agent.SidebarMenus;
 
 /**
  * The right-click menu open over the window, as a layer: the editor's text menu (four groups in a
@@ -38,7 +47,10 @@ public final class MenuView {
   /** The open menu as a layer over everything, if one is open. */
   public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
     return s.menu()
-        .map(m -> k.contextMenu(m.at(), (Message) new MenuMessage.Close(), entries(s, m.target())));
+        .map(m ->
+            m.target() instanceof ContextMenu.Header(var pop)
+                ? SessionHeaderView.layer(s, m.at(), pop, k)
+                : k.contextMenu(m.at(), (Message) new MenuMessage.Close(), entries(s, m.target())));
   }
 
   /** The rows of the menu about {@code target}. */
@@ -47,6 +59,14 @@ public final class MenuView {
       case ContextMenu.Text t -> text(s);
       case ContextMenu.OnTab(var file) -> tab(s, file);
       case ContextMenu.Layout l -> layout(s);
+      case ContextMenu.Plus p -> plus(s);
+      case ContextMenu.Usage u -> usage(s);
+      case ContextMenu.ModePick m -> modes(s);
+      case ContextMenu.AddToAgent a -> addToAgent();
+      case ContextMenu.Header h -> List.of();
+      case ContextMenu.SidebarRow r -> SidebarMenus.row(s, r);
+      case ContextMenu.SidebarFilter f -> SidebarMenus.filter(s);
+      case ContextMenu.SidebarBots b -> SidebarMenus.bots();
     };
   }
 
@@ -174,6 +194,79 @@ public final class MenuView {
         command(s, "view.layout-two-rows", "Two Rows", new PanesMessage.Layout(2, Axis.COLUMN))
             .icon(Icons.ROWS_2)
             .enabled(open));
+    return out;
+  }
+
+  /**
+   * The composer's + menu: mention the file shown, or its problems (each disabled without a saved
+   * file shown, the second without problems in it), then a new session.
+   */
+  private static List<MenuEntry<Message>> plus(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    var file = s.editors().current().filter(t -> !t.untitled()).map(t -> t.file());
+    out.add(
+        item("Mention the open file", new AgentMessage.MentionOpenFile())
+            .icon(Icons.FILE)
+            .enabled(file.isPresent()));
+    out.add(
+        item("Mention its problems", new AgentMessage.MentionProblems())
+            .icon(Icons.INFO)
+            .enabled(
+                file.map(f -> !s.lsp().problems().getOrDefault(f, List.of()).isEmpty())
+                    .orElse(false)));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "agent.new-session", "New session", new AgentMessage.NewSession())
+            .icon(Icons.PLUS));
+    return out;
+  }
+
+  /**
+   * What may be added for the agent: an MCP server, or the page of every server, skill and more.
+   */
+  private static List<MenuEntry<Message>> addToAgent() {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Add for the agent"));
+    out.add(item("MCP Server…", new SetupMessage.Add()).icon(Icons.SERVER));
+    out.add(
+        item("Skills & MCP…", new SettingsMessage.ShowAt(Setting.Section.SETUP))
+            .icon(Icons.SPARKLES));
+    return out;
+  }
+
+  /**
+   * How full the model's window is: the count against the window, the share and where the window's
+   * size comes from; then a new session, which starts with an empty window.
+   */
+  private static List<MenuEntry<Message>> usage(Studio s) {
+    var a = s.agent();
+    var use = ContextUse.of(a.session().usage(), a.model());
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Context"));
+    var line = item(use.line(), new MenuMessage.Close()).enabled(false);
+    out.add(
+        use.known()
+            ? line.detail(use.percent() + "% used · " + use.sourceLine())
+            : line.detail(use.sourceLine()));
+    out.add(MenuEntry.separator());
+    out.add(
+        command(s, "agent.new-session", "Start a new session", new AgentMessage.NewSession())
+            .icon(Icons.PLUS));
+    return out;
+  }
+
+  /** The modes the next request may run in, the one it runs in checked. */
+  private static List<MenuEntry<Message>> modes(Studio s) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Mode"));
+    var now = s.agent().mode();
+    for (var mode : Session.Mode.values()) {
+      out.add(
+          item(AgentView.modeName(mode), new AgentMessage.ModePicked(mode))
+              .icon(AgentView.modeIcon(mode))
+              .detail(AgentView.modeDetail(mode))
+              .checked(mode == now));
+    }
     return out;
   }
 

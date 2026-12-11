@@ -3,6 +3,7 @@ package lotus.studio.domain.menus;
 import java.nio.file.Path;
 import java.util.Objects;
 import lotus.api.Anchor;
+import lotus.studio.domain.agent.SessionHeader;
 
 /**
  * A right-click menu open over the window: where it opened and what it is about. Value type.
@@ -32,4 +33,40 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The title bar's Editor Layout menu: splitting the focused pane, or a preset layout. */
   public record Layout() implements Target {}
+
+  /** The composer's + menu: what the agent is told about, and a new session. */
+  public record Plus() implements Target {}
+
+  /** The composer's context ring: how full the model's window is, and a fresh session. */
+  public record Usage() implements Target {}
+
+  /** The modes the next request may run in, from the composer's mode chip. */
+  public record ModePick() implements Target {}
+
+  /** The Agent view header's + menu: an MCP server to add, or the Skills & MCP page. */
+  public record AddToAgent() implements Target {}
+
+  /** One of the Agent view header's popovers (ADR 0124): the switcher, Environment or "…". */
+  public record Header(SessionHeader.Pop pop) implements Target {
+    public Header {
+      Objects.requireNonNull(pop, "pop");
+    }
+  }
+
+  /**
+   * A session's row in the Agent view's sidebar: session {@code id} under {@code project}, open in
+   * this run when {@code live}, else kept on disk only.
+   */
+  public record SidebarRow(Path project, String id, boolean live) implements Target {
+    public SidebarRow {
+      Objects.requireNonNull(project, "project");
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** The Agent view sidebar's filter menu: All, Running, Needs me, Pinned. */
+  public record SidebarFilter() implements Target {}
+
+  /** The Agent view sidebar's Bots place: the bots, then New Bot. */
+  public record SidebarBots() implements Target {}
 }

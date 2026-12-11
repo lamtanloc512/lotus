@@ -27,8 +27,9 @@ import lotus.studio.domain.search.Search;
 
 /**
  * The sidebar's Search page, in the folder panel's place while shown: the query with its match
- * case, whole word and regular expression switches, the replacement with Replace All, a line on how
- * the search went, and the matches grouped by file, each file's row folding its matches and each
+ * case, whole word and regular expression switches, the replacement with Replace All, the files to
+ * include and to exclude (globs, Enter runs the query as in the query's field), a line on how the
+ * search went, and the matches grouped by file, each file's row folding its matches and each
  * match's row opening its file with the match selected. The rows are made once per set of results
  * ({@link #rows}, compared by identity) and placed only near what is in view, so a frame costs the
  * same at five matches and at five thousand. Pure view.
@@ -72,18 +73,13 @@ public final class SearchView {
             k.segment(
                 "Aa",
                 o.matchCase(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE),
-                Kit.Size.SM),
+                (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE)),
             k.segment(
-                "ab",
+                "Word",
                 o.wholeWord(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD),
-                Kit.Size.SM),
+                (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD)),
             k.segment(
-                ".*",
-                o.regex(),
-                (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX),
-                Kit.Size.SM));
+                ".*", o.regex(), (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX)));
     var replace =
         ui.row(
                 k.input(
@@ -99,19 +95,35 @@ public final class SearchView {
                     (Message) new ProjectSearchMessage.ReplaceAll(),
                     Kit.Variant.SECONDARY,
                     Kit.Size.SM))
-            .gap(t.space(1))
+            .gap(t.space(2))
             .align(Align.CENTER);
+    var include =
+        k.input(p.include(), "Files to include", ProjectSearchMessage.Include::new, Kit.Size.SM)
+            .width(0)
+            .grow(1);
+    var exclude =
+        k.input(p.exclude(), "Files to exclude", ProjectSearchMessage.Exclude::new, Kit.Size.SM)
+            .width(0)
+            .grow(1);
     var head =
         ui.column(
                 ui.row(query).onKey("enter", (Message) new ProjectSearchMessage.Run()),
                 ui.row(options),
                 replace,
+                ui.column(
+                        k.text("files to include", Type.XS).color(t.mutedForeground()),
+                        ui.row(include).onKey("enter", (Message) new ProjectSearchMessage.Run()))
+                    .gap(t.space(1)),
+                ui.column(
+                        k.text("files to exclude", Type.XS).color(t.mutedForeground()),
+                        ui.row(exclude).onKey("enter", (Message) new ProjectSearchMessage.Run()))
+                    .gap(t.space(1)),
                 k.text(ProjectSearchRules.summary(p), Type.XS)
                     .color(
                         p.phase() instanceof Phase.Failed ? t.destructive() : t.mutedForeground())
-                    .maxLines(2))
+                    .maxLines(1))
             .gap(t.space(2))
-            .padding(Insets.symmetric(t.space(1), t.space(2)));
+            .padding(Insets.symmetric(t.space(1), t.space(3)));
     var list =
         ui.column(rows(p, s.folder().root(), k))
             .padding(Insets.symmetric(t.space(1), t.space(1)))

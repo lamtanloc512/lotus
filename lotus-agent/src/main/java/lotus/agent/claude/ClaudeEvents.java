@@ -265,10 +265,112 @@ public final class ClaudeEvents {
    */
   public static List<Event> parse(String line, Path root) {
     var tree = Control.tree(line);
+    return tree.isEmpty() ? List.of() : parse(tree.get(), root);
+  }
+
+  /**
+   * The model calls being streamed (ADR 0125), one per stream: the session's own ({@code ""}) and
+   * each sub-agent's, by the {@code parent_tool_use_id} its lines name. A value; {@link #read}
+   * gives the next.
+   *
+   * @param open each stream's call that has begun and not ended
+   */
+  public record Streams(Map<String, AgentEvent.Call> open) {
+
+    /** No call open. */
+    public static final Streams NONE = new Streams(Map.of());
+
+    public Streams {
+      open = Map.copyOf(open);
+    }
+
+    Streams with(String stream, AgentEvent.Call call) {
+      var next = new LinkedHashMap<>(open);
+      if (call == null) {
+        next.remove(stream);
+      } else {
+        next.put(stream, call);
+      }
+      return new Streams(next);
+    }
+  }
+
+  /** One line read with {@link #read}: the streams after it, and the events it carries. */
+  public record Read(Streams next, List<Event> events) {
+    public Read {
+      Objects.requireNonNull(next, "next");
+      events = List.copyOf(events);
+    }
+  }
+
+  /**
+   * What {@code line}, received at {@code at} (milliseconds since 1970, read where the runner took
+   * the line), carries after {@code streams}: as {@link #parse}, and from the {@code stream_event}
+   * lines of {@code --include-partial-messages} each model call as an {@link AgentEvent.Call} when
+   * its {@code message_stop} comes. Its id is the message's; its context and cached part are {@code
+   * message_start}'s usage, its output {@code message_delta}'s, its first token the receipt of its
+   * first content block and its last the receipt of {@code message_stop}. Claude Code does not say
+   * when it sent the request, so a call has no beginning. Pure.
+   */
+  public static Read read(Streams streams, String line, Path root, long at) {
+    var tree = Control.tree(line);
     if (tree.isEmpty()) {
-      return List.of();
+      return new Read(streams, List.of());
     }
     var e = tree.get();
+    if (!e.path("type").asText().equals("stream_event")) {
+      return new Read(streams, parse(e, root));
+    }
+    try {
+      return streamed(streams, e, at);
+    } catch (RuntimeException ex) { // a field of an unexpected shape: the line means nothing
+      return new Read(streams, List.of());
+    }
+  }
+
+  private static Read streamed(Streams streams, JsonNode e, long at) {
+    var parent = e.path("parent_tool_use_id");
+    var stream = parent.isTextual() ? parent.asText() : "";
+    var event = e.path("event");
+    var open = streams.open().get(stream);
+    return switch (event.path("type").asText()) {
+      case "message_start" -> {
+        var message = event.path("message");
+        var usage = message.path("usage");
+        var call = AgentEvent.Call.of(message.path("id").asText(""));
+        if (usage.isObject()) {
+          call =
+              call.tokens(
+                  context(usage), usage.path("cache_read_input_tokens").asInt(0), call.output());
+        }
+        yield new Read(streams.with(stream, call), List.of());
+      }
+      case "content_block_start", "content_block_delta" ->
+          open == null || open.first() > 0 || at <= 0
+              ? new Read(streams, List.of())
+              : new Read(
+                  streams.with(stream, open.times(open.began(), at, open.last())), List.of());
+      case "message_delta" -> {
+        var output = event.path("usage").path("output_tokens");
+        yield open == null || !output.canConvertToInt()
+            ? new Read(streams, List.of())
+            : new Read(
+                streams.with(stream, open.tokens(open.context(), open.cached(), output.asInt())),
+                List.of());
+      }
+      case "message_stop" ->
+          open == null
+              ? new Read(streams, List.of())
+              : new Read(
+                  streams.with(stream, null),
+                  within(
+                      e,
+                      List.of(new Agent(open.times(open.began(), open.first(), Math.max(0, at))))));
+      default -> new Read(streams, List.of());
+    };
+  }
+
+  private static List<Event> parse(JsonNode e, Path root) {
     try {
       return switch (e.path("type").asText()) {
         case "system" ->
@@ -366,10 +468,14 @@ public final class ClaudeEvents {
     }
     var usage = message.path("usage");
     if (usage.isObject()) { // a sub-agent's is its own window (within, below)
-      out.add(
-          new Agent(
-              new AgentEvent.Usage(
-                  context(usage), usage.path("cache_read_input_tokens").asInt(0), 0, 0)));
+      int cached = usage.path("cache_read_input_tokens").asInt(0);
+      out.add(new Agent(new AgentEvent.Usage(context(usage), cached, 0, 0)));
+      var call = message.path("id").asText("");
+      if (!call.isEmpty()) { // its output here is a count from the call's start, not its total
+        out.add(
+            new Agent(
+                AgentEvent.Call.of(call).tokens(context(usage), cached, AgentEvent.Call.UNKNOWN)));
+      }
     }
     return out;
   }
