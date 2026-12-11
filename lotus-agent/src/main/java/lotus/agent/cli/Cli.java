@@ -129,10 +129,13 @@ public final class Cli {
             .orElse(Session.start("cli", a.mode()));
     var message = session.items().isEmpty() ? request : Replay.message(session, request);
     var events = new ArrayList<AgentEvent>();
+    var times = new ArrayList<Long>();
+    long sent = System.currentTimeMillis();
     var finished = new AgentEvent.Finished[1];
     Consumer<AgentEvent> emit =
         e -> {
           events.add(e);
+          times.add(System.currentTimeMillis());
           if (e instanceof AgentEvent.Finished f) {
             finished[0] = f;
           }
@@ -161,9 +164,9 @@ public final class Cli {
       }
     }
     if (a.session().isPresent()) {
-      var s = session.ask(request);
-      for (var e : events) {
-        s = Session.apply(s, e);
+      var s = session.ask(request).sent(sent);
+      for (int i = 0; i < events.size(); i++) {
+        s = Session.apply(s, events.get(i), times.get(i));
       }
       Files.writeString(
           a.session().get(),

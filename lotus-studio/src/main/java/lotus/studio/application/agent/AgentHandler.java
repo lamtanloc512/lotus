@@ -333,6 +333,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentEvent.Usage(var context, var cached, var output, var window) -> false;
       case AgentEvent.Limits(var backend, var limits) -> false;
       case AgentEvent.Spent(var dollars) -> false;
+      case AgentEvent.Call call -> false;
       case AgentEvent.Note(var text) -> false;
       case AgentEvent.Model(var model) -> false;
       case AgentEvent.Status(var text) -> false;

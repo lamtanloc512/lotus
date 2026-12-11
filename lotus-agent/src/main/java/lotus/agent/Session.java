@@ -26,6 +26,14 @@ import java.util.function.Predicate;
  * back when the turn ends), so it is never lost and never read twice, and steers keep the order
  * they were sent in.
  *
+ * <p>Times (ADR 0125, {@code SessionTimesLawsTest}): {@link #times} holds one {@link Stamp} per
+ * item, at the same index. A stamp comes only from the time given with the event ({@link
+ * #apply(Session, AgentEvent, long)}), read by the shell where the event was received, never from a
+ * clock here; an item added by an event begins at that time, a tool call ends at its result's, and
+ * an event given no time ({@code 0}) stamps nothing. A stamp never changes while its item stays the
+ * same instance, so what is kept by an item's identity (a saved block, a derived view) sees every
+ * new time.
+ *
  * @param id stable id, also the agent library's session id
  * @param title what the list shows: a name set by the user or the start of the first request
  * @param items the transcript, oldest first
@@ -37,6 +45,8 @@ import java.util.function.Predicate;
  * @param usage how much of the model's context the last call used, and the tokens written so far
  * @param backend the conversation as the backend that runs it knows it ({@link Backend#NONE} when
  *     none does)
+ * @param times when each item began and ended, at the item's index ({@link Stamp#NONE} where not
+ *     recorded); a shorter list is filled with {@link Stamp#NONE}, a longer one cut to the items
  */
 public record Session(
     String id,
@@ -47,7 +57,8 @@ public record Session(
     Map<String, FileChange> changes,
     Mode mode,
     Usage usage,
-    Backend backend) {
+    Backend backend,
+    List<Stamp> times) {
 
   private static final String UNTITLED = "New session";
 
@@ -75,6 +86,59 @@ public record Session(
     public boolean known() {
       return !name.isEmpty() && !id.isEmpty();
     }
+  }
+
+  /**
+   * When an item began and, for a tool call or a sub-agent, ended: milliseconds since 1970 as the
+   * shell read them where the event was received, {@code 0} where not recorded (a session saved
+   * before format 9, an event given no time).
+   */
+  public record Stamp(long began, long ended) {
+
+    /** Nothing recorded. */
+    public static final Stamp NONE = new Stamp(0, 0);
+
+    public Stamp {
+      began = Math.max(0, began);
+      ended = Math.max(0, ended);
+    }
+
+    /** Began at {@code at}; {@link #NONE} when {@code at} is not a time. */
+    public static Stamp at(long at) {
+      return at > 0 ? new Stamp(at, 0) : NONE;
+    }
+
+    /** This stamp ended at {@code at}; itself when {@code at} is not a time. */
+    public Stamp ending(long at) {
+      return at > 0 ? new Stamp(began, at) : this;
+    }
+
+    /** When it began, if recorded. */
+    public Optional<Long> start() {
+      return began > 0 ? Optional.of(began) : Optional.empty();
+    }
+
+    /** When it ended, if recorded. */
+    public Optional<Long> end() {
+      return ended > 0 ? Optional.of(ended) : Optional.empty();
+    }
+  }
+
+  /**
+   * This session with no time recorded for any item: as read from a file older than format 9, and
+   * in tests and benchmarks that do not read times.
+   */
+  public Session(
+      String id,
+      String title,
+      List<Item> items,
+      Phase phase,
+      String reply,
+      Map<String, FileChange> changes,
+      Mode mode,
+      Usage usage,
+      Backend backend) {
+    this(id, title, items, phase, reply, changes, mode, usage, backend, List.of());
   }
 
   /**
@@ -163,6 +227,24 @@ public record Session(
     Objects.requireNonNull(mode, "mode");
     Objects.requireNonNull(usage, "usage");
     Objects.requireNonNull(backend, "backend");
+    times = fit(Seq.copyOf(times), items.size());
+  }
+
+  /** {@code times} cut or filled with {@link Stamp#NONE} to {@code n}. */
+  private static Seq<Stamp> fit(Seq<Stamp> times, int n) {
+    if (times.size() > n) {
+      return times.dropLast(times.size() - n);
+    }
+    var out = times;
+    while (out.size() < n) {
+      out = out.plus(Stamp.NONE);
+    }
+    return out;
+  }
+
+  /** When item {@code index} began and ended. */
+  public Stamp stamp(int index) {
+    return times.get(index);
   }
 
   /** Where the session is. */
@@ -297,6 +379,17 @@ public record Session(
     }
   }
 
+  /**
+   * One call to the model, not shown in the conversation: what its backend reported of it ({@link
+   * AgentEvent.Call}), in the step it belongs to, where its report arrived. A call reported in
+   * pieces is one item, its pieces merged.
+   */
+  public record Call(AgentEvent.Call call) implements Item {
+    public Call {
+      Objects.requireNonNull(call, "call");
+    }
+  }
+
   /** Where a sub-agent is. */
   public enum AgentState {
     /** Working, or waiting for the user's answer. */
@@ -372,7 +465,7 @@ public record Session(
     var clean = name.strip();
     return clean.isEmpty() || clean.equals(title)
         ? this
-        : new Session(id, clean, items, phase, reply, changes, mode, usage, backend);
+        : new Session(id, clean, items, phase, reply, changes, mode, usage, backend, times);
   }
 
   /** This session with the user's {@code request} added and the agent running. */
@@ -383,7 +476,7 @@ public record Session(
         UNTITLED.equals(title) && items.stream().noneMatch(i -> i instanceof User)
             ? titleOf(request)
             : title;
-    return new Session(id, name, list, Phase.RUNNING, "", changes, mode, usage, backend);
+    return new Session(id, name, list, Phase.RUNNING, "", changes, mode, usage, backend, times);
   }
 
   /**
@@ -399,7 +492,7 @@ public record Session(
     }
     var list = new ArrayList<>(items);
     list.add(new Steer("steer-" + items.size(), request, false));
-    return new Session(id, title, list, phase, reply, changes, mode, usage, backend);
+    return new Session(id, title, list, phase, reply, changes, mode, usage, backend, times);
   }
 
   /**
@@ -429,7 +522,7 @@ public record Session(
     }
     int keep = items.size() - tail.size() + from;
     return new Unsent(
-        new Session(id, title, items.subList(0, keep), phase, reply, changes, mode, usage, backend),
+        new Session(id, title, items.subList(0, keep), phase, reply, changes, mode, usage, backend, times),
         tail.subList(from, tail.size()).stream().map(Steer::text).toList());
   }
 
@@ -439,6 +532,15 @@ public record Session(
    * back.
    */
   public static Unsent end(Session s, AgentEvent.Finished end) {
+    return end(s, end, 0);
+  }
+
+  /**
+   * {@code s} after its turn ended with {@code end} received at {@code at} (milliseconds since
+   * 1970, {@code 0} when not read), and the steers the model never read ({@link #end(Session,
+   * AgentEvent.Finished)}).
+   */
+  public static Unsent end(Session s, AgentEvent.Finished end, long at) {
     var tail = s.waiting();
     var base =
         tail.isEmpty()
@@ -452,13 +554,44 @@ public record Session(
                 s.changes,
                 s.mode,
                 s.usage,
-                s.backend);
-    return new Unsent(step(base, end), tail.stream().map(Steer::text).toList());
+                s.backend,
+                s.times);
+    return new Unsent(step(base, end, at), tail.stream().map(Steer::text).toList());
+  }
+
+  /**
+   * This session with its newest request sent at {@code at} (milliseconds since 1970, read by the
+   * shell when the run began): the request's stamp, when it has none yet. Itself when {@code at} is
+   * not a time or the request is stamped already.
+   */
+  public Session sent(long at) {
+    if (at <= 0) {
+      return this;
+    }
+    for (int i = items.size() - 1; i >= 0; i--) {
+      if (items.get(i) instanceof User u) {
+        if (times.get(i).began() > 0) {
+          return this;
+        }
+        return new Session(
+            id,
+            title,
+            Seq.copyOf(items).with(i, new User(u.text())),
+            phase,
+            reply,
+            changes,
+            mode,
+            usage,
+            backend,
+            Seq.copyOf(times).with(i, Stamp.at(at)));
+      }
+    }
+    return this;
   }
 
   /** This session in {@code m}. */
   public Session mode(Mode m) {
-    return new Session(id, title, items, phase, reply, changes, m, usage, backend);
+    return new Session(id, title, items, phase, reply, changes, m, usage, backend, times);
   }
 
   /**
@@ -476,14 +609,14 @@ public record Session(
             default -> item;
           });
     }
-    return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage, backend);
+    return new Session(id, title, list, Phase.RUNNING, "", changes, mode, usage, backend, times);
   }
 
   /**
    * This session working, as on a turn its agent started by itself: busy, with no reply to answer.
    */
   public Session working() {
-    return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage, backend);
+    return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage, backend, times);
   }
 
   /**
@@ -500,10 +633,10 @@ public record Session(
     for (var item : items) {
       list.add(
           item instanceof SubAgent a && a.state() == AgentState.BACKGROUND
-              ? update(a, AgentEvent.SubAgent.state(a.id(), AgentState.STOPPED))
+              ? update(a, AgentEvent.SubAgent.state(a.id(), AgentState.STOPPED), 0)
               : item);
     }
-    return new Session(id, title, list, phase, reply, changes, mode, usage, backend);
+    return new Session(id, title, list, phase, reply, changes, mode, usage, backend, times);
   }
 
   /** A second later: every sub-agent that is working, at any depth, has worked one second more. */
@@ -528,7 +661,7 @@ public record Session(
                   a.session().tick())
               : item);
     }
-    return new Session(id, title, list, phase, reply, changes, mode, usage, backend);
+    return new Session(id, title, list, phase, reply, changes, mode, usage, backend, times);
   }
 
   /** Sub-agent {@code agent} of this session, at any depth. */
@@ -554,7 +687,7 @@ public record Session(
 
   /** This session while the model sums it up: busy, so nothing is sent meanwhile. */
   public Session compacting() {
-    return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage, backend);
+    return new Session(id, title, items, Phase.RUNNING, "", changes, mode, usage, backend, times);
   }
 
   /**
@@ -563,7 +696,7 @@ public record Session(
    */
   public Session compacted(String summary) {
     var done = summedUp(summary, items.size());
-    return new Session(id, title, done.items, Phase.IDLE, "", changes, mode, done.usage, backend);
+    return new Session(id, title, done.items, Phase.IDLE, "", changes, mode, done.usage, backend, done.times);
   }
 
   /**
@@ -573,9 +706,13 @@ public record Session(
    * taken in without stopping anything.
    */
   public Session summedUp(String summary, int upTo) {
+    int at = Math.clamp(upTo, 0, items.size());
     var list = new ArrayList<>(items);
-    list.add(Math.clamp(upTo, 0, items.size()), new Summary(summary));
-    return new Session(id, title, list, phase, reply, changes, mode, usage.forgotten(), backend);
+    list.add(at, new Summary(summary));
+    var stamps = new ArrayList<>(times);
+    stamps.add(at, Stamp.NONE);
+    return new Session(
+        id, title, list, phase, reply, changes, mode, usage.forgotten(), backend, stamps);
   }
 
   /**
@@ -589,7 +726,10 @@ public record Session(
     }
     var list = new ArrayList<>(items);
     list.remove(at);
-    return new Session(id, title, list, phase, reply, changes, mode, usage.forgotten(), backend);
+    var stamps = new ArrayList<>(times);
+    stamps.remove(at);
+    return new Session(
+        id, title, list, phase, reply, changes, mode, usage.forgotten(), backend, stamps);
   }
 
   /**
@@ -606,7 +746,8 @@ public record Session(
         changes,
         mode,
         usage,
-        backend);
+        backend,
+        times);
   }
 
   /** The calls waiting for the user's answer, its own and its sub-agents'. */
@@ -646,17 +787,27 @@ public record Session(
   }
 
   /**
-   * {@code s} after {@code event}. Pure. Steers still waiting stay last whatever the turn adds; the
-   * end of the turn drops them ({@link #end} says which), and {@link AgentEvent.Steered} marks them
-   * read, in order.
+   * {@code s} after {@code event}, with no time given: nothing is stamped ({@link #apply(Session,
+   * AgentEvent, long)} with {@code 0}).
    */
   public static Session apply(Session s, AgentEvent event) {
+    return apply(s, event, 0);
+  }
+
+  /**
+   * {@code s} after {@code event}, received at {@code at} (milliseconds since 1970, as the shell
+   * read its clock when the event arrived; {@code 0}: not read). Pure: the time comes only from
+   * {@code at}. Steers still waiting stay last whatever the turn adds; the end of the turn drops
+   * them ({@link #end} says which), and {@link AgentEvent.Steered} marks them read, in order, each
+   * stamped with the time it was read when it has none.
+   */
+  public static Session apply(Session s, AgentEvent event, long at) {
     Objects.requireNonNull(s, "s");
     Objects.requireNonNull(event, "event");
     var tail = s.waiting();
     switch (event) {
       case AgentEvent.Finished f -> {
-        return end(s, f).session();
+        return end(s, f, at).session();
       }
       case AgentEvent.Steered(var steer) -> {
         int upTo = -1;
@@ -667,19 +818,24 @@ public record Session(
           return s;
         }
         var list = Seq.copyOf(s.items);
-        int at = list.size() - tail.size();
+        var times = Seq.copyOf(s.times);
+        int from = list.size() - tail.size();
         for (int i = 0; i <= upTo; i++) {
           var st = tail.get(i);
-          list = list.with(at + i, new Steer(st.id(), st.text(), true));
+          list = list.with(from + i, new Steer(st.id(), st.text(), true));
+          if (times.get(from + i).began() == 0 && at > 0) {
+            times = times.with(from + i, Stamp.at(at));
+          }
         }
         return new Session(
-            s.id, s.title, list, s.phase, s.reply, s.changes, s.mode, s.usage, s.backend);
+            s.id, s.title, list, s.phase, s.reply, s.changes, s.mode, s.usage, s.backend, times);
       }
       default -> {}
     }
     if (tail.isEmpty()) {
-      return step(s, event);
+      return step(s, event, at);
     }
+    int kept = s.items.size() - tail.size();
     var base =
         new Session(
             s.id,
@@ -690,11 +846,14 @@ public record Session(
             s.changes,
             s.mode,
             s.usage,
-            s.backend);
-    var next = step(base, event);
+            s.backend,
+            s.times);
+    var next = step(base, event, at);
     var list = Seq.copyOf(next.items);
-    for (var steer : tail) {
-      list = list.plus(steer);
+    var times = Seq.copyOf(next.times);
+    for (int i = 0; i < tail.size(); i++) {
+      list = list.plus(tail.get(i));
+      times = times.plus(s.times.get(kept + i));
     }
     return new Session(
         next.id,
@@ -705,17 +864,20 @@ public record Session(
         next.changes,
         next.mode,
         next.usage,
-        next.backend);
+        next.backend,
+        times);
   }
 
-  /** {@code s}, which has no steer waiting, after {@code event}. */
-  private static Session step(Session s, AgentEvent event) {
+  /** {@code s}, which has no steer waiting, after {@code event} received at {@code at}. */
+  private static Session step(Session s, AgentEvent event, long at) {
     if (event instanceof AgentEvent.Status
         || event instanceof AgentEvent.Steered
         || event instanceof AgentEvent.Limits) {
       return s; // what the backend is doing now is shown while it lasts, never kept
     }
     var items = Seq.copyOf(s.items());
+    var times = Seq.copyOf(s.times());
+    var now = Stamp.at(at);
     var phase = s.phase();
     var reply = s.reply();
     Map<String, FileChange> changes = s.changes();
@@ -728,6 +890,7 @@ public record Session(
           items = items.with(last, new Reply(block, r.text() + delta));
         } else if (!delta.isEmpty()) {
           items = items.plus(new Reply(block, delta));
+          times = times.plus(now);
         }
       }
       case AgentEvent.Thinking(var block, var delta) -> {
@@ -736,19 +899,21 @@ public record Session(
           items = items.with(last, new Thought(block, r.text() + delta));
         } else if (!delta.isEmpty()) {
           items = items.plus(new Thought(block, delta));
+          times = times.plus(now);
         }
       }
       case AgentEvent.ToolCall(var call, var name, var input, var path) -> {
-        int at = lastIndex(items, i -> i instanceof Tool t && t.call().equals(call));
+        int found = lastIndex(items, i -> i instanceof Tool t && t.call().equals(call));
         var tool = new Tool(call, name, input, path, ToolState.RUNNING, "");
-        if (at >= 0) {
-          items = items.with(at, tool);
+        if (found >= 0) {
+          items = items.with(found, tool);
         } else {
           items = items.plus(tool);
+          times = times.plus(now);
         }
       }
       case AgentEvent.ToolResult(var call, var output, var outcome) -> {
-        int at = lastIndex(items, i -> i instanceof Tool t && t.call().equals(call));
+        int found = lastIndex(items, i -> i instanceof Tool t && t.call().equals(call));
         var state =
             switch (outcome) {
               case DONE -> ToolState.DONE;
@@ -756,8 +921,9 @@ public record Session(
               case DENIED -> ToolState.DENIED;
             };
         int agent = lastIndex(items, i -> i instanceof SubAgent a && a.id().equals(call));
-        if (at >= 0) {
-          items = items.with(at, ((Tool) items.get(at)).with(state, output));
+        if (found >= 0) {
+          items = items.with(found, ((Tool) items.get(found)).with(state, output));
+          times = times.with(found, times.get(found).ending(at));
         } else if (agent
             >= 0) { // the call that ran a sub-agent (Claude Code's Task) gave its answer
           var sub = (SubAgent) items.get(agent);
@@ -775,10 +941,12 @@ public record Session(
                         case FAILED -> AgentState.FAILED;
                         case DENIED -> AgentState.STOPPED;
                       },
-                      outcome == AgentEvent.Outcome.FAILED ? output : ""));
+                      outcome == AgentEvent.Outcome.FAILED ? output : ""),
+                  at);
           items =
               items.with(
-                  agent, outcome == AgentEvent.Outcome.DONE ? reported(ended, output) : ended);
+                  agent, outcome == AgentEvent.Outcome.DONE ? reported(ended, output, at) : ended);
+          times = times.with(agent, times.get(agent).ending(at));
         }
       }
       case AgentEvent.Approval(var id, var calls) -> {
@@ -787,7 +955,7 @@ public record Session(
             case Tool t when calls.contains(t.call()) ->
                 items = items.with(i, t.with(ToolState.ASKING, t.output()));
             case SubAgent a when a.session().calls(calls) ->
-                items = items.with(i, a.session(apply(a.session(), event)));
+                items = items.with(i, a.session(apply(a.session(), event, at)));
             default -> {}
           }
         }
@@ -795,57 +963,85 @@ public record Session(
         reply = id;
       }
       case AgentEvent.SubAgent e -> {
-        int at = holder(items, e.id());
-        if (at < 0) {
-          items = items.plus(update(fresh(e.id(), s.mode()), e));
+        int found = holder(items, e.id());
+        if (found < 0) {
+          items = items.plus(update(fresh(e.id(), s.mode()), e, at));
+          times = times.plus(ends(e.state()) ? now.ending(at) : now);
         } else {
-          var a = (SubAgent) items.get(at);
-          items =
-              items.with(
-                  at, a.id().equals(e.id()) ? update(a, e) : a.session(apply(a.session(), e)));
+          var a = (SubAgent) items.get(found);
+          var next = a.id().equals(e.id()) ? update(a, e, at) : a.session(apply(a.session(), e, at));
+          items = items.with(found, next);
+          if (a.id().equals(e.id()) && ends(e.state()) && !ends(a.state())) {
+            times = times.with(found, times.get(found).ending(at));
+          }
         }
       }
       case AgentEvent.Within(var agent, var inner) -> {
-        int at = holder(items, agent);
-        if (at < 0) { // heard of only now: it joins where the agent is
+        int found = holder(items, agent);
+        if (found < 0) { // heard of only now: it joins where the agent is
           items = items.plus(fresh(agent, s.mode()));
-          at = items.size() - 1;
+          times = times.plus(now);
+          found = items.size() - 1;
         }
-        var a = (SubAgent) items.get(at);
-        items =
-            items.with(
-                at,
-                !a.id().equals(agent)
-                    ? a.session(apply(a.session(), event))
-                    : inner instanceof AgentEvent.Text(var block, var text) && block.equals(REPORT)
-                        ? reported(a, text)
-                        : enter(a, inner));
+        var a = (SubAgent) items.get(found);
+        var next =
+            !a.id().equals(agent)
+                ? a.session(apply(a.session(), event, at))
+                : inner instanceof AgentEvent.Text(var block, var text) && block.equals(REPORT)
+                    ? reported(a, text, at)
+                    : enter(a, inner, at);
+        items = items.with(found, next);
+        if (a.id().equals(agent) && ends(next.state()) && !ends(a.state())) {
+          times = times.with(found, times.get(found).ending(at));
+        }
         // what the sub-agent changed is this session's change too, and what it asks pauses this
         // session
         if (inner instanceof AgentEvent.Approval(var id, var _)) {
           phase = Phase.ASKING;
           reply = id;
         }
-        var next =
+        var after =
             new Session(
-                s.id(), s.title(), items, phase, reply, changes, s.mode(), usage, s.backend);
-        return inner instanceof AgentEvent.FileChanged ? apply(next, inner) : next;
+                s.id(),
+                s.title(),
+                items,
+                phase,
+                reply,
+                changes,
+                s.mode(),
+                usage,
+                s.backend,
+                times);
+        return inner instanceof AgentEvent.FileChanged ? apply(after, inner, at) : after;
       }
       case AgentEvent.Usage call -> usage = usage.after(call);
+      case AgentEvent.Call call -> {
+        int found = call.id().isEmpty() ? -1 : call(items, call.id());
+        if (found >= 0) {
+          items = items.with(found, new Call(((Call) items.get(found)).call().merge(call)));
+        } else {
+          items = items.plus(new Call(call));
+          times = times.plus(now);
+        }
+      }
       case AgentEvent.Backend(var name, var known) -> backend = new Backend(name, known);
-      case AgentEvent.Note(var text) -> items = items.plus(new Notice(text, false));
+      case AgentEvent.Note(var text) -> {
+        items = items.plus(new Notice(text, false));
+        times = times.plus(now);
+      }
       case AgentEvent.Todos(var todos) -> {
-        int at = -1; // this request's plan, if it has one already
+        int found = -1; // this request's plan, if it has one already
         for (int i = items.size() - 1; i >= 0 && !(items.get(i) instanceof User); i--) {
           if (items.get(i) instanceof Plan) {
-            at = i;
+            found = i;
             break;
           }
         }
-        if (at >= 0) {
-          items = items.with(at, new Plan(todos));
+        if (found >= 0) {
+          items = items.with(found, new Plan(todos));
         } else {
           items = items.plus(new Plan(todos));
+          times = times.plus(now);
         }
       }
       case AgentEvent.FileChanged(var path, var before, var after) -> {
@@ -855,6 +1051,7 @@ public record Session(
         }
         if (!kept) {
           items = items.plus(new Checkpoint(path, before));
+          times = times.plus(now);
         }
         var edited = new LinkedHashMap<>(changes);
         var first = edited.containsKey(path) ? edited.get(path).before() : before;
@@ -878,6 +1075,7 @@ public record Session(
                     t.with(
                         stopped ? ToolState.DENIED : ToolState.FAILED,
                         stopped ? "Stopped" : t.output()));
+            times = times.with(i, times.get(i).ending(at));
           } else if (items.get(i) instanceof SubAgent a
               && (a.state() == AgentState.RUNNING
                   || a.state() == AgentState.WAITING
@@ -891,19 +1089,43 @@ public record Session(
                             a.id(),
                             stopped
                                 ? AgentState.STOPPED
-                                : error.isEmpty() ? AgentState.DONE : AgentState.FAILED)));
+                                : error.isEmpty() ? AgentState.DONE : AgentState.FAILED),
+                        at));
+            times = times.with(i, times.get(i).ending(at));
           }
         }
         if (stopped) {
           items = items.plus(new Notice("Stopped", false));
+          times = times.plus(now);
         } else if (!error.isEmpty()) {
           items = items.plus(new Notice(error, true));
+          times = times.plus(now);
         }
         phase = Phase.IDLE;
         reply = "";
       }
     }
-    return new Session(s.id(), s.title(), items, phase, reply, changes, s.mode(), usage, backend);
+    return new Session(
+        s.id(), s.title(), items, phase, reply, changes, s.mode(), usage, backend, times);
+  }
+
+  /** Whether a sub-agent in {@code state} has ended. */
+  private static boolean ends(AgentState state) {
+    return state == AgentState.DONE || state == AgentState.FAILED || state == AgentState.STOPPED;
+  }
+
+  /** The index of call {@code id} among {@code items} of the turn that is open, or -1. */
+  private static int call(List<Item> items, String id) {
+    for (int i = items.size() - 1; i >= 0; i--) {
+      var item = items.get(i);
+      if (item instanceof Call c && c.call().id().equals(id)) {
+        return i;
+      }
+      if (item instanceof User) {
+        return -1;
+      }
+    }
+    return -1;
   }
 
   /**
@@ -984,7 +1206,7 @@ public record Session(
         earlier.stream().noneMatch(i -> i instanceof User) && title.equals(titleOf(request.text()))
             ? UNTITLED
             : title;
-    var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage, Backend.NONE);
+    var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage, Backend.NONE, times);
     return new Rewind(back, request.text(), files);
   }
 
@@ -999,7 +1221,7 @@ public record Session(
     } else {
       map.put(change.path(), change);
     }
-    return new Session(id, title, items, phase, reply, map, mode, usage, backend);
+    return new Session(id, title, items, phase, reply, map, mode, usage, backend, times);
   }
 
   /**
@@ -1009,7 +1231,7 @@ public record Session(
    */
   public Session forgotten() {
     return backend.known()
-        ? new Session(id, title, items, phase, reply, changes, mode, usage, Backend.NONE)
+        ? new Session(id, title, items, phase, reply, changes, mode, usage, Backend.NONE, times)
         : this;
   }
 
@@ -1022,7 +1244,8 @@ public record Session(
     Objects.requireNonNull(name, "name");
     return name.isEmpty() || backend.name().equals(name)
         ? this
-        : new Session(id, title, items, phase, reply, changes, mode, usage, new Backend(name, ""));
+        : new Session(
+            id, title, items, phase, reply, changes, mode, usage, new Backend(name, ""), times);
   }
 
   /**
@@ -1044,7 +1267,7 @@ public record Session(
    * {@code a} after {@code e}: fields it names replace the known ones, and its own session follows
    * the state; a sub-agent that finished or failed and is then closed stays finished or failed.
    */
-  private static SubAgent update(SubAgent a, AgentEvent.SubAgent e) {
+  private static SubAgent update(SubAgent a, AgentEvent.SubAgent e, long at) {
     var child = a.session();
     if (e.state() == AgentState.STOPPED
         && (a.state() == AgentState.DONE || a.state() == AgentState.FAILED)) {
@@ -1064,7 +1287,8 @@ public record Session(
                   e.state() != AgentState.FAILED
                       ? ""
                       : e.error().isBlank() ? "The subagent failed" : e.error(),
-                  e.state() == AgentState.STOPPED));
+                  e.state() == AgentState.STOPPED),
+              at);
     }
     return new SubAgent(
         a.id(),
@@ -1087,21 +1311,21 @@ public record Session(
    * call) answers with them, so its card shows the report and {@link Replay} carries it. One that
    * said something keeps its own words.
    */
-  private static SubAgent reported(SubAgent a, String report) {
+  private static SubAgent reported(SubAgent a, String report, long at) {
     var child = a.session();
     if (report.isBlank()
         || child.items().stream().anyMatch(i -> i instanceof Reply r && !r.text().isBlank())) {
       return a;
     }
-    return a.session(apply(child, new AgentEvent.Text(REPORT, report)));
+    return a.session(apply(child, new AgentEvent.Text(REPORT, report), at));
   }
 
   /** The block a sub-agent's report is kept under, from its call's result or its task's end. */
   public static final String REPORT = "report";
 
   /** {@code a} after an event of its own: its conversation goes on, and its end ends it. */
-  private static SubAgent enter(SubAgent a, AgentEvent inner) {
-    var child = apply(a.session(), inner);
+  private static SubAgent enter(SubAgent a, AgentEvent inner, long at) {
+    var child = apply(a.session(), inner, at);
     if (inner instanceof AgentEvent.Finished(var error, var stopped)) {
       return new SubAgent(
           a.id(),

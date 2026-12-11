@@ -23,10 +23,33 @@ class TokenUsageLawsTest {
   private static AgentEvent.Usage read(String params) throws Exception {
     var msg = JSON.readTree("{\"method\":\"thread/tokenUsage/updated\",\"params\":" + params + "}");
     var events = AppServerEvents.read(msg, "th1");
-    assertThat(events).hasSize(1);
+    assertThat(events).hasSizeBetween(1, 2);
     return ((AppServerEvents.Agent) events.getFirst()).event() instanceof AgentEvent.Usage u
         ? u
         : null;
+  }
+
+  private static List<AgentEvent.Call> calls(String params) throws Exception {
+    var msg = JSON.readTree("{\"method\":\"thread/tokenUsage/updated\",\"params\":" + params + "}");
+    return AppServerEvents.read(msg, "th1").stream()
+        .map(e -> ((AppServerEvents.Agent) e).event())
+        .filter(e -> e instanceof AgentEvent.Call)
+        .map(e -> (AgentEvent.Call) e)
+        .toList();
+  }
+
+  /**
+   * Each report is one model call (ADR 0125): {@code last}'s input as its context, its cached
+   * input and its output, and no times, which Codex does not report; the same report heard twice
+   * names the same call.
+   */
+  @Example
+  void eachReportIsOneCallWithItsOwnTokens() throws Exception {
+    var p = payload(31_000, 28_000, 700, 31_700, 258_400);
+    assertThat(calls(p))
+        .containsExactly(new AgentEvent.Call("codex-285300", 31_000, 28_000, 700, 0, 0, 0));
+    assertThat(calls(p)).isEqualTo(calls(p));
+    assertThat(calls(payload(0, 0, 0, 0, 1000))).isEmpty();
   }
 
   private static String payload(int input, int cached, int output, int total, int window) {

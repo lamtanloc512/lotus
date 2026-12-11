@@ -178,6 +178,7 @@ public final class AgentView {
               .padding(Insets.symmetric(t.space(1.5f), t.space(2)));
       case Session.Summary(var text) -> ui.column(k.muted("Earlier in this session: " + text));
       case Session.Checkpoint checkpoint -> ui.column();
+      case Session.Call call -> ui.column();
       case Session.SubAgent sub ->
           ui.column(
                   ui.row(k.text(sub.name(), Type.SM), ui.spacer(), k.muted(sub.state().name()))

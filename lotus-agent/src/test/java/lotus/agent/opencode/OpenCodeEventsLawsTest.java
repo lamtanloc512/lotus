@@ -200,7 +200,49 @@ class OpenCodeEventsLawsTest {
                 "\"tokens\":{\"input\":163,\"output\":3,\"reasoning\":0,\"cache\":{\"read\":9600,\"write\":0}},"
                     + "\"cost\":0.5"));
     assertThat(step.events())
-        .containsExactly(new AgentEvent.Usage(9763, 9600, 3, 0), new AgentEvent.Spent(0.5));
+        .containsExactly(
+            new AgentEvent.Usage(9763, 9600, 3, 0),
+            new AgentEvent.Call("", 9763, 9600, 3, 0, 0, 0),
+            new AgentEvent.Spent(0.5));
+  }
+
+  /**
+   * A step is one model call (ADR 0125): it begins at OpenCode's own {@code started}, its first
+   * token and its end are when their lines came, and its tokens are the step's.
+   */
+  @Example
+  void aStepIsOneTimedCall() {
+    var r = OpenCodeEvents.Reader.of("ses_a", "/w");
+    var started =
+        OpenCodeEvents.step(
+            r,
+            line(
+                "session.step.started",
+                "ses_a",
+                "\"assistantMessageID\":\"msg_1\",\"agent\":\"build\",\"started\":1700000000000"),
+            1_700_000_000_050L);
+    var first =
+        OpenCodeEvents.step(
+            started.next(),
+            line("session.step.first-token", "ses_a", "\"assistantMessageID\":\"msg_1\""),
+            1_700_000_000_800L);
+    var ended =
+        OpenCodeEvents.step(
+            first.next(),
+            line(
+                "session.step.ended",
+                "ses_a",
+                "\"assistantMessageID\":\"msg_1\",\"tokens\":{\"input\":163,\"output\":300,"
+                    + "\"reasoning\":0,\"cache\":{\"read\":9600,\"write\":0}},\"cost\":0"),
+            1_700_000_004_800L);
+    assertThat(started.events()).isEmpty();
+    assertThat(first.events()).isEmpty();
+    assertThat(ended.events())
+        .containsExactly(
+            new AgentEvent.Usage(9763, 9600, 300, 0),
+            new AgentEvent.Call(
+                "", 9763, 9600, 300, 1_700_000_000_000L, 1_700_000_000_800L, 1_700_000_004_800L));
+    assertThat(ended.next()).isEqualTo(r);
   }
 
   /** {@code provider/model} reads back as its two halves; anything else is OpenCode's default. */

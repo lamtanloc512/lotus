@@ -268,7 +268,13 @@ public final class AppServerEvents {
         }
         yield List.of(new Agent(new AgentEvent.Todos(todos)));
       }
-      case "thread/tokenUsage/updated" -> List.of(new Agent(usage(params.path("tokenUsage"))));
+      case "thread/tokenUsage/updated" -> {
+        var tokens = params.path("tokenUsage");
+        var call = call(tokens);
+        yield call.isEmpty()
+            ? List.of(new Agent(usage(tokens)))
+            : List.of(new Agent(usage(tokens)), new Agent(call.get()));
+      }
       case "turn/completed" -> {
         var turn = params.path("turn");
         yield switch (turn.path("status").asText("completed")) {
@@ -325,6 +331,26 @@ public final class AppServerEvents {
         clamp(last.path("cachedInputTokens").asLong(0)),
         clamp(output),
         clamp(tokenUsage.path("modelContextWindow").asLong(0)));
+  }
+
+  /**
+   * The model call a {@code thread/tokenUsage/updated} reports (ADR 0125): {@code last}'s input
+   * (cached part included) as its context, its cached input and its output. Codex says nothing of
+   * when the call ran, so it has no times. Its id is the thread's running total after it, so the
+   * same report heard twice is one call; nothing when {@code last} counted no tokens.
+   */
+  static Optional<AgentEvent.Call> call(JsonNode tokenUsage) {
+    var last = tokenUsage.path("last");
+    long input = last.path("inputTokens").asLong(0);
+    long output = last.path("outputTokens").asLong(0);
+    if (input <= 0 && output <= 0) {
+      return Optional.empty();
+    }
+    var total = tokenUsage.path("total").path("totalTokens").asLong(0);
+    return Optional.of(
+        AgentEvent.Call.of(total > 0 ? "codex-" + total : "")
+            .tokens(
+                clamp(input), clamp(last.path("cachedInputTokens").asLong(0)), clamp(output)));
   }
 
   private static int clamp(long n) {

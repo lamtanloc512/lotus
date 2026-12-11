@@ -170,7 +170,7 @@ class AgentsTest {
                   "Greeting.java",
                   "class Greeting {\n    String text = \"old\";\n}\n",
                   "class Greeting {\n    String text = \"new\";\n}\n"));
-      assertThat(s.items().getLast())
+      assertThat(s.items().stream().filter(i -> !(i instanceof Session.Call)).toList().getLast())
           .isInstanceOfSatisfying(
               Session.Reply.class, r -> assertThat(r.text()).isEqualTo("Done."));
     }

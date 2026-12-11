@@ -111,6 +111,71 @@ public sealed interface AgentEvent {
   }
 
   /**
+   * One call to the model, as its backend reports it (ADR 0125): the tokens it read and wrote and
+   * when it ran, each figure only when the backend gives it, never estimated (ADR 0031). A backend
+   * sends it beside {@link Usage}, which keeps the session's running totals; this one is kept in
+   * the transcript, in the step the call belongs to ({@link Session.Call}).
+   *
+   * <p>A call reported in pieces (Claude Code tells its tokens with each block and its end later)
+   * names the same {@code id} each time; {@link #merge} folds the pieces. Laws ({@code
+   * CallLawsTest}): {@link #merge} is associative, a call with nothing reported and no id is its
+   * identity on both sides, and a figure reported later wins over the same figure reported before.
+   *
+   * @param id the call's id at its backend (Claude's message id, AgentScope's reply id), or {@code
+   *     ""} when it has none: such a call is never merged with another
+   * @param context the tokens it read, cached or not, counted once ({@link #UNKNOWN}: not reported)
+   * @param cached the part of {@code context} served from the provider's cache ({@link #UNKNOWN}:
+   *     not reported)
+   * @param output the tokens it wrote ({@link #UNKNOWN}: not reported)
+   * @param began when the request went out, in milliseconds since 1970 ({@code 0}: not recorded)
+   * @param first when its first token came ({@code 0}: not recorded)
+   * @param last when its last token came ({@code 0}: not recorded)
+   */
+  record Call(String id, int context, int cached, int output, long began, long first, long last)
+      implements AgentEvent {
+
+    /** A token count the backend did not report. */
+    public static final int UNKNOWN = -1;
+
+    public Call {
+      Objects.requireNonNull(id, "id");
+      context = Math.max(UNKNOWN, context);
+      cached = Math.max(UNKNOWN, cached);
+      output = Math.max(UNKNOWN, output);
+      began = Math.max(0, began);
+      first = Math.max(0, first);
+      last = Math.max(0, last);
+    }
+
+    /** Call {@code id} with nothing reported yet. */
+    public static Call of(String id) {
+      return new Call(id, UNKNOWN, UNKNOWN, UNKNOWN, 0, 0, 0);
+    }
+
+    /** This call with its tokens: {@link #UNKNOWN} for what was not reported. */
+    public Call tokens(int context, int cached, int output) {
+      return new Call(id, context, cached, output, began, first, last);
+    }
+
+    /** This call with its times: {@code 0} for what was not recorded. */
+    public Call times(long began, long first, long last) {
+      return new Call(id, context, cached, output, began, first, last);
+    }
+
+    /** This call with what {@code later} reports in place of the same figures here. */
+    public Call merge(Call later) {
+      return new Call(
+          later.id.isEmpty() ? id : later.id,
+          later.context >= 0 ? later.context : context,
+          later.cached >= 0 ? later.cached : cached,
+          later.output >= 0 ? later.output : output,
+          later.began > 0 ? later.began : began,
+          later.first > 0 ? later.first : first,
+          later.last > 0 ? later.last : last);
+    }
+  }
+
+  /**
    * What the account behind backend {@code backend} has used of its usage limits, as the backend
    * reports it: it belongs to the account, not the session, which keeps none of it. A report may
    * name only the windows that changed ({@link RateLimits#merge}).

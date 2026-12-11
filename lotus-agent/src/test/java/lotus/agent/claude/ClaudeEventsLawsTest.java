@@ -184,7 +184,9 @@ class ClaudeEventsLawsTest {
         .containsExactly(
             new ClaudeEvents.Agent(new AgentEvent.Thinking("u1:0", "Let me look.")),
             new ClaudeEvents.Agent(new AgentEvent.Text("u1:1", "Hello")),
-            new ClaudeEvents.Agent(new AgentEvent.Usage(1023, 1000, 0, 0)));
+            new ClaudeEvents.Agent(new AgentEvent.Usage(1023, 1000, 0, 0)),
+            new ClaudeEvents.Agent(
+                AgentEvent.Call.of("msg_1").tokens(1023, 1000, AgentEvent.Call.UNKNOWN)));
   }
 
   @Example

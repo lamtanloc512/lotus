@@ -149,6 +149,9 @@ public final class ClaudeCode implements AutoCloseable {
     final StringBuilder err = new StringBuilder();
     final Path root;
 
+    /** The model calls its stream has begun and not ended (ADR 0125), read by the turn's reader. */
+    volatile ClaudeEvents.Streams streams = ClaudeEvents.Streams.NONE;
+
     /**
      * The model and effort it was last set to: at its start, or by {@link Control.Model} and {@link
      * Control.Effort} since.
@@ -359,6 +362,7 @@ public final class ClaudeCode implements AutoCloseable {
                 "--output-format",
                 "stream-json",
                 "--verbose",
+                "--include-partial-messages",
                 "--permission-prompts",
                 "host",
                 "--permission-mode",
@@ -1483,10 +1487,20 @@ public final class ClaudeCode implements AutoCloseable {
         pump(session, p, emit);
         return true;
       }
-      for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+      for (var e : read(p, line.get())) {
         handle(session, p, e, emit);
       }
     }
+  }
+
+  /**
+   * The events {@code line} carries for {@code p}, read now: its model calls' times are when the
+   * runner takes their lines ({@link ClaudeEvents#read}).
+   */
+  private static List<ClaudeEvents.Event> read(Proc p, String line) {
+    var read = ClaudeEvents.read(p.streams, line, p.root, System.currentTimeMillis());
+    p.streams = read.next();
+    return read.events();
   }
 
   /**
@@ -1570,7 +1584,7 @@ public final class ClaudeCode implements AutoCloseable {
                   : new AgentEvent.Finished(why + ". Send your request again to carry on.", false));
           return;
         }
-        for (var e : ClaudeEvents.parse(line.get(), p.root)) {
+        for (var e : read(p, line.get())) {
           if (e instanceof ClaudeEvents.Failed(var message, var output, var cost)
               && gone(p, message)) {
             afresh(session, p, emit);
