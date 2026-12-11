@@ -4152,6 +4152,7 @@ final class HarnessView {
       }
       parts.add(ui.column(rows).gap(t.space(1)).maxWidth(COMPOSER_WIDE - 20).key("queue"));
     }
+    TimelineView.pill(m, k).ifPresent(pill -> parts.addFirst(pill.key("plan-pill")));
     // the popup stands on the box, as wide as it is
     composing.add(box.key("box"));
     parts.add(ui.column(composing).gap(t.space(2)).maxWidth(COMPOSER_WIDE).key("composing"));
