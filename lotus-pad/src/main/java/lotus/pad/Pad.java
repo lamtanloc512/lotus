@@ -1323,6 +1323,7 @@ public final class Pad {
           WatchEnded,
           Menus.Msg,
           Projects.Msg,
+          Sidebar.Msg,
           FindBar.Msg,
           Changes.Msg,
           FileGit.Msg,
@@ -2418,7 +2419,7 @@ public final class Pad {
                   },
                   r -> new WindowDone()));
       case WindowDone() -> Next.of(model);
-      default -> Harness.followed(model, step(model, msg, env), env);
+      default -> Sidebar.observed(model, Harness.followed(model, step(model, msg, env), env));
     };
   }
 
@@ -2653,6 +2654,7 @@ public final class Pad {
       case Watched(), WatchEnded _ -> Next.of(m);
       case Menus.Msg f -> Menus.update(m, f, env);
       case Projects.Msg p -> Projects.update(m, p, env);
+      case Sidebar.Msg x -> Sidebar.update(m, x, env);
       case Tree.Msg t -> Tree.update(m, t);
       case Changes.Msg g -> Changes.update(m, g, env);
       case GitPanel.Msg g -> GitPanel.update(m, g, env);

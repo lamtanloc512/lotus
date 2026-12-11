@@ -95,6 +95,9 @@ final class Menus {
           CrumbSymbols,
           AddToAgent,
           AgentRow,
+          SidebarRow,
+          SidebarFilter,
+          SidebarBots,
           Pick,
           Header {}
 
@@ -311,6 +314,19 @@ final class Menus {
 
   /** A project, or one of its worktrees, in the projects panel. */
   record Project(Path folder, boolean root) implements Target {}
+
+  /**
+   * A session's row in the Agent view's sidebar ({@link Sidebar}): its key among {@code project}'s
+   * sessions, the file it is kept in ({@code ""} if none) and its index among the harness's
+   * sessions ({@code -1} for one kept on disk).
+   */
+  record SidebarRow(Path project, String key, String file, int live) implements Target {}
+
+  /** The sidebar's filter menu. */
+  record SidebarFilter() implements Target {}
+
+  /** The sidebar's Bots place: each bot, and New Bot. */
+  record SidebarBots() implements Target {}
 
   /** Messages of the menus. */
   sealed interface Msg extends Pad.Msg
@@ -823,6 +839,9 @@ final class Menus {
     var out = new ArrayList<MenuEntry<Pad.Msg>>();
     var finder = finder();
     switch (menu.target()) {
+      case SidebarRow r -> out.addAll(Sidebar.rowMenu(m, r));
+      case SidebarFilter() -> out.addAll(Sidebar.filterMenu(m));
+      case SidebarBots() -> out.addAll(Sidebar.botsMenu(m));
       case Layout() -> {
         out.add(
             command(m, "view.split-right", "Split Right", new Panes.SplitPane(Axis.ROW))

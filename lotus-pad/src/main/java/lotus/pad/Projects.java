@@ -77,6 +77,9 @@ final class Projects {
    * @param picked the rows picked in the folder panel ({@link Picked})
    * @param declined the projects' configuration files the user answered "Not now" about in this
    *     run, as they were then ({@link Trusting}): not asked about again until they change
+   * @param tree what the folder panel knows of the build and the files ({@link Tree})
+   * @param sidebar what the Agent view's sidebar searches, filters, pins and folds ({@link
+   *     Sidebar})
    */
   record State(
       List<Path> roots,
@@ -88,8 +91,10 @@ final class Projects {
       Picked picked,
       Outline.State outline,
       Set<Trust.Source> declined,
-      Tree.Facts tree) {
+      Tree.Facts tree,
+      Sidebar.State sidebar) {
     State {
+      Objects.requireNonNull(sidebar, "sidebar");
       declined = Set.copyOf(declined);
       Objects.requireNonNull(search, "search");
       Objects.requireNonNull(outline, "outline");
@@ -113,7 +118,8 @@ final class Projects {
           Picked.NONE,
           Outline.State.EMPTY,
           Set.of(),
-          Tree.Facts.EMPTY);
+          Tree.Facts.EMPTY,
+          Sidebar.State.EMPTY);
     }
 
     State(List<Path> roots, Map<Path, Git> git, Set<Path> expanded) {
@@ -121,29 +127,42 @@ final class Projects {
     }
 
     State panel(GitPanel.State p) {
-      return new State(roots, git, expanded, changes, p, search, picked, outline, declined, tree);
+      return new State(
+          roots, git, expanded, changes, p, search, picked, outline, declined, tree, sidebar);
     }
 
     /** The sidebar's search page. */
     State search(ProjectSearch.State s) {
-      return new State(roots, git, expanded, changes, panel, s, picked, outline, declined, tree);
+      return new State(
+          roots, git, expanded, changes, panel, s, picked, outline, declined, tree, sidebar);
     }
 
     /** The sidebar's outline page. */
     State outline(Outline.State o) {
-      return new State(roots, git, expanded, changes, panel, search, picked, o, declined, tree);
+      return new State(
+          roots, git, expanded, changes, panel, search, picked, o, declined, tree, sidebar);
     }
 
     /** These projects with the configuration file {@code source} answered "Not now" about. */
     State declined(Trust.Source source) {
       var out = new HashSet<>(declined);
       out.add(source);
-      return new State(roots, git, expanded, changes, panel, search, picked, outline, out, tree);
+      return new State(
+          roots, git, expanded, changes, panel, search, picked, outline, out, tree, sidebar);
+    }
+
+    /** The Agent view's sidebar as {@code s}. */
+    State sidebar(Sidebar.State s) {
+      return s == sidebar
+          ? this
+          : new State(
+              roots, git, expanded, changes, panel, search, picked, outline, declined, tree, s);
     }
 
     /** What the folder panel has picked. */
     State picked(Picked p) {
-      return new State(roots, git, expanded, changes, panel, search, p, outline, declined, tree);
+      return new State(
+          roots, git, expanded, changes, panel, search, p, outline, declined, tree, sidebar);
     }
 
     static State of(List<Path> roots) {
@@ -151,14 +170,16 @@ final class Projects {
     }
 
     State changes(Changes.State c) {
-      return new State(roots, git, expanded, c, panel, search, picked, outline, declined, tree);
+      return new State(
+          roots, git, expanded, c, panel, search, picked, outline, declined, tree, sidebar);
     }
 
     /** What the folder panel knows of the build and the files ({@link Tree}). */
     State tree(Tree.Facts t) {
       return t == tree
           ? this
-          : new State(roots, git, expanded, changes, panel, search, picked, outline, declined, t);
+          : new State(
+              roots, git, expanded, changes, panel, search, picked, outline, declined, t, sidebar);
     }
 
     /** These projects with {@code root} among them (at the end, if new). */
@@ -169,7 +190,7 @@ final class Projects {
       var list = new ArrayList<>(roots);
       list.add(root);
       return new State(
-          list, git, expanded, changes, panel, search, picked, outline, declined, tree);
+          list, git, expanded, changes, panel, search, picked, outline, declined, tree, sidebar);
     }
 
     /** The project {@code folder} belongs to: itself, or the repository it is a worktree of. */
@@ -329,7 +350,8 @@ final class Projects {
               p.picked(),
               p.outline(),
               p.declined(),
-              p.tree());
+              p.tree(),
+              p.sidebar());
     }
     return kept(m, p, env, Cmd.batch(next.cmd(), read(owner, env)));
   }
@@ -368,7 +390,8 @@ final class Projects {
                       s.picked(),
                       s.outline(),
                       s.declined(),
-                      s.tree())),
+                      s.tree(),
+                      s.sidebar())),
               read(main.get(), env));
         }
         if (found.isPresent() && found.get().worktrees().getFirst().path().equals(root)) {
@@ -393,7 +416,8 @@ final class Projects {
                     s.picked(),
                     s.outline(),
                     s.declined(),
-                    s.tree()),
+                    s.tree(),
+                    s.sidebar()),
                 env,
                 Cmd.none()),
             env);
@@ -426,7 +450,8 @@ final class Projects {
                 s.picked(),
                 s.outline(),
                 s.declined(),
-                s.tree()),
+                s.tree(),
+                s.sidebar()),
             env,
             Cmd.none());
       }
@@ -448,7 +473,8 @@ final class Projects {
                     s.picked(),
                     s.outline(),
                     s.declined(),
-                    s.tree())),
+                    s.tree(),
+                    s.sidebar())),
             opens ? read(root, env) : Cmd.none());
       }
     };
