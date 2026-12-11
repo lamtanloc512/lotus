@@ -95,7 +95,8 @@ final class Menus {
           CrumbSymbols,
           AddToAgent,
           AgentRow,
-          Pick {}
+          Pick,
+          Header {}
 
   /** A choice among {@code choices}, under {@code header}: a select's menu. */
   record Pick(String header, List<Choice> choices) implements Target {
@@ -114,6 +115,16 @@ final class Menus {
       Objects.requireNonNull(label, "label");
       Objects.requireNonNull(detail, "detail");
       Objects.requireNonNull(message, "message");
+    }
+  }
+
+  /**
+   * One of the Agent view header's popovers: the sub-agent switcher, Environment or the "…" menu
+   * ({@link SessionHeader}, ADR 0124).
+   */
+  record Header(SessionHeader.Pop pop) implements Target {
+    public Header {
+      Objects.requireNonNull(pop, "pop");
     }
   }
 
@@ -1008,6 +1019,7 @@ final class Menus {
       }
       case Reference(var tab, var hit) -> out.addAll(ReferencesView.entries(m, tab, hit));
       case Usage() -> {}
+      case Header _ -> {}
       case ServerStatus() -> out.addAll(StatusBar.serverEntries(m));
       case AddToAgent() -> {
         out.add(MenuEntry.header("Add for the agent"));
@@ -1598,6 +1610,7 @@ final class Menus {
         .map(menu ->
             switch (menu.target()) {
               case Usage() -> usage(m, menu.at(), k);
+              case Header(var pop) -> SessionHeader.layer(m, menu.at(), pop, k);
               case ModelPick(var open) -> ModelMenu.layer(m, menu, open, k);
               case Choose(var choice) -> ReferencesView.choice(m, menu.at(), choice, k);
               case ModePick() -> k.contextMenu(menu.at(), new CloseMenu(), entries(m, menu), 300);

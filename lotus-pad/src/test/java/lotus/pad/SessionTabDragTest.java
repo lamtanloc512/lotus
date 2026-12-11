@@ -14,6 +14,7 @@ import lotus.api.Platform;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Point;
+import lotus.core.Scrolling;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.kit.Theme;
@@ -22,8 +23,9 @@ import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
 /**
- * A session tab dragged along the title bar shows where it would land and, let go on another pill,
- * takes its place; a click still shows its session.
+ * A session tab dragged along the tabs beside the code shows where it would land and, let go on
+ * another pill, takes its place; a click still shows its session. The Agent view has no session
+ * tabs: its sessions are in its sidebar (ADR 0124).
  */
 class SessionTabDragTest {
 
@@ -53,19 +55,33 @@ class SessionTabDragTest {
             .send(new Harness.ShowView(Harness.View.AGENT))
             .settle();
     app.send(new Harness.NewSession()).settle().send(new Harness.NewSession()).settle();
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+    if (!app.state().harness().layout().right()) {
+      app.send(new Harness.ToggleRight()).settle();
+    }
+    // a wide panel beside the code, so its strip shows every tab
+    app.resize(Size.of(2000, 820)).settle();
+    float x = 2000 - 411;
+    app.down(x, 400).hover(x - 400, 400).hover(x - 700, 400).up(x - 700, 400).settle();
     return app;
   }
 
+  /** The middle of the node keyed {@code key}, or of the shown tab's, keyed with ":shown". */
   static Point at(Headless<Pad.Model, Pad.Msg> app, String key) {
+    return middle(Scrolling.copy(app.overlay().placed()).root(), key);
+  }
+
+  private static <M> Point middle(LayoutBox<M> placed, String key) {
     var box =
-        find(app.measured().root(), key)
+        find(placed, key)
+            .or(() -> find(placed, key + ":shown"))
             .orElseThrow(() -> new AssertionError("no node keyed " + key));
     var b = box.bounds();
     return Point.of(b.x() + b.width() / 2, b.y() + b.height() / 2);
   }
 
-  private static Optional<LayoutBox<Pad.Msg>> find(LayoutBox<Pad.Msg> box, String key) {
-    if (box.node() instanceof Node.Keyed<Pad.Msg> k && k.key().value().equals(key)) {
+  private static <M> Optional<LayoutBox<M>> find(LayoutBox<M> box, String key) {
+    if (box.node() instanceof Node.Keyed<M> k && k.key().value().equals(key)) {
       return Optional.of(box);
     }
     for (var c : box.children()) {

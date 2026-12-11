@@ -111,7 +111,7 @@ class TitlePickersTest {
   @Example
   void outsideGitTheProjectButtonListsProjectsAndEnterOpensTheOneTyped() {
     git.repository = false;
-    var app = pad().send(new Harness.ShowView(Harness.View.AGENT)).settle().press("shop").settle();
+    var app = pad().press("shop").settle();
     assertThat(open(app).orElseThrow().kind()).isEqualTo(TitlePickers.Kind.PROJECT);
     assertThat(rows(app)).containsExactly("shop", "blog", "Open Folder…");
     assertThat(app.dump()).contains("title-picker-text").contains("text \"blog\"");
@@ -124,7 +124,7 @@ class TitlePickersTest {
 
   @Example
   void arrowsWalkTheWorktreesAndEscapeClosesLeavingTheFolder() {
-    var app = pad().send(new Harness.ShowView(Harness.View.AGENT)).settle().press("shop").settle();
+    var app = pad().press("shop").settle();
     assertThat(rows(app)).containsExactly("shop", "shop-wip");
     app.key("down").settle();
     assertThat(open(app).orElseThrow().selected()).isEqualTo(1);

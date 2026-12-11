@@ -23,8 +23,8 @@ import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 
 /**
- * Lotuspad's first launch, on a folder never opened and with nothing kept yet, shows one session
- * tab.
+ * Lotuspad's first launch, on a folder never opened and with nothing kept yet, has one session: one
+ * tab, and in the Agent view's sidebar one row (ADR 0124).
  */
 class FirstLaunchTest {
 
@@ -43,7 +43,7 @@ class FirstLaunchTest {
     Files.deleteIfExists(kept.getParent());
   }
 
-  /** The close buttons of session tabs: a tab each. */
+  /** The rows that show a session of this run: one in the sidebar for each. */
   private static int tabs(Node<Pad.Msg> node) {
     return switch (node) {
       case Node.Keyed<Pad.Msg> k -> tabs(k.node());
@@ -52,7 +52,7 @@ class FirstLaunchTest {
                   box.handlers().stream()
                       .filter(h ->
                           h instanceof Handler.OnPress<Pad.Msg> p
-                              && p.message() instanceof Harness.CloseTab)
+                              && p.message() instanceof Harness.PickSession)
                       .count()
               + box.children().stream().mapToInt(FirstLaunchTest::tabs).sum();
       default -> 0;

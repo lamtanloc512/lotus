@@ -1311,6 +1311,10 @@ class HarnessTest {
     app.key("mod-n").settle();
     app.type("Say two").key("enter").settle();
     assertThat(app.state().harness().layout().tabs()).containsExactly("s1", "s2");
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle(); // the tabs beside the editor
+    if (!app.state().harness().layout().right()) {
+      app.send(new Harness.ToggleRight()).settle();
+    }
     app.middleClick("Say one").settle();
     assertThat(app.state().harness().layout().tabs()).containsExactly("s2");
     assertThat(app.state().harness().sessions()).hasSize(2);

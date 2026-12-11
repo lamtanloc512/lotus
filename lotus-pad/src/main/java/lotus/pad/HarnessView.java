@@ -353,12 +353,127 @@ final class HarnessView {
             .align(Align.CENTER)
             .grow(1)
             .scrollY(ScrollAnchor.END);
+    var agent = SessionHeader.shown(m, s);
+    Node.Keyed<Pad.Msg> chat =
+        agent
+            .map(a -> agentColumn(m, s, a, k).key("agent-" + a.id()))
+            .orElseGet(() -> transcript.key("transcript-" + s.id()));
     // what went wrong or finished shows as a notification in the corner, not as a line here
     return ui.column(
             header(m, k).key("header"),
-            transcript.key("transcript-" + s.id()),
-            composer(m, k).key("composer"))
+            SessionHeader.body(m, s, ui.column(List.of(chat)).grow(1), k).key("reading-" + s.id()),
+            agent.isPresent()
+                ? readOnly(s, agent.get(), k).key("read-only")
+                : composer(m, k).key("composer"))
         .grow(1);
+  }
+
+  /**
+   * Sub-agent {@code a} of session {@code s} in the session's column (ADR 0124): its task as the
+   * request, its own steps drawn as the session's are, and what it does now; the session's approval
+   * and question cards when what they ask is its own. Nothing else of it takes input.
+   */
+  private static Node.Box<Pad.Msg> agentColumn(
+      Pad.Model m, Session s, Session.SubAgent a, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var h = m.harness();
+    var own = a.session();
+    var elapsed = a.seconds() == 0 ? Optional.<Integer>empty() : Optional.of(a.seconds());
+    var children = new ArrayList<Node<Pad.Msg>>();
+    if (!a.task().isBlank()) {
+      children.add(task(a.task().strip(), h.layout().root(s.id(), m.root()), k).key("task"));
+    }
+    children.add(rows(m, own, elapsed, Optional.empty(), k));
+    var keyed = new ArrayList<Node.Keyed<Pad.Msg>>();
+    if (own.items().isEmpty() && a.state() == Session.AgentState.RUNNING) {
+      keyed.add(k.text("Starting…", Type.SM).color(t.mutedForeground()).key("starting"));
+    }
+    if (s.phase() == Session.Phase.ASKING && asksFor(s, a)) {
+      var asked = QuestionCard.asked(s);
+      if (!asked.isEmpty()) {
+        keyed.add(
+            entering(QuestionCard.view(asked, h.layout().chat(), h.draft().isEmpty(), k), k)
+                .key("questions"));
+      }
+      if (asked.size() < s.asking().size() || s.asking().isEmpty()) {
+        keyed.add(entering(approval(s, k), k).key("asking"));
+      }
+    } else if (SessionHeader.working(a)
+        && own.phase() != Session.Phase.ASKING
+        && !lives(own)
+        && !own.items().isEmpty()) {
+      keyed.add(
+          entering(working(own, elapsed, m.prefs().options().text(GitAiSettings.SPINNER), k), k)
+              .key("working"));
+    }
+    children.addAll(keyed);
+    return ui.column(
+            new Node.Box<>(Axis.COLUMN, children, Style.empty(), List.of())
+                .gap(GAP)
+                .maxWidth(COLUMN + 2 * t.space(6))
+                .padding(Insets.symmetric(t.space(6), t.space(6)))
+                .selectable()
+                .windowed())
+        .align(Align.CENTER)
+        .grow(1)
+        .scrollY(ScrollAnchor.END);
+  }
+
+  /** Whether what session {@code s} asks the user is asked by sub-agent {@code a} or its own. */
+  private static boolean asksFor(Session s, Session.SubAgent a) {
+    for (var tool : s.asking()) {
+      var owner = SubAgentsView.owner(s, tool.call());
+      if (owner.isPresent() && a.holds(owner.get().id())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** A sub-agent's task as a request in its bubble, on the right, as the user's are drawn. */
+  private static Node.Box<Pad.Msg> task(String text, Path root, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    float share = 2f / 3f;
+    return ui.row(
+        ui.row().grow(1 - share),
+        ui.row(
+                ui.spacer(),
+                said(text, root, k)
+                    .padding(Insets.symmetric(10, 16))
+                    .radius(20)
+                    .background(ChatLook.of(k.theme()).bubble()))
+            .width(0)
+            .grow(share));
+  }
+
+  /**
+   * In the composer's place while a sub-agent is shown: its conversation is read-only, and the way
+   * back to the session's.
+   */
+  private static Node.Box<Pad.Msg> readOnly(Session s, Session.SubAgent a, Kit<Pad.Msg> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var look = ChatLook.of(t);
+    return ui.column(
+            ui.row(
+                    k.icon(Icons.EYE, 14).color(look.muted()),
+                    k.text(a.label() + "'s own conversation, read-only", Type.SM)
+                        .color(look.muted())
+                        .maxLines(1)
+                        .giveUp(1),
+                    ui.spacer(),
+                    k.button(
+                        "Back to the session",
+                        new SessionHeader.ShowRoot(s.id()),
+                        Kit.Variant.OUTLINE,
+                        Kit.Size.SM))
+                .gap(t.space(2))
+                .align(Align.CENTER)
+                .maxWidth(COLUMN)
+                .padding(Insets.symmetric(0, t.space(6))))
+        .align(Align.CENTER)
+        .padding(Insets.of(t.space(2), 0, t.space(4), 0));
   }
 
   /**
@@ -1498,14 +1613,15 @@ final class HarnessView {
       "The agent does not remember this conversation by itself any more: your next message"
           + " gives it what was said and done so far.";
 
-  /** The conversation's header: the folder and the session, how much context it uses. */
+  /**
+   * The conversation's header ({@link SessionHeader}), with how much context the session uses and
+   * the button that adds for the agent.
+   */
   private static Node<Pad.Msg> header(Pad.Model m, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var h = m.harness();
     var s = h.session();
-    var root = h.layout().root(s.id(), m.root());
-    var folder = root.getFileName() == null ? root.toString() : root.getFileName().toString();
     var use = ContextUse.of(h);
     var usage =
         k.item(
@@ -1524,18 +1640,7 @@ final class HarnessView {
             at -> new Menus.ShowMenu(new Menus.AddToAgent(), at),
             Kit.Size.XS,
             "Add an MCP server, skill, command, subagent or plugin");
-    return ui.row(
-            k.text(folder, Type.SM).color(t.mutedForeground()).maxLines(1).giveUp(2),
-            k.text("/", Type.SM).color(t.border()),
-            k.text(s.title(), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
-            k.iconButton(Icons.PENCIL, new Harness.RenameSession(s.id()), Kit.Size.XS),
-            ui.spacer(),
-            usage,
-            add)
-        .gap(t.space(2))
-        .align(Align.CENTER)
-        .height(t.space(11))
-        .padding(Insets.symmetric(0, t.space(4)));
+    return SessionHeader.view(m, k, List.of(usage, add));
   }
 
   // ---- the right-hand panel ------------------------------------------------------------------
