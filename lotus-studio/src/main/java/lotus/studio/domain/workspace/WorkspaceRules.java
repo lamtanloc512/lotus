@@ -218,9 +218,7 @@ public final class WorkspaceRules {
     var beside = found.snapshot().map(Snapshot::agent).orElse(s.agent().beside());
     var asked = found.snapshot().map(Snapshot::asked);
     var searched =
-        asked
-            .map(a -> ProjectSearchRules.kept(s, a.query(), a.include(), a.exclude()))
-            .orElse(s);
+        asked.map(a -> ProjectSearchRules.kept(s, a.query(), a.include(), a.exclude())).orElse(s);
     return new Restoring(
         searched
             .editors(editors)

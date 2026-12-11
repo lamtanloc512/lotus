@@ -147,8 +147,7 @@ public final class ConflictDialog {
   }
 
   /** The hunks of {@code change}: each {@code @@} line, then its lines in syntax colours. */
-  private static Node.Box<Message> diffView(
-      FileChange change, SyntaxTheme syntax, Kit<Message> k) {
+  private static Node.Box<Message> diffView(FileChange change, SyntaxTheme syntax, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var lexer = Languages.highlighter(Languages.of(change.path()), syntax);

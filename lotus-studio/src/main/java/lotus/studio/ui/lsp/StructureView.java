@@ -13,8 +13,7 @@ import lotus.studio.domain.syntax.Trees;
 /**
  * What a language says of a file's structure, on its editor (ADR 0120, ADR 0122): the folding
  * ranges its server gave for the shown text, else those of its Tree-sitter tree, else none (the
- * editor folds by indentation), and Expand Selection asking here and getting its answer. Pure
- * view.
+ * editor folds by indentation), and Expand Selection asking here and getting its answer. Pure view.
  */
 public final class StructureView {
 

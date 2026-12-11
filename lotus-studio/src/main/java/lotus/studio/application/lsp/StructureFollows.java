@@ -13,9 +13,9 @@ import lotus.studio.domain.lsp.StructureMessage;
 import lotus.studio.domain.search.FindRules;
 
 /**
- * The shown file's folding ranges follow its text after every message (ADR 0120): the last ones
- * are carried to the text by the lines the edit added ({@link Structure.Entry#moved}), and when
- * they are not for it and nothing is asked for it, its server is asked once the text rests ({@link
+ * The shown file's folding ranges follow its text after every message (ADR 0120): the last ones are
+ * carried to the text by the lines the edit added ({@link Structure.Entry#moved}), and when they
+ * are not for it and nothing is asked for it, its server is asked once the text rests ({@link
  * Structure#REST}). A file no server serves is not asked.
  *
  * <p>Law: a message that changes neither the shown file nor its text leaves the answer as it was.
@@ -45,13 +45,10 @@ public final class StructureFollows implements Reaction {
     if (e.fresh() || e.asking().filter(a -> a == text || a.equals(text)).isPresent()) {
       return e == was
           ? next
-          : Next.of(
-              s.lsp(c.structure(st.with(file, e, StructureHandler.open(s)))), next.cmd());
+          : Next.of(s.lsp(c.structure(st.with(file, e, StructureHandler.open(s)))), next.cmd());
     }
     return Next.of(
-        s.lsp(
-            c.structure(
-                st.with(file, e.asking(Optional.of(text)), StructureHandler.open(s)))),
+        s.lsp(c.structure(st.with(file, e.asking(Optional.of(text)), StructureHandler.open(s)))),
         next.cmd().combine(Cmd.after(Structure.REST, new StructureMessage.FoldsDue(file, text))));
   }
 }

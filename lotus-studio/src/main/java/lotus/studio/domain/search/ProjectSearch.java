@@ -12,8 +12,8 @@ import java.util.Set;
  * include and files to exclude, each a list of comma-separated globs matched against the path
  * relative to the folder ({@link ProjectSearchRules#filtered}). Value type.
  *
- * <p>Laws: {@code count} is the number of hits in {@code results}; a new query, or new filters,
- * has a greater {@code generation} and no results.
+ * <p>Laws: {@code count} is the number of hits in {@code results}; a new query, or new filters, has
+ * a greater {@code generation} and no results.
  *
  * @param shown whether the sidebar shows the page instead of the folder's tree
  * @param query the text to find

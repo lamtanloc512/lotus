@@ -21,8 +21,8 @@ import net.jqwik.api.Provide;
 
 /**
  * The laws of {@link Merges}: the regions kept per document follow every edit as reading the text
- * again would; accepting a region gives its resolution in its place; the region at a line; Next
- * and Previous Conflict go round; Compare takes the two sides and their labels.
+ * again would; accepting a region gives its resolution in its place; the region at a line; Next and
+ * Previous Conflict go round; Compare takes the two sides and their labels.
  */
 class MergesLawsTest {
 

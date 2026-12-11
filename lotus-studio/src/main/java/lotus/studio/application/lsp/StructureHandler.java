@@ -22,8 +22,8 @@ import lotus.studio.domain.lsp.StructureMessage;
 import lotus.studio.domain.syntax.Trees;
 
 /**
- * The shown text's structure (ADR 0120): its folding ranges asked of its server once the text
- * rests ({@link StructureFollows} schedules it), an answer for a text no longer the one asked about
+ * The shown text's structure (ADR 0120): its folding ranges asked of its server once the text rests
+ * ({@link StructureFollows} schedules it), an answer for a text no longer the one asked about
  * dropped, an empty answer from a server still loading asked again after {@link Structure#RETRY};
  * and the editor's Expand Selection, whose places go to the server as one {@code
  * textDocument/selectionRange} question and whose answer goes back to the editor once. A file no
@@ -55,9 +55,7 @@ public final class StructureHandler implements Handler<StructureMessage> {
           yield Next.of(s);
         }
         yield Next.of(
-            s,
-            Requests.ask(
-                new AskFolds(file), r -> new StructureMessage.Folded(file, text, r)));
+            s, Requests.ask(new AskFolds(file), r -> new StructureMessage.Folded(file, text, r)));
       }
       case StructureMessage.Folded(var file, var text, var folds) -> {
         var e = st.of(file).orElse(null);
@@ -71,8 +69,7 @@ public final class StructureHandler implements Handler<StructureMessage> {
         var given = folds.fold(x -> x, err -> List.<Lsp.Folding>of());
         var d = doc(s, file);
         if (given.isEmpty() && d.filter(x -> CodeRules.loading(c, x)).isPresent()) {
-          yield Next.of(
-              s, Cmd.after(Structure.RETRY, new StructureMessage.FoldsDue(file, text)));
+          yield Next.of(s, Cmd.after(Structure.RETRY, new StructureMessage.FoldsDue(file, text)));
         }
         var now = d.map(Tab.Doc::text).orElse(text);
         var placed = Structure.placed(text, given).moved(now);

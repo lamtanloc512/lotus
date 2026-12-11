@@ -6,8 +6,8 @@ import lotus.git.Conflicts;
 import lotus.studio.domain.Message;
 
 /**
- * What happens to the merge conflicts shown in the editor (ADR 0117), each region known by its
- * file and the line it starts on, from 0. Value types.
+ * What happens to the merge conflicts shown in the editor (ADR 0117), each region known by its file
+ * and the line it starts on, from 0. Value types.
  */
 public sealed interface MergesMessage extends Message {
 

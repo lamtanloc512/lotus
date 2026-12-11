@@ -18,8 +18,8 @@ import lotus.syntax.TreeColours;
 
 /**
  * A file's colours from its Tree-sitter tree (ADR 0122), over its lexer for what the tree has not
- * read: the same instance for the same tree, theme and lexer, so the editor keeps a window's colours
- * from frame to frame. A scope is styled as the lexers' palette asks for it ({@code
+ * read: the same instance for the same tree, theme and lexer, so the editor keeps a window's
+ * colours from frame to frame. A scope is styled as the lexers' palette asks for it ({@code
  * keyword.control.java} inside {@code source.java}). Pure view; the memos hold values only.
  */
 final class TreeHighlights {

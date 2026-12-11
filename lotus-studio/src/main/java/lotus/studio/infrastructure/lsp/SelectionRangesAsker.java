@@ -8,8 +8,8 @@ import lotus.studio.application.lsp.AskSelectionRanges;
 import lotus.studio.domain.lsp.Lsp;
 
 /**
- * Performs {@link AskSelectionRanges}: for each place, the ranges around it from the innermost
- * out, in one question to the file's server; none when no server serves it.
+ * Performs {@link AskSelectionRanges}: for each place, the ranges around it from the innermost out,
+ * in one question to the file's server; none when no server serves it.
  *
  * <p>Engine (OOP shell): runs on the command's thread; the port is thread-safe.
  */

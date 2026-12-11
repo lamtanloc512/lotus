@@ -93,7 +93,10 @@ class FakeLanguages implements LanguagePort {
     selections = List.copyOf(chains);
   }
 
-  /** The folding and selection ranges asked, in order: {@code folds a.java}, {@code selection a.java 0:11}. */
+  /**
+   * The folding and selection ranges asked, in order: {@code folds a.java}, {@code selection a.java
+   * 0:11}.
+   */
   public synchronized List<String> structure() {
     return List.copyOf(structure);
   }

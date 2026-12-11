@@ -51,8 +51,7 @@ public final class TreesHandler implements Handler<TreesMessage> {
         if (found.isEmpty()) {
           yield Next.of(TreesFollow.with(s, new Trees(Map.of(), true)));
         }
-        yield Next.of(
-            TreesFollow.with(s, t.with(file, e.tree(found.get()), TreesFollow.open(s))));
+        yield Next.of(TreesFollow.with(s, t.with(file, e.tree(found.get()), TreesFollow.open(s))));
       }
       case TreesMessage.Rested(var file, var text) -> {
         var kept = t.of(file).tree().filter(x -> x.text() == text && current(s, file, text));

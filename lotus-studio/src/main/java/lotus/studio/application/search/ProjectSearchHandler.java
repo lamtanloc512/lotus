@@ -29,10 +29,9 @@ import lotus.studio.domain.search.ProjectSearchRules;
  * ProjectSearch#REST_MS} before the query runs ({@link Rest}, which also stops the older search),
  * and so does typing in the files to include or to exclude (ADR 0117) while {@code
  * search.search_on_type} is on, Enter or an option switched runs it at once ({@link SearchFiles}),
- * matches arrive file by file
- * from the {@code Inbox} (files git ignores left out once the status is read), a result opens its
- * file with the match selected, and Replace All changes the open tabs in memory and asks for the
- * other files to be rewritten ({@link ReplaceInFiles}).
+ * matches arrive file by file from the {@code Inbox} (files git ignores left out once the status is
+ * read), a result opens its file with the match selected, and Replace All changes the open tabs in
+ * memory and asks for the other files to be rewritten ({@link ReplaceInFiles}).
  */
 @Singleton
 public final class ProjectSearchHandler implements Handler<ProjectSearchMessage> {
@@ -91,8 +90,8 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
   }
 
   /**
-   * New filters: the query runs again as typing it would, after {@link ProjectSearch#REST_MS},
-   * when {@code search.search_on_type} is on; off, Enter runs it.
+   * New filters: the query runs again as typing it would, after {@link ProjectSearch#REST_MS}, when
+   * {@code search.search_on_type} is on; off, Enter runs it.
    */
   private static Next<Studio, Message> filters(Studio s, String include, String exclude) {
     var filtered = ProjectSearchRules.filters(s, include, exclude);

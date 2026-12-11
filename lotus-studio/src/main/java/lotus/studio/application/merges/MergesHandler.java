@@ -47,8 +47,7 @@ public final class MergesHandler implements Handler<MergesMessage> {
       case MergesMessage.Accept(var file, var line, var how) -> accept(s, file, line, how);
       case MergesMessage.AcceptAtCaret(var how) ->
           FindRules.doc(s)
-              .flatMap(d ->
-                  Merges.atCaret(d).map(r -> accept(s, d.file(), r.whole().from(), how)))
+              .flatMap(d -> Merges.atCaret(d).map(r -> accept(s, d.file(), r.whole().from(), how)))
               .orElseGet(() -> Next.of(s.notice("No conflict at the caret")));
       case MergesMessage.Compare(var file, var line) -> compare(s, file, line);
       case MergesMessage.CloseCompare() -> Next.of(s.git(s.git().conflict(Optional.empty())));
@@ -60,8 +59,7 @@ public final class MergesHandler implements Handler<MergesMessage> {
     return s.editors().tab(file).filter(Tab.Doc.class::isInstance).map(Tab.Doc.class::cast);
   }
 
-  private static Next<Studio, Message> accept(
-      Studio s, Path file, int line, Conflicts.Choice how) {
+  private static Next<Studio, Message> accept(Studio s, Path file, int line, Conflicts.Choice how) {
     var found = doc(s, file);
     if (found.isEmpty()) {
       return Next.of(s);

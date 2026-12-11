@@ -19,8 +19,8 @@ import lotus.studio.domain.editor.Panes;
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
  * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
  * terminals' shells, the agent's side: whether its panel sat beside the editor, its sessions in
- * order, the one shown and what is typed in each, and what the Search page was asked: its query
- * and file filters (ADR 0117). Written as text ({@link #encode}, {@link #decode}).
+ * order, the one shown and what is typed in each, and what the Search page was asked: its query and
+ * file filters (ADR 0117). Written as text ({@link #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
@@ -118,8 +118,21 @@ public record Snapshot(
       int session,
       Map<String, String> drafts) {
     this(
-        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
-        sessions, session, drafts, Searched.NONE);
+        tabs,
+        shown,
+        unfolded,
+        terminal,
+        height,
+        search,
+        panes,
+        shells,
+        shell,
+        sidebar,
+        agent,
+        sessions,
+        session,
+        drafts,
+        Searched.NONE);
   }
 
   /**

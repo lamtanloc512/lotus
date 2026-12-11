@@ -172,8 +172,7 @@ class ProjectSearchRulesTest {
     var expected =
         files.stream()
             .filter(f ->
-                (in.patterns().isEmpty() || in.excludes(relative(f)))
-                    && !out.excludes(relative(f)))
+                (in.patterns().isEmpty() || in.excludes(relative(f))) && !out.excludes(relative(f)))
             .toList();
     assertThat(kept).isEqualTo(expected);
     for (var f : kept) {
@@ -216,8 +215,7 @@ class ProjectSearchRulesTest {
             ROOT.resolve("README.md"),
             ROOT.resolve("docs/guide.md"),
             ROOT.resolve("src/generated/C.java"));
-    assertThat(
-            ProjectSearchRules.filtered(files, ROOT, globsOf("src/**/*.java, *.md"), Globs.NONE))
+    assertThat(ProjectSearchRules.filtered(files, ROOT, globsOf("src/**/*.java, *.md"), Globs.NONE))
         .isEqualTo(files);
     assertThat(
             ProjectSearchRules.filtered(

@@ -1,6 +1,5 @@
 package lotus.studio.domain.settings;
 
-import lotus.studio.domain.syntax.Trees;
 import static lotus.studio.domain.settings.SettingsCatalog.choice;
 import static lotus.studio.domain.settings.SettingsCatalog.decimal;
 import static lotus.studio.domain.settings.SettingsCatalog.list;
@@ -9,6 +8,7 @@ import static lotus.studio.domain.settings.SettingsCatalog.toggle;
 
 import java.util.ArrayList;
 import java.util.List;
+import lotus.studio.domain.syntax.Trees;
 
 /**
  * The settings of the Appearance, Editor and Languages \& Tools pages kept in {@link Options}, as

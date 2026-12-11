@@ -173,10 +173,8 @@ class WorkspaceLawsTest {
     assertThat(back.phase()).isEqualTo(new Phase.Idle());
     var none = new Found(Optional.of(WorkspaceRules.snapshot(s)), Map.of(), List.of());
     var emptied = WorkspaceRules.restored(left, none).state().find().project();
-    assertThat(List.of(emptied.query(), emptied.include(), emptied.exclude()))
-        .containsOnly("");
-    assertThat(WorkspaceRules.restored(left, Found.NOTHING).state().find())
-        .isEqualTo(left.find());
+    assertThat(List.of(emptied.query(), emptied.include(), emptied.exclude())).containsOnly("");
+    assertThat(WorkspaceRules.restored(left, Found.NOTHING).state().find()).isEqualTo(left.find());
   }
 
   @Provide

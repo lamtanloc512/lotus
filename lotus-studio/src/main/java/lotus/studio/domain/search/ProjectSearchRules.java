@@ -152,9 +152,9 @@ public final class ProjectSearchRules {
    * path relative to {@code root}, with {@code /} between names. A file outside {@code root} is
    * matched by its whole path.
    *
-   * <p>Laws ({@code ProjectSearchRulesTest}): with no globs every file stays; a file excluded
-   * never stays, whatever includes it; the files an include list keeps are those any one of its
-   * globs keeps; filtering twice is filtering once.
+   * <p>Laws ({@code ProjectSearchRulesTest}): with no globs every file stays; a file excluded never
+   * stays, whatever includes it; the files an include list keeps are those any one of its globs
+   * keeps; filtering twice is filtering once.
    */
   public static List<Path> filtered(List<Path> files, Path root, Globs include, Globs exclude) {
     if (include.patterns().isEmpty() && exclude.patterns().isEmpty()) {

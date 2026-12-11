@@ -28,8 +28,8 @@ import lotus.studio.domain.search.Search;
 /**
  * The sidebar's Search page, in the folder panel's place while shown: the query with its match
  * case, whole word and regular expression switches, the replacement with Replace All, the files to
- * include and to exclude (globs, Enter runs the query as in the query's field), a line on how
- * the search went, and the matches grouped by file, each file's row folding its matches and each
+ * include and to exclude (globs, Enter runs the query as in the query's field), a line on how the
+ * search went, and the matches grouped by file, each file's row folding its matches and each
  * match's row opening its file with the match selected. The rows are made once per set of results
  * ({@link #rows}, compared by identity) and placed only near what is in view, so a frame costs the
  * same at five matches and at five thousand. Pure view.
@@ -70,9 +70,16 @@ public final class SearchView {
     var o = p.options();
     var options =
         k.segmented(
-            k.segment("Aa", o.matchCase(), (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE)),
-            k.segment("Word", o.wholeWord(), (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD)),
-            k.segment(".*", o.regex(), (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX)));
+            k.segment(
+                "Aa",
+                o.matchCase(),
+                (Message) new ProjectSearchMessage.Toggle(Search.Option.MATCH_CASE)),
+            k.segment(
+                "Word",
+                o.wholeWord(),
+                (Message) new ProjectSearchMessage.Toggle(Search.Option.WHOLE_WORD)),
+            k.segment(
+                ".*", o.regex(), (Message) new ProjectSearchMessage.Toggle(Search.Option.REGEX)));
     var replace =
         ui.row(
                 k.input(

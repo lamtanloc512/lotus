@@ -37,9 +37,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Folding ranges and Expand Selection from a language server in Studio's editor, headless, with
  * {@link FakeLanguages} scripting the server (ADR 0120): its folds replace indentation once it
- * answers, an edit moves them until the next answer and a stale answer is dropped, Expand asks
- * once and climbs the answer, Shrink walks back, and a file no server serves grows by its shape
- * without asking.
+ * answers, an edit moves them until the next answer and a stale answer is dropped, Expand asks once
+ * and climbs the answer, Shrink walks back, and a file no server serves grows by its shape without
+ * asking.
  */
 @QuarkusTest
 class StudioStructureTest {
@@ -66,8 +66,7 @@ class StudioStructureTest {
     servers.folds(List.of(new Lsp.Folding(0, 3), new Lsp.Folding(4, 5)));
     servers.selections(
         List.of(
-            List.of(
-                span(0, 10, 0, 14), span(0, 9, 0, 15), span(0, 0, 0, 16), span(0, 0, 3, 14))));
+            List.of(span(0, 10, 0, 14), span(0, 9, 0, 15), span(0, 0, 0, 16), span(0, 0, 3, 14))));
     project = Files.createTempDirectory("studio-structure").toRealPath();
     main = project.resolve("Main.java");
     notes = project.resolve("notes.txt");
@@ -170,8 +169,7 @@ class StudioStructureTest {
     assertThat(moved.fresh()).isFalse();
     assertThat(moved.folds().all())
         .containsExactly(new FoldRanges.Range(1, 4), new FoldRanges.Range(5, 6));
-    app.send(
-            new StructureMessage.Folded(main, asked, Result.ok(List.of(new Lsp.Folding(0, 1)))))
+    app.send(new StructureMessage.Folded(main, asked, Result.ok(List.of(new Lsp.Folding(0, 1)))))
         .settle();
     assertThat(entry(app).folds()).isEqualTo(moved.folds());
     servers.folds(List.of(new Lsp.Folding(1, 4)));

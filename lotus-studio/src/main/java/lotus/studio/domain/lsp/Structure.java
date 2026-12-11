@@ -77,9 +77,9 @@ public record Structure(Map<Path, Structure.Entry> docs, Optional<Grown> grown, 
 
     /**
      * The ranges carried to {@code after}, an edit of {@code text}: they move by the lines the edit
-     * added ({@link FoldRanges#edited}). Not fresh unless the text is the same instance. Law ({@code
-     * StructureLawsTest}): a folding range wholly before or after the edit heads and ends on the
-     * same lines of text as before.
+     * added ({@link FoldRanges#edited}). Not fresh unless the text is the same instance. Law
+     * ({@code StructureLawsTest}): a folding range wholly before or after the edit heads and ends
+     * on the same lines of text as before.
      */
     public Entry moved(Rope after) {
       if (after == text) {

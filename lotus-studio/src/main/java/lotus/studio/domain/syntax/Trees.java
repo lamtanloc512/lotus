@@ -144,8 +144,7 @@ public record Trees(Map<Path, Trees.Entry> docs, boolean missing) {
    * text; else none, and the editor grows by its own rules.
    */
   public SelectionRanges ranges(Path file, SelectionRanges.Ask ask) {
-    var tree =
-        of(file).tree().filter(t -> t.text() == ask.text() || t.text().equals(ask.text()));
+    var tree = of(file).tree().filter(t -> t.text() == ask.text() || t.text().equals(ask.text()));
     if (tree.isEmpty()) {
       return SelectionRanges.none(ask);
     }

@@ -34,9 +34,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The project search's performers on a real folder: what Go to File leaves out is never read, nor
  * what the file filters leave out, open files are read as their tabs hold them, binary files and
- * those over the size limit are skipped, the totals are
- * bounded, a newer query stops an older search, and Replace All writes each file in its own charset
- * and line break.
+ * those over the size limit are skipped, the totals are bounded, a newer query stops an older
+ * search, and Replace All writes each file in its own charset and line break.
  */
 class FileSearcherTest {
 
@@ -140,8 +139,7 @@ class FileSearcherTest {
   void aPatternThatTakesTooLongFailsTheSearch() throws IOException {
     write("a.txt", "a".repeat(30));
     var slow = new Search.Find("(.*a){12}c", new Search.Options(true, true, false));
-    assertThatThrownBy(
-            () -> searcher.perform(search(1, Optional.empty(), Map.of(), slow, MOST)))
+    assertThatThrownBy(() -> searcher.perform(search(1, Optional.empty(), Map.of(), slow, MOST)))
         .isInstanceOf(IOException.class)
         .hasMessage("Pattern takes too long");
   }
@@ -177,8 +175,7 @@ class FileSearcherTest {
         new SearchFiles(1, root, Optional.empty(), Map.of(), FIND, include, exclude, MOST));
     assertThat(found()).extracting(FileHits::file).containsExactly(main);
     fired.clear();
-    var indexed =
-        List.of(main, root.resolve("src/generated/B.java"), root.resolve("README.md"));
+    var indexed = List.of(main, root.resolve("src/generated/B.java"), root.resolve("README.md"));
     searcher.perform(
         new SearchFiles(2, root, Optional.of(indexed), Map.of(), FIND, include, exclude, MOST));
     assertThat(found()).extracting(FileHits::file).containsExactly(main);

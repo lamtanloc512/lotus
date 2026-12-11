@@ -191,8 +191,8 @@ public final class Runnables {
   }
 
   /**
-   * What a file in {@code language} (as the syntax languages name it) whose text is {@code text} can
-   * run, by line.
+   * What a file in {@code language} (as the syntax languages name it) whose text is {@code text}
+   * can run, by line.
    */
   public static List<Runnable> find(String language, CharSequence text) {
     return Scan.of(language, text).found();

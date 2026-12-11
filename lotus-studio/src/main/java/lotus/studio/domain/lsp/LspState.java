@@ -373,8 +373,7 @@ public record LspState(
   public LspState highlights(Optional<Highlights> h) {
     return new LspState(
         problems, status, seq, told, reveal, popup, caretAt, typed, h, back, forward, link,
-        renaming, symbols, trust, outline, installs, menu,
-        structure);
+        renaming, symbols, trust, outline, installs, menu, structure);
   }
 
   public LspState history(List<Lsp.Location> b, List<Lsp.Location> f) {

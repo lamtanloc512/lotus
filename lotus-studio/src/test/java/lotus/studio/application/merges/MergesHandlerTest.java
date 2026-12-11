@@ -126,8 +126,7 @@ class MergesHandlerTest {
     var s = showing(SHOP, TEXT, 10);
     assertThat(command(s, "git.accept-incoming"))
         .contains(new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS));
-    var after =
-        merges.update(s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS)).state();
+    var after = merges.update(s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS)).state();
     assertThat(text(after, SHOP))
         .contains("  void pay() {}\n  String name = \"bag\";\n  int size = 3;\n}")
         .contains("<<<<<<< HEAD\n  int total = 1;");

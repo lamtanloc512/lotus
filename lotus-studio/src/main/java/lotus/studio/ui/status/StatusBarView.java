@@ -20,14 +20,13 @@ import lotus.studio.domain.window.WindowMessage;
 
 /**
  * The status bar: a hairline over one quiet row. On the left the problems, the shown file's merge
- * conflicts ({@link ConflictsBar}), the notice and the language servers' item ({@link
- * ServersBar}); on the right what the tab shown says of itself
- * ({@link Status#facts}; none in the Agent view, which shows no file), the caret drawn as a quiet
- * button, then the toggles of the terminal panel and the right panel. When the window narrows the
- * items give up their width in the order of their ranks, the highest first: what a server is doing,
- * the message at the caret, the notice, the file's own problems, the selection, the encoding, the
- * line breaks, the indent, the language, the toggles. The problem counts and the caret never leave.
- * Pure view.
+ * conflicts ({@link ConflictsBar}), the notice and the language servers' item ({@link ServersBar});
+ * on the right what the tab shown says of itself ({@link Status#facts}; none in the Agent view,
+ * which shows no file), the caret drawn as a quiet button, then the toggles of the terminal panel
+ * and the right panel. When the window narrows the items give up their width in the order of their
+ * ranks, the highest first: what a server is doing, the message at the caret, the notice, the
+ * file's own problems, the selection, the encoding, the line breaks, the indent, the language, the
+ * toggles. The problem counts and the caret never leave. Pure view.
  */
 public final class StatusBarView {
 
