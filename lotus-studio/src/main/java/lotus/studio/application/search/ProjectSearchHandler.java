@@ -17,6 +17,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.git.Repo;
 import lotus.studio.domain.quickopen.FileIndex;
+import lotus.studio.domain.quickopen.Globs;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
 import lotus.studio.domain.search.ProjectSearch;
@@ -26,7 +27,9 @@ import lotus.studio.domain.search.ProjectSearchRules;
 /**
  * The sidebar's Search page ({@link ProjectSearchRules}): typing rests {@link
  * ProjectSearch#REST_MS} before the query runs ({@link Rest}, which also stops the older search),
- * Enter or an option switched runs it at once ({@link SearchFiles}), matches arrive file by file
+ * and so does typing in the files to include or to exclude (ADR 0117) while {@code
+ * search.search_on_type} is on, Enter or an option switched runs it at once ({@link SearchFiles}),
+ * matches arrive file by file
  * from the {@code Inbox} (files git ignores left out once the status is read), a result opens its
  * file with the match selected, and Replace All changes the open tabs in memory and asks for the
  * other files to be rewritten ({@link ReplaceInFiles}).
@@ -62,6 +65,8 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
       }
       case ProjectSearchMessage.ReplaceTyped(var text) ->
           Next.of(s.find(s.find().project(p.replace(text))));
+      case ProjectSearchMessage.Include(var text) -> filters(s, text, p.exclude());
+      case ProjectSearchMessage.Exclude(var text) -> filters(s, p.include(), text);
       case ProjectSearchMessage.Toggle(var option) ->
           start(ProjectSearchRules.asked(s, p.query(), p.options().flip(option)));
       case ProjectSearchMessage.Run() -> start(ProjectSearchRules.asked(s, p.query(), p.options()));
@@ -86,8 +91,25 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
   }
 
   /**
-   * The current query run: when it is a pattern and a folder is open, {@link SearchFiles} over the
-   * folder's index, the open tabs read as edited.
+   * New filters: the query runs again as typing it would, after {@link ProjectSearch#REST_MS},
+   * when {@code search.search_on_type} is on; off, Enter runs it.
+   */
+  private static Next<Studio, Message> filters(Studio s, String include, String exclude) {
+    var filtered = ProjectSearchRules.filters(s, include, exclude);
+    if (!s.inUse().options().bool("search.search_on_type")) {
+      return Next.of(filtered);
+    }
+    var p = filtered.find().project();
+    int gen = p.generation();
+    long wait = p.query().isEmpty() ? 0 : ProjectSearch.REST_MS;
+    return Next.of(
+        filtered, Requests.ask(new Rest(gen, wait), r -> new ProjectSearchMessage.Due(gen, r)));
+  }
+
+  /**
+   * The current query run: when it is a pattern, its filters are globs and a folder is open, {@link
+   * SearchFiles} over the folder's index, the open tabs read as edited, the filters and the size
+   * limit ({@code search.max_file_size}) left to the reader.
    */
   private static Next<Studio, Message> start(Studio s) {
     var p = s.find().project();
@@ -115,7 +137,15 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
                         ? Optional.empty()
                         : s.git().repo()));
     var request =
-        new SearchFiles(gen, root.get(), files, ProjectSearchRules.open(s.editors()), p.find());
+        new SearchFiles(
+            gen,
+            root.get(),
+            files,
+            ProjectSearchRules.open(s.editors()),
+            p.find(),
+            ((Result.Ok<Globs>) ProjectSearchRules.globs(p.include())).value(),
+            ((Result.Ok<Globs>) ProjectSearchRules.globs(p.exclude())).value(),
+            ProjectSearchRules.maxBytes(s.inUse().options()));
     return Next.of(started, Requests.ask(request, r -> new ProjectSearchMessage.Ended(gen, r)));
   }
 
@@ -152,7 +182,8 @@ public final class ProjectSearchHandler implements Handler<ProjectSearchMessage>
                               memory.matches(),
                               Result.ok(new ProjectSearchMessage.ReplaceSummary(0, 0, List.of()))))
                       : Requests.ask(
-                          new ReplaceInFiles(disk, find, with),
+                          new ReplaceInFiles(
+                              disk, find, with, ProjectSearchRules.maxBytes(s.inUse().options())),
                           r ->
                               new ProjectSearchMessage.Replaced(
                                   memory.files(), memory.matches(), r));

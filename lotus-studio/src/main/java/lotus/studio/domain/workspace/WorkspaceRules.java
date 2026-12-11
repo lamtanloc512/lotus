@@ -20,6 +20,7 @@ import lotus.studio.domain.editor.Tab;
 import lotus.studio.domain.editor.Untitled;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.search.ProjectSearchMessage;
+import lotus.studio.domain.search.ProjectSearchRules;
 import lotus.studio.domain.terminal.TerminalMessage;
 
 /**
@@ -32,7 +33,8 @@ import lotus.studio.domain.terminal.TerminalMessage;
  * none; the sidebar is as wide as it was; restoring never closes or changes a tab already open,
  * except to put a kept unsaved text in it; an untitled document kept is open again in its place
  * among the tabs, renumbered when its name is taken by one open now, never with a file on disk
- * behind it.
+ * behind it; the Search page's query and file filters are in its fields again, nothing found until
+ * the query runs.
  */
 public final class WorkspaceRules {
 
@@ -67,6 +69,7 @@ public final class WorkspaceRules {
       }
     }
     var agent = s.agent();
+    var search = s.find().project();
     var sessions = new ArrayList<String>();
     for (var session : agent.sessions()) {
       sessions.add(session.id());
@@ -77,7 +80,7 @@ public final class WorkspaceRules {
         unfolded.collect(Collectors.toSet()),
         s.terminals().open(),
         s.terminals().height(),
-        s.find().project().shown(),
+        search.shown(),
         Optional.of(s.editors().panes()).filter(Panes::split),
         shells,
         Math.max(shell, 0),
@@ -85,7 +88,8 @@ public final class WorkspaceRules {
         agent.beside(),
         sessions,
         agent.current(),
-        agent.drafts());
+        agent.drafts(),
+        new Snapshot.Searched(search.query(), search.include(), search.exclude()));
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */
@@ -212,8 +216,14 @@ public final class WorkspaceRules {
     var sidebar =
         found.snapshot().map(Snapshot::sidebar).filter(px -> px > 0).orElse(s.sidebarWidth());
     var beside = found.snapshot().map(Snapshot::agent).orElse(s.agent().beside());
+    var asked = found.snapshot().map(Snapshot::asked);
+    var searched =
+        asked
+            .map(a -> ProjectSearchRules.kept(s, a.query(), a.include(), a.exclude()))
+            .orElse(s);
     return new Restoring(
-        s.editors(editors)
+        searched
+            .editors(editors)
             .workbench(w)
             .terminals(terminals)
             .sidebarWidth(sidebar)

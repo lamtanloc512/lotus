@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lotus.api.Result;
 import lotus.api.Rope;
 import lotus.api.TextRange;
@@ -13,6 +14,8 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.Editors;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.quickopen.Globs;
+import lotus.studio.domain.settings.Options;
 
 /**
  * The project search's pure part: the matches in one text with their lines and previews, what each
@@ -96,13 +99,81 @@ public final class ProjectSearchRules {
     return s.find(s.find().project(s.find().project().asked(q, options)));
   }
 
-  /** The search of the current query started: it is searching, or failed when not a pattern. */
+  /** New filters {@code include} and {@code exclude}: the next generation, nothing found yet. */
+  public static Studio filters(Studio s, String include, String exclude) {
+    return s.find(s.find().project(s.find().project().filters(include, exclude)));
+  }
+
+  /**
+   * {@code s} with the query and filters a workspace kept put back in the Search page's fields,
+   * nothing found until the query runs; {@code s} itself when they are those it holds.
+   */
+  public static Studio kept(Studio s, String query, String include, String exclude) {
+    var p = s.find().project();
+    if (p.query().equals(query) && p.include().equals(include) && p.exclude().equals(exclude)) {
+      return s;
+    }
+    return s.find(s.find().project(p.kept(query, include, exclude)));
+  }
+
+  /**
+   * The search of the current query started: it is searching, or failed when the query is not a
+   * pattern or a filter not a list of globs, naming the field.
+   */
   public static Studio started(Studio s) {
     var p = s.find().project();
-    var phase =
-        Search.pattern(p.find())
-            .fold(ok -> (Phase) new Phase.Searching(), why -> (Phase) new Phase.Failed(why));
+    var why =
+        Search.pattern(p.find()) instanceof Result.Err<?>(var e)
+            ? Optional.of(e)
+            : globs(p.include()) instanceof Result.Err<Globs>(var e)
+                ? Optional.of("Files to include: " + e)
+                : globs(p.exclude()) instanceof Result.Err<Globs>(var e)
+                    ? Optional.of("Files to exclude: " + e)
+                    : Optional.<String>empty();
+    var phase = why.<Phase>map(Phase.Failed::new).orElseGet(Phase.Searching::new);
     return s.find(s.find().project(p.phase(phase)));
+  }
+
+  /**
+   * The globs a filter field holds, or why it does not read. Commas outside braces part the globs;
+   * blank ones are dropped. Never throws.
+   */
+  public static Result<Globs> globs(String field) {
+    try {
+      return Result.ok(Globs.of(field));
+    } catch (RuntimeException e) {
+      return Result.err("Not a glob: " + field.strip());
+    }
+  }
+
+  /**
+   * {@code files} less those the filters leave out, in order: a file stays when {@code include} is
+   * empty or matches it (or a folder it is in) and {@code exclude} does not; each is matched by its
+   * path relative to {@code root}, with {@code /} between names. A file outside {@code root} is
+   * matched by its whole path.
+   *
+   * <p>Laws ({@code ProjectSearchRulesTest}): with no globs every file stays; a file excluded
+   * never stays, whatever includes it; the files an include list keeps are those any one of its
+   * globs keeps; filtering twice is filtering once.
+   */
+  public static List<Path> filtered(List<Path> files, Path root, Globs include, Globs exclude) {
+    if (include.patterns().isEmpty() && exclude.patterns().isEmpty()) {
+      return files;
+    }
+    var out = new ArrayList<Path>(files.size());
+    for (var f : files) {
+      var rel = (f.startsWith(root) ? root.relativize(f) : f).toString().replace('\\', '/');
+      if ((include.patterns().isEmpty() || include.excludes(rel)) && !exclude.excludes(rel)) {
+        out.add(f);
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  /** The largest file a search reads, in bytes, as {@code search.max_file_size} says. */
+  public static long maxBytes(Options o) {
+    float mb = o.number("search.max_file_size");
+    return (long) (Float.isFinite(mb) && mb > 0 ? mb : ProjectSearch.MAX_MEGABYTES) * 1_000_000L;
   }
 
   /** {@code files} found for query {@code generation}: kept when it is still the query. */

@@ -14,7 +14,6 @@ import lotus.studio.application.editor.WriteFile;
 import lotus.studio.application.search.ReplaceInFiles;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.encoding.Encodings;
-import lotus.studio.domain.search.ProjectSearch;
 import lotus.studio.domain.search.ProjectSearchMessage;
 import lotus.studio.domain.search.Search;
 import lotus.studio.infrastructure.editor.FileWriter;
@@ -49,7 +48,7 @@ public final class FileReplacer implements Performer<ReplaceInFiles> {
     var failed = new ArrayList<String>();
     for (var file : request.files()) {
       try {
-        int n = replace(file, request.find(), request.with());
+        int n = replace(file, request.find(), request.with(), request.most());
         if (n > 0) {
           files++;
           matches += n;
@@ -61,8 +60,8 @@ public final class FileReplacer implements Performer<ReplaceInFiles> {
     return new ProjectSearchMessage.ReplaceSummary(files, matches, failed);
   }
 
-  private int replace(Path file, Search.Find find, String with) throws IOException {
-    if (Files.size(file) > ProjectSearch.MAX_BYTES) {
+  private int replace(Path file, Search.Find find, String with, long most) throws IOException {
+    if (Files.size(file) > most) {
       throw new IOException("too large");
     }
     if (!(Encodings.decode(Files.readAllBytes(file))

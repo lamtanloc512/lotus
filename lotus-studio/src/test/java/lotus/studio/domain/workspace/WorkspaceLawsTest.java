@@ -19,6 +19,9 @@ import lotus.studio.domain.editor.EditorRules;
 import lotus.studio.domain.editor.OnDisk;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.editor.Tab;
+import lotus.studio.domain.search.Phase;
+import lotus.studio.domain.search.ProjectSearchRules;
+import lotus.studio.domain.search.Search;
 import lotus.studio.domain.settings.Settings;
 import lotus.studio.domain.terminal.TerminalMessage;
 import net.jqwik.api.Arbitraries;
@@ -88,7 +91,92 @@ class WorkspaceLawsTest {
                         .ofMaxLength(20)
                         .list()
                         .ofMaxSize(4))
-                .as((sessions, shown, drafts) -> sessions(w, sessions, shown, drafts)));
+                .as((sessions, shown, drafts) -> sessions(w, sessions, shown, drafts)))
+        .flatMap(w ->
+            Combinators.combine(asked(), asked(), asked())
+                .as((q, in, out) -> searched(w, new Snapshot.Searched(q, in, out))));
+  }
+
+  /** What a search field may hold: globs, spaces at either end, backslashes, line breaks. */
+  private static Arbitrary<String> asked() {
+    return Arbitraries.of(
+        "", "alpha", " src/**/*.java, *.md ", "{a,b}/**", "a\\b", "two\nlines", "\r", "ünï");
+  }
+
+  /** {@code w} with the Search page asked {@code asked}. */
+  private static Snapshot searched(Snapshot w, Snapshot.Searched asked) {
+    return new Snapshot(
+        w.tabs(),
+        w.shown(),
+        w.unfolded(),
+        w.terminal(),
+        w.height(),
+        w.search(),
+        w.panes(),
+        w.shells(),
+        w.shell(),
+        w.sidebar(),
+        w.agent(),
+        w.sessions(),
+        w.session(),
+        w.drafts(),
+        asked);
+  }
+
+  /**
+   * A workspace file of version 5, written before the Search page's query was kept, still reads,
+   * with nothing asked; its search lines are not read in it.
+   */
+  @Example
+  void aFileOfVersionFiveStillReadsAndKnowsNoSearchAsked() {
+    var text =
+        Snapshot.HEADER_5
+            + "\ntab 0 3 0 - /p/a.txt\nshown /p/a.txt\nterminal true 300.0\nsearch true\n"
+            + "sidebar 320\nagent\nsession s1\nsession-shown 0\n";
+    var w = Snapshot.decode(text).fold(x -> x, err -> null);
+    assertThat(w.tabs()).hasSize(1);
+    assertThat(w.search()).isTrue();
+    assertThat(w.sessions()).containsExactly("s1");
+    assertThat(w.asked()).isEqualTo(Snapshot.Searched.NONE);
+    assertThat(Snapshot.decode(Snapshot.HEADER_5 + "\nsearch-query alpha\n").isOk()).isFalse();
+    assertThat(Snapshot.decode(Snapshot.HEADER + "\nsearch-query alpha\n"))
+        .isEqualTo(
+            Snapshot.decode(Snapshot.HEADER + "\n")
+                .map(x -> searched(x, new Snapshot.Searched("alpha", "", ""))));
+  }
+
+  /**
+   * The Search page's query and file filters come back with the folder, in its fields, nothing
+   * found yet; a folder that kept none finds them empty, and no workspace found changes nothing.
+   */
+  @Example
+  void theSearchQueryAndFiltersComeBack() {
+    var s = Studio.initial(Settings.DEFAULT, false, Platform.MAC);
+    var left =
+        ProjectSearchRules.filters(
+            ProjectSearchRules.asked(s, "alpha", Search.Options.DEFAULT),
+            "src/**, *.md",
+            "**/generated");
+    var kept = WorkspaceRules.snapshot(left);
+    assertThat(kept.asked())
+        .isEqualTo(new Snapshot.Searched("alpha", "src/**, *.md", "**/generated"));
+    var read = Snapshot.decode(Snapshot.encode(kept)).fold(x -> x, err -> null);
+    var back =
+        WorkspaceRules.restored(s, new Found(Optional.of(read), Map.of(), List.of()))
+            .state()
+            .find()
+            .project();
+    assertThat(back.query()).isEqualTo("alpha");
+    assertThat(back.include()).isEqualTo("src/**, *.md");
+    assertThat(back.exclude()).isEqualTo("**/generated");
+    assertThat(back.results()).isEmpty();
+    assertThat(back.phase()).isEqualTo(new Phase.Idle());
+    var none = new Found(Optional.of(WorkspaceRules.snapshot(s)), Map.of(), List.of());
+    var emptied = WorkspaceRules.restored(left, none).state().find().project();
+    assertThat(List.of(emptied.query(), emptied.include(), emptied.exclude()))
+        .containsOnly("");
+    assertThat(WorkspaceRules.restored(left, Found.NOTHING).state().find())
+        .isEqualTo(left.find());
   }
 
   @Provide
