@@ -11,8 +11,8 @@ import lotus.studio.domain.agent.Model;
 
 /**
  * The composer's model and its readiness follow the settings: when the AI settings name a model
- * other than the one the sessions show, the composer shows the new one, and whether it can run is
- * asked again instead of keeping the answer the window started with.
+ * other than the one the sessions show, or another provider or address, the composer shows the new
+ * one, and whether it can run is asked again instead of keeping the answer the window started with.
  *
  * <p>Laws: after any message the sessions' model is the settings'; a message that changes neither
  * the model nor its readiness leaves the answer as it was.
@@ -30,7 +30,9 @@ public final class ComposerFollowsSettings implements Reaction {
     var s = next.state();
     var set = Model.of(s.settings());
     var a = s.agent();
-    if (set.model().equals(a.model()) && set.effort() == a.effort()) {
+    if (set.model().equals(a.model())
+        && set.effort() == a.effort()
+        && set.equals(Model.of(before.settings()))) {
       return next;
     }
     return Next.of(

@@ -1,29 +1,26 @@
 package lotus.studio.infrastructure.agent;
 
-import java.io.IOException;
-import java.io.Reader;
-import java.nio.file.Files;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
 import lotus.agent.Replay;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Agents;
 import lotus.studio.domain.agent.Model;
 
 /**
- * The agent port on AgentScope: one {@link Agents} per folder and model, made when that folder is
- * first run in on that model and kept until this port closes, so a session's conversation and its
- * MCP servers live as long as the window does. The model is read again at each run, so a change in
- * the settings takes effect on the next request.
+ * The agent port on AgentScope: one {@link Agents} per folder, model and options, made when that
+ * folder is first run in on them and kept until this port closes, so a session's conversation and
+ * its MCP servers live as long as the window does. The model is read again at each run, so a change
+ * in the settings takes effect on the next request.
  *
  * <p>A session's conversation is remembered under a key of this folder and the session's id, which
  * is the same in every launch, so a session read back from the last launch carries on where it was;
@@ -33,26 +30,36 @@ import lotus.studio.domain.agent.Model;
  */
 public final class SettingsAgent implements AgentPort, AutoCloseable {
 
-  private final Path home;
+  private final KeyFile keys;
   private final Supplier<Model> model;
+  private final Supplier<AgentOptions> options;
   private final Map<Key, Agents> agents = new HashMap<>();
 
-  /** A folder and the model run in it: one agent each. */
-  private record Key(Path root, Model model) {}
+  /** A folder, the model run in it, the key it sends and how it works: one agent each. */
+  private record Key(Path root, Model model, String secret, AgentOptions options) {
+
+    /** Never the key itself. */
+    @Override
+    public String toString() {
+      return "Key[root=" + root + ", model=" + model + "]";
+    }
+  }
 
   /**
-   * @param home Lotus Studio's folder, where the key file lives
+   * @param keys the API keys kept
    * @param model what the settings name now
+   * @param options how the agent works now, as the Agent page of the settings says
    */
-  public SettingsAgent(Path home, Supplier<Model> model) {
-    this.home = home;
+  public SettingsAgent(KeyFile keys, Supplier<Model> model, Supplier<AgentOptions> options) {
+    this.keys = keys;
     this.model = model;
+    this.options = options;
   }
 
   @Override
   public boolean ready() {
     var m = model.get();
-    return m.chosen() && engineRuns(m.provider()) && !key(m.provider()).isEmpty();
+    return m.chosen() && engineRuns(m.provider()) && !usedKey(m).isEmpty();
   }
 
   @Override
@@ -63,7 +70,9 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
       emit.accept(
           new AgentEvent.Finished(
               m.chosen()
-                  ? "No key for " + m.provider().name().toLowerCase(Locale.ROOT) + " yet."
+                  ? "No key for "
+                      + (m.provider() == AgentSettings.Provider.OPENAI ? "OpenAI" : "Anthropic")
+                      + " yet: add one in Settings › AI."
                   : "Choose a model in Settings first.",
               false));
       return;
@@ -158,57 +167,50 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private synchronized Agents agent(Path root) {
     var m = model.get();
     return agents.computeIfAbsent(
-        new Key(root.toAbsolutePath().normalize(), m),
+        new Key(root.toAbsolutePath().normalize(), m, usedKey(m), options.get()),
         k ->
             Agents.of(
                 k.root(),
                 new AgentSettings(
                     m.provider(),
-                    key(m.provider()),
+                    k.secret(),
                     m.model(),
                     m.baseUrl(),
                     m.effort(),
                     AgentSettings.Auth.KEY,
-                    Map.of())));
+                    Map.of()),
+                k.options()));
   }
 
   /** Whether AgentScope runs {@code provider}: its own models, not a command line's. */
-  private static boolean engineRuns(AgentSettings.Provider provider) {
+  static boolean engineRuns(AgentSettings.Provider provider) {
     return provider == AgentSettings.Provider.ANTHROPIC
         || provider == AgentSettings.Provider.OPENAI;
   }
 
   /**
-   * The key of {@code provider}: {@code ANTHROPIC_API_KEY} or {@code OPENAI_API_KEY} in the
-   * environment, else the one kept in {@code agent.properties} beside the settings, readable by the
-   * user only; {@code ""} when it has none.
+   * The key a run on {@code m} sends: the one kept, else, for an OpenAI-compatible service on this
+   * machine (a local Ollama, say), a stand-in, since such a service takes none.
    */
-  private String key(AgentSettings.Provider provider) {
-    var name =
-        switch (provider) {
-          case ANTHROPIC -> "ANTHROPIC_API_KEY";
-          case OPENAI -> "OPENAI_API_KEY";
-          default -> "";
-        };
-    if (name.isEmpty()) {
-      return "";
+  private String usedKey(Model m) {
+    var kept = keys.key(m.provider());
+    return kept.isEmpty() && local(m) ? LOCAL : kept;
+  }
+
+  /** What a service on this machine is sent for a key. */
+  static final String LOCAL = "local";
+
+  /** Whether {@code m} is an OpenAI-compatible service on this machine. */
+  static boolean local(Model m) {
+    if (m.provider() != AgentSettings.Provider.OPENAI || m.baseUrl().isBlank()) {
+      return false;
     }
-    var fromEnvironment = System.getenv(name);
-    if (fromEnvironment != null && !fromEnvironment.isBlank()) {
-      return fromEnvironment.strip();
+    try {
+      var host = URI.create(m.baseUrl().strip()).getHost();
+      return host != null
+          && (host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]"));
+    } catch (IllegalArgumentException e) {
+      return false;
     }
-    var file = home.resolve("agent.properties");
-    if (!Files.isReadable(file)) {
-      return "";
-    }
-    var props = new Properties();
-    try (Reader in = Files.newBufferedReader(file)) {
-      props.load(in);
-    } catch (IOException e) {
-      return "";
-    }
-    var wanted = provider.name().toLowerCase(Locale.ROOT) + ".api_key";
-    var kept = props.getProperty(wanted, "");
-    return kept.strip();
   }
 }

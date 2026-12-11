@@ -98,6 +98,17 @@ hẳn dưới 200 px thì panel đóng lại. Parity scene
 `studio-agent-view`, `studio-agent-view-open`, `studio-agent-view-overview`,
 `studio-agent-view-rename`, `studio-agent-view-dark`, `studio-agent-view-editor`.
 
+Các provider và mục AI, Agent (ADR [0128](../adr/0128-studio-agent-providers.vi.md)): mọi
+provider mà mục AI liệt kê đều chạy được, Anthropic và các dịch vụ tương thích OpenAI qua AgentScope,
+Claude Code, Codex và OpenCode qua chương trình riêng của chúng (`infrastructure.agent.Backends`); các
+câu trả lời, steer và lệnh dừng của một session đi tới provider mà lượt của nó đã chạy. Dưới các
+thiết lập của mục là tình trạng của provider đang chọn (`domain.ai.Access`): với dịch vụ thì có ô để
+lưu hay quên key (`KeyFile`, `~/.lotus-studio/agent.properties`, chỉ bạn đọc được, key trong biến môi
+trường được ưu tiên, luôn bị che khi hiện ra), với công cụ dòng lệnh thì cho biết đã cài chưa, kèm
+Install và Sign in trong một tab terminal. Mục Agent (`AgentSectionSettings`) được hàm thuần `Working`
+đọc thành chế độ mà session mới bắt đầu và tuỳ chọn của engine (số bước, đọc chỉ dẫn, nhắc plan, các
+lệnh chạy không cần hỏi, lúc nào tóm tắt, sandbox); project không đặt được hai mục này.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
 được, bản review cả session do agent viết, phần còn lại của các lệnh agent trong palette, câu hỏi
 nhiều lựa chọn, các tab session và History trên title bar của Agent view, và phần còn lại của tổng

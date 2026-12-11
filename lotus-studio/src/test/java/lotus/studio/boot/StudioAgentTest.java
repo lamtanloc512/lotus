@@ -59,7 +59,9 @@ class StudioAgentTest {
   @Test
   void theComposerSendsButAFolderIsNeededFirst() {
     var app = start();
-    assertThat(app.dump()).contains("Agent").contains("Choose a model in Settings to start.");
+    assertThat(app.dump())
+        .contains("Agent")
+        .contains("Set up a model or a key in Settings › AI to start.");
 
     app =
         app.send(new AgentMessage.Draft("rename the field")).send(new AgentMessage.Send()).settle();

@@ -59,7 +59,8 @@ public final class SettingsCatalog {
     out.addAll(TerminalSettings.all());
     out.addAll(retyped(WorkbenchSettings.all()));
     out.addAll(VersionControlSettings.all());
-    out.addAll(ModelSettings.all());
+    out.addAll(ModelSettings.all().stream().map(SettingsCatalog::userOnly).toList());
+    out.addAll(AgentSectionSettings.all().stream().map(SettingsCatalog::userOnly).toList());
     var order = List.of(Setting.Section.values());
     var groups = new ArrayList<String>();
     for (var x : out) {
@@ -342,6 +343,24 @@ public final class SettingsCatalog {
       String fallback,
       String... options) {
     return kept(key, page, group, title, about, choiceOf(options), fallback);
+  }
+
+  /**
+   * {@code x} as a setting only the user's own settings set: a project's file is not read for it,
+   * so a folder never chooses where the user's key is sent or loosens what the agent may do.
+   */
+  private static Setting userOnly(Setting x) {
+    return new Setting(
+        x.key(),
+        x.section(),
+        x.group(),
+        x.title(),
+        x.about(),
+        x.control(),
+        x.fallback(),
+        x.read(),
+        x.write(),
+        false);
   }
 
   /** A setting kept in {@link Options}, a whole number, a project may set. */

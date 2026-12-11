@@ -1,11 +1,14 @@
 package lotus.studio.infrastructure.agent;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Consumer;
 import lotus.agent.AgentEvent;
 import lotus.agent.Questions;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentSettings;
+import lotus.studio.domain.ai.Access;
 
 /**
  * The coding agent as the window sees it: whether a model is ready, one request run, a request
@@ -74,4 +77,32 @@ public interface AgentPort {
    * so an id given again starts a conversation of its own.
    */
   default void forget(Path root, String session) {}
+
+  /**
+   * How {@code provider} stands on this machine: whether it can run here, the account it is signed
+   * in with, the key kept for it (masked). Blocks while a provider's program is asked; call it from
+   * a {@code Cmd}.
+   */
+  default Access access(AgentSettings.Provider provider) {
+    return new Access(provider, true, "", "");
+  }
+
+  /**
+   * Keeps {@code key} as {@code provider}'s, readable by the user only, and answers how it stands
+   * then.
+   *
+   * @throws IOException if the key cannot be kept, or the provider takes no key
+   */
+  default Access saveKey(AgentSettings.Provider provider, String key) throws IOException {
+    throw new IOException("This agent keeps no keys");
+  }
+
+  /**
+   * Forgets the key kept for {@code provider}, and answers how it stands then.
+   *
+   * @throws IOException if the file of keys cannot be written
+   */
+  default Access forgetKey(AgentSettings.Provider provider) throws IOException {
+    throw new IOException("This agent keeps no keys");
+  }
 }

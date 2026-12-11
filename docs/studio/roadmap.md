@@ -100,6 +100,17 @@ by dragging their left edge, each view keeping its own width (`domain.agent.Pane
 `studio-agent-view-overview`, `studio-agent-view-rename`, `studio-agent-view-dark`,
 `studio-agent-view-editor`.
 
+The providers and the AI and Agent sections (ADR [0128](../adr/0128-studio-agent-providers.md)):
+every provider the AI section offers runs, Anthropic and OpenAI-compatible services through
+AgentScope and Claude Code, Codex and OpenCode through their own programs (`infrastructure.agent.Backends`),
+a session's answers, steers and stops going to the provider its turn ran on; under the section's
+settings the chosen provider's state (`domain.ai.Access`), with a field to save or forget a service's
+key (`KeyFile`, `~/.lotus-studio/agent.properties`, readable by you only, the environment's key
+first, masked wherever it shows) or, for a command line, whether it is installed, Install and Sign in
+in a terminal tab; the Agent section (`AgentSectionSettings`) read by the pure `Working` into the
+mode a new session starts in and the engine's options (steps, instructions, plan reminders, commands
+allowed without asking, when to sum up, the sandbox); neither section set by a project.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
 the whole session written by the agent, the rest of the agent's palette commands, multi-select
 questions, the session tabs and History in the Agent view's title bar, and the rest of the overview

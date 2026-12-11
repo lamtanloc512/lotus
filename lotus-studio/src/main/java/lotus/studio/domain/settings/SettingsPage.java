@@ -1,6 +1,7 @@
 package lotus.studio.domain.settings;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +9,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import lotus.agent.scope.AgentSettings;
 import lotus.api.Result;
+import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.extensions.Installed;
 import lotus.studio.domain.extensions.Listing;
 import lotus.studio.domain.theme.Shelf;
@@ -27,6 +30,7 @@ import lotus.studio.domain.theme.Shelf;
  * @param installed the extensions installed
  * @param browse the registry's search for themes
  * @param removing the extension the page asks "Remove this extension?" of, while it asks
+ * @param ai what the AI section knows of the providers and the key typed in it
  */
 public record SettingsPage(
     Setting.Section section,
@@ -37,7 +41,8 @@ public record SettingsPage(
     Shelf themes,
     List<Installed> installed,
     Browse browse,
-    Optional<String> removing) {
+    Optional<String> removing,
+    AiPage ai) {
 
   /** The page as it opens: General, nothing searched. */
   public static final SettingsPage OPENED = new SettingsPage(Setting.Section.GENERAL, "");
@@ -51,6 +56,7 @@ public record SettingsPage(
     installed = List.copyOf(installed);
     Objects.requireNonNull(browse, "browse");
     Objects.requireNonNull(removing, "removing");
+    Objects.requireNonNull(ai, "ai");
   }
 
   /** {@code section} with {@code query} typed, asking nothing, nothing listed yet. */
@@ -64,24 +70,26 @@ public record SettingsPage(
         Shelf.EMPTY,
         List.of(),
         Browse.CLOSED,
-        Optional.empty());
+        Optional.empty(),
+        AiPage.EMPTY);
   }
 
   /** This page, asking before resetting or not. */
   public SettingsPage resetting(boolean asking) {
     return new SettingsPage(
-        section, query, asking, drafts, fonts, themes, installed, browse, removing);
+        section, query, asking, drafts, fonts, themes, installed, browse, removing, ai);
   }
 
   /** This page showing {@code s}, the search cleared. */
   public SettingsPage section(Setting.Section s) {
-    return new SettingsPage(s, "", resetting, drafts, fonts, themes, installed, browse, removing);
+    return new SettingsPage(
+        s, "", resetting, drafts, fonts, themes, installed, browse, removing, ai);
   }
 
   /** This page with {@code q} searched. */
   public SettingsPage query(String q) {
     return new SettingsPage(
-        section, q, resetting, drafts, fonts, themes, installed, browse, removing);
+        section, q, resetting, drafts, fonts, themes, installed, browse, removing, ai);
   }
 
   /** This page with {@code text} typed in {@code key}'s field, or its draft dropped for null. */
@@ -93,31 +101,40 @@ public record SettingsPage(
       next.put(key, text);
     }
     return new SettingsPage(
-        section, query, resetting, next, fonts, themes, installed, browse, removing);
+        section, query, resetting, next, fonts, themes, installed, browse, removing, ai);
   }
 
   public SettingsPage fonts(List<String> f) {
     return new SettingsPage(
-        section, query, resetting, drafts, f, themes, installed, browse, removing);
+        section, query, resetting, drafts, f, themes, installed, browse, removing, ai);
   }
 
   public SettingsPage themes(Shelf t) {
     return new SettingsPage(
-        section, query, resetting, drafts, fonts, t, installed, browse, removing);
+        section, query, resetting, drafts, fonts, t, installed, browse, removing, ai);
   }
 
   public SettingsPage installed(List<Installed> i) {
-    return new SettingsPage(section, query, resetting, drafts, fonts, themes, i, browse, removing);
+    return new SettingsPage(
+        section, query, resetting, drafts, fonts, themes, i, browse, removing, ai);
   }
 
   public SettingsPage browse(Browse b) {
     return new SettingsPage(
-        section, query, resetting, drafts, fonts, themes, installed, b, removing);
+        section, query, resetting, drafts, fonts, themes, installed, b, removing, ai);
   }
 
   public SettingsPage removing(Optional<String> id) {
     return new SettingsPage(
-        section, query, resetting, drafts, fonts, themes, installed, browse, id);
+        section, query, resetting, drafts, fonts, themes, installed, browse, id, ai);
+  }
+
+  /** This page with the AI section's {@code a}. */
+  public SettingsPage ai(AiPage a) {
+    return a.equals(ai)
+        ? this
+        : new SettingsPage(
+            section, query, resetting, drafts, fonts, themes, installed, browse, removing, a);
   }
 
   /** Whether a search is typed, so the page shows what it finds instead of a section. */
@@ -175,6 +192,61 @@ public record SettingsPage(
         next.remove(id);
       }
       return new Browse(shown, query, attempt, found, next);
+    }
+  }
+
+  /**
+   * What the AI section knows: how each provider asked about stands, the providers being asked
+   * about, and the key typed and not yet saved. The key typed is never written anywhere but the key
+   * store, and is dropped when it is saved or the page closes. Value type.
+   *
+   * @param access how each provider stands, as last told
+   * @param asking the providers asked about and not answered yet
+   * @param key the key typed
+   */
+  public record AiPage(
+      Map<AgentSettings.Provider, Access> access, Set<AgentSettings.Provider> asking, String key) {
+
+    /** Nothing known, nothing typed. */
+    public static final AiPage EMPTY = new AiPage(Map.of(), Set.of(), "");
+
+    public AiPage {
+      access = Map.copyOf(access);
+      asking = Set.copyOf(asking);
+      Objects.requireNonNull(key, "key");
+    }
+
+    /** Asking about {@code p}. */
+    public AiPage asking(AgentSettings.Provider p) {
+      var next = new HashSet<>(asking);
+      next.add(p);
+      return new AiPage(access, next, key);
+    }
+
+    /** Told {@code a} of its provider, which is no longer being asked about. */
+    public AiPage told(Access a) {
+      var known = new EnumMap<AgentSettings.Provider, Access>(AgentSettings.Provider.class);
+      known.putAll(access);
+      known.put(a.provider(), a);
+      var next = new HashSet<>(asking);
+      next.remove(a.provider());
+      return new AiPage(known, next, key);
+    }
+
+    /** With {@code k} typed in the key field. */
+    public AiPage key(String k) {
+      return new AiPage(access, asking, k);
+    }
+
+    /** How {@code p} stands, when it was told. */
+    public Optional<Access> of(AgentSettings.Provider p) {
+      return Optional.ofNullable(access.get(p));
+    }
+
+    /** Never the key typed, so a dump of the page does not show it. */
+    @Override
+    public String toString() {
+      return "AiPage[access=" + access + ", asking=" + asking + ", key=" + Access.masked(key) + "]";
     }
   }
 }

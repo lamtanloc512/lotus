@@ -156,14 +156,19 @@ public record Agent(
 
   /** With a new session after the others, shown. */
   public Agent start() {
+    return start(mode);
+  }
+
+  /** As {@link #start()}, the new session in {@code m}, which the composer then shows. */
+  public Agent start(Session.Mode m) {
     var id = "s" + made;
     var list = new ArrayList<>(sessions);
-    list.add(Session.start(id, mode));
+    list.add(Session.start(id, m));
     return new Agent(
         list,
         list.size() - 1,
         drafts,
-        mode,
+        m,
         model,
         effort,
         ready,

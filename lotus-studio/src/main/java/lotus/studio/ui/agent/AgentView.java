@@ -391,7 +391,7 @@ public final class AgentView {
                       + " says.")
               .key("about"));
       if (!a.ready()) {
-        lines.add(k.muted("Choose a model in Settings to start.").key("ready"));
+        lines.add(k.muted("Set up a model or a key in Settings › AI to start.").key("ready"));
       }
       children.add(
           ui.column(lines).gap(t.space(2)).padding(Insets.of(t.space(16), 0, 0, 0)).key("empty"));

@@ -215,6 +215,9 @@ public final class SettingsView {
               default -> List.<Node<Message>>of();
             });
     out.addAll(grouped(s, page, SettingsCatalog.on(page.section()), k, false));
+    if (page.section() == Setting.Section.MODEL) {
+      out.addAll(AiSection.section(s, page, k));
+    }
     if (out.isEmpty()) {
       out.add(k.text("Nothing to set here yet.", Type.SM).color(k.theme().mutedForeground()));
     }

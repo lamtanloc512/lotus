@@ -33,6 +33,7 @@ import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.domain.agent.SessionLibrary;
 import lotus.studio.domain.agent.Steering;
+import lotus.studio.domain.agent.Working;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -52,7 +53,7 @@ import lotus.studio.domain.editor.Tab;
 public final class AgentHandler implements Handler<AgentMessage> {
 
   /** What is said when a request is sent with no model chosen. */
-  public static final String NO_MODEL = "Choose a model in Settings to start.";
+  public static final String NO_MODEL = "Set up a model or a key in Settings › AI to start.";
 
   /** What is said when a request is sent with no folder open. */
   public static final String NO_FOLDER = "Open a folder first: the agent works in one.";
@@ -82,7 +83,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
   public Next<Studio, Message> update(Studio s, AgentMessage msg) {
     var a = s.agent();
     return switch (msg) {
-      case AgentMessage.NewSession() -> Next.of(s.agent(a.start()));
+      case AgentMessage.NewSession() -> Next.of(s.agent(a.start(Working.of(s.settings()).mode())));
       case AgentMessage.Select(var id) -> Next.of(s.agent(a.select(id)));
       case AgentMessage.Draft(var text) -> Next.of(s.agent(a.typed(text)));
       case AgentMessage.Close(var id) -> close(s, id);

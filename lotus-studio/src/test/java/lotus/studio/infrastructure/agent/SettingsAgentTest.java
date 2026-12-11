@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import lotus.agent.AgentEvent;
 import lotus.agent.Replay;
 import lotus.agent.Session;
+import lotus.agent.scope.AgentOptions;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.settings.Settings;
 import net.jqwik.api.Example;
@@ -75,8 +76,32 @@ class SettingsAgentTest {
   @Example
   void aSteerWithNoTurnRunningIsNotTaken() {
     try (var port =
-        new SettingsAgent(Path.of("/tmp/studio-home"), () -> Model.of(Settings.DEFAULT))) {
+        new SettingsAgent(
+            new KeyFile(Path.of("/tmp/studio-home")),
+            () -> Model.of(Settings.DEFAULT),
+            () -> AgentOptions.DEFAULT)) {
       assertThat(port.steer(Path.of("/p/project"), "s1", "steer-1", "also this")).isFalse();
     }
+  }
+
+  /** Only an OpenAI-compatible service on this machine is sent a stand-in for a key. */
+  @Example
+  void onlyAServiceOnThisMachineGoesWithoutAKey() {
+    var local = Settings.DEFAULT.option(Model.PROVIDER, "openai");
+    assertThat(
+            SettingsAgent.local(
+                Model.of(local.option(Model.BASE_URL, "http://localhost:11434/v1"))))
+        .isTrue();
+    assertThat(SettingsAgent.local(Model.of(local.option(Model.BASE_URL, "http://127.0.0.1:8080"))))
+        .isTrue();
+    assertThat(
+            SettingsAgent.local(
+                Model.of(local.option(Model.BASE_URL, "https://api.openai.com/v1"))))
+        .isFalse();
+    assertThat(SettingsAgent.local(Model.of(local))).isFalse();
+    assertThat(
+            SettingsAgent.local(
+                Model.of(Settings.DEFAULT.option(Model.BASE_URL, "http://localhost:1"))))
+        .isFalse();
   }
 }
