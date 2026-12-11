@@ -34,8 +34,9 @@ import lotus.studio.ui.agent.Ids.Same;
  * a model call as long as it ran and a tool call from its start to its result, and a model call's
  * row shows the tokens its backend reported and how long it took; a session saved before times were
  * kept is laid out in recorded order, one column for a power of two rows ({@link
- * Trajectory#strip(Trajectory.Derived)}). The rows are one keyed {@code ui.split} in a windowed
- * column: a streamed word draws only its own row, and only the rows near the view are placed. Pure
+ * Trajectory#strip(Trajectory.Derived)}). The rows are one keyed {@code ui.split} in a lazy column
+ * (ADR 0126): only the rows near the view are drawn and placed, a streamed word draws only its own
+ * row, and the row a lane's mark reveals is drawn wherever it is ({@link Node.Split#reveal}). Pure
  * view.
  */
 public final class TrajectoryView {
@@ -153,7 +154,7 @@ public final class TrajectoryView {
               .padding(Insets.symmetric(t.space(8), t.space(6)))
               .grow(1);
     } else {
-      var split =
+      var all =
           ui.split(
               shown,
               r ->
@@ -168,11 +169,12 @@ public final class TrajectoryView {
                     ? drawn.revealed()
                     : drawn;
               });
+      var split = reveal.map(r -> all.reveal(r + "@" + token)).orElse(all);
       list =
           ui.column(
                   new Node.Box<Message>(Axis.COLUMN, List.of(split), Style.empty(), List.of())
                       .padding(Insets.symmetric(t.space(2), t.space(4)))
-                      .windowed())
+                      .lazy())
               .grow(1)
               .scrollY(ScrollAnchor.END)
               .key("trajectory-" + s.id());

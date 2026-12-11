@@ -238,10 +238,20 @@ public final class Interaction {
    *     new content
    * @param shownAt when it last moved (or appeared overflowing): auto-hiding scrollbars show from
    *     then
+   * @param anchor for a box that holds a lazy column, the row at the top of where it is going and
+   *     where that row stood in the layout it was chosen in: when a later layout puts the row
+   *     elsewhere, the offset moves by as much (ADR 0126)
    */
-  public record Scroll(Track track, boolean pinned, double shownAt) {
+  public record Scroll(
+      Track track, boolean pinned, double shownAt, Optional<Windows.Anchor> anchor) {
     public Scroll {
       Objects.requireNonNull(track, "track");
+      Objects.requireNonNull(anchor, "anchor");
+    }
+
+    /** Where a box with no lazy column is going. */
+    public Scroll(Track track, boolean pinned, double shownAt) {
+      this(track, pinned, shownAt, Optional.empty());
     }
   }
 
@@ -1183,6 +1193,9 @@ public final class Interaction {
                   out);
         };
     next = sync(next, state, laidOut);
+    if (event instanceof Refresh) {
+      next = revealed(state, next, laidOut);
+    }
     next = chordKept(next);
     chordTold(state, next, laidOut, out);
     next = caret(state, next, placed(next, laidOut), text, out);
@@ -3809,10 +3822,22 @@ public final class Interaction {
             s.rest(),
             s.reach(),
             TextSelections.kept(s.sweep(), measured));
-    // a box that asks to be revealed scrolls into view when it appears: a list's chosen row, moved
-    // by the keyboard
-    var shown = revealing.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
-    return shown.isPresent() ? reveal(out, shown.get(), laidOut) : out;
+    return out;
+  }
+
+  /**
+   * {@code next} with the first box that asks to be revealed and was not in {@code before}'s frame
+   * scrolled into view: a list's chosen row, moved by the keyboard. Done once the scroll targets
+   * followed the new frame, so a box that follows its end does not undo it.
+   */
+  private static <M> State<M> revealed(State<M> before, State<M> next, Measured<M> laidOut) {
+    var seen = before.seen();
+    for (var t : FocusTree.revealing(placed(next, laidOut))) {
+      if (!seen.contains(t.id())) {
+        return reveal(next, t, laidOut);
+      }
+    }
+    return next;
   }
 
   /**
@@ -4039,7 +4064,13 @@ public final class Interaction {
     // at the end within half a pixel, or within half the range when it is that small (so the start
     // is not
     // the end too)
-    scroll.put(id, new Scroll(track, clamped >= max - Math.min(0.5f, max / 2), now));
+    scroll.put(
+        id,
+        new Scroll(
+            track,
+            clamped >= max - Math.min(0.5f, max / 2),
+            now,
+            old == null ? Optional.empty() : old.anchor()));
     return s.withScroll(scroll);
   }
 
@@ -4317,10 +4348,30 @@ public final class Interaction {
         to = from + Math.min(bottom - view.bottom(), top - view.y());
       }
       if (to != from) {
-        state = scrollTo(state, id, box, to, Optional.of(SCROLL));
+        state = anchored(scrollTo(state, id, box, to, Optional.of(SCROLL)), id, laidOut);
       }
     }
     return state;
+  }
+
+  /**
+   * {@code s} with the scrolling box {@code id}'s anchor chosen where it is going in {@code
+   * laidOut}, the layout its target was worked out in, when a lazy column is in it (ADR 0126): so a
+   * later layout that places that row elsewhere moves the target by as much.
+   */
+  private static <M> State<M> anchored(State<M> s, NodeId id, Measured<M> laidOut) {
+    var lazy = lazies(laidOut).get(id);
+    var at = s.scroll().get(id);
+    if (lazy == null || at == null) {
+      return s;
+    }
+    var chosen = lazy.anchorAt((float) Math.max(0, at.track().to()));
+    if (chosen.isEmpty()) {
+      return s;
+    }
+    var scroll = new HashMap<>(s.scroll());
+    scroll.put(id, new Scroll(at.track(), at.pinned(), at.shownAt(), chosen));
+    return s.withScroll(scroll);
   }
 
   /**
@@ -5248,7 +5299,7 @@ public final class Interaction {
       scroll.put(
           key,
           was != null
-              ? new Scroll(was.track(), was.pinned(), s.now())
+              ? new Scroll(was.track(), was.pinned(), s.now(), was.anchor())
               : new Scroll(
                   Track.at(now),
                   !thumb.across() && now >= thumb.max() - Math.min(0.5f, thumb.max() / 2),
@@ -5672,8 +5723,10 @@ public final class Interaction {
       return next.withMotion(
           new Motion(now, last.colors(), caretSince, reduce, last.opacities(), stage));
     }
-    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end
+    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end;
+    // a box with a lazy column keeps the row at its top where it was (ADR 0126)
     var boxes = Scrolling.boxes(laidOut);
+    var lazies = lazies(laidOut);
     var scroll = new HashMap<NodeId, Scroll>();
     boxes.forEach((id, box) -> {
       var across = next.scroll().get(Scrolling.across(id));
@@ -5687,20 +5740,45 @@ public final class Interaction {
       float max = Scrolling.maxOffset(box);
       boolean end = Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END;
       var at = next.scroll().get(id);
+      var lazy = lazies.get(id);
       if (at == null) {
         if (max > 0) { // it overflows for the first time: show where it is, briefly
-          scroll.put(id, new Scroll(Track.at(end ? max : Scrolling.slack(box, false)), end, now));
+          float start = end ? max : Scrolling.slack(box, false);
+          scroll.put(
+              id,
+              new Scroll(
+                  Track.at(start),
+                  end,
+                  now,
+                  lazy == null ? Optional.empty() : lazy.anchorAt(start)));
         }
         return;
       }
       var track = at.track();
       double shownAt = at.shownAt();
+      var anchor = at.anchor();
+      if (lazy != null) {
+        if (anchor.isPresent() && !(end && at.pinned())) {
+          var held = anchor.get();
+          var top = lazy.top(held);
+          if (top.isPresent()) {
+            track = shifted(track, top.getAsDouble() - held.top());
+            anchor =
+                Optional.of(
+                    new Windows.Anchor(held.key(), held.index(), (float) top.getAsDouble()));
+          }
+        }
+        var chosen = lazy.anchorAt((float) Math.clamp(track.to(), 0, max));
+        if (chosen.isPresent()) {
+          anchor = chosen;
+        }
+      }
       double goal = end && at.pinned() ? max : Math.clamp(track.to(), 0, max);
       if (goal != track.to()) {
         track = reduce ? Track.at(goal) : track.with(now, SCROLL).retarget(now, goal);
         shownAt = now;
       }
-      scroll.put(id, new Scroll(track, at.pinned(), shownAt));
+      scroll.put(id, new Scroll(track, at.pinned(), shownAt, anchor));
     });
     for (var e : next.scroll().entrySet()) {
       var editor = Scrolling.glided(e.getKey());
@@ -5756,6 +5834,32 @@ public final class Interaction {
             next.hover(),
             placed);
     return synced;
+  }
+
+  /** The lazy columns of {@code laidOut}, by the scrolling box each is in; the first of a box. */
+  private static Map<NodeId, Windows.Placed> lazies(Measured<?> laidOut) {
+    Map<NodeId, Windows.Placed> out = null;
+    for (var w : laidOut.windows()) {
+      if (w.lazy()) {
+        if (out == null) {
+          out = new HashMap<>();
+        }
+        out.putIfAbsent(w.scroller(), w);
+      }
+    }
+    return out == null ? Map.of() : out;
+  }
+
+  /**
+   * {@code track} with everything it shows moved down by {@code by}: its start, its end and where
+   * it is now, its speed kept. What keeps a row still when the rows above it change height.
+   */
+  private static Track shifted(Track track, double by) {
+    if (Math.abs(by) < 0.01) {
+      return track;
+    }
+    return new Track(
+        track.from() + by, track.to() + by, track.velocity(), track.start(), track.spring());
   }
 
   /**

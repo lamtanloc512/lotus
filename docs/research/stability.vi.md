@@ -330,6 +330,12 @@ Danh sách item của session là một `Seq` (lotus-agent: một trie bất bi�
 - Sau ADR 0116 (mỗi dữ kiện về cả file được mang qua một lần sửa bằng `Lines.changed`): frame của một phím là 12 đến 16 ms ở cả hai kích thước, ở đầu file và ở 90%, có wrap hay không; `view` 0.9 đến 1.8 ms và 2 MB mỗi phím ở cả hai kích thước. `FrameBench editor` (45,296 dòng): `view` 7.15, 6.72 → 1.16, 1.67 ms, 14.6 → 2.1 MB mỗi phím.
 - Vẫn tỉ lệ với file, ở tốc độ copy bộ nhớ: state các dòng của `Highlights`, các mảng row của map được wrap, các mark của lượt quét. Một lần sửa làm đổi state của lượt quét cho phần còn lại của file (một `{` chưa đóng, `/*`) quét lại tới cuối file một lần.
 
+### Một từ stream về trong cuộc trò chuyện dài của Studio (2026-12-11)
+
+- `TranscriptBench` (trong test của Studio) ở 100, 1,000 và 4,000 mục đo được `view` của một từ stream về là 2.00, 10.2 và 38.4 ms, layout là 1.89, 15.5 và 66.4 ms: cột theo cửa sổ (ADR 0061) chỉ đặt các hàng gần khung nhìn, nhưng view dựng lại mọi hàng (ngữ cảnh của hàng chứa độ dài phiên) và layout đo từng hàng.
+- Sau ADR 0126 (hàng lười: layout chỉ dựng và đo các hàng gần khung nhìn): `view` 0.61, 0.50 và 0.59 ms, layout 1.17, 0.92 và 0.90 ms. Cuộn suốt cuộc trò chuyện phải dàn lại cây 13 đến 27 lần trong 240 nấc (trước là 11 đến 21), mỗi lần tối đa 3.5 ms.
+- Vẫn tỉ lệ với cuộc trò chuyện, theo tham chiếu: danh sách phần của view, và `LazyRows` so danh sách mới với danh sách cũ theo danh tính.
+
 ## Vẫn chưa biết
 
 - **Lần treo hay crash thật của người dùng có thể không thuộc điều nào ở trên.** Các bản build ngày 3/12 không để lại ngoại lệ Java nào, và không có báo cáo treo nào sau ngày 2/12. Lần tới sẽ để lại dấu vết trong `~/Library/Logs/Lotuspad.log`:

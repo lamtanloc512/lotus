@@ -225,7 +225,7 @@ public final class AgentView {
                 .maxWidth(COLUMN + 2 * t.space(6))
                 .padding(Insets.symmetric(t.space(6), t.space(6)))
                 .selectable()
-                .windowed())
+                .lazy())
         .align(Align.CENTER)
         .grow(1)
         .scrollY(ScrollAnchor.END);
@@ -411,7 +411,7 @@ public final class AgentView {
                 .maxWidth(COLUMN + 2 * t.space(6))
                 .padding(Insets.symmetric(t.space(6), t.space(6)))
                 .selectable()
-                .windowed())
+                .lazy())
         .align(Align.CENTER)
         .grow(1)
         .scrollY(ScrollAnchor.END);
@@ -442,8 +442,9 @@ public final class AgentView {
       Optional<Path> root) {}
 
   /**
-   * Session {@code s}'s conversation as one split over its parts ({@link Node.Split}): a row per
-   * part that shows something or ends a turn; a part its closed turn folds away has none. A part is
+   * Session {@code s}'s conversation as one split over its parts ({@link Node.Split}), drawn by a
+   * lazy column (ADR 0126), so only the rows near the view are drawn and placed: a row per part
+   * that shows something or ends a turn; a part its closed turn folds away has none. A part is
    * drawn again only when it is another instance, the {@link RowContext} changed, or it became or
    * stopped being the last; the live group and the sub-agents' card every frame.
    */

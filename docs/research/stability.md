@@ -330,6 +330,12 @@ A session's items are a `Seq` (lotus-agent: an immutable 32-wide trie with its l
 - After ADR 0116 (each whole-file fact carried across an edit by `Lines.changed`): a key's frame is 12 to 16 ms at both sizes, top and at 90%, wrapped or not; `view` 0.9 to 1.8 ms and 2 MB a key at both sizes. `FrameBench editor` (45,296 lines): `view` 7.15, 6.72 → 1.16, 1.67 ms, 14.6 → 2.1 MB a key.
 - Still proportional to the file, at memory-copy speed: `Highlights`' line states, a wrapped map's row arrays, a scan's marks. An edit that changes the scan's state for the rest of the file (an unclosed `{`, `/*`) rescans to the end once.
 
+### A streamed word in Studio's long conversation (2026-12-11)
+
+- `TranscriptBench` (Studio's tests) at 100, 1,000 and 4,000 items found a streamed word's `view` at 2.00, 10.2 and 38.4 ms and its layout at 1.89, 15.5 and 66.4 ms: the windowed column (ADR 0061) placed only the rows near the view, but the view drew every row again (its context holds the session's size) and layout measured every one.
+- After ADR 0126 (lazy rows: layout draws and measures only the rows near the view): `view` 0.61, 0.50 and 0.59 ms, layout 1.17, 0.92 and 0.90 ms. The wheel through the conversation laid the tree out again 13 to 27 times in 240 steps (11 to 21 before), at most 3.5 ms each.
+- Still proportional to the conversation, by reference: the view's list of parts, and `LazyRows` comparing a new list with the last by identity.
+
 ## Still unknown
 
 - **The owner's actual hang or crash may be none of the above.** The Dec 3 builds left no Java exception, and no hang report exists after Dec 2. The next one will leave a trace in `~/Library/Logs/Lotuspad.log`:

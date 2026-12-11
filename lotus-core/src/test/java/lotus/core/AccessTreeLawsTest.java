@@ -10,6 +10,7 @@ import java.util.Random;
 import java.util.function.Function;
 import lotus.api.Access;
 import lotus.api.Anchor;
+import lotus.api.Axis;
 import lotus.api.Cmd;
 import lotus.api.Handler;
 import lotus.api.Next;
@@ -367,6 +368,37 @@ class AccessTreeLawsTest {
     var tree = app.access();
     var list = tree.nodes().stream().filter(n -> n.role() == Role.LIST).toList();
     assertThat(list).hasSize(1);
+    var positions = new HashSet<Integer>();
+    for (var id : list.getFirst().children()) {
+      var item = tree.node(id).orElseThrow();
+      assertThat(item.role()).isEqualTo(Role.LIST_ITEM);
+      assertThat(item.setSize()).isEqualTo(count);
+      var shown = tree.node(item.children().getFirst()).orElseThrow();
+      assertThat(shown.name()).isEqualTo("row " + (item.position() - 1));
+      assertThat(positions.add(item.position())).isTrue();
+    }
+    assertThat(positions).isNotEmpty();
+  }
+
+  @Property(tries = 100)
+  void aLazyRowKnowsItsPlaceInTheWholeList(
+      @ForAll @IntRange(min = 1, max = 2000) int count,
+      @ForAll @IntRange(min = 0, max = 40000) int down) {
+    var items = new ArrayList<Integer>();
+    for (int i = 0; i < count; i++) {
+      items.add(i);
+    }
+    var split =
+        UI.split(
+            items, i -> "k" + i, "", i -> false, (i, c) -> UI.row(UI.text("row " + i)).height(20));
+    var lazy = new Node.Box<String>(Axis.COLUMN, List.of(split), Style.empty(), List.of()).lazy();
+    var app = app(UI.column(lazy).scrollY(ScrollAnchor.START).grow(1));
+    app.scroll(300, 200, down);
+    app.idle();
+    var tree = app.access();
+    var list = tree.nodes().stream().filter(n -> n.role() == Role.LIST).toList();
+    assertThat(list).hasSize(1);
+    assertThat(list.getFirst().children().size()).isLessThanOrEqualTo(3 * 400 / 20 + 4);
     var positions = new HashSet<Integer>();
     for (var id : list.getFirst().children()) {
       var item = tree.node(id).orElseThrow();
