@@ -1,0 +1,279 @@
+package lotus.studio.ui.git;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import lotus.agent.Diff;
+import lotus.agent.FileChange;
+import lotus.api.Align;
+import lotus.api.Color;
+import lotus.api.FontWeight;
+import lotus.api.Highlighter;
+import lotus.api.Icon;
+import lotus.api.Insets;
+import lotus.api.Node;
+import lotus.api.Style;
+import lotus.kit.Icons;
+import lotus.kit.Kit;
+import lotus.kit.SyntaxTheme;
+import lotus.kit.Theme;
+import lotus.kit.Type;
+import lotus.studio.domain.Message;
+import lotus.studio.domain.Studio;
+import lotus.studio.domain.git.ConflictView;
+import lotus.studio.domain.merges.MergesMessage;
+import lotus.studio.domain.syntax.Languages;
+
+/**
+ * A merge conflict's two sides compared in a dialog over the window (ADR 0117): the file and how
+ * many lines the incoming change adds and removes, a row naming the current change against the
+ * incoming one, then the line diff from one to the other in the editor's syntax colours, or a word
+ * that both sides are the same. Read only; Escape, the scrim or the close button closes it. Pure
+ * view.
+ */
+public final class ConflictDialog {
+
+  private ConflictDialog() {}
+
+  /** At most this many diff lines are drawn. */
+  static final int MAX_LINES = 4000;
+
+  /** The comparison last drawn, in which theme and colours, and what it drew. */
+  private record Drawn(ConflictView view, Theme theme, SyntaxTheme syntax, Node<Message> node) {}
+
+  private static volatile Drawn last;
+
+  /** The dialog for {@code s}, while a comparison is open; the same one draws the same node. */
+  public static Optional<Node<Message>> layer(Studio s, Kit<Message> k) {
+    return s.git()
+        .conflict()
+        .map(v -> {
+          var syntax = s.syntax();
+          var drawn = last;
+          if (drawn != null
+              && drawn.view() == v
+              && drawn.theme() == k.theme()
+              && drawn.syntax() == syntax) {
+            return drawn.node();
+          }
+          var node = dialog(v, syntax, k);
+          last = new Drawn(v, k.theme(), syntax, node);
+          return node;
+        });
+  }
+
+  private static Node<Message> dialog(ConflictView v, SyntaxTheme syntax, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var change = v.change();
+    var path = change.path();
+    var n = change.counts();
+    Node<Message> badge =
+        ui.row(
+                k.text("+" + n[0], Type.SM).color(t.success()),
+                k.text("−" + n[1], Type.SM).color(t.destructive()))
+            .gap(t.space(1.5f));
+    var summary =
+        ui.row(
+                k.text("Current", Type.XS).color(t.success()),
+                k.text(v.ours(), Type.XS).fontFamily(t.fonts().mono()).color(t.mutedForeground()),
+                k.text("against", Type.XS).color(t.mutedForeground()),
+                k.text("Incoming", Type.XS).color(t.info()),
+                k.text(v.theirs(), Type.XS)
+                    .fontFamily(t.fonts().mono())
+                    .color(t.mutedForeground())
+                    .maxLines(1)
+                    .grow(1))
+            .gap(t.space(2))
+            .align(Align.CENTER)
+            .height(t.space(8))
+            .padding(Insets.symmetric(0, t.space(4)));
+    Node<Message> body =
+        ui.column(
+                summary,
+                k.separator(),
+                change.before().equals(change.after())
+                    ? k.muted("Both sides are the same.")
+                    : diffView(change, syntax, k)
+                        .grow(1)
+                        .scrollY()
+                        .key("dialog-conflict-" + change.path()))
+            .grow(1);
+    Message close = new MergesMessage.CloseCompare();
+    var name = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : path;
+    var header =
+        ui.row(
+                k.icon(fileIcon(name), 16).color(t.foreground()),
+                k.text(path, Type.SM)
+                    .fontWeight(FontWeight.MEDIUM)
+                    .color(t.foreground())
+                    .maxLines(1)
+                    .grow(1),
+                badge,
+                ui.row(),
+                k.iconButton(Icons.X, close, Kit.Size.SM))
+            .gap(t.space(2))
+            .align(Align.CENTER)
+            .height(t.space(12))
+            .padding(Insets.symmetric(0, t.space(4)));
+    var panel =
+        ui.column(header, k.separator(), body)
+            .width(1180)
+            .height(820)
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.background())
+            .shadow(k.shadowLg())
+            .clip()
+            .onKey("escape", close);
+    var scrim = ui.row().background(Color.rgba(0, 0, 0, t.darkMode() ? 150 : 90)).onPress(close);
+    return k.modal(scrim, panel);
+  }
+
+  /** The line icon of a file by its name. */
+  private static Icon fileIcon(String name) {
+    var lower = name.toLowerCase(Locale.ROOT);
+    if (lower.matches(".*\\.(png|jpe?g|gif|svg|webp|ico|icns|bmp)$")) {
+      return Icons.FILE_IMAGE;
+    }
+    return switch (Languages.of(name).lexer()) {
+      case "json" -> Icons.FILE_BRACES;
+      case "md", "xml" -> Icons.FILE_TEXT;
+      case "none" ->
+          lower.endsWith(".txt") || lower.endsWith(".log") ? Icons.FILE_TEXT : Icons.FILE;
+      default -> Icons.FILE_CODE;
+    };
+  }
+
+  /** The hunks of {@code change}: each {@code @@} line, then its lines in syntax colours. */
+  private static Node.Box<Message> diffView(
+      FileChange change, SyntaxTheme syntax, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var lexer = Languages.highlighter(Languages.of(change.path()), syntax);
+    var out = new ArrayList<Node.Keyed<Message>>();
+    int remaining = MAX_LINES;
+    int index = 0;
+    for (var hunk : change.hunks()) {
+      var title =
+          k.text("@@ −" + hunk.oldStart() + " +" + hunk.newStart() + " @@", Type.XS)
+              .fontFamily(t.fonts().mono())
+              .color(t.info());
+      out.add(
+          ui.row(title, ui.spacer(), ui.row())
+              .align(Align.CENTER)
+              .padding(Insets.symmetric(t.space(1), t.space(3)))
+              .background(t.info().withAlpha(0.10))
+              .key("h" + index++));
+      var lines = hunk.lines();
+      var rendered = rows(lines.subList(0, Math.min(lines.size(), remaining)), lexer, syntax, k);
+      for (var row : rendered) {
+        out.add(row.key("l" + index++));
+      }
+      remaining -= rendered.size();
+      if (rendered.size() < lines.size()) {
+        out.add(k.muted("… more lines").key("more"));
+        break;
+      }
+    }
+    return ui.column(out).background(syntax.background().orElse(t.muted()));
+  }
+
+  /** Diff rows in syntax colours, the lexer's state kept apart on the old and new sides. */
+  private static List<Node.Box<Message>> rows(
+      List<Diff.Line> lines, Highlighter lexer, SyntaxTheme syntax, Kit<Message> k) {
+    int before = Highlighter.START;
+    int after = Highlighter.START;
+    var rows = new ArrayList<Node.Box<Message>>();
+    var ink = syntax.foreground().orElse(k.theme().foreground());
+    for (var line : lines) {
+      var source = line.text().replace("\t", "    ");
+      var tokens = lexer.line(source, line.kind() == Diff.Kind.REMOVED ? before : after);
+      if (line.kind() == Diff.Kind.SAME) {
+        before = before == after ? tokens.end() : lexer.line(source, before).end();
+      } else if (line.kind() == Diff.Kind.REMOVED) {
+        before = tokens.end();
+      }
+      if (line.kind() != Diff.Kind.REMOVED) {
+        after = tokens.end();
+      }
+      rows.add(diffLine(line, code(source, tokens.tokens(), ink, k), k));
+    }
+    return List.copyOf(rows);
+  }
+
+  private static Node<Message> code(
+      String source, List<Highlighter.Token> tokens, Color ink, Kit<Message> k) {
+    if (tokens.isEmpty()) {
+      return k.text(source, Type.XS)
+          .fontFamily(k.theme().fonts().mono())
+          .color(ink)
+          .maxLines(1)
+          .grow(1);
+    }
+    var parts = new ArrayList<Node.Keyed<Message>>();
+    int from = 0;
+    for (var token : tokens) {
+      if (from < token.start()) {
+        parts.add(run(source.substring(from, token.start()), ink, Style.empty(), k).key(from));
+      }
+      parts.add(
+          run(source.substring(token.start(), token.end()), ink, token.style(), k)
+              .key(token.start()));
+      from = token.end();
+    }
+    if (from < source.length()) {
+      parts.add(run(source.substring(from), ink, Style.empty(), k).key(from));
+    }
+    return k.ui().row(parts).width(0).grow(1).clip();
+  }
+
+  private static Node.Text<Message> run(String source, Color ink, Style style, Kit<Message> k) {
+    return k.text(source, Type.XS)
+        .fontFamily(k.theme().fonts().mono())
+        .color(ink)
+        .style(style)
+        .noWrap();
+  }
+
+  /** A diff row: the old and new line numbers, the sign, then the code, on its tint. */
+  private static Node.Box<Message> diffLine(Diff.Line line, Node<Message> content, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var mono = t.fonts().mono();
+    var tint =
+        switch (line.kind()) {
+          case ADDED -> t.success().withAlpha(0.13);
+          case REMOVED -> t.destructive().withAlpha(0.13);
+          case SAME -> Color.TRANSPARENT;
+        };
+    var sign =
+        switch (line.kind()) {
+          case ADDED -> "+";
+          case REMOVED -> "−";
+          case SAME -> " ";
+        };
+    var ink =
+        switch (line.kind()) {
+          case ADDED -> t.success();
+          case REMOVED -> t.destructive();
+          case SAME -> t.mutedForeground();
+        };
+    var numbers = ui.row(number(line.oldLine(), k), number(line.newLine(), k)).gap(t.space(1));
+    var signed = k.text(sign, Type.XS).fontFamily(mono).color(ink).width(14);
+    return ui.row(numbers, signed, content)
+        .gap(t.space(1))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(0.5f), t.space(3)))
+        .background(tint);
+  }
+
+  private static Node.Text<Message> number(int line, Kit<Message> k) {
+    var t = k.theme();
+    return k.text(line > 0 ? String.valueOf(line) : "", Type.XS)
+        .fontFamily(t.fonts().mono())
+        .color(t.mutedForeground().withAlpha(0.7))
+        .width(40);
+  }
+}

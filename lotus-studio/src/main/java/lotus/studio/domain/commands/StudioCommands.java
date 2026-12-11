@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import lotus.api.Axis;
 import lotus.api.Platform;
+import lotus.git.Conflicts;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
@@ -38,6 +39,8 @@ import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.merges.Merges;
+import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
@@ -711,6 +714,37 @@ public final class StudioCommands {
                     "Restore Change at Caret",
                     "Git",
                     s -> Hunks.command(s, new HunkMessage.RestoreAtCaret(), true)),
+                Command.when(
+                    "git.next-conflict",
+                    "Go to Next Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(true), false)),
+                Command.when(
+                    "git.previous-conflict",
+                    "Go to Previous Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(false), false)),
+                Command.when(
+                    "git.accept-current",
+                    "Accept Current Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.OURS), true)),
+                Command.when(
+                    "git.accept-incoming",
+                    "Accept Incoming Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS), true)),
+                Command.when(
+                    "git.accept-both",
+                    "Accept Both Changes",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.BOTH), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPageMessage.Show(true)),
                 Command.send(
                     "git.files", "Show Folder Panel", "Git", new GitPageMessage.Show(false)),

@@ -19,8 +19,9 @@ import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.window.WindowMessage;
 
 /**
- * The status bar: a hairline over one quiet row. On the left the problems, the notice and the
- * language servers' item ({@link ServersBar}); on the right what the tab shown says of itself
+ * The status bar: a hairline over one quiet row. On the left the problems, the shown file's merge
+ * conflicts ({@link ConflictsBar}), the notice and the language servers' item ({@link
+ * ServersBar}); on the right what the tab shown says of itself
  * ({@link Status#facts}; none in the Agent view, which shows no file), the caret drawn as a quiet
  * button, then the toggles of the terminal panel and the right panel. When the window narrows the
  * items give up their width in the order of their ranks, the highest first: what a server is doing,
@@ -53,6 +54,8 @@ public final class StatusBarView {
     var o = s.inUse().options();
     if (o.bool("diagnostics.button")) {
       ProblemsBar.items(s, k, row);
+    } else {
+      ConflictsBar.items(s, k, row);
     }
     var busy = ProblemsBar.activity(s);
     if (busy.isPresent()) {

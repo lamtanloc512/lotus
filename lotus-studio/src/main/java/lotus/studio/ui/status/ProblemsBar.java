@@ -78,6 +78,7 @@ public final class ProblemsBar {
           content.addAll(numbers(k, c));
           row.add(press(k, content, IN_FILE).key("in-file"));
         });
+    ConflictsBar.items(s, k, row);
     doc.flatMap(d -> CodeRules.atCaret(s.lsp(), d))
         .ifPresent(p -> row.add(message(k, p).key("message")));
   }
