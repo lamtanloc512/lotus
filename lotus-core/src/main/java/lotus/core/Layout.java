@@ -114,7 +114,8 @@ public final class Layout {
     Objects.requireNonNull(windows, "windows");
     var prior = previous == null ? null : previous.answers();
     var pass =
-        settled(root, viewport, text, prior != null && prior.text() == text ? prior : null, windows);
+        settled(
+            root, viewport, text, prior != null && prior.text() == text ? prior : null, windows);
     return new Measured<>(viewport, pass.root, pass.answers(), pass.placed);
   }
 
@@ -122,10 +123,9 @@ public final class Layout {
   private static final int ROUNDS = 8;
 
   /**
-   * The tree laid out, again from what the last run found while a lazy column ({@link
-   * Style#lazy}) found its rows taller or shorter than it had told its parent: the rows it drew are
-   * measured now, so the next run tells the right height. Two runs, mostly; at most {@link
-   * #ROUNDS}.
+   * The tree laid out, again from what the last run found while a lazy column ({@link Style#lazy})
+   * found its rows taller or shorter than it had told its parent: the rows it drew are measured
+   * now, so the next run tells the right height. Two runs, mostly; at most {@link #ROUNDS}.
    */
   private static <M> Pass<M> settled(
       Node<M> root, Size viewport, TextMeasurer text, Answers<M> prior, Windows windows) {
@@ -278,7 +278,10 @@ public final class Layout {
     private final Map<NodeId, LazyRows<M>> lazies = new HashMap<>();
 
     /** What each lazy column told its parent it measures, this run. */
-    private final IdentityHashMap<LazyRows<M>, Float> told = new IdentityHashMap<>();
+    private final IdentityHashMap<LazyRows<M>, Told> told = new IdentityHashMap<>();
+
+    /** The widest content width each lazy column was offered, this run. */
+    private final IdentityHashMap<LazyRows<M>, Float> offers = new IdentityHashMap<>();
 
     /** Lazy columns given their split's rows drawn, for a measure that knows no place. */
     private final IdentityHashMap<Node.Box<M>, Node.Box<M>> expanded = new IdentityHashMap<>();
@@ -1043,7 +1046,9 @@ public final class Layout {
       throw new IllegalStateException("a lazy column without a split");
     }
 
-    /** What the lazy column at {@code id} remembers of its rows: this run's, the last run's, new. */
+    /**
+     * What the lazy column at {@code id} remembers of its rows: this run's, the last run's, new.
+     */
     private LazyRows<M> rows(NodeId id) {
       var rows = lazies.get(id);
       if (rows == null) {
@@ -1056,10 +1061,15 @@ public final class Layout {
       return rows;
     }
 
+    /** What a lazy column told its parent: its content's height and the widest of its rows then. */
+    private record Told(float content, float widest) {}
+
     /**
-     * The lazy column {@code box} (as {@code node}, keyed or not) as wide as it is offered and as
-     * tall as its other children and its rows, measured or estimated; with no place known, its rows
-     * all drawn and measured as a column's children.
+     * The lazy column {@code box} (as {@code node}, keyed or not): as tall as its other children
+     * and its rows, measured or estimated, and as wide as its widest child among its other children
+     * and the rows measured so far; with no place known, its rows all drawn and measured as a
+     * column's children. The rows the last change to the list touched, when it touched few, are
+     * drawn and measured now, so a streamed word does not lay the tree out twice.
      */
     private Size measureLazy(Node<M> node, Node.Box<M> box, float maxWidth, NodeId id) {
       var style = box.style();
@@ -1075,7 +1085,16 @@ public final class Layout {
       int at = splitAt(box);
       var children = box.children();
       float gap = (float) style.gap().orElse(0);
-      rows.sync((Node.Split<M>) children.get(at), gap);
+      @SuppressWarnings("unchecked") // a split among a box's children draws that box's messages
+      var split = (Node.Split<M>) children.get(at);
+      rows.sync(split, gap);
+      if (Float.isFinite(inner)) {
+        var offered = offers.get(rows);
+        if (offered == null || offered < inner) {
+          offers.put(rows, inner);
+        }
+      }
+      measureChanged(rows, split, style.align().orElse(Align.STRETCH), id);
       double tall = 0;
       float widest = 0;
       int count = rows.size();
@@ -1091,18 +1110,44 @@ public final class Layout {
       }
       tall += rows.top(rows.size());
       float content = count == 0 ? 0 : (float) (tall - gap);
-      told.put(rows, content);
-      float width =
-          fixedWidth >= 0
-              ? available
-              : Float.isFinite(available) ? available : widest + pad.horizontal();
+      told.put(rows, new Told(content, rows.widest()));
+      float natural = Math.max(widest, rows.widest()) + pad.horizontal();
+      float width = fixedWidth >= 0 ? available : Math.min(natural, limit);
       return new Size(
           width,
           (float)
               style
                   .height()
-                  .orElse(
-                      Math.min(content + pad.vertical(), style.maxHeight().orElse(UNBOUNDED))));
+                  .orElse(Math.min(content + pad.vertical(), style.maxHeight().orElse(UNBOUNDED))));
+    }
+
+    /**
+     * Draws and measures, at the width the rows were last placed at, the rows the last change to
+     * the list touched whose height or natural width is not known: at most a few, as the change
+     * touched few places.
+     */
+    private void measureChanged(LazyRows<M> rows, Node.Split<M> split, Align align, NodeId id) {
+      float width = rows.width();
+      if (width < 0 || Float.isNaN(rows.offered())) {
+        return;
+      }
+      for (int c = 0; c < rows.changes(); c++) {
+        int j = rows.changed(c);
+        if (j < rows.size() && !(rows.known(j) && rows.hasWidth(j))) {
+          var child = rows.row(j, split);
+          var at = id.child(child.key());
+          rows.measured(j, measure(child, rowWidth(child, width, align, at), at).height());
+          rows.natural(j, measure(child, rows.offered(), at).width());
+        }
+      }
+    }
+
+    /** How wide a row of a lazy column whose content is {@code width} wide is placed. */
+    private float rowWidth(Node<M> child, float width, Align align, NodeId at) {
+      var s = style(child);
+      return align == Align.STRETCH && s.width().isEmpty()
+          ? Math.min(width, (float) s.maxWidth().orElse(UNBOUNDED))
+          : measure(child, width, at).width();
     }
 
     /**
@@ -1125,6 +1170,9 @@ public final class Layout {
       var rows = rows(id);
       rows.sync(split, gap);
       rows.width(content.width());
+      var offered = offers.get(rows);
+      rows.offered(offered == null ? content.width() : offered);
+      rows.reveal(split.reveal());
       int n = rows.size();
       var within = scope;
       float margin = within == null ? 0 : within.rect().height();
@@ -1158,7 +1206,8 @@ public final class Layout {
       int count = n + children.size() - 1;
       float measured = count == 0 ? 0 : cursor - gap - content.y();
       var said = told.get(rows);
-      if (said != null && Math.abs(said - measured) > 0.01f) {
+      if (said != null
+          && (Math.abs(said.content() - measured) > 0.01f || said.widest() != rows.widest())) {
         unsettled = true;
       }
       rows.trim(run.keys);
@@ -1270,10 +1319,10 @@ public final class Layout {
           segFrom.add(j);
           segTop.add(y);
           segTo.add(j + 1);
-          segEnd.add(y + h + gap);
+          segEnd.add(y + (h + gap));
         } else {
           segTo.set(segTo.size() - 1, j + 1);
-          segEnd.set(segEnd.size() - 1, y + h + gap);
+          segEnd.set(segEnd.size() - 1, y + (h + gap));
         }
         keys.add(key);
         rowKeys.add(key);
@@ -1281,7 +1330,7 @@ public final class Layout {
         rowTop.add(y);
         rowBottom.add(y + h);
         end = j + 1;
-        cursor = y + h + gap;
+        cursor = y + (h + gap);
       }
 
       /** The run of rows that holds row {@code j}, or -1. */
@@ -1304,7 +1353,7 @@ public final class Layout {
           tops[i] = rowTop.get(i) - scrollTop;
           bottoms[i] = rowBottom.get(i) - scrollTop;
         }
-        return new Windows.Rows(rowKeys.toArray(new Key[0]), index, tops, bottoms);
+        return new Windows.Rows(rowKeys.toArray(new Key[0]), index, tops, bottoms, top - scrollTop);
       }
     }
 
@@ -1314,15 +1363,13 @@ public final class Layout {
       var child = run.rows.row(j, run.split);
       var key = child.key();
       var childAt = run.id.child(key);
-      var s = style(child);
       var content = run.content;
-      boolean stretch = run.align == Align.STRETCH && s.width().isEmpty();
-      float w =
-          stretch
-              ? Math.min(content.width(), (float) s.maxWidth().orElse(UNBOUNDED))
-              : measure(child, content.width(), childAt).width();
+      float w = rowWidth(child, content.width(), run.align, childAt);
       float h = measure(child, w, childAt).height();
       run.rows.measured(j, h);
+      if (!run.rows.hasWidth(j)) {
+        run.rows.natural(j, measure(child, run.rows.offered(), childAt).width());
+      }
       float offset =
           switch (run.align) {
             case START, STRETCH -> 0;
@@ -1361,7 +1408,7 @@ public final class Layout {
             case END -> content.width() - w;
           };
       laid.add(arrange(child, new Rect(content.x() + offset, y, w, h), id, index));
-      return y + h + gap;
+      return y + (h + gap);
     }
 
     /** The first child that asks to be revealed ({@link Style#reveal}), or -1. */

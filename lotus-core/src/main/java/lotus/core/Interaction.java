@@ -1193,6 +1193,9 @@ public final class Interaction {
                   out);
         };
     next = sync(next, state, laidOut);
+    if (event instanceof Refresh) {
+      next = revealed(state, next, laidOut);
+    }
     next = chordKept(next);
     chordTold(state, next, laidOut, out);
     next = caret(state, next, placed(next, laidOut), text, out);
@@ -3819,10 +3822,22 @@ public final class Interaction {
             s.rest(),
             s.reach(),
             TextSelections.kept(s.sweep(), measured));
-    // a box that asks to be revealed scrolls into view when it appears: a list's chosen row, moved
-    // by the keyboard
-    var shown = revealing.stream().filter(t -> !seenBefore.contains(t.id())).findFirst();
-    return shown.isPresent() ? reveal(out, shown.get(), laidOut) : out;
+    return out;
+  }
+
+  /**
+   * {@code next} with the first box that asks to be revealed and was not in {@code before}'s frame
+   * scrolled into view: a list's chosen row, moved by the keyboard. Done once the scroll targets
+   * followed the new frame, so a box that follows its end does not undo it.
+   */
+  private static <M> State<M> revealed(State<M> before, State<M> next, Measured<M> laidOut) {
+    var seen = before.seen();
+    for (var t : FocusTree.revealing(placed(next, laidOut))) {
+      if (!seen.contains(t.id())) {
+        return reveal(next, t, laidOut);
+      }
+    }
+    return next;
   }
 
   /**
@@ -4333,10 +4348,30 @@ public final class Interaction {
         to = from + Math.min(bottom - view.bottom(), top - view.y());
       }
       if (to != from) {
-        state = scrollTo(state, id, box, to, Optional.of(SCROLL));
+        state = anchored(scrollTo(state, id, box, to, Optional.of(SCROLL)), id, laidOut);
       }
     }
     return state;
+  }
+
+  /**
+   * {@code s} with the scrolling box {@code id}'s anchor chosen where it is going in {@code
+   * laidOut}, the layout its target was worked out in, when a lazy column is in it (ADR 0126): so a
+   * later layout that places that row elsewhere moves the target by as much.
+   */
+  private static <M> State<M> anchored(State<M> s, NodeId id, Measured<M> laidOut) {
+    var lazy = lazies(laidOut).get(id);
+    var at = s.scroll().get(id);
+    if (lazy == null || at == null) {
+      return s;
+    }
+    var chosen = lazy.anchorAt((float) Math.max(0, at.track().to()));
+    if (chosen.isEmpty()) {
+      return s;
+    }
+    var scroll = new HashMap<>(s.scroll());
+    scroll.put(id, new Scroll(at.track(), at.pinned(), at.shownAt(), chosen));
+    return s.withScroll(scroll);
   }
 
   /**
@@ -5705,21 +5740,32 @@ public final class Interaction {
       float max = Scrolling.maxOffset(box);
       boolean end = Scrolling.anchor(box).orElse(ScrollAnchor.START) == ScrollAnchor.END;
       var at = next.scroll().get(id);
+      var lazy = lazies.get(id);
       if (at == null) {
         if (max > 0) { // it overflows for the first time: show where it is, briefly
-          scroll.put(id, new Scroll(Track.at(end ? max : Scrolling.slack(box, false)), end, now));
+          float start = end ? max : Scrolling.slack(box, false);
+          scroll.put(
+              id,
+              new Scroll(
+                  Track.at(start),
+                  end,
+                  now,
+                  lazy == null ? Optional.empty() : lazy.anchorAt(start)));
         }
         return;
       }
       var track = at.track();
       double shownAt = at.shownAt();
       var anchor = at.anchor();
-      var lazy = lazies.get(id);
       if (lazy != null) {
         if (anchor.isPresent() && !(end && at.pinned())) {
-          var top = lazy.top(anchor.get());
+          var held = anchor.get();
+          var top = lazy.top(held);
           if (top.isPresent()) {
-            track = shifted(track, top.getAsDouble() - anchor.get().top());
+            track = shifted(track, top.getAsDouble() - held.top());
+            anchor =
+                Optional.of(
+                    new Windows.Anchor(held.key(), held.index(), (float) top.getAsDouble()));
           }
         }
         var chosen = lazy.anchorAt((float) Math.clamp(track.to(), 0, max));

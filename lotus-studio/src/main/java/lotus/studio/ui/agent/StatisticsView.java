@@ -36,8 +36,9 @@ import lotus.studio.ui.agent.Ids.Hashed;
  * share fell. A figure the session did not record shows as "—" (ADR 0031): Studio keeps no turn's
  * time, so the total time is one.
  *
- * <p>The cards are one keyed {@code ui.split} in a windowed column; a turn or a step that did not
- * change is the same instance, so a streamed word draws only the newest turn's card. Pure view.
+ * <p>The cards are one keyed {@code ui.split} in a lazy column (ADR 0126): only the cards near the
+ * view are drawn and placed, and a turn or a step that did not change is the same instance, so a
+ * streamed word draws only the newest turn's card. Pure view.
  */
 public final class StatisticsView {
 
@@ -214,7 +215,7 @@ public final class StatisticsView {
                       .gap(t.space(3))
                       .maxWidth(AgentView.COLUMN + 2 * t.space(6))
                       .padding(Insets.symmetric(t.space(3), t.space(6)))
-                      .windowed())
+                      .lazy())
               .align(Align.CENTER)
               .grow(1)
               .scrollY(ScrollAnchor.END)

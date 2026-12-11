@@ -30,11 +30,13 @@ public record Windows(Map<NodeId, Float> offsets) {
   /**
    * The rows a lazy column ({@link lotus.api.Style#lazy}) placed, in order: each one's key, its
    * place in the split's items, and its top and bottom in its scrolling box's content (0 is the
-   * content's top at offset 0).
+   * content's top at offset 0); and {@code origin}, where the split's first row starts there.
    */
-  public record Rows(Key[] keys, int[] index, float[] tops, float[] bottoms) {
+  public record Rows(Key[] keys, int[] index, float[] tops, float[] bottoms, float origin) {
 
-    /** The place among these rows of the one keyed {@code key}, trying {@code hint} first; or -1. */
+    /**
+     * The place among these rows of the one keyed {@code key}, trying {@code hint} first; or -1.
+     */
     int find(Key key, int hint) {
       for (int i = 0; i < keys.length; i++) {
         if (index[i] == hint && keys[i].equals(key)) {
@@ -170,32 +172,53 @@ public record Windows(Map<NodeId, Float> offsets) {
 
     /** The rows a lazy column placed; none for a windowed one. */
     public Rows rows() {
-      return placed == null ? new Rows(new Key[0], new int[0], new float[0], new float[0]) : placed;
+      return placed == null
+          ? new Rows(new Key[0], new int[0], new float[0], new float[0], 0)
+          : placed;
     }
 
     /**
      * The row a lazy column placed at {@code offset} in its scrolling box's content, the first
-     * whose bottom is below it, as an anchor; empty when none placed is there.
+     * whose bottom is below it, as an anchor: when {@code offset} falls in the gap above it, only
+     * if the row above it was placed too (or it is the first row), so no row of unknown height lies
+     * between; empty when none placed is there.
      */
     public Optional<Anchor> anchorAt(float offset) {
       if (placed == null) {
         return Optional.empty();
       }
+      var index = placed.index();
       for (int i = 0; i < placed.keys().length; i++) {
-        if (placed.bottoms()[i] > offset && placed.tops()[i] <= offset + 1) {
-          return Optional.of(new Anchor(placed.keys()[i], placed.index()[i], placed.tops()[i]));
+        if (placed.bottoms()[i] > offset) {
+          boolean next = i == 0 ? index[0] == 0 : index[i - 1] == index[i] - 1;
+          return placed.tops()[i] <= offset + 1 || next
+              ? Optional.of(new Anchor(placed.keys()[i], index[i], placed.tops()[i]))
+              : Optional.empty();
         }
       }
       return Optional.empty();
     }
 
-    /** Where {@code anchor}'s row stands in this layout, if this lazy column placed it. */
+    /**
+     * Where {@code anchor}'s row stands in this layout: where it was placed, else where the heights
+     * above it, measured or estimated, put it; empty when the column holds no such row.
+     */
     public OptionalDouble top(Anchor anchor) {
       if (placed == null) {
         return OptionalDouble.empty();
       }
       int i = placed.find(anchor.key(), anchor.index());
-      return i < 0 ? OptionalDouble.empty() : OptionalDouble.of(placed.tops()[i]);
+      if (i >= 0) {
+        return OptionalDouble.of(placed.tops()[i]);
+      }
+      int j = rowIndex(anchor.key());
+      return j < 0 ? OptionalDouble.empty() : OptionalDouble.of(placed.origin() + rows.top(j));
+    }
+
+    @SuppressWarnings("unchecked") // the memo and the split were made for the same messages
+    private <M> int rowIndex(Key key) {
+      var memo = (LazyRows<M>) rows;
+      return memo.items() != items ? -1 : memo.indexOf(key, (Node.Split<M>) split);
     }
 
     /** The scrolling box the column shows in. */

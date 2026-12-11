@@ -5,16 +5,19 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import lotus.api.Key;
 import lotus.api.Node;
 
 /**
  * What a lazy column ({@link lotus.api.Style#lazy}) remembers of its split's rows from one layout
  * to the next: each row's height, measured when it was last drawn or else the mean of the rows
- * measured, their running sums, the rows drawn by key, and the keys by index once one is asked
- * for. Positions are sums of heights and gaps, so finding the row at an offset or the top of a row
- * costs a logarithm of the row count, and a frame touches only the rows it draws.
+ * measured, their running sums, each row's natural width at the width the column is offered and the
+ * widest of them, the rows drawn by key, and the keys by index once one is asked for. Positions are
+ * sums of heights and gaps, so finding the row at an offset or the top of a row costs a logarithm
+ * of the row count, and a frame touches only the rows it draws.
  *
  * <p>A memo, not a value: the layouts of one column hand it on and add to it, and what it holds is
  * a fact about a drawn item (its node, its height at a width), checked by the item's identity, the
@@ -62,6 +65,11 @@ final class LazyRows<M> {
 
   private HashMap<Key, Integer> index; // null until asked for
   private List<?> freshFor; // the list the index was last built from with the split's key now
+
+  private float[] widths = new float[0]; // each row's natural width at the offered one, NaN unknown
+  private final TreeMap<Float, Integer> naturals = new TreeMap<>(); // the known widths, counted
+  private float offered = Float.NaN;
+  private Optional<Object> revealed = Optional.empty();
 
   private final IdentityHashMap<Object, Float> byItem = new IdentityHashMap<>();
   private float width = -1;
@@ -124,6 +132,77 @@ final class LazyRows<M> {
     }
   }
 
+  /** The content width the rows were last placed at, or -1 before they ever were. */
+  float width() {
+    return width;
+  }
+
+  /**
+   * The width the column is offered, at which each row's natural width is measured: another one
+   * forgets the natural widths measured so far.
+   */
+  void offered(float offered) {
+    if (Float.compare(this.offered, offered) != 0) {
+      this.offered = offered;
+      Arrays.fill(widths, 0, n, Float.NaN);
+      naturals.clear();
+    }
+  }
+
+  /** The width the natural widths are measured at; NaN before the column was offered one. */
+  float offered() {
+    return offered;
+  }
+
+  /** Row {@code j} is {@code w} wide at the offered width. */
+  void natural(int j, float w) {
+    forgetWidth(j);
+    widths[j] = w;
+    naturals.merge(w, 1, Integer::sum);
+  }
+
+  /** Whether row {@code j}'s natural width was measured at the offered width. */
+  boolean hasWidth(int j) {
+    return !Float.isNaN(widths[j]);
+  }
+
+  /** The widest natural width of the rows measured at the offered width; 0 when none was. */
+  float widest() {
+    return naturals.isEmpty() ? 0 : naturals.lastKey();
+  }
+
+  private void forgetWidth(int j) {
+    float w = widths[j];
+    if (!Float.isNaN(w)) {
+      naturals.computeIfPresent(w, (k, c) -> c == 1 ? null : c - 1);
+      widths[j] = Float.NaN;
+    }
+  }
+
+  /**
+   * The row the split asks to reveal: another one may have changed the keys of rows not drawn since
+   * (a key that holds a token), so the next key not found reads the keys again.
+   */
+  void reveal(Optional<Object> key) {
+    if (!key.equals(revealed)) {
+      revealed = key;
+      freshFor = null;
+    }
+  }
+
+  /**
+   * How many places the sync that made the list now changed, when it changed few; 0 when it changed
+   * many or none.
+   */
+  int changes() {
+    return Math.max(0, changes);
+  }
+
+  /** The {@code c}th place the sync that made the list now changed. */
+  int changed(int c) {
+    return changed[c];
+  }
+
   private void note(int j) {
     if (changes >= 0) {
       if (changes < CHANGES) {
@@ -136,6 +215,7 @@ final class LazyRows<M> {
 
   private void replaced(int j, Object item, Node.Split<M> split) {
     note(j);
+    forgetWidth(j);
     var h = byItem.get(item);
     if (h != null) {
       set(j, h, true);
@@ -150,6 +230,7 @@ final class LazyRows<M> {
 
   private void appended(int j, Object item, Node.Split<M> split) {
     note(j);
+    widths[j] = Float.NaN;
     var h = byItem.get(item);
     if (h != null) {
       add(j, h, 0);
@@ -174,6 +255,7 @@ final class LazyRows<M> {
   }
 
   private void removed(int j) {
+    forgetWidth(j);
     if (known[j]) {
       add(j, -heights[j], 0);
       knownSum -= heights[j];
@@ -241,6 +323,7 @@ final class LazyRows<M> {
     heights = Arrays.copyOf(heights, cap);
     known = Arrays.copyOf(known, cap);
     keys = Arrays.copyOf(keys, cap);
+    widths = Arrays.copyOf(widths, cap);
     sums = new double[cap + 1];
     unknowns = new int[cap + 1];
     capacity = cap;
@@ -344,16 +427,6 @@ final class LazyRows<M> {
     if (drawn.size() > Math.max(1024, 4 * keep.size())) {
       drawn.keySet().retainAll(keep);
     }
-  }
-
-  /** The key of row {@code j} by the split's key now. */
-  Key keyOf(int j, Node.Split<M> split) {
-    var key = keys[j];
-    if (key == null) {
-      key = Key.of(split.key().apply(items.get(j)));
-      keys[j] = key;
-    }
-    return key;
   }
 
   /**

@@ -733,13 +733,14 @@ public final class Style {
 
   /**
    * Whether a column draws and lays out only the rows near what its scrolling box shows: the rows
-   * of a {@link Node.Split} among its children are drawn, measured and placed only within one
-   * height of the scrolling box above and below the view (and around the row the split asks to
+   * of the first {@link Node.Split} among its children are drawn, measured and placed only within
+   * one height of the scrolling box above and below the view (and around the row the split asks to
    * reveal, {@link Node.Split#reveal}); every other row takes the height it had when last measured,
    * or the mean of the rows measured so far, so a list of 50,000 items costs per frame what one of
-   * 500 does. The column takes the width it is offered, as a block does, and its rows never grow.
-   * Its other children are laid out as a column's. Not inherited; ignored by a row, a stack and a
-   * sideways-scrolling column; with no scrolling box around it, every row is drawn (ADR 0126).
+   * 500 does. The column is as wide as the widest of its other children and the rows measured so
+   * far, and its rows never grow. Its other children, which must all be keyed, are laid out as a
+   * column's. Not inherited; ignored by a row, a stack, a sideways-scrolling column and a column
+   * with an unkeyed child; with no scrolling box around it, every row is drawn (ADR 0126).
    */
   public Style lazy(boolean value) {
     return with(b -> b.lazy = value);

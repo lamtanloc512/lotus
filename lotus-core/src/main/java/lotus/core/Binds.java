@@ -167,11 +167,20 @@ public final class Binds {
     return node;
   }
 
-  /** Whether {@code box} is a column whose first split layout draws row by row. */
+  /**
+   * Whether {@code box} is a column whose first split layout draws row by row: a lazy column that
+   * does not scroll sideways and whose other children are all keyed.
+   */
   static boolean lazy(Node.Box<?> box) {
-    return box.axis() == Axis.COLUMN
-        && box.style().lazy().orElse(false)
-        && !box.style().scrollsX();
+    if (box.axis() != Axis.COLUMN || !box.style().lazy().orElse(false) || box.style().scrollsX()) {
+      return false;
+    }
+    for (var child : box.children()) {
+      if (!(child instanceof Node.Keyed<?> || child instanceof Node.Split<?>)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static <M> Node<M> rendered(Node.Bind<M> b) {
@@ -263,8 +272,8 @@ public final class Binds {
     }
 
     /**
-     * Keeps the last frame's {@code d} at {@code id} with everything drawn inside it: its binds, its
-     * splits and its keyed binds, so the frame that draws it again reuses their rows and nodes.
+     * Keeps the last frame's {@code d} at {@code id} with everything drawn inside it: its binds,
+     * its splits and its keyed binds, so the frame that draws it again reuses their rows and nodes.
      */
     private void keep(NodeId id, Drawn d) {
       put(id, d);
