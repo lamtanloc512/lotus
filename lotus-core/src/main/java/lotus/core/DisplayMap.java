@@ -178,6 +178,14 @@ public final class DisplayMap {
       place();
       return;
     }
+    if (reuse != null && folds.isEmpty()) {
+      var edited = edited(reuse);
+      rowLine = edited[0];
+      rowStart = edited[1];
+      lineRow = edited[2];
+      place();
+      return;
+    }
     boolean[] hidden = new boolean[lines.count()];
     for (var f : folds) {
       for (int l = f.header() + 1; l <= Math.min(f.last(), lines.count() - 1); l++) {
@@ -218,6 +226,53 @@ public final class DisplayMap {
     rowLine = rl.toArray();
     rowStart = rs.toArray();
     place();
+  }
+
+  /**
+   * The rows, row lines and line rows of a map with no folds made from {@code reuse}: the rows of
+   * the lines before the edit copied whole, the edited lines cut anew, the rows after it copied and
+   * moved by the lines and characters the edit added.
+   */
+  private int[][] edited(Reuse reuse) {
+    var old = reuse.old;
+    int count = lines.count();
+    int head = old.lineRow[reuse.first];
+    int lastWas = reuse.last - reuse.lineShift;
+    int tail = lastWas + 1 < old.lineRow.length ? old.lineRow[lastWas + 1] : old.rowLine.length;
+    var rl = new IntList(reuse.last - reuse.first + 1);
+    var rs = new IntList(reuse.last - reuse.first + 1);
+    var lineRow = new int[count];
+    System.arraycopy(old.lineRow, 0, lineRow, 0, reuse.first);
+    for (int l = reuse.first; l <= reuse.last; l++) {
+      lineRow[l] = head + rl.size();
+      int start = lines.start(l);
+      if (wrap <= 0) {
+        rl.add(l);
+        rs.add(start);
+        continue;
+      }
+      for (int cut : cuts(lines.line(l), wrap, inlayColumns(l), widths)) {
+        rl.add(l);
+        rs.add(start + cut);
+      }
+    }
+    int middle = rl.size();
+    int after = old.rowLine.length - tail;
+    var rowLine = new int[head + middle + after];
+    var rowStart = new int[rowLine.length];
+    System.arraycopy(old.rowLine, 0, rowLine, 0, head);
+    System.arraycopy(old.rowStart, 0, rowStart, 0, head);
+    System.arraycopy(rl.items, 0, rowLine, head, middle);
+    System.arraycopy(rs.items, 0, rowStart, head, middle);
+    for (int r = 0; r < after; r++) {
+      rowLine[head + middle + r] = old.rowLine[tail + r] + reuse.lineShift;
+      rowStart[head + middle + r] = old.rowStart[tail + r] + reuse.charShift;
+    }
+    int moved = head + middle - tail;
+    for (int l = reuse.last + 1; l < count; l++) {
+      lineRow[l] = old.lineRow[l - reuse.lineShift] + moved;
+    }
+    return new int[][] {rowLine, rowStart, lineRow};
   }
 
   /**
@@ -346,12 +401,10 @@ public final class DisplayMap {
         || !(lines.text() instanceof Rope now)) {
       return null;
     }
-    int prefix = now.commonPrefix(was);
-    int suffix = Math.min(now.commonSuffix(was), Math.min(was.length(), now.length()) - prefix);
-    int first = now.lineOf(prefix);
-    int lastWas = was.lineOf(was.length() - suffix);
-    int last = now.lineOf(now.length() - suffix);
-    int lineShift = last - lastWas;
+    var changed = Lines.changed(was, now);
+    int first = changed.first();
+    int last = changed.last();
+    int lineShift = changed.shift();
     int charShift = now.length() - was.length();
     if (lineShift != 0 && !folds.isEmpty()) {
       return null;

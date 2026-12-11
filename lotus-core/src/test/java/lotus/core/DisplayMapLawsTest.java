@@ -12,9 +12,11 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
+import net.jqwik.api.From;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.constraints.Size;
 
 /** The laws of {@link DisplayMap} (task 1.7): text lines to rows on screen, for wrap and folds. */
 class DisplayMapLawsTest {
@@ -368,6 +370,31 @@ class DisplayMapLawsTest {
     for (int l = 0; l < lines.count(); l++) {
       assertThat(made.firstRow(l)).isEqualTo(anew.firstRow(l));
       assertThat(made.hidden(l)).isEqualTo(anew.hidden(l));
+    }
+  }
+
+  /**
+   * With no folds, a map made from the one before an edit copies the rows around the edit: it is
+   * the map made anew, over texts of many lines and a chain of edits.
+   */
+  @Property(tries = 300)
+  void aMapWithNoFoldsMadeFromTheOneBeforeEditsIsTheMapMadeAnew(
+      @ForAll @Size(max = 20) List<@From("texts") String> parts,
+      @ForAll List<@IntRange(max = 400) Integer> at,
+      @ForAll @IntRange(min = 1, max = 12) int wrap) {
+    var rope = Rope.of(String.join("\n", parts) + "\n" + String.join("\n", parts));
+    var map = DisplayMap.of(Lines.of(rope), List.of(), wrap);
+    for (int i = 0; i < at.size(); i++) {
+      int from = Math.min(at.get(i), rope.length());
+      int to = Math.min(rope.length(), from + i % 7);
+      rope = rope.replace(from, to, Rope.of(i % 3 == 0 ? "a b\n" : "ab"));
+      var lines = Lines.of(rope);
+      map = DisplayMap.of(map, lines, List.of(), wrap, List.of(), List.of(), DisplayMap.CELLS);
+      var anew = DisplayMap.of(lines, List.of(), wrap);
+      assertThat(map.all()).isEqualTo(anew.all());
+      for (int l = 0; l < lines.count(); l++) {
+        assertThat(map.firstRow(l)).isEqualTo(anew.firstRow(l));
+      }
     }
   }
 }

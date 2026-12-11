@@ -32,6 +32,7 @@
         <module>lotus-api</module>
         <module>lotus-core</module>
         <module>lotus-kit</module>
+        <module>lotus-syntax</module>
         <module>lotus-a2ui</module>
         <module>lotus-render</module>
         <module>lotus-jwm</module>

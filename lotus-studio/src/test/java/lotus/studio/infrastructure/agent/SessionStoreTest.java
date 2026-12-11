@@ -11,6 +11,7 @@ import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 import lotus.agent.SessionCodec;
+import lotus.api.Result;
 import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.infrastructure.StudioHome;
 import org.junit.jupiter.api.AfterEach;
@@ -87,8 +88,7 @@ class SessionStoreTest {
 
     var text = Files.readString(store.file(Optional.of(root), "s2"));
     assertThat(text).startsWith("lotus-session\t" + SessionCodec.VERSION + "\n");
-    assertThat(SessionCodec.decode(text))
-        .isEqualTo(lotus.api.Result.ok(store.load(Optional.of(root), "s2")));
+    assertThat(SessionCodec.decode(text)).isEqualTo(Result.ok(store.load(Optional.of(root), "s2")));
   }
 
   @Test

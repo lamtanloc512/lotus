@@ -15,6 +15,7 @@ import lotus.core.Size;
 import lotus.core.TextMeasurer;
 import lotus.git.Git;
 import lotus.kit.Theme;
+import lotus.pad.files.Globs;
 import lotus.pad.lsp.Lsp;
 import lotus.pad.text.Search;
 import net.jqwik.api.Arbitraries;
@@ -146,6 +147,108 @@ class ProjectSearchTest {
     assertThat(far.preview().substring(far.from(), far.to())).isEqualTo("needle");
   }
 
+  // ---- the file filters -------------------------------------------------------------------------
+
+  private static final Path ROOT = Path.of("/work/shop");
+
+  @Provide
+  Arbitrary<List<Path>> projectFiles() {
+    var name = Arbitraries.of("src", "main", "docs", "generated", "a.md", "B.java", "c.txt", "x");
+    return name.list()
+        .ofMinSize(1)
+        .ofMaxSize(4)
+        .map(l -> ROOT.resolve(String.join("/", l)))
+        .list()
+        .ofMaxSize(8);
+  }
+
+  @Provide
+  Arbitrary<String> globLists() {
+    var glob =
+        Arbitraries.of(
+            "src/**/*.java", "*.md", "src", "docs/**", "**/generated", "{a,c}.*", "?.txt", "x");
+    return glob.list().ofMaxSize(3).map(l -> String.join(", ", l));
+  }
+
+  private static Globs globsOf(String list) {
+    return ((Result.Ok<Globs>) ProjectSearch.globs(list)).value();
+  }
+
+  /** Law: with no globs every file is read. */
+  @Property
+  void noFiltersKeepEveryFile(@ForAll("projectFiles") List<Path> files) {
+    assertThat(ProjectSearch.filtered(files, ROOT, Globs.NONE, Globs.NONE)).isEqualTo(files);
+  }
+
+  /**
+   * Law: the files kept are those the includes keep (all with none) and the excludes do not, in
+   * order; an excluded file never stays.
+   */
+  @Property
+  void aFileStaysWhenIncludedAndNotExcluded(
+      @ForAll("projectFiles") List<Path> files,
+      @ForAll("globLists") String include,
+      @ForAll("globLists") String exclude) {
+    var in = globsOf(include);
+    var out = globsOf(exclude);
+    var kept = ProjectSearch.filtered(files, ROOT, in, out);
+    var expected =
+        files.stream()
+            .filter(f -> {
+              var rel = ROOT.relativize(f).toString().replace('\\', '/');
+              return (in.patterns().isEmpty() || in.excludes(rel)) && !out.excludes(rel);
+            })
+            .toList();
+    assertThat(kept).isEqualTo(expected);
+    for (var f : kept) {
+      assertThat(out.excludes(ROOT.relativize(f).toString().replace('\\', '/'))).isFalse();
+    }
+    assertThat(ProjectSearch.filtered(kept, ROOT, in, out)).isEqualTo(kept);
+  }
+
+  /** Law: a list of includes keeps the files any one of them keeps. */
+  @Property
+  void includesJoinAsAnyOf(
+      @ForAll("projectFiles") List<Path> files,
+      @ForAll("globLists") String a,
+      @ForAll("globLists") String b) {
+    if (a.isBlank() || b.isBlank()) {
+      return;
+    }
+    var both = ProjectSearch.filtered(files, ROOT, globsOf(a + ", " + b), Globs.NONE);
+    var one = ProjectSearch.filtered(files, ROOT, globsOf(a), Globs.NONE);
+    var other = ProjectSearch.filtered(files, ROOT, globsOf(b), Globs.NONE);
+    assertThat(both)
+        .isEqualTo(files.stream().filter(f -> one.contains(f) || other.contains(f)).toList());
+  }
+
+  /** Law: a field that is not a list of globs says so and never throws. */
+  @Property
+  void anyFieldReadsOrSaysWhy(@ForAll String field) {
+    var read = ProjectSearch.globs(field);
+    if (read instanceof Result.Ok<Globs>(var g)) {
+      assertThat(g.excludes("src/a.java")).isIn(true, false);
+    }
+  }
+
+  @Example
+  void globsMatchThePathFromTheFolder() {
+    var files =
+        List.of(
+            ROOT.resolve("src/main/A.java"),
+            ROOT.resolve("src/B.java"),
+            ROOT.resolve("README.md"),
+            ROOT.resolve("docs/guide.md"),
+            ROOT.resolve("src/generated/C.java"));
+    assertThat(ProjectSearch.filtered(files, ROOT, globsOf("src/**/*.java, *.md"), Globs.NONE))
+        .isEqualTo(files);
+    assertThat(ProjectSearch.filtered(files, ROOT, globsOf("src/**/*.java"), globsOf("generated")))
+        .containsExactly(ROOT.resolve("src/main/A.java"), ROOT.resolve("src/B.java"));
+    assertThat(ProjectSearch.filtered(files, ROOT, Globs.NONE, globsOf("*.md, src/main")))
+        .containsExactly(ROOT.resolve("src/B.java"), ROOT.resolve("src/generated/C.java"));
+    assertThat(ProjectSearch.globs("[z-a]").isOk()).isFalse();
+  }
+
   // ---- in the app -------------------------------------------------------------------------------
 
   private Path root;
@@ -256,6 +359,60 @@ class ProjectSearchTest {
     assertThat(state(app).results()).isEmpty(); // out of date until the query runs again
     search(app, "omega");
     assertThat(state(app).count()).isEqualTo(3);
+  }
+
+  @Example
+  void theFiltersNarrowTheFilesRead() {
+    var app = pad();
+    app.send(new ProjectSearch.Show()).settle();
+    app.send(new ProjectSearch.Include("src/**")).settle();
+    search(app, "alpha");
+    assertThat(state(app).results())
+        .extracting(f -> root.relativize(f.file()).toString().replace('\\', '/'))
+        .containsExactly("src/b.txt");
+    assertThat(app.dump()).contains("input \"src/**\"");
+
+    app.send(new ProjectSearch.Include("")).send(new ProjectSearch.Exclude("src")).settle();
+    search(app, "alpha");
+    assertThat(state(app).results())
+        .extracting(f -> root.relativize(f.file()).toString().replace('\\', '/'))
+        .containsExactly("a.txt");
+
+    app.send(new ProjectSearch.Exclude("*.txt")).settle();
+    search(app, "alpha");
+    assertThat(state(app).results()).isEmpty();
+    assertThat(state(app).phase()).isInstanceOf(ProjectSearch.Done.class);
+
+    app.send(new ProjectSearch.Exclude("[z-a]")).settle();
+    search(app, "alpha");
+    assertThat(state(app).phase())
+        .isEqualTo(new ProjectSearch.Failed("Files to exclude: Not a glob: [z-a]"));
+  }
+
+  @Example
+  void typingAFilterRunsTheQueryAgain() {
+    var app = pad();
+    app.send(new ProjectSearch.Show()).settle();
+    search(app, "alpha");
+    assertThat(state(app).count()).isEqualTo(3);
+    app.send(new ProjectSearch.Include("a.txt")).settle();
+    assertThat(state(app).count()).isEqualTo(2);
+    assertThat(state(app).results()).hasSize(1);
+  }
+
+  @Example
+  void aFileOverTheSizeSettingIsSkipped() throws IOException {
+    var big = root.resolve("big.txt");
+    Files.writeString(big, "alpha\n" + "x".repeat(1_100_000));
+    assertThat(ProjectSearch.text(big, 1_000_000L)).isEmpty();
+    assertThat(ProjectSearch.text(big, 2_000_000L)).isPresent();
+    var app = pad();
+    assertThat(ProjectSearch.maxBytes(app.state())).isEqualTo(8_000_000L);
+    var one = app.state().prefs(app.state().prefs().option("search.max_file_size", "1"));
+    assertThat(ProjectSearch.maxBytes(one)).isEqualTo(1_000_000L);
+    app.send(new ProjectSearch.Show()).settle();
+    search(app, "alpha");
+    assertThat(state(app).results()).hasSize(3); // the big file is read at 8 MB
   }
 
   @Example

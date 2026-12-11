@@ -76,6 +76,36 @@ public final class Lines {
     return text.subSequence(start(line), end(line)).toString();
   }
 
+  /**
+   * The lines where two versions of a text differ: lines before {@code first} are the same in both,
+   * and the lines after {@code last} of the newer are the lines after {@code lastWas} of the older.
+   *
+   * <p>Laws ({@code LinesChangedLawsTest}): {@code first <= last} and {@code first <= lastWas};
+   * line {@code l < first} of both is the same; line {@code l > last} of the newer is line {@code l
+   * - shift()} of the older.
+   *
+   * @param first the first line that may differ, in both
+   * @param last the last line that may differ, in the newer
+   * @param lastWas the last line that may differ, in the older
+   */
+  public record Changed(int first, int last, int lastWas) {
+    /** How many lines the edit added: negative when it took lines away. */
+    public int shift() {
+      return last - lastWas;
+    }
+  }
+
+  /**
+   * The lines where {@code now} differs from {@code was}. Two versions of one rope share all but
+   * the edited path, so this costs about the walk down to the edit, not the length of the text.
+   */
+  public static Changed changed(Rope was, Rope now) {
+    int prefix = now.commonPrefix(was);
+    int suffix = Math.min(now.commonSuffix(was), Math.min(was.length(), now.length()) - prefix);
+    return new Changed(
+        now.lineOf(prefix), now.lineOf(now.length() - suffix), was.lineOf(was.length() - suffix));
+  }
+
   /** The line {@code index} is on. O(log lines). */
   public int lineOf(int index) {
     int at = Math.clamp(index, 0, text.length());

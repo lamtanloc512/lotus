@@ -1,13 +1,17 @@
 package lotus.studio.domain.agent;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lotus.agent.Session;
 import lotus.agent.scope.AgentSettings;
+import lotus.studio.domain.window.Sidebars;
 
 /**
  * The sessions with the coding agent: the transcripts, the one shown, what is typed in each, and
@@ -27,6 +31,22 @@ import lotus.agent.scope.AgentSettings;
  * @param made how many sessions were ever made, which names the next one
  * @param beside whether the Editor view shows the sessions in its right-hand panel
  * @param cards what the user picked so far on each question the agent asks, by the asking call
+ * @param flipped the parts of the conversation the user turned from the way they show by default,
+ *     by key ({@link #turn}, {@link #steps}, {@link #thought}, {@link #call}, {@link #sessions}):
+ *     view state, kept here and never in a session
+ * @param library what the open folder keeps on disk and when, and the clock as last read: the
+ *     sidebar's rows and ages ({@link ProjectSessions})
+ * @param view whether the window shows the Agent view, whose sidebar lists the sessions (ADR 0114),
+ *     rather than the Editor view
+ * @param sidebar the Agent view's sidebar width, within {@link Sidebars#MIN} and {@link
+ *     Sidebars#MAX}
+ * @param right whether the Agent view shows its right-hand panel, the session's overview; the
+ *     Editor view's is {@link #beside}, so each view brings back its own
+ * @param renaming the session whose title is being edited and the title typed so far, while the
+ *     Rename Session dialog is open
+ * @param header what each session shows under the Agent view's header: its tab and the sub-agent
+ *     shown in its place ({@link SessionHeader}, ADR 0124)
+ * @param inspect what the Trajectory and Statistics tabs keep ({@link Inspect}, ADR 0124)
  */
 public record Agent(
     List<Session> sessions,
@@ -38,7 +58,18 @@ public record Agent(
     boolean ready,
     int made,
     boolean beside,
-    Map<String, QuestionCard> cards) {
+    Map<String, QuestionCard> cards,
+    Set<String> flipped,
+    SessionLibrary library,
+    boolean view,
+    int sidebar,
+    boolean right,
+    Optional<Renaming> renaming,
+    SessionHeader.State header,
+    Inspect inspect) {
+
+  /** The Agent view's sidebar width until the user drags it (ADR 0114). */
+  public static final int SIDEBAR = 280;
 
   public Agent {
     Objects.requireNonNull(sessions, "sessions");
@@ -47,13 +78,20 @@ public record Agent(
     Objects.requireNonNull(model, "model");
     Objects.requireNonNull(effort, "effort");
     Objects.requireNonNull(cards, "cards");
+    Objects.requireNonNull(flipped, "flipped");
+    Objects.requireNonNull(library, "library");
+    Objects.requireNonNull(renaming, "renaming");
+    Objects.requireNonNull(header, "header");
+    Objects.requireNonNull(inspect, "inspect");
     if (sessions.isEmpty()) {
       throw new IllegalArgumentException("the agent keeps at least one session");
     }
     sessions = List.copyOf(sessions);
     drafts = Map.copyOf(drafts);
     cards = Map.copyOf(cards);
+    flipped = Set.copyOf(flipped);
     current = Math.clamp(current, 0, sessions.size() - 1);
+    sidebar = Sidebars.clamp(sidebar);
   }
 
   /** One session, {@code model} chosen, nothing typed yet. */
@@ -68,7 +106,15 @@ public record Agent(
         false,
         2,
         false,
-        Map.of());
+        Map.of(),
+        Set.of(),
+        SessionLibrary.EMPTY,
+        false,
+        SIDEBAR,
+        false,
+        Optional.empty(),
+        SessionHeader.State.EMPTY,
+        Inspect.EMPTY);
   }
 
   /** The session shown. */
@@ -103,7 +149,24 @@ public record Agent(
     var list = new ArrayList<>(sessions);
     list.add(Session.start(id, mode));
     return new Agent(
-        list, list.size() - 1, drafts, mode, model, effort, ready, made + 1, beside, cards);
+        list,
+        list.size() - 1,
+        drafts,
+        mode,
+        model,
+        effort,
+        ready,
+        made + 1,
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header,
+        inspect);
   }
 
   /** Showing session {@code id}; as is when no session has it. */
@@ -127,7 +190,25 @@ public record Agent(
     var map = new HashMap<>(drafts);
     map.remove(id);
     int now = index < current ? current - 1 : Math.min(current, list.size() - 1);
-    return new Agent(list, now, map, mode, model, effort, ready, made, beside, cards);
+    return new Agent(
+        list,
+        now,
+        map,
+        mode,
+        model,
+        effort,
+        ready,
+        made,
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header.forgotten(id),
+        inspect);
   }
 
   /** {@code text} typed in the session shown. */
@@ -146,7 +227,9 @@ public record Agent(
     } else {
       map.put(id, text);
     }
-    return new Agent(sessions, current, map, mode, model, effort, ready, made, beside, cards);
+    return new Agent(
+        sessions, current, map, mode, model, effort, ready, made, beside, cards, flipped, library,
+        view, sidebar, right, renaming, header, inspect);
   }
 
   /** The next request runs in {@code m}, and the session shown says so too. */
@@ -155,7 +238,24 @@ public record Agent(
       return this;
     }
     return new Agent(
-        replace(session().mode(m)), current, drafts, m, model, effort, ready, made, beside, cards);
+        replace(session().mode(m)),
+        current,
+        drafts,
+        m,
+        model,
+        effort,
+        ready,
+        made,
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header,
+        inspect);
   }
 
   /** The next request runs on {@code m}, thinking at {@code e}. */
@@ -163,7 +263,9 @@ public record Agent(
     if (m.equals(model) && e == effort) {
       return this;
     }
-    return new Agent(sessions, current, drafts, mode, m, e, ready, made, beside, cards);
+    return new Agent(
+        sessions, current, drafts, mode, m, e, ready, made, beside, cards, flipped, library, view,
+        sidebar, right, renaming, header, inspect);
   }
 
   /** {@code s} in place of the session with its id; as is when no session has it. */
@@ -171,21 +273,151 @@ public record Agent(
     var list = replace(s);
     return list == sessions
         ? this
-        : new Agent(list, current, drafts, mode, model, effort, ready, made, beside, cards);
+        : new Agent(
+            list, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect);
   }
 
   /** Whether a model is ready to run a request at all. */
   public Agent ready(boolean r) {
     return r == ready
         ? this
-        : new Agent(sessions, current, drafts, mode, model, effort, r, made, beside, cards);
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, r, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect);
   }
 
   /** Whether the Editor view shows the sessions beside the code. */
   public Agent beside(boolean shown) {
     return shown == beside
         ? this
-        : new Agent(sessions, current, drafts, mode, model, effort, ready, made, shown, cards);
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, shown, cards, flipped,
+            library, view, sidebar, right, renaming, header, inspect);
+  }
+
+  /** The Agent view shown, or the Editor view. */
+  public Agent view(boolean shown) {
+    return shown == view
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, shown, sidebar, right, renaming, header, inspect);
+  }
+
+  /** Whether the Agent view shows its right-hand panel, the session's overview. */
+  public Agent right(boolean shown) {
+    return shown == right
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, shown, renaming, header, inspect);
+  }
+
+  /** Whether the view shown has its right-hand panel open: the overview, or the chat beside. */
+  public boolean rightShown() {
+    return view ? right : beside;
+  }
+
+  /**
+   * The Rename Session dialog open on session {@code id} with {@code title} typed, or closed when
+   * empty; as is when no session has that id.
+   */
+  public Agent renaming(Optional<Renaming> r) {
+    if (r.equals(renaming) || r.filter(x -> indexOf(x.session()) < 0).isPresent()) {
+      return this;
+    }
+    return new Agent(
+        sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+        library, view, sidebar, right, r, header, inspect);
+  }
+
+  /**
+   * A session's title being edited in the Rename Session dialog.
+   *
+   * @param session the session's id
+   * @param title the title typed so far
+   */
+  public record Renaming(String session, String title) {
+    public Renaming {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(title, "title");
+    }
+  }
+
+  /** The Agent view's sidebar {@code width} wide, kept within its least and most. */
+  public Agent sidebar(int width) {
+    int w = Sidebars.clamp(width);
+    return w == sidebar
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, w, right, renaming, header, inspect);
+  }
+
+  /**
+   * With {@code l} as what the folder keeps; a session made after it never takes the id of a file
+   * it lists.
+   */
+  public Agent library(SessionLibrary l) {
+    if (l.equals(library)) {
+      return this;
+    }
+    var ids = new ArrayList<String>(l.kept().size());
+    for (var file : l.kept()) {
+      ids.add(file.id());
+    }
+    return new Agent(
+        sessions,
+        current,
+        drafts,
+        mode,
+        model,
+        effort,
+        ready,
+        AgentRules.madePast(ids, made),
+        beside,
+        cards,
+        flipped,
+        l,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header,
+        inspect);
+  }
+
+  /**
+   * Session {@code id}, kept on disk and not open, opened after the others and shown, empty until
+   * its file is read; shown at once when it is already open. A session made after it never takes
+   * its id.
+   */
+  public Agent reopened(String id) {
+    if (indexOf(id) >= 0) {
+      return select(id);
+    }
+    var list = new ArrayList<>(sessions);
+    list.add(Session.start(id, mode));
+    return new Agent(
+        list,
+        list.size() - 1,
+        drafts,
+        mode,
+        model,
+        effort,
+        ready,
+        AgentRules.madePast(List.of(id), made),
+        beside,
+        cards,
+        flipped,
+        library,
+        view,
+        sidebar,
+        right,
+        renaming,
+        header,
+        inspect);
   }
 
   /** What the user picked so far on the question call {@code call}. */
@@ -204,11 +436,15 @@ public record Agent(
     } else {
       map.put(call, card);
     }
-    return new Agent(sessions, current, drafts, mode, model, effort, ready, made, beside, map);
+    return new Agent(
+        sessions, current, drafts, mode, model, effort, ready, made, beside, map, flipped, library,
+        view, sidebar, right, renaming, header, inspect);
   }
 
   private Agent withCurrent(int i) {
-    return new Agent(sessions, i, drafts, mode, model, effort, ready, made, beside, cards);
+    return new Agent(
+        sessions, i, drafts, mode, model, effort, ready, made, beside, cards, flipped, library,
+        view, sidebar, right, renaming, header, inspect);
   }
 
   /** Where session {@code id} is, or -1 when no session has it. */
@@ -236,5 +472,74 @@ public record Agent(
       }
     }
     return sessions;
+  }
+
+  /**
+   * Whether part {@code key} of the conversation, shown {@code byDefault} when untouched, is open.
+   */
+  public boolean open(String key, boolean byDefault) {
+    return byDefault != flipped.contains(key);
+  }
+
+  /** Part {@code key} of the conversation turned the other way. Twice is as before. */
+  public Agent flip(String key) {
+    var set = new HashSet<>(flipped);
+    if (!set.remove(key)) {
+      set.add(key);
+    }
+    return new Agent(
+        sessions, current, drafts, mode, model, effort, ready, made, beside, cards, set, library,
+        view, sidebar, right, renaming, header, inspect);
+  }
+
+  /**
+   * The key of the turn whose request is item {@code index} of session {@code session}: closed, the
+   * turn's process (its thinking and tool calls) folds away and leaves its answers.
+   */
+  public static String turn(String session, int index) {
+    return session + ":turn:" + index;
+  }
+
+  /**
+   * The key of the group of steps that begins with call {@code call} of session {@code session}.
+   */
+  public static String steps(String session, String call) {
+    return session + ":steps:" + call;
+  }
+
+  /** The key of the thinking at item {@code index} of session {@code session}. */
+  public static String thought(String session, int index) {
+    return session + ":thought:" + index;
+  }
+
+  /** The key of call {@code call}'s detail, its input and output, in session {@code session}. */
+  public static String call(String session, String call) {
+    return session + ":card:" + call;
+  }
+
+  /**
+   * The key of project {@code project}'s list of sessions in the Agent view's sidebar: turned, it
+   * shows more of them ({@link ProjectSessions#MORE}).
+   */
+  public static String sessions(Path project) {
+    return "sessions:" + project;
+  }
+
+  /** With {@code h} as what each session shows under the header. */
+  public Agent header(SessionHeader.State h) {
+    return h.equals(header)
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, h, inspect);
+  }
+
+  /** With {@code i} as what the Trajectory and Statistics tabs keep. */
+  public Agent inspect(Inspect i) {
+    return i.equals(inspect)
+        ? this
+        : new Agent(
+            sessions, current, drafts, mode, model, effort, ready, made, beside, cards, flipped,
+            library, view, sidebar, right, renaming, header, i);
   }
 }

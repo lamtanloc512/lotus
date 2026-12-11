@@ -6,8 +6,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.McpStatus;
 import lotus.agent.setup.Effective;
@@ -17,6 +19,7 @@ import lotus.agent.setup.Origin;
 import lotus.agent.setup.Snapshot;
 import lotus.agent.setup.Switches;
 import lotus.agent.setup.Target;
+import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -66,8 +69,7 @@ class SetupLawsTest {
               origin,
               "",
               new Effective.Payload.Hook(
-                  new lotus.agent.Lifecycle.Command(
-                      lotus.agent.Lifecycle.Event.PRE_TOOL_USE, "", "true", 600)));
+                  new Lifecycle.Command(Lifecycle.Event.PRE_TOOL_USE, "", "true", 600)));
     };
   }
 
@@ -97,9 +99,9 @@ class SetupLawsTest {
     var rows = setup.rows();
     var items = rows.stream().map(Effective.Entry::item).toList();
     assertThat(items).doesNotHaveDuplicates();
-    var q = filter.strip().toLowerCase(java.util.Locale.ROOT);
+    var q = filter.strip().toLowerCase(Locale.ROOT);
     for (var e : rows) {
-      assertThat(e.item().name().toLowerCase(java.util.Locale.ROOT)).contains(q);
+      assertThat(e.item().name().toLowerCase(Locale.ROOT)).contains(q);
     }
   }
 
@@ -122,8 +124,7 @@ class SetupLawsTest {
   /** Whether {@code name} holds {@code filter}, as the page reads it. */
   private static boolean holds(String name, String filter) {
     return filter.strip().isEmpty()
-        || name.toLowerCase(java.util.Locale.ROOT)
-            .contains(filter.strip().toLowerCase(java.util.Locale.ROOT));
+        || name.toLowerCase(Locale.ROOT).contains(filter.strip().toLowerCase(Locale.ROOT));
   }
 
   @Property
@@ -203,7 +204,7 @@ class SetupLawsTest {
     var draft = McpDraft.of(s, McpScope.USER);
     var tried = draft.server();
 
-    assertThat(tried).isEqualTo(lotus.api.Result.ok(s));
+    assertThat(tried).isEqualTo(Result.ok(s));
   }
 
   @Provide

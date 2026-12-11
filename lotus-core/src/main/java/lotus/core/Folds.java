@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import lotus.api.Delta;
+import lotus.api.FoldRanges;
 import lotus.api.Rope;
 
 /**
@@ -18,6 +19,11 @@ import lotus.api.Rope;
  * its header, and every line it hides is blank or indented more than the header; an edit above a
  * fold moves it by the lines the edit adds or takes away; an edit inside what a fold hides opens
  * it.
+ *
+ * <p>An editor given {@link FoldRanges} (a language server's folding ranges) folds by them instead:
+ * the overloads that take them read them when there are any and fall back to indentation when there
+ * are none. A range past the text's last line is cut to it, or left out when nothing is left to
+ * hide.
  */
 public final class Folds {
 
@@ -126,6 +132,46 @@ public final class Folds {
     }
     out.sort(Comparator.comparingInt(DisplayMap.Fold::header));
     return out;
+  }
+
+  /** Whether line {@code line} heads a fold: by {@code given}, or by indentation without them. */
+  public static boolean foldable(FoldRanges given, Lines lines, int line) {
+    if (given.isEmpty()) {
+      return foldable(lines, line);
+    }
+    return given.heads(line) && at(given, lines, line).isPresent();
+  }
+
+  /** The fold line {@code line} heads: by {@code given}, or by indentation without them. */
+  public static Optional<DisplayMap.Fold> at(FoldRanges given, Lines lines, int line) {
+    return given.isEmpty() ? at(lines, line) : given.at(line).flatMap(r -> cut(r, lines));
+  }
+
+  /**
+   * The innermost fold that holds line {@code line} or that it heads: by {@code given}, or by
+   * indentation without them.
+   */
+  public static Optional<DisplayMap.Fold> around(FoldRanges given, Lines lines, int line) {
+    return given.isEmpty() ? around(lines, line) : given.around(line).flatMap(r -> cut(r, lines));
+  }
+
+  /** Every fold: {@code given}'s, or by indentation without them. */
+  public static List<DisplayMap.Fold> all(FoldRanges given, Lines lines) {
+    if (given.isEmpty()) {
+      return all(lines);
+    }
+    var out = new ArrayList<DisplayMap.Fold>(given.size());
+    for (var r : given.all()) {
+      cut(r, lines).ifPresent(out::add);
+    }
+    return out;
+  }
+
+  private static Optional<DisplayMap.Fold> cut(FoldRanges.Range r, Lines lines) {
+    int last = Math.min(r.last(), lines.count() - 1);
+    return last > r.header()
+        ? Optional.of(new DisplayMap.Fold(r.header(), last))
+        : Optional.empty();
   }
 
   /** {@code folds} without those that hide line {@code line} or that it heads. */

@@ -48,7 +48,7 @@ table follows Zed's file for that platform.
 Zed's commands Lotuspad has no equivalent of, or that are not cheap: Save All (⌘⌥S), Reopen Closed Tab (⇧⌘T: needs a
 list of closed tabs in the model), Split Left and Up, panes by direction in a tree (Right and Down go to the next pane,
 Left and Up to the previous), Swap Pane, Pin Tab (⌘K ⇧↩), the model selector (⌘⌥/: a menu that opens from the keyboard
-needs a place), Hover (⌘K ⌘I), fold at level, recursive fold, Toggle Block Comments, Select Larger Syntax Node, Undo
+needs a place), Hover (⌘K ⌘I), fold at level, recursive fold, Toggle Block Comments, Undo
 Selection, Organize Imports, Rewrap, the git panel's push and pull
 chords, the debugger, collaboration, the extensions and everything of Zed's own UI. A key sequence that presses an
 editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a command.
@@ -184,6 +184,8 @@ editor key (Zed's ⌘K ⌘0, fold all) is not supported: a sequence runs a comma
 | `edit.select-line` | Select Line | `editor::SelectLine` | ⌘L | Ctrl+L | Ctrl+L | - | New in the editor. |
 | `edit.add-next-match` | Add Next Occurrence | `editor::SelectNext` | ⌘D | Ctrl+D | Ctrl+D | ⌘D |  |
 | `edit.select-all-matches` | Select All Occurrences | `editor::SelectAllMatches` | ⇧⌘L | Ctrl+Shift+L | Ctrl+Shift+L | ⇧⌘L |  |
+| `edit.expand-selection` | Expand Selection | `editor::SelectLargerSyntaxNode` | ⌃⇧⌘→ | Alt+Shift+→ | Alt+Shift+→ | - | New in the editor, VS Code's keys (ADR 0120). By the language server's `textDocument/selectionRange`, else by the text's shape. |
+| `edit.shrink-selection` | Shrink Selection | `editor::SelectSmallerSyntaxNode` | ⌃⇧⌘← | Alt+Shift+← | Alt+Shift+← | - | New in the editor (ADR 0120). Gives back the selection before the last expand. |
 | `edit.add-caret-above` | Add Caret Above | `editor::AddSelectionAbove` | ⌥⌘↑ | Alt+Shift+↑ | Ctrl+Alt+↑ | ⌥⌘↑ | Zed also binds ⌃⌘P. |
 | `edit.add-caret-below` | Add Caret Below | `editor::AddSelectionBelow` | ⌥⌘↓ | Alt+Shift+↓ | Ctrl+Alt+↓ | ⌥⌘↓ | Zed also binds ⌃⌘N. |
 | `edit.move-line-up` | Move Line Up | `editor::MoveLineUp` | ⌥↑ | Alt+↑ | Alt+↑ | - |  |

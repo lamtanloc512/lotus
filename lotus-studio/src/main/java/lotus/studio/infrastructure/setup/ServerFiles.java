@@ -5,7 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import lotus.agent.AtomicFile;
 import lotus.agent.McpServers;
 import lotus.agent.References;
@@ -66,7 +68,7 @@ final class ServerFiles {
         && McpServers.parseEither(text).servers().stream().anyMatch(s -> s.name().equals(name))) {
       throw new IOException("There is a server named " + name + " in " + file + " already");
     }
-    var before = new java.util.LinkedHashMap<String, java.util.Optional<String>>();
+    var before = new LinkedHashMap<String, Optional<String>>();
     try {
       for (var e : saving.secrets().entrySet()) {
         var was = secrets.get(References.SERVICE, e.getKey());

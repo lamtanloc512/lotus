@@ -176,7 +176,8 @@ class ProjectSearchHandlerTest {
     assertThat(replaced.state().editors().tab(A).orElseThrow().dirty()).isTrue();
     assertThat(asked(replaced))
         .containsExactly(
-            new ReplaceInFiles(List.of(B), new Search.Find("ab", Search.Options.DEFAULT), "X"));
+            new ReplaceInFiles(
+                List.of(B), new Search.Find("ab", Search.Options.DEFAULT), "X", 8_000_000L));
     assertThat(replaced.state().find().project().results()).isEmpty();
     var told =
         send(
@@ -232,5 +233,71 @@ class ProjectSearchHandlerTest {
     var all = typed.settings(typed.settings().option("search.include_ignored", "true"));
     var wide = (SearchFiles) asked(send(all, new ProjectSearchMessage.Run())).getFirst();
     assertThat(wide.files().orElseThrow()).containsExactlyInAnyOrder(A, B);
+  }
+
+  /** Law: typing a filter runs the query again as typing the query does, after the same rest. */
+  @Property
+  void typingAFilterRestsThenRunsTheQueryAgain(
+      @ForAll @StringLength(min = 1, max = 8) String text, @ForAll boolean include) {
+    var s = send(opened(), new ProjectSearchMessage.Query("ab")).state();
+    int before = s.find().project().generation();
+    var typed =
+        send(
+            s,
+            include
+                ? new ProjectSearchMessage.Include(text)
+                : new ProjectSearchMessage.Exclude(text));
+    var p = typed.state().find().project();
+    int gen = p.generation();
+    assertThat(gen).isGreaterThan(before);
+    assertThat(p.results()).isEmpty();
+    assertThat(include ? p.include() : p.exclude()).isEqualTo(text);
+    assertThat(include ? p.exclude() : p.include()).isEmpty();
+    assertThat(asked(typed)).containsExactly(new Rest(gen, ProjectSearch.REST_MS));
+    var due = send(typed.state(), new ProjectSearchMessage.Due(gen, Result.ok(gen)));
+    var bad = ProjectSearchRules.globs(text) instanceof Result.Err<?>;
+    if (bad) {
+      assertThat(due.state().find().project().phase()).isInstanceOf(Phase.Failed.class);
+      assertThat(asked(due)).isEmpty();
+    } else {
+      assertThat(asked(due)).singleElement().isInstanceOf(SearchFiles.class);
+    }
+  }
+
+  @Example
+  void theFiltersAndTheSizeLimitGoWithTheSearch() {
+    var s = send(opened(), new ProjectSearchMessage.Query("ab")).state();
+    s = send(s, new ProjectSearchMessage.Include("src/**, *.md")).state();
+    s = send(s, new ProjectSearchMessage.Exclude("**/generated")).state();
+    var request = (SearchFiles) asked(send(s, new ProjectSearchMessage.Run())).getFirst();
+    assertThat(request.include().patterns()).hasSize(2);
+    assertThat(request.exclude().patterns()).hasSize(1);
+    assertThat(request.include().excludes("src/a/B.java")).isTrue();
+    assertThat(request.exclude().excludes("src/generated/C.java")).isTrue();
+    assertThat(request.most()).isEqualTo(8_000_000L);
+    var small = s.settings(s.settings().option("search.max_file_size", "1"));
+    var smaller = (SearchFiles) asked(send(small, new ProjectSearchMessage.Run())).getFirst();
+    assertThat(smaller.most()).isEqualTo(1_000_000L);
+  }
+
+  @Example
+  void aFilterThatIsNotAGlobFailsWithoutReading() {
+    var s = send(opened(), new ProjectSearchMessage.Query("ab")).state();
+    s = send(s, new ProjectSearchMessage.Exclude("[z-a]")).state();
+    var run = send(s, new ProjectSearchMessage.Run());
+    assertThat(run.state().find().project().phase())
+        .isEqualTo(new Phase.Failed("Files to exclude: Not a glob: [z-a]"));
+    assertThat(asked(run)).isEmpty();
+  }
+
+  @Example
+  void withSearchOnTypeOffAFilterWaitsForEnter() {
+    var s = send(opened(), new ProjectSearchMessage.Query("ab")).state();
+    s = s.settings(s.settings().option("search.search_on_type", "false"));
+    var typed = send(s, new ProjectSearchMessage.Include("src"));
+    assertThat(typed.state().find().project().include()).isEqualTo("src");
+    assertThat(asked(typed)).isEmpty();
+    var run = send(typed.state(), new ProjectSearchMessage.Run());
+    assertThat(asked(run)).singleElement().isInstanceOf(SearchFiles.class);
   }
 }

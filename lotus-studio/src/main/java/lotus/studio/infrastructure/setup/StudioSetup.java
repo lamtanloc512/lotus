@@ -159,8 +159,7 @@ public final class StudioSetup implements AutoCloseable {
     return switch (References.resolve(value, namespace, store().lookup())) {
       case References.Outcome.Ready(var ready) -> McpProbe.probe(ready, env(), McpProbe.TIMEOUT);
       case References.Outcome.Missing missing ->
-          new McpProbe.Outcome.Failed(
-              "Missing " + String.join(", ", missing.names()), java.util.List.of());
+          new McpProbe.Outcome.Failed("Missing " + String.join(", ", missing.names()), List.of());
     };
   }
 

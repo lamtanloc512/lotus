@@ -68,6 +68,13 @@ interface Finder {
             .map(LayoutBox::bounds);
   }
 
+  /** The first box whose key's text passes {@code key} and that holds the text {@code content}. */
+  static Finder keyedHolding(Predicate<String> key, String content) {
+    return root ->
+        first(root, b -> keyed(key).test(b) && first(b, text(content)).isPresent())
+            .map(LayoutBox::bounds);
+  }
+
   /** A box whose bounds pass {@code shape}. */
   static Predicate<LayoutBox<?>> shaped(Predicate<Rect> shape) {
     return b -> shape.test(b.bounds());

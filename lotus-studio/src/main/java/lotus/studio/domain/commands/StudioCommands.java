@@ -8,9 +8,11 @@ import java.util.Map;
 import java.util.Optional;
 import lotus.api.Axis;
 import lotus.api.Platform;
+import lotus.git.Conflicts;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.diagnostics.DiagnosticsMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -38,6 +40,8 @@ import lotus.studio.domain.lsp.ResultsTabs;
 import lotus.studio.domain.markdown.PreviewMessage;
 import lotus.studio.domain.markdown.PreviewRules;
 import lotus.studio.domain.menus.MenuMessage;
+import lotus.studio.domain.merges.Merges;
+import lotus.studio.domain.merges.MergesMessage;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.panes.PanesRules;
@@ -189,7 +193,7 @@ public final class StudioCommands {
                     "Agent",
                     s ->
                         Optional.of(
-                            s.agent().beside()
+                            s.agent().view()
                                 ? new WindowMessage.ShowEditor()
                                 : new WindowMessage.ShowAgent())),
                 Command.when(
@@ -393,16 +397,8 @@ public final class StudioCommands {
                     s -> s.tasks().last().map(t -> new TasksMessage.RerunLast())),
                 Command.send(
                     PALETTE.value(), "Command Palette…", "View", new CommandsMessage.Show()),
-                Command.when(
-                    "view.next-tab",
-                    "Next Tab",
-                    "View",
-                    s -> PanesRules.cycled(s.editors(), 1).map(EditorMessage.Show::new)),
-                Command.when(
-                    "view.previous-tab",
-                    "Previous Tab",
-                    "View",
-                    s -> PanesRules.cycled(s.editors(), -1).map(EditorMessage.Show::new)),
+                Command.when("view.next-tab", "Next Tab", "View", s -> nextTab(s, 1)),
+                Command.when("view.previous-tab", "Previous Tab", "View", s -> nextTab(s, -1)),
                 Command.when("view.close-panel", "Close Panel", "View", StudioCommands::panel),
                 Command.when(
                     "view.minimap",
@@ -711,6 +707,37 @@ public final class StudioCommands {
                     "Restore Change at Caret",
                     "Git",
                     s -> Hunks.command(s, new HunkMessage.RestoreAtCaret(), true)),
+                Command.when(
+                    "git.next-conflict",
+                    "Go to Next Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(true), false)),
+                Command.when(
+                    "git.previous-conflict",
+                    "Go to Previous Conflict",
+                    "Git",
+                    s -> Merges.command(s, new MergesMessage.Go(false), false)),
+                Command.when(
+                    "git.accept-current",
+                    "Accept Current Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.OURS), true)),
+                Command.when(
+                    "git.accept-incoming",
+                    "Accept Incoming Change",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.THEIRS), true)),
+                Command.when(
+                    "git.accept-both",
+                    "Accept Both Changes",
+                    "Git",
+                    s ->
+                        Merges.command(
+                            s, new MergesMessage.AcceptAtCaret(Conflicts.Choice.BOTH), true)),
                 Command.send("git.panel", "Show Git Panel", "Git", new GitPageMessage.Show(true)),
                 Command.send(
                     "git.files", "Show Folder Panel", "Git", new GitPageMessage.Show(false)),
@@ -819,9 +846,22 @@ public final class StudioCommands {
               "view.pane-" + i,
               "Focus Pane " + i,
               "View",
-              s -> PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
+              s ->
+                  s.agent().view()
+                      ? Optional.<Message>of(new HeaderMessage.OpenShown(at))
+                      : PanesRules.pane(s.editors(), at).map(PanesMessage.Focus::new)));
     }
     return out;
+  }
+
+  /**
+   * Next Tab ({@code by} 1) or Previous Tab (-1): in the Agent view the sessions in the sidebar's
+   * order (ADR 0124), else the editor's tabs.
+   */
+  private static Optional<Message> nextTab(Studio s, int by) {
+    return s.agent().view()
+        ? Optional.of(new HeaderMessage.Cycle(by))
+        : PanesRules.cycled(s.editors(), by).map(EditorMessage.Show::new);
   }
 
   /**
@@ -985,10 +1025,14 @@ public final class StudioCommands {
   }
 
   /**
-   * What closes the bar open over the editor (Close Panel): Save As, Go to File, Go to Line, a
-   * file's history or the find bar, the one shown first; nothing when none is open.
+   * What closes the bar open over the editor (Close Panel): an open menu or popover first, then
+   * Save As, Go to File, Go to Line, a file's history or the find bar, the one shown first; nothing
+   * when none is open.
    */
   private static Optional<Message> panel(Studio s) {
+    if (s.menu().isPresent()) {
+      return Optional.of(new MenuMessage.Close());
+    }
     if (s.editors().saveAs().isPresent()) {
       return Optional.of(new EditorMessage.SaveAsCancel());
     }

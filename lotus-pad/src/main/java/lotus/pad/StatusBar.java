@@ -338,6 +338,11 @@ final class StatusBar {
     }
     m.doc()
         .filter(_ -> !agent)
+        .map(Merges::of)
+        .filter(r -> !r.isEmpty())
+        .ifPresent(r -> left.add(conflicts(k, r.size()).key("conflicts")));
+    m.doc()
+        .filter(_ -> !agent)
         .flatMap(d -> atCaret(m, d))
         .ifPresent(p -> left.add(message(k, p).key("message")));
     var busy = activity(m);
@@ -530,6 +535,22 @@ final class StatusBar {
           content.addAll(numbers(k, c));
           out.add(press(k, content, new Code.ShowProblems(), IN_FILE).key("in-file"));
         });
+  }
+
+  /**
+   * How many merge conflicts the shown file holds: a press goes to the next one ({@link Merges}).
+   */
+  private static Node.Box<Pad.Msg> conflicts(Kit<Pad.Msg> k, int count) {
+    var t = k.theme();
+    return press(
+        k,
+        List.of(
+            k.icon(Icons.GIT_BRANCH, k.metrics(Kit.Size.XS).icon()).color(t.warning()),
+            k.text(count + (count == 1 ? " conflict" : " conflicts"), Type.XS)
+                .color(t.foreground())
+                .noWrap()),
+        new Merges.Go(true),
+        IN_FILE);
   }
 
   /**

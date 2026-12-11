@@ -2,6 +2,7 @@ package lotus.studio.application.agent;
 
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -23,11 +24,14 @@ import lotus.studio.application.Requests;
 import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.AgentRules;
 import lotus.studio.domain.agent.Mentions;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.agent.SessionFile;
+import lotus.studio.domain.agent.SessionLibrary;
 import lotus.studio.domain.editor.Tab;
 
 /**
@@ -67,7 +71,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
         ListSessions.class,
         LoadSession.class,
         SaveSession.class,
-        DeleteSession.class);
+        DeleteSession.class,
+        RewindSession.class,
+        ReadClock.class);
   }
 
   @Override
@@ -78,10 +84,21 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Select(var id) -> Next.of(s.agent(a.select(id)));
       case AgentMessage.Draft(var text) -> Next.of(s.agent(a.typed(text)));
       case AgentMessage.Close(var id) -> close(s, id);
+      case AgentMessage.Rename(var id) ->
+          Next.of(
+              s.agent(a.renaming(a.find(id).map(found -> new Agent.Renaming(id, found.title())))));
+      case AgentMessage.RenameTitle(var title) ->
+          Next.of(
+              s.agent(a.renaming(a.renaming().map(r -> new Agent.Renaming(r.session(), title)))));
+      case AgentMessage.SaveTitle() -> saveTitle(s);
+      case AgentMessage.CancelRename() -> Next.of(s.agent(a.renaming(Optional.empty())));
       case AgentMessage.ModePicked(var mode) -> Next.of(s.agent(a.mode(mode)));
       case AgentMessage.ModelPicked(var model, var effort) ->
           Next.of(s.agent(a.model(model, effort)));
       case AgentMessage.Show(var beside) -> Next.of(s.agent(a.beside(beside)));
+      case AgentMessage.Flip(var key) -> Next.of(s.agent(a.flip(key)));
+      case AgentMessage.Revert(var id, var index) -> revert(s, id, index);
+      case AgentMessage.Reverted(var id, var index, var outcome) -> reverted(s, id, index, outcome);
       case AgentMessage.Send() -> send(s);
       case AgentMessage.Stop() -> stop(s);
       case AgentMessage.Allow(var allowed) -> allow(s, allowed);
@@ -102,10 +119,74 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Listed(var root, var ids, var files) -> listed(s, root, ids, files);
       case AgentMessage.Loaded(var root, var id, var saved) -> loaded(s, root, id, saved);
       case AgentMessage.Saved(var id, var written) ->
-          Next.of(written.fold(ok -> s, error -> s.notice("Could not keep the session: " + error)));
+          Next.of(
+              written.fold(
+                  at -> s.agent(a.library(a.library().written(id, at))),
+                  error -> s.notice("Could not keep the session: " + error)));
       case AgentMessage.Forgotten(var id, var done) ->
-          Next.of(done.fold(ok -> s, error -> s.notice("Could not forget the session: " + error)));
+          Next.of(
+              done.fold(
+                  ok -> s.agent(a.library(a.library().forgotten(id))),
+                  error -> s.notice("Could not forget the session: " + error)));
+      case AgentMessage.Reopen(var id) -> reopen(s, id);
+      case AgentMessage.Tick() ->
+          Next.of(s, Requests.ask(new ReadClock(), r -> new AgentMessage.Clock(r, true)));
+      case AgentMessage.Clock(var now, var ticking) -> clock(s, now, ticking);
     };
+  }
+
+  /**
+   * The title typed in the Rename Session dialog given to its session, which is written, and the
+   * dialog closed; a blank title changes nothing and leaves the dialog open, and the same title
+   * only closes it.
+   */
+  private static Next<Studio, Message> saveTitle(Studio s) {
+    var a = s.agent();
+    var editing = a.renaming();
+    if (editing.isEmpty() || editing.get().title().isBlank()) {
+      return Next.of(s);
+    }
+    var closed = a.renaming(Optional.empty());
+    var r = editing.get();
+    var session = a.find(r.session());
+    var title = r.title().strip();
+    if (session.isEmpty() || session.get().title().equals(title)) {
+      return Next.of(s.agent(closed));
+    }
+    var renamed = session.get().titled(title);
+    return Next.of(s.agent(closed.with(renamed)), keep(s.folder().root(), renamed));
+  }
+
+  /** How often the clock is read for the ages the Agent view's sidebar shows. */
+  public static final Duration MINUTE = Duration.ofMinutes(1);
+
+  /**
+   * The clock read: the sidebar's ages count from it. When a {@link AgentMessage.Tick} asked, or at
+   * the first reading, the next tick is set a {@link #MINUTE} on, so one tick runs at a time.
+   */
+  private static Next<Studio, Message> clock(Studio s, Result<Long> now, boolean ticking) {
+    var a = s.agent();
+    var read = now.fold(t -> a.library().now(t), why -> a.library());
+    var state = read == a.library() ? s : s.agent(a.library(read));
+    return ticking ? Next.of(state, Cmd.after(MINUTE, new AgentMessage.Tick())) : Next.of(state);
+  }
+
+  /**
+   * Session {@code id} of the sidebar pressed: one open is shown; one kept on disk opens after the
+   * others, shown, and its file is read into it. Nothing opens with no folder open.
+   */
+  private static Next<Studio, Message> reopen(Studio s, String id) {
+    var a = s.agent();
+    if (a.find(id).isPresent()) {
+      return Next.of(s.agent(a.select(id)));
+    }
+    var root = s.folder().root();
+    if (root.isEmpty()) {
+      return Next.of(s);
+    }
+    return Next.of(
+        s.agent(a.reopened(id)),
+        Requests.ask(new LoadSession(root, id), r -> new AgentMessage.Loaded(root, id, r)));
   }
 
   /**
@@ -380,6 +461,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       return Next.of(s);
     }
     var a = s.agent();
+    a = a.library(SessionLibrary.EMPTY.now(a.library().now()));
     var restored =
         ids.isEmpty()
             ? AgentRules.restored(a, List.of(Session.start("s1", a.mode())), 0, Map.of())
@@ -410,9 +492,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
               damaged++;
             }
           }
-          var state = ids.isEmpty() ? restoreFromDisk(s, list, readable) : s;
+          var listedState = s.agent(s.agent().library(s.agent().library().listed(list)));
+          var state = ids.isEmpty() ? restoreFromDisk(listedState, list, readable) : listedState;
           var a = state.agent();
-          Cmd<Message> cmd = Cmd.none();
+          boolean first = a.library().now() == 0;
+          Cmd<Message> cmd = Requests.ask(new ReadClock(), r -> new AgentMessage.Clock(r, first));
           for (var session : a.sessions()) {
             if (readable.contains(session.id())) {
               var id = session.id();
@@ -475,5 +559,62 @@ public final class AgentHandler implements Handler<AgentMessage> {
                 new SaveSession(root, session.id(), session),
                 r -> new AgentMessage.Saved(session.id(), r)))
         .orElseGet(Cmd::none);
+  }
+
+  /**
+   * Session {@code id}'s request at {@code index}, while the session is idle and has a folder to
+   * work in: the files the agent changed since are put back ({@link RewindSession}); nothing else
+   * changes until they are.
+   */
+  private static Next<Studio, Message> revert(Studio s, String id, int index) {
+    var root = s.folder().root();
+    var session = revertible(s, id, index);
+    if (session.isEmpty() || root.isEmpty()) {
+      return Next.of(s);
+    }
+    var files = session.get().rewind(index).files();
+    return Next.of(
+        s,
+        Requests.ask(
+            new RewindSession(root.get(), id, files),
+            r -> new AgentMessage.Reverted(id, index, r)));
+  }
+
+  /**
+   * Session {@code id} rewound to before its request at {@code index} once its files are back: the
+   * conversation from the request on goes, the request is back in the composer, and the session is
+   * written; a file kept as the user left it is said in a notice.
+   */
+  private static Next<Studio, Message> reverted(
+      Studio s, String id, int index, Result<Restored> outcome) {
+    var session = revertible(s, id, index);
+    if (session.isEmpty()) {
+      return Next.of(s);
+    }
+    return outcome.fold(
+        restored -> {
+          var rewind = session.get().rewind(index);
+          var state = s.agent(s.agent().with(rewind.session()).typed(id, rewind.request()));
+          if (!restored.conflicts().isEmpty()) {
+            state =
+                state.notice(
+                    "Reverted, but your later changes to "
+                        + String.join(", ", restored.conflicts())
+                        + " meet the agent's, so they were left as they are.");
+          }
+          return Next.of(state, keep(s.folder().root(), rewind.session()));
+        },
+        why -> Next.of(s.notice("Could not revert: " + why)));
+  }
+
+  /** Session {@code id} when it is idle and item {@code index} of it is a request. */
+  private static Optional<Session> revertible(Studio s, String id, int index) {
+    return s.agent()
+        .find(id)
+        .filter(x ->
+            !x.busy()
+                && index >= 0
+                && index < x.items().size()
+                && x.items().get(index) instanceof Session.User);
   }
 }

@@ -8,15 +8,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lotus.agent.AgentEvent;
+import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.api.Cmd;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Result;
+import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.QuestionCard;
+import lotus.studio.domain.agent.Restored;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
 import org.junit.jupiter.api.Test;
@@ -60,8 +64,7 @@ class AgentHandlerTest {
   private static List<Object> requests(Next<Studio, Message> next) {
     return asked(next).stream()
         .mapMulti((leaf, out) -> {
-          if (leaf instanceof Cmd.Perform<?, ?> p
-              && p.work() instanceof lotus.studio.application.Requests.Ask<?> a) {
+          if (leaf instanceof Cmd.Perform<?, ?> p && p.work() instanceof Requests.Ask<?> a) {
             out.accept(a.request());
           }
         })
@@ -160,12 +163,11 @@ class AgentHandlerTest {
     var start = at(true, true);
     var called =
         Session.apply(
-            start.agent().session(),
-            new AgentEvent.ToolCall("q1", lotus.agent.Questions.TOOL, input, ""));
+            start.agent().session(), new AgentEvent.ToolCall("q1", Questions.TOOL, input, ""));
     var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("q1")));
     var studio = start.agent(start.agent().with(paused));
 
-    var picks = List.of(new lotus.agent.Questions.Pick(java.util.Set.of(1), ""));
+    var picks = List.of(new Questions.Pick(Set.of(1), ""));
     var next = handler.update(studio, new AgentMessage.AnswerQuestion("q1", picks));
 
     assertThat(asked(next)).hasSize(1);
@@ -184,8 +186,7 @@ class AgentHandlerTest {
     var start = at(true, true);
     var called =
         Session.apply(
-            start.agent().session(),
-            new AgentEvent.ToolCall("q1", lotus.agent.Questions.TOOL, input, ""));
+            start.agent().session(), new AgentEvent.ToolCall("q1", Questions.TOOL, input, ""));
     var paused = Session.apply(called, new AgentEvent.Approval("r1", List.of("q1")));
     return start.agent(start.agent().with(paused));
   }
@@ -220,7 +221,7 @@ class AgentHandlerTest {
     assertThat(asked(next)).hasSize(1);
     var run = (AnswerAgent) requests(next).getFirst();
     assertThat(run.allowed()).containsEntry("q1", true);
-    assertThat(lotus.agent.Questions.answers(run.inputs().get("q1")))
+    assertThat(Questions.answers(run.inputs().get("q1")))
         .containsEntry("Which one?", "B")
         .containsEntry("Which more?", "C, my own");
     assertThat(next.state().agent().cards()).isEmpty();
@@ -263,5 +264,97 @@ class AgentHandlerTest {
 
     assertThat(next.state().notice()).isEqualTo("no key");
     assertThat(next.state().agent().session().busy()).isFalse();
+  }
+
+  /** A studio whose shown session is resting after "fix it", a checkpoint of A.java and a reply. */
+  private static Studio finished() {
+    var s = at(true, false).agent(at(true, false).agent().typed(""));
+    var shown = s.agent().session();
+    var done =
+        new Session(
+            shown.id(),
+            shown.title(),
+            List.of(
+                new Session.User("fix it"),
+                new Session.Checkpoint("A.java", "old"),
+                new Session.Reply("r", "done")),
+            Session.Phase.IDLE,
+            "",
+            Map.of(),
+            shown.mode(),
+            shown.usage(),
+            shown.backend());
+    return s.agent(s.agent().with(done));
+  }
+
+  @Test
+  void revertingAsksTheFilesBackAndChangesNothingYet() {
+    var studio = finished();
+    var id = studio.agent().session().id();
+    var next = handler.update(studio, new AgentMessage.Revert(id, 0));
+
+    assertThat(next.state()).isEqualTo(studio);
+    assertThat(requests(next))
+        .singleElement()
+        .isInstanceOfSatisfying(
+            RewindSession.class,
+            r -> {
+              assertThat(r.id()).isEqualTo(id);
+              assertThat(r.files()).extracting(Session.Restore::path).containsExactly("A.java");
+            });
+  }
+
+  @Test
+  void revertingAnythingButAnIdleRequestAsksNothing() {
+    var studio = finished();
+    var id = studio.agent().session().id();
+    assertThat(asked(handler.update(studio, new AgentMessage.Revert(id, 2)))).isEmpty();
+    assertThat(asked(handler.update(studio, new AgentMessage.Revert("gone", 0)))).isEmpty();
+    var busy = at(true, true);
+    assertThat(asked(handler.update(busy, new AgentMessage.Revert(busy.agent().session().id(), 0))))
+        .isEmpty();
+  }
+
+  @Test
+  void onceTheFilesAreBackTheTurnGoesAndItsRequestIsTypedAgain() {
+    var studio = finished();
+    var id = studio.agent().session().id();
+    var restored = new Restored(List.of("A.java"), List.of(), List.of());
+    var next = handler.update(studio, new AgentMessage.Reverted(id, 0, Result.ok(restored)));
+
+    assertThat(next.state().agent().session().items()).isEmpty();
+    assertThat(next.state().agent().draft()).isEqualTo("fix it");
+    assertThat(requests(next)).anyMatch(SaveSession.class::isInstance);
+  }
+
+  @Test
+  void aFileKeptAsTheUserLeftItIsSaid() {
+    var studio = finished();
+    var id = studio.agent().session().id();
+    var kept = new Restored(List.of(), List.of(), List.of("A.java"));
+    var next = handler.update(studio, new AgentMessage.Reverted(id, 0, Result.ok(kept)));
+
+    assertThat(next.state().notice()).contains("A.java");
+    assertThat(next.state().agent().draft()).isEqualTo("fix it");
+  }
+
+  @Test
+  void aRevertThatFailedKeepsTheConversation() {
+    var studio = finished();
+    var id = studio.agent().session().id();
+    var next = handler.update(studio, new AgentMessage.Reverted(id, 0, Result.err("disk full")));
+
+    assertThat(next.state().agent().session()).isEqualTo(studio.agent().session());
+    assertThat(next.state().notice()).contains("disk full");
+  }
+
+  @Test
+  void flippingAPartOpensItAndFlippingAgainClosesIt() {
+    var studio = finished();
+    var key = Agent.turn(studio.agent().session().id(), 0);
+    var once = handler.update(studio, new AgentMessage.Flip(key)).state();
+
+    assertThat(once.agent().open(key, true)).isFalse();
+    assertThat(handler.update(once, new AgentMessage.Flip(key)).state()).isEqualTo(studio);
   }
 }
