@@ -2188,9 +2188,11 @@ public final class Agents implements AutoCloseable {
     var outputs = new HashMap<String, StringBuilder>();
     var names = new HashMap<String, String>();
     RequireUserConfirmEvent[] asked = {null};
+    var calls = new ModelCalls();
     agent.stream(List.of(msg), ctx)
         .takeUntilOther(cut)
         .doOnNext(e -> {
+          calls.see(e).ifPresent(emit);
           switch (e) {
             case TextBlockDeltaEvent t ->
                 emit.accept(

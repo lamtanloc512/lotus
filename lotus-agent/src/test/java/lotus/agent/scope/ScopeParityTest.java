@@ -220,7 +220,7 @@ class ScopeParityTest {
         s = Session.apply(s, e);
       }
       assertThat(s.items()).anyMatch(i -> i instanceof Session.Thought);
-      assertThat(s.items().getLast())
+      assertThat(s.items().stream().filter(i -> !(i instanceof Session.Call)).toList().getLast())
           .isInstanceOfSatisfying(
               Session.Reply.class, r -> assertThat(r.text()).isEqualTo("The answer."));
     }

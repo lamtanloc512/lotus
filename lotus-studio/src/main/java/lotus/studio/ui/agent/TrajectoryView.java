@@ -30,10 +30,13 @@ import lotus.studio.ui.agent.Ids.Same;
  * over the rows' text. Pressing a row asks the conversation to show its item ({@link
  * HeaderMessage.Open}).
  *
- * <p>The session records no time for its items, so the strip lays the run out in recorded order,
- * one column for a power of two rows ({@link Trajectory#strip}). The rows are one keyed {@code
- * ui.split} in a windowed column: a streamed word draws only its own row, and only the rows near
- * the view are placed. Pure view.
+ * <p>When the session recorded its items' times (ADR 0125) the strip lays the run out on real time,
+ * a model call as long as it ran and a tool call from its start to its result, and a model call's
+ * row shows the tokens its backend reported and how long it took; a session saved before times were
+ * kept is laid out in recorded order, one column for a power of two rows ({@link
+ * Trajectory#strip(Trajectory.Derived)}). The rows are one keyed {@code ui.split} in a windowed
+ * column: a streamed word draws only its own row, and only the rows near the view are placed. Pure
+ * view.
  */
 public final class TrajectoryView {
 
@@ -104,7 +107,8 @@ public final class TrajectoryView {
     var look = ChatLook.of(t);
     var s = studio.agent().session();
     var state = studio.agent().inspect().trajectory();
-    var rows = Trajectory.of(s.items());
+    var derived = Trajectory.derived(s);
+    var rows = derived.rows();
     var shown = Trajectory.filter(rows, state.filter());
     var counts = counts(rows);
     var bar =
@@ -175,7 +179,7 @@ public final class TrajectoryView {
     }
     return ui.column(
             bar.key("bar"),
-            strip(rows, k).key("strip"),
+            strip(derived, k).key("strip"),
             ui.row().height(Math.max(0.5f, AgentView.HAIRLINE)).background(look.hairline()),
             list)
         .grow(1)
@@ -203,12 +207,12 @@ public final class TrajectoryView {
             .onPress(new HeaderMessage.Toggle(kind)));
   }
 
-  /** The strip: three lanes along the run, a column per bucket of rows. */
-  private static Node<Message> strip(List<Trajectory.Row> rows, Kit<Message> k) {
+  /** The strip: three lanes along the run, a column per slice of its time or bucket of rows. */
+  private static Node<Message> strip(Trajectory.Derived derived, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var look = ChatLook.of(t);
-    var buckets = Trajectory.strip(rows);
+    var buckets = Trajectory.strip(derived);
     var labels =
         ui.column(lane("Input", k), lane("Model", k), lane("Tools", k))
             .gap(2)
@@ -320,7 +324,7 @@ public final class TrajectoryView {
     var t = k.theme();
     return switch (tag) {
       case USER -> t.info();
-      case ASSISTANT -> model(k);
+      case ASSISTANT, MODEL -> model(k);
       case THINKING, SYSTEM -> ChatLook.of(t).muted();
       case TOOL -> t.warning();
     };
@@ -362,6 +366,11 @@ public final class TrajectoryView {
                 .maxLines(1)
                 .giveUp(1));
       }
+      r.duration()
+          .ifPresent(
+              d -> parts.add(k.text(StatisticsView.time(d), Type.XS).color(look.muted()).noWrap()));
+    } else if (r.tag() == Trajectory.Tag.MODEL) {
+      parts.add(k.text(r.text(), Type.SM).color(look.muted()).maxLines(1).giveUp(1));
       r.duration()
           .ifPresent(
               d -> parts.add(k.text(StatisticsView.time(d), Type.XS).color(look.muted()).noWrap()));

@@ -58,8 +58,16 @@ public final class Steering {
    * there.
    */
   public static Agent ended(Agent a, Session s, AgentEvent.Finished end) {
+    return ended(a, s, end, 0);
+  }
+
+  /**
+   * {@link #ended(Agent, Session, AgentEvent.Finished)} with the end received at {@code at}
+   * (milliseconds since 1970; {@code 0}: not read), which stamps the turn's end.
+   */
+  public static Agent ended(Agent a, Session s, AgentEvent.Finished end, long at) {
     var id = s.id();
-    var over = Session.end(s, end);
+    var over = Session.end(s, end, at);
     var unread = new ArrayList<>(over.requests());
     unread.addAll(a.waiting().steers(id));
     var waiting = a.waiting().sending(id, Optional.empty()).steers(id, List.of());

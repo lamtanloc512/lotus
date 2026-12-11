@@ -397,7 +397,8 @@ public final class OpenCode implements AutoCloseable {
   private void pump(String session, Turn turn, Consumer<AgentEvent> emit) {
     try {
       while (turn.it.hasNext()) {
-        var step = OpenCodeEvents.step(turn.reader, turn.it.next());
+        var line = turn.it.next();
+        var step = OpenCodeEvents.step(turn.reader, line, System.currentTimeMillis());
         turn.reader = step.next();
         for (var e : step.events()) {
           emit.accept(e);

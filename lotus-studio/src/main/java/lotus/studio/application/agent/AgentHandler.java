@@ -120,7 +120,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
           Next.of(outcome.fold(copied -> s, error -> s.notice(error)));
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
-      case AgentMessage.Event(var id, var event) -> event(s, id, event);
+      case AgentMessage.Event(var id, var event, var at) -> event(s, id, event, at);
+      case AgentMessage.Sent(var id, var at) ->
+          Next.of(a.find(id).map(found -> s.agent(a.with(found.sent(at)))).orElse(s));
       case AgentMessage.Restore(var root, var ids, var shown, var drafts) ->
           restore(s, root, ids, shown, drafts);
       case AgentMessage.Listed(var root, var ids, var files) -> listed(s, root, ids, files);
@@ -558,13 +560,13 @@ public final class AgentHandler implements Handler<AgentMessage> {
   }
 
   /**
-   * What the agent reported folded into its session's transcript, and the transcript written when
-   * what came ends a step rather than adding to a streamed reply. A turn that ends settles the
-   * requests that waited on it ({@link Steering#ended}) and, when it finished well, sends the first
-   * of those waiting for its end; a call that starts hands in what waits to steer ({@link
-   * #release}).
+   * What the agent reported, received at {@code at}, folded into its session's transcript, and the
+   * transcript written when what came ends a step rather than adding to a streamed reply. A turn
+   * that ends settles the requests that waited on it ({@link Steering#ended}) and, when it finished
+   * well, sends the first of those waiting for its end; a call that starts hands in what waits to
+   * steer ({@link #release}).
    */
-  private static Next<Studio, Message> event(Studio s, String id, AgentEvent event) {
+  private static Next<Studio, Message> event(Studio s, String id, AgentEvent event, long at) {
     var a = s.agent();
     var session = a.find(id);
     if (session.isEmpty()) {
@@ -572,8 +574,8 @@ public final class AgentHandler implements Handler<AgentMessage> {
     }
     var after =
         event instanceof AgentEvent.Finished f
-            ? Steering.ended(a, session.get(), f)
-            : a.with(Session.apply(session.get(), event));
+            ? Steering.ended(a, session.get(), f, at)
+            : a.with(Session.apply(session.get(), event, at));
     var changed = after.find(id).orElseThrow();
     var state = s.agent(after);
     Next<Studio, Message> next =
@@ -602,6 +604,7 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentEvent.Usage(var context, var cached, var output, var window) -> false;
       case AgentEvent.Limits(var backend, var limits) -> false;
       case AgentEvent.Spent(var dollars) -> false;
+      case AgentEvent.Call call -> false;
       case AgentEvent.Note(var text) -> false;
       case AgentEvent.Model(var model) -> false;
       case AgentEvent.Status(var text) -> false;

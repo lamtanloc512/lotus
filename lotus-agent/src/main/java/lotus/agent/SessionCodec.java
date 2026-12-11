@@ -20,12 +20,15 @@ import lotus.api.Result;
  * break and every string survives. Layout:
  *
  * <pre>
- * lotus-session  8
+ * lotus-session  9
  * id  title  root  saved  phase  reply  mode  backend  usage(context, cached, output, window; version 3, before it context, output; spent: version 8)  items(n)  changes(n)   one line each, key first
  * item  user|reply|thought|tool|notice|checkpoint|summary|plan|subagent|steer  fields...  (checkpoint, summary,
  *       plan: version 2; subagent: version 4, its fields, its session's id, title, phase, reply, mode, usage and
  *       counts, its session's backend (version 7) and what it spent (version 8) and then its session's own item and change lines, nested no
- *       deeper than 32; steer: version 5, its id and text, a request the model read inside a running turn)
+ *       deeper than 32; steer: version 5, its id and text, a request the model read inside a running turn;
+ *       call: version 9, a model call's id, context, cached, output (-1: not reported), began, first, last)
+ * at  began  ended   (version 9) when the item on the next line began and ended, in milliseconds since 1970
+ *       (0: not recorded); an item with no line before it has no time
  * change  key  path  before  after  accepted   (accepted: version 2; before it, the same as before) n lines
  * end  saved  title  items  changes   (version 6; before it, end alone)
  * </pre>
@@ -55,6 +58,11 @@ import lotus.api.Result;
  * after it, and the file reads as it was before it. So the last line of a file names its title,
  * time and counts as of its last block.
  *
+ * <p>From version 9 an item's times ({@link Session.Stamp}) are an {@code at} line just before the
+ * item's own line, in the file's first part and in every block alike, and a model call's figures
+ * ({@link Session.Call}) are an item of their own (ADR 0125). A file of an older format reads with
+ * no times and no calls.
+ *
  * <p>A steer the model has not read yet is not written: it is the user's words in flight, like the
  * queue, and a session read back is {@linkplain Session#interrupted() interrupted}, which drops it
  * anyway.
@@ -80,7 +88,7 @@ public final class SessionCodec {
   private SessionCodec() {}
 
   /** The format this code writes and the newest it reads. */
-  public static final int VERSION = 8;
+  public static final int VERSION = 9;
 
   private static final String MAGIC = "lotus-session";
   private static final String END = "end";
@@ -180,10 +188,14 @@ public final class SessionCodec {
     Objects.requireNonNull(before, "before");
     Objects.requireNonNull(saved, "saved");
     var s = saved.session();
-    var was = keptItems(before.session().items());
+    var old = before.session();
+    var was = keptItems(old.items());
     var now = keptItems(s.items());
     int from = 0;
-    while (from < was.size() && from < now.size() && was.get(from) == now.get(from)) {
+    while (from < was.size()
+        && from < now.size()
+        && was.get(from) == now.get(from)
+        && old.stamp(from) == s.stamp(from)) {
       from++;
     }
     var out = new StringBuilder();
@@ -210,7 +222,7 @@ public final class SessionCodec {
         s.backend().name(),
         s.backend().id(),
         String.valueOf(u.spent()));
-    items(out, now.subList(from, now.size()), pool);
+    items(out, now.subList(from, now.size()), s.times().subList(from, now.size()), pool);
     changes(out, s, pool);
     end(out, saved);
     return new Encoded(out.toString(), pool.written(s));
@@ -280,7 +292,7 @@ public final class SessionCodec {
 
   /** {@code s}'s items, each sub-agent followed by its own, then its changes. */
   private static void body(StringBuilder out, Session s, Pool pool) {
-    items(out, s.items(), pool);
+    items(out, s.items(), s.times(), pool);
     changes(out, s, pool);
   }
 
@@ -294,8 +306,15 @@ public final class SessionCodec {
         });
   }
 
-  private static void items(StringBuilder out, List<Session.Item> items, Pool pool) {
-    for (var item : items) {
+  private static void items(
+      StringBuilder out, List<Session.Item> items, List<Session.Stamp> times, Pool pool) {
+    for (int i = 0; i < items.size(); i++) {
+      var item = items.get(i);
+      var stamp = times.get(i);
+      if (!stamp.equals(Session.Stamp.NONE)
+          && !(item instanceof Session.Steer st && !st.delivered())) {
+        row(out, "at", String.valueOf(stamp.began()), String.valueOf(stamp.ended()));
+      }
       switch (item) {
         case Session.User(var text) -> row(out, "item", "user", text);
         case Session.Steer(var id, var text, var delivered) -> {
@@ -313,6 +332,18 @@ public final class SessionCodec {
             row(out, "item", "checkpoint", path, pool.ref(out, path, before));
         case Session.Summary(var text) -> row(out, "item", "summary", text);
         case Session.Plan(var todos) -> row(out, "item", "plan", Todo.render(todos));
+        case Session.Call(var c) ->
+            row(
+                out,
+                "item",
+                "call",
+                c.id(),
+                String.valueOf(c.context()),
+                String.valueOf(c.cached()),
+                String.valueOf(c.output()),
+                String.valueOf(c.began()),
+                String.valueOf(c.first()),
+                String.valueOf(c.last()));
         case Session.SubAgent a -> {
           var c = a.session();
           var u = c.usage();
@@ -356,19 +387,20 @@ public final class SessionCodec {
     Objects.requireNonNull(text, "text");
     var in = new Reader(text);
     var head = in.header();
-    var items = in.items(head.items(), 0);
+    var lines = in.items(head.items(), 0);
     var changes = in.changes(head.changes());
     var session =
         new Session(
             head.summary().id(),
             head.summary().title(),
-            items,
+            lines.items(),
             head.phase(),
             head.reply(),
             changes,
             head.mode(),
             head.usage(),
-            head.backend());
+            head.backend(),
+            lines.times());
     long saved = in.end(head.summary().saved(), session);
     if (!in.ok()) {
       return Result.err(in.error());
@@ -514,9 +546,13 @@ public final class SessionCodec {
         return before;
       }
       var items = new ArrayList<>(was.items().subList(0, from));
-      items.addAll(items(n - from, 0));
+      var times = new ArrayList<>(was.times().subList(0, from));
+      var read = items(n - from, 0);
+      items.addAll(read.items());
+      times.addAll(read.times());
       var changes = changes(m);
-      var session = new Session(was.id(), h[0], items, phase, h[3], changes, mode, usage, backend);
+      var session =
+          new Session(was.id(), h[0], items, phase, h[3], changes, mode, usage, backend, times);
       return new SavedSession(session, h[1], end(before.saved(), session));
     }
 
@@ -527,6 +563,18 @@ public final class SessionCodec {
         fail("no text " + shown(ref) + " before this line");
       }
       return ok() ? texts.get(n) : "";
+    }
+
+    /** The time read for the item on the next line ({@link Session.Stamp#NONE}: none). */
+    private Session.Stamp stamp = Session.Stamp.NONE;
+
+    /** Reads an {@code at} line: the time of the item that follows it. */
+    private void atLine(String[] cols) {
+      if (cols.length != 3) {
+        fail("at has " + (cols.length - 1) + " fields, expected 2");
+        return;
+      }
+      stamp = new Session.Stamp(longValue(cols[1]), longValue(cols[2]));
     }
 
     /** Reads a text line: a whole text, or a patch from one read before. */
@@ -614,6 +662,10 @@ public final class SessionCodec {
         for (int i = 0; i < parts.length; i++) {
           cols[i] = unescape(parts[i]);
         }
+        if (version >= 9 && cols[0].equals("at")) {
+          atLine(cols);
+          continue;
+        }
         if (version < 6 || !cols[0].equals("text")) {
           return cols;
         }
@@ -695,12 +747,18 @@ public final class SessionCodec {
      */
     private static final int DEEPEST = 32;
 
-    List<Session.Item> items(int n, int depth) {
+    /** Items read, and the time of each. */
+    record Lines(List<Session.Item> items, List<Session.Stamp> times) {}
+
+    Lines items(int n, int depth) {
       var items = new ArrayList<Session.Item>();
+      var times = new ArrayList<Session.Stamp>();
       for (int i = 0; i < n && ok(); i++) {
         items.add(item(depth));
+        times.add(stamp);
+        stamp = Session.Stamp.NONE;
       }
-      return items;
+      return new Lines(items, times);
     }
 
     LinkedHashMap<String, FileChange> changes(int n) {
@@ -742,7 +800,10 @@ public final class SessionCodec {
       var backend = version >= 7 ? new Session.Backend(cols[20], cols[21]) : Session.Backend.NONE;
       int n = count(cols[18]);
       int m = count(cols[19]);
-      var items = items(n, depth + 1);
+      var own = stamp;
+      stamp = Session.Stamp.NONE;
+      var lines = items(n, depth + 1);
+      stamp = own;
       var changes = changes(m);
       return new Session.SubAgent(
           cols[2],
@@ -752,7 +813,17 @@ public final class SessionCodec {
           cols[6],
           state,
           seconds,
-          new Session(cols[9], cols[10], items, phase, cols[12], changes, mode, usage, backend));
+          new Session(
+              cols[9],
+              cols[10],
+              lines.items(),
+              phase,
+              cols[12],
+              changes,
+              mode,
+              usage,
+              backend,
+              lines.times()));
     }
 
     Session.Item item(int depth) {
@@ -788,6 +859,18 @@ public final class SessionCodec {
         case "plan" -> sized(cols, 3) ? new Session.Plan(Todo.parse(cols[2])) : bad();
         case "subagent" -> subAgent(cols, depth);
         case "steer" -> sized(cols, 4) ? new Session.Steer(cols[2], cols[3], true) : bad();
+        case "call" ->
+            version >= 9 && sized(cols, 9)
+                ? new Session.Call(
+                    new AgentEvent.Call(
+                        cols[2],
+                        integer(cols[3]),
+                        integer(cols[4]),
+                        integer(cols[5]),
+                        longValue(cols[6]),
+                        longValue(cols[7]),
+                        longValue(cols[8])))
+                : unknown(cols);
         default -> {
           fail("unknown item " + shown(cols[1]));
           yield bad();
@@ -800,6 +883,13 @@ public final class SessionCodec {
         fail("item " + cols[1] + " has " + (cols.length - 2) + " fields, expected " + (n - 2));
       }
       return cols.length == n;
+    }
+
+    private Session.Item unknown(String[] cols) {
+      if (version < 9) {
+        fail("unknown item " + shown(cols[1]));
+      }
+      return bad();
     }
 
     private Session.Item bad() {

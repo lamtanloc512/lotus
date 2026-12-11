@@ -27,28 +27,37 @@ public final class OpenCodeEvents {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   /**
-   * Where a session's stream is read up to: its id and the tool name of each call seen. A value.
+   * Where a session's stream is read up to: its id, the tool name of each call seen, and the model
+   * call that has begun and not ended. A value.
    *
    * @param session OpenCode's session id
    * @param root the folder it runs in, which a call's path is told relative to
    * @param names each call's tool, by call id
+   * @param open the model call (OpenCode's step) begun and not ended, with what is known of it so
+   *     far, or one with an empty id when none is
    */
-  public record Reader(String session, String root, Map<String, String> names) {
+  public record Reader(
+      String session, String root, Map<String, String> names, AgentEvent.Call open) {
     public Reader {
       Objects.requireNonNull(session, "session");
       Objects.requireNonNull(root, "root");
       names = Map.copyOf(names);
+      Objects.requireNonNull(open, "open");
     }
 
     /** A reader of {@code session}'s stream, run in {@code root}, that has seen nothing. */
     public static Reader of(String session, String root) {
-      return new Reader(session, root, Map.of());
+      return new Reader(session, root, Map.of(), AgentEvent.Call.of(""));
     }
 
     Reader named(String call, String name) {
       var next = new HashMap<>(names);
       next.put(call, name);
-      return new Reader(session, root, next);
+      return new Reader(session, root, next, open);
+    }
+
+    Reader opened(AgentEvent.Call call) {
+      return new Reader(session, root, names, call);
     }
   }
 
@@ -90,9 +99,20 @@ public final class OpenCodeEvents {
 
   /**
    * What {@code line}, a {@code data:} line of the stream or its JSON alone, means for {@code r}'s
-   * session.
+   * session, with no time read for it.
    */
   public static Step step(Reader r, String line) {
+    return step(r, line, 0);
+  }
+
+  /**
+   * What {@code line} means for {@code r}'s session, received at {@code at} (milliseconds since
+   * 1970, read where the runner took the line; {@code 0}: not read). A model call (ADR 0125) begins
+   * at its {@code session.step.started}'s {@code started}, OpenCode's own time; its first token is
+   * the receipt of {@code session.step.first-token}, its last the receipt of {@code
+   * session.step.ended}, which carries its tokens and gives the {@link AgentEvent.Call}.
+   */
+  public static Step step(Reader r, String line, long at) {
     var nothing = new Step(r, List.of(), Optional.empty(), Optional.empty());
     var text = line.startsWith("data:") ? line.substring(5).strip() : line.strip();
     if (!text.startsWith("{")) {
@@ -144,18 +164,39 @@ public final class OpenCodeEvents {
                 error.path("message").asText(""),
                 denied ? AgentEvent.Outcome.DENIED : AgentEvent.Outcome.FAILED));
       }
+      case "session.step.started" -> {
+        long started = data.path("started").asLong(0);
+        yield new Step(
+            r.opened(
+                AgentEvent.Call.of(data.path("assistantMessageID").asText(""))
+                    .times(started > EPOCH ? started : 0, 0, 0)),
+            List.of(),
+            Optional.empty(),
+            Optional.empty());
+      }
+      case "session.step.first-token" ->
+          new Step(
+              r.open().first() > 0 || at <= 0
+                  ? r
+                  : r.opened(r.open().times(r.open().began(), at, 0)),
+              List.of(),
+              Optional.empty(),
+              Optional.empty());
       case "session.step.ended" -> {
         var tokens = data.path("tokens");
         int cached = tokens.path("cache").path("read").asInt(0);
+        int input = tokens.path("input").asInt(0) + cached;
+        int output = tokens.path("output").asInt(0);
         var out = new ArrayList<AgentEvent>();
-        out.add(
-            new AgentEvent.Usage(
-                tokens.path("input").asInt(0) + cached, cached, tokens.path("output").asInt(0), 0));
+        out.add(new AgentEvent.Usage(input, cached, output, 0));
+        out.add( // no id: a message's steps are calls of their own
+            new AgentEvent.Call(
+                "", input, cached, output, r.open().began(), r.open().first(), Math.max(0, at)));
         double cost = data.path("cost").asDouble(0);
         if (cost > 0) {
           out.add(new AgentEvent.Spent(cost));
         }
-        yield new Step(r, out, Optional.empty(), Optional.empty());
+        yield new Step(r.opened(AgentEvent.Call.of("")), out, Optional.empty(), Optional.empty());
       }
       case "permission.asked" ->
           new Step(
@@ -170,6 +211,9 @@ public final class OpenCodeEvents {
       default -> nothing;
     };
   }
+
+  /** Milliseconds since 1970 that are surely a time (2001 on), not a count. */
+  private static final long EPOCH = 1_000_000_000_000L;
 
   /** {@code path} relative to {@code root} when it is inside it, else as it is. */
   static String relative(String root, String path) {

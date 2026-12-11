@@ -148,7 +148,7 @@ public final class Turns {
     }
     for (int i = items.size() - 1; i >= 0; i--) {
       switch (items.get(i)) {
-        case Session.Checkpoint _, Session.Plan _, Session.Steer _ -> {}
+        case Session.Checkpoint _, Session.Call _, Session.Plan _, Session.Steer _ -> {}
         case Session.Thought _ -> {
           return "Thinking";
         }

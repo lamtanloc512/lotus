@@ -150,7 +150,7 @@ public final class HeaderHandler implements Handler<HeaderMessage> {
   private static Next<Studio, Message> reveal(Studio s, String key) {
     var i = s.agent().inspect();
     var t = i.trajectory();
-    var rows = Trajectory.of(s.agent().session().items());
+    var rows = Trajectory.of(s.agent().session());
     boolean hidden =
         Trajectory.filter(rows, t.filter()).stream().noneMatch(r -> r.key().equals(key));
     var next =

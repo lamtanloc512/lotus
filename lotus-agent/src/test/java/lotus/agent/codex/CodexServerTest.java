@@ -191,6 +191,7 @@ class CodexServerTest {
         .containsExactly("Ada", "worker", "Write the test", "gpt-x");
     assertThat(ada.state()).isEqualTo(Session.AgentState.DONE);
     assertThat(ada.session().items())
+        .filteredOn(i -> !(i instanceof Session.Call))
         .containsExactly(
             new Session.Tool(
                 "c2",
@@ -201,6 +202,7 @@ class CodexServerTest {
                 "BUILD SUCCESS"),
             new Session.Reply("cm1", "Tests pass."));
     assertThat(s.items())
+        .filteredOn(i -> !(i instanceof Session.Call))
         .hasSize(3)
         .last()
         .isEqualTo(new Session.Reply("m1", "I spawned 1 agent."));

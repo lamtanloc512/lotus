@@ -89,6 +89,15 @@ public final class Wire {
       case AgentEvent.Backend(var name, var id) ->
           o.put("type", "backend").put("name", name).put("id", id);
       case AgentEvent.Spent(var dollars) -> o.put("type", "spent").put("dollars", dollars);
+      case AgentEvent.Call c ->
+          o.put("type", "call")
+              .put("id", c.id())
+              .put("context", c.context())
+              .put("cached", c.cached())
+              .put("output", c.output())
+              .put("began", c.began())
+              .put("first", c.first())
+              .put("last", c.last());
       case AgentEvent.Model(var model) -> o.put("type", "model").put("model", model);
       case AgentEvent.Limits(var backend, var limits) -> {
         o.put("type", "limits").put("backend", backend);
