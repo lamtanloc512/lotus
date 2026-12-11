@@ -26,7 +26,8 @@ không biết session thì được kể lại cuộc hội thoại tới giờ 
 **Key do port giữ, không bao giờ nằm trong state.** `KeyFile` giữ mỗi dịch vụ một dòng
 `<provider>.api_key` trong `~/.lotus-studio/agent.properties`, ghi nguyên file và chỉ người dùng đọc
 được; key trong biến môi trường (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) được ưu tiên hơn. Trang chỉ
-giữ key trong lúc đang gõ: Save gửi nó trong `SaveApiKey` rồi xoá ô nhập, và thứ trả về là một
+giữ key trong lúc đang gõ trong hộp thoại nhập key: Continue gửi nó trong `SaveApiKey` rồi đóng hộp
+thoại, quên luôn nó, và thứ trả về là một
 `Access` có key đã che (chỉ còn bốn ký tự đầu và bốn ký tự cuối). Mọi giá trị mang key
 (`AiMessage.TypeKey`, `SaveApiKey`, `SettingsPage.AiPage`, khoá cache của engine) đều che key trong
 `toString`. Key đổi trong lúc cửa sổ đang mở có hiệu lực ngay ở yêu cầu kế tiếp, vì cache của engine
@@ -36,7 +37,9 @@ chạy được mà không cần key.
 **Mục AI cho biết provider đang chọn ở tình trạng nào.** Khi mục này hiện ra, hoặc chọn provider
 khác trong lúc nó đang hiện, `AiFollowsPage` gửi `AiMessage.Check`; câu trả lời (`Access`: đã cài
 chưa, tài khoản theo lời của provider, key đã che) được vẽ dưới các thiết lập của mục. Dịch vụ thì
-hiện key, một ô nhập, Save và Forget; công cụ dòng lệnh thì hiện đã cài chưa, với nút Install chạy
+hiện key đã che với Forget và Connect (hay Change key), nút này mở một hộp thoại (`AiMessage.Connect`,
+`SettingsPage.AiPage.connecting`, `ui.settings.KeyDialog`): tên provider, nơi giữ key, một ô nhập và
+Continue; Escape, nút đóng hay bấm ra ngoài thì đóng nó mà không giữ gì; công cụ dòng lệnh thì hiện đã cài chưa, với nút Install chạy
 lệnh cài trong một tab terminal, và tài khoản của nó, với nút Sign in chạy `claude auth login` hay
 `codex login` ở đó. OpenCode đăng nhập như Lotuspad làm: qua server riêng của nó, bằng tài khoản
 OpenCode Console (`StartOpenCodeSignIn`, `FinishOpenCodeSignIn`, `AgentPort.openCodeSignIn`); trang

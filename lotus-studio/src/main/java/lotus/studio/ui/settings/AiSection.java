@@ -17,11 +17,11 @@ import lotus.studio.domain.settings.SettingsPage;
 
 /**
  * The AI section's own rows, under its settings: how the chosen provider stands on this machine. A
- * service reached by a key shows the key kept (masked), a field to paste another and buttons to
- * save or forget it; a command line shows whether it is installed (with an Install button that runs
- * its install line in a terminal) and the account it is signed in with (with Sign in; OpenCode's in
- * the browser, with a row to give it a provider's own key). Pure view of {@link
- * SettingsPage.AiPage}.
+ * service reached by a key shows the key kept (masked), with Connect or Change key, which opens the
+ * dialog that takes one ({@link KeyDialog}), and Forget; a command line shows whether it is
+ * installed (with an Install button that runs its install line in a terminal) and the account it is
+ * signed in with (with Sign in; OpenCode's in the browser, with a row to give it a provider's own
+ * key). Pure view of {@link SettingsPage.AiPage}.
  */
 final class AiSection {
 
@@ -37,7 +37,7 @@ final class AiSection {
     if (Access.commandLine(p)) {
       rows.addAll(program(p, known.orElse(null), asking, k));
     } else {
-      rows.addAll(keyed(p, known.orElse(null), asking, ai.key(), k));
+      rows.addAll(keyed(p, known.orElse(null), asking, k));
     }
     if (!asking) {
       var current = Model.of(s.inUse()).model();
@@ -181,46 +181,35 @@ final class AiSection {
   }
 
   private static List<Node<Message>> keyed(
-      AgentSettings.Provider p, Access a, boolean asking, String typed, Kit<Message> k) {
-    var name = Access.name(p);
+      AgentSettings.Provider p, Access a, boolean asking, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var out = new ArrayList<Node<Message>>();
-    var state =
-        asking
-            ? "Checking…"
-            : a == null
-                ? "Not checked yet."
-                : a.key().isEmpty() ? a.account() + "." : a.account() + ": " + a.key() + ".";
+    var state = asking ? "Checking…" : a == null ? "Not checked yet." : a.account() + ".";
     out.add(SettingsView.row(k, "Status", state, check(p, k)));
-    var field =
-        k.input(
-                typed,
-                p == AgentSettings.Provider.OPENAI ? "sk-…" : "sk-ant-…",
-                v -> (Message) new AiMessage.TypeKey(v),
-                Kit.Size.DEFAULT,
-                name + " API key")
-            .onKey("enter", (Message) new AiMessage.SaveKey(p));
+    var kept = a != null && !a.key().isEmpty();
     var buttons = new ArrayList<Node.Keyed<Message>>();
-    buttons.add(Actions.button(k, "Save", (Message) new AiMessage.SaveKey(p)).key("save"));
-    if (a != null && !a.key().isEmpty()) {
+    if (kept) {
       buttons.add(
           Actions.button(k, Icons.TRASH, "Forget", (Message) new AiMessage.ForgetKey(p))
               .key("forget"));
     }
+    buttons.add(
+        Actions.button(
+                k,
+                kept ? Icons.PENCIL : Icons.PLUS,
+                kept ? "Change key" : "Connect",
+                (Message) new AiMessage.Connect(p))
+            .key("connect"));
     out.add(
-        SettingsView.block(
+        SettingsView.row(
             k,
             "API key",
-            "Paste a key for "
-                + name
-                + " and press Save. Kept in ~/.lotus-studio/agent.properties, readable by you"
-                + " only; "
-                + (p == AgentSettings.Provider.OPENAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY")
+            (kept ? "Kept: " + a.key() + ", in" : "None kept yet. A key is kept in")
+                + " ~/.lotus-studio/agent.properties, readable by you only; "
+                + KeyDialog.variable(p)
                 + " in the environment wins over it.",
-            ui.row(field.grow(1), ui.row(buttons).gap(t.space(1)))
-                .gap(t.space(2))
-                .align(Align.CENTER)));
+            ui.row(buttons).gap(t.space(1.5f)).align(Align.CENTER)));
     return out;
   }
 

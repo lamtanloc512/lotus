@@ -25,6 +25,12 @@ public sealed interface AiMessage extends Message {
   /** Keep the key typed as {@code provider}'s. */
   record SaveKey(AgentSettings.Provider provider) implements AiMessage {}
 
+  /** The dialog that takes {@code provider}'s key opened, its field empty. */
+  record Connect(AgentSettings.Provider provider) implements AiMessage {}
+
+  /** The key dialog shut without saving, what was typed in it gone. */
+  record CloseConnect() implements AiMessage {}
+
   /** Forget the key kept for {@code provider}. */
   record ForgetKey(AgentSettings.Provider provider) implements AiMessage {}
 

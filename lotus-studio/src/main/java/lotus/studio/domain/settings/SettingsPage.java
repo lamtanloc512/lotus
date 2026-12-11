@@ -205,22 +205,26 @@ public record SettingsPage(
    * @param key the key typed
    */
   public record AiPage(
-      Map<AgentSettings.Provider, Access> access, Set<AgentSettings.Provider> asking, String key) {
+      Map<AgentSettings.Provider, Access> access,
+      Set<AgentSettings.Provider> asking,
+      String key,
+      Optional<AgentSettings.Provider> connecting) {
 
     /** Nothing known, nothing typed. */
-    public static final AiPage EMPTY = new AiPage(Map.of(), Set.of(), "");
+    public static final AiPage EMPTY = new AiPage(Map.of(), Set.of(), "", Optional.empty());
 
     public AiPage {
       access = Map.copyOf(access);
       asking = Set.copyOf(asking);
       Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(connecting, "connecting");
     }
 
     /** Asking about {@code p}. */
     public AiPage asking(AgentSettings.Provider p) {
       var next = new HashSet<>(asking);
       next.add(p);
-      return new AiPage(access, next, key);
+      return new AiPage(access, next, key, connecting);
     }
 
     /** Told {@code a} of its provider, which is no longer being asked about. */
@@ -230,12 +234,22 @@ public record SettingsPage(
       known.put(a.provider(), a);
       var next = new HashSet<>(asking);
       next.remove(a.provider());
-      return new AiPage(known, next, key);
+      return new AiPage(known, next, key, connecting);
     }
 
     /** With {@code k} typed in the key field. */
     public AiPage key(String k) {
-      return new AiPage(access, asking, k);
+      return new AiPage(access, asking, k, connecting);
+    }
+
+    /** The dialog that takes {@code p}'s key open, its field empty. */
+    public AiPage connect(AgentSettings.Provider p) {
+      return new AiPage(access, asking, "", Optional.of(p));
+    }
+
+    /** The key dialog shut, what was typed in it gone. */
+    public AiPage shut() {
+      return new AiPage(access, asking, "", Optional.empty());
     }
 
     /** How {@code p} stands, when it was told. */
@@ -246,7 +260,15 @@ public record SettingsPage(
     /** Never the key typed, so a dump of the page does not show it. */
     @Override
     public String toString() {
-      return "AiPage[access=" + access + ", asking=" + asking + ", key=" + Access.masked(key) + "]";
+      return "AiPage[access="
+          + access
+          + ", asking="
+          + asking
+          + ", key="
+          + Access.masked(key)
+          + ", connecting="
+          + connecting
+          + "]";
     }
   }
 }

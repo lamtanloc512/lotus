@@ -67,6 +67,10 @@ public final class AiHandler implements Handler<AiMessage> {
           onPage(s, page -> Next.of(with(s, page.ai(page.ai().told(told(p, r)))), readiness()));
       case AiMessage.TypeKey(var text) ->
           onPage(s, page -> Next.of(with(s, page.ai(page.ai().key(text)))));
+      case AiMessage.Connect(var p) ->
+          onPage(s, page -> Next.of(with(s, page.ai(page.ai().connect(p)))));
+      case AiMessage.CloseConnect() ->
+          onPage(s, page -> Next.of(with(s, page.ai(page.ai().shut()))));
       case AiMessage.SaveKey(var p) ->
           onPage(
               s,
@@ -75,7 +79,7 @@ public final class AiHandler implements Handler<AiMessage> {
                 return ai.key().isBlank()
                     ? Next.of(s)
                     : Next.of(
-                        with(s, page.ai(ai.key("").asking(p))),
+                        with(s, page.ai(ai.shut().asking(p))),
                         Requests.ask(
                             new SaveApiKey(p, ai.key().strip()), r -> new AiMessage.Checked(p, r)));
               });

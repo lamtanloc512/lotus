@@ -26,7 +26,8 @@ session is told the conversation so far (`Replay`).
 **Keys are kept by the port, never by the state.** `KeyFile` keeps one `<provider>.api_key` line
 per service in `~/.lotus-studio/agent.properties`, written whole and readable by the user only; a
 key in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) wins over it. The page holds a key
-only while it is typed: Save sends it in `SaveApiKey` and clears the field, and what comes back is an
+only while it is typed in the key dialog: Continue sends it in `SaveApiKey` and shuts the dialog,
+which forgets it, and what comes back is an
 `Access`, whose key is masked (its first and last four characters). Every value that carries a key
 (`AiMessage.TypeKey`, `SaveApiKey`, `SettingsPage.AiPage`, the engine's cache key) masks it in
 `toString`. A key changed while the window is open reaches the next request, because the engine's
@@ -36,7 +37,11 @@ cache is keyed by it. An OpenAI-compatible service on this machine (`localhost`,
 **The AI section says how the chosen provider stands.** When the section comes into view, or
 another provider is chosen while it shows, `AiFollowsPage` sends `AiMessage.Check`; the answer
 (`Access`: installed, the account in the provider's words, the masked key) is drawn under the
-section's settings. A service shows its key, a field, Save and Forget; a command line shows whether
+section's settings. A service shows its masked key
+with Forget and Connect (or Change key), which opens a dialog (`AiMessage.Connect`,
+`SettingsPage.AiPage.connecting`, `ui.settings.KeyDialog`): the provider's name, where the key is
+kept, a field, and Continue; Escape, the close button or a press outside shuts it with nothing
+kept; a command line shows whether
 it is installed, with Install running its install line in a terminal tab, and its account, with Sign
 in running `claude auth login` or `codex login` there. OpenCode signs in as Lotuspad's does: through
 its own server, with the OpenCode Console account (`StartOpenCodeSignIn`, `FinishOpenCodeSignIn`,

@@ -69,6 +69,10 @@ public final class SettingsView {
    * with no, else closes the dialog.
    */
   public static Optional<Message> escape(Studio s) {
+    var dialog = KeyDialog.escape(s);
+    if (dialog.isPresent()) {
+      return dialog;
+    }
     return s.settingsPage()
         .map(page ->
             page.resetting()

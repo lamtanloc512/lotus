@@ -95,6 +95,22 @@ class AiHandlerTest {
   }
 
   @Example
+  void connectOpensTheKeyDialogEmptyAndContinueOrEscapeShutsIt() {
+    var shown = aiSection(start);
+    var open = handler.update(shown, new AiMessage.Connect(Provider.ANTHROPIC)).state();
+    assertThat(open.settingsPage().orElseThrow().ai().connecting()).contains(Provider.ANTHROPIC);
+    var typed = handler.update(open, new AiMessage.TypeKey("sk-ant-secret-key")).state();
+    var shut = handler.update(typed, new AiMessage.CloseConnect());
+    assertThat(asked(shut)).isEmpty();
+    assertThat(shut.state().settingsPage().orElseThrow().ai().connecting()).isEmpty();
+    assertThat(shut.state().settingsPage().orElseThrow().ai().key()).isEmpty();
+    var saved = handler.update(typed, new AiMessage.SaveKey(Provider.ANTHROPIC));
+    assertThat(asked(saved))
+        .containsExactly(new SaveApiKey(Provider.ANTHROPIC, "sk-ant-secret-key"));
+    assertThat(saved.state().settingsPage().orElseThrow().ai().connecting()).isEmpty();
+  }
+
+  @Example
   void aTypedKeyIsSavedOnceAndThenForgottenByThePage() {
     var shown = aiSection(start);
     var typed = handler.update(shown, new AiMessage.TypeKey(" sk-ant-secret-key ")).state();

@@ -104,8 +104,8 @@ The providers and the AI and Agent sections (ADR [0128](../adr/0128-studio-agent
 every provider the AI section offers runs, Anthropic and OpenAI-compatible services through
 AgentScope and Claude Code, Codex and OpenCode through their own programs (`infrastructure.agent.Backends`),
 a session's answers, steers and stops going to the provider its turn ran on; under the section's
-settings the chosen provider's state (`domain.ai.Access`), with a field to save or forget a service's
-key (`KeyFile`, `~/.lotus-studio/agent.properties`, readable by you only, the environment's key
+settings the chosen provider's state (`domain.ai.Access`), with a dialog, opened by Connect, to save a
+service's key, and Forget for it (`KeyFile`, `~/.lotus-studio/agent.properties`, readable by you only, the environment's key
 first, masked wherever it shows) or, for a command line, whether it is installed, Install and Sign in
 in a terminal tab; the Agent section (`AgentSectionSettings`) read by the pure `Working` into the
 mode a new session starts in and the engine's options (steps, instructions, plan reminders, commands

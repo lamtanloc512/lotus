@@ -45,6 +45,7 @@ import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.pickers.TitlePickerView;
 import lotus.studio.ui.review.ReviewView;
 import lotus.studio.ui.search.SearchView;
+import lotus.studio.ui.settings.KeyDialog;
 import lotus.studio.ui.settings.SettingsView;
 import lotus.studio.ui.setup.SetupForm;
 import lotus.studio.ui.status.ServersBar;
@@ -180,6 +181,7 @@ public final class StudioView {
             .key("window"));
     CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
+    KeyDialog.layer(s, k).ifPresent(l -> layers.add(l.key("key-dialog")));
     AgentView.renameLayer(s, k).ifPresent(l -> layers.add(l.key("rename-session")));
     SetupForm.layer(s, k).ifPresent(l -> layers.add(l.key("setup")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));

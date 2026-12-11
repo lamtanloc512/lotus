@@ -762,6 +762,10 @@ class StudioShotsTest {
       app.scroll(700, 450, 600).settle();
       app.advance(Duration.ofSeconds(1)).settle();
       write(out, "studio-settings-ai-suggested", app, text);
+      app.clickOn("Connect").settle();
+      app.send(new AiMessage.TypeKey("sk-ant-")).settle().advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-ai-key", app, text);
+      app.key("escape").settle();
       app.send(
               new AiMessage.Checked(
                   AgentSettings.Provider.ANTHROPIC,

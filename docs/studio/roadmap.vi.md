@@ -102,8 +102,8 @@ Các provider và mục AI, Agent (ADR [0128](../adr/0128-studio-agent-providers
 provider mà mục AI liệt kê đều chạy được, Anthropic và các dịch vụ tương thích OpenAI qua AgentScope,
 Claude Code, Codex và OpenCode qua chương trình riêng của chúng (`infrastructure.agent.Backends`); các
 câu trả lời, steer và lệnh dừng của một session đi tới provider mà lượt của nó đã chạy. Dưới các
-thiết lập của mục là tình trạng của provider đang chọn (`domain.ai.Access`): với dịch vụ thì có ô để
-lưu hay quên key (`KeyFile`, `~/.lotus-studio/agent.properties`, chỉ bạn đọc được, key trong biến môi
+thiết lập của mục là tình trạng của provider đang chọn (`domain.ai.Access`): với dịch vụ thì có hộp thoại,
+mở bằng Connect, để lưu key, và Forget để quên nó (`KeyFile`, `~/.lotus-studio/agent.properties`, chỉ bạn đọc được, key trong biến môi
 trường được ưu tiên, luôn bị che khi hiện ra), với công cụ dòng lệnh thì cho biết đã cài chưa, kèm
 Install và Sign in trong một tab terminal. Mục Agent (`AgentSectionSettings`) được hàm thuần `Working`
 đọc thành chế độ mà session mới bắt đầu và tuỳ chọn của engine (số bước, đọc chỉ dẫn, nhắc plan, các
