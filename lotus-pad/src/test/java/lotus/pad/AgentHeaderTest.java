@@ -268,15 +268,26 @@ class AgentHeaderTest {
   }
 
   @Example
+  void pressingATrajectoryRowShowsItsSessionInChat() {
+    var app = launch(new Answering());
+    ask(app, "First job");
+    var id = app.state().harness().session().id();
+    app.press("Trajectory").settle();
+    assertThat(reading(app).tab()).isEqualTo(SessionHeader.Tab.TRAJECTORY);
+
+    app.send(new TrajectoryView.Open(id, 0)).settle();
+    assertThat(reading(app).tab()).isEqualTo(SessionHeader.Tab.CHAT);
+  }
+
+  @Example
   void eachSessionKeepsItsTab() {
     var app = launch(new Answering());
     ask(app, "First job");
     var first = app.state().harness().session().id();
-    assertThat(app.dump()).doesNotContain("Coming soon");
 
     app.press("Trajectory").settle();
     assertThat(reading(app).tab()).isEqualTo(SessionHeader.Tab.TRAJECTORY);
-    assertThat(app.dump()).contains("Coming soon");
+    assertThat(app.dump()).contains("text \"USER\"");
 
     app.press("New Session").settle();
     assertThat(reading(app).tab())

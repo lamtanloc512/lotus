@@ -1355,7 +1355,9 @@ public final class Pad {
           Workbench.Msg,
           Decor.Msg,
           Pictures.Msg,
-          Runnables.Msg {}
+          Runnables.Msg,
+          TrajectoryView.Msg,
+          StatisticsView.Msg {}
 
   /** Ask for a folder to show in the panel (⌘O). */
   public record OpenFolder() implements Msg {}
@@ -2670,6 +2672,17 @@ public final class Pad {
       case Crumbs.Msg x -> Crumbs.update(m, x);
       case Pictures.Msg x -> Pictures.update(m, x);
       case Runnables.Msg x -> Runnables.update(m, x, env);
+      case TrajectoryView.Open o -> {
+        var opened = TrajectoryView.update(m, o);
+        var shown =
+            SessionHeader.update(
+                opened.state(),
+                new SessionHeader.ShowTab(o.session(), SessionHeader.Tab.CHAT),
+                env);
+        yield Next.of(shown.state(), opened.cmd().combine(shown.cmd()));
+      }
+      case TrajectoryView.Msg x -> TrajectoryView.update(m, x);
+      case StatisticsView.Msg x -> StatisticsView.update(m, x);
       case Decor.Msg x -> Decor.update(m, x, env);
       case Problems.Msg x -> Problems.update(m, x);
       case Saves.Msg x -> Saves.update(m, x, env);
