@@ -540,7 +540,7 @@ public final class AgentView {
     return !(part instanceof Steps.One(var _, var item))
         || switch (item) {
           case Session.Tool tool -> Steps.role(tool) != Steps.Role.SILENT;
-          case Session.Checkpoint _, Session.SubAgent _ -> false;
+          case Session.Checkpoint _, Session.Call _, Session.SubAgent _ -> false;
           default -> true;
         };
   }
@@ -597,7 +597,7 @@ public final class AgentView {
           case Session.Tool tool -> toolCard(tool, s, a, false, k);
           case Session.Notice(var text, var error) ->
               k.text(text, Type.SM).color(error ? t.destructive() : t.mutedForeground());
-          case Session.Checkpoint _ -> null;
+          case Session.Checkpoint _, Session.Call _ -> null;
           case Session.Plan(var todos) -> plan(todos, k);
           case Session.Summary(var text) ->
               card(

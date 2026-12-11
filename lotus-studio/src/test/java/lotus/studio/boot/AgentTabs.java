@@ -30,8 +30,21 @@ final class AgentTabs {
   /** {@code program} on {@code root} showing {@code session} in tab {@code tab}. */
   static Headless<Studio, Message> launch(
       Program<Studio, Message> program, Path root, Session session, SessionHeader.Tab tab) {
+    return launch(program, root, session, tab, TextMeasurer.monospace());
+  }
+
+  /**
+   * {@code program} on {@code root} showing {@code session} in tab {@code tab}, measured by {@code
+   * text}.
+   */
+  static Headless<Studio, Message> launch(
+      Program<Studio, Message> program,
+      Path root,
+      Session session,
+      SessionHeader.Tab tab,
+      TextMeasurer text) {
     var app =
-        Headless.start(program, Size.of(1920, 1080), TextMeasurer.monospace(), Platform.MAC)
+        Headless.start(program, Size.of(1920, 1080), text, Platform.MAC)
             .settle()
             .send(new FilesMessage.Open(root))
             .settle()

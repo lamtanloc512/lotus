@@ -939,7 +939,7 @@ final class HarnessView {
     return !(part instanceof Steps.One(var _, var item))
         || switch (item) {
           case Session.Tool tool -> Steps.role(tool) != Steps.Role.SILENT;
-          case Session.Checkpoint _, Session.SubAgent _ -> false;
+          case Session.Checkpoint _, Session.Call _, Session.SubAgent _ -> false;
           default -> true;
         };
   }
@@ -1144,7 +1144,7 @@ final class HarnessView {
           case Session.Tool tool -> toolCard(tool, s, chat, false, shows, syntax, root, k);
           case Session.Notice(var text, var error) ->
               k.text(text, Type.SM).color(error ? t.destructive() : t.mutedForeground());
-          case Session.Checkpoint _ -> null;
+          case Session.Checkpoint _, Session.Call _ -> null;
           case Session.Plan(var todos) -> plan(todos, k);
           case Session.Summary(var text) -> {
             var parts = new ArrayList<Node.Keyed<Pad.Msg>>();
@@ -1377,7 +1377,7 @@ final class HarnessView {
     }
     for (int i = items.size() - 1; i >= 0; i--) {
       switch (items.get(i)) {
-        case Session.Checkpoint _, Session.Plan _, Session.Steer _ -> {}
+        case Session.Checkpoint _, Session.Call _, Session.Plan _, Session.Steer _ -> {}
         case Session.Thought _ -> {
           return "Thinking";
         }

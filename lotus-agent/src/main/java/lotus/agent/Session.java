@@ -522,7 +522,8 @@ public record Session(
     }
     int keep = items.size() - tail.size() + from;
     return new Unsent(
-        new Session(id, title, items.subList(0, keep), phase, reply, changes, mode, usage, backend, times),
+        new Session(
+            id, title, items.subList(0, keep), phase, reply, changes, mode, usage, backend, times),
         tail.subList(from, tail.size()).stream().map(Steer::text).toList());
   }
 
@@ -696,7 +697,8 @@ public record Session(
    */
   public Session compacted(String summary) {
     var done = summedUp(summary, items.size());
-    return new Session(id, title, done.items, Phase.IDLE, "", changes, mode, done.usage, backend, done.times);
+    return new Session(
+        id, title, done.items, Phase.IDLE, "", changes, mode, done.usage, backend, done.times);
   }
 
   /**
@@ -969,7 +971,8 @@ public record Session(
           times = times.plus(ends(e.state()) ? now.ending(at) : now);
         } else {
           var a = (SubAgent) items.get(found);
-          var next = a.id().equals(e.id()) ? update(a, e, at) : a.session(apply(a.session(), e, at));
+          var next =
+              a.id().equals(e.id()) ? update(a, e, at) : a.session(apply(a.session(), e, at));
           items = items.with(found, next);
           if (a.id().equals(e.id()) && ends(e.state()) && !ends(a.state())) {
             times = times.with(found, times.get(found).ending(at));
@@ -1002,16 +1005,7 @@ public record Session(
         }
         var after =
             new Session(
-                s.id(),
-                s.title(),
-                items,
-                phase,
-                reply,
-                changes,
-                s.mode(),
-                usage,
-                s.backend,
-                times);
+                s.id(), s.title(), items, phase, reply, changes, s.mode(), usage, s.backend, times);
         return inner instanceof AgentEvent.FileChanged ? apply(after, inner, at) : after;
       }
       case AgentEvent.Usage call -> usage = usage.after(call);
@@ -1206,7 +1200,8 @@ public record Session(
         earlier.stream().noneMatch(i -> i instanceof User) && title.equals(titleOf(request.text()))
             ? UNTITLED
             : title;
-    var back = new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage, Backend.NONE, times);
+    var back =
+        new Session(id, name, earlier, Phase.IDLE, "", kept, mode, usage, Backend.NONE, times);
     return new Rewind(back, request.text(), files);
   }
 

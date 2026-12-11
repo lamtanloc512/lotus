@@ -116,7 +116,8 @@ class SessionCodecTimesLawsTest {
             "end\t5\tFix it\t2\t0",
             "");
     var s = ((Result.Ok<SavedSession>) SessionCodec.decode(text)).value().session();
-    assertThat(s.items()).containsExactly(new Session.User("Fix it"), new Session.Reply("b", "Done."));
+    assertThat(s.items())
+        .containsExactly(new Session.User("Fix it"), new Session.Reply("b", "Done."));
     assertThat(s.times()).containsExactly(Session.Stamp.NONE, Session.Stamp.NONE);
   }
 
@@ -182,11 +183,7 @@ class SessionCodecTimesLawsTest {
                 new SavedSession(added, "/p", 3))
             .text();
     assertThat(again.lines().toList()).hasSize(5);
-    assertThat(
-            SessionCodec.decode(
-                first.text()
-                    + block
-                    + again))
+    assertThat(SessionCodec.decode(first.text() + block + again))
         .isEqualTo(SessionCodec.decode(SessionCodec.encode(new SavedSession(added, "/p", 3))));
   }
 

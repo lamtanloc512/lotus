@@ -27,7 +27,12 @@ class ModelCallsTest {
   @Example
   void aCallIsTimedByItsOwnEvents() {
     var usage =
-        ChatUsage.builder().inputTokens(12_000).cachedTokens(11_000).outputTokens(250).time(2.5).build();
+        ChatUsage.builder()
+            .inputTokens(12_000)
+            .cachedTokens(11_000)
+            .outputTokens(250)
+            .time(2.5)
+            .build();
     var events =
         List.<io.agentscope.core.event.AgentEvent>of(
             new ModelCallStartEvent("e1", at(1_700_000_000_000L), "r1"),
@@ -42,7 +47,12 @@ class ModelCallsTest {
     assertThat(out)
         .containsExactly(
             new AgentEvent.Call(
-                "r1", 12_000, 11_000, 250, 1_700_000_000_000L, 1_700_000_000_400L,
+                "r1",
+                12_000,
+                11_000,
+                250,
+                1_700_000_000_000L,
+                1_700_000_000_400L,
                 1_700_000_002_500L));
   }
 

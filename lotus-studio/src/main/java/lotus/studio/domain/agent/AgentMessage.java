@@ -184,11 +184,30 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
-  /** What the agent reported while running session {@code session}. */
-  record Event(String session, AgentEvent event) implements AgentMessage {
+  /**
+   * What the agent reported while running session {@code session}, received at {@code at}:
+   * milliseconds since 1970 as the shell read its clock when the event came ({@code 0}: not read).
+   * The session's items take their times from it (ADR 0125).
+   */
+  record Event(String session, AgentEvent event, long at) implements AgentMessage {
     public Event {
       Objects.requireNonNull(session, "session");
       Objects.requireNonNull(event, "event");
+    }
+
+    /** {@code event} of {@code session} with no time read. */
+    public Event(String session, AgentEvent event) {
+      this(session, event, 0);
+    }
+  }
+
+  /**
+   * Session {@code session}'s newest request went to its backend at {@code at} (milliseconds since
+   * 1970, read as the run began): the request's time (ADR 0125).
+   */
+  record Sent(String session, long at) implements AgentMessage {
+    public Sent {
+      Objects.requireNonNull(session, "session");
     }
   }
 

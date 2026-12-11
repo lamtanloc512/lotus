@@ -113,7 +113,9 @@ public final class AgentHandler implements Handler<AgentMessage> {
           Next.of(outcome.fold(copied -> s, error -> s.notice(error)));
       case AgentMessage.Readiness(var ready) -> Next.of(s.agent(a.ready(ready)));
       case AgentMessage.Started(var id, var outcome) -> started(s, id, outcome);
-      case AgentMessage.Event(var id, var event) -> event(s, id, event);
+      case AgentMessage.Event(var id, var event, var at) -> event(s, id, event, at);
+      case AgentMessage.Sent(var id, var at) ->
+          Next.of(a.find(id).map(found -> s.agent(a.with(found.sent(at)))).orElse(s));
       case AgentMessage.Restore(var root, var ids, var shown, var drafts) ->
           restore(s, root, ids, shown, drafts);
       case AgentMessage.Listed(var root, var ids, var files) -> listed(s, root, ids, files);
@@ -384,16 +386,16 @@ public final class AgentHandler implements Handler<AgentMessage> {
   }
 
   /**
-   * What the agent reported folded into its session's transcript, and the transcript written when
-   * what came ends a step rather than adding to a streamed reply.
+   * What the agent reported, received at {@code at}, folded into its session's transcript, and the
+   * transcript written when what came ends a step rather than adding to a streamed reply.
    */
-  private static Next<Studio, Message> event(Studio s, String id, AgentEvent event) {
+  private static Next<Studio, Message> event(Studio s, String id, AgentEvent event, long at) {
     var a = s.agent();
     var session = a.find(id);
     if (session.isEmpty()) {
       return Next.of(s);
     }
-    var changed = Session.apply(session.get(), event);
+    var changed = Session.apply(session.get(), event, at);
     var state = s.agent(a.with(changed));
     return streams(event) ? Next.of(state) : Next.of(state, keep(s.folder().root(), changed));
   }

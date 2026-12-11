@@ -307,10 +307,10 @@ public final class ClaudeEvents {
    * What {@code line}, received at {@code at} (milliseconds since 1970, read where the runner took
    * the line), carries after {@code streams}: as {@link #parse}, and from the {@code stream_event}
    * lines of {@code --include-partial-messages} each model call as an {@link AgentEvent.Call} when
-   * its {@code message_stop} comes. Its id is the message's; its context and cached part are
-   * {@code message_start}'s usage, its output {@code message_delta}'s, its first token the
-   * receipt of its first content block and its last the receipt of {@code message_stop}. Claude
-   * Code does not say when it sent the request, so a call has no beginning. Pure.
+   * its {@code message_stop} comes. Its id is the message's; its context and cached part are {@code
+   * message_start}'s usage, its output {@code message_delta}'s, its first token the receipt of its
+   * first content block and its last the receipt of {@code message_stop}. Claude Code does not say
+   * when it sent the request, so a call has no beginning. Pure.
    */
   public static Read read(Streams streams, String line, Path root, long at) {
     var tree = Control.tree(line);
@@ -474,8 +474,7 @@ public final class ClaudeEvents {
       if (!call.isEmpty()) { // its output here is a count from the call's start, not its total
         out.add(
             new Agent(
-                AgentEvent.Call.of(call)
-                    .tokens(context(usage), cached, AgentEvent.Call.UNKNOWN)));
+                AgentEvent.Call.of(call).tokens(context(usage), cached, AgentEvent.Call.UNKNOWN)));
       }
     }
     return out;

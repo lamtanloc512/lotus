@@ -33,8 +33,9 @@ import lotus.studio.ui.agent.Ids.Hashed;
  * ({@link Statistics}): its request, chips of its failed calls, its tools with their counts and the
  * characters they returned, a bar of its calls by tool, the grid of what was recorded of it, and
  * its total time as a bar; under it, folded, a card per step, marked "cache miss" where the cached
- * share fell. A figure the session did not record shows as "—" (ADR 0031): Studio keeps no turn's
- * time, so the total time is one.
+ * share fell. The figures come from the session's model calls and times (ADR 0125); one the session
+ * did not record shows as "—" (ADR 0031), as everything but the last step's context does in a
+ * session saved before times were kept.
  *
  * <p>The cards are one keyed {@code ui.split} in a windowed column; a turn or a step that did not
  * change is the same instance, so a streamed word draws only the newest turn's card. Pure view.

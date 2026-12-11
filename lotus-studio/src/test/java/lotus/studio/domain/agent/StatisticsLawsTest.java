@@ -17,6 +17,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.assertj.core.data.Offset;
 
 /** How a session becomes the Statistics tab's turns and steps, and the algebra of their sums. */
 class StatisticsLawsTest {
@@ -174,6 +175,129 @@ class StatisticsLawsTest {
       assertThat(timed.subList(0, timed.size() - 1)).isEqualTo(turns.subList(0, turns.size() - 1));
     }
     assertThat(Statistics.timed(turns, Optional.empty())).isSameAs(turns);
+  }
+
+  @Provide
+  Arbitrary<Session> timed() {
+    return TrajectoryFixtures.timedSessions();
+  }
+
+  /**
+   * A turn's times are its steps' summed: its total, its model time, its writing time and its
+   * output, each only when every step has it; and its steps tile it, each beginning where the one
+   * before ended, so a known total runs from the request to the last step's end.
+   */
+  @Property(tries = 500)
+  void the_sums_of_the_steps_are_the_turn(@ForAll("timed") Session s) {
+    for (var turn : Statistics.fresh(s)) {
+      var steps = turn.steps();
+      if (steps.isEmpty()) {
+        continue;
+      }
+      var total = steps.stream().map(x -> x.figures().total()).reduce(Span.NONE, Span::plus);
+      assertThat(turn.figures().total()).isEqualTo(total);
+      assertThat(turn.figures().model())
+          .isEqualTo(sum(steps.stream().map(x -> x.figures().model()).toList()));
+      assertThat(turn.figures().streaming())
+          .isEqualTo(sum(steps.stream().map(x -> x.figures().streaming()).toList()));
+      for (int k = 1; k < steps.size(); k++) {
+        if (steps.get(k).began() > 0) {
+          assertThat(steps.get(k).began()).isEqualTo(steps.get(k - 1).ended());
+        }
+      }
+      if (total.known().isPresent()) {
+        assertThat(total.known().get().toMillis())
+            .isEqualTo(steps.getLast().ended() - steps.getFirst().began());
+      }
+    }
+  }
+
+  private static Optional<Duration> sum(List<Optional<Duration>> parts) {
+    var total = Duration.ZERO;
+    for (var p : parts) {
+      if (p.isEmpty()) {
+        return Optional.empty();
+      }
+      total = total.plus(p.get());
+    }
+    return Optional.of(total);
+  }
+
+  /**
+   * The output speed is the output over the time from the first token to the last, and is there
+   * only when both are known and that time is not zero.
+   */
+  @Property(tries = 500)
+  void the_speed_is_the_output_over_the_writing_time(@ForAll("timed") Session s) {
+    for (var turn : Statistics.fresh(s)) {
+      var all = new ArrayList<Statistics.Figures>();
+      all.add(turn.figures());
+      turn.steps().forEach(x -> all.add(x.figures()));
+      for (var f : all) {
+        boolean known =
+            f.output().isPresent() && f.streaming().isPresent() && !f.streaming().get().isZero();
+        assertThat(f.speed().isPresent()).isEqualTo(known);
+        f.speed()
+            .ifPresent(v ->
+                assertThat(v)
+                    .isCloseTo(
+                        f.output().get() * 1000.0 / f.streaming().get().toMillis(),
+                        Offset.offset(1e-6)));
+      }
+    }
+  }
+
+  /** Whatever a backend reported, even more cached than read, the cache hit is a share. */
+  @Property(tries = 500)
+  void the_cache_hit_of_reported_calls_is_a_share(@ForAll("timed") Session s) {
+    for (var turn : Statistics.fresh(s)) {
+      turn.figures().cacheHit().ifPresent(h -> assertThat(h).isBetween(0.0, 1.0));
+      for (var step : turn.steps()) {
+        step.figures().cacheHit().ifPresent(h -> assertThat(h).isBetween(0.0, 1.0));
+        step.figures().firstToken().ifPresent(d -> assertThat(d.isNegative()).isFalse());
+        step.figures().model().ifPresent(d -> assertThat(d.isNegative()).isFalse());
+      }
+    }
+  }
+
+  /** A timed session derived step by step as it grows is the session derived from nothing. */
+  @Property(tries = 300)
+  void a_timed_session_that_grows_is_derived_as_from_nothing(
+      @ForAll("timed") Session s, @ForAll int cut) {
+    int n = s.items().size();
+    int at = n == 0 ? 0 : Math.floorMod(cut, n + 1);
+    var before =
+        new Session(
+            s.id(),
+            s.title(),
+            s.items().subList(0, at),
+            s.phase(),
+            s.reply(),
+            s.changes(),
+            s.mode(),
+            s.usage(),
+            s.backend(),
+            s.times().subList(0, at));
+    assertThat(Statistics.of(before)).isEqualTo(Statistics.fresh(before));
+    assertThat(Statistics.of(s)).isEqualTo(Statistics.fresh(s));
+  }
+
+  @Example
+  void a_timed_run_has_its_model_time_first_token_speed_and_total() {
+    var turns = Statistics.of(TrajectoryFixtures.timed());
+    assertThat(turns).hasSize(6);
+    for (var turn : turns) {
+      var f = turn.figures();
+      assertThat(f.model()).isPresent();
+      assertThat(f.firstToken()).isPresent();
+      assertThat(f.speed()).isPresent();
+      assertThat(f.tools().known()).isPresent();
+      assertThat(f.total().known()).isPresent();
+      assertThat(f.cacheHit()).isPresent();
+    }
+    assertThat(turns.get(3).steps().get(1).cacheMiss()).isTrue();
+    assertThat(turns.stream().flatMap(t -> t.steps().stream()).filter(Statistics.Step::cacheMiss))
+        .hasSize(1);
   }
 
   @Example

@@ -39,9 +39,9 @@ class TokenUsageLawsTest {
   }
 
   /**
-   * Each report is one model call (ADR 0125): {@code last}'s input as its context, its cached
-   * input and its output, and no times, which Codex does not report; the same report heard twice
-   * names the same call.
+   * Each report is one model call (ADR 0125): {@code last}'s input as its context, its cached input
+   * and its output, and no times, which Codex does not report; the same report heard twice names
+   * the same call.
    */
   @Example
   void eachReportIsOneCallWithItsOwnTokens() throws Exception {

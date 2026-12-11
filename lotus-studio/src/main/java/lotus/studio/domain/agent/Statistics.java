@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import lotus.agent.AgentEvent;
 import lotus.agent.Session;
 
 /**
@@ -16,14 +17,20 @@ import lotus.agent.Session;
  * each with its {@link Step}s (the steps {@link Trajectory.Place} counts), the calls they made and
  * the figures the session recorded for them. Pure functions on values; nothing here draws.
  *
- * <p>A figure the session did not record is empty, never estimated (ADR 0031). The session keeps no
- * time for an item and its token counts only for its last call: so a step's context and cache are
- * known only for the last step of an idle session, its output, first token and model time never,
- * and its tool time only when every call in it is a sub-agent (which counts its seconds).
+ * <p>A figure the session did not record is empty, never estimated (ADR 0031). From the session's
+ * times and model calls (ADR 0125): a step's context, cached part and output are its calls' as
+ * their backend reported them ({@link Session.Call}); its first token, model time and streaming
+ * time come from the calls' recorded times; a call's tool time runs from its start to its result
+ * ({@link Session.Stamp}), a sub-agent's is the seconds it worked. The steps of a turn tile it: the
+ * first begins at the request, each next where the one before ended (its latest recorded time), so
+ * a step's total holds the wait for its model. A session saved before times were kept shows the
+ * last call's counts on the last step of an idle session, and nothing else.
  *
- * <p>Laws ({@code StatisticsLawsTest}): {@link Span} and {@link Tally} are monoids; a turn's tally
- * and tool time are the sums of its steps'; a tally's tool counts add up to its calls; the cache
- * hit is in [0, 1]; {@link #of} on a list that grew gives what deriving it from nothing gives.
+ * <p>Laws ({@code StatisticsLawsTest}, {@code StatisticsTimesLawsTest}): {@link Span} and {@link
+ * Tally} are monoids; a turn's tally, tool time, output, model time and total time are the sums of
+ * its steps'; a tally's tool counts add up to its calls; the cache hit is in [0, 1]; the output
+ * speed is the output over the time from the first token to the last, and empty unless both are
+ * known; {@link #of} on a list that grew gives what deriving it from nothing gives.
  */
 public final class Statistics {
 
@@ -134,8 +141,9 @@ public final class Statistics {
    * @param context the tokens in the model's window after the call
    * @param cached the part of {@code context} served from the provider's cache
    * @param output the tokens the model wrote
-   * @param firstToken how long until the model's first token
-   * @param model how long the model took
+   * @param firstToken how long from the request to the model's first token
+   * @param model how long the model took, from the request to its last token
+   * @param streaming how long the model wrote, from its first token to its last
    * @param tools how long the calls took
    * @param total how long it took in all
    */
@@ -145,12 +153,14 @@ public final class Statistics {
       Optional<Integer> output,
       Optional<Duration> firstToken,
       Optional<Duration> model,
+      Optional<Duration> streaming,
       Span tools,
       Span total) {
 
     /** Nothing recorded. */
     public static final Figures NONE =
         new Figures(
+            Optional.empty(),
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
@@ -165,8 +175,53 @@ public final class Statistics {
       Objects.requireNonNull(output, "output");
       Objects.requireNonNull(firstToken, "firstToken");
       Objects.requireNonNull(model, "model");
+      Objects.requireNonNull(streaming, "streaming");
       Objects.requireNonNull(tools, "tools");
       Objects.requireNonNull(total, "total");
+    }
+
+    /**
+     * What {@code calls} reported, with {@code tools} and {@code total}: the last reported context
+     * and cached part; the output and the times summed when every call has them, else empty; the
+     * first token of the first call.
+     */
+    static Figures of(List<AgentEvent.Call> calls, Span tools, Span total) {
+      Optional<Integer> context = Optional.empty();
+      Optional<Integer> cached = Optional.empty();
+      for (var c : calls) {
+        context = c.context() >= 0 ? Optional.of(c.context()) : context;
+        cached = c.cached() >= 0 ? Optional.of(c.cached()) : cached;
+      }
+      long output = 0;
+      long model = 0;
+      long streaming = 0;
+      boolean outputs = !calls.isEmpty();
+      boolean models = !calls.isEmpty();
+      boolean streams = !calls.isEmpty();
+      for (var c : calls) {
+        outputs &= c.output() >= 0;
+        output += Math.max(0, c.output());
+        models &= c.began() > 0 && c.last() >= c.began();
+        model += Math.max(0, c.last() - c.began());
+        streams &= c.first() > 0 && c.last() >= c.first();
+        streaming += Math.max(0, c.last() - c.first());
+      }
+      Optional<Duration> first = Optional.empty();
+      if (!calls.isEmpty()) {
+        var c = calls.getFirst();
+        if (c.began() > 0 && c.first() >= c.began()) {
+          first = Optional.of(Duration.ofMillis(c.first() - c.began()));
+        }
+      }
+      return new Figures(
+          context,
+          cached,
+          outputs ? Optional.of((int) Math.min(Integer.MAX_VALUE, output)) : Optional.empty(),
+          first,
+          models ? Optional.of(Duration.ofMillis(model)) : Optional.empty(),
+          streams ? Optional.of(Duration.ofMillis(streaming)) : Optional.empty(),
+          tools,
+          total);
     }
 
     /** The share of the context served from the cache, in [0, 1], when both are known. */
@@ -177,21 +232,31 @@ public final class Statistics {
       return Optional.of(Math.clamp((double) cached.get() / context.get(), 0, 1));
     }
 
-    /** Output tokens per second of model time, when both are known. */
+    /**
+     * Output tokens per second from the first token to the last, when both the output and that time
+     * are known and the time is not zero.
+     */
     public Optional<Double> speed() {
-      if (output.isEmpty() || model.isEmpty() || model.get().isZero()) {
+      if (output.isEmpty() || streaming.isEmpty() || streaming.get().isZero()) {
         return Optional.empty();
       }
-      return Optional.of(output.get() / (model.get().toNanos() / 1e9));
+      return Optional.of(output.get() / (streaming.get().toNanos() / 1e9));
     }
 
     public Figures tokens(int context, int cached) {
       return new Figures(
-          Optional.of(context), Optional.of(cached), output, firstToken, model, tools, total);
+          Optional.of(context),
+          Optional.of(cached),
+          output,
+          firstToken,
+          model,
+          streaming,
+          tools,
+          total);
     }
 
     public Figures total(Span t) {
-      return new Figures(context, cached, output, firstToken, model, tools, t);
+      return new Figures(context, cached, output, firstToken, model, streaming, tools, t);
     }
   }
 
@@ -208,6 +273,9 @@ public final class Statistics {
    * @param cacheMiss whether its cache hit fell below half the step's before it, both known
    * @param upTo the tally of its turn's steps up to and with it
    * @param toolsUpTo the tool time of its turn's steps up to and with it
+   * @param began when it began, in milliseconds since 1970: its turn's request for the first step,
+   *     where the step before ended for the others ({@code 0}: not recorded)
+   * @param ended its latest recorded time ({@code 0}: none)
    */
   public record Step(
       int turn,
@@ -219,7 +287,9 @@ public final class Statistics {
       Figures figures,
       boolean cacheMiss,
       Tally upTo,
-      Span toolsUpTo) {
+      Span toolsUpTo,
+      long began,
+      long ended) {
 
     /** Its key among the cards: its turn and number. */
     public String key() {
@@ -258,7 +328,7 @@ public final class Statistics {
   }
 
   /** A list of items and its turns, before the session's last counts are added. */
-  private record Derived(List<Session.Item> items, List<Turn> turns) {}
+  private record Derived(List<Session.Item> items, List<Session.Stamp> times, List<Turn> turns) {}
 
   private static final ArrayDeque<Derived> KEPT = new ArrayDeque<>();
 
@@ -270,31 +340,35 @@ public final class Statistics {
   private static Shown lastShown = new Shown(null, List.of());
 
   /**
-   * {@code s}'s turns, oldest first, with its last call's counts on its last step when it is idle.
-   * Kept by the session's identity; a session whose items grew is derived again from the turn and
-   * step its first changed item is in, and the turns and steps before are the same instances.
+   * {@code s}'s turns, oldest first, with its last call's counts on its last step when it is idle
+   * and that step has none of its own. Kept by the session's identity; a session whose items grew
+   * is derived again from the turn and step its first changed item is in, and the turns and steps
+   * before are the same instances. An item and its stamp that are the same instances as before are
+   * taken as they were.
    */
   public static synchronized List<Turn> of(Session s) {
     var shown = lastShown;
     if (shown.session() == s) {
       return shown.turns();
     }
-    var turns = counted(derive(s.items()).turns(), s);
+    var turns = counted(derive(s.items(), s.times()).turns(), s);
     lastShown = new Shown(s, turns);
     return turns;
   }
 
   /** {@code s}'s turns derived from nothing and keeping nothing: what {@link #of} must give. */
   public static List<Turn> fresh(Session s) {
-    return counted(scan(s.items(), List.of(), 0), s);
+    return counted(scan(s.items(), s.times(), List.of(), 0), s);
   }
 
   /**
-   * {@code turns} with {@code total} as the time of the newest, when known: the turn the view knows
-   * the time of, which the session does not keep.
+   * {@code turns} with {@code total} as the time of the newest, when known and the session did not
+   * record it: the turn the view knows the time of.
    */
   public static List<Turn> timed(List<Turn> turns, Optional<Duration> total) {
-    if (turns.isEmpty() || total.isEmpty()) {
+    if (turns.isEmpty()
+        || total.isEmpty()
+        || turns.getLast().figures().total().known().isPresent()) {
       return turns;
     }
     var list = new ArrayList<>(turns);
@@ -312,10 +386,17 @@ public final class Statistics {
     return List.copyOf(list);
   }
 
-  /** {@code turns} with the session's last call's counts on its last step, when it is idle. */
+  /**
+   * {@code turns} with the session's last call's counts on its last step, when it is idle and the
+   * step recorded none (a session saved before calls were kept, or a backend that reports none).
+   */
   private static List<Turn> counted(List<Turn> turns, Session s) {
     var usage = s.usage();
-    if (s.busy() || usage.context() <= 0 || turns.isEmpty() || turns.getLast().steps().isEmpty()) {
+    if (s.busy()
+        || usage.context() <= 0
+        || turns.isEmpty()
+        || turns.getLast().steps().isEmpty()
+        || turns.getLast().steps().getLast().figures().context().isPresent()) {
       return turns;
     }
     var t = turns.getLast();
@@ -335,7 +416,9 @@ public final class Statistics {
             figures,
             miss,
             last.upTo(),
-            last.toolsUpTo()));
+            last.toolsUpTo(),
+            last.began(),
+            last.ended()));
     var list = new ArrayList<>(turns);
     list.set(list.size() - 1, turn(t.number(), t.first(), t.last(), t.request(), steps));
     return List.copyOf(list);
@@ -348,16 +431,18 @@ public final class Statistics {
     return a.isPresent() && b.isPresent() && b.get() < a.get() / 2;
   }
 
-  private static Derived derive(List<Session.Item> items) {
+  private static Derived derive(List<Session.Item> items, List<Session.Stamp> times) {
     Derived best = null;
     int same = -1;
     for (var d : KEPT) {
-      if (d.items() == items) {
+      if (d.items() == items && d.times() == times) {
         return d;
       }
       int n = Math.min(items.size(), d.items().size());
       int i = 0;
-      while (i < n && items.get(i) == d.items().get(i)) {
+      while (i < n
+          && items.get(i) == d.items().get(i)
+          && Trajectory.stamp(times, i) == Trajectory.stamp(d.times(), i)) {
         i++;
       }
       if (i > same) {
@@ -365,8 +450,9 @@ public final class Statistics {
         same = i;
       }
     }
-    var turns = best == null ? scan(items, List.of(), 0) : scan(items, best.turns(), same);
-    var d = new Derived(items, turns);
+    var turns =
+        best == null ? scan(items, times, List.of(), 0) : scan(items, times, best.turns(), same);
+    var d = new Derived(items, times, turns);
     if (best != null && same >= best.items().size() - 1) {
       KEPT.remove(best);
     }
@@ -378,17 +464,19 @@ public final class Statistics {
   }
 
   /**
-   * The turns of {@code items}, keeping of {@code last} (derived from a list whose first {@code
-   * same} items are these) every turn and step whose next one begins at an unchanged item.
+   * The turns of {@code items}, timed by {@code times}, keeping of {@code last} (derived from a
+   * list whose first {@code same} items are these) every turn and step whose next one begins at an
+   * unchanged item.
    */
-  private static List<Turn> scan(List<Session.Item> items, List<Turn> last, int same) {
+  private static List<Turn> scan(
+      List<Session.Item> items, List<Session.Stamp> times, List<Turn> last, int same) {
     var turns = new ArrayList<Turn>();
     int t = 0;
     while (t + 1 < last.size() && last.get(t + 1).first() < same) {
       turns.add(last.get(t));
       t++;
     }
-    var scanner = new Scanner(items, turns);
+    var scanner = new Scanner(items, times, turns);
     if (t < last.size() && last.get(t).first() < same) {
       var open = last.get(t);
       var kept = new ArrayList<Step>();
@@ -418,6 +506,7 @@ public final class Statistics {
   /** Walks items from a place, closing steps and turns as they end. */
   private static final class Scanner {
     private final List<Session.Item> items;
+    private final List<Session.Stamp> times;
     private final List<Turn> turns;
     private List<Step> steps = new ArrayList<>();
     private int at;
@@ -425,16 +514,25 @@ public final class Statistics {
     private boolean inTurn;
     private int turnFirst;
     private String request = "";
+    private long requested;
     private int stepFirst = -1;
     private int stepLast;
+    private long stepBegan;
+    private long stepEnded;
     private Tally tally = Tally.NONE;
     private Span tools = Span.NONE;
+    private final List<AgentEvent.Call> calls = new ArrayList<>();
     private final List<String> names = new ArrayList<>();
     private String answer = "";
 
-    Scanner(List<Session.Item> items, List<Turn> turns) {
+    Scanner(List<Session.Item> items, List<Session.Stamp> times, List<Turn> turns) {
       this.items = items;
+      this.times = times;
       this.turns = turns;
+    }
+
+    private Session.Stamp stamp(int i) {
+      return i < times.size() ? times.get(i) : Session.Stamp.NONE;
     }
 
     /** Starts at item {@code from}, which begins a turn, from {@code before}. */
@@ -452,6 +550,7 @@ public final class Statistics {
       inTurn = true;
       turnFirst = open.first();
       request = open.request();
+      requested = open.number() == 0 ? 0 : stamp(open.first()).began();
     }
 
     void run() {
@@ -465,6 +564,7 @@ public final class Statistics {
           inTurn = true;
           turnFirst = at;
           request = item instanceof Session.User(var text) ? Trajectory.line(text) : BEFORE;
+          requested = item instanceof Session.User ? stamp(at).began() : 0;
         } else if (next.step() != place.step()) {
           closeStep();
         }
@@ -472,9 +572,11 @@ public final class Statistics {
         if (place.step() > 0) {
           if (stepFirst < 0) {
             stepFirst = at;
+            stepBegan = steps.isEmpty() ? requested : steps.getLast().ended();
+            stepEnded = 0;
           }
           stepLast = at;
-          add(item);
+          add(item, stamp(at));
         }
       }
       if (inTurn) {
@@ -482,7 +584,8 @@ public final class Statistics {
       }
     }
 
-    private void add(Session.Item item) {
+    private void add(Session.Item item, Session.Stamp stamp) {
+      stepEnded = Math.max(stepEnded, Math.max(stamp.began(), stamp.ended()));
       switch (item) {
         case Session.Tool tool -> {
           int mark = tool.name().indexOf('\u203a');
@@ -494,7 +597,11 @@ public final class Statistics {
                       tool.state() == Session.ToolState.FAILED
                           || tool.state() == Session.ToolState.DENIED,
                       tool.output().length()));
-          tools = tools.plus(Span.UNKNOWN);
+          tools =
+              tools.plus(
+                  stamp.began() > 0 && stamp.ended() >= stamp.began()
+                      ? Span.of(Duration.ofMillis(stamp.ended() - stamp.began()))
+                      : Span.UNKNOWN);
           names.add(name);
         }
         case Session.SubAgent a -> {
@@ -507,6 +614,10 @@ public final class Statistics {
             answer = Trajectory.line(text);
           }
         }
+        case Session.Call(var call) -> {
+          calls.add(call);
+          stepEnded = Math.max(stepEnded, call.last());
+        }
         default -> {}
       }
     }
@@ -518,15 +629,11 @@ public final class Statistics {
       var before = steps.isEmpty() ? null : steps.getLast();
       var upTo = before == null ? tally : before.upTo().plus(tally);
       var toolsUpTo = before == null ? tools : before.toolsUpTo().plus(tools);
-      var figures =
-          new Figures(
-              Optional.empty(),
-              Optional.empty(),
-              Optional.empty(),
-              Optional.empty(),
-              Optional.empty(),
-              tools,
-              Span.UNKNOWN);
+      var total =
+          stepBegan > 0 && stepEnded >= stepBegan
+              ? Span.of(Duration.ofMillis(stepEnded - stepBegan))
+              : Span.UNKNOWN;
+      var figures = Figures.of(calls, tools, total);
       steps.add(
           new Step(
               place.turn(),
@@ -536,12 +643,15 @@ public final class Statistics {
               label(),
               tally,
               figures,
-              false,
+              before != null && missed(before.figures(), figures),
               upTo,
-              toolsUpTo));
+              toolsUpTo,
+              stepBegan,
+              stepEnded));
       stepFirst = -1;
       tally = Tally.NONE;
       tools = Span.NONE;
+      calls.clear();
       names.clear();
       answer = "";
     }
@@ -571,6 +681,10 @@ public final class Statistics {
     var figures = Figures.NONE;
     if (!steps.isEmpty()) {
       var end = steps.getLast().figures();
+      var total = Span.NONE;
+      for (var s : steps) {
+        total = total.plus(s.figures().total());
+      }
       figures =
           new Figures(
               end.context(),
@@ -578,8 +692,10 @@ public final class Statistics {
               sum(steps, s -> s.figures().output().map(Integer::longValue)).map(Long::intValue),
               steps.getFirst().figures().firstToken(),
               sum(steps, s -> s.figures().model().map(Duration::toMillis)).map(Duration::ofMillis),
+              sum(steps, s -> s.figures().streaming().map(Duration::toMillis))
+                  .map(Duration::ofMillis),
               tools,
-              Span.UNKNOWN);
+              total);
     }
     return new Turn(number, first, last, request, steps, tally, figures);
   }

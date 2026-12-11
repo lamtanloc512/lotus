@@ -122,7 +122,7 @@ public final class Steps {
       case Session.Tool _ -> Role.CALL;
       case Session.SubAgent _ -> Role.AGENT;
       case Session.Thought _ -> Role.THOUGHT;
-      case Session.Checkpoint _ -> Role.SILENT;
+      case Session.Checkpoint _, Session.Call _ -> Role.SILENT;
       case Session.User _,
           Session.Steer _,
           Session.Reply _,

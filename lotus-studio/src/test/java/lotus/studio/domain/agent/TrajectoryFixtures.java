@@ -1,5 +1,6 @@
 package lotus.studio.domain.agent;
 
+import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
@@ -69,6 +70,54 @@ public final class TrajectoryFixtures {
     return items().list().ofMaxSize(40);
   }
 
+  /** A model call's figures, some not reported, its times within a few seconds of {@link #T0}. */
+  public static Arbitrary<Session.Item> calls() {
+    var tokens = Arbitraries.integers().between(-1, 60_000);
+    var at = Arbitraries.longs().between(-1, 9_000).map(ms -> ms < 0 ? 0 : T0 + ms);
+    return Combinators.combine(Arbitraries.of("m1", "m2", ""), tokens, tokens, tokens, at, at, at)
+        .as((id, context, cached, output, began, first, last) ->
+            new Session.Call(new AgentEvent.Call(id, context, cached, output, began, first, last)));
+  }
+
+  /**
+   * A session as a backend that reports times makes one: any items with model calls among them,
+   * each item begun after the one before (some with no time), a call's result some time after it.
+   */
+  public static Arbitrary<Session> timedSessions() {
+    var item = Arbitraries.frequencyOf(Tuple.of(5, items()), Tuple.of(1, calls()));
+    return Combinators.combine(
+            item.list().ofMaxSize(40),
+            Arbitraries.longs().between(-400, 3_000).list().ofSize(80),
+            Arbitraries.of(true, false))
+        .as((items, gaps, busy) -> {
+          var times = new ArrayList<Session.Stamp>(items.size());
+          long now = T0;
+          for (int i = 0; i < items.size(); i++) {
+            long gap = gaps.get(2 * i);
+            long took = gaps.get(2 * i + 1);
+            if (gap < 0) {
+              times.add(Session.Stamp.NONE);
+              continue;
+            }
+            now += gap;
+            boolean ends = items.get(i) instanceof Session.Tool && took >= 0;
+            times.add(new Session.Stamp(now, ends ? now + took : 0));
+          }
+          var s = session(items, busy, 9_000, 4_000);
+          return new Session(
+              s.id(),
+              s.title(),
+              s.items(),
+              s.phase(),
+              s.reply(),
+              s.changes(),
+              s.mode(),
+              s.usage(),
+              s.backend(),
+              times);
+        });
+  }
+
   /** A session of {@code items}, idle or busy, with a last call's counts. */
   public static Session session(List<Session.Item> items, boolean busy, int context, int cached) {
     var s = Session.start("s1", Session.Mode.AUTO);
@@ -91,13 +140,40 @@ public final class TrajectoryFixtures {
     return s;
   }
 
+  /** {@code s} after {@code events}, each received at {@code at} when {@code timed}. */
+  private static Session at(Session s, boolean timed, long at, AgentEvent... events) {
+    for (var e : events) {
+      s = Session.apply(s, e, timed ? at : 0);
+    }
+    return s;
+  }
+
   /**
    * A run as a user would have one: six turns of reading, editing and running tests, a command that
-   * failed, a sub-agent that reviewed the change, and the last call's counts.
+   * failed, a sub-agent that reviewed the change, and the last call's counts. Nothing timed: a
+   * session as saved before format 9.
    */
   public static Session realistic() {
+    return realistic(false);
+  }
+
+  /**
+   * {@link #realistic()} as a backend that reports its calls tells it (ADR 0125): each event
+   * received at its time, the request sent at its own, and each model call with its tokens, its
+   * start, its first token and its last; the fourth turn's second call missed the cache.
+   */
+  public static Session timed() {
+    return realistic(true);
+  }
+
+  /** When the timed run starts: 2026-12-11 09:00 UTC. */
+  public static final long T0 = 1_796_979_600_000L;
+
+  private static Session realistic(boolean timed) {
     var s = Session.start("realistic", Session.Mode.AUTO);
     int call = 0;
+    long now = T0;
+    int context = 18_400;
     String[] requests = {
       "Add a placeholder engine that fills DOCX templates from JSON",
       "Read the paragraphs of a .docx and keep the runs' formatting",
@@ -107,19 +183,47 @@ public final class TrajectoryFixtures {
       "Spawn one sub-agent to check it, and build again"
     };
     for (int turn = 0; turn < requests.length; turn++) {
-      s = s.ask(requests[turn]);
+      s = s.ask(requests[turn]).sent(timed ? now : 0);
       int steps = 2 + turn % 3 + (turn == 4 ? 6 : 0);
       for (int step = 0; step < steps; step++) {
+        long began = now;
+        long first = began + 650 + (turn * 7 + step * 13) % 9 * 110;
+        long last = first + 1_400 + (turn * 5 + step * 11) % 7 * 420;
+        int wrote = 180 + (turn * 31 + step * 17) % 9 * 70;
+        context += 1_100 + (step * 37) % 5 * 260;
+        boolean miss = turn == 3 && step == 1;
         s =
-            apply(
+            at(
                 s,
+                timed,
+                first,
                 new AgentEvent.Thinking(
-                    "t" + turn + step, "Look at what the last command printed before going on."),
+                    "t" + turn + step, "Look at what the last command printed before going on."));
+        s =
+            at(
+                s,
+                timed,
+                first + 240,
                 new AgentEvent.Text(
                     "b" + turn + step,
                     step == 0
                         ? "I'll start by reading the engine and its tests."
                         : "The build is green so far; next I run the whole suite."));
+        if (timed) {
+          s =
+              Session.apply(
+                  s,
+                  new AgentEvent.Call(
+                      "msg_" + turn + "_" + step,
+                      context,
+                      miss ? 2_048 : context - 1_300,
+                      wrote,
+                      began,
+                      first,
+                      last),
+                  last);
+        }
+        now = last;
         int calls = 1 + (turn + step) % 3;
         for (int c = 0; c < calls; c++) {
           call++;
@@ -155,10 +259,20 @@ public final class TrajectoryFixtures {
             }
           }
           boolean fails = turn == 2 && step == 1 && c == 0;
+          long ran =
+              switch (name) {
+                case "execute" -> 2_600 + (call * 53) % 7 * 900;
+                case "read_file" -> 40 + (call * 17) % 5 * 30;
+                case "edit_file" -> 25;
+                default -> 140;
+              };
+          s = at(s, timed, now, new AgentEvent.ToolCall(id, name, input, ""));
+          now += ran;
           s =
-              apply(
+              at(
                   s,
-                  new AgentEvent.ToolCall(id, name, input, ""),
+                  timed,
+                  now,
                   new AgentEvent.ToolResult(
                       id,
                       fails ? "error TS2345: Argument of type 'Run' is not assignable" : output,
@@ -167,8 +281,10 @@ public final class TrajectoryFixtures {
       }
       if (turn == requests.length - 1) {
         s =
-            apply(
+            at(
                 s,
+                timed,
+                now,
                 new AgentEvent.SubAgent(
                     "rev",
                     "vanban-reviewer",
@@ -195,20 +311,38 @@ public final class TrajectoryFixtures {
         for (int tick = 0; tick < 25; tick++) {
           s = s.tick();
         }
+        now += 25_000;
+        s = at(s, timed, now, AgentEvent.SubAgent.state("rev", Session.AgentState.DONE));
+        long first = now + 900;
         s =
-            apply(
+            at(
                 s,
-                AgentEvent.SubAgent.state("rev", Session.AgentState.DONE),
+                timed,
+                first,
                 new AgentEvent.Text(
                     "end",
                     "A sub-agent (vanban-reviewer) reviewed the engine and rebuilt it; all 66 tests"
                         + " pass."));
+        if (timed) {
+          context += 2_400;
+          s =
+              Session.apply(
+                  s,
+                  new AgentEvent.Call(
+                      "msg_end", context, context - 1_100, 160, now, first, first + 1_700),
+                  first + 1_700);
+        }
+        now = first + 1_700;
       }
+      now += 400;
       s =
-          apply(
+          at(
               s,
+              timed,
+              now,
               new AgentEvent.Usage(209_400 + turn * 900, 200_000 + turn * 500, 3_200, 400_000),
               new AgentEvent.Finished("", false));
+      now += 95_000; // the user reads and writes the next request
     }
     return s;
   }
@@ -224,7 +358,8 @@ public final class TrajectoryFixtures {
         s.changes(),
         s.mode(),
         s.usage(),
-        s.backend());
+        s.backend(),
+        s.times());
   }
 
   private static AgentEvent in(String agent, AgentEvent e) {

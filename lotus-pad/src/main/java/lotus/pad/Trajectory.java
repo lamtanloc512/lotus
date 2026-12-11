@@ -159,7 +159,8 @@ final class Trajectory {
             Session.Notice _,
             Session.Plan _,
             Session.Summary _,
-            Session.Checkpoint _ ->
+            Session.Checkpoint _,
+            Session.Call _ ->
             this;
       };
     }
@@ -335,7 +336,7 @@ final class Trajectory {
           rows(inner.get(j), key + "/" + j, index, place, by, rows);
         }
       }
-      case Session.Checkpoint _ -> {}
+      case Session.Checkpoint _, Session.Call _ -> {}
     }
   }
 

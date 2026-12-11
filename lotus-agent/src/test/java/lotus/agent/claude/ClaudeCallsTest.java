@@ -23,34 +23,40 @@ class ClaudeCallsTest {
       {"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_1",\
       "model":"claude-sonnet-4-5","usage":{"input_tokens":5,"cache_creation_input_tokens":100,\
       "cache_read_input_tokens":20000,"output_tokens":1}}},"parent_tool_use_id":%s,\
-      "session_id":"s","uuid":"u1"}""";
+      "session_id":"s","uuid":"u1"}\
+      """;
 
   private static final String BLOCK =
       """
       {"type":"stream_event","event":{"type":"content_block_start","index":0,\
-      "content_block":{"type":"text","text":""}},"parent_tool_use_id":%s,"session_id":"s"}""";
+      "content_block":{"type":"text","text":""}},"parent_tool_use_id":%s,"session_id":"s"}\
+      """;
 
   private static final String DELTA =
       """
       {"type":"stream_event","event":{"type":"content_block_delta","index":0,\
-      "delta":{"type":"text_delta","text":"Hi"}},"parent_tool_use_id":%s,"session_id":"s"}""";
+      "delta":{"type":"text_delta","text":"Hi"}},"parent_tool_use_id":%s,"session_id":"s"}\
+      """;
 
   private static final String ASSISTANT =
       """
       {"type":"assistant","message":{"id":"msg_1","model":"claude-sonnet-4-5",\
       "content":[{"type":"text","text":"Hi"}],"usage":{"input_tokens":5,\
       "cache_creation_input_tokens":100,"cache_read_input_tokens":20000,"output_tokens":1}},\
-      "parent_tool_use_id":%s,"session_id":"s","uuid":"u2"}""";
+      "parent_tool_use_id":%s,"session_id":"s","uuid":"u2"}\
+      """;
 
   private static final String END =
       """
       {"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},\
-      "usage":{"output_tokens":42}},"parent_tool_use_id":%s,"session_id":"s"}""";
+      "usage":{"output_tokens":42}},"parent_tool_use_id":%s,"session_id":"s"}\
+      """;
 
   private static final String STOP =
       """
       {"type":"stream_event","event":{"type":"message_stop"},"parent_tool_use_id":%s,\
-      "session_id":"s"}""";
+      "session_id":"s"}\
+      """;
 
   /** The lines of one call, with when each was taken. */
   private static List<AgentEvent> call(String parent) {
@@ -87,7 +93,8 @@ class ClaudeCallsTest {
             .filter(i -> i instanceof Session.Call)
             .map(i -> ((Session.Call) i).call())
             .toList();
-    assertThat(calls).containsExactly(new AgentEvent.Call("msg_1", 20_105, 20_000, 42, 0, 1_300, 2_010));
+    assertThat(calls)
+        .containsExactly(new AgentEvent.Call("msg_1", 20_105, 20_000, 42, 0, 1_300, 2_010));
     assertThat(s.usage().context()).isEqualTo(20_105);
   }
 

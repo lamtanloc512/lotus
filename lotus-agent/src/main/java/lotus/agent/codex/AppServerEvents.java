@@ -349,8 +349,7 @@ public final class AppServerEvents {
     var total = tokenUsage.path("total").path("totalTokens").asLong(0);
     return Optional.of(
         AgentEvent.Call.of(total > 0 ? "codex-" + total : "")
-            .tokens(
-                clamp(input), clamp(last.path("cachedInputTokens").asLong(0)), clamp(output)));
+            .tokens(clamp(input), clamp(last.path("cachedInputTokens").asLong(0)), clamp(output)));
   }
 
   private static int clamp(long n) {

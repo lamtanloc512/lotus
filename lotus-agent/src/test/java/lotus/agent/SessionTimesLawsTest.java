@@ -147,7 +147,8 @@ class SessionTimesLawsTest {
         s.items().stream().filter(i -> i instanceof Session.Call).map(i -> (Session.Call) i);
     assertThat(calls.map(Session.Call::call).toList())
         .containsExactly(
-            new AgentEvent.Call("m", 100, 80, 7, 0, 12, 20), new AgentEvent.Call("", 1, 1, 1, 0, 0, 0));
+            new AgentEvent.Call("m", 100, 80, 7, 0, 12, 20),
+            new AgentEvent.Call("", 1, 1, 1, 0, 0, 0));
     assertThat(s.stamp(1)).isEqualTo(new Session.Stamp(10, 0));
   }
 
