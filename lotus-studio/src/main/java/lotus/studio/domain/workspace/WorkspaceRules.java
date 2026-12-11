@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import lotus.agent.Session;
 import lotus.api.Indent;
 import lotus.api.Position;
 import lotus.api.Rope;
@@ -85,7 +86,29 @@ public final class WorkspaceRules {
         agent.beside(),
         sessions,
         agent.current(),
-        agent.drafts());
+        agent.drafts(),
+        pins(s));
+  }
+
+  /**
+   * The sessions pinned in the Agent view's sidebar that have a file to name: one open once it was
+   * asked something, or one the folder keeps.
+   */
+  private static List<String> pins(Studio s) {
+    var a = s.agent();
+    var out = new ArrayList<String>();
+    for (var pin : s.pickers().sidebar().pins()) {
+      var live = a.find(pin);
+      boolean kept =
+          live.isPresent()
+              ? live.get().items().stream().anyMatch(i -> i instanceof Session.User)
+              : a.library().at(pin).isPresent()
+                  || a.library().kept().stream().anyMatch(f -> f.id().equals(pin));
+      if (kept) {
+        out.add(pin);
+      }
+    }
+    return out;
   }
 
   /** The files of {@code s} with unsaved edits, in tab order, as they would be kept. */

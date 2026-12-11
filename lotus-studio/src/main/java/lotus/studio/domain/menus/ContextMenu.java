@@ -52,4 +52,20 @@ public record ContextMenu(Anchor at, Target target) {
       Objects.requireNonNull(pop, "pop");
     }
   }
+  /**
+   * A session's row in the Agent view's sidebar: session {@code id} under {@code project}, open in
+   * this run when {@code live}, else kept on disk only.
+   */
+  public record SidebarRow(Path project, String id, boolean live) implements Target {
+    public SidebarRow {
+      Objects.requireNonNull(project, "project");
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** The Agent view sidebar's filter menu: All, Running, Needs me, Pinned. */
+  public record SidebarFilter() implements Target {}
+
+  /** The Agent view sidebar's Bots place: the bots, then New Bot. */
+  public record SidebarBots() implements Target {}
 }

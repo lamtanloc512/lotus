@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
@@ -13,6 +15,7 @@ import lotus.git.GitCli;
 import lotus.git.GitPort;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
+import lotus.pad.agent.Bots;
 import lotus.pad.agent.SessionStore;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
@@ -54,15 +57,83 @@ public final class PadParity {
             HotExit.Backups.NONE,
             Extensions.NONE,
             Gallery.NONE);
-    return Lotuspad.program(
-        root,
-        dark ? Theme.dark() : Theme.light(),
-        Optional.empty(),
-        env,
-        PadView.Chrome.MAC,
-        Prefs.DEFAULT,
-        UserKeys.read(Optional.of(keymap), "", Platform.MAC),
-        true);
+    var base =
+        Lotuspad.program(
+            root,
+            dark ? Theme.dark() : Theme.light(),
+            Optional.empty(),
+            env,
+            PadView.Chrome.MAC,
+            Prefs.DEFAULT,
+            UserKeys.read(Optional.of(keymap), "", Platform.MAC),
+            true);
+    return new Program<>(
+        base.init(),
+        base.initCmd(),
+        base.view(),
+        (m, msg) ->
+            msg instanceof Harness.Flip(var key) && key.startsWith(SPAWN)
+                ? Next.of(spawned(m, key.substring(SPAWN.length())))
+                : base.update().apply(m, msg),
+        base.faults(),
+        base.joins());
+  }
+
+  /**
+   * The prefix of the one message the parity test adds: a flip whose key names a child and its
+   * parent says the child was started by the parent, as a bot's session is; Lotuspad has no message
+   * of its own for that.
+   */
+  private static final String SPAWN = "parity-spawn:";
+
+  private static Pad.Model spawned(Pad.Model m, String pair) {
+    var ids = pair.split("\n", 2);
+    var h = m.harness();
+    var bots = h.layout().bots().spawned(ids[0], new Bots.Spawned(ids[1], "reviewer"));
+    return m.harness(h.layout(h.layout().bots(bots)));
+  }
+
+  /** The id of the session titled {@code title}. */
+  private static String id(Pad.Model m, String title) {
+    return m.harness().sessions().stream()
+        .filter(s -> s.title().equals(title))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("no session " + title))
+        .id();
+  }
+
+  /** Session {@code child} said to be started by session {@code parent}, both by title. */
+  public static Pad.Msg spawn(Pad.Model m, String child, String parent) {
+    return new Harness.Flip(SPAWN + id(m, child) + "\n" + id(m, parent));
+  }
+
+  /**
+   * Opens {@code session}, worked in {@code root}, as read back from {@code file}, and shows it.
+   */
+  public static Pad.Msg reopen(Session session, Path root, String file) {
+    return new Harness.Reopened(file, Result.ok(new SavedSession(session, root.toString(), 0)));
+  }
+
+  /** Shows the session whose id is {@code id}. */
+  public static Pad.Msg pick(Pad.Model m, String id) {
+    var h = m.harness();
+    return new Harness.PickSession(h.sessions().indexOf(h.byId(id).orElseThrow()));
+  }
+
+  /** What the agent reported while running the session titled {@code title}. */
+  public static Pad.Msg event(Pad.Model m, String title, AgentEvent event) {
+    return new Harness.Event(id(m, title), event);
+  }
+
+  /** Pins the session titled {@code title} first in the sidebar, or unpins it. */
+  public static Pad.Msg pin(Pad.Model m, String title, boolean on) {
+    var id = id(m, title);
+    return new Sidebar.Pin(id, m.harness().library().files().getOrDefault(id, ""), on);
+  }
+
+  /** Opens the sidebar's search, or closes it. */
+  public static Pad.Msg search(boolean open) {
+    return new Sidebar.Search(open);
   }
 
   /** Shows the editor rather than the agent's conversation. */

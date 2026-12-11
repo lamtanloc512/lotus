@@ -19,13 +19,14 @@ import lotus.studio.domain.editor.Panes;
  * A folder's window as it was left, kept for the next launch on that folder: its tabs with their
  * carets and scroll, the tab shown, the unfolded folders, the panels, the split panes, the
  * terminals' shells, and the agent's side: whether its panel sat beside the editor, its sessions in
- * order, the one shown and what is typed in each. Written as text ({@link #encode}, {@link
- * #decode}).
+ * order, the one shown, what is typed in each and the ones pinned in the Agent view's sidebar.
+ * Written as text ({@link #encode}, {@link #decode}).
  *
  * <p>Laws: {@code decode(encode(w))} is {@code w}; decoding any text gives a snapshot or an error,
  * never an exception; a file of version 1, which knew no panes, and of version 2, which knew no
  * shells, and of version 3, which knew no sidebar width, and of version 4, which knew no sessions,
- * still read, with none; a draft kept is about a session the snapshot names. Value type.
+ * and of version 5, which knew no pins, still read, with none; a draft kept is about a session the
+ * snapshot names. Value type.
  *
  * @param tabs the open files, left to right
  * @param shown the file shown, if any
@@ -43,6 +44,8 @@ import lotus.studio.domain.editor.Panes;
  *     them
  * @param session the session shown, a place in {@code sessions}, or -1
  * @param drafts what is typed in each session and not sent, by its id, without the empty ones
+ * @param pins the sessions pinned first in the Agent view's sidebar, by their ids, which name their
+ *     files; sorted, each once
  */
 public record Snapshot(
     List<FileTab> tabs,
@@ -58,10 +61,14 @@ public record Snapshot(
     boolean agent,
     List<String> sessions,
     int session,
-    Map<String, String> drafts) {
+    Map<String, String> drafts,
+    List<String> pins) {
 
   /** The first line of a workspace file: its format and version. */
-  public static final String HEADER = "lotus-studio-workspace 5";
+  public static final String HEADER = "lotus-studio-workspace 6";
+
+  /** The first line of a workspace file written before the sidebar's pins were kept. */
+  public static final String HEADER_5 = "lotus-studio-workspace 5";
 
   /** The first line of a workspace file written before the agent's sessions were kept. */
   public static final String HEADER_4 = "lotus-studio-workspace 4";
@@ -92,6 +99,28 @@ public record Snapshot(
     session = Math.clamp(session, sessions.isEmpty() ? -1 : 0, sessions.size() - 1);
     sessions.forEach(id -> Objects.requireNonNull(id, "a session's id"));
     drafts = keptDrafts(sessions, drafts);
+    pins = pins.stream().sorted().distinct().toList();
+  }
+
+  /** A window that kept no pinned sessions. */
+  public Snapshot(
+      List<FileTab> tabs,
+      Optional<Path> shown,
+      Set<Path> unfolded,
+      boolean terminal,
+      float height,
+      boolean search,
+      Optional<Panes> panes,
+      List<Optional<Path>> shells,
+      int shell,
+      int sidebar,
+      boolean agent,
+      List<String> sessions,
+      int session,
+      Map<String, String> drafts) {
+    this(
+        tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
+        sessions, session, drafts, List.of());
   }
 
   /** A window that kept no sessions with the agent and did not show its panel. */
@@ -196,7 +225,8 @@ public record Snapshot(
             agent,
             sessions,
             session,
-            drafts);
+            drafts,
+            pins);
   }
 
   /**
@@ -226,8 +256,9 @@ public record Snapshot(
    * shell, its folder or nothing for the home folder, and {@code shell-shown <place>} when there
    * are any; then {@code sidebar <width>} when it was kept; then a {@code session} line per
    * session, its id escaped, and {@code session-shown <place>} when there are any, and {@code
-   * session-draft <place> <text>} for each draft, its text the rest of the line. A path is the rest
-   * of its line, escaped ({@link Lines}). Pure.
+   * session-draft <place> <text>} for each draft, its text the rest of the line; then {@code
+   * session-pin <id>} for each pinned session, its id escaped. A path is the rest of its line,
+   * escaped ({@link Lines}). Pure.
    */
   public static String encode(Snapshot w) {
     var out = new StringBuilder(HEADER).append('\n');
@@ -288,6 +319,9 @@ public record Snapshot(
       if (typed != null) {
         out.append("session-draft ").append(i).append(' ').append(Lines.escape(typed)).append('\n');
       }
+    }
+    for (var pin : w.pins()) {
+      out.append("session-pin ").append(Lines.escape(pin)).append('\n');
     }
     return out.toString();
   }
@@ -352,6 +386,7 @@ public record Snapshot(
     var sessions = new ArrayList<String>();
     int session = -1;
     var drafts = new HashMap<String, String>();
+    var pins = new ArrayList<String>();
     var lines = text.substring(header.length() + 1).split("\n", -1);
     try {
       for (var line : lines) {
@@ -473,6 +508,12 @@ public record Snapshot(
             }
             drafts.put(sessions.get(Integer.parseInt(w[0])), Lines.unescape(w[1]));
           }
+          case "session-pin" -> {
+            if (version < 6 || rest.isBlank()) {
+              return Result.err("not a line of a workspace: " + line);
+            }
+            pins.add(Lines.unescape(rest));
+          }
           default -> {
             return Result.err("not a line of a workspace: " + line);
           }
@@ -488,7 +529,7 @@ public record Snapshot(
       return Result.ok(
           new Snapshot(
               tabs, shown, unfolded, terminal, height, search, panes, shells, shell, sidebar, agent,
-              sessions, session, drafts));
+              sessions, session, drafts, pins));
     } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
       return Result.err("not a workspace file: " + e.getMessage());
     }
@@ -499,7 +540,7 @@ public record Snapshot(
    * reads.
    */
   private static String headerOf(String text) {
-    for (var header : List.of(HEADER, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
+    for (var header : List.of(HEADER, HEADER_5, HEADER_4, HEADER_3, HEADER_2, HEADER_1)) {
       if (text.startsWith(header + "\n")) {
         return header;
       }

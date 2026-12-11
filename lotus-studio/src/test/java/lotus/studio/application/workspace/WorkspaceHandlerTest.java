@@ -19,6 +19,7 @@ import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.editor.Contents;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.EditorRules;
@@ -153,7 +154,9 @@ class WorkspaceHandlerTest {
                 handler.update(
                     opened(Settings.DEFAULT),
                     new WorkspaceMessage.Loaded(Optional.of(ROOT), Result.ok(Found.NOTHING)))))
-        .containsExactly(new AgentMessage.Restore(Optional.of(ROOT), List.of(), -1, Map.of()));
+        .containsExactly(
+            new AgentMessage.Restore(Optional.of(ROOT), List.of(), -1, Map.of()),
+            new SidebarMessage.Pins(List.of()));
   }
 
   @Example
