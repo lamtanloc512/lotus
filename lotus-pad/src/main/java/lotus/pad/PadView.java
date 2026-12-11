@@ -2175,13 +2175,17 @@ final class PadView {
       editor = editor.select(m.found().get(), m.token());
     }
     editor =
-        Hunks.decorate(
-            Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
-                .minimap(m.prefs().minimap())
-                .wrap(m.prefs().wrap())
-                .folding(true)
-                .gutterMarks(Changes.bars(m, d, t))
-                .gutterButtons(Runnables.buttons(m, d, t)),
+        Merges.decorate(
+            Hunks.decorate(
+                Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
+                    .minimap(m.prefs().minimap())
+                    .wrap(m.prefs().wrap())
+                    .folding(true)
+                    .gutterMarks(Changes.bars(m, d, t))
+                    .gutterButtons(Runnables.buttons(m, d, t)),
+                m,
+                d,
+                t),
             m,
             d,
             t);
@@ -2267,7 +2271,9 @@ final class PadView {
             .readOnly(Pad.readOnly(m, d))
             .gutterMarks(Changes.bars(m, d, t))
             .onView(v -> new Workspace.Viewed(d.id(), v));
-    editor = EditorLook.apply(Hunks.decorate(editor, m, d, t), m.prefs(), t, syntax, ink);
+    editor =
+        EditorLook.apply(
+            Merges.decorate(Hunks.decorate(editor, m, d, t), m, d, t), m.prefs(), t, syntax, ink);
     var back = m.live().pending().get(d.id());
     if (back != null
         && peek.isEmpty()) { // a place the user just asked for beats the one the last run left

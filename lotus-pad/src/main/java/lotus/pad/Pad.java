@@ -1344,6 +1344,7 @@ public final class Pad {
           References.Msg,
           Diagnostics.Msg,
           Hunks.Msg,
+          Merges.Msg,
           Unsaved.Msg,
           Trusting.Msg,
           Connect.Msg,
@@ -2666,6 +2667,7 @@ public final class Pad {
       case Review.Msg r -> Review.update(m, r, env);
       case Blame.Msg b -> Blame.update(m, b, env);
       case Hunks.Msg h -> Hunks.update(m, h, env);
+      case Merges.Msg x -> Merges.update(m, x, env);
       case Terminals.Msg x -> Terminals.update(m, x, env);
       case Servers.Msg x -> Servers.update(m, x, env);
       case StatusBar.Msg x -> StatusBar.update(m, x, env);

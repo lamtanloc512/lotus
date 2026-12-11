@@ -116,6 +116,7 @@ final class Harness {
           DiffView,
           CommitView,
           HeadView,
+          ConflictView,
           RewindView,
           AgentView,
           ContextView,
@@ -194,6 +195,12 @@ final class Harness {
 
   /** The buffer of a file against its text in HEAD, commit {@code head} (task 4.5). */
   record HeadView(FileChange change, String head) implements Dialog {}
+
+  /**
+   * A merge conflict's two sides compared: {@code change} goes from the current change (ours,
+   * labelled {@code ours}) to the incoming one (theirs, labelled {@code theirs}); read-only.
+   */
+  record ConflictView(FileChange change, String ours, String theirs) implements Dialog {}
 
   /**
    * The harness's part of the editor's state.
