@@ -1548,15 +1548,19 @@ public final class AgentView {
             .border(HAIRLINE, look.hairline())
             .background(look.composer())
             .shadow(look.shadow());
-    return ui.column(
-            ui.column(List.of(box.key("box")))
-                .gap(t.space(2))
-                .maxWidth(COMPOSER_WIDE)
-                .key("composing"),
-            ui.row(k.text(Turns.stats(session), Type.XS).color(look.muted()).maxLines(1))
-                .height(t.space(5))
-                .align(Align.CENTER)
-                .key("stats"))
+    var parts = new ArrayList<Node.Keyed<Message>>(3);
+    TimelineView.pill(s, k).ifPresent(pill -> parts.add(pill.key("plan-pill")));
+    parts.add(
+        ui.column(List.of(box.key("box")))
+            .gap(t.space(2))
+            .maxWidth(COMPOSER_WIDE)
+            .key("composing"));
+    parts.add(
+        ui.row(k.text(Turns.stats(session), Type.XS).color(look.muted()).maxLines(1))
+            .height(t.space(5))
+            .align(Align.CENTER)
+            .key("stats"));
+    return ui.column(parts)
         .gap(t.space(1.5f))
         .align(Align.CENTER)
         .padding(Insets.of(0, t.space(6), t.space(1), t.space(6)));

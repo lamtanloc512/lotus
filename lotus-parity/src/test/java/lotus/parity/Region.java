@@ -107,7 +107,7 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar(), view(), header(), crew()).flatMap(List::stream))
+              Stream.of(sections(), chat(), sidebar(), view(), header(), crew(), timeline()).flatMap(List::stream))
           .toList();
 
   /**
@@ -291,6 +291,23 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
             Scene.AGENT_STATISTICS,
             keyStarting("statistics-"),
             keyStarting("statistics-")));
+  }
+
+  /**
+   * The plan's pill over the composer, with the composer under it, and once pressed the right-hand
+   * panel's tabs, its Timeline (from the Progress card down) and the pill again, its button now
+   * closing the Timeline (ADR 0124).
+   */
+  private static List<Region> timeline() {
+    Finder body = around(text("Progress"), r -> r.height() > 300);
+    Finder tabs = around(text("Timeline"), r -> r.width() > 300 && r.height() < 60);
+    return List.of(
+        new Region("agent-plan-pill", Scene.AGENT_PLAN_PILL, key("plan-pill"), key("plan-pill")),
+        new Region("agent-plan-composer", Scene.AGENT_PLAN_PILL, key("composer"), key("composer")),
+        new Region("agent-timeline-tabs", Scene.AGENT_TIMELINE, tabs, tabs),
+        new Region("agent-timeline", Scene.AGENT_TIMELINE, body, body),
+        new Region(
+            "agent-timeline-pill", Scene.AGENT_TIMELINE, key("plan-pill"), key("plan-pill")));
   }
 
   /**

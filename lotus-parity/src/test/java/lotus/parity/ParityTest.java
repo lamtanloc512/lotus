@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.api.Node;
@@ -108,6 +109,9 @@ abstract class ParityTest {
    * each row's mark; {@link #AGENT_SIDEBAR_SEARCH} types in the search, {@link
    * #AGENT_SIDEBAR_FILTER} opens the filter menu, {@link #AGENT_SIDEBAR_PINNED} pins a row and
    * {@link #AGENT_SIDEBAR_HOVER} opens a row's menu from its hover buttons.
+   * <p>{@link #AGENT_PLAN_PILL} has the session shown report {@link Fixture#PLAN}, part done, so
+   * the plan's pill stands over the composer; {@link #AGENT_TIMELINE} presses the pill, which opens
+   * the right-hand panel on the Timeline (ADR 0124).
    */
   enum Scene {
     BASE,
@@ -150,7 +154,9 @@ abstract class ParityTest {
     AGENT_SIDEBAR_SEARCH,
     AGENT_SIDEBAR_FILTER,
     AGENT_SIDEBAR_PINNED,
-    AGENT_SIDEBAR_HOVER;
+    AGENT_SIDEBAR_HOVER,
+    AGENT_PLAN_PILL,
+    AGENT_TIMELINE;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -308,6 +314,9 @@ abstract class ParityTest {
     /** Opens the sidebar's search, or closes it. */
     abstract void search(boolean open);
 
+    /** Has the session shown report {@link Fixture#PLAN}. */
+    abstract void plan();
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -431,6 +440,8 @@ abstract class ParityTest {
           hoverLabel("Notes");
           clickLabel("More");
         }
+        case AGENT_PLAN_PILL -> plan();
+        case AGENT_TIMELINE -> clickKey("plan-pill");
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -451,7 +462,9 @@ abstract class ParityTest {
             AGENT_VIEW,
             AGENT_SIDEBAR_NEEDS,
             AGENT_SIDEBAR_NESTED,
-            AGENT_TEAM -> {}
+            AGENT_TEAM,
+            AGENT_PLAN_PILL,
+            AGENT_TIMELINE -> {}
         case AGENT_SIDEBAR_SEARCH -> search(false);
         case AGENT_SIDEBAR_FILTER -> key("escape");
         case AGENT_SIDEBAR_PINNED -> pin("Notes", false);
@@ -621,6 +634,11 @@ abstract class ParityTest {
     }
 
     @Override
+    void plan() {
+      app.send(PadParity.plan(app.state(), Fixture.PLAN)).settle();
+    }
+
+    @Override
     void runTask(String title, String line) {
       app.send(PadParity.run(title, root, line)).settle();
       long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -780,6 +798,12 @@ abstract class ParityTest {
     @Override
     void search(boolean open) {
       app.send(new SidebarMessage.Search(open)).settle();
+    }
+
+    @Override
+    void plan() {
+      var id = app.state().agent().session().id();
+      app.send(new AgentMessage.Event(id, new AgentEvent.Todos(Fixture.PLAN))).settle();
     }
 
     @Override

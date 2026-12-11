@@ -7,16 +7,21 @@ import java.util.Optional;
 import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 import lotus.api.Next;
 import lotus.api.Platform;
 import lotus.api.Program;
 import lotus.api.Result;
+import lotus.core.Size;
 import lotus.git.GitCli;
 import lotus.git.GitPort;
+import lotus.kit.Kit;
 import lotus.kit.Theme;
 import lotus.pad.agent.AgentPort;
 import lotus.pad.agent.Bots;
+import lotus.pad.agent.FilePreview;
 import lotus.pad.agent.SessionStore;
+import lotus.pad.agent.Timeline;
 import lotus.pad.lsp.LanguagePort;
 import lotus.process.ProcessPort;
 
@@ -234,5 +239,29 @@ public final class PadParity {
   /** What {@code store} keeps, listed as at launch, at the time its clock reads. */
   public static Pad.Msg listed(SessionStore store) throws IOException {
     return new Harness.StoredListed(Result.ok(new Harness.Stored(store.list(), store.now())));
+  }
+
+  /** The plan {@code todos} reported by the session shown, as its agent would. */
+  public static Pad.Msg plan(Pad.Model m, List<Todo> todos) {
+    return new Harness.Event(m.harness().session().id(), new AgentEvent.Todos(todos));
+  }
+
+  /**
+   * The Timeline's tab alone over {@code plan}, at the size the right panel gives it, folding as
+   * the panel does.
+   */
+  public static Program<FilePreview, Pad.Msg> timeline(Timeline plan, Theme theme, Size size) {
+    return Program.of(
+        FilePreview.EMPTY.showTimeline(),
+        (p, ui) ->
+            ui.stack(
+                ui.column(TimelineView.body(Optional.of(plan), p.folded(), new Kit<>(ui, theme)))
+                    .size(size.width(), size.height())),
+        (p, msg) -> Next.of(msg instanceof Harness.TimelineFold(var key) ? p.fold(key) : p));
+  }
+
+  /** Folds or opens task {@code key} of the Timeline alone. */
+  public static Pad.Msg fold(String key) {
+    return new Harness.TimelineFold(key);
   }
 }

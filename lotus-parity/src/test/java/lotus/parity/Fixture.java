@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import lotus.agent.AgentEvent;
 import lotus.agent.Session;
+import lotus.agent.Todo;
 
 /**
  * The folder both apps open: a small Java project in a git repository with one commit, then a
@@ -247,6 +248,52 @@ final class Fixture {
         new AgentEvent.Usage(84_200, 60_000, 5_100, 200_000),
         new AgentEvent.Approval(session, List.of("b3")));
   }
+
+  /**
+   * The plan the session shown reports in the Timeline's scenes: four tasks done, one active and
+   * two pending.
+   */
+  static final List<Todo> PLAN =
+      List.of(
+          new Todo("Map every call to the old payments client", Todo.State.DONE),
+          new Todo("Port PaymentsClient to the v2 API", Todo.State.DONE),
+          new Todo("Update Checkout to the new client", Todo.State.DONE),
+          new Todo("Map the new error codes", Todo.State.DONE),
+          new Todo("Cover refunds and retries with tests", Todo.State.ACTIVE),
+          new Todo("Remove the old client", Todo.State.PENDING),
+          new Todo("Review the change as a whole", Todo.State.PENDING));
+
+  /** The task of {@link #STEPPED} whose steps fold. */
+  static final String STEPPED_TASK = "Document text engine";
+
+  /**
+   * A task as both apps' Timelines take it: its key and title, state, note and steps. A session
+   * records no steps or notes yet, so the Timeline with steps is compared alone.
+   */
+  record Task(String title, Todo.State state, String note, List<Task> steps) {}
+
+  /** A plan whose first task has steps with notes, and whose others have none. */
+  static final List<Task> STEPPED =
+      List.of(
+          new Task(
+              STEPPED_TASK,
+              Todo.State.ACTIVE,
+              "",
+              List.of(
+                  new Task(
+                      "Read paragraphs from a .docx",
+                      Todo.State.DONE,
+                      "readDocument with five specs; the engine's suite is green.",
+                      List.of()),
+                  new Task(
+                      "Run-aware find and replace",
+                      Todo.State.ACTIVE,
+                      "Bold runs and spans across runs covered.",
+                      List.of()),
+                  new Task("Paragraph-scoped edit", Todo.State.PENDING, "", List.of()))),
+          new Task(
+              "Host tools read and edit", Todo.State.DONE, "Four tools registered.", List.of()),
+          new Task("Panel that lists and previews documents", Todo.State.PENDING, "", List.of()));
 
   /**
    * A new repository named {@code parity-demo} in a folder of its own under {@code <tmp>}: a run's

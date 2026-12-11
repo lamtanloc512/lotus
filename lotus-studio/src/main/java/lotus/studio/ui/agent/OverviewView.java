@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Optional;
 import lotus.agent.Session;
 import lotus.agent.Todo;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Role;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -17,13 +19,16 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.ContextUse;
-import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.domain.agent.TimelineMessage;
+import lotus.studio.domain.agent.TimelinePanel;
+import lotus.studio.domain.setup.SetupMessage;
 
 /**
- * The Agent view's right-hand panel, the session's overview: an Overview tab over the session in
- * numbers (how full the model's window is, its id, the model and effort, the mode, its requests and
- * tool calls, what it wrote, the files it changed) and, once it made one, its newest plan with each
- * step's mark. Pure view.
+ * The Agent view's right-hand panel, the session's overview: its tabs, the Overview and the
+ * Timeline ({@link TimelineView}, ADR 0124); the Overview shows the session in numbers (how full
+ * the model's window is, its id, the model and effort, the mode, its requests and tool calls, what
+ * it wrote, the files it changed) and, once it made one, its newest plan with each step's mark.
+ * Pure view.
  */
 public final class OverviewView {
 
@@ -39,24 +44,55 @@ public final class OverviewView {
     plan(session)
         .ifPresent(
             todos -> sections.add(section(k, "Plan", count(todos), steps(todos, k)).key("plan")));
-    var strip =
-        ui.row(
-                k.tab(
-                        k.tabIcon(Icons.LIST, true),
-                        "Overview",
-                        true,
-                        false,
-                        ui.row(),
-                        (Message) new WindowMessage.ShowRight())
-                    .key("overview"))
-            .gap(t.space(1))
-            .align(Align.CENTER)
-            .padding(Insets.symmetric(t.space(2), t.space(2)));
-    return ui.column(
-            strip.key("strip"),
-            k.separator().key("rule"),
-            ui.column(sections).scrollY().grow(1).height(0).clip().key("sections"))
+    boolean timeline = TimelinePanel.showsTimeline(s.agent(), session.id());
+    var body =
+        timeline
+            ? TimelineView.panel(s, k).grow(1).key("timeline")
+            : ui.column(sections).scrollY().grow(1).height(0).clip().key("sections");
+    return ui.column(strip(timeline, k).key("strip"), k.separator().key("rule"), body)
         .background(t.background());
+  }
+
+  /** The tabs, the Overview and the Timeline (ADR 0124), and the button that reads the setup. */
+  private static Node<Message> strip(boolean timeline, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var tabs =
+        List.<Node.Keyed<Message>>of(
+            k.tab(
+                    k.tabIcon(Icons.LIST, !timeline),
+                    "Overview",
+                    !timeline,
+                    false,
+                    ui.row(),
+                    (Message) new TimelineMessage.Overview())
+                .key("overview"),
+            k.tab(
+                    k.tabIcon(Icons.LIST_TREE, timeline),
+                    "Timeline",
+                    timeline,
+                    false,
+                    ui.row(),
+                    (Message) new TimelineMessage.Show())
+                .key("timeline"));
+    var reload =
+        k.iconButton(
+            Icons.REFRESH,
+            (Message) new SetupMessage.Reload(),
+            Kit.Size.XS,
+            "Read the plugins, servers, skills and commands from disk again");
+    return ui.row(
+            ui.row(tabs)
+                .wraps()
+                .gap(t.space(1))
+                .align(Align.CENTER)
+                .grow(1)
+                .access(Access.of(Role.TAB_LIST).label("Agent files"))
+                .key("tabs"),
+            reload.key("reload"))
+        .gap(t.space(1))
+        .align(Align.CENTER)
+        .padding(Insets.symmetric(t.space(2), t.space(2)));
   }
 
   /** A section: its head (a mark, its title and a count), then its body. */
