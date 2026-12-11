@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lotus.agent.Session;
+import lotus.agent.SessionCodec;
+import lotus.api.Result;
 
 /**
  * What the sessions are kept as, and what a folder brings back of them. Pure functions.
@@ -12,7 +14,8 @@ import lotus.agent.Session;
  * <p>Laws ({@code AgentRestoreLawsTest}): a session nothing was asked in is not written, and one
  * asked in is; the restored agent holds exactly the sessions given, in the order given, the one
  * shown, with the drafts of those sessions and of no other; a session made after a restore takes an
- * id no restored session has.
+ * id no restored session has; a session put away leaves the open ones and, once written, is among
+ * the kept ones with its title, while one at work or the last one stays.
  */
 public final class AgentRules {
 
@@ -80,6 +83,29 @@ public final class AgentRules {
       out.add(Session.start(id, mode));
     }
     return List.copyOf(out);
+  }
+
+  /**
+   * {@code a} with session {@code id}'s tab closed and its file kept, the folder {@code root}: it
+   * leaves the open sessions and, if it was ever written, joins the kept ones with its title, when
+   * it was written, its items and its changes, so History and the sidebar list it. One at work, the
+   * last one, or one not open gives {@code a} back.
+   */
+  public static Agent putAway(Agent a, String id, String root) {
+    var found = a.find(id);
+    if (found.isEmpty() || found.get().busy() || a.sessions().size() == 1) {
+      return a;
+    }
+    var s = found.get();
+    var closed = a.close(id);
+    var at = a.library().at(id);
+    if (at.isEmpty()) {
+      return closed;
+    }
+    var summary =
+        new SessionCodec.Summary(
+            id, s.title(), root, at.get(), s.items().size(), s.changes().size());
+    return closed.library(closed.library().keep(new SessionFile(id, Result.ok(summary))));
   }
 
   /**

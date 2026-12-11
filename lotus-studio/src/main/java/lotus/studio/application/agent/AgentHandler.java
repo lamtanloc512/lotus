@@ -91,6 +91,11 @@ public final class AgentHandler implements Handler<AgentMessage> {
       case AgentMessage.Select(var id) -> Next.of(s.agent(a.select(id)));
       case AgentMessage.Draft(var text) -> Next.of(s.agent(a.typed(text)));
       case AgentMessage.Close(var id) -> close(s, id);
+      case AgentMessage.PutAway(var id) ->
+          Next.of(
+              s.agent(AgentRules.putAway(a, id, s.folder().root().map(Path::toString).orElse(""))));
+      case AgentMessage.ShowBeside(var overview) ->
+          Next.of(s.agent(a.panels(a.panels().overview(overview))));
       case AgentMessage.Rename(var id) ->
           Next.of(
               s.agent(a.renaming(a.find(id).map(found -> new Agent.Renaming(id, found.title())))));

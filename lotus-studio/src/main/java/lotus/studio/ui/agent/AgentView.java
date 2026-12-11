@@ -13,6 +13,7 @@ import lotus.agent.Questions;
 import lotus.agent.Session;
 import lotus.agent.Todo;
 import lotus.agent.scope.AgentSettings;
+import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Color;
@@ -20,6 +21,7 @@ import lotus.api.FontWeight;
 import lotus.api.Icon;
 import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.api.Role;
 import lotus.api.ScrollAnchor;
 import lotus.api.Style;
 import lotus.kit.ChatLook;
@@ -134,13 +136,21 @@ public final class AgentView {
       return Optional.empty();
     }
     var t = k.theme();
+    var ui = k.ui();
     var id = s.agent().session().id();
     var panel =
-        k.ui()
-            .column(
+        s.agent().panels().overview()
+            ? ui.column(
                 header(s, k).key("agent-header"),
+                k.separator().key("rule"),
+                OverviewView.panel(s, k).grow(1).key("overview"))
+            : ui.column(
+                header(s, k).key("agent-header"),
+                k.separator().key("rule"),
                 transcript(s, k).key("transcript-" + id),
-                composer(s, k).key("composer"))
+                composer(s, k).key("composer"));
+    panel =
+        panel
             .width(s.agent().panels().beside())
             .shrinkTo(Panels.MIN)
             .background(t.background())
@@ -319,43 +329,94 @@ public final class AgentView {
     return k.modal(scrim, panel);
   }
 
-  /** Whose session it is, a pill per other session, Review and New Session. */
+  /** The most characters of a title a session tab shows; the tooltip has it whole. */
+  private static final int LONGEST = 24;
+
+  /**
+   * The row over the Editor view's agent panel: the open sessions as tabs (what each does now, its
+   * title, a close button that puts it away with its file kept), New Session, History, Review, and
+   * the choice between the shown session's conversation and its overview.
+   */
   private static Node<Message> header(Studio s, Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var a = s.agent();
+    boolean several = a.sessions().size() > 1;
     var pills = new ArrayList<Node.Keyed<Message>>();
-    if (a.sessions().size() > 1) {
-      for (var session : a.sessions()) {
-        pills.add(
-            k.segment(
-                    title(session),
-                    session.id().equals(a.session().id()),
-                    new AgentMessage.Select(session.id()))
-                .key(session.id()));
-      }
+    for (var session : a.sessions()) {
+      boolean shown = session.id().equals(a.session().id());
+      var tab = sessionTab(session, shown, several, k);
+      pills.add(
+          shown
+              ? tab.revealed().key("session-tab-" + session.id() + ":shown")
+              : tab.key("session-tab-" + session.id()));
     }
-    var first =
-        ui.row(
-                k.text("Agent", Type.SM).color(t.mutedForeground()).noWrap(),
-                k.text("/", Type.SM).color(t.border()),
-                k.text(title(a.session()), Type.SM).color(t.foreground()).maxLines(1).giveUp(1),
-                ui.spacer(),
-                k.iconButton(
+    var tabs =
+        ui.row(pills)
+            .gap(t.space(1))
+            .align(Align.CENTER)
+            .access(Access.of(Role.TAB_LIST).label("Sessions"))
+            .width(0)
+            .grow(1)
+            .scrollX()
+            .clip();
+    boolean overview = a.panels().overview();
+    var views =
+        k.segmented(
+            k.segment("Chat", !overview, (Message) new AgentMessage.ShowBeside(false)),
+            k.segment("Overview", overview, (Message) new AgentMessage.ShowBeside(true)));
+    return ui.row(
+            tabs.key("sessions"),
+            k.iconButton(Icons.PLUS, new AgentMessage.NewSession(), Kit.Size.SM, "New session")
+                .key("new"),
+            k.iconMenuButton(
+                    Icons.HISTORY,
+                    at -> new MenuMessage.Show(new ContextMenu.History(), at),
+                    Kit.Size.SM,
+                    "History")
+                .key("history"),
+            k.iconButton(
                     Icons.GIT_PULL_REQUEST,
                     new ReviewMessage.Open(a.session().id()),
-                    Kit.Size.XS,
-                    "Review the session's changes"),
-                k.iconButton(Icons.PLUS, new AgentMessage.NewSession(), Kit.Size.XS, "New session"))
-            .gap(t.space(2))
-            .align(Align.CENTER)
-            .height(t.space(11));
-    var head =
-        pills.isEmpty()
-            ? ui.column(first)
-            : ui.column(first, ui.row(pills).gap(t.space(1)).scrollX().clip())
-                .padding(Insets.of(0, 0, t.space(2), 0));
-    return head.padding(Insets.symmetric(0, t.space(4)));
+                    Kit.Size.SM,
+                    "Review the session's changes")
+                .key("review"),
+            ui.row().width(t.space(1)).key("gap"),
+            views.key("views"))
+        .gap(t.space(1))
+        .align(Align.CENTER)
+        .height(t.space(11))
+        .padding(Insets.symmetric(0, t.space(2)));
+  }
+
+  /**
+   * Session {@code s}'s tab: a spinner while it works, a pulsing dot while it waits for the user, a
+   * sparkle otherwise; its title cut at {@link #LONGEST}; and, when {@code closable} and it rests,
+   * a close button that puts it away, as a middle press does.
+   */
+  private static Node.Box<Message> sessionTab(
+      Session s, boolean shown, boolean closable, Kit<Message> k) {
+    var t = k.theme();
+    Node<Message> lead =
+        switch (s.phase()) {
+          case RUNNING -> k.tabSpinner();
+          case ASKING -> k.pulse(k.tabDot(t.warning()));
+          case IDLE -> k.tabIcon(Icons.SPARKLES, shown);
+        };
+    var full = title(s);
+    var cut =
+        full.codePointCount(0, full.length()) > LONGEST
+            ? full.substring(0, full.offsetByCodePoints(0, LONGEST - 1)) + "…"
+            : full;
+    boolean puts = closable && !s.busy();
+    Node<Message> trail =
+        puts
+            ? k.iconButton(Icons.X, new AgentMessage.PutAway(s.id()), Kit.Size.XS, "Close")
+            : k.ui().row();
+    var tab =
+        k.tab(lead, k.tabLabel(cut, shown).noWrap(), shown, trail, new AgentMessage.Select(s.id()))
+            .tooltip(full);
+    return puts ? tab.onMiddlePress(new AgentMessage.PutAway(s.id())) : tab;
   }
 
   // ---- the conversation -------------------------------------------------------------------------

@@ -123,9 +123,16 @@ chạy không cần hỏi, `domain.agent.Allowing`) và Toggle Right Panel (⌥�
 mà lượt của session đã chạy, dù thiết lập lúc đó ghi gì. Câu hỏi nhiều lựa chọn đã có cùng thẻ câu
 hỏi.
 
+Tab session và History (ADR [0124](../adr/0124-agent-view-navigation.vi.md), theo đó chúng không nằm
+trên title bar của Agent view): panel agent của Editor view hiện các session đang mở thành tab, bên
+cạnh là New Session, History, Review và Chat hoặc Overview; đóng một tab, bấm chuột giữa lên nó hay
+lệnh Close Session trong palette sẽ cất session đi mà vẫn giữ file (`AgentRules.putAway`), và History
+liệt kê các session đang mở, rồi các session được giữ theo ngày (`domain.agent.History`). Ảnh chụp:
+`studio-agent-history`, `studio-agent-beside-overview`.
+
 Còn lại: `claude mcp login` trong một tab terminal cho server mà `mcp_authenticate` không đăng nhập
 được, bản review cả session do agent viết, các lệnh palette cần phần việc riêng (Compact
 Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
-Preview), các tab session và History trên title bar của Agent view, và phần còn lại của tổng quan
-(sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh đã chạy, các thay đổi).
+Preview), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
+đã chạy, các thay đổi).
 

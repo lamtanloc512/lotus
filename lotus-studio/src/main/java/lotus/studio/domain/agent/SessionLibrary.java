@@ -82,6 +82,26 @@ public record SessionLibrary(List<SessionFile> kept, Map<String, Long> written, 
     return new SessionLibrary(files, times, now);
   }
 
+  /**
+   * With {@code file} among what the folder keeps, in its place newest first, as a session put away
+   * stays on disk; a file of the same id is replaced, and one that cannot be read changes nothing.
+   */
+  public SessionLibrary keep(SessionFile file) {
+    if (!file.summary().isOk()) {
+      return this;
+    }
+    var files = new ArrayList<SessionFile>(kept.size() + 1);
+    for (var f : kept) {
+      if (!f.id().equals(file.id())) {
+        files.add(f);
+      }
+    }
+    files.add(file);
+    var times = new HashMap<>(written);
+    times.merge(file.id(), file.saved(), Math::max);
+    return new SessionLibrary(SessionFile.newestFirst(files), times, now);
+  }
+
   /** When session {@code id} was last written, if it ever was. */
   public Optional<Long> at(String id) {
     return Optional.ofNullable(written.get(Objects.requireNonNull(id, "id")));

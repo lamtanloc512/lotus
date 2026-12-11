@@ -28,7 +28,7 @@ import net.jqwik.api.constraints.IntRange;
  */
 class ProjectSessionsLawsTest {
 
-  private static final long NOW = 1_764_759_071_000L;
+  static final long NOW = 1_764_759_071_000L;
 
   /** A kept file: its number, when it was written, and whether it can be read. */
   record Kept(int n, long ago, boolean readable) {}
@@ -68,7 +68,7 @@ class ProjectSessionsLawsTest {
   }
 
   /** The agent of {@code f}: its open sessions, then what its folder keeps listed. */
-  private static Agent agent(Folder f) {
+  static Agent agent(Folder f) {
     var sessions = new ArrayList<Session>();
     for (var o : f.open()) {
       sessions.add(Session.start("s" + o.n(), Session.Mode.ASK));

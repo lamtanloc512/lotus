@@ -40,4 +40,17 @@ class PanelsLawsTest {
     var p = Panels.OPENING.of(agentView, width);
     assertThat(p.of(agentView, p.of(agentView))).isSameAs(p);
   }
+
+  /**
+   * Law: setting a width keeps what the Editor view's panel shows, and choosing that keeps both.
+   */
+  @Property
+  void aWidthAndWhatThePanelShowsAreKeptApart(
+      @ForAll boolean agentView, @ForAll boolean overview, @ForAll int width) {
+    var p = Panels.OPENING.overview(overview);
+    assertThat(p.of(agentView, width).overview()).isEqualTo(overview);
+    var q = Panels.OPENING.of(agentView, width);
+    assertThat(q.overview(overview).of(agentView)).isEqualTo(q.of(agentView));
+    assertThat(q.overview(overview).of(!agentView)).isEqualTo(q.of(!agentView));
+  }
 }

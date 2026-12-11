@@ -96,6 +96,21 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
+  /**
+   * Session {@code id}'s tab closed, its file kept: it leaves the open sessions for History and the
+   * sidebar's kept ones. One at work, or the last one, stays.
+   */
+  record PutAway(String id) implements AgentMessage {
+    public PutAway {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /**
+   * The Editor view's agent panel showing the session's overview ({@code overview}) or its chat.
+   */
+  record ShowBeside(boolean overview) implements AgentMessage {}
+
   /** The next request running in {@code mode}. */
   record ModePicked(Session.Mode mode) implements AgentMessage {
     public ModePicked {

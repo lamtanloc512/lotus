@@ -230,7 +230,7 @@ public final class StudioCommands {
                     "Agent",
                     s ->
                         s.agent().sessions().size() > 1
-                            ? Optional.of(new AgentMessage.Close(s.agent().session().id()))
+                            ? Optional.of(new AgentMessage.PutAway(s.agent().session().id()))
                             : Optional.empty()),
                 Command.when(
                     "agent.model",

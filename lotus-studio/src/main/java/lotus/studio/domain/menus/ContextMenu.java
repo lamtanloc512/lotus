@@ -67,6 +67,12 @@ public record ContextMenu(Anchor at, Target target) {
   /** The Agent view sidebar's filter menu: All, Running, Needs me, Pinned. */
   public record SidebarFilter() implements Target {}
 
+  /**
+   * History, beside the session tabs: the open sessions, then those the folder keeps by day, then
+   * New Session.
+   */
+  public record History() implements Target {}
+
   /** The Agent view sidebar's Bots place: the bots, then New Bot. */
   public record SidebarBots() implements Target {}
 

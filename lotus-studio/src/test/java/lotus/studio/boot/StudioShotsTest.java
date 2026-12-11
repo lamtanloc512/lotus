@@ -334,7 +334,8 @@ class StudioShotsTest {
 
   /**
    * The agent's sessions brought back from the last launch: their tabs, the one shown with the
-   * transcript it had, and the request typed and not sent in its composer.
+   * transcript it had, and the request typed and not sent in its composer; then one put away and
+   * listed in History under the day it was written, and the panel showing the overview.
    */
   @Test
   void agentRestored() throws Exception {
@@ -369,11 +370,18 @@ class StudioShotsTest {
               .send(new AgentMessage.Draft("and the composer beside it"))
               .settle();
       left.key("mod-q").settle();
-      write(
-          out,
-          "studio-agent-restored",
-          Headless.start(programs.get(), WIDE, text, Platform.MAC).settle(),
-          text);
+      var right = Headless.start(programs.get(), WIDE, text, Platform.MAC).settle();
+      write(out, "studio-agent-restored", right, text);
+      right.send(new AgentMessage.NewSession()).settle();
+      right.send(new AgentMessage.PutAway("s4")).settle();
+      right
+          .send(new MenuMessage.Show(new ContextMenu.History(), anchor(right, "history")))
+          .settle();
+      right.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-history", right, text);
+      right.send(new MenuMessage.Close()).settle();
+      right.send(new AgentMessage.ShowBeside(true)).settle();
+      write(out, "studio-agent-beside-overview", right, text);
     }
   }
 

@@ -1,5 +1,6 @@
 package lotus.studio.ui.agent;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +10,8 @@ import lotus.kit.MenuEntry;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.History;
+import lotus.studio.domain.agent.SessionAge;
 import lotus.studio.domain.agent.SessionRows;
 import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.files.Panel;
@@ -18,8 +21,9 @@ import lotus.studio.domain.menus.MenuMessage;
 
 /**
  * The menus of the Agent view's sidebar (ADR 0124): a session row's (Rename or Open, Pin, Copy
- * Session ID, Delete with an alert), the filter menu, and the Bots place's. Picking a row closes
- * the menu ({@link MenuMessage.Pick}). Pure view.
+ * Session ID, Delete with an alert), the filter menu, and the Bots place's; and History, beside the
+ * session tabs of the Editor view's agent panel. Picking a row closes the menu ({@link
+ * MenuMessage.Pick}). Pure view.
  */
 public final class SidebarMenus {
 
@@ -66,6 +70,49 @@ public final class SidebarMenus {
       out.add(item(f.label(), new SidebarMessage.SetFilter(f)).checked(f == chosen));
     }
     return out;
+  }
+
+  /**
+   * History: the open sessions, newest first, each with what it does now and the shown one checked;
+   * then the latest {@link History#SHOWN} the folder keeps and are not open, by the day they were
+   * written in {@code zone}, each with its age, a pick opening it again; then New Session.
+   */
+  public static List<MenuEntry<Message>> history(Studio s, ZoneId zone) {
+    var a = s.agent();
+    var out = new ArrayList<MenuEntry<Message>>();
+    out.add(MenuEntry.header("Sessions"));
+    var shown = a.session().id();
+    var open = a.sessions();
+    for (int i = open.size() - 1; i >= 0; i--) {
+      var session = open.get(i);
+      var row =
+          item(session.title(), new AgentMessage.Select(session.id()))
+              .checked(session.id().equals(shown));
+      var now = state(session);
+      out.add(now.isEmpty() ? row : row.detail(now));
+    }
+    long clock = a.library().now();
+    for (var day : History.earlier(a, zone, History.SHOWN)) {
+      out.add(MenuEntry.separator());
+      out.add(MenuEntry.header(day.heading()));
+      for (var e : day.entries()) {
+        var age = SessionAge.of(clock, e.at());
+        var row = item(e.title(), new AgentMessage.Reopen(e.id()));
+        out.add(age.isEmpty() ? row : row.detail(age));
+      }
+    }
+    out.add(MenuEntry.separator());
+    out.add(item("New Session", new AgentMessage.NewSession()).icon(Icons.PLUS));
+    return out;
+  }
+
+  /** What session {@code s} does now, in a few words: working, waiting for you, its changes. */
+  static String state(Session s) {
+    return switch (s.phase()) {
+      case RUNNING -> "Working";
+      case ASKING -> "Waiting for you";
+      case IDLE -> s.changes().isEmpty() ? "" : s.changes().size() + " changed";
+    };
   }
 
   /** The Bots menu: New Bot, which waits for the bots to be built. */

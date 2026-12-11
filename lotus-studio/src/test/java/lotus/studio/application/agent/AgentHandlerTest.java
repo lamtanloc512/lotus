@@ -82,6 +82,27 @@ class AgentHandlerTest {
   }
 
   @Test
+  void aTabClosedKeepsItsFileAndNeverAsksADelete() {
+    var start = at(true, false);
+    var first = start.agent().session().id();
+    var studio = start.agent(start.agent().start());
+    studio = studio.agent(studio.agent().library(studio.agent().library().written(first, 1_000L)));
+    var next = handler.update(studio, new AgentMessage.PutAway(first));
+
+    assertThat(next.state().agent().find(first)).isEmpty();
+    assertThat(next.state().agent().library().kept()).anyMatch(f -> f.id().equals(first));
+    assertThat(asked(next)).isEmpty();
+  }
+
+  @Test
+  void theEditorViewsPanelShowsTheOverviewOrTheChat() {
+    var next = handler.update(at(true, false), new AgentMessage.ShowBeside(true));
+    assertThat(next.state().agent().panels().overview()).isTrue();
+    next = handler.update(next.state(), new AgentMessage.ShowBeside(false));
+    assertThat(next.state().agent().panels().overview()).isFalse();
+  }
+
+  @Test
   void readinessComesInAsAMessageSoItCanFollowASettingsChange() {
     var studio = at(false, false);
     var next = handler.update(studio, new AgentMessage.Readiness(true));

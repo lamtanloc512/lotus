@@ -125,9 +125,16 @@ without asking, `domain.agent.Allowing`) and Toggle Right Panel (⌥⌘B). An an
 the session's turn ran on, whatever the settings say by then. Questions with several answers were
 built with the question card.
 
+The session tabs and History (ADR [0124](../adr/0124-agent-view-navigation.md), which keeps them out
+of the Agent view's title bar): the Editor view's agent panel shows the open sessions as tabs, with
+New Session, History, Review and Chat or Overview beside them; closing a tab, a middle press on it or
+Close Session in the palette puts the session away with its file kept (`AgentRules.putAway`), and
+History lists the open sessions, then the kept ones by day (`domain.agent.History`). Shots:
+`studio-agent-history`, `studio-agent-beside-overview`.
+
 Left: `claude mcp login` in a terminal for a server `mcp_authenticate` cannot sign in, a review of
 the whole session written by the agent, the palette commands that need work of their own (Compact
 Conversation, Show What a Request Carries, New Session in a Worktree, Inline Assist, Close File
-Preview), the session tabs and History in the Agent view's title bar, and the rest of the overview
-(sub-agents, worktrees, bots, background tasks, Customize, the commands run, the changes).
+Preview), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
+the commands run, the changes).
 

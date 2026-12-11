@@ -1,6 +1,7 @@
 package lotus.studio.ui.menus;
 
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -68,6 +69,7 @@ public final class MenuView {
       case ContextMenu.SidebarRow r -> SidebarMenus.row(s, r);
       case ContextMenu.SidebarFilter f -> SidebarMenus.filter(s);
       case ContextMenu.SidebarBots b -> SidebarMenus.bots();
+      case ContextMenu.History h -> SidebarMenus.history(s, ZoneId.systemDefault());
       case ContextMenu.SettingChoice(var key) -> choices(s, key);
     };
   }
