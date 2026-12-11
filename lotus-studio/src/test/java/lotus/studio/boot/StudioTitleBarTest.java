@@ -22,10 +22,12 @@ import lotus.core.TextMeasurer;
 import lotus.desktop.WindowOptions.Titlebar;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
+import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.editor.Panes;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.window.Sidebars;
+import lotus.studio.domain.window.WindowMessage;
 import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.workspace.WorkspaceStore;
 import org.junit.jupiter.api.AfterEach;
@@ -170,5 +172,19 @@ class StudioTitleBarTest {
     app.down(mx, y).hover(side.x() + 20, y).up(side.x() + 20, y).settle();
     assertThat(app.state().sidebar()).isFalse();
     assertThat(keyed(app.laidOut().root(), "sidebar")).isNull();
+  }
+
+  @Test
+  void theSplitterWidensTheAgentViewsSidebar() {
+    var app = opened();
+    app.send(new WindowMessage.ShowAgent()).settle();
+    var side = keyed(app.laidOut().root(), "sidebar");
+    var split = keyed(app.laidOut().root(), "splitter");
+    float x = split.x() + split.width() / 2;
+    float y = split.y() + split.height() / 2;
+    app.down(x, y).hover(x + 100, y).up(x + 100, y).settle();
+    var wider = keyed(app.laidOut().root(), "sidebar");
+    assertThat(app.state().agent().sidebar()).isGreaterThan(Agent.SIDEBAR);
+    assertThat(wider.width()).isGreaterThan(side.width() + 50);
   }
 }
