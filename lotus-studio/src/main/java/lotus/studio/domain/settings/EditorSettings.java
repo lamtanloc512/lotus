@@ -1,5 +1,6 @@
 package lotus.studio.domain.settings;
 
+import lotus.studio.domain.syntax.Trees;
 import static lotus.studio.domain.settings.SettingsCatalog.choice;
 import static lotus.studio.domain.settings.SettingsCatalog.decimal;
 import static lotus.studio.domain.settings.SettingsCatalog.list;
@@ -148,6 +149,15 @@ final class EditorSettings {
             "Highlighting",
             "Colour brackets by depth",
             "Brackets that nest take" + " colours in turn, outside strings and comments.",
+            false));
+    out.add(
+        toggle(
+            Trees.SETTING,
+            e,
+            "Highlighting",
+            "Read code with Tree-sitter",
+            "Java is coloured, folded and selected by its syntax tree when Tree-sitter's"
+                + " libraries are installed; other languages keep their lexer.",
             false));
 
     out.add(
