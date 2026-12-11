@@ -6,6 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lotus.api.Axis;
 import lotus.api.Key;
 import lotus.api.Node;
 
@@ -55,8 +56,45 @@ public final class Binds {
     }
   }
 
-  /** A bind's value, the node it drew, and the binds inside that node. */
-  private record Drawn(Object value, Node<?> node, List<Map.Entry<NodeId, Drawn>> inside) {}
+  /** A bind's value, the node it drew, and the binds, splits and keyed binds inside that node. */
+  private record Drawn(Object value, Node<?> node, Inside inside) {}
+
+  /**
+   * What a drawn bind holds, by place: the binds, the splits and the keyed binds drawn inside it,
+   * at every depth, so a bind kept whole keeps them all for the next frame.
+   */
+  private record Inside(
+      List<Map.Entry<NodeId, Drawn>> binds,
+      List<Map.Entry<NodeId, Spread>> splits,
+      List<Map.Entry<NodeId, Node.Keyed<?>>> keyed) {
+
+    static final Inside NONE = new Inside(List.of(), List.of(), List.of());
+
+    Inside {
+      binds = List.copyOf(binds);
+      splits = List.copyOf(splits);
+      keyed = List.copyOf(keyed);
+    }
+  }
+
+  /** The binds, splits and keyed binds found while a bind is drawn. */
+  private static final class Gathered {
+    final List<Map.Entry<NodeId, Drawn>> binds = new ArrayList<>();
+    final List<Map.Entry<NodeId, Spread>> splits = new ArrayList<>();
+    final List<Map.Entry<NodeId, Node.Keyed<?>>> keyed = new ArrayList<>();
+
+    void addAll(Inside inside) {
+      binds.addAll(inside.binds());
+      splits.addAll(inside.splits());
+      keyed.addAll(inside.keyed());
+    }
+
+    Inside made() {
+      return binds.isEmpty() && splits.isEmpty() && keyed.isEmpty()
+          ? Inside.NONE
+          : new Inside(binds, splits, keyed);
+    }
+  }
 
   /**
    * What a split drew: its items and context, and per item its key and keyed child. Never changed
@@ -75,7 +113,8 @@ public final class Binds {
 
   /**
    * {@code tree} with its binds replaced, reusing what {@code last} drew for values that did not
-   * change.
+   * change. A lazy column's split ({@link lotus.api.Style#lazy}) is left in place: layout draws
+   * only the rows it places (ADR 0126).
    */
   public static <M> Resolved<M> resolve(Node<M> tree, Table last) {
     var walk = new Walk(last);
@@ -118,13 +157,21 @@ public final class Binds {
     };
   }
 
-  private static <M> Node<M> drawn(Node.Split<M> split, Object item) {
+  /** What {@code split} draws for {@code item}, checked to be neither keyed nor a split. */
+  static <M> Node<M> drawn(Node.Split<M> split, Object item) {
     var node =
         Objects.requireNonNull(split.render().apply(item, split.context()), "a split drew null");
     if (node instanceof Node.Keyed<M> || node instanceof Node.Split<M>) {
       throw new IllegalStateException("a split draws an unkeyed node that is not a split");
     }
     return node;
+  }
+
+  /** Whether {@code box} is a column whose first split layout draws row by row. */
+  static boolean lazy(Node.Box<?> box) {
+    return box.axis() == Axis.COLUMN
+        && box.style().lazy().orElse(false)
+        && !box.style().scrollsX();
   }
 
   private static <M> Node<M> rendered(Node.Bind<M> b) {
@@ -145,8 +192,7 @@ public final class Binds {
     private final Map<NodeId, Node.Keyed<?>> keyed =
         new HashMap<>(); // a keyed bind's key around what it drew
     private final Map<NodeId, Spread> splits = new HashMap<>();
-    private List<Map.Entry<NodeId, Drawn>>
-        inside; // the binds the bind being drawn holds, or null at the top
+    private Gathered inside; // what the bind being drawn holds, or null at the top
 
     Walk(Table last) {
       this.last = last;
@@ -189,6 +235,9 @@ public final class Binds {
               ? (Node.Keyed<M>) before
               : new Node.Keyed<>(key, out);
       keyed.put(id, made);
+      if (inside != null) {
+        inside.keyed.add(Map.entry(id, made));
+      }
       return made;
     }
 
@@ -201,10 +250,10 @@ public final class Binds {
         return (Node<M>) before.node();
       }
       var outer = inside;
-      inside = new ArrayList<>();
+      inside = new Gathered();
       try {
         var out = resolve(rendered(b), id);
-        var made = new Drawn(b.value(), out, List.copyOf(inside));
+        var made = new Drawn(b.value(), out, inside.made());
         inside = outer;
         put(id, made);
         return out;
@@ -213,17 +262,27 @@ public final class Binds {
       }
     }
 
+    /**
+     * Keeps the last frame's {@code d} at {@code id} with everything drawn inside it: its binds, its
+     * splits and its keyed binds, so the frame that draws it again reuses their rows and nodes.
+     */
     private void keep(NodeId id, Drawn d) {
       put(id, d);
-      for (var e : d.inside()) {
+      for (var e : d.inside().binds()) {
         drawn.put(e.getKey(), e.getValue());
+      }
+      for (var e : d.inside().splits()) {
+        splits.put(e.getKey(), e.getValue());
+      }
+      for (var e : d.inside().keyed()) {
+        keyed.put(e.getKey(), e.getValue());
       }
     }
 
     private void put(NodeId id, Drawn d) {
       drawn.put(id, d);
       if (inside != null) {
-        inside.add(Map.entry(id, d));
+        inside.binds.add(Map.entry(id, d));
         inside.addAll(d.inside());
       }
     }
@@ -276,7 +335,11 @@ public final class Binds {
                 : new Node.Keyed<>(keys[j], expand(drawn(split, item)));
         out.add(children[j]);
       }
-      splits.put(at, new Spread(items, split.context(), keys, children));
+      var spread = new Spread(items, split.context(), keys, children);
+      splits.put(at, spread);
+      if (inside != null) {
+        inside.splits.add(Map.entry(at, spread));
+      }
     }
 
     private <M> Node<M> box(Node.Box<M> box, NodeId id) {
@@ -287,8 +350,16 @@ public final class Binds {
       var children = box.children();
       List<Node<M>> out = null;
       int binds = drawn.size();
+      boolean lazy = lazy(box);
       for (int i = 0; i < children.size(); i++) {
         var child = children.get(i);
+        if (child instanceof Node.Split<M> split && lazy) {
+          lazy = false; // the first split of a lazy column is drawn by layout, row by row
+          if (out != null) {
+            out.add(split);
+          }
+          continue;
+        }
         if (child instanceof Node.Split<M> split) {
           if (out == null) {
             out = new ArrayList<>(children.size() + split.items().size());

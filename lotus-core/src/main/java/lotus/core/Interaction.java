@@ -237,10 +237,20 @@ public final class Interaction {
    *     new content
    * @param shownAt when it last moved (or appeared overflowing): auto-hiding scrollbars show from
    *     then
+   * @param anchor for a box that holds a lazy column, the row at the top of where it is going and
+   *     where that row stood in the layout it was chosen in: when a later layout puts the row
+   *     elsewhere, the offset moves by as much (ADR 0126)
    */
-  public record Scroll(Track track, boolean pinned, double shownAt) {
+  public record Scroll(
+      Track track, boolean pinned, double shownAt, Optional<Windows.Anchor> anchor) {
     public Scroll {
       Objects.requireNonNull(track, "track");
+      Objects.requireNonNull(anchor, "anchor");
+    }
+
+    /** Where a box with no lazy column is going. */
+    public Scroll(Track track, boolean pinned, double shownAt) {
+      this(track, pinned, shownAt, Optional.empty());
     }
   }
 
@@ -3920,7 +3930,13 @@ public final class Interaction {
     // at the end within half a pixel, or within half the range when it is that small (so the start
     // is not
     // the end too)
-    scroll.put(id, new Scroll(track, clamped >= max - Math.min(0.5f, max / 2), now));
+    scroll.put(
+        id,
+        new Scroll(
+            track,
+            clamped >= max - Math.min(0.5f, max / 2),
+            now,
+            old == null ? Optional.empty() : old.anchor()));
     return s.withScroll(scroll);
   }
 
@@ -5129,7 +5145,7 @@ public final class Interaction {
       scroll.put(
           key,
           was != null
-              ? new Scroll(was.track(), was.pinned(), s.now())
+              ? new Scroll(was.track(), was.pinned(), s.now(), was.anchor())
               : new Scroll(
                   Track.at(now),
                   !thumb.across() && now >= thumb.max() - Math.min(0.5f, thumb.max() / 2),
@@ -5553,8 +5569,10 @@ public final class Interaction {
       return next.withMotion(
           new Motion(now, last.colors(), caretSince, reduce, last.opacities(), stage));
     }
-    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end
+    // scrolling: forget boxes that are gone, keep targets in range, END boxes follow their end;
+    // a box with a lazy column keeps the row at its top where it was (ADR 0126)
     var boxes = Scrolling.boxes(laidOut);
+    var lazies = lazies(laidOut);
     var scroll = new HashMap<NodeId, Scroll>();
     boxes.forEach((id, box) -> {
       var across = next.scroll().get(Scrolling.across(id));
@@ -5576,12 +5594,26 @@ public final class Interaction {
       }
       var track = at.track();
       double shownAt = at.shownAt();
+      var anchor = at.anchor();
+      var lazy = lazies.get(id);
+      if (lazy != null) {
+        if (anchor.isPresent() && !(end && at.pinned())) {
+          var top = lazy.top(anchor.get());
+          if (top.isPresent()) {
+            track = shifted(track, top.getAsDouble() - anchor.get().top());
+          }
+        }
+        var chosen = lazy.anchorAt((float) Math.clamp(track.to(), 0, max));
+        if (chosen.isPresent()) {
+          anchor = chosen;
+        }
+      }
       double goal = end && at.pinned() ? max : Math.clamp(track.to(), 0, max);
       if (goal != track.to()) {
         track = reduce ? Track.at(goal) : track.with(now, SCROLL).retarget(now, goal);
         shownAt = now;
       }
-      scroll.put(id, new Scroll(track, at.pinned(), shownAt));
+      scroll.put(id, new Scroll(track, at.pinned(), shownAt, anchor));
     });
     for (var e : next.scroll().entrySet()) {
       var editor = Scrolling.glided(e.getKey());
@@ -5637,6 +5669,32 @@ public final class Interaction {
             next.hover(),
             placed);
     return synced;
+  }
+
+  /** The lazy columns of {@code laidOut}, by the scrolling box each is in; the first of a box. */
+  private static Map<NodeId, Windows.Placed> lazies(Measured<?> laidOut) {
+    Map<NodeId, Windows.Placed> out = null;
+    for (var w : laidOut.windows()) {
+      if (w.lazy()) {
+        if (out == null) {
+          out = new HashMap<>();
+        }
+        out.putIfAbsent(w.scroller(), w);
+      }
+    }
+    return out == null ? Map.of() : out;
+  }
+
+  /**
+   * {@code track} with everything it shows moved down by {@code by}: its start, its end and where
+   * it is now, its speed kept. What keeps a row still when the rows above it change height.
+   */
+  private static Track shifted(Track track, double by) {
+    if (Math.abs(by) < 0.01) {
+      return track;
+    }
+    return new Track(
+        track.from() + by, track.to() + by, track.velocity(), track.start(), track.spring());
   }
 
   /**

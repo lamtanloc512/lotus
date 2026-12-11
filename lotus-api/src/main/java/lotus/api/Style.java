@@ -70,6 +70,7 @@ public final class Style {
   private final String tooltip;
   private final Boolean selectable;
   private final Boolean windowed;
+  private final Boolean lazy;
   private final Boolean pans;
   private final Access access;
 
@@ -117,6 +118,7 @@ public final class Style {
     tooltip = b.tooltip;
     selectable = b.selectable;
     windowed = b.windowed;
+    lazy = b.lazy;
     pans = b.pans;
     access = b.access;
   }
@@ -181,6 +183,7 @@ public final class Style {
       if (other.tooltip != null) b.tooltip = other.tooltip;
       if (other.selectable != null) b.selectable = other.selectable;
       if (other.windowed != null) b.windowed = other.windowed;
+      if (other.lazy != null) b.lazy = other.lazy;
       if (other.pans != null) b.pans = other.pans;
       if (other.access != null)
         b.access = b.access == null ? other.access : b.access.combine(other.access);
@@ -729,6 +732,25 @@ public final class Style {
   }
 
   /**
+   * Whether a column draws and lays out only the rows near what its scrolling box shows: the rows
+   * of a {@link Node.Split} among its children are drawn, measured and placed only within one
+   * height of the scrolling box above and below the view (and around the row the split asks to
+   * reveal, {@link Node.Split#reveal}); every other row takes the height it had when last measured,
+   * or the mean of the rows measured so far, so a list of 50,000 items costs per frame what one of
+   * 500 does. The column takes the width it is offered, as a block does, and its rows never grow.
+   * Its other children are laid out as a column's. Not inherited; ignored by a row, a stack and a
+   * sideways-scrolling column; with no scrolling box around it, every row is drawn (ADR 0126).
+   */
+  public Style lazy(boolean value) {
+    return with(b -> b.lazy = value);
+  }
+
+  /** Whether a column draws only the rows near its view, if set. */
+  public Optional<Boolean> lazy() {
+    return Optional.ofNullable(lazy);
+  }
+
+  /**
    * A scrolling box that moves with the pointer: the button held down on it, or on anything inside
    * it that is not pressed, dragged or edited, and moved, scrolls it by as much the other way, like
    * a hand pushing a picture. A press that does not move is still a press, and a double press still
@@ -932,6 +954,7 @@ public final class Style {
         && Objects.equals(tooltip, s.tooltip)
         && Objects.equals(selectable, s.selectable)
         && Objects.equals(windowed, s.windowed)
+        && Objects.equals(lazy, s.lazy)
         && Objects.equals(pans, s.pans)
         && Objects.equals(access, s.access);
   }
@@ -982,6 +1005,7 @@ public final class Style {
         tooltip,
         selectable,
         windowed,
+        lazy,
         pans,
         access);
   }
@@ -1032,6 +1056,7 @@ public final class Style {
     append(b, "tooltip", tooltip);
     append(b, "selectable", selectable);
     append(b, "windowed", windowed);
+    append(b, "lazy", lazy);
     append(b, "pans", pans);
     append(b, "access", access);
     if (b.charAt(b.length() - 1) == ' ') {
@@ -1109,6 +1134,7 @@ public final class Style {
     String tooltip;
     Boolean selectable;
     Boolean windowed;
+    Boolean lazy;
     Boolean pans;
     Access access;
 
@@ -1158,6 +1184,7 @@ public final class Style {
       tooltip = s.tooltip;
       selectable = s.selectable;
       windowed = s.windowed;
+      lazy = s.lazy;
       pans = s.pans;
       access = s.access;
     }

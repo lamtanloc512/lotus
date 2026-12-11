@@ -297,6 +297,14 @@ public sealed interface Node<M>
       return style(Style.empty().windowed(true));
     }
 
+    /**
+     * This column drawing and placing only the rows of its split near what its scrolling box shows;
+     * see {@link Style#lazy}.
+     */
+    public Box<M> lazy() {
+      return style(Style.empty().lazy(true));
+    }
+
     /** Keeps this box moving by itself while on screen; see {@link Style#cycle}. */
     public Box<M> cycle(Cycle value) {
       return style(Style.empty().cycle(value));
@@ -2374,6 +2382,8 @@ public sealed interface Node<M>
    *     Object#equals}
    * @param redraws the items drawn again on every frame (a clock in them, say)
    * @param render draws an item; never returns a keyed node
+   * @param reveal the key of the row a {@link Style#lazy lazy} column draws and places wherever its
+   *     view is, so a row drawn {@link Box#revealed revealed} can be scrolled to; ignored elsewhere
    * @param <M> the message type
    */
   record Split<M>(
@@ -2381,7 +2391,8 @@ public sealed interface Node<M>
       Function<Object, ?> key,
       Object context,
       Predicate<Object> redraws,
-      BiFunction<Object, Object, Node<M>> render)
+      BiFunction<Object, Object, Node<M>> render,
+      Optional<Object> reveal)
       implements Node<M> {
 
     public Split {
@@ -2390,6 +2401,25 @@ public sealed interface Node<M>
       Objects.requireNonNull(context, "context");
       Objects.requireNonNull(redraws, "redraws");
       Objects.requireNonNull(render, "render");
+      Objects.requireNonNull(reveal, "reveal");
+    }
+
+    /** A split that asks no row to be revealed. */
+    public Split(
+        List<?> items,
+        Function<Object, ?> key,
+        Object context,
+        Predicate<Object> redraws,
+        BiFunction<Object, Object, Node<M>> render) {
+      this(items, key, context, redraws, render, Optional.empty());
+    }
+
+    /**
+     * This split with the row keyed {@code key} drawn and placed by a lazy column wherever its view
+     * is ({@link Style#lazy}): what lets the runtime scroll to a row it has not drawn.
+     */
+    public Split<M> reveal(Object key) {
+      return new Split<>(items, this.key, context, redraws, render, Optional.of(key));
     }
   }
 

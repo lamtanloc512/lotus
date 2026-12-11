@@ -612,7 +612,7 @@ public final class AccessTree {
           if (layer) {
             yield Role.DIALOG;
           }
-          if (style.windowed().orElse(false)) {
+          if (style.windowed().orElse(false) || style.lazy().orElse(false)) {
             yield Role.LIST;
           }
           if (member) {
