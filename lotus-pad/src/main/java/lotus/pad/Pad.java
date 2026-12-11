@@ -1354,6 +1354,7 @@ public final class Pad {
           Problems.Msg,
           Workbench.Msg,
           Decor.Msg,
+          Trees.Msg,
           Pictures.Msg,
           Runnables.Msg,
           TrajectoryView.Msg,
@@ -2265,6 +2266,7 @@ public final class Pad {
       case Tree.Msg t -> Tree.background(t);
       case Crumbs.Msg c -> Crumbs.background(c);
       case Decor.Msg d -> Decor.background(d);
+      case Trees.Msg _ -> true;
       case Problems.Msg o -> Problems.background(o);
       case Saves.Msg s -> Saves.background(s);
       case HotExit.Msg h -> HotExit.background(h);
@@ -2318,14 +2320,15 @@ public final class Pad {
                 msg,
                 Workbench.reveal(
                     m,
-                    Decor.follow(
-                        Outline.follow(
-                            Blame.follow(
-                                Changes.follow(
-                                    m, msg, Code.follow(m, msg, react(m, msg, env), env), env),
+                    Trees.follow(
+                        Decor.follow(
+                            Outline.follow(
+                                Blame.follow(
+                                    Changes.follow(
+                                        m, msg, Code.follow(m, msg, react(m, msg, env), env), env),
+                                    env),
                                 env),
-                            env),
-                        env)),
+                            env))),
                 env));
     next = Connect.carried(before, next, env);
     var folders = watched(next.state());
@@ -2684,6 +2687,7 @@ public final class Pad {
       case TrajectoryView.Msg x -> TrajectoryView.update(m, x);
       case StatisticsView.Msg x -> StatisticsView.update(m, x);
       case Decor.Msg x -> Decor.update(m, x, env);
+      case Trees.Msg x -> Trees.update(m, x);
       case Problems.Msg x -> Problems.update(m, x);
       case Saves.Msg x -> Saves.update(m, x, env);
       case HotExit.Msg x -> HotExit.update(m, x, env);

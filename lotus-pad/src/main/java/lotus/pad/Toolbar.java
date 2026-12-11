@@ -208,6 +208,8 @@ final class Toolbar {
     out.add(Menus.registered(m, "edit.add-next-match", "Select Next Occurrence"));
     out.add(Menus.registered(m, "edit.select-all-matches", "Select All Occurrences"));
     out.add(Menus.registered(m, "edit.select-line", "Select Line"));
+    out.add(Menus.registered(m, "edit.expand-selection", "Expand Selection"));
+    out.add(Menus.registered(m, "edit.shrink-selection", "Shrink Selection"));
     out.add(Menus.registered(m, "edit.add-caret-above", "Add Cursor Above"));
     out.add(Menus.registered(m, "edit.add-caret-below", "Add Cursor Below"));
     out.add(MenuEntry.separator());

@@ -46,6 +46,8 @@ public final class LspPolicy {
     SYMBOLS(Mode.EXPLICIT, ""),
     HINTS(Mode.EXPLICIT, ""),
     TOKENS(Mode.EXPLICIT, ""),
+    FOLDING(Mode.EXPLICIT, ""),
+    SELECTION(Mode.PASSIVE, ""),
     FORMAT(Mode.EXPLICIT, ""),
     RENAME(Mode.EXPLICIT, ""),
     ACTIONS(Mode.EXPLICIT, "Looking for quick fixes\u2026"),
