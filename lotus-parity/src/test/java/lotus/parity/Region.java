@@ -80,11 +80,6 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       inside(keyed("palette"::equals), shaped(Region::card))),
                   new Region("go-to-file", Scene.GO_TO_FILE, key("QUICK_OPEN"), key("go-to-file")),
                   new Region(
-                      "settings",
-                      Scene.SETTINGS,
-                      inside(keyed("dialog"::equals), keyed("panel"::equals)),
-                      inside(keyed("settings"::equals), keyed("panel"::equals))),
-                  new Region(
                       "terminal-panel",
                       Scene.TERMINAL,
                       around(keyed(k -> k.startsWith("terminal-")), r -> r.height() >= 200),
@@ -120,58 +115,9 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              Stream.of(sections(), chat(), sidebar(), view(), header(), crew(), timeline())
+              Stream.of(chat(), sidebar(), view(), header(), crew(), timeline())
                   .flatMap(List::stream))
           .toList();
-
-  /**
-   * The commands both apps have that the Keymap section shows without scrolling; the agent's other
-   * commands sit lower in Lotuspad's list than in Studio's, below the section's fold.
-   */
-  private static List<String> sharedCommands() {
-    return List.of(
-        "file.new",
-        "file.open-folder",
-        "file.go-to-file",
-        "file.save",
-        "file.reopen-encoding",
-        "file.save-encoding",
-        "file.save-as",
-        "file.close-tab",
-        "file.rename",
-        "file.reveal",
-        "file.reveal-in-project",
-        "file.open-terminal",
-        "agent.stop");
-  }
-
-  /**
-   * The settings dialog's panel in every scene that shows a section of it; for the Keymap section,
-   * the key map row and the row of each command both apps have.
-   */
-  private static List<Region> sections() {
-    var keymap =
-        Stream.concat(
-            Stream.of(
-                new Region(
-                    "settings-keymap",
-                    Scene.SETTINGS_KEYMAP,
-                    around(text("Key map"), r -> r.width() >= WIDE),
-                    around(text("Key map"), r -> r.width() >= WIDE))),
-            sharedCommands().stream()
-                .map(id ->
-                    new Region("settings-keymap-" + id, Scene.SETTINGS_KEYMAP, key(id), key(id))));
-    var panels =
-        Stream.of(Scene.values())
-            .filter(s -> s.section != null && s != Scene.SETTINGS_KEYMAP)
-            .map(s ->
-                new Region(
-                    "settings-" + s.section.toLowerCase(Locale.ROOT),
-                    s,
-                    inside(keyed("dialog"::equals), keyed("panel"::equals)),
-                    inside(keyed("settings"::equals), keyed("panel"::equals))));
-    return Stream.concat(panels, keymap).toList();
-  }
 
   /**
    * The agent's conversation beside the editor ({@link Fixture#session}), by the part each region

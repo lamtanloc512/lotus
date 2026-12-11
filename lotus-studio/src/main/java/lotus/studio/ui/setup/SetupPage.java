@@ -19,6 +19,7 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.ui.settings.Actions;
 
 /**
  * Settings › Skills &amp; MCP (ADR 0082): every MCP server, plugin, skill, command and subagent the
@@ -142,11 +143,11 @@ public final class SetupPage {
           .align(Align.CENTER);
     }
     var check =
-        k.button(
+        Actions.button(
+                k,
+                Icons.REFRESH,
                 signIns.knows() ? "Check again" : "Check sign-ins",
-                (Message) new SetupMessage.CheckSignIns(),
-                Kit.Variant.GHOST,
-                Kit.Size.XS)
+                (Message) new SetupMessage.CheckSignIns())
             .key("check");
     var waiting = signIns.waiting();
     if (waiting.isEmpty()) {
@@ -197,20 +198,16 @@ public final class SetupPage {
       return ui.row(
               k.spinner(12, t.mutedForeground()).key("spin"),
               k.text("Signing in to " + w.server() + "…", Type.XS).color(t.mutedForeground()),
-              k.button(
-                      "Cancel",
-                      (Message) new SetupMessage.CancelSignIn(w.server()),
-                      Kit.Variant.GHOST,
-                      Kit.Size.XS)
+              Actions.button(k, "Cancel", (Message) new SetupMessage.CancelSignIn(w.server()))
                   .key("cancel"))
           .gap(t.space(1.5f))
           .align(Align.CENTER);
     }
-    return k.button(
+    return Actions.button(
+        k,
+        Icons.ARROW_RIGHT,
         "Sign in to " + w.server(),
-        (Message) new SetupMessage.SignIn(w.server(), reach(u, w.server())),
-        Kit.Variant.SECONDARY,
-        Kit.Size.XS);
+        (Message) new SetupMessage.SignIn(w.server(), reach(u, w.server())));
   }
 
   /**
@@ -241,21 +238,13 @@ public final class SetupPage {
                 new SetupMessage.ScopePicked(true)));
     var buttons = new ArrayList<Node.Keyed<Message>>();
     buttons.add(
-        k.button(
-                "Add MCP server",
-                (Message) new SetupMessage.Add(),
-                Kit.Variant.SECONDARY,
-                Kit.Size.SM)
+        Actions.button(k, Icons.PLUS, "Add MCP server", (Message) new SetupMessage.Add())
             .key("add"));
     buttons.add(
-        k.button(
-                "Import again",
-                (Message) new SetupMessage.AskImport(),
-                Kit.Variant.SECONDARY,
-                Kit.Size.SM)
+        Actions.button(k, Icons.REFRESH, "Import again", (Message) new SetupMessage.AskImport())
             .key("import"));
     buttons.add(
-        k.button("Reload", (Message) new SetupMessage.Reload(), Kit.Variant.GHOST, Kit.Size.SM)
+        Actions.button(k, Icons.REFRESH, "Reload", (Message) new SetupMessage.Reload())
             .key("reload"));
     return ui.row(
             scope.key("scope"),
@@ -316,11 +305,7 @@ public final class SetupPage {
     var end = new ArrayList<Node.Keyed<Message>>();
     if (u.scope() == Setup.Scope.PROJECT && u.own(e.item(), Target.LOTUS)) {
       end.add(
-          k.button(
-                  "Inherit",
-                  (Message) new SetupMessage.Inherit(e.item()),
-                  Kit.Variant.GHOST,
-                  Kit.Size.XS)
+          Actions.button(k, "Inherit", (Message) new SetupMessage.Inherit(e.item()))
               .key("inherit"));
     }
     boolean writable = e.item().kind() == Item.Kind.MCP && Setup.writable(e).isPresent();

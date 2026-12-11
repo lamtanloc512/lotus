@@ -4,11 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import lotus.agent.scope.AgentSettings;
 import lotus.api.Align;
-import lotus.api.FontWeight;
-import lotus.api.Insets;
 import lotus.api.Node;
+import lotus.kit.Icons;
 import lotus.kit.Kit;
-import lotus.kit.Type;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Model;
@@ -35,17 +33,16 @@ final class AiSection {
     var ai = page.ai();
     var known = ai.of(p);
     boolean asking = ai.asking().contains(p);
-    var out = new ArrayList<Node<Message>>();
-    out.add(heading(Access.name(p), k));
+    var rows = new ArrayList<Node<Message>>();
     if (Access.commandLine(p)) {
-      out.addAll(program(p, known.orElse(null), asking, k));
+      rows.addAll(program(p, known.orElse(null), asking, k));
     } else {
-      out.addAll(keyed(p, known.orElse(null), asking, ai.key(), k));
+      rows.addAll(keyed(p, known.orElse(null), asking, ai.key(), k));
     }
     known
         .filter(a -> !asking && !a.models().isEmpty())
-        .ifPresent(a -> out.add(models(a, Model.of(s.inUse()).model(), k)));
-    return out;
+        .ifPresent(a -> rows.add(models(a, Model.of(s.inUse()).model(), k)));
+    return List.of(Actions.heading(k, Access.name(p), false), Actions.card(k, rows));
   }
 
   /** The most models offered as buttons; the rest are typed in the Model field. */
@@ -107,11 +104,8 @@ final class AiSection {
               name + " is not installed. Install it with: " + Access.install(p),
               k.ui()
                   .row(
-                      k.button(
-                          "Install",
-                          (Message) new AiMessage.Install(p),
-                          Kit.Variant.SECONDARY,
-                          Kit.Size.SM),
+                      Actions.button(
+                          k, Icons.ARROW_DOWN, "Install", (Message) new AiMessage.Install(p)),
                       check(p, k))
                   .gap(k.theme().space(1))));
       return out;
@@ -133,8 +127,7 @@ final class AiSection {
             k,
             "Account",
             a.account().isBlank() ? name + " did not say." : a.account(),
-            k.button(
-                "Sign in", (Message) new AiMessage.SignIn(p), Kit.Variant.SECONDARY, Kit.Size.SM)));
+            Actions.button(k, Icons.ARROW_RIGHT, "Sign in", (Message) new AiMessage.SignIn(p))));
     return out;
   }
 
@@ -155,11 +148,11 @@ final class AiSection {
                 + " itself, with your OpenCode Console account: the page opens in your browser,"
                 + " and Lotus Studio never sees the account's keys. OpenCode reads its own MCP"
                 + " servers and skills.",
-            k.button(
+            Actions.button(
+                k,
+                Icons.ARROW_RIGHT,
                 in ? "Sign in again" : "Sign in to OpenCode",
-                (Message) new AiMessage.SignIn(p),
-                in ? Kit.Variant.GHOST : Kit.Variant.SECONDARY,
-                Kit.Size.SM)),
+                (Message) new AiMessage.SignIn(p))),
         SettingsView.row(
             k,
             "Providers",
@@ -167,11 +160,8 @@ final class AiSection {
                 + " OpenCode: "
                 + Access.signIn(p)
                 + ", in a terminal.",
-            k.button(
-                "Add a provider",
-                (Message) new AiMessage.OpenCodeProviders(),
-                Kit.Variant.GHOST,
-                Kit.Size.SM)));
+            Actions.button(
+                k, Icons.PLUS, "Add a provider", (Message) new AiMessage.OpenCodeProviders())));
   }
 
   private static List<Node<Message>> keyed(
@@ -196,12 +186,10 @@ final class AiSection {
                 name + " API key")
             .onKey("enter", (Message) new AiMessage.SaveKey(p));
     var buttons = new ArrayList<Node.Keyed<Message>>();
-    buttons.add(
-        k.button("Save", (Message) new AiMessage.SaveKey(p), Kit.Variant.SECONDARY, Kit.Size.SM)
-            .key("save"));
+    buttons.add(Actions.button(k, "Save", (Message) new AiMessage.SaveKey(p)).key("save"));
     if (a != null && !a.key().isEmpty()) {
       buttons.add(
-          k.button("Forget", (Message) new AiMessage.ForgetKey(p), Kit.Variant.GHOST, Kit.Size.SM)
+          Actions.button(k, Icons.TRASH, "Forget", (Message) new AiMessage.ForgetKey(p))
               .key("forget"));
     }
     out.add(
@@ -221,15 +209,6 @@ final class AiSection {
   }
 
   private static Node<Message> check(AgentSettings.Provider p, Kit<Message> k) {
-    return k.button(
-        "Check again", (Message) new AiMessage.Check(p), Kit.Variant.GHOST, Kit.Size.SM);
-  }
-
-  private static Node<Message> heading(String provider, Kit<Message> k) {
-    var t = k.theme();
-    return k.ui()
-        .column(
-            k.text(provider, Type.XS).fontWeight(FontWeight.SEMI_BOLD).color(t.mutedForeground()))
-        .padding(Insets.of(t.space(5), 0, t.space(1), 0));
+    return Actions.button(k, Icons.REFRESH, "Check again", (Message) new AiMessage.Check(p));
   }
 }

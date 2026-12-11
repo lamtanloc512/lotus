@@ -32,7 +32,7 @@ final class ServersPage {
     var installs = s.lsp().installs();
     boolean auto = installs.inventory().autoInstall();
     var out = new ArrayList<Node<Message>>();
-    out.add(
+    var first =
         SettingsView.row(
             k,
             "Install built-in servers automatically",
@@ -40,15 +40,14 @@ final class ServersPage {
                 + " no server is found, Lotus Studio downloads one into ~/.lotus-studio/servers and"
                 + " starts it with its own Java.",
             k.toggle(
-                auto,
-                new ServersMessage.SetAuto(!auto),
-                "Install built-in servers automatically")));
+                auto, new ServersMessage.SetAuto(!auto), "Install built-in servers automatically"));
+    out.add(Actions.card(k, List.of(first)));
+    out.add(Actions.heading(k, "Languages", false));
     var rows = ServerRows.rows(installs);
     if (rows.isEmpty()) {
       out.add(k.text("Looking at what is installed…", Type.SM).color(k.theme().mutedForeground()));
-    }
-    for (var r : rows) {
-      out.add(serverRow(r, k));
+    } else {
+      out.add(Actions.card(k, rows.stream().map(r -> serverRow(r, k)).toList()));
     }
     return out;
   }
@@ -61,23 +60,22 @@ final class ServersPage {
       switch (a) {
         case INSTALL ->
             buttons.add(
-                k.button(
+                Actions.button(
+                        k,
+                        Icons.ARROW_DOWN,
                         "Install",
-                        (Message) new ServersMessage.Install(r.id()),
-                        Kit.Variant.SECONDARY,
-                        Kit.Size.SM)
+                        (Message) new ServersMessage.Install(r.id()))
                     .key("install"));
         case UPDATE ->
             buttons.add(
-                k.button(
-                        "Update",
-                        (Message) new ServersMessage.Install(r.id()),
-                        Kit.Variant.SECONDARY,
-                        Kit.Size.SM)
+                Actions.button(
+                        k, Icons.REFRESH, "Update", (Message) new ServersMessage.Install(r.id()))
                     .key("update"));
         case REMOVE ->
             buttons.add(
-                k.button(
+                Actions.button(
+                        k,
+                        Icons.TRASH,
                         "Remove",
                         (Message)
                             new PanelMessage.Ask(
@@ -86,17 +84,15 @@ final class ServersPage {
                                     "Its files are deleted; Lotus Studio fetches it again when you"
                                         + " ask.",
                                     "Remove",
-                                    new ServersMessage.Remove(r.id()))),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM)
+                                    new ServersMessage.Remove(r.id()))))
                     .key("remove"));
         case COPY ->
             buttons.add(
-                k.button(
+                Actions.button(
+                        k,
+                        Icons.COPY,
                         "Copy command",
-                        (Message) new PanelMessage.Copy(r.command().orElse("")),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM)
+                        (Message) new PanelMessage.Copy(r.command().orElse("")))
                     .key("copy"));
       }
     }

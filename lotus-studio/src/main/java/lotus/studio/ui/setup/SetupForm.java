@@ -21,6 +21,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.setup.McpDraft;
 import lotus.studio.domain.setup.Setup;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.ui.settings.Actions;
 
 /**
  * The MCP server dialog drawn over the Settings page, as Lotuspad draws it: a Paste field that
@@ -120,9 +121,7 @@ public final class SetupForm {
     var buttons = new ArrayList<Node.Keyed<Message>>();
     buttons.add(ui.spacer().key("space"));
     buttons.add(
-        k.button(
-                "Cancel", (Message) new SetupMessage.CancelImport(), Kit.Variant.GHOST, Kit.Size.SM)
-            .key("cancel"));
+        Actions.button(k, "Cancel", (Message) new SetupMessage.CancelImport()).key("cancel"));
     if (!plan.copy().isEmpty()) {
       buttons.add(
           k.button(
@@ -422,11 +421,11 @@ public final class SetupForm {
     }
     rows.add(
         ui.row(
-                k.button(
+                Actions.button(
+                    k,
+                    Icons.PLUS,
                     local ? "Add variable" : "Add header",
-                    (Message) new SetupMessage.AddVariable(),
-                    Kit.Variant.GHOST,
-                    Kit.Size.XS),
+                    (Message) new SetupMessage.AddVariable()),
                 ui.spacer(),
                 k.text(
                         "Secrets are masked and kept in "
@@ -639,14 +638,9 @@ public final class SetupForm {
     boolean done = form.done();
     Node<Message> go =
         form.testing()
-            ? k.button(
-                "Testing…", (Message) new SetupMessage.Save(), Kit.Variant.SECONDARY, Kit.Size.SM)
+            ? Actions.button(k, "Testing…", (Message) new SetupMessage.Save())
             : form.saving()
-                ? k.button(
-                    "Saving…",
-                    (Message) new SetupMessage.Save(),
-                    Kit.Variant.SECONDARY,
-                    Kit.Size.SM)
+                ? Actions.button(k, "Saving…", (Message) new SetupMessage.Save())
                 : k.button(
                     done ? "Done" : form.editing().isPresent() ? "Save" : "Add",
                     (Message) new SetupMessage.Save(),
@@ -655,18 +649,11 @@ public final class SetupForm {
     var row = new ArrayList<Node.Keyed<Message>>();
     row.add(ui.spacer().key("space"));
     if (!done) {
-      row.add(
-          k.button("Cancel", (Message) new SetupMessage.Cancel(), Kit.Variant.GHOST, Kit.Size.SM)
-              .key("cancel"));
+      row.add(Actions.button(k, "Cancel", (Message) new SetupMessage.Cancel()).key("cancel"));
     }
     if (form.failed() && !form.saving()) {
       row.add(
-          k.button(
-                  "Save anyway",
-                  (Message) new SetupMessage.SaveAnyway(),
-                  Kit.Variant.OUTLINE,
-                  Kit.Size.SM)
-              .key("anyway"));
+          Actions.button(k, "Save anyway", (Message) new SetupMessage.SaveAnyway()).key("anyway"));
     }
     row.add(go.key("go"));
     return ui.row(row).gap(t.space(2)).align(Align.CENTER);

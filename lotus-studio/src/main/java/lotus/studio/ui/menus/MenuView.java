@@ -26,6 +26,7 @@ import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.panes.PanesMessage;
 import lotus.studio.domain.search.FindRules;
 import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
 import lotus.studio.ui.agent.AgentView;
@@ -67,7 +68,25 @@ public final class MenuView {
       case ContextMenu.SidebarRow r -> SidebarMenus.row(s, r);
       case ContextMenu.SidebarFilter f -> SidebarMenus.filter(s);
       case ContextMenu.SidebarBots b -> SidebarMenus.bots();
+      case ContextMenu.SettingChoice(var key) -> choices(s, key);
     };
+  }
+
+  /** A setting's choices, the one in use checked; picking one sets it. */
+  private static List<MenuEntry<Message>> choices(Studio s, String key) {
+    var out = new ArrayList<MenuEntry<Message>>();
+    SettingsCatalog.find(key)
+        .ifPresent(x -> {
+          if (x.control() instanceof Setting.Choice c) {
+            var now = x.value(s.inUse());
+            for (var o : c.options()) {
+              out.add(
+                  item(o.label(), new SettingsMessage.Set(key, o.value()))
+                      .checked(o.value().equals(now)));
+            }
+          }
+        });
+    return out;
   }
 
   private static List<MenuEntry<Message>> text(Studio s) {

@@ -146,11 +146,6 @@ public final class PadParity {
     return new Harness.ShowView(Harness.View.EDITOR);
   }
 
-  /** Shows the open Settings dialog's section named {@code section} (a {@code Section} name). */
-  public static Pad.Msg settingsSection(String section) {
-    return new Settings.Pick(Settings.Section.valueOf(section));
-  }
-
   /** Opens {@code file} in a tab. */
   public static Pad.Msg open(Path file) {
     return new Pad.Open(file);

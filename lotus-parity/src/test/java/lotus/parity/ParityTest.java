@@ -47,8 +47,6 @@ import lotus.studio.domain.agent.SidebarMessage;
 import lotus.studio.domain.editor.EditorMessage;
 import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.search.ProjectSearchMessage;
-import lotus.studio.domain.settings.Setting;
-import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.terminal.TermTab;
 import lotus.studio.domain.terminal.TerminalMessage;
 import lotus.studio.domain.window.WindowMessage;
@@ -113,12 +111,14 @@ abstract class ParityTest {
    * {@link #AGENT_MORE} open the header's popovers by their buttons, {@link #AGENT_SUBAGENT} shows
    * Bo's own conversation, read-only, and {@link #AGENT_TRAJECTORY} and {@link #AGENT_STATISTICS}
    * its other tabs (ADR 0124).
+   *
    * <p>The sidebar's scenes of ADR 0124 follow: {@link #AGENT_SIDEBAR_NEEDS} seeds {@link
    * Fixture#CREW} into both apps, the shown session staying the same, so Needs you lists the one
    * that waits; {@link #AGENT_SIDEBAR_NESTED} compares the started sessions under their parent and
    * each row's mark; {@link #AGENT_SIDEBAR_SEARCH} types in the search, {@link
    * #AGENT_SIDEBAR_FILTER} opens the filter menu, {@link #AGENT_SIDEBAR_PINNED} pins a row and
    * {@link #AGENT_SIDEBAR_HOVER} opens a row's menu from its hover buttons.
+   *
    * <p>{@link #AGENT_PLAN_PILL} has the session shown report {@link Fixture#PLAN}, part done, so
    * the plan's pill stands over the composer; {@link #AGENT_TIMELINE} presses the pill, which opens
    * the right-hand panel on the Timeline (ADR 0124).
@@ -131,7 +131,6 @@ abstract class ParityTest {
     GO_TO_LINE,
     PALETTE,
     GO_TO_FILE,
-    SETTINGS,
     TERMINAL,
     GIT,
     UNTITLED,
@@ -141,15 +140,6 @@ abstract class ParityTest {
     EXPAND_SELECTION,
     SEARCH_FILTERS,
     SPLIT,
-    SETTINGS_APPEARANCE("APPEARANCE"),
-    SETTINGS_KEYMAP("KEYMAP"),
-    SETTINGS_EDITOR("EDITOR"),
-    SETTINGS_SERVERS("SERVERS"),
-    SETTINGS_SEARCH("SEARCH"),
-    SETTINGS_WINDOW("WINDOW"),
-    SETTINGS_PANELS("PANELS"),
-    SETTINGS_TERMINAL("TERMINAL"),
-    SETTINGS_GIT("GIT"),
     AGENT_CHAT,
     AGENT_CHAT_OPEN,
     AGENT_CHAT_FOLDED,
@@ -169,18 +159,7 @@ abstract class ParityTest {
     AGENT_SIDEBAR_PINNED,
     AGENT_SIDEBAR_HOVER,
     AGENT_PLAN_PILL,
-    AGENT_TIMELINE;
-
-    /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
-    final String section;
-
-    Scene() {
-      this(null);
-    }
-
-    Scene(String section) {
-      this.section = section;
-    }
+    AGENT_TIMELINE
   }
 
   @Test
@@ -292,9 +271,6 @@ abstract class ParityTest {
     /** Opens {@code file} of the fixture in the editor. */
     abstract void open(String file);
 
-    /** Shows the open Settings dialog's {@code section}. */
-    abstract void settings(String section);
-
     /** Types {@code include} and {@code exclude} into the Search page's file filters. */
     abstract void filters(String include, String exclude);
 
@@ -318,6 +294,7 @@ abstract class ParityTest {
 
     /** Shows the session shown's own conversation again. */
     abstract void root();
+
     /**
      * Seeds {@link Fixture#CREW}: each session opened as it stands, the started ones said to be
      * their parent's, the session shown before shown again, then the replied one's turn ended.
@@ -420,7 +397,6 @@ abstract class ParityTest {
         }
         case PALETTE -> key("mod-shift-p");
         case GO_TO_FILE -> key("mod-p");
-        case SETTINGS -> key("mod-comma");
         case TERMINAL -> runTask("parity", Fixture.TASK);
         case GIT -> key("ctrl-shift-g");
         case UNTITLED -> key("mod-n");
@@ -474,10 +450,6 @@ abstract class ParityTest {
         }
         case AGENT_PLAN_PILL -> plan();
         case AGENT_TIMELINE -> clickKey("plan-pill");
-        default -> {
-          key("mod-comma");
-          settings(scene.section);
-        }
       }
       quiet();
     }
@@ -519,8 +491,7 @@ abstract class ParityTest {
           filters("", "");
           key("mod-shift-e");
         }
-        case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, SETTINGS, PROJECT_PICKER, BRANCH_PICKER ->
-            key("escape");
+        case FIND, GO_TO_LINE, PALETTE, GO_TO_FILE, PROJECT_PICKER, BRANCH_PICKER -> key("escape");
         case TERMINAL -> key("ctrl-backquote");
         case GIT -> key("mod-shift-e");
         default -> key("escape");
@@ -574,11 +545,6 @@ abstract class ParityTest {
         app.settle().advance(Duration.ofMillis(250)).settle();
         pause();
       }
-    }
-
-    @Override
-    void settings(String section) {
-      app.send(PadParity.settingsSection(section)).settle();
     }
 
     @Override
@@ -727,11 +693,6 @@ abstract class ParityTest {
         app.send(m);
       }
       app.settle();
-    }
-
-    @Override
-    void settings(String section) {
-      app.send(new SettingsMessage.Pick(Setting.Section.valueOf(section))).settle();
     }
 
     @Override

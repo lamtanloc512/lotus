@@ -69,4 +69,11 @@ public record ContextMenu(Anchor at, Target target) {
 
   /** The Agent view sidebar's Bots place: the bots, then New Bot. */
   public record SidebarBots() implements Target {}
+
+  /** The choices of the setting kept under {@code key}, from its row on the Settings page. */
+  public record SettingChoice(String key) implements Target {
+    public SettingChoice {
+      Objects.requireNonNull(key, "key");
+    }
+  }
 }

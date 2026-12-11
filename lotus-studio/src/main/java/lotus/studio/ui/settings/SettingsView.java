@@ -24,6 +24,8 @@ import lotus.studio.domain.commands.Command;
 import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.extensions.Listing;
+import lotus.studio.domain.menus.ContextMenu;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsCatalog;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -110,6 +112,9 @@ public final class SettingsView {
     var t = k.theme();
     var nav = new ArrayList<Node.Keyed<Message>>();
     for (var section : Setting.Section.values()) {
+      if (opensGroup(section)) {
+        nav.add(ui.row().height(t.space(3)).key("gap-" + section.name()));
+      }
       nav.add(
           k.sidebarItem(
                   k.icon(icon(section), 15),
@@ -138,25 +143,32 @@ public final class SettingsView {
                     .grow(1)
                     .height(0)
                     .scrollY())
-            .width(210)
-            .background(t.muted().withAlpha(0.5));
+            .width(210);
     var content = page.searching() ? found(s, page, k) : section(s, page, k);
     var header =
         ui.row(
-                k.text(page.searching() ? "Search" : page.section().title(), Type.LG)
-                    .fontWeight(FontWeight.SEMI_BOLD)
-                    .color(t.foreground())
+                ui.column(
+                        k.text(page.searching() ? "Search" : page.section().title(), Type.BASE)
+                            .fontWeight(FontWeight.SEMI_BOLD)
+                            .color(t.foreground()),
+                        k.text(
+                                page.searching()
+                                    ? "Every setting whose name or words hold what you typed"
+                                    : about(page.section()),
+                                Type.XS)
+                            .color(t.mutedForeground()))
+                    .gap(t.space(0.5f))
                     .grow(1),
-                k.button(
+                Actions.button(
+                    k,
+                    Icons.FILE_BRACES,
                     "Edit in settings.json",
-                    (Message) new SettingsMessage.EditUser(),
-                    Kit.Variant.GHOST,
-                    Kit.Size.SM),
+                    (Message) new SettingsMessage.EditUser()),
                 k.iconButton(Icons.X, (Message) new SettingsMessage.Close(), Kit.Size.SM)
                     .label("Close Settings"))
             .gap(t.space(1))
             .align(Align.CENTER)
-            .height(t.space(12))
+            .height(t.space(16))
             .padding(Insets.of(0, t.space(3), 0, t.space(6)));
     var rows = new ArrayList<Node.Keyed<Message>>();
     for (int i = 0; i < content.size(); i++) {
@@ -170,7 +182,7 @@ public final class SettingsView {
             .scrollY()
             .key("settings-" + (page.searching() ? "search" : page.section().name()));
     var panel =
-        ui.row(side, k.separatorVertical(), ui.column(header, body).grow(1))
+        ui.row(side, ui.column(header, body).grow(1))
             .height(HEIGHT)
             .shrinkTo(360)
             .radius(t.radiusLg())
@@ -214,7 +226,7 @@ public final class SettingsView {
               case SETUP -> SetupPage.section(s, k);
               default -> List.<Node<Message>>of();
             });
-    out.addAll(grouped(s, page, SettingsCatalog.on(page.section()), k, false));
+    out.addAll(grouped(s, page, SettingsCatalog.on(page.section()), k, false, out.isEmpty()));
     if (page.section() == Setting.Section.MODEL) {
       out.addAll(AiSection.section(s, page, k));
     }
@@ -229,38 +241,38 @@ public final class SettingsView {
     var ui = k.ui();
     var t = k.theme();
     return List.of(
-        row(
+        Actions.card(
             k,
-            "Settings files",
-            "Your settings.json holds what differs from the defaults; a project's"
-                + " .lotuspad/settings.json sets its own over yours. Saving either in an editor"
-                + " applies it.",
-            ui.row(
-                    k.button(
-                        "Open",
-                        (Message) new SettingsMessage.EditUser(),
-                        Kit.Variant.SECONDARY,
-                        Kit.Size.SM),
-                    k.button(
-                        "Project",
-                        (Message) new SettingsMessage.EditProject(),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM),
-                    k.button(
-                        "Defaults",
-                        (Message) new SettingsMessage.ShowDefaults(),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM))
-                .gap(t.space(1))),
-        row(
-            k,
-            "Reset all settings",
-            RESET_ABOUT,
-            k.button(
-                "Reset",
-                (Message) new SettingsMessage.AskReset(),
-                Kit.Variant.OUTLINE,
-                Kit.Size.SM)));
+            List.of(
+                row(
+                    k,
+                    "Settings files",
+                    "Your settings.json holds what differs from the defaults; a project's"
+                        + " .lotuspad/settings.json sets its own over yours. Saving either in an editor"
+                        + " applies it.",
+                    ui.row(
+                            Actions.button(
+                                k,
+                                Icons.FILE_BRACES,
+                                "Open",
+                                (Message) new SettingsMessage.EditUser()),
+                            Actions.button(
+                                k,
+                                Icons.FOLDER,
+                                "Project",
+                                (Message) new SettingsMessage.EditProject()),
+                            Actions.button(
+                                k,
+                                Icons.FILE_TEXT,
+                                "Defaults",
+                                (Message) new SettingsMessage.ShowDefaults()))
+                        .gap(t.space(1))),
+                row(
+                    k,
+                    "Reset all settings",
+                    RESET_ABOUT,
+                    Actions.button(
+                        k, Icons.UNDO, "Reset", (Message) new SettingsMessage.AskReset())))));
   }
 
   /**
@@ -283,36 +295,42 @@ public final class SettingsView {
                 + shown(user.file().get().toString())
                 + ". Saving it applies them; the menu bar shows them after a restart.";
     var out = new ArrayList<Node<Message>>();
-    out.add(
+    var file =
         row(
             k,
             "Key map",
             about,
             ui.row(
-                    k.button(
+                    Actions.button(
+                        k,
+                        Icons.FILE_BRACES,
                         "Open Keymap File",
-                        (Message) new CommandsMessage.EditKeys(),
-                        Kit.Variant.SECONDARY,
-                        Kit.Size.SM),
-                    k.button(
+                        (Message) new CommandsMessage.EditKeys()),
+                    Actions.button(
+                        k,
+                        Icons.FILE_TEXT,
                         "Default Key Bindings",
-                        (Message) new CommandsMessage.ShowDefaultKeys(),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM))
-                .gap(t.space(1))));
+                        (Message) new CommandsMessage.ShowDefaultKeys()))
+                .gap(t.space(1)));
+    var top = new ArrayList<Node<Message>>(List.of(file));
     for (var problem : user.problems()) {
-      out.add(k.text(problem, Type.XS).color(t.destructive()));
+      top.add(
+          k.ui()
+              .column(k.text(problem, Type.XS).color(t.destructive()))
+              .padding(Insets.symmetric(t.space(2), 0)));
     }
+    out.add(Actions.card(k, top));
     var rows = new ArrayList<Node.Keyed<Message>>();
     for (var command : StudioCommands.REGISTRY.palette("")) {
       rows.add(commandRow(s, command, k).key(command.id().value()));
     }
+    out.add(Actions.heading(k, "Key bindings", false));
     out.add(
-        block(
-            k,
-            "Key bindings",
-            "Every command and the keys that run it. Change them in the key map file.",
-            ui.column(rows).radius(t.radiusLg()).border(1, t.border())));
+        ui.column(rows)
+            .radius(t.radiusLg())
+            .border(1, t.border())
+            .background(t.muted().withAlpha(t.darkMode() ? 0.35 : 0.45))
+            .padding(Insets.symmetric(t.space(1), 0)));
     return out;
   }
 
@@ -375,7 +393,7 @@ public final class SettingsView {
                 + key
                 + ".",
             k.text(syntax, Type.SM).color(k.theme().mutedForeground())));
-    return out;
+    return List.of(Actions.card(k, out));
   }
 
   /**
@@ -444,11 +462,11 @@ public final class SettingsView {
     return ui.column(
             list,
             ui.row(
-                k.button(
+                Actions.button(
+                    k,
+                    Icons.FOLDER_OPEN,
                     "Import VS Code theme…",
-                    (Message) new SettingsMessage.ImportTheme(),
-                    Kit.Variant.SECONDARY,
-                    Kit.Size.SM),
+                    (Message) new SettingsMessage.ImportTheme()),
                 ui.spacer()))
         .gap(t.space(2.5f));
   }
@@ -484,11 +502,8 @@ public final class SettingsView {
                       .gap(t.space(0.5f))
                       .grow(1)
                       .clip(),
-                  k.button(
-                      "Remove",
-                      (Message) new SettingsMessage.AskRemove(i.id()),
-                      Kit.Variant.GHOST,
-                      Kit.Size.SM))
+                  Actions.button(
+                      k, Icons.TRASH, "Remove", (Message) new SettingsMessage.AskRemove(i.id())))
               .gap(t.space(2))
               .align(Align.CENTER)
               .padding(Insets.symmetric(t.space(1.5f), t.space(2)))
@@ -506,23 +521,23 @@ public final class SettingsView {
     }
     parts.add(
         ui.row(
-                k.button(
+                Actions.button(
+                    k,
+                    Icons.PACKAGE,
                     "Install Extension…",
-                    (Message) new SettingsMessage.InstallExtension(false),
-                    Kit.Variant.SECONDARY,
-                    Kit.Size.SM),
-                k.button(
+                    (Message) new SettingsMessage.InstallExtension(false)),
+                Actions.button(
+                    k,
+                    Icons.FOLDER_OPEN,
                     "Install from Folder…",
-                    (Message) new SettingsMessage.InstallExtension(true),
-                    Kit.Variant.GHOST,
-                    Kit.Size.SM),
+                    (Message) new SettingsMessage.InstallExtension(true)),
                 browse.shown()
                     ? ui.spacer()
-                    : k.button(
+                    : Actions.button(
+                        k,
+                        Icons.SEARCH,
                         "Find Themes on Open VSX…",
-                        (Message) new SettingsMessage.BrowseGallery(),
-                        Kit.Variant.GHOST,
-                        Kit.Size.SM),
+                        (Message) new SettingsMessage.BrowseGallery()),
                 ui.spacer())
             .gap(t.space(2))
             .key("install"));
@@ -626,11 +641,10 @@ public final class SettingsView {
     if (have.filter(v -> v.compareTo(l.version()) >= 0).isPresent()) {
       return k.text("Installed", Type.XS).color(t.mutedForeground()).noWrap();
     }
-    return k.button(
+    return Actions.button(
+        k,
         have.isPresent() ? "Update" : "Install",
-        (Message) new SettingsMessage.InstallListing(l),
-        Kit.Variant.OUTLINE,
-        Kit.Size.SM);
+        (Message) new SettingsMessage.InstallListing(l));
   }
 
   private static String downloads(long n) {
@@ -696,7 +710,7 @@ public final class SettingsView {
           k.text("No setting matches “" + page.query().strip() + "”.", Type.SM)
               .color(k.theme().mutedForeground()));
     }
-    return grouped(s, page, list, k, true);
+    return grouped(s, page, list, k, true, true);
   }
 
   /**
@@ -704,23 +718,29 @@ public final class SettingsView {
    * their order.
    */
   private static List<Node<Message>> grouped(
-      Studio s, SettingsPage page, List<Setting> settings, Kit<Message> k, boolean sections) {
-    var t = k.theme();
+      Studio s,
+      SettingsPage page,
+      List<Setting> settings,
+      Kit<Message> k,
+      boolean sections,
+      boolean leading) {
     var out = new ArrayList<Node<Message>>();
+    var rows = new ArrayList<Node<Message>>();
     String last = null;
     for (var x : settings) {
       var heading = (sections ? x.section().title() + " › " : "") + x.group();
       if (!heading.equals(last)) {
-        out.add(
-            k.ui()
-                .column(
-                    k.text(heading, Type.XS)
-                        .fontWeight(FontWeight.SEMI_BOLD)
-                        .color(t.mutedForeground()))
-                .padding(Insets.of(last == null ? t.space(1) : t.space(5), 0, t.space(1), 0)));
+        if (!rows.isEmpty()) {
+          out.add(Actions.card(k, List.copyOf(rows)));
+          rows.clear();
+        }
+        out.add(Actions.heading(k, heading, last == null && leading));
         last = heading;
       }
-      out.add(setting(s, x, page.drafts().get(x.key()), page.fonts(), k));
+      rows.add(setting(s, x, page.drafts().get(x.key()), page.fonts(), k));
+    }
+    if (!rows.isEmpty()) {
+      out.add(Actions.card(k, rows));
     }
     return out;
   }
@@ -771,26 +791,27 @@ public final class SettingsView {
                       .toList())
               .label(x.title());
       case Setting.Choice c -> {
-        int i =
-            Math.max(0, c.options().stream().map(Setting.Option::value).toList().indexOf(value));
-        var prev = c.options().get((i + c.options().size() - 1) % c.options().size());
-        var next = c.options().get((i + 1) % c.options().size());
-        yield ui.row(
-                k.iconButton(
-                        Icons.ARROW_LEFT,
-                        (Message) new SettingsMessage.Set(x.key(), prev.value()),
-                        Kit.Size.SM)
-                    .label(x.title() + ": " + prev.label()),
-                ui.row(k.text(c.options().get(i).label(), Type.SM).color(t.foreground()).noWrap())
-                    .width(150)
-                    .align(Align.CENTER),
-                k.iconButton(
-                        Icons.ARROW_RIGHT,
-                        (Message) new SettingsMessage.Set(x.key(), next.value()),
-                        Kit.Size.SM)
-                    .label(x.title() + ": " + next.label()))
-            .gap(t.space(1))
-            .align(Align.CENTER);
+        var shown =
+            c.options().stream()
+                .filter(o -> o.value().equals(value))
+                .findFirst()
+                .orElse(c.options().getFirst());
+        var m = k.metrics(Kit.Size.SM);
+        yield k.quiet(
+            ui.row(
+                    k.text(shown.label(), Type.SM)
+                        .fontWeight(FontWeight.MEDIUM)
+                        .color(t.foreground())
+                        .noWrap(),
+                    k.icon(Icons.CHEVRON_DOWN, m.icon()))
+                .gap(t.space(1.5f))
+                .align(Align.CENTER)
+                .height(m.height())
+                .padding(Insets.symmetric(0, t.space(2)))
+                .radius(m.radius())
+                .onPressAt(at ->
+                    (Message) new MenuMessage.Show(new ContextMenu.SettingChoice(x.key()), at))
+                .label(x.title() + ": " + shown.label()));
       }
       case Setting.Number n ->
           stepper(
@@ -911,7 +932,7 @@ public final class SettingsView {
     return ui.row(label, control)
         .gap(t.space(6))
         .align(Align.CENTER)
-        .padding(Insets.symmetric(t.space(3), 0));
+        .padding(Insets.symmetric(t.space(3.5f), 0));
   }
 
   /** A setting whose control is wide: it goes under its label. */
@@ -925,7 +946,35 @@ public final class SettingsView {
                 .gap(t.space(0.5f)),
             control)
         .gap(t.space(2.5f))
-        .padding(Insets.symmetric(t.space(3), 0));
+        .padding(Insets.symmetric(t.space(3.5f), 0));
+  }
+
+  /** Whether {@code s} starts a group of the side's sections, set apart by a little room. */
+  private static boolean opensGroup(Setting.Section s) {
+    return switch (s) {
+      case EDITOR, WINDOW, MODEL -> true;
+      case GENERAL, APPEARANCE, KEYMAP, SERVERS, SEARCH, PANELS, TERMINAL, GIT, AGENT, SETUP ->
+          false;
+    };
+  }
+
+  /** What section {@code s} sets, under its title. */
+  static String about(Setting.Section s) {
+    return switch (s) {
+      case GENERAL -> "Your settings files, and starting again from the defaults";
+      case APPEARANCE -> "Colour themes, their extensions and the syntax colours";
+      case KEYMAP -> "The keys that run each command";
+      case EDITOR -> "How code is shown, typed and saved";
+      case SERVERS -> "The language servers behind completion, problems and navigation";
+      case SEARCH -> "Find, Go to File and the folder panel's files";
+      case WINDOW -> "The window, its title bar, tabs and fonts";
+      case PANELS -> "The sidebar, the right panel and the status bar";
+      case TERMINAL -> "The terminal panel's shell, font and cursor";
+      case GIT -> "Blame, tints, fetching and committing";
+      case MODEL -> "Who serves the agent's model, its key or sign-in, and the model";
+      case AGENT -> "How the agent works: its mode, steps, commands and sandbox";
+      case SETUP -> "MCP servers, plugins, skills, commands and subagents, per provider";
+    };
   }
 
   private static Icon icon(Setting.Section s) {
