@@ -7,10 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import lotus.api.Handler;
-import lotus.api.Node;
 import lotus.api.Platform;
-import lotus.api.Ui;
 import lotus.core.Headless;
 import lotus.core.Size;
 import lotus.core.TextMeasurer;
@@ -43,20 +40,9 @@ class FirstLaunchTest {
     Files.deleteIfExists(kept.getParent());
   }
 
-  /** The rows that show a session of this run: one in the sidebar for each. */
-  private static int tabs(Node<Pad.Msg> node) {
-    return switch (node) {
-      case Node.Keyed<Pad.Msg> k -> tabs(k.node());
-      case Node.Box<Pad.Msg> box ->
-          (int)
-                  box.handlers().stream()
-                      .filter(h ->
-                          h instanceof Handler.OnPress<Pad.Msg> p
-                              && p.message() instanceof Harness.PickSession)
-                      .count()
-              + box.children().stream().mapToInt(FirstLaunchTest::tabs).sum();
-      default -> 0;
-    };
+  /** The sidebar rows that show a session of this run, in the laid-out frame. */
+  private static long rows(Headless<Pad.Model, Pad.Msg> app) {
+    return app.dump().lines().filter(l -> l.contains("key=session:")).count();
   }
 
   private void launch(PadView.Chrome chrome) {
@@ -81,7 +67,7 @@ class FirstLaunchTest {
       var h = app.state().harness();
       assertThat(h.sessions()).as(stage).hasSize(1);
       assertThat(h.layout().tabs()).as(stage).containsExactly("s1");
-      assertThat(tabs(program.view().render(app.state(), Ui.of()))).as(stage).isEqualTo(1);
+      assertThat(rows(app)).as(stage).isEqualTo(1);
       app.settle();
     }
   }
