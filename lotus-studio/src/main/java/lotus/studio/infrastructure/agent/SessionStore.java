@@ -121,6 +121,24 @@ public final class SessionStore {
     return clock.millis();
   }
 
+  /**
+   * The file of the session the engine keeps under {@code name}, the folder it works in and its id
+   * joined by {@code /} ({@code SettingsAgent.key}), for the hooks' {@code transcript_path}; empty
+   * when no such file is kept yet or the name is not one.
+   */
+  public Optional<Path> transcript(String name) {
+    int slash = name.lastIndexOf('/');
+    if (slash <= 0) {
+      return Optional.empty();
+    }
+    try {
+      var file = file(Optional.of(Path.of(name.substring(0, slash))), name.substring(slash + 1));
+      return Files.isRegularFile(file) ? Optional.of(file) : Optional.empty();
+    } catch (IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
   /** The file session {@code id} is kept in, for a session working in {@code root}. */
   Path file(Optional<Path> root, String id) {
     if (id.isEmpty() || id.contains("/") || id.contains("\\") || id.startsWith(".")) {

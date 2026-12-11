@@ -69,7 +69,20 @@ leaves the language servers running.
 **The provider's models are offered.** `Access` carries the models the provider lists (Claude Code's,
 Codex's and OpenCode's own lists, a service's through `Catalog` with its key), and the AI section
 offers at most forty as buttons that name one in the Model setting, a command line also its own
-default (an empty Model).
+default (an empty Model). While a provider lists none (a service before a key is kept, a command
+line not yet asked) the section offers `Access.suggested` instead, said to be suggested: the newest
+models for Anthropic and OpenAI, Claude Code's aliases, none for Codex and OpenCode, whose names
+depend on the account.
+
+**The agent run by AgentScope runs the user's hooks.** Each agent made for a folder is given the
+commands after an edit (`afterEdit`) of Studio's `~/.lotus-studio/hooks.json` and the lifecycle
+hooks the setup leaves on for Studio (`Effective.Payload.Hook` of `Target.LOTUS`): that file's
+`hooks`, what the import brought from Claude Code, and the project's own (`.claude/settings.json`,
+`.claude/settings.local.json`, `.lotuspad/hooks.json`) only while its files are trusted. They run
+before and after each tool call, on each request, at a session's start and when it would stop, as
+ADR 0102 has them, a hook that asks putting the call to the user even in Auto; their
+`transcript_path` is the session's file in Studio's store (`SessionStore.transcript`). What could not
+be read of them is said once with the folder's other problems.
 
 **What the agent may do is the user's alone.** The AI and Agent settings are not `perProject`: a
 project's `.lotuspad/settings.json` cannot name the provider, the service's address, the commands
@@ -81,7 +94,9 @@ or widen what the agent may run.
 - Laws: `WorkingLawsTest` (the defaults are the engine's but generative UI; a mode read back; steps
   at least one; a list's entries never blank), `AccessLawsTest` (a masked key never longer than the
   key, never the key once it is longer than eight characters; only command lines sign in and
-  install; the models offered are few, listed, and keep the one in use), `KeyFileTest`,
+  install; the models offered are few, listed, and keep the one in use; a service reached by a key
+  always has suggestions, none twice), `KeyFileTest`, `BackendsHooksTest` (the hooks file's commands
+  and lifecycle hooks; a project's only once trusted; a file that cannot be read said),
   `AiHandlerTest` (OpenCode signs in through its server, its page opened and waited for with the
   page shut, its end told and OpenCode asked again), `SettingsAgentTest`, `ProjectFilesLawsTest` (a folder whose files run nothing
   asks nothing; trusting what is asked leaves nothing; a file changed since is asked again),

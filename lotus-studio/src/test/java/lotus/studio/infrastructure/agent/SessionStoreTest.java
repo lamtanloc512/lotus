@@ -142,4 +142,15 @@ class SessionStoreTest {
     assertThat(store.list(Optional.of(root))).isEmpty();
     assertThatThrownBy(() -> store.load(Optional.of(root), "s1")).isInstanceOf(IOException.class);
   }
+
+  /** The hooks' transcript path: a kept session is found by the name the engine keeps it under. */
+  @Test
+  void aKeptSessionIsFoundByTheNameTheEngineKeepsItUnder() throws IOException {
+    store.save(Optional.of(root), "s1", session("s1", "first"));
+    assertThat(store.transcript(SettingsAgent.key(root, "s1")))
+        .contains(store.file(Optional.of(root), "s1"));
+    assertThat(store.transcript(SettingsAgent.key(root, "s2"))).isEmpty();
+    assertThat(store.transcript("s1")).isEmpty();
+    assertThat(store.transcript(root + "/..")).isEmpty();
+  }
 }

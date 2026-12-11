@@ -11,6 +11,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.Replay;
 import lotus.agent.Session;
@@ -38,6 +40,8 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   private final Supplier<AgentOptions> options;
   private final Function<Path, McpServers.Read> mcp;
   private final Supplier<Map<String, String>> environment;
+  private final Function<Path, Hooked> hooks;
+  private final Function<String, Optional<Path>> transcripts;
   private final Map<Key, List<String>> problems = new HashMap<>();
   private final Map<Key, Agents> agents = new HashMap<>();
 
@@ -52,29 +56,64 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
   }
 
   /**
+   * What an agent made for a folder runs on its own events: the commands after it edits a file they
+   * match, the lifecycle hooks before and after each tool call, on each request, at a session's
+   * start and when it would stop, and what could not be read of them. Value type.
+   *
+   * @param afterEdit the commands run after an edit, from {@code hooks.json}'s {@code afterEdit}
+   * @param lifecycle the lifecycle hooks the setup leaves on for Studio's own agent
+   * @param problems what could not be read, each said once with the folder's other problems
+   */
+  public record Hooked(
+      List<Hooks.Hook> afterEdit, List<Lifecycle.Command> lifecycle, List<String> problems) {
+
+    public Hooked {
+      afterEdit = List.copyOf(afterEdit);
+      lifecycle = List.copyOf(lifecycle);
+      problems = List.copyOf(problems);
+    }
+
+    /** No hooks. */
+    public static final Hooked NONE = new Hooked(List.of(), List.of(), List.of());
+  }
+
+  /**
    * @param keys the API keys kept
    * @param model what the settings name now
    * @param options how the agent works now, as the Agent page of the settings says
    */
   public SettingsAgent(KeyFile keys, Supplier<Model> model, Supplier<AgentOptions> options) {
-    this(keys, model, options, root -> new McpServers.Read(List.of(), List.of()), Map::of);
+    this(
+        keys,
+        model,
+        options,
+        root -> new McpServers.Read(List.of(), List.of()),
+        Map::of,
+        root -> Hooked.NONE,
+        name -> Optional.empty());
   }
 
   /**
    * As above, each agent connected to the MCP servers {@code mcp} reads for its folder, which run
-   * with {@code environment}.
+   * with {@code environment}, and running the hooks {@code hooks} reads for its folder, told where
+   * a session is kept by {@code transcripts}, which maps the name the engine keeps it under to its
+   * file.
    */
   public SettingsAgent(
       KeyFile keys,
       Supplier<Model> model,
       Supplier<AgentOptions> options,
       Function<Path, McpServers.Read> mcp,
-      Supplier<Map<String, String>> environment) {
+      Supplier<Map<String, String>> environment,
+      Function<Path, Hooked> hooks,
+      Function<String, Optional<Path>> transcripts) {
     this.keys = keys;
     this.model = model;
     this.options = options;
     this.mcp = mcp;
     this.environment = environment;
+    this.hooks = hooks;
+    this.transcripts = transcripts;
   }
 
   @Override
@@ -210,8 +249,13 @@ public final class SettingsAgent implements AgentPort, AutoCloseable {
                   k.options());
           var env = environment.get();
           made.environment(env);
+          var hooked = hooks.apply(k.root());
+          made.hooks(hooked.afterEdit());
+          made.lifecycle(hooked.lifecycle());
+          made.transcripts(transcripts);
           var read = mcp.apply(k.root());
-          var all = new ArrayList<>(read.problems());
+          var all = new ArrayList<>(hooked.problems());
+          all.addAll(read.problems());
           all.addAll(made.connect(read.servers(), env));
           problems.put(k, all);
           return made;

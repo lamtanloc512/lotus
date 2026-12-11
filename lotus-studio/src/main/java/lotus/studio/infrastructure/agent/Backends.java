@@ -1,6 +1,7 @@
 package lotus.studio.infrastructure.agent;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,6 +16,8 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lotus.agent.AgentEvent;
+import lotus.agent.Hooks;
+import lotus.agent.Lifecycle;
 import lotus.agent.McpServers;
 import lotus.agent.Outgoing;
 import lotus.agent.Permissions;
@@ -29,6 +32,7 @@ import lotus.agent.opencode.SignIn;
 import lotus.agent.scope.AgentOptions;
 import lotus.agent.scope.AgentSettings;
 import lotus.agent.scope.Catalog;
+import lotus.agent.setup.Effective;
 import lotus.agent.setup.SetupStore;
 import lotus.agent.setup.Target;
 import lotus.studio.domain.agent.Model;
@@ -73,18 +77,27 @@ public final class Backends implements AgentPort, AutoCloseable {
    * @param model what the settings name now
    * @param options how the agent works now, as the Agent page of the settings says
    * @param path the folders searched for the providers' programs
-   * @param home Lotus Studio's folder: the setup store, the trust record
+   * @param home Lotus Studio's folder: the setup store, the trust record, {@code hooks.json}
+   * @param transcripts the file a session is kept in, by the name the engine keeps it under
    */
   public Backends(
       KeyFile keys,
       Supplier<Model> model,
       Supplier<AgentOptions> options,
       List<Path> path,
-      Path home) {
+      Path home,
+      Function<String, Optional<Path>> transcripts) {
     this.home = home;
     this.trust = new ProjectTrust(home);
     this.engine =
-        new SettingsAgent(keys, model, options, this::mcpServers, SearchPath::loginEnvironment);
+        new SettingsAgent(
+            keys,
+            model,
+            options,
+            this::mcpServers,
+            SearchPath::loginEnvironment,
+            this::hooks,
+            transcripts);
     this.keys = keys;
     this.model = model;
     this.options = options;
@@ -210,6 +223,39 @@ public final class Backends implements AgentPort, AutoCloseable {
     } catch (RuntimeException e) {
       return new McpServers.Read(List.of(), List.of("MCP servers: " + e.getMessage()));
     }
+  }
+
+  /**
+   * The hooks the agent run by AgentScope runs in {@code root}: the commands after an edit in
+   * Studio's {@code hooks.json}, and the lifecycle hooks the setup leaves on for Studio, the
+   * project's own ({@code .claude/settings.json}, {@code .lotuspad/hooks.json}) only while its
+   * files are trusted.
+   */
+  SettingsAgent.Hooked hooks(Path root) {
+    var problems = new ArrayList<String>();
+    var afterEdit = new ArrayList<Hooks.Hook>();
+    var file = home.resolve(Hooks.FILE);
+    try {
+      if (Files.isRegularFile(file)) {
+        var read = Hooks.parse(Files.readString(file));
+        afterEdit.addAll(read.afterEdit());
+        read.problems().forEach(p -> problems.add(Hooks.FILE + ": " + p));
+      }
+    } catch (IOException | RuntimeException e) {
+      problems.add(Hooks.FILE + ": " + e.getMessage());
+    }
+    var lifecycle = new ArrayList<Lifecycle.Command>();
+    try {
+      var snapshot = setup().read(root, trust.claude(root).isEmpty());
+      for (var e : snapshot.effective(Target.LOTUS)) {
+        if (e.payload() instanceof Effective.Payload.Hook(var c)) {
+          lifecycle.add(c);
+        }
+      }
+    } catch (RuntimeException e) {
+      problems.add("Hooks: " + e.getMessage());
+    }
+    return new SettingsAgent.Hooked(afterEdit, lifecycle, problems);
   }
 
   @Override

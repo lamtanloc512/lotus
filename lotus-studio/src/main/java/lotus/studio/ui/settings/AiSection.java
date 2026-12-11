@@ -39,9 +39,15 @@ final class AiSection {
     } else {
       rows.addAll(keyed(p, known.orElse(null), asking, ai.key(), k));
     }
-    known
-        .filter(a -> !asking && !a.models().isEmpty())
-        .ifPresent(a -> rows.add(models(a, Model.of(s.inUse()).model(), k)));
+    if (!asking) {
+      var current = Model.of(s.inUse()).model();
+      var listed = known.map(Access::models).orElse(List.of());
+      if (!listed.isEmpty()) {
+        rows.add(models(p, listed, false, current, k));
+      } else if (!Access.suggested(p).isEmpty()) {
+        rows.add(models(p, Access.suggested(p), true, current, k));
+      }
+    }
     return List.of(Actions.heading(k, Access.name(p), false), Actions.card(k, rows));
   }
 
@@ -49,30 +55,40 @@ final class AiSection {
   static final int MOST = 40;
 
   /**
-   * The models the provider lists, one button each, the one in use marked; a press names it in the
-   * Model setting. A command line also offers its own default, an empty Model.
+   * The models the provider lists, or those the page suggests while it lists none, one button each,
+   * the one in use marked; a press names it in the Model setting. A command line also offers its
+   * own default, an empty Model.
    */
-  private static Node<Message> models(Access a, String current, Kit<Message> k) {
+  private static Node<Message> models(
+      AgentSettings.Provider p,
+      List<String> models,
+      boolean suggested,
+      String current,
+      Kit<Message> k) {
     var ui = k.ui();
     var t = k.theme();
     var buttons = new ArrayList<Node.Keyed<Message>>();
-    if (Access.commandLine(a.provider())) {
+    if (Access.commandLine(p)) {
       buttons.add(choice("Default", "", current.isBlank(), k).key("default"));
     }
-    for (var id : Access.offered(a.models(), current, MOST)) {
+    for (var id : Access.offered(models, current, MOST)) {
       buttons.add(choice(id, id, id.equals(current), k).key("m:" + id));
     }
-    var more = a.models().size() - Math.min(a.models().size(), MOST);
-    return SettingsView.block(
-        k,
-        "Models",
-        "What "
-            + Access.name(a.provider())
-            + " offers now"
-            + (a.provider() == AgentSettings.Provider.OPENCODE ? ", as provider/model" : "")
-            + "; a press names it above."
-            + (more > 0 ? " " + more + " more: type the name in the Model field." : ""),
-        ui.row(buttons).wraps().gap(t.space(1)));
+    var more = models.size() - Math.min(models.size(), MOST);
+    var says =
+        suggested
+            ? "Suggested; "
+                + (Access.commandLine(p)
+                    ? Access.name(p) + " names its own once asked."
+                    : "with a key saved, " + Access.name(p) + "'s own list.")
+                + " A press names it above."
+            : "What "
+                + Access.name(p)
+                + " offers now"
+                + (p == AgentSettings.Provider.OPENCODE ? ", as provider/model" : "")
+                + "; a press names it above."
+                + (more > 0 ? " " + more + " more: type the name in the Model field." : "");
+    return SettingsView.block(k, "Models", says, ui.row(buttons).wraps().gap(t.space(1)));
   }
 
   private static Node.Box<Message> choice(String label, String value, boolean on, Kit<Message> k) {

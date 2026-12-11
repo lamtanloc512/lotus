@@ -48,6 +48,15 @@ class AccessLawsTest {
   }
 
   @Property
+  void aServiceReachedByAKeyAlwaysHasDistinctSuggestions(@ForAll AgentSettings.Provider p) {
+    var suggested = Access.suggested(p);
+    assertThat(suggested).doesNotHaveDuplicates().allMatch(m -> !m.isBlank());
+    if (!Access.commandLine(p)) {
+      assertThat(suggested).isNotEmpty();
+    }
+  }
+
+  @Property
   void theModelsOfferedAreFewListedAndKeepTheOneInUse(
       @ForAll("models") List<String> models,
       @ForAll @IntRange(min = 1, max = 10) int most,

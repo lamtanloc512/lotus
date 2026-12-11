@@ -757,6 +757,14 @@ class StudioShotsTest {
       app.send(
               new AiMessage.Checked(
                   AgentSettings.Provider.ANTHROPIC,
+                  Result.ok(new Access(AgentSettings.Provider.ANTHROPIC, true, "No key kept", ""))))
+          .settle();
+      app.scroll(700, 450, 600).settle();
+      app.advance(Duration.ofSeconds(1)).settle();
+      write(out, "studio-settings-ai-suggested", app, text);
+      app.send(
+              new AiMessage.Checked(
+                  AgentSettings.Provider.ANTHROPIC,
                   Result.ok(
                       new Access(
                           AgentSettings.Provider.ANTHROPIC,

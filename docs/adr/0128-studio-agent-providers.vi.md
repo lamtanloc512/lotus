@@ -69,7 +69,21 @@ các file agent thì không khởi động lại language server.
 **Model của provider được đưa ra để chọn.** `Access` mang theo các model mà provider liệt kê (danh
 sách riêng của Claude Code, Codex và OpenCode, của dịch vụ thì qua `Catalog` bằng key của nó), và mục
 AI đưa ra tối đa bốn mươi model dưới dạng nút; bấm thì ghi model đó vào thiết lập Model, với công cụ
-dòng lệnh thì có thêm model mặc định của nó (Model để trống).
+dòng lệnh thì có thêm model mặc định của nó (Model để trống). Khi provider chưa liệt kê model nào
+(dịch vụ chưa có key, công cụ dòng lệnh chưa được hỏi), mục này đưa ra `Access.suggested` thay vào,
+ghi rõ là gợi ý: các model mới nhất của Anthropic và OpenAI, các alias của Claude Code, còn Codex và
+OpenCode thì không có, vì tên model của chúng tùy theo tài khoản.
+
+**Agent chạy bằng AgentScope chạy hook của người dùng.** Mỗi agent tạo cho một thư mục được giao các
+lệnh chạy sau khi sửa file (`afterEdit`) trong `~/.lotus-studio/hooks.json` của Studio, và các
+lifecycle hook mà setup để bật cho Studio (`Effective.Payload.Hook` của `Target.LOTUS`): phần `hooks`
+của file đó, những gì phần import mang sang từ Claude Code, và hook riêng của project
+(`.claude/settings.json`, `.claude/settings.local.json`, `.lotuspad/hooks.json`) chỉ khi file của nó
+đã được tin tưởng. Chúng chạy trước và sau mỗi lần gọi tool, ở mỗi yêu cầu, lúc session bắt đầu và
+khi agent sắp dừng, như ADR 0102 quy định; hook nào trả lời "ask" thì lần gọi đó được hỏi người dùng
+kể cả ở chế độ Auto; `transcript_path` của chúng là file của session trong kho của Studio
+(`SessionStore.transcript`). Phần không đọc được thì được báo một lần cùng các vấn đề khác của thư
+mục.
 
 **Agent được làm gì là việc của riêng người dùng.** Các thiết lập AI và Agent không phải
 `perProject`: file `.lotuspad/settings.json` của một project không đặt được provider, địa chỉ dịch
@@ -81,8 +95,10 @@ nó đi nơi khác, hay nới rộng những gì agent được chạy.
 - Luật: `WorkingLawsTest` (mặc định trùng với của engine trừ generative UI; chế độ đọc lại đúng; số
   bước ít nhất là một; phần tử của danh sách không bao giờ rỗng), `AccessLawsTest` (key đã che không
   bao giờ dài hơn key, không bao giờ là chính key khi key dài hơn tám ký tự; chỉ công cụ dòng lệnh mới
-  có đăng nhập và cài đặt; model được đưa ra thì ít, có trong danh sách và giữ model đang dùng),
-  `KeyFileTest`, `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù
+  có đăng nhập và cài đặt; model được đưa ra thì ít, có trong danh sách và giữ model đang dùng; dịch
+  vụ dùng key luôn có gợi ý, không trùng nhau), `KeyFileTest`, `BackendsHooksTest` (lệnh và
+  lifecycle hook của file hooks; hook của project chỉ chạy khi đã được tin tưởng; file không đọc được
+  thì được báo), `AiHandlerTest` (OpenCode đăng nhập qua server của nó, trang được mở và chờ dù
   trang Settings đóng, kết quả được báo và OpenCode được hỏi lại), `SettingsAgentTest`, `ProjectFilesLawsTest` (thư mục mà file không
   chạy gì thì không hỏi gì; tin tưởng những gì được hỏi thì không còn gì để hỏi; file đổi thì bị hỏi
   lại), `ProjectTrustTest`.

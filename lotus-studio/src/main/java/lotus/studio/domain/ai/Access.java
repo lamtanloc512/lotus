@@ -101,6 +101,21 @@ public record Access(
   }
 
   /**
+   * The models the page suggests for {@code p} while it has no list of its own to show: a service
+   * reached by a key before one is kept, a command line not yet asked. Its newest models for
+   * Anthropic and OpenAI, Claude Code's aliases; none for Codex and OpenCode, whose names depend on
+   * the account.
+   */
+  public static List<String> suggested(AgentSettings.Provider p) {
+    return switch (p) {
+      case ANTHROPIC -> List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5");
+      case OPENAI -> List.of("gpt-5", "gpt-5-mini");
+      case CLAUDE_CODE -> ClaudeCode.ALIASES;
+      case CODEX, OPENCODE -> List.of();
+    };
+  }
+
+  /**
    * The models the page offers as buttons: the first {@code most} of {@code models} in their order,
    * with {@code current} kept among them when the provider lists it. Laws: never more than {@code
    * most} (when {@code most} is at least one); every one offered is listed; the current model, when

@@ -35,6 +35,7 @@ import lotus.studio.infrastructure.StudioHome;
 import lotus.studio.infrastructure.agent.AgentPort;
 import lotus.studio.infrastructure.agent.Backends;
 import lotus.studio.infrastructure.agent.KeyFile;
+import lotus.studio.infrastructure.agent.SessionStore;
 import lotus.studio.infrastructure.lsp.LanguagePort;
 import lotus.studio.infrastructure.lsp.LspClients;
 import lotus.studio.infrastructure.lsp.SearchPath;
@@ -89,13 +90,14 @@ final class StudioBeans {
    */
   @Produces
   @Singleton
-  AgentPort agent(StudioHome home, SettingsFile settings) {
+  AgentPort agent(StudioHome home, SettingsFile settings, SessionStore sessions) {
     return new Backends(
         new KeyFile(home.root()),
         () -> Model.of(settings.load()),
         () -> Working.of(settings.load()).options(),
         SearchPath.immediate(),
-        home.root());
+        home.root(),
+        sessions::transcript);
   }
 
   /** Stops the agent when the container closes, and the language servers. */
