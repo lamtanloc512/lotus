@@ -25,6 +25,7 @@ import lotus.studio.application.files.CopyText;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
+import lotus.studio.domain.agent.ProjectSessions;
 import lotus.studio.domain.agent.SessionFile;
 import lotus.studio.domain.files.Folder;
 import lotus.studio.domain.settings.Settings;
@@ -40,6 +41,9 @@ import org.junit.jupiter.api.Test;
 class AgentSessionsTest {
 
   private static final Path ROOT = Path.of("/tmp/studio-sessions-test");
+
+  /** What the clock reads: the sessions' ages count from it. */
+  private static final long NOW = 1_764_759_071_000L;
 
   /** The sessions a folder keeps, in memory: what the performers would read and write. */
   private final Map<String, SavedSession> kept = new LinkedHashMap<>();
@@ -114,8 +118,8 @@ class AgentSessionsTest {
 
                 @Override
                 public Object perform(SaveSession request) {
-                  kept.put(request.id(), new SavedSession(request.session(), ROOT.toString(), 1));
-                  return true;
+                  kept.put(request.id(), new SavedSession(request.session(), ROOT.toString(), NOW));
+                  return NOW;
                 }
               },
               new Performer<DeleteSession>() {
@@ -128,6 +132,18 @@ class AgentSessionsTest {
                 public Object perform(DeleteSession request) {
                   kept.remove(request.id());
                   return true;
+                }
+              },
+              fake(RewindSession.class),
+              new Performer<ReadClock>() {
+                @Override
+                public Class<ReadClock> performs() {
+                  return ReadClock.class;
+                }
+
+                @Override
+                public Object perform(ReadClock request) {
+                  return NOW;
                 }
               }));
 
@@ -196,7 +212,7 @@ class AgentSessionsTest {
     var session = Session.start(id, Session.Mode.ASK).ask(request);
     session = Session.apply(session, new AgentEvent.Text("b1", "Done with " + request));
     session = Session.apply(session, new AgentEvent.Finished("", false));
-    kept.put(id, new SavedSession(session, ROOT.toString(), kept.size() + 1L));
+    kept.put(id, new SavedSession(session, ROOT.toString(), NOW - (10 - kept.size()) * 60_000L));
   }
 
   @Test
@@ -331,6 +347,67 @@ class AgentSessionsTest {
   }
 
   @Test
+  void aFolderOpenedListsWhatItKeepsAndReadsTheClock() {
+    keep("s2", "first");
+    keep("s5", "second");
+    var opened =
+        until(at(), new AgentMessage.Restore(Optional.of(ROOT), List.of("s5"), 0, Map.of()));
+
+    var lib = opened.agent().library();
+    assertThat(lib.now()).isEqualTo(NOW);
+    assertThat(lib.kept()).extracting(SessionFile::id).containsExactly("s5", "s2");
+    var page = ProjectSessions.latest(opened.agent(), ProjectSessions.SHOWN);
+    assertThat(page.entries()).extracting(ProjectSessions.Entry::id).containsExactly("s5", "s2");
+    assertThat(page.entries()).extracting(ProjectSessions.Entry::live).containsExactly(true, false);
+    assertThat(opened.agent().made()).isEqualTo(6);
+  }
+
+  @Test
+  void aKeptSessionPressedOpensShownWithItsTranscript() {
+    keep("s2", "first");
+    keep("s5", "second");
+    var opened =
+        until(at(), new AgentMessage.Restore(Optional.of(ROOT), List.of("s5"), 0, Map.of()));
+
+    var reopened = until(opened, new AgentMessage.Reopen("s2"));
+
+    var a = reopened.agent();
+    assertThat(a.sessions()).extracting(Session::id).containsExactly("s5", "s2");
+    assertThat(a.session().id()).isEqualTo("s2");
+    assertThat(a.session().items()).contains(new Session.User("first"));
+    assertThat(ProjectSessions.latest(a, ProjectSessions.SHOWN).entries())
+        .allMatch(ProjectSessions.Entry::live);
+    assertThat(until(reopened, new AgentMessage.Reopen("s5")).agent().session().id())
+        .isEqualTo("s5");
+  }
+
+  @Test
+  void aSessionWrittenIsAsOldAsItsSaveAndAClosedOneLeavesTheList() {
+    var sent = until(at(), new AgentMessage.Draft("do it"));
+    sent = until(sent, new AgentMessage.Send());
+    assertThat(sent.agent().library().at("s1")).contains(NOW);
+    assertThat(sent.agent().library().now()).isEqualTo(NOW);
+
+    var other = until(sent, new AgentMessage.NewSession());
+    var closed = until(other, new AgentMessage.Close("s1"));
+    assertThat(closed.agent().library().at("s1")).isEmpty();
+  }
+
+  @Test
+  void aTickReadsTheClockAndSetsTheNext() {
+    var s = at();
+    var next = handler.update(s, new AgentMessage.Tick());
+    assertThat(next.cmd().leaves()).hasSize(1).first().isInstanceOf(Cmd.Perform.class);
+    var read = handler.update(s, new AgentMessage.Clock(Result.ok(NOW + 60_000), true));
+    assertThat(read.state().agent().library().now()).isEqualTo(NOW + 60_000);
+    assertThat(read.cmd().leaves()).hasSize(1).first().isNotInstanceOf(Cmd.Perform.class);
+    var once = handler.update(s, new AgentMessage.Clock(Result.ok(NOW), false));
+    assertThat(once.cmd()).isEqualTo(Cmd.none());
+    var failed = handler.update(s, new AgentMessage.Clock(Result.err("no clock"), false));
+    assertThat(failed.state()).isEqualTo(s);
+  }
+
+  @Test
   void everyRequestTheHandlerAsksIsBoundToOnePerformer() {
     assertThat(dispatcher.bind(Cmd.none())).isNotNull();
     assertThat(handler.asks())
@@ -342,6 +419,8 @@ class AgentSessionsTest {
             ListSessions.class,
             LoadSession.class,
             SaveSession.class,
-            DeleteSession.class);
+            DeleteSession.class,
+            RewindSession.class,
+            ReadClock.class);
   }
 }

@@ -79,6 +79,9 @@ public final class Highlights {
     if (h == Highlighter.NONE || first > last) {
       return List.of();
     }
+    if (h instanceof Highlighter.Parsed p) {
+      return parsed(editor, p, text, first, last);
+    }
     Memo memo;
     synchronized (MEMO) {
       memo = MEMO.get(editor);
@@ -128,6 +131,114 @@ public final class Highlights {
       }
     }
     return out;
+  }
+
+  /**
+   * Lines {@code first..last} coloured by {@code p}: its own lines when the editor shows the text
+   * it read, else carried through the edit since ({@link Highlighter.Parsed}); lines the memo
+   * already holds for the same {@code p} and text are not asked again. A text that is not a rope
+   * and not {@code p}'s is coloured by {@code p}'s fallback.
+   */
+  private static List<Highlighter.Line> parsed(
+      Object editor, Highlighter.Parsed p, Lines text, int first, int last) {
+    var now = text.text();
+    boolean same = now == p.text();
+    if (!same && !(now instanceof Rope)) {
+      return rows(editor, p.fallback(), text, first, last);
+    }
+    Memo memo;
+    synchronized (MEMO) {
+      memo = MEMO.get(editor);
+    }
+    if (memo != null && (memo.highlighter() != p || memo.text() != now)) {
+      memo = null;
+    }
+    if (memo != null && memo.shownFirst() == first && memo.shown().length == last - first + 1) {
+      return List.of(memo.shown());
+    }
+    var shown = new Highlighter.Line[last - first + 1];
+    int from = Integer.MAX_VALUE;
+    int to = -1;
+    for (int i = first; i <= last; i++) {
+      var kept = memo == null ? null : from(memo, i);
+      if (kept == null) {
+        from = Math.min(from, i);
+        to = i;
+      } else {
+        shown[i - first] = kept;
+      }
+    }
+    if (to >= 0) {
+      var fresh =
+          same
+              ? p.lines(from, to)
+              : carried(p, Lines.changed(p.text(), (Rope) now), text, from, to);
+      for (int i = from; i <= to; i++) {
+        if (shown[i - first] == null) {
+          shown[i - first] = fresh.get(i - from);
+        }
+      }
+    }
+    synchronized (MEMO) {
+      keep(editor, new Memo(p, now, new int[0], -1, first, shown));
+    }
+    return List.of(shown);
+  }
+
+  /**
+   * Lines {@code first..last} of {@code text}, an edit of {@code p}'s text that changed lines
+   * {@code c}: a line before the edit as {@code p} coloured it, a line after it as {@code p}
+   * coloured the line it was, an edited line as {@code p} coloured the edited line at its place,
+   * cut to its length, or with no colour when the edit added it.
+   */
+  private static List<Highlighter.Line> carried(
+      Highlighter.Parsed p, Lines.Changed c, Lines text, int first, int last) {
+    int lines = p.text().lineCount() - 1;
+    var out = new ArrayList<Highlighter.Line>(last - first + 1);
+    int i = first;
+    while (i <= last) {
+      int lastOld = lines;
+      int runEnd;
+      int oldFirst;
+      if (i < c.first()) {
+        runEnd = Math.min(last, c.first() - 1);
+        oldFirst = i;
+      } else if (i > c.last()) {
+        runEnd = last;
+        oldFirst = i - c.shift();
+      } else {
+        runEnd = Math.min(last, c.last());
+        oldFirst = i;
+        lastOld = Math.min(lastOld, c.lastWas());
+      }
+      int oldLast = Math.min(lastOld, oldFirst + runEnd - i);
+      var old = oldFirst > oldLast ? List.<Highlighter.Line>of() : p.lines(oldFirst, oldLast);
+      for (int k = i; k <= runEnd; k++) {
+        int at = k - i;
+        var line = at < old.size() ? old.get(at) : new Highlighter.Line(List.of(), 0);
+        out.add(k >= c.first() && k <= c.last() ? cut(line, text.end(k) - text.start(k)) : line);
+      }
+      i = runEnd + 1;
+    }
+    return out;
+  }
+
+  /** {@code line}'s tokens that start before {@code length}, ending there at the latest. */
+  private static Highlighter.Line cut(Highlighter.Line line, int length) {
+    var tokens = line.tokens();
+    int n = 0;
+    while (n < tokens.size() && tokens.get(n).end() <= length) {
+      n++;
+    }
+    if (n == tokens.size()) {
+      return line;
+    }
+    var out = new ArrayList<>(tokens.subList(0, n));
+    var t = tokens.get(n);
+    if (t.start() < length) {
+      out.add(new Highlighter.Token(t.start(), length, t.style()));
+    }
+    return new Highlighter.Line(out, line.end());
   }
 
   /**

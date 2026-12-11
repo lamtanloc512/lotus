@@ -26,6 +26,7 @@ import lotus.api.Color;
 import lotus.api.Cursor;
 import lotus.api.Delta;
 import lotus.api.EditorOptions;
+import lotus.api.FoldRanges;
 import lotus.api.Handler;
 import lotus.api.Highlighter;
 import lotus.api.Icon;
@@ -464,6 +465,8 @@ public final class Interaction {
    * @param folds the folds closed (task 1.9), by header line; they move with the text
    * @param told where the caret stood in the window when the program was last told ({@code
    *     onCaretAt}), so a caret the layout moved (a panel opened beside the editor) is told again
+   * @param climb where Expand and Shrink Selection are: the ranges each selection grew through, or
+   *     the question waiting for them ({@link Climb})
    */
   public record Area(
       TextEdit edit,
@@ -477,8 +480,10 @@ public final class Interaction {
       List<Selections.Range> extra,
       Optional<Integer> box,
       List<DisplayMap.Fold> folds,
-      Optional<Anchor> told) {
+      Optional<Anchor> told,
+      Climb.State climb) {
     public Area {
+      Objects.requireNonNull(climb, "climb");
       Objects.requireNonNull(told, "told");
       folds = List.copyOf(folds);
       Objects.requireNonNull(edit, "edit");
@@ -487,6 +492,43 @@ public final class Interaction {
       Objects.requireNonNull(grab, "grab");
       extra = List.copyOf(extra);
       Objects.requireNonNull(box, "box");
+    }
+
+    /** An area that never expanded a selection. */
+    Area(
+        TextEdit edit,
+        History history,
+        int goal,
+        float scrollX,
+        float scrollY,
+        Optional<Object> applied,
+        double usedAt,
+        Optional<Hold> grab,
+        List<Selections.Range> extra,
+        Optional<Integer> box,
+        List<DisplayMap.Fold> folds,
+        Optional<Anchor> told) {
+      this(
+          edit,
+          history,
+          goal,
+          scrollX,
+          scrollY,
+          applied,
+          usedAt,
+          grab,
+          extra,
+          box,
+          folds,
+          told,
+          Climb.IDLE);
+    }
+
+    /** With Expand and Shrink Selection at {@code climb}. */
+    Area climbing(Climb.State climb) {
+      return new Area(
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area whose caret was never told. */
@@ -520,7 +562,8 @@ public final class Interaction {
     /** With the caret told at {@code told}. */
     Area told(Optional<Anchor> told) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area with nothing folded. */
@@ -564,7 +607,8 @@ public final class Interaction {
     /** With {@code folds} closed. */
     Area folded(List<DisplayMap.Fold> folds) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** An area with one selection that holds nothing on the minimap. */
@@ -582,7 +626,8 @@ public final class Interaction {
     /** These selections: {@code edit}'s own, the primary, and {@code extra}. */
     Area selections(TextEdit edit, List<Selections.Range> extra) {
       return new Area(
-          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** One selection again: the primary. */
@@ -601,12 +646,14 @@ public final class Interaction {
               List.of(),
               Optional.empty(),
               folds,
-              told);
+              told,
+              climb);
     }
 
     Area boxFrom(Optional<Integer> box) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** A fresh editor on {@code text}: caret at the start, nothing to undo. */
@@ -639,22 +686,26 @@ public final class Interaction {
 
     Area with(TextEdit edit) {
       return new Area(
-          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, -1, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
 
     /** Used last at {@code now}. */
     Area used(double now) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, now, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, now, grab, extra, box, folds, told,
+          climb);
     }
 
     Area scrolled(float x, float y) {
-      return new Area(edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told);
+      return new Area(
+          edit, history, goal, x, y, applied, usedAt, grab, extra, box, folds, told, climb);
     }
 
     Area grabbing(Optional<Hold> grab) {
       return new Area(
-          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told);
+          edit, history, goal, scrollX, scrollY, applied, usedAt, grab, extra, box, folds, told,
+          climb);
     }
   }
 
@@ -2527,7 +2578,9 @@ public final class Interaction {
           EditKeys.SelectAllMatches _,
           EditKeys.AddCaret _,
           EditKeys.Fold _,
-          EditKeys.SelectLine _ ->
+          EditKeys.SelectLine _,
+          EditKeys.ExpandSelection _,
+          EditKeys.ShrinkSelection _ ->
           false;
     };
   }
@@ -2580,7 +2633,9 @@ public final class Interaction {
               EditKeys.SelectLine _,
               EditKeys.NewlineBelow _,
               EditKeys.NewlineAbove _,
-              EditKeys.IndentLines _ ->
+              EditKeys.IndentLines _,
+              EditKeys.ExpandSelection _,
+              EditKeys.ShrinkSelection _ ->
               edit; // single-line fields never get these
         };
     return withEdit(s, next, edit, field, out);
@@ -3014,12 +3069,13 @@ public final class Interaction {
       }
       case EditKeys.Fold(var close, var all) -> {
         var lines = Lines.of(area.edit().text());
+        var given = ed.assist().structure().folds();
         int line = lines.lineOf(area.edit().caret());
         List<DisplayMap.Fold> folds;
         if (all) {
-          folds = close ? Folds.all(lines) : List.of();
+          folds = close ? Folds.all(given, lines) : List.of();
         } else if (close) {
-          var f = Folds.around(lines, line);
+          var f = Folds.around(given, lines, line);
           if (f.isEmpty() || area.folds().contains(f.get())) {
             return s;
           }
@@ -3029,6 +3085,27 @@ public final class Interaction {
           folds = Folds.open(area.folds(), line);
         }
         return put(s, target.id(), Editors.reveal(foldedTo(area.single(), folds), m, box, text));
+      }
+      case EditKeys.ExpandSelection() -> {
+        var structure = ed.assist().structure();
+        var step =
+            Climb.expand(
+                area.climb(),
+                area.edit().text(),
+                Multi.selections(area.edit(), area.extra()),
+                structure.onAsk().isPresent(),
+                s.now());
+        if (step.ask().isPresent()) {
+          M ask = structure.onAsk().get().apply(step.ask().get());
+          out.add(new Send<>(Objects.requireNonNull(ask, "onSelectionRanges returned null")));
+        }
+        return put(s, target.id(), climbed(area, step, m, box, text));
+      }
+      case EditKeys.ShrinkSelection() -> {
+        var step =
+            Climb.shrink(
+                area.climb(), area.edit().text(), Multi.selections(area.edit(), area.extra()));
+        return put(s, target.id(), climbed(area, step, m, box, text));
       }
       case EditKeys.AddCaret(var down) -> {
         var caret = Multi.caretBeside(area.edit(), area.extra(), down);
@@ -3250,7 +3327,7 @@ public final class Interaction {
       folds.remove(closed.get());
       return Optional.of(area.folded(folds));
     }
-    return Folds.at(lines, r.line())
+    return Folds.at(ed.assist().structure().folds(), lines, r.line())
         .map(f -> {
           var folds = new ArrayList<>(area.folds());
           folds.add(f);
@@ -3289,6 +3366,22 @@ public final class Interaction {
       out = Folds.reveal(out, rope.lineOf(Math.min(r.head(), rope.length())));
     }
     return out;
+  }
+
+  /**
+   * {@code area} after Expand or Shrink Selection's {@code step}: its new selections shown, the
+   * folds that hide them opened.
+   */
+  private static Area climbed(
+      Area area, Climb.Step step, Editors.Metrics m, Rect box, TextMeasurer text) {
+    var next = area.climbing(step.state());
+    if (step.select().isEmpty()) {
+      return next;
+    }
+    var split = Multi.split(area.edit().text(), step.select().get(), true);
+    next = next.selections(split.primary(), split.extra());
+    next = next.folded(revealed(next.folds(), split.primary(), split.extra()));
+    return Editors.reveal(next, m, box, text);
   }
 
   /** The focused editor's selections became {@code result}, its text unchanged. */
@@ -3533,6 +3626,7 @@ public final class Interaction {
     return area.scrollX() == 0
         && area.scrollY() == 0
         && ed.select().map(r -> area.applied().equals(Optional.of(r.token()))).orElse(true)
+        && !(area.climb() instanceof Climb.Asking && ed.assist().structure().answer().isPresent())
         && area.edit().text().equals(ed.text());
   }
 
@@ -3641,7 +3735,8 @@ public final class Interaction {
               area.extra(),
               area.box(),
               area.folds(),
-              area.told());
+              area.told(),
+              area.climb());
       var lines = Lines.of(area.edit().shown());
       var m = Editors.metrics(ed, lines.count(), text);
       var box = t.box().bounds();
@@ -3658,7 +3753,15 @@ public final class Interaction {
             request.get().backwards() ? area.edit().select(to, from) : area.edit().select(from, to);
         var opened = area.single().with(selected); // a find opens the fold it lands in
         if (request.get().view().isPresent()) {
-          area = restored(opened, selected, request.get().view().get(), m, box, text);
+          area =
+              restored(
+                  opened,
+                  selected,
+                  request.get().view().get(),
+                  ed.assist().structure().folds(),
+                  m,
+                  box,
+                  text);
         } else {
           area =
               Editors.centre(
@@ -3675,6 +3778,16 @@ public final class Interaction {
                     area.usedAt())
                 .folded(area.folds())
                 .told(area.told());
+      }
+      var answer = ed.assist().structure().answer();
+      if (answer.isPresent() && area.climb() instanceof Climb.Asking) {
+        var step =
+            Climb.answered(
+                area.climb(),
+                area.edit().text(),
+                Multi.selections(area.edit(), area.extra()),
+                answer.get());
+        area = climbed(area, step, m, box, text);
       }
       areas.put(t.id(), Editors.clamp(area.grabbing(grab), m, box));
     }
@@ -3708,12 +3821,18 @@ public final class Interaction {
    * the text goes.
    */
   private static Area restored(
-      Area area, TextEdit selected, Viewport view, Editors.Metrics m, Rect box, TextMeasurer text) {
+      Area area,
+      TextEdit selected,
+      Viewport view,
+      FoldRanges given,
+      Editors.Metrics m,
+      Rect box,
+      TextMeasurer text) {
     var lines = Lines.of(selected.shown());
     var folds = new ArrayList<DisplayMap.Fold>();
     for (int header : view.folds()) {
       if (header < lines.count()) {
-        Folds.at(lines, header).ifPresent(folds::add);
+        Folds.at(given, lines, header).ifPresent(folds::add);
       }
     }
     var closed = area.folded(revealed(folds, selected, List.of()));

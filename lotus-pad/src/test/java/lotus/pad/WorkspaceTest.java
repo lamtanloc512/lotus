@@ -300,6 +300,28 @@ class WorkspaceTest {
     assertThat(editors(again)).hasSize(2);
   }
 
+  /** The Search page's query and file filters come back with the folder, nothing found yet. */
+  @Example
+  void theSearchQueryAndFiltersComeBack() {
+    var app = launch();
+    app.send(new Harness.ShowView(Harness.View.EDITOR)).settle();
+    app.send(new ProjectSearch.Show()).settle();
+    app.send(new ProjectSearch.Query("alpha"))
+        .send(new ProjectSearch.Include("src/**, *.md"))
+        .send(new ProjectSearch.Exclude("**/generated"))
+        .settle();
+    app.send(new Pad.Quit()).settle();
+    assertThat(store.kept).containsKey(root);
+
+    var again = launch();
+    var s = ProjectSearch.state(again.state());
+    assertThat(s.query()).isEqualTo("alpha");
+    assertThat(s.include()).isEqualTo("src/**, *.md");
+    assertThat(s.exclude()).isEqualTo("**/generated");
+    assertThat(s.results()).isEmpty();
+    assertThat(s.shown()).isTrue();
+  }
+
   /**
    * A results tab is a search's answer, not a file: it is left out of what is kept, even when it is
    * the shown tab.

@@ -63,6 +63,12 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <!-- Tree-sitter syntax trees: colours, folds and selection ranges (ADR 0122) -->
+            <groupId>io.github.lamtanloc512.lotus</groupId>
+            <artifactId>lotus-syntax</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <!-- the coding agent: pure session model, the AgentScope bridge and the other backends -->
             <groupId>io.github.lamtanloc512.lotus</groupId>
             <artifactId>lotus-agent</artifactId>

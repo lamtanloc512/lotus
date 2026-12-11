@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
+import lotus.agent.SessionCodec;
 import lotus.api.Result;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -148,8 +149,7 @@ class AgentRestoreLawsTest {
             .as((id, saved, readable) ->
                 readable
                     ? new SessionFile(
-                        id,
-                        Result.ok(new lotus.agent.SessionCodec.Summary(id, "t", "/p", saved, 1, 0)))
+                        id, Result.ok(new SessionCodec.Summary(id, "t", "/p", saved, 1, 0)))
                     : new SessionFile(id, Result.err("cannot be read")));
     return one.list().ofMaxSize(5).uniqueElements(SessionFile::id);
   }

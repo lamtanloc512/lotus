@@ -2,6 +2,7 @@ package lotus.studio.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lotus.api.Align;
 import lotus.api.Axis;
 import lotus.api.Insets;
@@ -10,6 +11,7 @@ import lotus.api.Node;
 import lotus.api.Platform;
 import lotus.api.Style;
 import lotus.api.Ui;
+import lotus.kit.ChatLook;
 import lotus.kit.Kit;
 import lotus.kit.Type;
 import lotus.studio.domain.Message;
@@ -18,9 +20,12 @@ import lotus.studio.domain.commands.CommandsMessage;
 import lotus.studio.domain.commands.Keymap;
 import lotus.studio.domain.commands.StudioCommands;
 import lotus.studio.domain.files.FilesMessage;
+import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.window.Sidebars;
 import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.ui.agent.AgentSidebarView;
 import lotus.studio.ui.agent.AgentView;
+import lotus.studio.ui.agent.OverviewView;
 import lotus.studio.ui.commands.PaletteView;
 import lotus.studio.ui.common.ActivityBar;
 import lotus.studio.ui.editor.EditorBars;
@@ -52,13 +57,16 @@ import lotus.studio.ui.window.TitleBarView;
 /**
  * Lotus Studio's window, on the window's own colour: the title bar at the top ({@link
  * TitleBarView}), then the activity bar, the sidebar's page as a card while shown, and the content
- * card: Go to File or the find bar across its top when open ({@link EditorBars}), the editor's
- * panes (the page while no file is open) with the Markdown preview beside them when open, the
- * terminal panel under them when open, and the status bar at its bottom, in the worn look; over it
- * the Settings page, the theme picker, the extensions picker, the encoding picker, the command
- * palette or Run Task when open. The root is always a stack, so a layer opening never moves the
- * page in the tree, and holds the key map's bindings ({@link StudioCommands}), so they work with
- * nothing focused. Pure view.
+ * card; in the Agent view no activity bar, the sessions as the sidebar ({@link AgentSidebarView}),
+ * the conversation across the content card ({@link AgentView#main}) with the terminal panel and the
+ * status bar under it, and the session's overview as a card at the right while open ({@link
+ * OverviewView}). The Editor view's content card holds Go to File or the find bar across its top
+ * when open ({@link EditorBars}), the editor's panes (the page while no file is open) with the
+ * Markdown preview beside them when open, the terminal panel under them when open, and the status
+ * bar at its bottom, in the worn look; over it the Settings page, the theme picker, the extensions
+ * picker, the encoding picker, the command palette or Run Task when open. The root is always a
+ * stack, so a layer opening never moves the page in the tree, and holds the key map's bindings
+ * ({@link StudioCommands}), so they work with nothing focused. Pure view.
  */
 public final class StudioView {
 
@@ -118,35 +126,51 @@ public final class StudioView {
   public static Node<Message> view(Studio s, Ui<Message> ui) {
     var k = new Kit<>(ui, s.look().theme());
     var t = k.theme();
-    var page = s.folder().root().isEmpty() ? openFolder(k) : hints(k);
     var layers = new ArrayList<Node.Keyed<Message>>();
-    var area = PaneView.area(s, k, page);
-    var beside = new ArrayList<Node.Keyed<Message>>();
-    beside.add(area.key("area"));
-    PreviewView.side(s, k).ifPresent(n -> beside.add(n.key("preview")));
-    AgentView.panel(s, k).ifPresent(n -> beside.add(n.key("agent-beside")));
-    var main = ui.row(beside);
+    boolean agent = s.agent().view();
     var parts = new ArrayList<Node.Keyed<Message>>();
-    parts.add(ActivityBar.view(s, k).key("activity"));
+    if (!agent) {
+      parts.add(ActivityBar.view(s, k).key("activity"));
+    }
     if (s.sidebar()) {
-      parts.add(
-          card(sidebar(s, k), k).width(s.sidebarWidth()).shrinkTo(Sidebars.MIN).key("sidebar"));
-      float lead = ActivityBar.WIDTH + SPLITTER / 2;
-      float others = ActivityBar.WIDTH + CONTENT_BASIS + SPLITTER;
+      var side =
+          agent
+              ? card(AgentSidebarView.view(s, k), k)
+                  .background(ChatLook.of(t).sidebar())
+                  .width(s.agent().sidebar())
+              : card(sidebar(s, k), k).width(s.sidebarWidth());
+      parts.add(side.shrinkTo(Sidebars.MIN).key("sidebar"));
+      float edge = agent ? t.space(2) : ActivityBar.WIDTH;
+      float lead = edge + SPLITTER / 2;
+      float overview = agent && s.agent().right() ? AgentView.WIDTH + SPLITTER : 0;
+      float others = edge + CONTENT_BASIS + SPLITTER + overview;
       parts.add(
           ui.row()
               .width(SPLITTER)
               .onDrag(Axis.ROW, d -> new WindowMessage.ResizeSidebar(d, lead, others))
               .key("splitter"));
     }
-    parts.add(content(s, k, main).key("content"));
-    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), 0));
+    if (agent) {
+      parts.add(agentContent(s, k).key("agent-content"));
+      if (s.agent().right()) {
+        parts.add(ui.row().width(SPLITTER).key("right-splitter"));
+        parts.add(
+            card(OverviewView.panel(s, k), k)
+                .width(AgentView.WIDTH)
+                .shrinkTo(Sidebars.MIN)
+                .key("overview"));
+      }
+    } else {
+      parts.add(content(s, k, editorMain(s, k)).key("content"));
+    }
+    var below = ui.row(parts).padding(Insets.of(0, t.space(2), t.space(2), agent ? t.space(2) : 0));
     layers.add(
         ui.column(TitleBarView.view(s, k).key("title"), below.grow(1).key("below"))
             .background(t.muted())
             .key("window"));
     CodeView.layer(s, k).ifPresent(l -> layers.add(l.key("code-popup")));
     SettingsView.layer(s, k).ifPresent(l -> layers.add(l.key("settings")));
+    AgentView.renameLayer(s, k).ifPresent(l -> layers.add(l.key("rename-session")));
     SetupForm.layer(s, k).ifPresent(l -> layers.add(l.key("setup")));
     PickerView.layer(s, k).ifPresent(l -> layers.add(l.key("picker")));
     ExtensionsView.layer(s, k).ifPresent(l -> layers.add(l.key("extensions")));
@@ -203,6 +227,35 @@ public final class StudioView {
   }
 
   /**
+   * The Editor view's main area: the editor's panes (the page while no file is open), with the
+   * Markdown preview and the agent's panel beside them when open.
+   */
+  private static Node.Box<Message> editorMain(Studio s, Kit<Message> k) {
+    var page = s.folder().root().isEmpty() ? openFolder(k) : hints(k);
+    var beside = new ArrayList<Node.Keyed<Message>>();
+    beside.add(PaneView.area(s, k, page).key("area"));
+    PreviewView.side(s, k).ifPresent(n -> beside.add(n.key("preview")));
+    AgentView.panel(s, k).ifPresent(n -> beside.add(n.key("agent-beside")));
+    return k.ui().row(beside);
+  }
+
+  /**
+   * The Agent view's content card: the conversation across it ({@link AgentView#main}), the
+   * terminal panel under it when open, and the status bar at the bottom.
+   */
+  private static Node.Box<Message> agentContent(Studio s, Kit<Message> k) {
+    var ui = k.ui();
+    var panel = TerminalView.panel(s, k);
+    var status = StatusBarView.view(s, k).key("status");
+    var main = AgentView.main(s, k).key("agent-main");
+    var column =
+        panel.isPresent()
+            ? ui.column(main, panel.get().key("terminal"), status)
+            : ui.column(main, status);
+    return card(column.grow(1).width(CONTENT_BASIS), k);
+  }
+
+  /**
    * The content card: the editor's bar, {@code main}, the terminal panel under it when open, and
    * the status bar at the bottom. Always a column, so the panel opening never moves the editor in
    * the tree.
@@ -223,7 +276,7 @@ public final class StudioView {
   /**
    * {@code root} with the key map's bindings of the commands that can run now, and the runtime told
    * to say which strokes of a sequence wait for the rest; Escape closes the Settings dialog while
-   * it is open, whatever has focus.
+   * it is open, whatever has focus, and an open menu.
    */
   private static Node.Box<Message> keys(Node.Box<Message> root, Studio s) {
     for (var key : StudioCommands.REGISTRY.keys(s.commands().keymap(), Keymap.Context.APP, s)) {
@@ -232,6 +285,9 @@ public final class StudioView {
     var escape = SetupForm.escape(s);
     if (escape.isEmpty()) {
       escape = SettingsView.escape(s);
+    }
+    if (escape.isEmpty() && s.menu().isPresent()) {
+      escape = Optional.of(new MenuMessage.Close());
     }
     if (escape.isPresent()) {
       root = root.onKey("escape", escape.get());

@@ -5,12 +5,15 @@ import static lotus.parity.Finder.inside;
 import static lotus.parity.Finder.key;
 import static lotus.parity.Finder.keyStarting;
 import static lotus.parity.Finder.keyed;
+import static lotus.parity.Finder.keyedHolding;
 import static lotus.parity.Finder.shaped;
 import static lotus.parity.Finder.text;
 import static lotus.parity.Finder.textStarting;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lotus.core.Rect;
 import lotus.parity.ParityTest.Scene;
@@ -100,11 +103,25 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                   new Region(
                       "run-buttons", Scene.RUN_BUTTONS, keyStarting("doc-"), keyStarting("doc:")),
                   new Region(
+                      "conflict-editor", Scene.CONFLICTS, keyStarting("doc-"), keyStarting("doc:")),
+                  new Region("conflict-count", Scene.CONFLICTS, key("conflicts"), key("conflicts")),
+                  new Region(
+                      "search-filters",
+                      Scene.SEARCH_FILTERS,
+                      around(text("files to include"), r -> r.height() > 150),
+                      around(text("files to include"), r -> r.height() > 150)),
+                  new Region(
+                      "expand-selection",
+                      Scene.EXPAND_SELECTION,
+                      keyStarting("doc-"),
+                      keyStarting("doc:")),
+                  new Region(
                       "split-panes",
                       Scene.SPLIT,
                       around(keyed("pane-0"::equals), r -> r.width() >= WIDE),
                       around(keyed("PaneKey[leaf=0]"::equals), r -> r.width() >= WIDE))),
-              sections().stream())
+              Stream.of(sections(), chat(), sidebar(), view(), header(), crew(), timeline())
+                  .flatMap(List::stream))
           .toList();
 
   /**
@@ -154,6 +171,170 @@ record Region(String name, Scene scene, Finder pad, Finder studio) {
                     inside(keyed("dialog"::equals), keyed("panel"::equals)),
                     inside(keyed("settings"::equals), keyed("panel"::equals))));
     return Stream.concat(panels, keymap).toList();
+  }
+
+  /**
+   * The agent's conversation beside the editor ({@link Fixture#session}), by the part each region
+   * shows, in both looks of its turn: open as it is untouched, with its steps and thinking opened,
+   * and closed. A part is keyed by the session's id and its first item, a group of steps by its
+   * first call; the apps give the session other ids.
+   */
+  private static List<Region> chat() {
+    return List.of(
+        part(Scene.AGENT_CHAT, "agent-request", "0"),
+        part(Scene.AGENT_CHAT, "agent-thought", "1"),
+        part(Scene.AGENT_CHAT, "agent-steps", "steps:c1"),
+        part(Scene.AGENT_CHAT, "agent-answer", "4"),
+        new Region("agent-composer", Scene.AGENT_CHAT, key("composer"), key("composer")),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-request", "0"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-thought", "1"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-steps", "steps:c1"),
+        part(Scene.AGENT_CHAT_OPEN, "agent-open-answer", "4"),
+        part(Scene.AGENT_CHAT_FOLDED, "agent-folded-request", "0"),
+        part(Scene.AGENT_CHAT_FOLDED, "agent-folded-answer", "4"));
+  }
+
+  /**
+   * The Agent view's sidebar: its New Session button, the row of the session shown (selected, never
+   * written, so with no age), the rows of the sessions kept on disk that both apps show (each keyed
+   * {@code session:<project>:<id>}, its id the same in both), and Show more.
+   */
+  private static List<Region> sidebar() {
+    var out = new ArrayList<Region>();
+    out.add(
+        new Region(
+            "agent-new-session",
+            Scene.AGENT_SIDEBAR,
+            around(text("New Session"), r -> r.height() == 36),
+            around(text("New Session"), r -> r.height() == 36)));
+    Finder shown = keyedHolding(k -> k.startsWith("session:"), "Build check");
+    out.add(new Region("agent-sidebar-shown", Scene.AGENT_SIDEBAR, shown, shown));
+    for (var kept : Fixture.KEPT.subList(0, 6)) {
+      Finder row = key(k -> k.startsWith("session:") && k.endsWith(":" + kept.id()));
+      out.add(new Region("agent-sidebar-" + kept.id(), Scene.AGENT_SIDEBAR, row, row));
+    }
+    out.add(
+        new Region(
+            "agent-sidebar-more", Scene.AGENT_SIDEBAR, keyStarting("more:"), keyStarting("more:")));
+    for (var place : List.of("review", "setup", "bots", "settings")) {
+      Finder row = key("place:" + place);
+      out.add(new Region("agent-sidebar-place-" + place, Scene.AGENT_SIDEBAR, row, row));
+    }
+    out.add(
+        new Region(
+            "agent-sidebar-projects",
+            Scene.AGENT_SIDEBAR,
+            key("projects-header"),
+            key("projects-header")));
+    out.add(
+        new Region(
+            "agent-sidebar-provider", Scene.AGENT_SIDEBAR, key("provider"), key("provider")));
+    return out;
+  }
+
+  /**
+   * The sidebar's scenes of ADR 0124 over {@link Fixture#CREW}: Needs you, the started sessions
+   * under their parent with each row's mark, the search, the filter menu, a pinned row, and a row
+   * under the pointer with its menu open. A session's row is found by its title, since the apps
+   * give the seeded sessions other ids.
+   */
+  private static List<Region> crew() {
+    var out = new ArrayList<Region>();
+    out.add(
+        new Region("agent-needs-heading", Scene.AGENT_SIDEBAR_NEEDS, key("needs"), key("needs")));
+    Finder waits = keyedHolding(k -> k.startsWith("needs:"), "Review the diff");
+    out.add(new Region("agent-needs-row", Scene.AGENT_SIDEBAR_NEEDS, waits, waits));
+    for (var c : Fixture.CREW) {
+      var name = c.title().toLowerCase(Locale.ROOT).replace(' ', '-');
+      Finder row = keyedHolding(k -> k.startsWith("session:"), c.title());
+      out.add(new Region("agent-nested-" + name, Scene.AGENT_SIDEBAR_NESTED, row, row));
+    }
+    out.add(new Region("agent-search", Scene.AGENT_SIDEBAR_SEARCH, key("search"), key("search")));
+    out.add(
+        new Region(
+            "agent-search-projects",
+            Scene.AGENT_SIDEBAR_SEARCH,
+            key("projects-header"),
+            key("projects-header")));
+    Finder menu = inside(keyed("menu"::equals), shaped(Region::card));
+    out.add(new Region("agent-filter-menu", Scene.AGENT_SIDEBAR_FILTER, menu, menu));
+    Finder notes = keyedHolding(k -> k.startsWith("session:"), "Notes");
+    out.add(new Region("agent-pinned-row", Scene.AGENT_SIDEBAR_PINNED, notes, notes));
+    out.add(new Region("agent-hover-row", Scene.AGENT_SIDEBAR_HOVER, notes, notes));
+    out.add(new Region("agent-row-menu", Scene.AGENT_SIDEBAR_HOVER, menu, menu));
+    return out;
+  }
+
+  /**
+   * The Agent view's content, the conversation across the content card: the session's header (the
+   * folder, the title, the context count), the request, the finished turn's thinking, steps and
+   * answer with its end, and the composer, each where the full-width layout places it.
+   */
+  private static List<Region> view() {
+    return List.of(
+        new Region("agent-view-header", Scene.AGENT_VIEW, key("header"), key("header")),
+        part(Scene.AGENT_VIEW, "agent-view-request", "0"),
+        part(Scene.AGENT_VIEW, "agent-view-thought", "1"),
+        part(Scene.AGENT_VIEW, "agent-view-steps", "steps:c1"),
+        part(Scene.AGENT_VIEW, "agent-view-answer", "4"),
+        new Region("agent-view-composer", Scene.AGENT_VIEW, key("composer"), key("composer")));
+  }
+
+  /**
+   * The session header of ADR 0124 on an orchestrator's session: the header with its switcher, the
+   * switcher, Environment and "…" popovers, a sub-agent's task and read-only line, and the
+   * Trajectory and Statistics tabs.
+   */
+  private static List<Region> header() {
+    return List.of(
+        new Region("agent-team-header", Scene.AGENT_TEAM, key("header"), key("header")),
+        new Region("agent-switcher", Scene.AGENT_SWITCHER, popover(), popover()),
+        new Region("agent-environment", Scene.AGENT_ENVIRONMENT, popover(), popover()),
+        new Region("agent-more", Scene.AGENT_MORE, popover(), popover()),
+        new Region("agent-subagent-header", Scene.AGENT_SUBAGENT, key("header"), key("header")),
+        new Region("agent-subagent-task", Scene.AGENT_SUBAGENT, key("task"), key("task")),
+        new Region(
+            "agent-subagent-read-only", Scene.AGENT_SUBAGENT, key("read-only"), key("read-only")),
+        new Region(
+            "agent-trajectory",
+            Scene.AGENT_TRAJECTORY,
+            keyStarting("trajectory-"),
+            keyStarting("trajectory-")),
+        new Region(
+            "agent-statistics",
+            Scene.AGENT_STATISTICS,
+            keyStarting("statistics-"),
+            keyStarting("statistics-")));
+  }
+
+  /**
+   * The plan's pill over the composer, with the composer under it, and once pressed the right-hand
+   * panel's tabs, its Timeline (from the Progress card down) and the pill again, its button now
+   * closing the Timeline (ADR 0124).
+   */
+  private static List<Region> timeline() {
+    Finder body = around(text("Progress"), r -> r.height() > 300);
+    Finder tabs = around(text("Timeline"), r -> r.width() > 300 && r.height() < 60);
+    return List.of(
+        new Region("agent-plan-pill", Scene.AGENT_PLAN_PILL, key("plan-pill"), key("plan-pill")),
+        new Region("agent-plan-composer", Scene.AGENT_PLAN_PILL, key("composer"), key("composer")),
+        new Region("agent-timeline-tabs", Scene.AGENT_TIMELINE, tabs, tabs),
+        new Region("agent-timeline", Scene.AGENT_TIMELINE, body, body),
+        new Region(
+            "agent-timeline-pill", Scene.AGENT_TIMELINE, key("plan-pill"), key("plan-pill")));
+  }
+
+  /**
+   * Region {@code name} of {@code scene}: the conversation's part keyed {@code <session>:<rest>}.
+   */
+  private static Region part(Scene scene, String name, String rest) {
+    Finder part = key(k -> k.matches("s\\d+:" + Pattern.quote(rest)));
+    return new Region(name, scene, part, part);
+  }
+
+  /** The card of the menu or popover open over the window. */
+  private static Finder popover() {
+    return inside(keyed("menu"::equals), shaped(r -> r.width() < ParityTest.WINDOW.width()));
   }
 
   /** A box smaller than the window and tall enough to be a dialog's card. */

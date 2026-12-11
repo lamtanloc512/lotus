@@ -9,7 +9,8 @@ import java.util.Set;
 
 /**
  * Git's view of what is open: the last status of the open folder's repository, the machine that
- * reads it, each open file's base and blame, the Git page and the diff dialog. Value type.
+ * reads it, each open file's base and blame, the Git page, the diff dialog and a conflict's
+ * comparison. Value type.
  *
  * @param repo the last status read of the open folder, once there is one (a plain folder never has
  *     one)
@@ -21,6 +22,7 @@ import java.util.Set;
  * @param open the changes shown inline in each open file, each known by its first base line
  * @param pause where the caret rests for the blame's delay, while one is set
  * @param fetch the fetch that runs by itself
+ * @param conflict a merge conflict's two sides compared in a dialog, while open (ADR 0117)
  */
 public record GitState(
     Optional<Repo> repo,
@@ -31,7 +33,8 @@ public record GitState(
     Optional<DiffView> diff,
     Map<Path, Set<Integer>> open,
     Optional<Pause> pause,
-    AutoFetch fetch) {
+    AutoFetch fetch,
+    Optional<ConflictView> conflict) {
 
   /**
    * Whether a status is being read, and whether another is wanted. A burst of changes on disk costs
@@ -59,7 +62,8 @@ public record GitState(
           Optional.empty(),
           Map.of(),
           Optional.empty(),
-          AutoFetch.NONE);
+          AutoFetch.NONE,
+          Optional.empty());
 
   public GitState {
     Objects.requireNonNull(repo, "repo");
@@ -71,42 +75,47 @@ public record GitState(
     open = Map.copyOf(open);
     Objects.requireNonNull(pause, "pause");
     Objects.requireNonNull(fetch, "fetch");
+    Objects.requireNonNull(conflict, "conflict");
   }
 
   public GitState repo(Optional<Repo> r) {
-    return new GitState(r, run, files, blame, page, diff, open, pause, fetch);
+    return new GitState(r, run, files, blame, page, diff, open, pause, fetch, conflict);
   }
 
   public GitState run(Run r) {
-    return new GitState(repo, r, files, blame, page, diff, open, pause, fetch);
+    return new GitState(repo, r, files, blame, page, diff, open, pause, fetch, conflict);
   }
 
   public GitState files(Map<Path, Base> f) {
-    return new GitState(repo, run, f, blame, page, diff, open, pause, fetch);
+    return new GitState(repo, run, f, blame, page, diff, open, pause, fetch, conflict);
   }
 
   public GitState blame(Map<Path, Blamed> b) {
-    return new GitState(repo, run, files, b, page, diff, open, pause, fetch);
+    return new GitState(repo, run, files, b, page, diff, open, pause, fetch, conflict);
   }
 
   public GitState page(GitPage p) {
-    return new GitState(repo, run, files, blame, p, diff, open, pause, fetch);
+    return new GitState(repo, run, files, blame, p, diff, open, pause, fetch, conflict);
   }
 
   public GitState diff(Optional<DiffView> d) {
-    return new GitState(repo, run, files, blame, page, d, open, pause, fetch);
+    return new GitState(repo, run, files, blame, page, d, open, pause, fetch, conflict);
   }
 
   public GitState open(Map<Path, Set<Integer>> o) {
-    return new GitState(repo, run, files, blame, page, diff, o, pause, fetch);
+    return new GitState(repo, run, files, blame, page, diff, o, pause, fetch, conflict);
   }
 
   public GitState pause(Optional<Pause> p) {
-    return new GitState(repo, run, files, blame, page, diff, open, p, fetch);
+    return new GitState(repo, run, files, blame, page, diff, open, p, fetch, conflict);
   }
 
   public GitState fetch(AutoFetch f) {
-    return new GitState(repo, run, files, blame, page, diff, open, pause, f);
+    return new GitState(repo, run, files, blame, page, diff, open, pause, f, conflict);
+  }
+
+  public GitState conflict(Optional<ConflictView> c) {
+    return new GitState(repo, run, files, blame, page, diff, open, pause, fetch, c);
   }
 
   /** The changes of {@code file} shown inline, by their first base line. */

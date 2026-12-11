@@ -53,6 +53,9 @@ class FakeLanguages implements LanguagePort {
   private volatile List<String> classpath = List.of();
   private volatile Map<String, Path> types = Map.of();
   private volatile Path kept;
+  private volatile List<Lsp.Folding> folds = List.of();
+  private volatile List<List<Lsp.Span>> selections = List.of();
+  private final List<String> structure = new ArrayList<>();
 
   /** Forgets what the last test set and was told. */
   public synchronized void reset() {
@@ -75,6 +78,27 @@ class FakeLanguages implements LanguagePort {
     classpath = List.of();
     types = Map.of();
     kept = null;
+    folds = List.of();
+    selections = List.of();
+    structure.clear();
+  }
+
+  /** The folding ranges it gives from now on. */
+  public void folds(List<Lsp.Folding> f) {
+    folds = List.copyOf(f);
+  }
+
+  /** The selection ranges it gives for the first place asked, from now on. */
+  public void selections(List<List<Lsp.Span>> chains) {
+    selections = List.copyOf(chains);
+  }
+
+  /**
+   * The folding and selection ranges asked, in order: {@code folds a.java}, {@code selection a.java
+   * 0:11}.
+   */
+  public synchronized List<String> structure() {
+    return List.copyOf(structure);
   }
 
   /**
@@ -294,6 +318,22 @@ class FakeLanguages implements LanguagePort {
   @Override
   public List<Lsp.Span> highlights(Path file, Lsp.Pos at) {
     return highlights;
+  }
+
+  @Override
+  public synchronized List<Lsp.Folding> foldingRanges(Path file) {
+    structure.add("folds " + file.getFileName());
+    return folds;
+  }
+
+  @Override
+  public synchronized List<List<Lsp.Span>> selectionRanges(Path file, List<Lsp.Pos> at) {
+    var b = new StringBuilder("selection " + file.getFileName());
+    for (var p : at) {
+      b.append(' ').append(p.line()).append(':').append(p.character());
+    }
+    structure.add(b.toString());
+    return selections;
   }
 
   @Override

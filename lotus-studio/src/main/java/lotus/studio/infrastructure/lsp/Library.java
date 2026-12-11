@@ -1,6 +1,7 @@
 package lotus.studio.infrastructure.lsp;
 
 import java.io.ByteArrayOutputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -130,8 +131,8 @@ public final class Library {
   /**
    * The file's name in a URI, decoded; a compiled class a server gives ({@code String.class}) is
    * shown by its source ({@code String.java}), and an entry of a jar ({@code jar:}) keeps its name.
-   * Taken by hand, not with {@link java.net.URI}, which refuses what a server's address may hold
-   * (backticks, spaces).
+   * Taken by hand, not with {@link URI}, which refuses what a server's address may hold (backticks,
+   * spaces).
    */
   static String name(String uri) {
     var parts = segments(uri);

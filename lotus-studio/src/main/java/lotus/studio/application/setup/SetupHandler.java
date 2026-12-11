@@ -5,12 +5,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import lotus.agent.McpServers;
 import lotus.agent.McpStatus;
 import lotus.agent.claude.ClaudeCode;
 import lotus.agent.scope.McpProbe;
 import lotus.agent.setup.Import;
 import lotus.agent.setup.Importer;
+import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
 import lotus.agent.setup.Snapshot;
 import lotus.agent.setup.Target;
@@ -153,7 +155,7 @@ public final class SetupHandler implements Handler<SetupMessage> {
    * again.
    */
   private static Next<Studio, Message> write(
-      Studio s, lotus.agent.setup.Item item, Optional<Target> target, Optional<Boolean> on) {
+      Studio s, Item item, Optional<Target> target, Optional<Boolean> on) {
     var setup = s.setup();
     var project = setup.scope() == Setup.Scope.PROJECT;
     var root = s.folder().root();
@@ -195,8 +197,7 @@ public final class SetupHandler implements Handler<SetupMessage> {
   }
 
   /** The dialog's draft changed by {@code change}; the attempt starts again. */
-  private static Next<Studio, Message> typed(
-      Studio s, java.util.function.UnaryOperator<McpDraft> change) {
+  private static Next<Studio, Message> typed(Studio s, UnaryOperator<McpDraft> change) {
     var setup = s.setup();
     var form = setup.form();
     return form.isEmpty()
@@ -206,7 +207,7 @@ public final class SetupHandler implements Handler<SetupMessage> {
 
   /** The dialog's draft with a value shown in clear or masked: the attempt and the phase stay. */
   private static Optional<Setup.Form> masked(
-      Optional<Setup.Form> open, java.util.function.UnaryOperator<McpDraft> change) {
+      Optional<Setup.Form> open, UnaryOperator<McpDraft> change) {
     return open.map(f -> f.shown(change.apply(f.draft())));
   }
 
@@ -265,9 +266,7 @@ public final class SetupHandler implements Handler<SetupMessage> {
             r ->
                 new SetupMessage.Probed(
                     attempt,
-                    r.fold(
-                        found -> found,
-                        why -> new McpProbe.Outcome.Failed(why, java.util.List.of())))));
+                    r.fold(found -> found, why -> new McpProbe.Outcome.Failed(why, List.of())))));
   }
 
   /**

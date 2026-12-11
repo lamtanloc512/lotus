@@ -633,10 +633,14 @@ final class FrameBench {
     scroll.print();
   }
 
-  /** A 30,000-line Java file, with long lines wrapped or not: opening it, typing, scrolling. */
+  /**
+   * A Java file of {@code bench.lines} lines (30,000), with long lines wrapped or not: opening it,
+   * typing at {@code bench.at} of its lines (0, the top), scrolling.
+   */
   private static void big(Theme theme, SkiaText skia, boolean wrap) throws IOException {
     var root = Files.createTempDirectory("bench-big");
-    var file = Files.writeString(root.resolve("Big.java"), java(30_000));
+    int lines = Integer.getInteger("bench.lines", 30_000);
+    var file = Files.writeString(root.resolve("Big.java"), java(lines));
     var rig =
         Rig.start(
             root,
@@ -649,10 +653,16 @@ final class FrameBench {
               }
             });
     rig.warm(5);
-    var name = "java 30k lines" + (wrap ? " wrapped" : "");
+    var name = "java " + lines / 1000 + "k lines" + (wrap ? " wrapped" : "");
     var open = new Stats(name + ": open");
     open.add(open(rig, file));
     open.print();
+    double at = Double.parseDouble(System.getProperty("bench.at", "0"));
+    if (at > 0) {
+      var line = new Lsp.Pos((int) (lines * at), 0);
+      rig.queue.add(new Code.GoTo(file, new Lsp.Span(line, line)));
+      name += " at " + (int) (at * 100) + "%";
+    }
     rig.warm(5);
     typeAndScroll(rig, name, 200, 0);
   }

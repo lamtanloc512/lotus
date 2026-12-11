@@ -30,7 +30,7 @@ public final class RunButtons {
       return List.of();
     }
     var file = d.file();
-    var found = Runnables.cached(d.language().name(), d.text());
+    var found = Runnables.cached(file, d.language().name(), d.text());
     if (found.isEmpty()) {
       return List.of();
     }

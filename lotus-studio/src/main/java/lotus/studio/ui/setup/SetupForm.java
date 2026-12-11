@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import lotus.agent.scope.McpProbe;
+import lotus.agent.secrets.Secrets;
 import lotus.agent.setup.Import;
 import lotus.agent.setup.Item;
 import lotus.agent.setup.McpScope;
@@ -405,7 +406,7 @@ public final class SetupForm {
       case "macOS Keychain" -> "Keychain";
       case "Windows Credential Manager" -> "Credentials";
       case "Secret Service" -> "Keyring";
-      case lotus.agent.secrets.Secrets.FILE -> "Secret file";
+      case Secrets.FILE -> "Secret file";
       default -> "Store";
     };
   }

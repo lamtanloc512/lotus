@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import lotus.api.Rope;
+import lotus.core.Lines;
 import lotus.pad.lsp.Lsp;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -18,7 +19,8 @@ import net.jqwik.api.Provide;
  * The servers' answers placed in a text and carried through edits. Laws: placed marks are sorted,
  * not overlapping and each on one line; every hint and mark an edit keeps stands before the same
  * character (hints) or over the same characters (marks) as before; a text that did not change keeps
- * them all.
+ * them all; a folding range wholly before or after an edit heads and ends on the same lines of text
+ * as before.
  */
 class DecorLawsTest {
 
@@ -107,6 +109,70 @@ class DecorLawsTest {
                   Math.max(ends.get(0), ends.get(1)),
                   with));
     });
+  }
+
+  /** Numbered lines, folding ranges over them, and an edit. */
+  record Folded(int lines, List<Lsp.Folding> folds, int from, int to, String with) {
+    String text() {
+      var b = new StringBuilder();
+      for (int i = 0; i < lines; i++) {
+        b.append(i == 0 ? "" : "\n").append("line ").append(i);
+      }
+      return b.toString();
+    }
+  }
+
+  @Provide
+  Arbitrary<Folded> folded() {
+    return Arbitraries.integers()
+        .between(2, 40)
+        .flatMap(n -> {
+          var fold =
+              Combinators.combine(
+                      Arbitraries.integers().between(0, n - 2),
+                      Arbitraries.integers().between(1, 10))
+                  .as((h, k) -> new Lsp.Folding(h, Math.min(n - 1, h + k)));
+          int length = new Folded(n, List.of(), 0, 0, "").text().length();
+          var cut = Arbitraries.integers().between(0, length).list().ofSize(2);
+          return Combinators.combine(
+                  fold.list().ofMaxSize(10),
+                  cut,
+                  Arbitraries.strings().withChars("x\n").ofMaxLength(4))
+              .as((fs, ends, with) ->
+                  new Folded(
+                      n,
+                      fs,
+                      Math.min(ends.get(0), ends.get(1)),
+                      Math.max(ends.get(0), ends.get(1)),
+                      with));
+        });
+  }
+
+  @Property(tries = 400)
+  void foldingRangesOutsideAnEditStayOnTheirLines(@ForAll("folded") Folded c) {
+    var text = c.text();
+    var before = Rope.of(text);
+    var e = Decor.placed(before, new Decor.Answer(List.of(), List.of(), c.folds()));
+    var afterText = text.substring(0, c.from()) + c.with() + text.substring(c.to());
+    var after = Rope.of(afterText);
+    var moved = e.moved(after);
+    var changed = Lines.changed(before, after);
+    var was = Lines.of(before);
+    var now = Lines.of(after);
+    for (var r : e.folds().all()) {
+      if (r.last() < changed.first() || r.header() > changed.lastWas()) {
+        var kept =
+            moved.folds().all().stream()
+                .filter(x ->
+                    now.line(x.header()).equals(was.line(r.header()))
+                        && now.line(x.last()).equals(was.line(r.last())))
+                .findFirst();
+        assertThat(kept).as("%s after %s", r, changed).isPresent();
+      }
+    }
+    for (var r : moved.folds().all()) {
+      assertThat(r.last()).isLessThan(after.lineCount());
+    }
   }
 
   private static List<Lsp.Token> sorted(List<Lsp.Token> tokens) {

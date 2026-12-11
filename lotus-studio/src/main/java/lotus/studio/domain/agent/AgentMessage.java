@@ -19,6 +19,39 @@ import lotus.studio.domain.Message;
  */
 public sealed interface AgentMessage extends Message {
 
+  /**
+   * Part {@code key} of the conversation turned from the way it shows to the other ({@link
+   * Agent#flip}): a turn's process folded or unfolded, a group of steps, thinking or a call's
+   * detail opened or closed.
+   */
+  record Flip(String key) implements AgentMessage {
+    public Flip {
+      Objects.requireNonNull(key, "key");
+    }
+  }
+
+  /**
+   * Session {@code session} taken back to before its request at item {@code index}: the files the
+   * agent changed since go back ({@link Session#rewind}), the conversation from that request on
+   * goes, and the request is put back in the composer.
+   */
+  record Revert(String session, int index) implements AgentMessage {
+    public Revert {
+      Objects.requireNonNull(session, "session");
+    }
+  }
+
+  /**
+   * The files of the revert of session {@code session} to before item {@code index} put back, or
+   * why not: what was restored, merged with the user's later edits, and kept as it was.
+   */
+  record Reverted(String session, int index, Result<Restored> outcome) implements AgentMessage {
+    public Reverted {
+      Objects.requireNonNull(session, "session");
+      Objects.requireNonNull(outcome, "outcome");
+    }
+  }
+
   /** A new session, shown. */
   record NewSession() implements AgentMessage {}
 
@@ -35,6 +68,26 @@ public sealed interface AgentMessage extends Message {
       Objects.requireNonNull(text, "text");
     }
   }
+
+  /** The Rename Session dialog opened on session {@code id}, its title typed in. */
+  record Rename(String id) implements AgentMessage {
+    public Rename {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** {@code title} typed in the open Rename Session dialog. */
+  record RenameTitle(String title) implements AgentMessage {
+    public RenameTitle {
+      Objects.requireNonNull(title, "title");
+    }
+  }
+
+  /** The title typed in the Rename Session dialog kept, unless blank, and the dialog closed. */
+  record SaveTitle() implements AgentMessage {}
+
+  /** The Rename Session dialog closed, the title as it was. */
+  record CancelRename() implements AgentMessage {}
 
   /** The session shown closed; the last one is never closed. */
   record Close(String id) implements AgentMessage {
@@ -82,10 +135,10 @@ public sealed interface AgentMessage extends Message {
   /**
    * The agent's question {@code call} answered with {@code picks}: the input the call runs with.
    */
-  record AnswerQuestion(String call, java.util.List<Questions.Pick> picks) implements AgentMessage {
+  record AnswerQuestion(String call, List<Questions.Pick> picks) implements AgentMessage {
     public AnswerQuestion {
       Objects.requireNonNull(call, "call");
-      picks = java.util.List.copyOf(picks);
+      picks = List.copyOf(picks);
     }
   }
 
@@ -175,11 +228,37 @@ public sealed interface AgentMessage extends Message {
     }
   }
 
-  /** Session {@code id}'s transcript written, or why not. */
-  record Saved(String id, Result<Boolean> written) implements AgentMessage {
+  /**
+   * Session {@code id}'s transcript written, at the time it says (milliseconds since 1970), or why
+   * not.
+   */
+  record Saved(String id, Result<Long> written) implements AgentMessage {
     public Saved {
       Objects.requireNonNull(id, "id");
       Objects.requireNonNull(written, "written");
+    }
+  }
+
+  /**
+   * Session {@code id} of the Agent view's sidebar pressed while it is kept on disk and not open:
+   * it opens, shown, and its file is read; one already open is shown.
+   */
+  record Reopen(String id) implements AgentMessage {
+    public Reopen {
+      Objects.requireNonNull(id, "id");
+    }
+  }
+
+  /** A minute passed: the clock is read again, so the sidebar's ages move on. */
+  record Tick() implements AgentMessage {}
+
+  /**
+   * The clock read {@code now} (milliseconds since 1970), or why it could not be; {@code ticking}
+   * when a {@link Tick} asked, so the next is set then.
+   */
+  record Clock(Result<Long> now, boolean ticking) implements AgentMessage {
+    public Clock {
+      Objects.requireNonNull(now, "now");
     }
   }
 

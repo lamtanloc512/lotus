@@ -2175,13 +2175,17 @@ final class PadView {
       editor = editor.select(m.found().get(), m.token());
     }
     editor =
-        Hunks.decorate(
-            Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
-                .minimap(m.prefs().minimap())
-                .wrap(m.prefs().wrap())
-                .folding(true)
-                .gutterMarks(Changes.bars(m, d, t))
-                .gutterButtons(Runnables.buttons(m, d, t)),
+        Merges.decorate(
+            Hunks.decorate(
+                Blame.decorate(Predict.decorate(Code.decorate(editor, m, d, t), m, d, t), m, d, t)
+                    .minimap(m.prefs().minimap())
+                    .wrap(m.prefs().wrap())
+                    .folding(true)
+                    .gutterMarks(Changes.bars(m, d, t))
+                    .gutterButtons(Runnables.buttons(m, d, t)),
+                m,
+                d,
+                t),
             m,
             d,
             t);
@@ -2198,8 +2202,9 @@ final class PadView {
   /** The document's highlighter, its brackets coloured by depth when the settings say so. */
   private static Highlighter highlighter(Model m, Pad.Doc d, SyntaxTheme syntax, Theme t) {
     var language = Languages.of(d.name());
-    return EditorLook.highlighter(
-        Languages.highlighter(language, syntax), language.syntax(true), m.prefs(), t);
+    var lexer = Languages.highlighter(language, syntax);
+    return Trees.colours(m, d, lexer, syntax)
+        .orElseGet(() -> EditorLook.highlighter(lexer, language.syntax(true), m.prefs(), t));
   }
 
   /** Whether Enter continues a list item: in a Markdown file, when the settings say so. */
@@ -2266,7 +2271,9 @@ final class PadView {
             .readOnly(Pad.readOnly(m, d))
             .gutterMarks(Changes.bars(m, d, t))
             .onView(v -> new Workspace.Viewed(d.id(), v));
-    editor = EditorLook.apply(Hunks.decorate(editor, m, d, t), m.prefs(), t, syntax, ink);
+    editor =
+        EditorLook.apply(
+            Merges.decorate(Hunks.decorate(editor, m, d, t), m, d, t), m.prefs(), t, syntax, ink);
     var back = m.live().pending().get(d.id());
     if (back != null
         && peek.isEmpty()) { // a place the user just asked for beats the one the last run left

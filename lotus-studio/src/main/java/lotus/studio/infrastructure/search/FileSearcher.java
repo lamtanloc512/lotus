@@ -31,13 +31,15 @@ import lotus.studio.infrastructure.quickopen.FolderIndex;
 
 /**
  * Performs {@link SearchFiles}: reads each file of the folder's index (or the folder walked as Go
- * to File walks it, so what {@code Ignored} leaves out is never read), an open file as its tab
- * holds it, and fires the matches as {@link ProjectSearchMessage.Found} for the {@code Inbox}, a
- * batch at most every {@link #BATCH}, so a large folder costs the loop a few messages. Bounded: at
- * most {@link FileIndex#LIMIT} files, none over {@link ProjectSearch#MAX_BYTES}, {@link
- * ProjectSearch#PER_FILE} matches in a file and {@link ProjectSearch#LIMIT} in all. Pictures and
- * binary files are skipped; text is read in the charset its bytes say, as the editor reads it. It
- * stops when a newer query is asked ({@link Generations}).
+ * to File walks it, so what {@code Ignored} leaves out is never read) that the files to include and
+ * to exclude keep ({@link ProjectSearchRules#filtered}), an open file as its tab holds it, and
+ * fires the matches as {@link ProjectSearchMessage.Found} for the {@code Inbox}, a batch at most
+ * every {@link #BATCH}, so a large folder costs the loop a few messages. Bounded: at most {@link
+ * FileIndex#LIMIT} files, none over the request's {@code most} bytes ({@code
+ * search.max_file_size}), {@link ProjectSearch#PER_FILE} matches in a file and {@link
+ * ProjectSearch#LIMIT} in all. Pictures and binary files are skipped; text is read in the charset
+ * its bytes say, as the editor reads it. It stops when a newer query is asked ({@link
+ * Generations}).
  *
  * <p>Engine (OOP shell): reads the disk; holds nothing between searches.
  */
@@ -85,7 +87,12 @@ public final class FileSearcher implements Performer<SearchFiles> {
   public Phase.Done perform(SearchFiles request) throws IOException {
     int gen = request.generation();
     generations.asked(gen);
-    var files = request.files().orElseGet(() -> walk.apply(request.root()));
+    var files =
+        ProjectSearchRules.filtered(
+            request.files().orElseGet(() -> walk.apply(request.root())),
+            request.root(),
+            request.include(),
+            request.exclude());
     var pending = new ArrayList<FileHits>();
     long last = System.nanoTime();
     int total = 0;
@@ -97,7 +104,7 @@ public final class FileSearcher implements Performer<SearchFiles> {
       }
       var file = files.get(i);
       var open = request.open().get(file);
-      var text = open != null ? Optional.<CharSequence>of(open) : text(file);
+      var text = open != null ? Optional.<CharSequence>of(open) : text(file, request.most());
       if (text.isEmpty()) {
         continue;
       }
@@ -131,10 +138,13 @@ public final class FileSearcher implements Performer<SearchFiles> {
     return new Phase.Done(searched, truncated);
   }
 
-  /** The text of {@code file} as the editor reads it, or empty when too big or not text. */
-  static Optional<CharSequence> text(Path file) {
+  /**
+   * The text of {@code file} as the editor reads it, or empty when over {@code most} bytes or not
+   * text.
+   */
+  static Optional<CharSequence> text(Path file, long most) {
     try {
-      if (Files.size(file) > ProjectSearch.MAX_BYTES) {
+      if (Files.size(file) > most) {
         return Optional.empty();
       }
       return Encodings.decode(Files.readAllBytes(file)) instanceof Contents.Text t
