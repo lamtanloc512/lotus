@@ -378,10 +378,10 @@ record Chat(
     return previews.getOrDefault(id, FilePreview.EMPTY);
   }
 
-  /** Session {@code id}'s open files as {@code p}; a session with none is not kept. */
+  /** Session {@code id}'s panel as {@code p}; a session with nothing to keep is not kept. */
   Chat preview(String id, FilePreview p) {
     var map = new HashMap<>(previews);
-    if (p.tabs().isEmpty()) {
+    if (p.idle()) {
       map.remove(id);
     } else {
       map.put(id, p);

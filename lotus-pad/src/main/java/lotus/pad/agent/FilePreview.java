@@ -14,31 +14,46 @@ import lotus.pad.files.Disk;
 
 /**
  * The files one session has open in the Agent view's right-hand panel, as small tabs beside the
- * panel's overview, and which of them is shown. Value type: immutable, every operation a pure
- * function.
+ * panel's Overview and Timeline, which of them is shown, and which of the Timeline's tasks are
+ * folded. Value type: immutable, every operation a pure function.
  *
  * <p>The list is bounded by {@link #MAX}: opening a file past it closes the one shown least
  * recently (never the one just opened). A file is in the list once: opening an open file shows it.
  * The strip keeps its order, so a tab does not move when it is chosen.
  *
  * @param tabs the open files, in the order they were opened
- * @param shown the path of the shown file; empty while the panel shows its overview
+ * @param shown the path of the shown file; empty while the panel shows its Overview or Timeline
  * @param clock how many times a file was shown; each tab remembers the last time it was
  * @param blurs how many times the user asked to leave the viewer for the composer (the viewer's
  *     editor is made again each time, which hands the focus back, and takes its place from {@link
  *     Tab#view})
+ * @param timeline whether the panel shows its Timeline rather than its Overview while no file is
+ *     shown
+ * @param folded the keys of the Timeline's tasks whose sub-steps are folded, at most {@link
+ *     #FOLDS}, the latest last
  */
-public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int blurs) {
+public record FilePreview(
+    List<Tab> tabs,
+    Optional<String> shown,
+    int clock,
+    int blurs,
+    boolean timeline,
+    List<String> folded) {
 
   /** The most files open at once. */
   public static final int MAX = 8;
 
+  /** The most folded tasks remembered; folding one more forgets the one folded first. */
+  public static final int FOLDS = 64;
+
   /** Nothing open: the panel shows its overview. */
-  public static final FilePreview EMPTY = new FilePreview(List.of(), Optional.empty(), 0, 0);
+  public static final FilePreview EMPTY =
+      new FilePreview(List.of(), Optional.empty(), 0, 0, false, List.of());
 
   public FilePreview {
     tabs = List.copyOf(tabs);
     Objects.requireNonNull(shown, "shown");
+    folded = List.copyOf(folded);
   }
 
   /** What a tab shows of its file. */
@@ -191,7 +206,7 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int
               .orElseThrow();
       list.remove(oldest);
     }
-    return new FilePreview(list, Optional.of(path), now, blurs);
+    return new FilePreview(list, Optional.of(path), now, blurs, timeline, folded);
   }
 
   /** The tab {@code path} shown (nothing changes when it is not open). */
@@ -207,12 +222,42 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int
                     ? new Tab(t.path(), t.mode(), t.body(), t.line(), t.reveal(), t.view(), now)
                     : t)
             .toList();
-    return new FilePreview(list, Optional.of(path), now, blurs);
+    return new FilePreview(list, Optional.of(path), now, blurs, timeline, folded);
   }
 
   /** The overview shown. */
   public FilePreview overview() {
-    return new FilePreview(tabs, Optional.empty(), clock, blurs);
+    return new FilePreview(tabs, Optional.empty(), clock, blurs, false, folded);
+  }
+
+  /** The Timeline shown. */
+  public FilePreview showTimeline() {
+    return new FilePreview(tabs, Optional.empty(), clock, blurs, true, folded);
+  }
+
+  /** Whether the panel shows its Timeline: no file is shown and the Timeline was chosen. */
+  public boolean showsTimeline() {
+    return timeline && !viewing();
+  }
+
+  /**
+   * The Timeline's task {@code key} folded, or opened if it was folded; past {@link #FOLDS} the
+   * task folded first is forgotten, and so opened.
+   */
+  public FilePreview fold(String key) {
+    var list = new ArrayList<>(folded);
+    if (!list.remove(key)) {
+      list.add(key);
+      while (list.size() > FOLDS) {
+        list.removeFirst();
+      }
+    }
+    return new FilePreview(tabs, shown, clock, blurs, timeline, list);
+  }
+
+  /** Whether there is nothing to keep: no file open, the Overview chosen and no task folded. */
+  public boolean idle() {
+    return tabs.isEmpty() && !timeline && folded.isEmpty();
   }
 
   /**
@@ -235,7 +280,7 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int
         !shown.equals(Optional.of(path))
             ? shown
             : list.isEmpty() ? Optional.empty() : Optional.of(list.get(Math.max(0, at - 1)).path());
-    return new FilePreview(list, next, clock, blurs);
+    return new FilePreview(list, next, clock, blurs, timeline, folded);
   }
 
   /** {@code path} shown as {@code mode}. */
@@ -274,7 +319,7 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int
 
   /** The user left the viewer for the composer. */
   public FilePreview blurred() {
-    return new FilePreview(tabs, shown, clock, blurs + 1);
+    return new FilePreview(tabs, shown, clock, blurs + 1, timeline, folded);
   }
 
   private FilePreview map(String path, UnaryOperator<Tab> change) {
@@ -282,6 +327,6 @@ public record FilePreview(List<Tab> tabs, Optional<String> shown, int clock, int
       return this;
     }
     var list = tabs.stream().map(t -> t.path().equals(path) ? change.apply(t) : t).toList();
-    return list.equals(tabs) ? this : new FilePreview(list, shown, clock, blurs);
+    return list.equals(tabs) ? this : new FilePreview(list, shown, clock, blurs, timeline, folded);
   }
 }

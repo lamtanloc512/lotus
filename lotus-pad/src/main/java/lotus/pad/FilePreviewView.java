@@ -25,9 +25,9 @@ import lotus.pad.files.Disk;
 import lotus.pad.syntax.Languages;
 
 /**
- * The Agent view's right-hand panel ({@link FilePreview}): a strip of tabs, the overview first and
- * alone when no file is open, and under it the shown file's viewer, or the overview itself. Pure
- * functions of the model.
+ * The Agent view's right-hand panel ({@link FilePreview}): a strip of tabs, the Overview and the
+ * Timeline first and alone when no file is open, and under it the shown file's viewer, the Timeline
+ * ({@link TimelineView}) or the overview itself. Pure functions of the model.
  */
 final class FilePreviewView {
 
@@ -46,31 +46,42 @@ final class FilePreviewView {
     var ui = k.ui();
     var t = k.theme();
     Node.Box<Pad.Msg> body =
-        open.current().map(tab -> viewer(m, s, tab, open.blurs(), k)).orElse(overview);
-    return ui.column(
-            strip(open, k).key("strip"),
-            k.separator().key("rule"),
-            body.grow(1).key(open.shown().map(p -> "file-" + p).orElse("overview")))
+        open.current()
+            .map(tab -> viewer(m, s, tab, open.blurs(), k))
+            .orElseGet(() -> open.showsTimeline() ? TimelineView.panel(m, k) : overview);
+    var key =
+        open.shown().map(p -> "file-" + p).orElse(open.showsTimeline() ? "timeline" : "overview");
+    return ui.column(strip(open, k).key("strip"), k.separator().key("rule"), body.grow(1).key(key))
         .background(t.background());
   }
 
   /**
-   * The tabs: the overview, then a pill for each open file with its icon, its name and a close
-   * button; many wrap.
+   * The tabs: the Overview and the Timeline, then a pill for each open file with its icon, its name
+   * and a close button; many wrap.
    */
   private static Node<Pad.Msg> strip(FilePreview open, Kit<Pad.Msg> k) {
     var ui = k.ui();
     var t = k.theme();
     var pills = new ArrayList<Node.Keyed<Pad.Msg>>();
+    boolean overview = !open.viewing() && !open.showsTimeline();
     pills.add(
         k.tab(
-                k.tabIcon(Icons.LIST, !open.viewing()),
+                k.tabIcon(Icons.LIST, overview),
                 "Overview",
-                !open.viewing(),
+                overview,
                 false,
                 ui.row(),
                 new Harness.PreviewOverview())
             .key("overview"));
+    pills.add(
+        k.tab(
+                k.tabIcon(Icons.LIST_TREE, open.showsTimeline()),
+                "Timeline",
+                open.showsTimeline(),
+                false,
+                ui.row(),
+                new Harness.PreviewTimeline())
+            .key("timeline"));
     for (var tab : open.tabs()) {
       boolean shown = open.shown().equals(Optional.of(tab.path()));
       var name = tab.name().length() > NAME ? tab.name().substring(0, NAME - 1) + "…" : tab.name();

@@ -2325,6 +2325,18 @@ final class Harness {
   /** Show the panel's overview. */
   record PreviewOverview() implements Msg {}
 
+  /** Show the panel's Timeline, opening the panel if it is closed. */
+  record PreviewTimeline() implements Msg {}
+
+  /**
+   * Close the panel if it shows the Timeline; else open it on the Timeline: what the plan's pill
+   * over the composer does.
+   */
+  record TimelineToggle() implements Msg {}
+
+  /** Fold the Timeline's task {@code key}, or open it if it is folded. */
+  record TimelineFold(String key) implements Msg {}
+
   /** Close the tab of the file {@code path}. */
   record PreviewClose(String path) implements Msg {}
 
@@ -3145,6 +3157,9 @@ final class Harness {
           PreviewRead _,
           PreviewShow _,
           PreviewOverview _,
+          PreviewTimeline _,
+          TimelineToggle _,
+          TimelineFold _,
           PreviewClose _,
           ClosePreview _,
           PreviewMode _,
