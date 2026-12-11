@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lotus.agent.AgentEvent;
 import lotus.agent.SavedSession;
 import lotus.agent.Session;
 import lotus.api.Platform;
@@ -91,6 +92,10 @@ abstract class ParityTest {
    * <p>{@link #AGENT_VIEW} stays in that Agent view and compares its content: the conversation of
    * {@link Fixture#session} across the content card, its header, its column and its composer, with
    * the right-hand panel shut in both.
+   *
+   * <p>{@link #AGENT_PLAN_PILL} has the session shown report {@link Fixture#PLAN}, part done, so the
+   * plan's pill stands over the composer; {@link #AGENT_TIMELINE} presses the pill, which opens the
+   * right-hand panel on the Timeline (ADR 0124).
    */
   enum Scene {
     BASE,
@@ -120,7 +125,9 @@ abstract class ParityTest {
     AGENT_CHAT_OPEN,
     AGENT_CHAT_FOLDED,
     AGENT_SIDEBAR,
-    AGENT_VIEW;
+    AGENT_VIEW,
+    AGENT_PLAN_PILL,
+    AGENT_TIMELINE;
 
     /** The Settings section the scene shows, or {@code null} for a scene of another kind. */
     final String section;
@@ -255,6 +262,9 @@ abstract class ParityTest {
     /** Keeps {@link Fixture#KEPT} on disk, lists them again and shows the Agent view. */
     abstract void sidebar();
 
+    /** Has the session shown report {@link Fixture#PLAN}. */
+    abstract void plan();
+
     final SkiaText text;
     final RenderOptions options;
 
@@ -314,6 +324,8 @@ abstract class ParityTest {
         case AGENT_CHAT_FOLDED -> flip(Fold.TURN);
         case AGENT_SIDEBAR -> sidebar();
         case AGENT_VIEW -> {}
+        case AGENT_PLAN_PILL -> plan();
+        case AGENT_TIMELINE -> clickKey("plan-pill");
         default -> {
           key("mod-comma");
           settings(scene.section);
@@ -324,7 +336,14 @@ abstract class ParityTest {
 
     void leave(Scene scene) {
       switch (scene) {
-        case BASE, SPLIT, UNTITLED, AGENT_CHAT, AGENT_SIDEBAR, AGENT_VIEW -> {}
+        case BASE,
+            SPLIT,
+            UNTITLED,
+            AGENT_CHAT,
+            AGENT_SIDEBAR,
+            AGENT_VIEW,
+            AGENT_PLAN_PILL,
+            AGENT_TIMELINE -> {}
         case AGENT_CHAT_OPEN -> {
           flip(Fold.STEPS);
           flip(Fold.THOUGHT);
@@ -433,6 +452,11 @@ abstract class ParityTest {
     }
 
     @Override
+    void plan() {
+      app.send(PadParity.plan(app.state(), Fixture.PLAN)).settle();
+    }
+
+    @Override
     void runTask(String title, String line) {
       app.send(PadParity.run(title, root, line)).settle();
       long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -526,6 +550,12 @@ abstract class ParityTest {
         throw new UncheckedIOException(e);
       }
       app.send(new WindowMessage.ShowAgent()).settle();
+    }
+
+    @Override
+    void plan() {
+      var id = app.state().agent().session().id();
+      app.send(new AgentMessage.Event(id, new AgentEvent.Todos(Fixture.PLAN))).settle();
     }
 
     @Override
