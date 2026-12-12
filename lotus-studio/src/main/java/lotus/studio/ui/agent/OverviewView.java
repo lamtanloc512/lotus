@@ -27,9 +27,11 @@ import lotus.studio.domain.agent.ContextUse;
 import lotus.studio.domain.agent.HeaderMessage;
 import lotus.studio.domain.agent.Model;
 import lotus.studio.domain.agent.Overview;
+import lotus.studio.domain.agent.SessionTrees;
 import lotus.studio.domain.agent.TimelineMessage;
 import lotus.studio.domain.agent.TimelinePanel;
 import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.files.FilesMessage;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.settings.Setting;
 import lotus.studio.domain.settings.SettingsMessage;
@@ -57,6 +59,22 @@ public final class OverviewView {
     var id = session.id();
     sections.add(
         section(s, k, Overview.Section.SESSION, "Session", "", none(k), () -> facts(s, k)));
+    var trees =
+        s.folder()
+            .root()
+            .map(root -> SessionTrees.of(session, root, s.pickers().checkouts()))
+            .orElse(List.of());
+    if (!trees.isEmpty()) {
+      sections.add(
+          section(
+              s,
+              k,
+              Overview.Section.WORKTREES,
+              "Worktrees",
+              SessionTrees.count(trees),
+              none(k),
+              () -> treeRows(trees, k)));
+    }
     plan(session)
         .ifPresent(todos ->
             sections.add(
@@ -342,6 +360,49 @@ public final class OverviewView {
               .key(c.item()));
     }
     more(rows, commands.size(), k);
+    return ui.column(rows).gap(t.space(0.5f));
+  }
+
+  /**
+   * The checkouts the session works in ({@link SessionTrees}), its own first: each its branch,
+   * where it is beside the session's own, and the files the session changed there; a press opens it
+   * as the folder.
+   */
+  private static Node<Message> treeRows(List<SessionTrees.Tree> trees, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var home = trees.getFirst().worktree().path();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var w : trees) {
+      var path = w.worktree().path();
+      var where = SessionTrees.shown(path, home) + (w.home() ? "  ·  this session's folder" : "");
+      var row =
+          ui.row(
+                  k.icon(Icons.GIT_BRANCH, 13)
+                      .color(w.home() ? t.foreground() : t.mutedForeground()),
+                  ui.column(
+                          k.text(w.label() + (w.detached() ? " (detached)" : ""), Type.XS)
+                              .fontFamily(t.fonts().mono())
+                              .fontWeight(FontWeight.MEDIUM)
+                              .color(t.foreground())
+                              .maxLines(1)
+                              .keepEnd(),
+                          k.text(where, Type.XS).color(t.mutedForeground()).maxLines(1).keepEnd())
+                      .width(0)
+                      .grow(1),
+                  k.text(
+                          w.files() == 0 ? "" : w.files() == 1 ? "1 file" : w.files() + " files",
+                          Type.XS)
+                      .color(t.mutedForeground())
+                      .noWrap())
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.all(t.space(1)))
+              .radius(t.radiusSm())
+              .hover(Style.empty().background(k.hover()))
+              .tooltip(path.toString());
+      rows.add((w.home() ? row : row.onPress(new FilesMessage.Open(path))).key(path.toString()));
+    }
     return ui.column(rows).gap(t.space(0.5f));
   }
 

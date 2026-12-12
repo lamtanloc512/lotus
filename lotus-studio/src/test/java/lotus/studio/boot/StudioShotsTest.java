@@ -42,6 +42,7 @@ import lotus.api.TextRange;
 import lotus.core.Headless;
 import lotus.core.LayoutBox;
 import lotus.core.Size;
+import lotus.git.Git;
 import lotus.render.RenderOptions;
 import lotus.render.SkiaText;
 import lotus.render.Snapshot;
@@ -79,6 +80,7 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.outline.OutlineMessage;
 import lotus.studio.domain.panes.PanesMessage;
+import lotus.studio.domain.pickers.PickerMessage;
 import lotus.studio.domain.review.ReviewMessage;
 import lotus.studio.domain.search.FindMessage;
 import lotus.studio.domain.search.Phase;
@@ -347,12 +349,27 @@ class StudioShotsTest {
                   ""),
               new AgentEvent.FileChanged("README.md", "# Demo\n", "# Demo\n\nBuilt.\n"),
               new AgentEvent.FileChanged(
-                  "src/Main.java", "class Main {}\n", "class Main {\n  int x;\n}\n"))) {
+                  "src/Main.java", "class Main {}\n", "class Main {\n  int x;\n}\n"),
+              new AgentEvent.FileChanged(
+                  "../demo-tests/src/MainTest.java", "", "class MainTest {}\n"))) {
         busy = Session.apply(busy, e);
       }
       app.send(
               new AgentMessage.Loaded(
                   Optional.of(root), "s1", Result.ok(new SavedSession(busy, root.toString(), 0))))
+          .settle();
+      app.send(
+              new PickerMessage.Joined(
+                  root,
+                  Result.ok(
+                      List.of(
+                          new Git.Worktree(root, "4f2a9c1e", "main", false, false),
+                          new Git.Worktree(
+                              root.resolveSibling("demo-tests"),
+                              "9b03d7aa",
+                              "lotus/20261212-0930",
+                              false,
+                              false)))))
           .settle();
       app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();

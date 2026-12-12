@@ -161,6 +161,10 @@ Phần còn lại của overview (ADR 0124): sub-agent, lệnh chạy nền, cá
 trao cho các lần chạy của provider, và các thay đổi cùng nút Review, mỗi mục gập bằng phần đầu của nó
 (`domain.agent.Overview`). Ảnh: `studio-agent-view-overview-full`.
 
+Mục Worktrees của overview (ADR 0124): các bản checkout của repository mà session làm việc trong đó,
+bản của chính nó trước, mỗi bản kèm nhánh, vị trí và số file đã đổi ở đó; bấm vào một bản khác thì
+mở nó (`domain.agent.SessionTrees`, danh sách của git giữ trong `Pickers.checkouts`).
+
 Còn lại: các lệnh palette cần phần việc riêng (Close File Preview,
-khi Agent view đã hiện file cạnh khung chat), và các mục Worktrees và Bots của overview.
+khi Agent view đã hiện file cạnh khung chat), và mục Bots của overview.
 

@@ -166,6 +166,10 @@ The rest of the overview (ADR 0124): sub-agents, background commands, the comman
 setup hands the provider's runs, and the changes with Review, each section folding by its head
 (`domain.agent.Overview`). Shot: `studio-agent-view-overview-full`.
 
+The overview's Worktrees (ADR 0124): the checkouts of the repository the session works in, its own
+first, each with its branch, where it is and the files changed there; a press opens another
+(`domain.agent.SessionTrees`, git's list kept in `Pickers.checkouts`).
+
 Left: the palette commands that need work of their own (Close File Preview,
-once the Agent view shows files beside the chat), and the overview's Worktrees and Bots sections.
+once the Agent view shows files beside the chat), and the overview's Bots section.
 

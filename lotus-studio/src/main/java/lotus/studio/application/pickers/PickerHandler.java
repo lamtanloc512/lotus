@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lotus.api.Next;
+import lotus.git.Git;
 import lotus.kit.Kit;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
@@ -161,8 +162,9 @@ public final class PickerHandler implements Handler<PickerMessage> {
         if (!s.folder().root().equals(Optional.of(folder))) {
           yield Next.of(s);
         }
-        var owner = PickerRules.owner(p.projects(), folder, read.fold(l -> l, e -> List.of()));
-        var joined = PickerRules.joined(p, owner);
+        var checkouts = read.fold(l -> l, e -> List.<Git.Worktree>of());
+        var owner = PickerRules.owner(p.projects(), folder, checkouts);
+        var joined = PickerRules.joined(p, owner).checkouts(checkouts);
         var next = s.pickers(joined);
         yield joined.projects().equals(p.projects())
             ? Next.of(next)
