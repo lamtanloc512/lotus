@@ -20,35 +20,38 @@ class WindowFrameLawsTest {
   void windowsWithADrawnBarHasNoCaption(
       @ForAll Platform platform, @ForAll WindowOptions.Titlebar titlebar) {
     assertThat(WindowFrame.of(platform, titlebar) == WindowFrame.CUSTOM_FRAME)
-        .isEqualTo(titlebar.caption(platform));
+        .isEqualTo(titlebar.caption(platform) && platform == Platform.WINDOWS);
   }
 
   @Property
-  void onlyMacOsWithADrawnBarFillsTheWindowToItsTop(
+  void aDrawnBarFillsTheWindowToItsTopOnMacOsAndLinux(
       @ForAll Platform platform, @ForAll WindowOptions.Titlebar titlebar) {
     assertThat(WindowFrame.of(platform, titlebar) == WindowFrame.FULL_SIZE_CONTENT)
-        .isEqualTo(platform == Platform.MAC && titlebar == WindowOptions.Titlebar.DRAWN);
+        .isEqualTo(titlebar == WindowOptions.Titlebar.DRAWN && platform != Platform.WINDOWS);
   }
 
   @Property
   void theFullSizeContentGoesWithTheInsetForTheWindowButtons(
       @ForAll Platform platform, @ForAll WindowOptions.Titlebar titlebar) {
     assertThat(WindowFrame.of(platform, titlebar) == WindowFrame.FULL_SIZE_CONTENT)
-        .isEqualTo(titlebar.inset(platform));
+        .isEqualTo(
+            titlebar.inset(platform)
+                || (platform == Platform.LINUX && titlebar == WindowOptions.Titlebar.DRAWN));
   }
 
   @Property
-  void aDrawnBarIsOneTheProgramDrawsOnBothSystems(
+  void aDrawnBarIsOneTheProgramDrawsOnEverySystem(
       @ForAll Platform platform, @ForAll WindowOptions.Titlebar titlebar) {
     assertThat(WindowFrame.drawn(platform, titlebar))
-        .isEqualTo(titlebar == WindowOptions.Titlebar.DRAWN && platform != Platform.LINUX);
+        .isEqualTo(titlebar == WindowOptions.Titlebar.DRAWN);
   }
 
   @Example
-  void linuxKeepsTheWindowAsTheWindowManagerDecoratesIt() {
-    for (var titlebar : WindowOptions.Titlebar.values()) {
-      assertThat(WindowFrame.of(Platform.LINUX, titlebar)).isEqualTo(WindowFrame.AS_MADE);
-    }
+  void linuxWithTheSystemsBarKeepsTheWindowAsTheWindowManagerDecoratesIt() {
+    assertThat(WindowFrame.of(Platform.LINUX, WindowOptions.Titlebar.SYSTEM))
+        .isEqualTo(WindowFrame.AS_MADE);
+    assertThat(WindowFrame.of(Platform.LINUX, WindowOptions.Titlebar.DRAWN))
+        .isEqualTo(WindowFrame.FULL_SIZE_CONTENT);
   }
 
   @Example

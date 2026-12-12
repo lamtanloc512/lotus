@@ -5,6 +5,7 @@ import java.util.Set;
 import lotus.api.Next;
 import lotus.studio.application.Handler;
 import lotus.studio.application.Request;
+import lotus.studio.application.Requests;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Panels;
@@ -30,42 +31,47 @@ public final class WindowHandler implements Handler<WindowMessage> {
 
   @Override
   public Set<Class<? extends Request<?>>> asks() {
-    return Set.of();
+    return Set.of(WindowControl.class);
   }
 
   @Override
   public Next<Studio, Message> update(Studio s, WindowMessage msg) {
-    return Next.of(
-        switch (msg) {
-          case WindowMessage.ToggleSidebar t -> s.sidebar(!s.sidebar());
-          case WindowMessage.ShowAgent a -> s.agent(s.agent().view(true));
-          case WindowMessage.ShowEditor e -> s.agent(s.agent().view(false));
-          case WindowMessage.ToggleRight r -> right(s, !s.agent().rightShown());
-          case WindowMessage.ShowRight r -> right(s, true);
-          case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
-            int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
-            var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
-            if (fit.isEmpty()) {
-              yield s.sidebar(false);
-            }
-            yield s.agent().view()
+    return switch (msg) {
+      case WindowMessage.ToggleSidebar t -> Next.of(s.sidebar(!s.sidebar()));
+      case WindowMessage.ShowAgent a -> Next.of(s.agent(s.agent().view(true)));
+      case WindowMessage.ShowEditor e -> Next.of(s.agent(s.agent().view(false)));
+      case WindowMessage.ToggleRight r -> Next.of(right(s, !s.agent().rightShown()));
+      case WindowMessage.ShowRight r -> Next.of(right(s, true));
+      case WindowMessage.Minimize m ->
+          Next.of(s, Requests.ask(new WindowControl.Minimize(), r -> new WindowMessage.Done()));
+      case WindowMessage.Maximize m ->
+          Next.of(s, Requests.ask(new WindowControl.Maximize(), r -> new WindowMessage.Done()));
+      case WindowMessage.Done d -> Next.of(s);
+      case WindowMessage.ResizeSidebar(var drag, var lead, var others) -> {
+        int most = Sidebars.most(Sidebars.MAX, Sidebars.MIN, drag.within().width(), others);
+        var fit = Sidebars.fit(drag.x() - lead, Sidebars.MIN, most);
+        if (fit.isEmpty()) {
+          yield Next.of(s.sidebar(false));
+        }
+        yield Next.of(
+            s.agent().view()
                 ? s.agent(s.agent().sidebar(fit.getAsInt())).sidebar(true)
-                : s.sidebarWidth(fit.getAsInt()).sidebar(true);
-          }
-          case WindowMessage.ResizeRight(var drag, var trail, var others) -> {
-            var row = drag.within();
-            if (row.width() <= 0) {
-              yield s;
-            }
-            int most = Sidebars.most(Panels.MAX, Panels.MIN, row.width(), others);
-            var fit = Sidebars.fit(row.x() + row.width() - trail - drag.x(), Panels.MIN, most);
-            if (fit.isEmpty()) {
-              yield right(s, false);
-            }
-            var a = s.agent();
-            yield right(s.agent(a.panels(a.panels().of(a.view(), fit.getAsInt()))), true);
-          }
-        });
+                : s.sidebarWidth(fit.getAsInt()).sidebar(true));
+      }
+      case WindowMessage.ResizeRight(var drag, var trail, var others) -> {
+        var row = drag.within();
+        if (row.width() <= 0) {
+          yield Next.of(s);
+        }
+        int most = Sidebars.most(Panels.MAX, Panels.MIN, row.width(), others);
+        var fit = Sidebars.fit(row.x() + row.width() - trail - drag.x(), Panels.MIN, most);
+        if (fit.isEmpty()) {
+          yield Next.of(right(s, false));
+        }
+        var a = s.agent();
+        yield Next.of(right(s.agent(a.panels(a.panels().of(a.view(), fit.getAsInt()))), true));
+      }
+    };
   }
 
   /** The view shown's right-hand panel {@code shown} or closed. */

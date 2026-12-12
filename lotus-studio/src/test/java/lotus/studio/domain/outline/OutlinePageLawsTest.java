@@ -112,8 +112,43 @@ class OutlinePageLawsTest {
     }
   }
 
+  /** A blank query (even only spaces) is no filter: the folded rows, as without a search. */
+  @Property
+  void aBlankQueryIsNoFilter(
+      @ForAll("outlines") List<Lsp.Symbol> symbols, @ForAll Set<String> collapsed) {
+    assertThat(OutlinePage.rows(symbols, collapsed, "  "))
+        .isEqualTo(OutlinePage.rows(symbols, collapsed));
+  }
+
   /**
-   * No two rows share a key, even when a server reports a symbol twice; the view keys rows by it.
+   * Searching keeps every match and the ancestors holding it, folds aside, in order; a kept symbol
+   * that does not match holds a match under it.
+   */
+  @Property
+  void searchingKeepsMatchesAndTheirAncestors(
+      @ForAll("outlines") List<Lsp.Symbol> symbols, @ForAll String query) {
+    var rows = OutlinePage.rows(symbols, Set.of(), query);
+    var needle = query.strip().toLowerCase(java.util.Locale.ROOT);
+    var kept = new HashSet<Lsp.Symbol>();
+    var stack = new ArrayList<Lsp.Symbol>();
+    for (var s : symbols) {
+      while (!stack.isEmpty() && stack.getLast().depth() >= s.depth()) {
+        stack.removeLast();
+      }
+      if (needle.isEmpty() || s.name().toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+        kept.add(s);
+        kept.addAll(stack);
+      }
+      stack.add(s);
+    }
+    var expected = symbols.stream().filter(kept::contains).toList();
+    assertThat(rows.stream().map(OutlinePage.Row::symbol).toList()).isEqualTo(expected);
+    assertThat(rows).allSatisfy(r -> assertThat(r.open()).isTrue());
+  }
+
+  /**
+   * No two rows share a key, even when a server reports the same symbol twice; the view keys rows
+   * by it.
    */
   @Property
   void noTwoRowsShareAKey(@ForAll("outlines") List<Lsp.Symbol> symbols) {

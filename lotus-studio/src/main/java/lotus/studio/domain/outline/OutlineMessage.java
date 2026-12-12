@@ -26,4 +26,11 @@ public sealed interface OutlineMessage extends Message {
 
   /** Fold every symbol that holds others ({@code true}), or unfold them all. */
   record FoldAll(boolean fold) implements OutlineMessage {}
+
+  /** The search field typed: filter the page to the symbols holding {@code query}. */
+  record Search(String query) implements OutlineMessage {
+    public Search {
+      Objects.requireNonNull(query, "query");
+    }
+  }
 }

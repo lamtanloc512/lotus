@@ -16,6 +16,7 @@ import lotus.studio.domain.menus.ContextMenu;
 import lotus.studio.domain.menus.MenuMessage;
 import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.window.WindowMessage;
+import lotus.studio.domain.workspace.WorkspaceMessage;
 import lotus.studio.ui.panes.PaneView;
 import lotus.studio.ui.pickers.TitlePickerView;
 
@@ -26,7 +27,8 @@ import lotus.studio.ui.pickers.TitlePickerView;
  * strip), new file, and at the right the editor layout and the right-hand panel's buttons, the
  * latter tinted while its panel is open. In the Agent view nothing between the switch and the
  * right: no pickers, no file tabs, no new file and no editor layout, its sessions being in the
- * sidebar (ADR 0124). The whole bar drags the window. Pure view.
+ * sidebar (ADR 0124). On Linux, where the window manager's decorations are gone, the caption
+ * buttons (minimize, maximize, close) sit at the right. The whole bar drags the window. Pure view.
  */
 public final class TitleBarView {
 
@@ -37,6 +39,7 @@ public final class TitleBarView {
     var ui = k.ui();
     var t = k.theme();
     boolean mac = s.commands().platform() == Platform.MAC;
+    boolean linux = s.commands().platform() == Platform.LINUX;
     var left =
         ui.row(
             ui.row().width(mac ? Titlebar.INSET : 0),
@@ -60,6 +63,13 @@ public final class TitleBarView {
     var right =
         k.iconButton(
             Icons.PANEL_RIGHT, new WindowMessage.ToggleRight(), Kit.Size.SM, "Right Panel");
+    var caption =
+        linux
+            ? ui.row(
+                k.iconButton(Icons.MINUS, new WindowMessage.Minimize(), Kit.Size.SM, "Minimize"),
+                k.iconButton(Icons.SQUARE, new WindowMessage.Maximize(), Kit.Size.SM, "Maximize"),
+                k.iconButton(Icons.X, new WorkspaceMessage.Quit(), Kit.Size.SM, "Close"))
+            : ui.row();
     return ui.row(
             left.gap(t.space(0.5f)).align(Align.CENTER),
             ui.row().width(t.space(2)),
@@ -83,7 +93,8 @@ public final class TitleBarView {
             s.agent().rightShown()
                 ? right.background(t.selected()).hover(Style.empty().background(k.hoverShown()))
                 : right,
-            ui.row().width(t.space(1)))
+            caption,
+            ui.row().width(linux ? 0 : t.space(1)))
         .gap(t.space(1))
         .align(Align.CENTER)
         .height(Titlebar.HEIGHT)

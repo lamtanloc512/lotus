@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import lotus.api.Cmd;
 import lotus.api.Drag;
 import lotus.api.Platform;
+import lotus.studio.application.Requests;
+import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.settings.Settings;
@@ -17,7 +19,7 @@ import net.jqwik.api.Property;
 /**
  * The title bar's own buttons: the sidebar toggles and toggling twice gives it back; Agent shows
  * the Agent view with the agent's panel and Editor gives back what was; the Agent view's sidebar
- * has a width of its own; none asks for I/O.
+ * has a width of its own; the caption buttons ask {@link WindowControl} and change nothing.
  */
 class WindowHandlerTest {
 
@@ -84,6 +86,29 @@ class WindowHandlerTest {
     assertThat(editor.agent().rightShown()).isEqualTo(beside);
     var back = handler.update(editor, new WindowMessage.ShowAgent()).state();
     assertThat(back.agent().rightShown()).isEqualTo(overview);
+  }
+
+  @Example
+  void theCaptionButtonsAskTheWindowToMinimizeAndMaximize() {
+    var s = start();
+    var minimized = handler.update(s, new WindowMessage.Minimize());
+    assertThat(minimized.state()).isEqualTo(s);
+    assertThat(asks(minimized.cmd(), new WindowControl.Minimize())).isTrue();
+    var maximized = handler.update(s, new WindowMessage.Maximize());
+    assertThat(maximized.state()).isEqualTo(s);
+    assertThat(asks(maximized.cmd(), new WindowControl.Maximize())).isTrue();
+    var done = handler.update(s, new WindowMessage.Done());
+    assertThat(done.state()).isEqualTo(s);
+    assertThat(done.cmd()).isInstanceOf(Cmd.None.class);
+  }
+
+  /** Whether {@code cmd} asks {@code request}. */
+  private static boolean asks(Cmd<Message> cmd, WindowControl request) {
+    return cmd.leaves().stream()
+        .anyMatch(leaf ->
+            leaf instanceof Cmd.Perform<?, Message> p
+                && p.work() instanceof Requests.Ask<?> a
+                && a.request().equals(request));
   }
 
   @Example

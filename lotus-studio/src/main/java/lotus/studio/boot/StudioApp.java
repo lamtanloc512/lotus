@@ -12,6 +12,7 @@ import lotus.studio.application.Inbox;
 import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.workspace.WorkspaceMessage;
+import lotus.studio.infrastructure.window.WindowControls;
 import lotus.studio.infrastructure.workspace.WindowCloser;
 
 /**
@@ -30,14 +31,20 @@ public class StudioApp implements QuarkusApplication {
   private final WindowOptions window;
   private final Inbox inbox;
   private final WindowCloser closer;
+  private final WindowControls controls;
 
   @Inject
   StudioApp(
-      Program<Studio, Message> program, WindowOptions window, Inbox inbox, WindowCloser closer) {
+      Program<Studio, Message> program,
+      WindowOptions window,
+      Inbox inbox,
+      WindowCloser closer,
+      WindowControls controls) {
     this.program = program;
     this.window = window;
     this.inbox = inbox;
     this.closer = closer;
+    this.controls = controls;
   }
 
   public static void main(String[] args) {
@@ -48,6 +55,7 @@ public class StudioApp implements QuarkusApplication {
   public int run(String... args) {
     try (var text = SkiaText.of(program.init().look().theme().fonts().sans())) {
       closer.attach(Desktop::quit);
+      controls.attach(Desktop::minimize, Desktop::toggleMaximize);
       Desktop.run(inbox.attach(program), window, text, (Message) new WorkspaceMessage.Quit());
     }
     return 0;

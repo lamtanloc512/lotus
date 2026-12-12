@@ -7,13 +7,14 @@ import lotus.api.Platform;
  *
  * <p>JWM's Win32 window is made with the style it reads from its own handle, which does not exist
  * yet, so it opens without the system menu, the sizing border and the minimize and maximize
- * buttons; the host gives them back. On Linux the window manager decorates the window and lets it
- * resize as made.
+ * buttons; the host gives them back. On Linux a drawn bar takes the window manager's decorations
+ * away ({@link WindowX11#setTitlebarVisible}); the system's bar stays only where the program asked
+ * for it.
  */
 enum WindowFrame {
   /**
-   * macOS with a drawn bar: the content fills the window to its top edge, the window buttons over
-   * it.
+   * macOS or Linux with a drawn bar: the content fills the window to its top edge — the window
+   * buttons over it on macOS, the window manager's decorations gone on Linux.
    */
   FULL_SIZE_CONTENT,
   /**
@@ -26,15 +27,14 @@ enum WindowFrame {
    * maximize, close).
    */
   FULL_FRAME,
-  /** The window as JWM makes it: macOS with the system's bar, and Linux. */
+  /** The window as JWM makes it: the system's bar (macOS, Linux). */
   AS_MADE;
 
   /** The frame a window gets on {@code platform} with {@code titlebar}. */
   static WindowFrame of(Platform platform, WindowOptions.Titlebar titlebar) {
     return switch (platform) {
-      case MAC -> titlebar == WindowOptions.Titlebar.DRAWN ? FULL_SIZE_CONTENT : AS_MADE;
+      case MAC, LINUX -> titlebar == WindowOptions.Titlebar.DRAWN ? FULL_SIZE_CONTENT : AS_MADE;
       case WINDOWS -> titlebar == WindowOptions.Titlebar.DRAWN ? CUSTOM_FRAME : FULL_FRAME;
-      case LINUX -> AS_MADE;
     };
   }
 

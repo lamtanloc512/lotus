@@ -209,6 +209,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
           mac.setTitleVisible(false);
           mac.setTrafficLightPosition(
               WindowOptions.Titlebar.TRAFFIC_LIGHTS[0], WindowOptions.Titlebar.TRAFFIC_LIGHTS[1]);
+        } else if (window instanceof WindowX11) {
+          window.setTitlebarVisible(false);
         }
       }
       case CUSTOM_FRAME -> {
@@ -863,6 +865,8 @@ final class Host<S, M> implements Consumer<Event>, TextInputClient {
         case Interaction.MoveWindow<M>(var clicks) -> {
           if (frame != null) {
             frame.press(clicks);
+          } else if (window instanceof WindowX11 x11) {
+            x11.moveWithPointer(clicks);
           } else {
             try {
               MacApp.titlebarPress(clicks);

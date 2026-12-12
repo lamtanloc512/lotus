@@ -13,7 +13,7 @@
     <artifactId>lotus-jwm</artifactId>
     <name>lotus.jwm</name>
     <description>Windows and input for lotus.desktop: JWM 0.4.25 kept in this repository (Apache-2.0, see LICENSE),
-        with the macOS library built from native/ and changed here (ADR 0069)</description>
+        with the macOS and Linux libraries built from native/ and changed here (ADR 0069, ADR 0130)</description>
 
     <properties>
         <lombok.version>1.18.46</lombok.version>
@@ -66,7 +66,9 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- Windows and Linux: JWM 0.4.25's own libraries, built from the same sources as native/ -->
+                <!-- JWM 0.4.25's own libraries, built from the same sources as native/. On Linux the
+                     linux-native profile below rebuilds libjwm from native/ over the unpacked library
+                     (ADR 0130); on macOS the .so and .dll ride along unused, as before -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
                 <executions>
@@ -94,6 +96,44 @@
     </build>
 
     <profiles>
+        <profile>
+            <!-- Linux: the library is built here from native/, for this machine (ADR 0130). It runs in
+                 process-resources, after the unpack above, so its libjwm replaces the published one;
+                 it needs a C++ compiler and the X11/OpenGL development headers -->
+            <id>linux-native</id>
+            <activation>
+                <os>
+                    <name>Linux</name>
+                </os>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <execution>
+                                <id>build-linux-native</id>
+                                <phase>process-resources</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>${project.basedir}/native/build-linux.sh</executable>
+                                    <arguments>
+                                        <argument>${project.build.outputDirectory}</argument>
+                                    </arguments>
+                                    <environmentVariables>
+                                        <JAVA_HOME>${java.home}</JAVA_HOME>
+                                    </environmentVariables>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <profile>
             <!-- macOS: the library is built here from native/, for arm64 and x86_64 -->
             <id>macos-native</id>
