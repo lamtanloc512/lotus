@@ -3,15 +3,20 @@ package lotus.studio.ui.agent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lotus.agent.Session;
 import lotus.agent.Todo;
+import lotus.agent.setup.Item;
+import lotus.agent.setup.Target;
 import lotus.api.Access;
 import lotus.api.Align;
 import lotus.api.FontWeight;
 import lotus.api.Insets;
 import lotus.api.Node;
 import lotus.api.Role;
+import lotus.api.Style;
 import lotus.kit.Icons;
 import lotus.kit.Kit;
 import lotus.kit.Type;
@@ -19,16 +24,25 @@ import lotus.studio.domain.Message;
 import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.ContextUse;
+import lotus.studio.domain.agent.HeaderMessage;
+import lotus.studio.domain.agent.Model;
+import lotus.studio.domain.agent.Overview;
 import lotus.studio.domain.agent.TimelineMessage;
 import lotus.studio.domain.agent.TimelinePanel;
+import lotus.studio.domain.editor.EditorMessage;
+import lotus.studio.domain.review.ReviewMessage;
+import lotus.studio.domain.settings.Setting;
+import lotus.studio.domain.settings.SettingsMessage;
 import lotus.studio.domain.setup.SetupMessage;
+import lotus.studio.ui.files.FileSymbols;
 
 /**
  * The Agent view's right-hand panel, the session's overview: its tabs, the Overview and the
  * Timeline ({@link TimelineView}, ADR 0124); the Overview shows the session in numbers (how full
  * the model's window is, its id, the model and effort, the mode, its requests and tool calls, what
- * it wrote, the files it changed) and, once it made one, its newest plan with each step's mark.
- * Pure view.
+ * it wrote, the files it changed), its newest plan with each step's mark, its sub-agents, the
+ * commands it left running in the background and those it ran, what the setup hands its runs, and
+ * the files it changed with Review ({@link Overview}). Each section folds by its head. Pure view.
  */
 public final class OverviewView {
 
@@ -40,10 +54,84 @@ public final class OverviewView {
     var t = k.theme();
     var session = s.agent().session();
     var sections = new ArrayList<Node.Keyed<Message>>();
-    sections.add(section(k, "Session", "", facts(s, k)).key("session"));
+    var id = session.id();
+    sections.add(
+        section(s, k, Overview.Section.SESSION, "Session", "", none(k), () -> facts(s, k)));
     plan(session)
-        .ifPresent(
-            todos -> sections.add(section(k, "Plan", count(todos), steps(todos, k)).key("plan")));
+        .ifPresent(todos ->
+            sections.add(
+                section(
+                    s,
+                    k,
+                    Overview.Section.PLAN,
+                    "Plan",
+                    count(todos),
+                    none(k),
+                    () -> steps(todos, k))));
+    var agents = Overview.agents(session);
+    if (!agents.isEmpty()) {
+      sections.add(
+          section(
+              s,
+              k,
+              Overview.Section.AGENTS,
+              "Sub-agents",
+              Overview.tally(agents.stream().map(Overview.Placed::agent).toList()),
+              none(k),
+              () -> agentRows(id, agents, k)));
+    }
+    var background = Overview.background(session.items(), s.agent().library().readBack(id));
+    if (!background.isEmpty()) {
+      long running = background.stream().filter(b -> b.state() == Overview.Task.RUNNING).count();
+      sections.add(
+          section(
+              s,
+              k,
+              Overview.Section.BACKGROUND,
+              "Background",
+              running == 0 ? String.valueOf(background.size()) : running + " running",
+              none(k),
+              () -> backgroundRows(id, background, k)));
+    }
+    var customize = customize(s);
+    sections.add(
+        section(
+            s,
+            k,
+            Overview.Section.CUSTOMIZE,
+            "Customize",
+            customize.isEmpty() ? "" : String.valueOf(Overview.count(customize)),
+            k.iconButton(
+                Icons.SETTINGS,
+                (Message) new SettingsMessage.ShowAt(Setting.Section.SETUP),
+                Kit.Size.XS,
+                "Skills & MCP"),
+            () -> customizeRows(customize, k)));
+    var commands = Overview.commands(session.items());
+    if (!commands.isEmpty()) {
+      sections.add(
+          section(
+              s,
+              k,
+              Overview.Section.COMMANDS,
+              "Commands",
+              String.valueOf(commands.size()),
+              none(k),
+              () -> commandRows(id, commands, k)));
+    }
+    var changes = Overview.changes(session);
+    sections.add(
+        section(
+            s,
+            k,
+            Overview.Section.CHANGES,
+            "Changes",
+            changes.isEmpty() ? "" : changes.size() == 1 ? "1 file" : changes.size() + " files",
+            changes.isEmpty()
+                ? none(k)
+                : k.button(
+                    "Review", (Message) new ReviewMessage.Open(id), Kit.Variant.GHOST, Kit.Size.XS),
+            () -> changeRows(s, changes, k)));
     boolean timeline = TimelinePanel.showsTimeline(s.agent(), session.id());
     var body =
         timeline
@@ -95,26 +183,262 @@ public final class OverviewView {
         .padding(Insets.symmetric(t.space(2), t.space(2)));
   }
 
-  /** A section: its head (a mark, its title and a count), then its body. */
-  private static Node.Box<Message> section(
-      Kit<Message> k, String title, String count, Node<Message> body) {
+  /**
+   * A section: its head (a chevron, its title, a count and its own action), which folds it when
+   * pressed, then its body, drawn only while it is open.
+   */
+  private static Node.Keyed<Message> section(
+      Studio s,
+      Kit<Message> k,
+      Overview.Section which,
+      String title,
+      String count,
+      Node<Message> action,
+      Supplier<Node<Message>> body) {
     var ui = k.ui();
     var t = k.theme();
+    var key = Overview.key(s.agent().session().id(), which);
+    boolean open = s.agent().open(key, true);
     var head =
         ui.row(
-                k.icon(Icons.CHEVRON_DOWN, 12).color(t.mutedForeground()),
+                k.icon(open ? Icons.CHEVRON_DOWN : Icons.CHEVRON_RIGHT, 12)
+                    .color(t.mutedForeground()),
                 k.text(title, Type.XS)
                     .fontWeight(FontWeight.SEMI_BOLD)
                     .color(t.foreground())
                     .noWrap(),
-                k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1))
+                k.text(count, Type.XS).color(t.mutedForeground()).maxLines(1).grow(1),
+                action)
             .gap(t.space(1.5f))
             .align(Align.CENTER)
             .height(k.metrics(Kit.Size.SM).height())
-            .padding(Insets.symmetric(t.space(1), t.space(4)));
-    return ui.column(
-            head, ui.column(body).padding(Insets.of(0, t.space(4), t.space(3), t.space(4))))
-        .background(t.background());
+            .padding(Insets.symmetric(t.space(1), t.space(4)))
+            .hover(Style.empty().background(k.hover()))
+            .onPress(new AgentMessage.Flip(key))
+            .access(Access.of(Role.BUTTON).label((open ? "Fold " : "Open ") + title));
+    var column =
+        open
+            ? ui.column(
+                head,
+                ui.column(body.get()).padding(Insets.of(0, t.space(4), t.space(3), t.space(4))))
+            : ui.column(head);
+    return column.background(t.background()).key(which.name());
+  }
+
+  private static Node<Message> none(Kit<Message> k) {
+    return k.ui().row();
+  }
+
+  /** The longest list a section draws before it says how many more there are. */
+  static final int SHOWN = 40;
+
+  /**
+   * The session's sub-agents, each under its parent: its mark, name and task; a press shows its
+   * transcript.
+   */
+  private static Node<Message> agentRows(
+      String session, List<Overview.Placed> agents, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var p : agents.subList(0, Math.min(SHOWN, agents.size()))) {
+      var a = p.agent();
+      rows.add(
+          ui.row(
+                  SessionHeaderView.mark(a, k),
+                  k.text(a.name().isBlank() ? a.role() : a.name(), Type.XS)
+                      .fontWeight(FontWeight.MEDIUM)
+                      .color(t.foreground())
+                      .noWrap(),
+                  k.text(a.task(), Type.XS).color(t.mutedForeground()).maxLines(1).grow(1))
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.of(t.space(1), t.space(1), t.space(1), t.space(1 + 3 * p.depth())))
+              .radius(t.radiusSm())
+              .hover(Style.empty().background(k.hover()))
+              .onPress(new HeaderMessage.ShowAgent(session, a.id()))
+              .tooltip(a.task())
+              .key(a.id() + "@" + p.depth()));
+    }
+    more(rows, agents.size(), k);
+    return ui.column(rows).gap(t.space(0.5f));
+  }
+
+  /**
+   * The commands the session left running, newest first: how each does, its name and its command
+   * line; a press shows the call that started it.
+   */
+  private static Node<Message> backgroundRows(
+      String session, List<Overview.Background> tasks, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var b : tasks.subList(0, Math.min(SHOWN, tasks.size()))) {
+      Node<Message> mark =
+          switch (b.state()) {
+            case RUNNING -> k.spinner(12, t.info());
+            case ENDED -> k.icon(Icons.CHECK, 13).color(t.success());
+            case STOPPED -> k.icon(Icons.SQUARE, 11).color(t.mutedForeground());
+            case FAILED -> k.icon(Icons.X, 13).color(t.destructive());
+          };
+      rows.add(
+          ui.row(
+                  mark,
+                  ui.column(
+                          k.text(b.name(), Type.XS)
+                              .fontWeight(FontWeight.MEDIUM)
+                              .color(t.foreground())
+                              .maxLines(1),
+                          k.text(b.command(), Type.XS)
+                              .fontFamily(t.fonts().mono())
+                              .color(t.mutedForeground())
+                              .maxLines(1))
+                      .grow(1)
+                      .giveUp(1),
+                  k.text(b.state().label(), Type.XS).color(t.mutedForeground()).noWrap())
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.all(t.space(1)))
+              .radius(t.radiusSm())
+              .hover(Style.empty().background(k.hover()))
+              .onPress(new HeaderMessage.Open(session, b.item()))
+              .tooltip(b.command())
+              .key(b.name()));
+    }
+    more(rows, tasks.size(), k);
+    return ui.column(rows).gap(t.space(0.5f));
+  }
+
+  /** The commands the session ran, newest first, each with how it ended; a press shows its call. */
+  private static Node<Message> commandRows(
+      String session, List<Overview.Command> commands, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var c : commands.subList(0, Math.min(SHOWN, commands.size()))) {
+      Node<Message> mark =
+          switch (c.state()) {
+            case RUNNING -> k.spinner(12, t.info());
+            case ASKING -> k.icon(Icons.HAND, 13).color(t.warning());
+            case DONE -> k.icon(Icons.CHECK, 13).color(t.success());
+            case FAILED -> k.icon(Icons.X, 13).color(t.destructive());
+            case DENIED -> k.icon(Icons.SQUARE, 11).color(t.mutedForeground());
+          };
+      rows.add(
+          ui.row(
+                  mark,
+                  k.text(c.command().isBlank() ? "(no command)" : c.command(), Type.XS)
+                      .fontFamily(t.fonts().mono())
+                      .color(t.foreground())
+                      .maxLines(1)
+                      .grow(1))
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.all(t.space(1)))
+              .radius(t.radiusSm())
+              .hover(Style.empty().background(k.hover()))
+              .onPress(new HeaderMessage.Open(session, c.item()))
+              .tooltip(c.command())
+              .key(c.item()));
+    }
+    more(rows, commands.size(), k);
+    return ui.column(rows).gap(t.space(0.5f));
+  }
+
+  /** The files the session changed, each with the lines it added and removed; a press opens it. */
+  private static Node<Message> changeRows(
+      Studio s, List<Overview.Changed> changes, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (changes.isEmpty()) {
+      return k.text("The session has changed no file.", Type.XS).color(t.mutedForeground());
+    }
+    var root = s.folder().root();
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var c : changes.subList(0, Math.min(SHOWN, changes.size()))) {
+      var name =
+          c.path().contains("/") ? c.path().substring(c.path().lastIndexOf('/') + 1) : c.path();
+      var row =
+          ui.row(
+                  FileSymbols.file(k, name),
+                  ui.row(
+                          k.text(name, Type.XS).color(t.foreground()).noWrap(),
+                          k.text(
+                                  c.path().contains("/")
+                                      ? c.path().substring(0, c.path().lastIndexOf('/'))
+                                      : "",
+                                  Type.XS)
+                              .color(t.mutedForeground())
+                              .maxLines(1)
+                              .grow(1))
+                      .gap(t.space(1.5f))
+                      .align(Align.CENTER)
+                      .grow(1)
+                      .giveUp(1),
+                  k.text(c.created() ? "new" : c.deleted() ? "deleted" : "", Type.XS)
+                      .color(t.mutedForeground())
+                      .noWrap(),
+                  k.text("+" + c.added(), Type.XS).color(t.success()).noWrap(),
+                  k.text("−" + c.removed(), Type.XS).color(t.destructive()).noWrap())
+              .gap(t.space(2))
+              .align(Align.CENTER)
+              .padding(Insets.all(t.space(1)))
+              .radius(t.radiusSm())
+              .hover(Style.empty().background(k.hover()))
+              .tooltip(c.path());
+      rows.add(
+          (root.isPresent() && !c.deleted()
+                  ? row.onPress(new EditorMessage.Open(root.get().resolve(c.path())))
+                  : row)
+              .key(c.path()));
+    }
+    more(rows, changes.size(), k);
+    return ui.column(rows).gap(t.space(0.5f));
+  }
+
+  /** What the setup hands the chosen provider's runs, by kind. */
+  private static Map<Item.Kind, List<String>> customize(Studio s) {
+    var target = Target.of(Model.of(s.settings()).provider()).orElse(Target.LOTUS);
+    return Overview.customize(s.setup().snapshot().effective(target));
+  }
+
+  /** Each kind of what the setup hands a run: its title and names. */
+  private static Node<Message> customizeRows(Map<Item.Kind, List<String>> kinds, Kit<Message> k) {
+    var ui = k.ui();
+    var t = k.theme();
+    if (kinds.isEmpty()) {
+      return k.text(
+              "No MCP server, skill, command or subagent is on for this provider. Skills & MCP"
+                  + " adds them.",
+              Type.XS)
+          .color(t.mutedForeground());
+    }
+    var rows = new ArrayList<Node.Keyed<Message>>();
+    for (var e : kinds.entrySet()) {
+      rows.add(
+          ui.row(
+                  label(e.getKey().title(), k),
+                  k.text(String.join(", ", e.getValue()), Type.XS)
+                      .color(t.foreground())
+                      .maxLines(3)
+                      .grow(1))
+              .align(Align.START)
+              .key(e.getKey().name()));
+    }
+    return ui.column(rows).gap(t.space(2));
+  }
+
+  /** A line that says how many of {@code total} the list leaves out. */
+  private static void more(List<Node.Keyed<Message>> rows, int total, Kit<Message> k) {
+    if (total > SHOWN) {
+      rows.add(
+          k.ui()
+              .row(
+                  k.text("… " + (total - SHOWN) + " more", Type.XS)
+                      .color(k.theme().mutedForeground()))
+              .padding(Insets.all(k.theme().space(1)))
+              .key("more"));
+    }
   }
 
   /** The session as label and value, row by row, under the bar of how full its window is. */

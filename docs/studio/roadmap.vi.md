@@ -157,7 +157,10 @@ Bản review cả session do model viết (ADR 0112): Review with the model tron
 nó sẽ sửa, mỗi cái kèm `path:line`, phía trên diff, và Send to Agent đặt nó vào bản nháp của session;
 nút lấp lánh cạnh Commit viết commit message (`ReviewPrompts`, `Assist`). Ảnh: `studio-review-model`.
 
+Phần còn lại của overview (ADR 0124): sub-agent, lệnh chạy nền, các lệnh đã chạy, những gì cài đặt
+trao cho các lần chạy của provider, và các thay đổi cùng nút Review, mỗi mục gập bằng phần đầu của nó
+(`domain.agent.Overview`). Ảnh: `studio-agent-view-overview-full`.
+
 Còn lại: các lệnh palette cần phần việc riêng (Close File Preview,
-khi Agent view đã hiện file cạnh khung chat), và phần còn lại của tổng quan (sub-agent, worktree, bot, tác vụ nền, Customize, các lệnh
-đã chạy, các thay đổi).
+khi Agent view đã hiện file cạnh khung chat), và các mục Worktrees và Bots của overview.
 

@@ -1019,7 +1019,13 @@ public final class AgentHandler implements Handler<AgentMessage> {
       return Next.of(s);
     }
     return saved.fold(
-        read -> Next.of(s.agent(s.agent().with(read.session()))),
+        read -> {
+          var a = s.agent().with(read.session());
+          return Next.of(
+              s.agent(
+                  a.library(
+                      a.library().readBack(read.session().id(), read.session().items().size()))));
+        },
         why -> Next.of(s.notice("Could not read a kept session: " + why)));
   }
 

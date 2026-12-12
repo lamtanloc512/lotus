@@ -52,6 +52,7 @@ import lotus.studio.domain.Studio;
 import lotus.studio.domain.agent.Agent;
 import lotus.studio.domain.agent.AgentMessage;
 import lotus.studio.domain.agent.Model;
+import lotus.studio.domain.agent.Overview;
 import lotus.studio.domain.agent.QuestionCard;
 import lotus.studio.domain.ai.Access;
 import lotus.studio.domain.ai.AiMessage;
@@ -315,6 +316,48 @@ class StudioShotsTest {
       app.send(new WindowMessage.ShowRight()).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-view-overview", app, text);
+      var busy = buildCheck();
+      for (var e :
+          List.<AgentEvent>of(
+              new AgentEvent.ToolCall("x1", "execute", "{\"command\":\"mvn -q verify\"}", ""),
+              new AgentEvent.ToolResult("x1", "BUILD SUCCESS", AgentEvent.Outcome.DONE),
+              new AgentEvent.ToolCall("x2", "execute", "{\"command\":\"git status --short\"}", ""),
+              new AgentEvent.ToolResult("x2", " M README.md", AgentEvent.Outcome.DONE),
+              new AgentEvent.ToolCall(
+                  "x3",
+                  "start_background",
+                  "{\"name\":\"server\",\"command\":\"npm run dev\"}",
+                  ""),
+              new AgentEvent.ToolResult("x3", "server is running", AgentEvent.Outcome.DONE),
+              new AgentEvent.SubAgent(
+                  "a1",
+                  "Explore",
+                  "explore",
+                  "Find where the build is set up",
+                  "",
+                  Session.AgentState.DONE,
+                  ""),
+              new AgentEvent.SubAgent(
+                  "a2",
+                  "Tests",
+                  "general",
+                  "Run the tests and report failures",
+                  "",
+                  Session.AgentState.RUNNING,
+                  ""),
+              new AgentEvent.FileChanged("README.md", "# Demo\n", "# Demo\n\nBuilt.\n"),
+              new AgentEvent.FileChanged(
+                  "src/Main.java", "class Main {}\n", "class Main {\n  int x;\n}\n"))) {
+        busy = Session.apply(busy, e);
+      }
+      app.send(
+              new AgentMessage.Loaded(
+                  Optional.of(root), "s1", Result.ok(new SavedSession(busy, root.toString(), 0))))
+          .settle();
+      app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
+      app.advance(Duration.ofSeconds(1)).frame().settle();
+      write(out, "studio-agent-view-overview-full", app, text);
+      app.send(new AgentMessage.Flip(Overview.key("s1", Overview.Section.SESSION))).settle();
       app.send(new AgentMessage.Rename("s1")).settle();
       app.advance(Duration.ofSeconds(1)).frame().settle();
       write(out, "studio-agent-view-rename", app, text);

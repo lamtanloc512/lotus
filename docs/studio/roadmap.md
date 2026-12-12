@@ -162,7 +162,10 @@ what it would fix, `path:line` each, above the diff, and Send to Agent puts it i
 the sparkles beside Commit write the commit message (`ReviewPrompts`, `Assist`). Shot:
 `studio-review-model`.
 
+The rest of the overview (ADR 0124): sub-agents, background commands, the commands run, what the
+setup hands the provider's runs, and the changes with Review, each section folding by its head
+(`domain.agent.Overview`). Shot: `studio-agent-view-overview-full`.
+
 Left: the palette commands that need work of their own (Close File Preview,
-once the Agent view shows files beside the chat), and the rest of the overview (sub-agents, worktrees, bots, background tasks, Customize,
-the commands run, the changes).
+once the Agent view shows files beside the chat), and the overview's Worktrees and Bots sections.
 
